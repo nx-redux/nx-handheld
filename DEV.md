@@ -10,6 +10,7 @@ NX-Redux is built with Docker cross-toolchains for two device platforms
 | [.dev/DEVICES.md](.dev/DEVICES.md) | Per-device hardware facts: platforms, panels/scaling, display topology, CPU tables, firmware minimums, filesystem & shell quirks |
 | [.dev/ARCHITECTURE.md](.dev/ARCHITECTURE.md) | Launch loop, dirty-flag rendering, config system, UI conventions, storage formats, RetroAchievements |
 | [.dev/TESTING.md](.dev/TESTING.md) | adb deploy rules, headless launch & input injection, screenshots, CPU profiling |
+| [workspace/desktop/README.md](workspace/desktop/README.md) | macOS desktop build of nextui + NX Redux Desktop.app: UI work without a device |
 | [.dev/CAPTURE.md](.dev/CAPTURE.md) | Screenshot/screen-recorder stack: DRM readback, GPU mirror protocol, VFR recording, status indicators |
 | [.dev/AUDIO.md](.dev/AUDIO.md) | Output routing (audiomon), rate negotiation, resampling traps, libmsettings divergence |
 | [.dev/OSD.md](.dev/OSD.md) | The `trimui_osdd` overlay: architecture, layered skeleton source, overlay mount, widgets, IPC |
