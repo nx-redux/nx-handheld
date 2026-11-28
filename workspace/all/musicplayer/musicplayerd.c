@@ -1110,6 +1110,10 @@ static IdleClass idle_class(void) {
 }
 
 static void check_idle_exit(void) {
+#ifdef NX_DESKTOP
+	/* The in-process owner lives exactly as long as the UI process. */
+	return;
+#endif
 	int64_t now = now_ms();
 	IdleClass klass = idle_class();
 	if ((int)klass != last_idle_class) {
@@ -1203,9 +1207,19 @@ static void poll_hid(void) {
 	}
 }
 
+#ifdef NX_DESKTOP
+/* Desktop build: this runs on a thread inside the Music Player UI
+ * (workspace/desktop/platform/stubs/desktop_music.c), which keeps its own
+ * SIGINT/SIGTERM handlers and stops the owner with MUSIC_CMD_SHUTDOWN. */
+#define main musicplayerd_main
+#endif
 int main(void) {
+#ifndef NX_DESKTOP
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
+#else
+	(void)on_signal;
+#endif
 	signal(SIGPIPE, SIG_IGN);
 
 	// Seed rand() for queue shuffle (Playlist_shuffle runs in this process)

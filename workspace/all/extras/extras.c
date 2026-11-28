@@ -958,6 +958,12 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 	}
 	int wstatus = pclose(p);
 	int code = (wstatus >= 0 && WIFEXITED(wstatus)) ? WEXITSTATUS(wstatus) : -1;
+#ifdef NX_DESKTOP
+	// desktop_shell skipped the script (logged; only curl/wget run there) and its
+	// empty pipe exits 0: show that as a failure, not "Installed"
+	code = 1;
+	snprintf(error_line, sizeof(error_line), "ERROR: catalog scripts don't run on the desktop");
+#endif
 
 	// Task 13: single dismiss button now says the whole story (title +
 	// subtitle), so "- press B"/" FAILED - press B" no longer belong baked
@@ -987,7 +993,12 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 		char fail_title[24];
 		snprintf(fail_title, sizeof(fail_title), "%s failed", title); // "Install failed"/"Uninstall failed"
 		char log_detail[128];
+#ifdef NX_DESKTOP
+		// the app runs the tool with stderr into its log pane: no Xtras.txt
+		snprintf(log_detail, sizeof(log_detail), "Full log: the app's log pane");
+#else
 		snprintf(log_detail, sizeof(log_detail), "Full log: %s/Xtras.txt", logs_path);
+#endif
 		// error_line (the last "ERROR: "-prefixed line, tracked above) is
 		// the real reason whenever the script's own fail()-style convention
 		// fired, no matter what fail() went on to print afterward. If no
@@ -1402,6 +1413,11 @@ static int run_detail(AddonEntry* e) {
 int main(int argc, char* argv[]) {
 	(void)argc;
 	char* slash = strrchr(argv[0], '/');
+#ifdef NX_DESKTOP
+	// the desktop app runs the binary from its bundle, with cwd = the pak dir in the
+	// SD folder (launch.sh's cd): the catalog is there, not next to argv[0]
+	slash = NULL;
+#endif
 	if (slash) {
 		snprintf(pak_dir, sizeof(pak_dir), "%.*s", (int)(slash - argv[0]), argv[0]);
 	} else

@@ -24,6 +24,11 @@ static const char* wget_bin_path(void) {
 // Fetch tool: the vendored wget. Resolved once; downloads are unavailable
 // on a card without it.
 static int wget_available(void) {
+#ifdef NX_DESKTOP
+	// desktop: desktop_shell.c runs every wget command as /usr/bin/curl; the
+	// vendored aarch64 wget on the SD folder is never run (nor executable there)
+	return 1;
+#endif
 	static int avail = -1;
 	if (avail < 0)
 		avail = access(wget_bin_path(), X_OK) == 0;

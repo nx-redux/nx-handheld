@@ -64,7 +64,17 @@ static void close_inherited_fds(void) {
 		close(fd);
 }
 
+#ifdef NX_DESKTOP
+/* Desktop build: the owner runs on a thread in this process
+ * (workspace/desktop/platform/stubs/desktop_music.c). */
+int DesktopMusic_startOwner(void);
+void DesktopMusic_stopOwner(void);
+#endif
+
 static int start_daemon(void) {
+#ifdef NX_DESKTOP
+	return DesktopMusic_startOwner();
+#endif
 	if (!owner_path[0] || access(owner_path, X_OK) != 0)
 		return -1;
 	pid_t child = fork();
@@ -180,6 +190,11 @@ void MusicClient_quit(void) {
 		MusicService_disconnect(client_fd);
 	client_fd = -1;
 	clear_snapshot();
+#ifdef NX_DESKTOP
+	/* The in-process owner cannot outlive the UI: shut it down (it saves its
+	 * resume state) before the UI tears SDL down. */
+	DesktopMusic_stopOwner();
+#endif
 }
 
 void MusicClient_disconnect(void) {

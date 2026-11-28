@@ -4662,6 +4662,12 @@ static void PWR_waitForWake(void) {
 			break;
 		}
 		SDL_Delay(200);
+#ifdef NX_DESKTOP
+		// the desktop stays asleep until a wake key: no deep sleep, no power off
+		(void)sleep_ticks;
+		(void)sleepDelay;
+		continue;
+#endif
 		if (sleepDelay > 0 && SDL_GetTicks() - sleep_ticks >= sleepDelay) {
 			if (SDL_AtomicGet(&pwr.is_charging) ||
 				(CFG_getKeepAwakeUSB() && SDL_AtomicGet(&pwr.is_usb_connected))) {
@@ -4738,6 +4744,9 @@ void PWR_enableAutosleep(void) {
 	pwr.can_autosleep = 1;
 }
 int PWR_preventAutosleep(void) {
+#ifdef NX_DESKTOP
+	return 1; // the desktop never sleeps when idle (a Power tap still does)
+#endif
 	return !pwr.can_autosleep || GetHDMI() ||
 		   (CFG_getKeepAwakeUSB() && SDL_AtomicGet(&pwr.is_usb_connected));
 }
