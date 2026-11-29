@@ -3,6 +3,14 @@
 adb deploy rules, headless input injection, screenshots, and profiling.
 Hardware facts backing these recipes are in [DEVICES.md](DEVICES.md).
 
+## Desktop UI testing (no device)
+
+For layout, menu, art, font, scale and navigation work, run nextui on the Mac
+first: `make -C workspace/desktop`, then NX Redux Desktop.app (Brick, Brick Pro,
+Smart Pro S; keyboard + on-screen controller; edit, `make`, Relaunch). Games,
+performance, sleep/power, Wi-Fi/BT, audio and the OSD still need the device. See
+[workspace/desktop/README.md](../workspace/desktop/README.md).
+
 ## Deploying binaries over adb
 
 The SD card filesystems have **no ETXTBSY protection** — `adb push` over a

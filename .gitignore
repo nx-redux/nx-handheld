@@ -75,3 +75,9 @@ workspace/all/scraper/ss_credentials.h
 # third-party prebuilts built from pinned source (workspace/all/prebuilts/*.sh)
 workspace/all/prebuilts/work
 workspace/all/prebuilts/output
+# desktop (macOS) build output
+workspace/desktop/build/
+# desktop build's interrupted fetches (workspace/desktop/Makefile clones into <dir>.tmp)
+workspace/all/minarch/rcheevos/src.tmp
+workspace/all/minarch/libretro-common.tmp
+workspace/all/minarch/libchdr.tmp

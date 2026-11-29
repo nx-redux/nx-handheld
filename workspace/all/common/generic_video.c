@@ -29,8 +29,10 @@
 #include <sys/file.h>
 #include "shader_strip.h"
 #include "ui/ui_scroll_fade.h"
+#ifndef NX_DESKTOP // the desktop (macOS) build has no framebuffer
 #include <linux/fb.h>
 #include <sys/ioctl.h>
+#endif
 
 static void bandShadowInvalidate(void);
 
@@ -974,7 +976,7 @@ void PLAT_drawClearImage(SDL_Surface* screen) {
 		SDL_BlitScaled(clear_image, NULL, screen, NULL);
 }
 
-#ifndef SDL_VIDEO_DRIVER_KMSDRM
+#if !defined(SDL_VIDEO_DRIVER_KMSDRM) && !defined(NX_DESKTOP)
 // fbdev (tg5040), where the framebuffer is what the panel shows: creating the
 // window clears both pages EGL flips between (a band sweeping over the picture
 // for a frame), and the renderer takes another ~130 ms before anything can be
@@ -1040,6 +1042,15 @@ SDL_Surface* PLAT_initVideo(void) {
 	int p = FIXED_PITCH;
 
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+#ifdef NX_DESKTOP
+	// desktop (macOS): no GLES, SDL picks the renderer (software when offscreen).
+	// macOS SDL gives a window without a graphics flag OpenGL by default, which the
+	// offscreen driver can only get through EGL (absent); this hint opts out of that.
+	SDL_SetHint(SDL_HINT_VIDEO_EXTERNAL_CONTEXT, "1");
+	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "1");
+	// hidden: the app draws the frames it reads from the shm (desktop_bridge.c)
+	vid.window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h, SDL_WINDOW_HIDDEN);
+#else
 	SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
 	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "1");
 
@@ -1048,6 +1059,7 @@ SDL_Surface* PLAT_initVideo(void) {
 		fbShowClearImage(); // on a page the window does not clear, see there
 #endif
 	vid.window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+#endif
 	if (vid.window) {
 		vid.renderer = SDL_CreateRenderer(vid.window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	}
@@ -1066,7 +1078,11 @@ SDL_Surface* PLAT_initVideo(void) {
 		// (already failed) GL renderers for the software renderer's surface.
 		SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "software", SDL_HINT_OVERRIDE);
 		SDL_SetHintWithPriority(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0", SDL_HINT_OVERRIDE);
+#ifdef NX_DESKTOP
+		vid.window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h, SDL_WINDOW_HIDDEN);
+#else
 		vid.window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h, SDL_WINDOW_SHOWN);
+#endif
 		vid.renderer = vid.window ? SDL_CreateRenderer(vid.window, -1, SDL_RENDERER_SOFTWARE) : NULL;
 		if (!vid.renderer) {
 			LOG_error("software fallback failed too: %s\n", SDL_GetError());
@@ -1083,9 +1099,11 @@ SDL_Surface* PLAT_initVideo(void) {
 		LOG_info("- %s\n", SDL_GetPixelFormatName(info.texture_formats[i]));
 	}
 
+#ifndef NX_DESKTOP // no GLES 3.2 on macOS: the context below fails, shaders unavailable
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#endif
 
 	vid.gl_context = SDL_GL_CreateContext(vid.window);
 	if (!vid.gl_context) {
@@ -1426,7 +1444,14 @@ void PLAT_quitVideo(void) {
 
 	// Ensure all pending GL operations complete before destroying renderer/context
 	SDL_RenderFlush(vid.renderer);
+#ifdef NX_DESKTOP
+	// no GL context on the desktop (software/offscreen or metal renderer): glFinish
+	// would call into a NULL context and crash
+	if (vid.gl_context)
+		glFinish();
+#else
 	glFinish();
+#endif
 
 	// Destroy renderer BEFORE GL context - this stops rendering threads
 	SDL_DestroyRenderer(vid.renderer);

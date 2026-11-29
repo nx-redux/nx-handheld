@@ -262,6 +262,18 @@ typedef struct {
 static void* extract_thread(void* arg) {
 	ExtractContext* ctx = (ExtractContext*)arg;
 
+#ifdef NX_DESKTOP
+	// desktop: the device's 7zzs never runs (desktop_shell.c skips every exec),
+	// so nothing is installed; drop the downloaded zip and say so instead of
+	// reporting "Update Complete"
+	unlink(DOWNLOAD_PATH);
+	snprintf(ctx->error, sizeof(ctx->error), "Installing updates is skipped on the desktop");
+	ctx->success = 0;
+	__sync_synchronize();
+	ctx->done = 1;
+	return NULL;
+#endif
+
 	char out_arg[256];
 	snprintf(out_arg, sizeof(out_arg), "-o%s", EXTRACT_DEST);
 	// The release zip also carries the card skeleton (Roms/Bios folders,
