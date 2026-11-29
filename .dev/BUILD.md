@@ -29,7 +29,7 @@ a platform, its toolchain repo is cloned into `toolchains/` and the Docker
 image pulled automatically. Apple Silicon / arm64 hosts are the least painful;
 x86_64 hosts have historically hit cross-architecture dependency issues.
 
-A macOS host build of nextui alone (no Docker, for UI work without a device) is
+A macOS host build of nextui and the tools (no Docker, for UI work without a device) is
 in [workspace/desktop/README.md](../workspace/desktop/README.md).
 
 ```bash
