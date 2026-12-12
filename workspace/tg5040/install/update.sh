@@ -245,3 +245,33 @@ true
 rm -rf "$SDCARD_PATH/.userdata/shared/.ra/badges" "$SDCARD_PATH/.userdata/shared/.ra/badge_sets" 2>/dev/null
 true
 # --- ra-shared-cache-end
+
+# --------------------------------------
+# --- ntp-enabled-sync-begin
+# The Network Time Sync setting lives in uci (system.ntp). The stock procd
+# service (/etc/init.d/sysntpd, S98) reads system.ntp.enabled - unset means
+# on - while older NX Redux wrote only system.ntp.enable, so turning the
+# setting off never stopped ntpd at boot. Settings now writes both; this
+# copies an existing install's choice into 'enabled' once, swaps the stock
+# regional servers for time.cloudflare.com like Settings does, and applies
+# it now (a CLI uci commit does not fire sysntpd's config trigger).
+# One-shot per update; must never fail the update.
+if [ -x /etc/init.d/sysntpd ]; then
+	NTP_ON="$(uci -q get system.ntp.enable)"
+	[ "$NTP_ON" = 0 ] || NTP_ON=1
+	uci -q del_list system.ntp.server='ntp5.aliyun.com'
+	uci -q del_list system.ntp.server='0.cn.pool.ntp.org'
+	uci -q del_list system.ntp.server='time.cloudflare.com'
+	uci -q add_list system.ntp.server='time.cloudflare.com'
+	uci -q set system.ntp.enabled="$NTP_ON"
+	uci -q set system.ntp.enable="$NTP_ON"
+	uci -q commit system
+	if [ "$NTP_ON" = 1 ]; then
+		/etc/init.d/sysntpd restart >/dev/null 2>&1
+	else
+		/etc/init.d/sysntpd stop >/dev/null 2>&1
+	fi
+	echo "network time sync: enabled=$NTP_ON"
+fi
+true
+# --- ntp-enabled-sync-end
