@@ -242,3 +242,27 @@ true
 rm -rf "$SDCARD_PATH/.userdata/shared/.ra/badges" "$SDCARD_PATH/.userdata/shared/.ra/badge_sets" 2>/dev/null
 true
 # --- ra-shared-cache-end
+
+# --------------------------------------
+# --- ntp-off-gate-begin
+# Stock /etc/init.d/S49ntp starts ntpd on every boot, and Network Time Sync
+# Off used to stop it only until the next reboot. Settings now keeps Off in
+# /etc/default/ntpd (sourced by S49ntp: a boot-time "start" returns early);
+# this writes or removes that file once from the saved setting (ntp=1 is on;
+# 0 or missing is the default, off). One-shot per update; must never fail
+# the update.
+if [ -f /etc/init.d/S49ntp ]; then
+	NTP_ON="$(sed -n 's/^ntp=//p' "$SDCARD_PATH/.userdata/shared/minuisettings.txt" 2>/dev/null | head -1 | tr -d '\r')"
+	if [ "$NTP_ON" = 1 ]; then
+		rm -f /etc/default/ntpd 2>/dev/null
+		echo "network time sync: on"
+	else
+		mkdir -p /etc/default 2>/dev/null
+		printf '%s\n' '# NX Redux: Network Time Sync is off - skip the boot-time start' \
+			'[ "$1" = start ] && exit 0' > /etc/default/ntpd 2>/dev/null
+		/etc/init.d/S49ntp stop >/dev/null 2>&1
+		echo "network time sync: off"
+	fi
+fi
+true
+# --- ntp-off-gate-end

@@ -1082,11 +1082,28 @@ bool PLAT_getNetworkTimeSync(void) {
 	return CFG_getNTP();
 }
 
+// Stock /etc/init.d/S49ntp starts ntpd on every boot (rcS runs every S??*
+// script) and has no on/off setting of its own; it only sources
+// /etc/default/ntpd. Off writes that file so a boot-time "start" returns
+// before ntpd runs, and On removes it: the choice lives on the rootfs and
+// survives a reboot with no boot-time check. install/update.sh writes it once
+// for existing installs.
+#define NTP_OFF_GATE "/etc/default/ntpd"
+
 void PLAT_setNetworkTimeSync(bool on) {
 	CFG_setNTP(on);
 	if (on) {
+		unlink(NTP_OFF_GATE);
 		system("/etc/init.d/S49ntp restart &");
 	} else {
+		mkdir("/etc/default", 0755);
+		FILE* gate = fopen(NTP_OFF_GATE, "w");
+		if (gate) {
+			fputs("# NX Redux: Network Time Sync is off - skip the boot-time start\n"
+				  "[ \"$1\" = start ] && exit 0\n",
+				  gate);
+			fclose(gate);
+		}
 		system("/etc/init.d/S49ntp stop &");
 	}
 }
