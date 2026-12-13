@@ -16,6 +16,8 @@ Exceptions: these were drawn for this project and are not third-party art (sourc
 `menu_icon_files.png`, `menu_icon_images.png`, `menu_icon_media.png`, `menu_icon_music.png`, `menu_icon_xtras.png` and
 `menu_icon_unknown.png` (a console without a logo) and `menu_icon_tool_unknown.png` (a tool without an icon).
 `menu_icon_portmaster.png` is the emblem of `menu_logo_ports.png` without its lettering.
+`menu_logo_fbn.png` (Arcade) is also the project's own: ARCADE set in Press Start 2P by CodeMan38 (SIL Open Font
+License 1.1), the same wordmark as NX Mobile's (source and outliner in nx-mobile's `tools/console-logos/`).
 
 The controller art (`menu_pad_*.png`, the Consoles tab's) comes from ScreenScraper's console hardware images
 (https://www.screenscraper.fr). These files are not under the project's licence. Changes, made by
