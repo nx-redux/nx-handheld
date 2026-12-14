@@ -22,7 +22,18 @@ if [ -x "$EMU_DIR/bin/bash" ] &&
     ! /bin/bash --version </dev/null 2>/dev/null | grep -q "GNU bash"; then
     ln -sf "$EMU_DIR/bin/bash" /bin/bash
 fi
-export LD_LIBRARY_PATH="$EMU_DIR/lib/compat:$EMU_DIR/lib:/usr/trimui/lib:$LD_LIBRARY_PATH"
+# SoLoud's "SDL2 (dynamic)" audio backend (current Apotris builds)
+# dlopens the unversioned libSDL2.so, which this firmware lacks (tg5050 ships
+# /usr/lib/libSDL2.so). Without it the game runs silent and segfaults the first
+# time it stops a sound. exFAT can't hold the symlink, so it lives in /tmp,
+# after /usr/trimui/lib so a port's own libSDL2.so still wins.
+NX_SDL_LINK="/tmp/nx_ports_lib"
+[ -e "$NX_SDL_LINK/libSDL2.so" ] ||
+    { mkdir -p "$NX_SDL_LINK" && ln -sf /usr/trimui/lib/libSDL2-2.0.so.0 "$NX_SDL_LINK/libSDL2.so"; }
+# portslib: libraries newer than this firmware's that only ports get: SQLite
+# 3.46 (firmware 3.12; Dusklight needs 3.24+, tg5050's own 3.38 is enough).
+# A port's own bundled copy, prepended by its script, still wins.
+export LD_LIBRARY_PATH="$EMU_DIR/lib/compat:$SHARED_SYSTEM_PATH/portslib:$EMU_DIR/lib:/usr/trimui/lib:$NX_SDL_LINK:$LD_LIBRARY_PATH"
 export SSL_CERT_FILE="$EMU_DIR/ssl/certs/ca-certificates.crt"
 export SDL_GAMECONTROLLERCONFIG_FILE="$EMU_DIR/gamecontrollerdb.txt"
 export PYSDL2_DLL_PATH="/usr/trimui/lib"
@@ -62,7 +73,7 @@ fi
 PM_TOOL="$SDCARD_PATH/Tools/PortMaster.pak/launch.sh"
 DI="$EMU_DIR/device_info.txt"
 if { { [ -f "$EMU_DIR/control.txt" ] && ! grep -q 'NX Redux: PowerVR SDL contexts' "$EMU_DIR/control.txt"; } \
-     || { grep -q '^export DEVICE_CAPABILITIES=' "$DI" 2>/dev/null && ! grep -q 'NX Redux: TrimUI capability' "$DI"; } \
+     || { grep -q '^export DEVICE_CAPABILITIES=' "$DI" 2>/dev/null && ! grep -q 'NX Redux: TrimUI firmware' "$DI"; } \
      || grep -q '^CUR_TTY="/dev/fd/1"' "$EMU_DIR/mod_TrimUI.txt" 2>/dev/null; } \
     && [ -f "$PM_TOOL" ] && grep -q -- '--patch-only' "$PM_TOOL"; then
     echo "PortMaster files are unpatched: applying the NxRedux patches"
@@ -88,6 +99,11 @@ cleanup() {
     killall show2.elf 2>/dev/null || true
     kill $SYNC_PID 2>/dev/null || true
     rm -f "$NX_PORTS_ACTIVE" $NX_DPAD_FLAGS
+    # Back to the firmware's pixel alpha (see nx_app_layer_opaque).
+    if [ -f "$NX_APP_LAYER_MARK" ]; then
+        nxlayer.elf alpha 2 255 >/dev/null 2>&1
+        rm -f "$NX_APP_LAYER_MARK"
+    fi
 
     # Mounts the port left under HOME or the ports dir (bind_directories,
     # control.txt's ln fallback, runtime squashfs), deepest first. Left mounted, the next run's
@@ -205,6 +221,17 @@ SHIM
     chmod +x "$NX_PORT_SHIMS/udevadm" && export PATH="$NX_PORT_SHIMS:$PATH"
 }
 
+# The app's display layer blends with per-pixel alpha (alpha_mode 2), so a
+# port whose frame carries alpha 0 shows black though it renders fine
+# (Dusklight, #364). Every port gets the layer opaque (global alpha 255)
+# for its session, as other firmwares scan out; cleanup puts the firmware's
+# mode back. Opaque only differs where alpha is below 255, which over the
+# black below the app layer just darkens: nothing a port means to show.
+NX_APP_LAYER_MARK="/tmp/nx_app_layer_opaque"
+nx_app_layer_opaque() {
+    nxlayer.elf alpha 1 255 && touch "$NX_APP_LAYER_MARK"
+}
+
 # Per-port workarounds live in the system's copy of this catalog,
 # pak/port_fixes/<name>.sh, so a system update refreshes them. Each file
 # defines <name>_pre, run before the port, and may define <name>_retry, run
@@ -285,6 +312,7 @@ main() {
 
     add_input_udev_rule
     add_udevadm_shim
+    nx_app_layer_opaque
     run_port_fixes pre
 
     # Start power button sleep/poweroff handler

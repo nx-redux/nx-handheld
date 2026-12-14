@@ -287,7 +287,7 @@ rc=0; run_launcher --patch-only >/dev/null 2>&1 || rc=$?
 cmark() { [ "$1" = tg5040 ] && echo 'NX Redux: PowerVR SDL contexts' || echo 'NX Redux: exFAT/FAT32 compat'; }
 for P in "$ROOT"/skeleton/SYSTEM/tg50?0/paks/Tools/Xtras.pak/catalog/portmaster/pak/ports_launch.sh; do
   grep -q "grep -q '$(cmark "$(printf '%s' "$P" | grep -o 'tg50[45]0')")' \"\$EMU_DIR/control.txt\"" "$P" && grep -q 'sh "$PM_TOOL" --patch-only' "$P" \
-    && grep -q "grep -q 'NX Redux: TrimUI capability' \"\$DI\"" "$P" \
+    && grep -q "grep -q 'NX Redux: TrimUI firmware' \"\$DI\"" "$P" \
     && grep -q "grep -q -- '--patch-only' \"\$PM_TOOL\"" "$P" && ! grep -q 'patch_device_info' "$P" \
     && pass "ports_launch: patches an unpatched control.txt ($(printf '%s' "$P" | grep -o 'tg50[45]0'))" \
     || fail "ports_launch: no patch guard in $P"
@@ -299,7 +299,7 @@ done
 DIT="$TMP/di"; mkdir -p "$DIT"
 for plat in tg5040 tg5050; do
   L="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/launch.sh"
-  awk '/^patch_device_info_(trimui|brickpro_sticks|trimui_cap)\(\) \{/,/^}$/' "$L" \
+  awk '/^(patch|drop)_device_info_(trimui|brickpro_sticks|trimui_cap)\(\) \{/,/^}$/' "$L" \
     | sed 's#\[ -d /usr/trimui \] || return 0#:#' > "$DIT/fns.$plat.sh"
   cp "$PM/device_info.txt" "$DIT/device_info.txt"
   echo cached > "$DIT/device_info_trimui_trimui_brick.env"
@@ -307,12 +307,12 @@ for plat in tg5040 tg5050; do
   (cd "$DIT" && . "./fns.$plat.sh" && for i in 1 2; do
      patch_device_info_trimui "$DIT/device_info.txt"
      type patch_device_info_brickpro_sticks >/dev/null 2>&1 && patch_device_info_brickpro_sticks "$DIT/device_info.txt"
-     patch_device_info_trimui_cap "$DIT/device_info.txt"
+     drop_device_info_trimui_cap "$DIT/device_info.txt"
    done)
   D="$DIT/device_info.txt"
   grep -q 'smartpros) export DEVICE_NAME="TrimUI Smart Pro S"' "$D" && pass "di $plat: TrimUI model" || fail "di $plat: TrimUI model missing"
-  grep -B1 '^export DEVICE_CAPABILITIES=' "$D" | grep -q 'CAPS+=("trimui")' && pass "di $plat: trimui capability" || fail "di $plat: trimui capability missing"
-  [ "$(grep -c 'NX Redux: TrimUI capability' "$D")" = 1 ] && [ "$(grep -c 'NX Redux: TrimUI firmware' "$D")" = 1 ] \
+  grep -q 'NX Redux: TrimUI capability' "$D" && fail "di $plat: trimui capability added" || pass "di $plat: no trimui capability (!trimui ports stay listed)"
+  [ "$(grep -c 'NX Redux: TrimUI firmware' "$D")" = 1 ] \
     && pass "di $plat: applied once" || fail "di $plat: duplicated"
   [ ! -e "$DIT/device_info_trimui_trimui_brick.env" ] && [ ! -e "$DIT/device_info_unknown_unknown.env" ] \
     && pass "di $plat: stale probe caches dropped" || fail "di $plat: stale probe cache kept"
@@ -320,6 +320,42 @@ for plat in tg5040 tg5050; do
     grep -q 'NX Redux: Brick Pro sticks' "$D" && pass "di $plat: Brick Pro sticks" || fail "di $plat: Brick Pro sticks missing"
   fi
   grep -c 'hardware.py' "$L" | grep -qx 0 && pass "launch.sh $plat: no hardware.py patches left" || fail "launch.sh $plat: hardware.py still patched"
+done
+
+# ---- 8b. older builds' trimui capability is removed again ----------------------
+# They added "trimui" to the capabilities (array form, later add_cap form), so
+# PortMaster hid "!trimui" ports, some of which run with NX Redux's fixes.
+# Each probe style, patched each way, must come back byte-identical, and its
+# capabilities must keep everything but trimui.
+CAPT="$TMP/caps"; mkdir -p "$CAPT"
+caps_run() { # $1 = device_info file; prints DEVICE_CAPABILITIES
+  CFW_NAME=TrimUI bash -c '. "$1"; echo "$DEVICE_CAPABILITIES"' _ "$1"
+}
+EXPORT_LINE='export DEVICE_CAPABILITIES="$(printf '"'"'%s\n'"'"' $CAPS | sort -u | tr '"'"'\n'"'"' '"'"' '"'"' | sed '"'"'s/[ \t]*$//'"'"')"'
+printf '%s\n' 'CAPS=""' 'add_cap() { CAPS="$CAPS $1"; }' 'add_cap "aarch64"' "$EXPORT_LINE" > "$CAPT/string.orig"
+printf '%s\n' 'CAPS=()' 'CAPS+=("aarch64")' \
+  'export DEVICE_CAPABILITIES="$(printf '"'"'%s\n'"'"' "${CAPS[@]}" | sort -u | tr '"'"'\n'"'"' '"'"' '"'"' | sed '"'"'s/[ \t]*$//'"'"')"' \
+  > "$CAPT/array.orig"
+old_patch() { # $1 = original, $2 = how the old build appended trimui
+  awk -v add="$2" '/^export DEVICE_CAPABILITIES=/ { print "# NX Redux: TrimUI capability (ports opt out with !trimui)"; print "[ \"$CFW_NAME\" = \"TrimUI\" ] && " add } { print }' "$1"
+}
+for plat in tg5040 tg5050; do
+  for kind in string array; do
+    for form in 'CAPS+=("trimui")' 'add_cap "trimui"'; do
+      [ "$kind" = array ] && [ "$form" = 'add_cap "trimui"' ] && continue
+      old_patch "$CAPT/$kind.orig" "$form" > "$CAPT/t.txt"
+      echo cached > "$CAPT/device_info_trimui_trimui_brick.env"
+      (cd "$CAPT" && PATH="$BIN:$PATH" && . "$DIT/fns.$plat.sh" && drop_device_info_trimui_cap "$CAPT/t.txt" && drop_device_info_trimui_cap "$CAPT/t.txt")
+      cmp -s "$CAPT/t.txt" "$CAPT/$kind.orig" && pass "drop $plat $kind [$form]: file restored" || fail "drop $plat $kind [$form]: file differs"
+      got="$(caps_run "$CAPT/t.txt")"
+      [ "$got" = aarch64 ] && pass "drop $plat $kind [$form]: caps '$got'" || fail "drop $plat $kind [$form]: caps '$got'"
+      [ ! -e "$CAPT/device_info_trimui_trimui_brick.env" ] && pass "drop $plat $kind [$form]: probe cache dropped" || fail "drop $plat $kind [$form]: stale cache kept"
+    done
+  done
+  cp "$CAPT/string.orig" "$CAPT/t.txt"; echo cached > "$CAPT/device_info_trimui_trimui_brick.env"
+  (cd "$CAPT" && . "$DIT/fns.$plat.sh" && drop_device_info_trimui_cap "$CAPT/t.txt")
+  cmp -s "$CAPT/t.txt" "$CAPT/string.orig" && [ -e "$CAPT/device_info_trimui_trimui_brick.env" ] \
+    && pass "drop $plat: unpatched file and its cache left alone" || fail "drop $plat: touched an unpatched file"
 done
 
 # ---- 9. ports_launch.sh calls --patch-only only when something is unpatched ---
@@ -339,7 +375,7 @@ for plat in tg5040 tg5050; do
   printf '#!/bin/sh\n# supports --patch-only\necho "$*" >> "%s"\n' "$G/tool.calls" > "$G/sd/Tools/PortMaster.pak/launch.sh"
   GPM="$G/sd/Emus/shared/PortMaster"
   printf '# ---- NX Redux: exFAT/FAT32 compat for port scripts ----\n# ---- %s ----\n' "$(cmark $plat)" > "$GPM/control.txt"
-  printf '# NX Redux: TrimUI capability\nexport DEVICE_CAPABILITIES="x"\n' > "$GPM/device_info.txt"
+  printf '# NX Redux: TrimUI firmware\nexport DEVICE_CAPABILITIES="x"\n' > "$GPM/device_info.txt"
   mkdir -p "$G/sd/.userdata/$plat"; echo 'pcm.nx_game {}' > "$G/sd/.userdata/$plat/.asoundrc"
   [ "$(guard_run $plat)" = 0 ] && pass "guard $plat: all patched -> tool not run" || fail "guard $plat: ran with everything patched"
   cmp -s "$G/sd/.userdata/$plat/.asoundrc" "$G/sd/.userdata/shared/PORTS-portmaster/.asoundrc" \
@@ -355,7 +391,7 @@ for plat in tg5040 tg5050; do
   printf '# ---- NX Redux: exFAT/FAT32 compat for port scripts ----\n# ---- %s ----\n' "$(cmark $plat)" > "$GPM/control.txt"
   printf 'export DEVICE_CAPABILITIES="x"\n' > "$GPM/device_info.txt"
   [ "$(guard_run $plat)" = 1 ] && pass "guard $plat: stock device_info.txt -> --patch-only" || fail "guard $plat: stock device_info.txt not repaired"
-  printf '# NX Redux: TrimUI capability\nexport DEVICE_CAPABILITIES="x"\n' > "$GPM/device_info.txt"
+  printf '# NX Redux: TrimUI firmware\nexport DEVICE_CAPABILITIES="x"\n' > "$GPM/device_info.txt"
   printf 'CUR_TTY="/dev/fd/1"\n' > "$GPM/mod_TrimUI.txt"
   [ "$(guard_run $plat)" = 1 ] && pass "guard $plat: stock mod_TrimUI.txt CUR_TTY -> --patch-only" || fail "guard $plat: stock mod_TrimUI.txt CUR_TTY not repaired"
   rm -f "$GPM/mod_TrimUI.txt"
