@@ -22,7 +22,15 @@ if [ -x "$EMU_DIR/bin/bash" ] &&
     ! /bin/bash --version </dev/null 2>/dev/null | grep -q "GNU bash"; then
     ln -sf "$EMU_DIR/bin/bash" /bin/bash
 fi
-export LD_LIBRARY_PATH="$EMU_DIR/lib/compat:$EMU_DIR/lib:/usr/trimui/lib:$LD_LIBRARY_PATH"
+# SoLoud's "SDL2 (dynamic)" audio backend (current Apotris builds)
+# dlopens the unversioned libSDL2.so, which this firmware lacks (tg5050 ships
+# /usr/lib/libSDL2.so). Without it the game runs silent and segfaults the first
+# time it stops a sound. exFAT can't hold the symlink, so it lives in /tmp,
+# after /usr/trimui/lib so a port's own libSDL2.so still wins.
+NX_SDL_LINK="/tmp/nx_ports_lib"
+[ -e "$NX_SDL_LINK/libSDL2.so" ] ||
+    { mkdir -p "$NX_SDL_LINK" && ln -sf /usr/trimui/lib/libSDL2-2.0.so.0 "$NX_SDL_LINK/libSDL2.so"; }
+export LD_LIBRARY_PATH="$EMU_DIR/lib/compat:$EMU_DIR/lib:/usr/trimui/lib:$NX_SDL_LINK:$LD_LIBRARY_PATH"
 export SSL_CERT_FILE="$EMU_DIR/ssl/certs/ca-certificates.crt"
 export SDL_GAMECONTROLLERCONFIG_FILE="$EMU_DIR/gamecontrollerdb.txt"
 export PYSDL2_DLL_PATH="/usr/trimui/lib"
