@@ -418,6 +418,10 @@ warm_device_info_cache() {
 # at 62% of the intended size. Draw at 800x600 and let SDL scale the frame:
 # 1.28x larger text and layout, still clear of the overlaps the theme has at
 # 640x480 (long Runtime lines run into the port description).
+# Only for releases that build the GUI in the pugwash script itself: newer
+# ones moved it to pylibs/pugwash/app.py and scale fonts per resolution
+# (font-scale[1024x768]), so this would scale them twice; there the anchor
+# line is gone from pugwash and the sed matches nothing, as intended.
 patch_pugwash_scale() {
     case "$DEVICE" in brick|brickpro) ;; *) return 0 ;; esac
     grep -q 'NX Redux: UI scale' "$PM_DIR/pugwash" 2>/dev/null && return 0
