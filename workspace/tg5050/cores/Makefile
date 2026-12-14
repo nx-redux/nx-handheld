@@ -67,7 +67,7 @@ fbneo_REPO = https://github.com/libretro/FBNeo
 fbneo_CORE = fbneo_libretro.so
 fbneo_BUILD_PATH = fbneo/src/burner/libretro
 fbneo_MAKE = make
-fbneo_HASH = d15071abf14191eebb4a5d7c7147398edcf237c8
+fbneo_HASH = 7d4e059d77e13316ae69445082176d246c066e8f
 # the root LICENSE.md only links to this
 fbneo_LICENSE = src/license.txt
 
