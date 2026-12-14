@@ -63,7 +63,7 @@ fi
 PM_TOOL="$SDCARD_PATH/Tools/PortMaster.pak/launch.sh"
 DI="$EMU_DIR/device_info.txt"
 if { { [ -f "$EMU_DIR/control.txt" ] && ! grep -q 'NX Redux: exFAT/FAT32 compat' "$EMU_DIR/control.txt"; } \
-     || { grep -q '^export DEVICE_CAPABILITIES=' "$DI" 2>/dev/null && ! grep -q 'NX Redux: TrimUI capability' "$DI"; } \
+     || { grep -q '^export DEVICE_CAPABILITIES=' "$DI" 2>/dev/null && ! grep -q 'NX Redux: TrimUI firmware' "$DI"; } \
      || grep -q '^CUR_TTY="/dev/fd/1"' "$EMU_DIR/mod_TrimUI.txt" 2>/dev/null; } \
     && [ -f "$PM_TOOL" ] && grep -q -- '--patch-only' "$PM_TOOL"; then
     echo "PortMaster files are unpatched: applying the NxRedux patches"

@@ -383,22 +383,18 @@ patch_device_info_brickpro_sticks() { # $1 = device_info.txt
     grep -q 'NX Redux: Brick Pro sticks' "$1" && rm -f "${1%/*}"/device_info_trimui_*.env
 }
 
-# The 2026.09.19+ probe no longer lists the firmware among the capabilities,
-# so a port its porter marked "!trimui" (known broken on TrimUI) showed up
-# here anyway. Add "trimui" back right before the capability list is
-# exported. The TrimUI probe cache is dropped only when the script is patched.
-patch_device_info_trimui_cap() { # $1 = device_info.txt
-    [ -d /usr/trimui ] || return 0
-    grep -q 'NX Redux: TrimUI capability' "$1" 2>/dev/null && return 0
+# Older builds added "trimui" to the probe's capabilities, so PortMaster hid
+# the ports their porters marked "!trimui". That mark describes the stock
+# TrimUI firmware: with NX Redux's port fixes some of those games run, so they
+# stay listed. Remove the line those builds wrote (array or add_cap form).
+drop_device_info_trimui_cap() { # $1 = device_info.txt
+    grep -q 'NX Redux: TrimUI capability' "$1" 2>/dev/null || return 0
     awk '
-        !done && /^export DEVICE_CAPABILITIES=/ {
-            print "# NX Redux: TrimUI capability (ports opt out with !trimui)"
-            print "[ \"$CFW_NAME\" = \"TrimUI\" ] && CAPS+=(\"trimui\")"
-            done = 1
-        }
-        { print }
+        /NX Redux: TrimUI capability/ { skip = 1; next }
+        skip && /trimui/ { skip = 0; next }
+        { skip = 0; print }
     ' "$1" >"$1.nxtmp" && mv -f "$1.nxtmp" "$1"
-    grep -q 'NX Redux: TrimUI capability' "$1" && rm -f "${1%/*}"/device_info_trimui_*.env
+    rm -f "${1%/*}"/device_info_trimui_*.env
 }
 
 # pugwash runs device_info.txt itself when no probe cache exists, but gives
@@ -462,7 +458,7 @@ EOF
 apply_patches() {
     extract_pylibs
     patch_device_info_trimui "$DI"
-    patch_device_info_trimui_cap "$DI"
+    drop_device_info_trimui_cap "$DI"
     patch_device_info_brickpro_sticks "$DI"
     patch_control_txt
     patch_platform_py
