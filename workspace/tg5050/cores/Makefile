@@ -145,7 +145,7 @@ picodrive_HASH = 9c298c1fe7347a50b07a494cdb8c91d2f9b40c6a
 # cores' stripped size instead of shipping ~13 MB of debug_info.
 genesis_plus_gx_REPO = https://github.com/libretro/Genesis-Plus-GX
 genesis_plus_gx_MAKE = make -f Makefile.libretro platform=unix LDFLAGS=-s
-genesis_plus_gx_HASH = f27655b592ef43f317272d79883bcaa10d3ac8ad
+genesis_plus_gx_HASH = 51348f65738b0c75f4b8b4488fbc67645e3769af
 
 pokemini_REPO = https://github.com/libretro/PokeMini
 pokemini_MAKEFILE = Makefile.libretro
