@@ -99,6 +99,11 @@ cleanup() {
     killall show2.elf 2>/dev/null || true
     kill $SYNC_PID 2>/dev/null || true
     rm -f "$NX_PORTS_ACTIVE" $NX_DPAD_FLAGS
+    # Back to the firmware's pixel alpha (see nx_app_layer_opaque).
+    if [ -f "$NX_APP_LAYER_MARK" ]; then
+        nxlayer.elf alpha 2 255 >/dev/null 2>&1
+        rm -f "$NX_APP_LAYER_MARK"
+    fi
 
     # Mounts the port left under HOME or the ports dir (bind_directories,
     # control.txt's ln fallback, runtime squashfs), deepest first. Left mounted, the next run's
@@ -216,6 +221,17 @@ SHIM
     chmod +x "$NX_PORT_SHIMS/udevadm" && export PATH="$NX_PORT_SHIMS:$PATH"
 }
 
+# The app's display layer blends with per-pixel alpha (alpha_mode 2), so a
+# port whose frame carries alpha 0 shows black though it renders fine
+# (Dusklight, #364). Every port gets the layer opaque (global alpha 255)
+# for its session, as other firmwares scan out; cleanup puts the firmware's
+# mode back. Opaque only differs where alpha is below 255, which over the
+# black below the app layer just darkens: nothing a port means to show.
+NX_APP_LAYER_MARK="/tmp/nx_app_layer_opaque"
+nx_app_layer_opaque() {
+    nxlayer.elf alpha 1 255 && touch "$NX_APP_LAYER_MARK"
+}
+
 # Per-port workarounds live in the system's copy of this catalog,
 # pak/port_fixes/<name>.sh, so a system update refreshes them. Each file
 # defines <name>_pre, run before the port, and may define <name>_retry, run
@@ -296,6 +312,7 @@ main() {
 
     add_input_udev_rule
     add_udevadm_shim
+    nx_app_layer_opaque
     run_port_fixes pre
 
     # Start power button sleep/poweroff handler

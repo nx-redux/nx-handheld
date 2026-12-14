@@ -17,6 +17,7 @@ endif
 all:
 ifeq ($(PLATFORM), tg5040)
 	cd ./$(PLATFORM)/rfkill && make all
+	cd ./$(PLATFORM)/nxlayer && make all
 	cd ./$(PLATFORM)/btmanager && make all
 	cd ./$(PLATFORM)/poweroff_next/ && make
 endif
@@ -85,6 +86,7 @@ clean:
 	cd ./all/show2/ && make clean
 ifeq ($(PLATFORM), tg5040)
 	cd ./$(PLATFORM)/rfkill && make clean
+	cd ./$(PLATFORM)/nxlayer && make clean
 	cd ./$(PLATFORM)/btmanager && make clean
 	cd ./$(PLATFORM)/poweroff_next/ && make clean
 endif

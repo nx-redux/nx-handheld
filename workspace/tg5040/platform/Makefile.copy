@@ -8,6 +8,8 @@ $(PLATFORM):
 	cp ./workspace/$@/other/unzip60/unzip ./build/BOOT/common/$@/
 	# rfkill
 	cp ./workspace/$@/rfkill/rfkill.elf ./build/SYSTEM/$@/bin/
+	# nxlayer (display layer alpha mode, for ports that draw with alpha 0)
+	cp ./workspace/$@/nxlayer/nxlayer.elf ./build/SYSTEM/$@/bin/
 	# bluetooth (platform-specific pakz, only included in tg5040 release zip)
 	mkdir -p ./build/PAKZ/$@
 	cp ./workspace/$@/btmanager/nextui.upgrade_bluez.pakz ./build/PAKZ/$@/nextui.upgrade_bluez.tg5040.pakz
