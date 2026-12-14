@@ -30,7 +30,10 @@ fi
 NX_SDL_LINK="/tmp/nx_ports_lib"
 [ -e "$NX_SDL_LINK/libSDL2.so" ] ||
     { mkdir -p "$NX_SDL_LINK" && ln -sf /usr/trimui/lib/libSDL2-2.0.so.0 "$NX_SDL_LINK/libSDL2.so"; }
-export LD_LIBRARY_PATH="$EMU_DIR/lib/compat:$EMU_DIR/lib:/usr/trimui/lib:$NX_SDL_LINK:$LD_LIBRARY_PATH"
+# portslib: libraries newer than this firmware's that only ports get: SQLite
+# 3.46 (firmware 3.12; Dusklight needs 3.24+, tg5050's own 3.38 is enough).
+# A port's own bundled copy, prepended by its script, still wins.
+export LD_LIBRARY_PATH="$EMU_DIR/lib/compat:$SHARED_SYSTEM_PATH/portslib:$EMU_DIR/lib:/usr/trimui/lib:$NX_SDL_LINK:$LD_LIBRARY_PATH"
 export SSL_CERT_FILE="$EMU_DIR/ssl/certs/ca-certificates.crt"
 export SDL_GAMECONTROLLERCONFIG_FILE="$EMU_DIR/gamecontrollerdb.txt"
 export PYSDL2_DLL_PATH="/usr/trimui/lib"
