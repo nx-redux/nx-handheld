@@ -13,6 +13,9 @@
 # Game Volume control. Only on the speaker, and only while nothing else holds
 # it open (background music): a second dmix can't open a busy device, so then
 # the shared one stays.
+# The dmix runs at the game's own 44.1 kHz: at the firmware's 48 kHz, ALSA's
+# plug resampled every sample with its linear converter, heard as static
+# over the music and effects (the machismo build of the port).
 mina_pre() {
     grep -q 'MinaTheHollower' "$ROM_PATH" 2>/dev/null || return 0
     [ -e /proc/asound/audiocodec ] || return 0
@@ -22,7 +25,7 @@ mina_pre() {
     # new one beside it, then rebind.
     { cat "$NX_ASOUND_DEST" && cat <<'EOF'
 # ---- NX Redux: Mina the Hollower 512-frame speaker dmix ----
-pcm.nx_mina_dmix { type plug; slave.pcm { type dmix; ipc_key 0x4e584d; ipc_perm 0666; slave { pcm "hw:audiocodec,0"; format S16_LE; rate 48000; period_size 512; buffer_size 4096; } } }
+pcm.nx_mina_dmix { type plug; slave.pcm { type dmix; ipc_key 0x4e584d; ipc_perm 0666; slave { pcm "hw:audiocodec,0"; format S16_LE; rate 44100; period_size 512; buffer_size 4096; } } }
 pcm.nx_mina_game { type softvol; slave.pcm "nx_mina_dmix"; control { name "Game Volume"; card audiocodec; } }
 pcm.!default { type asym; playback.pcm "nx_mina_game"; capture.pcm "Capture"; }
 EOF
