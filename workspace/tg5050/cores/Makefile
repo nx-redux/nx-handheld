@@ -106,7 +106,7 @@ gpsp_DEPS = $(wildcard ../../all/cores/sio_lockstep/*.c ../../all/cores/sio_lock
 mednafen_supafaust_REPO = https://github.com/libretro/supafaust
 mednafen_supafaust_HASH = 642d1d1b6684aa7e306a02a89885f3f5456a5157
 
-mgba_HASH = 7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6
+mgba_HASH = 0756cfb071bf1031b60777cfa02efa360a015c32
 # Upstream builds the libretro core with CMake only (8940477), via a build script
 # like flycast/ppsspp. The real link cable (all/cores/patches/mgba/001) compiles in
 # the same lockstep state machine as gpSP, and the Wi-Fi link (003) gpSP's
