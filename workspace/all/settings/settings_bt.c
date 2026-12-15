@@ -7,8 +7,8 @@
 #include "settings_bt.h"
 #include "defines.h"
 #include "api.h"
-#include "ui_accent.h"
 #include "ui_list.h"
+#include "settings_rows.h"
 
 // ============================================
 // BT Device Info (attached to user_data)
@@ -201,7 +201,7 @@ static void build_bt_device_options(BtDeviceOptions* opts, BtDeviceInfo* info) {
 		if (info->connected) {
 			opts->items[idx] = (SettingItem){
 				.name = "Disconnect",
-				.desc = "Disconnect from this device",
+				.desc = "",
 				.type = ITEM_BUTTON,
 				.visible = 1,
 				.on_press = bt_action_disconnect,
@@ -210,7 +210,7 @@ static void build_bt_device_options(BtDeviceOptions* opts, BtDeviceInfo* info) {
 		} else {
 			opts->items[idx] = (SettingItem){
 				.name = "Connect",
-				.desc = "Connect to this paired device",
+				.desc = "",
 				.type = ITEM_BUTTON,
 				.visible = 1,
 				.on_press = bt_action_connect,
@@ -220,7 +220,7 @@ static void build_bt_device_options(BtDeviceOptions* opts, BtDeviceInfo* info) {
 
 		opts->items[idx] = (SettingItem){
 			.name = "Unpair",
-			.desc = "Remove pairing with this device",
+			.desc = "Forget this device; pair it again to use it.",
 			.type = ITEM_BUTTON,
 			.visible = 1,
 			.on_press = bt_action_unpair,
@@ -229,7 +229,7 @@ static void build_bt_device_options(BtDeviceOptions* opts, BtDeviceInfo* info) {
 	} else {
 		opts->items[idx] = (SettingItem){
 			.name = "Pair",
-			.desc = "Pair with this device",
+			.desc = "",
 			.type = ITEM_BUTTON,
 			.visible = 1,
 			.on_press = bt_action_pair,
@@ -288,35 +288,24 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 		return;
 
 	TTF_Font* f = font.small;
-	SDL_Color text_color = UI_getListTextColor(selected);
+	SDL_Color text_color = UI_getListTextColor(0); // the list text on the plate too
 
 	// Status label
 	const char* status = info->connected ? "Connected"
 						 : info->paired	 ? "Paired"
 										 : "Available";
 
-	// Device name (truncate first so we know the label width for pills)
+	// Device name (fitted before the icons on the right)
 	char truncated[256];
-	int max_text_w = w - SCALE1(BUTTON_PADDING * 2) - SCALE1(48); // room for status + icons
+	int max_text_w = w - NX_DP(SETTINGS_ROW_INSET_DP) * 2 - SCALE1(48); // room for status + icons
 	const char* display_name = info->name[0] ? info->name : info->addr;
 	GFX_truncateText(f, display_name, truncated, sizeof(truncated), max_text_w, 0);
 
-	// Draw 2-layer selection pill
-	if (selected) {
-		// Layer 1: full-width background
-		SDL_Rect row_rect = {x, y, w, h};
-		GFX_blitPillColor(ASSET_BUTTON, screen, &row_rect, THEME_COLOR2, RGB_WHITE);
-
-		// Layer 2: label-width pill on top
-		int text_w_px, text_h_px;
-		GFX_measureText(f, truncated, &text_w_px, &text_h_px);
-		int label_pill_w = text_w_px + SCALE1(BUTTON_PADDING * 2);
-		SDL_Rect label_rect = {x, y, label_pill_w, h};
-		GFX_blitPillColor(ASSET_BUTTON, screen, &label_rect, UI_accentMapped(screen->format), RGB_WHITE);
-	}
+	// No pill: the Settings rows draw the selected row's plate behind this (settings_rows.c)
+	(void)selected;
 
 	// Device name text
-	int text_x = x + SCALE1(BUTTON_PADDING);
+	int text_x = x + NX_DP(SETTINGS_ROW_INSET_DP);
 	int text_y = y + (h - TTF_FontHeight(f)) / 2;
 
 	SDL_Surface* text_surf = GFX_renderText(f, truncated, text_color);
@@ -326,10 +315,10 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 	}
 
 	// Right side: status label + icons
-	int right_x = x + w - SCALE1(BUTTON_PADDING);
+	int right_x = x + w - NX_DP(SETTINGS_ROW_INSET_DP);
 
 	// Status label (right-aligned, like cycle values)
-	SDL_Color status_color = selected ? COLOR_WHITE : UI_getListTextColor(0);
+	SDL_Color status_color = UI_getListTextColor(0);
 	int val_text_y = y + (h - TTF_FontHeight(font.tiny)) / 2;
 	SDL_Surface* val_surf = GFX_renderText(font.tiny, status, status_color);
 	if (val_surf) {
@@ -571,7 +560,7 @@ SettingsPage* bt_page_create(void) {
 	// BT toggle
 	page->items[BT_IDX_TOGGLE] = (SettingItem){
 		.name = "Bluetooth",
-		.desc = "Enable or disable Bluetooth",
+		.desc = "",
 		.type = ITEM_CYCLE,
 		.visible = 1,
 		.labels = on_off_labels,
@@ -583,7 +572,7 @@ SettingsPage* bt_page_create(void) {
 	// BT diagnostics
 	page->items[BT_IDX_DIAG] = (SettingItem){
 		.name = "Bluetooth diagnostics",
-		.desc = "Enable Bluetooth diagnostic logging",
+		.desc = "Log Bluetooth activity for troubleshooting.",
 		.type = ITEM_CYCLE,
 		.visible = 1,
 		.labels = on_off_labels,

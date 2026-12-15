@@ -92,11 +92,11 @@ SettingsPage* audio_page_create(void) {
 	}
 
 	page->items[AUDIO_IDX_OUTPUT] = (SettingItem)ITEM_STATIC_INIT(
-		"Output", "Current audio sink and sample rate", audio_get_output);
+		"Output", "Where the sound plays and at what sample rate.", audio_get_output);
 
 	page->items[AUDIO_IDX_VOLUME] = (SettingItem){
 		.name = "Volume",
-		.desc = "Speaker volume",
+		.desc = "",
 		.type = ITEM_CYCLE,
 		.visible = 1,
 		.labels = volume_labels,
@@ -109,7 +109,7 @@ SettingsPage* audio_page_create(void) {
 
 	page->items[AUDIO_IDX_NEGOTIATION] = (SettingItem){
 		.name = "Rate negotiation",
-		.desc = "Auto matches the output device's preferred sample rate",
+		.desc = "Auto matches the output device's preferred sample rate.",
 		.type = ITEM_CYCLE,
 		.visible = 1,
 		.labels = neg_labels,
@@ -121,8 +121,8 @@ SettingsPage* audio_page_create(void) {
 	};
 
 	page->items[AUDIO_IDX_BTRATE] = (SettingItem){
-		.name = "Bluetooth max sampling rate",
-		.desc = "Cap the sample rate used for Bluetooth audio",
+		.name = "Bluetooth max sample rate",
+		.desc = "The highest sample rate sent to Bluetooth audio.",
 		.type = ITEM_CYCLE,
 		.visible = 1,
 		.labels = rate_labels,

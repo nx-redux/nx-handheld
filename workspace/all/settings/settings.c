@@ -222,7 +222,7 @@ static const char* progress_duration_labels[] = {"Off", "1s", "2s", "3s", "4s", 
 
 /* Default view */
 static int default_view_values[] = {SCREEN_GAMELIST, SCREEN_GAMESWITCHER};
-static const char* default_view_labels[] = {"Content List", "Game Switcher"};
+static const char* default_view_labels[] = {"Content list", "Game Switcher"};
 #define DEFAULT_VIEW_COUNT 2
 
 /* Game switcher games */
@@ -273,42 +273,53 @@ static int exposure_values[] = {-4, -3, -2, -1, 0, 1, 2, 3, 4, 5};
 static int on_off_values[] = {0, 1};
 
 
-/* Main menu tab and game list styles for the Layouts page: the main-menu tabs offer List, Grid, Carousel and
+/* Main menu tab and game list styles for the Layouts pages: the main-menu tabs offer List, Grid, Carousel and
    Minimal (MENUSTYLE_MAIN_COUNT), game lists those and Backdrop (MENUSTYLE_GAMELIST_COUNT) */
 static const char* menu_style_labels[] = {"List", "Grid", "Carousel", "Minimal"};
 static int menu_style_values[] = {MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_MINIMAL};
 static const char* game_list_style_labels[] = {"List", "Grid", "Carousel", "Backdrop", "Minimal"};
 static int game_list_style_values[] = {MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_BACKDROP,
 									   MENU_STYLE_MINIMAL};
-/* Carousel / Backdrop orientation rows: each sits directly under its style row and shows only while that style
-   has an orientation (sync_layouts_rows) */
+/* A tab's Carousel orientation */
 static const char* orient_labels[] = {"Horizontal", "Vertical"};
 static int orient_values[] = {MENU_ORIENT_HORIZONTAL, MENU_ORIENT_VERTICAL};
-static SettingItem* menu_orient_items[MENU_CAT_COUNT] = {NULL};
-/* Each tab's layout row (and the Consoles background row): shown only while that tab is (sync_layouts_rows) */
-static SettingItem* menu_style_items[MENU_CAT_COUNT] = {NULL};
-static SettingItem* menu_controller_item = NULL;
-static SettingsPage layouts_page; // defined with the page below (sync_layouts_rows clamps its scroll)
-static SettingItem* game_list_orient_item = NULL;
-/* Game lists' Vertical alignment: under their orientation row, shown only while they draw Vertical */
-static const char* valign_labels[] = {"Left", "Right"};
-static int valign_values[] = {MENU_VALIGN_LEFT, MENU_VALIGN_RIGHT};
-static SettingItem* game_list_valign_item = NULL;
-/* Game lists' List art and Backdrop art: under their alignment row, each shown only while they draw its style */
+/* The game lists' Carousel / Backdrop orientation: three values over the stored orientation and vertical alignment
+   (MenuStyle_orient3) */
+static const char* orient3_labels[] = {"Horizontal", "Vertical left", "Vertical right"};
+static int orient3_values[] = {MENU_ORIENT3_HORIZONTAL, MENU_ORIENT3_VLEFT, MENU_ORIENT3_VRIGHT};
 static const char* list_art_labels[] = {"Screenshot", "Mix", "3D box art", "2D box art", "Wheel", "None"};
 static int list_art_values[] = {GAME_LIST_ART_SCREENSHOT, GAME_LIST_ART_MIX, GAME_LIST_ART_BOXART3D,
 								GAME_LIST_ART_BOXART2D, GAME_LIST_ART_WHEEL, GAME_LIST_ART_NONE};
-static SettingItem* list_art_item = NULL;
 static const char* backdrop_art_labels[] = {"3D box art", "2D box art", "Wheel"};
 static int backdrop_art_values[] = {BACKDROP_ART_BOXART3D, BACKDROP_ART_BOXART2D, BACKDROP_ART_WHEEL};
-static SettingItem* backdrop_art_item = NULL;
 static const char* hide_show_labels[] = {"Hide", "Show"};
-/* The Home tab's layout: under the "Home tab" row, shown only while the tab is */
-// in the display order of the other tabs' rows (List, Grid, Carousel), then Home's own Minimal; the stored values stay
-// as they are
+/* The Home tab's layout, in the display order of the other tabs' rows (List, Grid, Carousel), then Home's own
+   Minimal; the stored values stay as they are */
 static const char* home_style_labels[] = {"List", "Grid", "Carousel", "Minimal"};
 static int home_style_values[] = {HOME_STYLE_LIST, HOME_STYLE_GRID, HOME_STYLE_CAROUSEL, HOME_STYLE_MINIMAL};
-static SettingItem* home_style_item = NULL;
+/* Game Switcher layout */
+static const char* switcher_layout_labels[] = {"Full screen", "List"};
+static int switcher_layout_values[] = {SWITCHER_LAYOUT_FULL, SWITCHER_LAYOUT_LIST};
+
+/* Layouts: the root page (TABS: one row per tab; EVERY PAGE: Top row, Button hints, Game Switcher, Default view) and
+   a page per row. The rows a page shows depend on the settings (sync_layouts_rows): a hidden tab's page keeps only
+   Visible (the Games page keeps everything: every game list follows it); a layout's own options follow a group label
+   named after it (none for a layout without options); the hint rows show while Button hints is Show. */
+static SettingsPage layouts_page;
+static SettingsPage layouts_home_page;
+static SettingsPage layouts_games_page;
+static SettingsPage layouts_tab_pages[MENU_CAT_COUNT]; // Consoles, Collections, Tools
+static SettingsPage layouts_toprow_page;
+static SettingsPage layouts_hints_page;
+static SettingsPage layouts_switcher_page;
+/* The rows sync_layouts_rows shows and hides */
+static SettingItem* games_style_label = NULL; // CAROUSEL / BACKDROP / LIST over the game lists' layout options
+static SettingItem* games_orient_item = NULL;
+static SettingItem* games_backdrop_art_item = NULL;
+static SettingItem* games_list_art_item = NULL;
+static SettingItem* tab_carousel_label[MENU_CAT_COUNT] = {NULL}; // CAROUSEL over a tab's Orientation
+static SettingItem* tab_orient_item[MENU_CAT_COUNT] = {NULL};
+static SettingItem* consoles_bg_item = NULL; // the Consoles tab's Background: its List and Carousel draw it
 
 // "Vibration strength": values are libmsettings rumble_strength levels
 // (vib_levels.h); 0 = Normal is the default and sits in the middle of the UI.
@@ -645,24 +656,10 @@ static void reset_menu_transitions(void) {
 	CFG_setMenuTransitions(CFG_DEFAULT_SHOWMENUTRANSITIONS);
 }
 
-/* Show each orientation row only while its style has an orientation (a main-menu Carousel; a game-list Carousel or
-   Backdrop), the game lists' alignment row only while they draw Vertical, their List art row only while they draw
-   List, their Backdrop art row only while they draw Backdrop, and a tab's layout, orientation and controller rows only
-   while that tab is shown. Each row sits under the row that shows it (its style row, its tab row) and the page
-   selection is a visible index, so a row that appears or disappears under the row being cycled leaves the highlight on
-   that row. */
-static int layouts_rows_shown(void) {
-	int n = game_list_orient_item && game_list_orient_item->visible ? 1 : 0;
-	n += game_list_valign_item && game_list_valign_item->visible ? 1 : 0;
-	n += list_art_item && list_art_item->visible ? 1 : 0;
-	n += backdrop_art_item && backdrop_art_item->visible ? 1 : 0;
-	n += home_style_item && home_style_item->visible ? 1 : 0;
-	n += menu_controller_item && menu_controller_item->visible ? 1 : 0;
-	for (int c = 0; c < MENU_CAT_COUNT; c++) {
-		n += menu_orient_items[c] && menu_orient_items[c]->visible ? 1 : 0;
-		n += menu_style_items[c] && menu_style_items[c]->visible ? 1 : 0;
-	}
-	return n;
+/* A tab's page with the tab hidden keeps only its first row, Visible */
+static void show_tab_rows(SettingsPage* page, bool shown) {
+	for (int i = 1; i < page->item_count; i++)
+		page->items[i].visible = shown ? 1 : 0;
 }
 
 static bool layouts_tab_shown(int cat) {
@@ -671,35 +668,98 @@ static bool layouts_tab_shown(int cat) {
 										 : CFG_getShowTools();
 }
 
-/* Rows that disappear shorten the page: a window scrolled to its end would end past the last row (an empty slot under
-   it). Moving the window up by the rows gone keeps it within the list (it ended at or before the old last row); the
-   list's own scroll (UI_adjustListScroll) then keeps the highlight in view, which never ends it past the last row
-   either. The page selection is a visible index and a cycled style row's orientation row sits under it, so the
-   highlight stays on that style row. Rows that appear leave no gap: nothing to do. */
+/* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; a tab's
+   Orientation and its CAROUSEL label only while it is a Carousel; the game lists' layout label named after their
+   layout (CAROUSEL, BACKDROP or LIST; none for Grid and Minimal, which have no options) over its rows (Orientation
+   for Carousel and Backdrop, Backdrop art, List art); the hint rows while Button hints is Show. Each row sits under the
+   row that shows it and a page's selection is a visible index, so a row that appears or disappears under the row
+   being cycled leaves the highlight on that row. */
 static void sync_layouts_rows(void) {
-	int before = layouts_rows_shown();
-	for (int c = 0; c < MENU_CAT_COUNT; c++) {
-		bool tab = layouts_tab_shown(c);
-		if (menu_style_items[c])
-			menu_style_items[c]->visible = tab ? 1 : 0;
-		if (menu_orient_items[c])
-			menu_orient_items[c]->visible = tab && MenuStyle_mainMenuHasOrient(CFG_getMenuStyle(c)) ? 1 : 0;
+	if (!layouts_home_page.items)
+		return; // the pages are being built
+	show_tab_rows(&layouts_home_page, CFG_getShowHome());
+
+	int style = CFG_getGameListStyle();
+	bool list = style == MENU_STYLE_LIST, backdrop = style == MENU_STYLE_BACKDROP;
+	bool has_orient = MenuStyle_gameListHasOrient(style) != 0;
+	if (games_style_label) {
+		games_style_label->visible = has_orient || list ? 1 : 0;
+		games_style_label->name = list ? "List" : (backdrop ? "Backdrop" : "Carousel");
 	}
-	if (menu_controller_item)
-		menu_controller_item->visible = CFG_getShowEmulators() ? 1 : 0;
-	if (game_list_orient_item)
-		game_list_orient_item->visible = MenuStyle_gameListHasOrient(CFG_getGameListStyle()) ? 1 : 0;
-	if (game_list_valign_item)
-		game_list_valign_item->visible = CFG_getGameListOrientEffective() == MENU_ORIENT_VERTICAL ? 1 : 0;
-	if (list_art_item)
-		list_art_item->visible = CFG_getGameListStyle() == MENU_STYLE_LIST ? 1 : 0;
-	if (backdrop_art_item)
-		backdrop_art_item->visible = CFG_getGameListStyle() == MENU_STYLE_BACKDROP ? 1 : 0;
-	if (home_style_item)
-		home_style_item->visible = CFG_getShowHome() ? 1 : 0;
-	int gone = before - layouts_rows_shown();
-	if (gone > 0 && layouts_page.scroll > 0)
-		layouts_page.scroll = layouts_page.scroll > gone ? layouts_page.scroll - gone : 0;
+	if (games_orient_item)
+		games_orient_item->visible = has_orient ? 1 : 0;
+	if (games_backdrop_art_item)
+		games_backdrop_art_item->visible = backdrop ? 1 : 0;
+	if (games_list_art_item)
+		games_list_art_item->visible = list ? 1 : 0;
+
+	for (int c = 0; c < MENU_CAT_COUNT; c++) {
+		bool shown = layouts_tab_shown(c);
+		show_tab_rows(&layouts_tab_pages[c], shown);
+		bool carousel = shown && MenuStyle_mainMenuHasOrient(CFG_getMenuStyle(c));
+		if (tab_carousel_label[c])
+			tab_carousel_label[c]->visible = carousel ? 1 : 0;
+		if (tab_orient_item[c])
+			tab_orient_item[c]->visible = carousel ? 1 : 0;
+	}
+	if (consoles_bg_item) {
+		// the controller, background or nothing: only the List and the Carousel draw it (Grid and Minimal don't)
+		int st = CFG_getMenuStyle(MENU_CAT_CONSOLES);
+		consoles_bg_item->visible =
+			layouts_tab_shown(MENU_CAT_CONSOLES) && (st == MENU_STYLE_LIST || st == MENU_STYLE_CAROUSEL) ? 1 : 0;
+	}
+
+	for (int i = 1; i < layouts_hints_page.item_count; i++)
+		layouts_hints_page.items[i].visible = CFG_getButtonHints() ? 1 : 0;
+
+	/* No scroll fix-up for rows that went: the Settings rows scroll by pixels and clamp the scroll to the page's
+	   height every frame (SR_keepInView), so a page never ends past its last row. */
+}
+
+/* The label of a stored value (the first label when it isn't one of the values) */
+static const char* label_for(const char** labels, const int* values, int count, int v) {
+	for (int i = 0; i < count; i++)
+		if (values[i] == v)
+			return labels[i];
+	return labels[0];
+}
+
+/* The Layouts rows' summaries: a tab's layout, or Hidden */
+static const char* summary_home(void) {
+	return CFG_getShowHome() ? label_for(home_style_labels, home_style_values, HOME_STYLE_COUNT, CFG_getHomeStyle())
+							 : "Hidden";
+}
+static const char* summary_games(void) {
+	return CFG_getShowGames() ? label_for(game_list_style_labels, game_list_style_values, MENUSTYLE_GAMELIST_COUNT,
+										  CFG_getGameListStyle())
+							  : "Hidden";
+}
+static const char* summary_tab(int cat) {
+	return layouts_tab_shown(cat) ? label_for(menu_style_labels, menu_style_values, MENUSTYLE_MAIN_COUNT,
+											  CFG_getMenuStyle(cat))
+								  : "Hidden";
+}
+static const char* summary_consoles(void) {
+	return summary_tab(MENU_CAT_CONSOLES);
+}
+static const char* summary_collections(void) {
+	return summary_tab(MENU_CAT_COLLECTIONS);
+}
+static const char* summary_tools(void) {
+	return summary_tab(MENU_CAT_TOOLS);
+}
+/* Top row: Show when its rows all show, Hide when none does, else Custom */
+static const char* summary_top_row(void) {
+	bool tabs = CFG_getTabsShow(), title = CFG_getPageTitle();
+	if (tabs != title)
+		return "Custom";
+	return tabs ? "Show" : "Hide";
+}
+static const char* summary_button_hints(void) {
+	return CFG_getButtonHints() ? "Show" : "Hide";
+}
+static const char* summary_switcher(void) {
+	return label_for(switcher_layout_labels, switcher_layout_values, SWITCHER_LAYOUT_COUNT, CFG_getSwitcherLayout());
 }
 
 /* Main menu tab styles and orientations, getter/setter/reset triples per category */
@@ -740,24 +800,19 @@ static void reset_game_list_style(void) {
 	CFG_setGameListStyle(CFG_DEFAULT_GAMELISTSTYLE);
 	sync_layouts_rows();
 }
-static int get_game_list_orient(void) {
-	return CFG_getGameListOrient();
+/* Orientation (Horizontal, Vertical left, Vertical right): stored as the orientation and the vertical alignment */
+static int get_game_list_orient3(void) {
+	return MenuStyle_orient3(CFG_getGameListOrient(), CFG_getGameListVAlign());
 }
-static void set_game_list_orient(int v) {
-	CFG_setGameListOrient(v);
-	sync_layouts_rows();
+static void set_game_list_orient3(int v) {
+	int orient, valign;
+	MenuStyle_fromOrient3(v, &orient, &valign);
+	CFG_setGameListOrient(orient);
+	if (orient == MENU_ORIENT_VERTICAL) // Horizontal keeps the stored side for when it stands on end again
+		CFG_setGameListVAlign(valign);
 }
-static void reset_game_list_orient(void) {
+static void reset_game_list_orient3(void) {
 	CFG_setGameListOrient(CFG_DEFAULT_GAMELISTORIENT);
-	sync_layouts_rows();
-}
-static int get_game_list_valign(void) {
-	return CFG_getGameListVAlign();
-}
-static void set_game_list_valign(int v) {
-	CFG_setGameListVAlign(v);
-}
-static void reset_game_list_valign(void) {
 	CFG_setGameListVAlign(CFG_DEFAULT_GAMELISTVALIGN);
 }
 static int get_list_art(void) {
@@ -779,31 +834,58 @@ static void reset_backdrop_art(void) {
 	CFG_setBackdropArt(CFG_DEFAULT_BACKDROPART);
 }
 
-/* Show Tools */
-static int get_show_tools(void) {
-	return CFG_getShowTools() ? 1 : 0;
-}
-static void set_show_tools(int v) {
-	CFG_setShowTools(v != 0);
-	sync_layouts_rows();
-}
-static void reset_show_tools(void) {
-	CFG_setShowTools(CFG_DEFAULT_SHOWTOOLS);
-	sync_layouts_rows();
-}
+/* Show/hide getter, setter and reset triples over a bool setting; _sync re-syncs the Layouts rows after a change */
+#define BOOL_CALLBACKS(_name, _get, _set, _default, _sync) \
+	static int get_##_name(void) {                         \
+		return _get() ? 1 : 0;                             \
+	}                                                      \
+	static void set_##_name(int v) {                       \
+		_set(v != 0);                                      \
+		if (_sync)                                         \
+			sync_layouts_rows();                           \
+	}                                                      \
+	static void reset_##_name(void) {                      \
+		_set(_default);                                    \
+		if (_sync)                                         \
+			sync_layouts_rows();                           \
+	}
+BOOL_CALLBACKS(show_tools, CFG_getShowTools, CFG_setShowTools, CFG_DEFAULT_SHOWTOOLS, 1)
+BOOL_CALLBACKS(show_home, CFG_getShowHome, CFG_setShowHome, CFG_DEFAULT_SHOWHOME, 1)
+BOOL_CALLBACKS(show_games, CFG_getShowGames, CFG_setShowGames, CFG_DEFAULT_SHOWGAMES, 0)
+BOOL_CALLBACKS(show_collections, CFG_getShowCollections, CFG_setShowCollections, CFG_DEFAULT_SHOWCOLLECTIONS, 1)
+BOOL_CALLBACKS(show_emulators, CFG_getShowEmulators, CFG_setShowEmulators, CFG_DEFAULT_SHOWEMULATORS, 1)
+BOOL_CALLBACKS(tabs_show, CFG_getTabsShow, CFG_setTabsShow, CFG_DEFAULT_TABSSHOW, 0)
+BOOL_CALLBACKS(page_title, CFG_getPageTitle, CFG_setPageTitle, CFG_DEFAULT_PAGETITLE, 0)
+BOOL_CALLBACKS(button_hints, CFG_getButtonHints, CFG_setButtonHints, CFG_DEFAULT_BUTTONHINTS, 1)
+BOOL_CALLBACKS(title_name, CFG_getTitleName, CFG_setTitleName, CFG_DEFAULT_TITLENAME, 0)
+BOOL_CALLBACKS(title_count, CFG_getTitleCount, CFG_setTitleCount, CFG_DEFAULT_TITLECOUNT, 0)
+BOOL_CALLBACKS(home_stats, CFG_getHomeStats, CFG_setHomeStats, CFG_DEFAULT_HOMESTATS, 0)
+BOOL_CALLBACKS(grid_ring, CFG_getGridRing, CFG_setGridRing, CFG_DEFAULT_GRIDRING, 0)
+BOOL_CALLBACKS(a_resumes, CFG_getAResumes, CFG_setAResumes, CFG_DEFAULT_ARESUMES, 0)
 
-/* Show Home */
-static int get_show_home(void) {
-	return CFG_getShowHome() ? 1 : 0;
-}
-static void set_show_home(int v) {
-	CFG_setShowHome(v != 0);
-	sync_layouts_rows();
-}
-static void reset_show_home(void) {
-	CFG_setShowHome(CFG_DEFAULT_SHOWHOME);
-	sync_layouts_rows();
-}
+/* A page's INFO toggles (Achievements, Play time) */
+#define INFO_CALLBACKS(_name, _page)                  \
+	static int get_##_name##_ach(void) {              \
+		return CFG_getInfoAch(_page) ? 1 : 0;         \
+	}                                                 \
+	static void set_##_name##_ach(int v) {            \
+		CFG_setInfoAch(_page, v != 0);                \
+	}                                                 \
+	static void reset_##_name##_ach(void) {           \
+		CFG_setInfoAch(_page, CFG_DEFAULT_INFOACH);   \
+	}                                                 \
+	static int get_##_name##_time(void) {             \
+		return CFG_getInfoTime(_page) ? 1 : 0;        \
+	}                                                 \
+	static void set_##_name##_time(int v) {           \
+		CFG_setInfoTime(_page, v != 0);               \
+	}                                                 \
+	static void reset_##_name##_time(void) {          \
+		CFG_setInfoTime(_page, CFG_DEFAULT_INFOTIME); \
+	}
+INFO_CALLBACKS(home_info, INFO_PAGE_HOME)
+INFO_CALLBACKS(games_info, INFO_PAGE_GAMES)
+INFO_CALLBACKS(switcher_info, INFO_PAGE_SWITCHER)
 
 /* Home layout */
 static int get_home_style(void) {
@@ -829,31 +911,7 @@ static void reset_console_art(void) {
 	CFG_setConsoleArt(CFG_DEFAULT_CONSOLEART);
 }
 
-/* Extra info */
-static int get_extra_info(void) {
-	return CFG_getExtraInfo() ? 1 : 0;
-}
-static void set_extra_info(int v) {
-	CFG_setExtraInfo(v != 0);
-}
-static void reset_extra_info(void) {
-	CFG_setExtraInfo(CFG_DEFAULT_EXTRAINFO);
-}
-
-/* Grid selection ring */
-static int get_grid_ring(void) {
-	return CFG_getGridRing() ? 1 : 0;
-}
-static void set_grid_ring(int v) {
-	CFG_setGridRing(v != 0);
-}
-static void reset_grid_ring(void) {
-	CFG_setGridRing(CFG_DEFAULT_GRIDRING);
-}
-
 /* Game Switcher layout */
-static const char* switcher_layout_labels[] = {"Full screen", "List"};
-static int switcher_layout_values[] = {SWITCHER_LAYOUT_FULL, SWITCHER_LAYOUT_LIST};
 static int get_switcher_layout(void) {
 	return CFG_getSwitcherLayout();
 }
@@ -862,54 +920,6 @@ static void set_switcher_layout(int v) {
 }
 static void reset_switcher_layout(void) {
 	CFG_setSwitcherLayout(CFG_DEFAULT_SWITCHERLAYOUT);
-}
-
-/* Page title */
-static int get_page_title(void) {
-	return CFG_getPageTitle() ? 1 : 0;
-}
-static void set_page_title(int v) {
-	CFG_setPageTitle(v != 0);
-}
-static void reset_page_title(void) {
-	CFG_setPageTitle(CFG_DEFAULT_PAGETITLE);
-}
-
-/* Button hints */
-static int get_button_hints(void) {
-	return CFG_getButtonHints() ? 1 : 0;
-}
-static void set_button_hints(int v) {
-	CFG_setButtonHints(v != 0);
-}
-static void reset_button_hints(void) {
-	CFG_setButtonHints(CFG_DEFAULT_BUTTONHINTS);
-}
-
-/* Show collection */
-static int get_show_collections(void) {
-	return CFG_getShowCollections() ? 1 : 0;
-}
-static void set_show_collections(int v) {
-	CFG_setShowCollections(v != 0);
-	sync_layouts_rows();
-}
-static void reset_show_collections(void) {
-	CFG_setShowCollections(CFG_DEFAULT_SHOWCOLLECTIONS);
-	sync_layouts_rows();
-}
-
-/* Show emulator folders*/
-static int get_show_emulators(void) {
-	return CFG_getShowEmulators() ? 1 : 0;
-}
-static void set_show_emulators(int v) {
-	CFG_setShowEmulators(v != 0);
-	sync_layouts_rows();
-}
-static void reset_show_emulators(void) {
-	CFG_setShowEmulators(CFG_DEFAULT_SHOWEMULATORS);
-	sync_layouts_rows();
 }
 
 
@@ -1319,10 +1329,6 @@ static const char* get_about_busybox(void) {
 	return about_busybox_version;
 }
 // MiSans' license requires the software itself to say it uses MiSans
-static const char* get_about_font(void) {
-	return "MiSans by Xiaomi";
-}
-
 static void init_about_info(void) {
 	/* NxRedux version: read from version.txt and format as "tag (name-hash)" */
 	char version_path[MAX_PATH];
@@ -1401,19 +1407,26 @@ static void init_about_info(void) {
 // ============================================
 
 #define MAX_APPEARANCE_ITEMS 28
-#define MAX_LAYOUTS_ITEMS 28
+#define MAX_LAYOUTS_ITEMS 14	 // the root: 12 rows
+#define MAX_LAYOUTS_SUB_ITEMS 14 // a Layouts page's rows (the Games page has the most: 12)
 #define MAX_DISPLAY_ITEMS 8
-#define MAX_SYSTEM_ITEMS 24
+#define MAX_SYSTEM_ITEMS 28
 #define MAX_FN_ITEMS 20
 #define MAX_FNKEY_ITEMS 3
 #define MAX_NOTIFY_ITEMS 8
-#define MAX_ABOUT_ITEMS 8
+#define MAX_ABOUT_ITEMS 16
 #define MAX_SIMPLE_MODE_ITEMS 2
 #define MAX_SHORTCUT_ITEMS (SHORTCUT_COUNT + 1)
 #define MAX_MAIN_ITEMS 18
 
 static SettingItem appearance_items[MAX_APPEARANCE_ITEMS];
 static SettingItem layouts_items[MAX_LAYOUTS_ITEMS];
+static SettingItem layouts_home_items[MAX_LAYOUTS_SUB_ITEMS];
+static SettingItem layouts_games_items[MAX_LAYOUTS_SUB_ITEMS];
+static SettingItem layouts_tab_items[MENU_CAT_COUNT][MAX_LAYOUTS_SUB_ITEMS];
+static SettingItem layouts_toprow_items[MAX_LAYOUTS_SUB_ITEMS];
+static SettingItem layouts_hints_items[MAX_LAYOUTS_SUB_ITEMS];
+static SettingItem layouts_switcher_items[MAX_LAYOUTS_SUB_ITEMS];
 static SettingItem display_items[MAX_DISPLAY_ITEMS];
 static SettingItem system_items[MAX_SYSTEM_ITEMS];
 static SettingItem fn_items[MAX_FN_ITEMS];
@@ -1425,7 +1438,6 @@ static SettingItem simple_mode_items[MAX_SIMPLE_MODE_ITEMS];
 static SettingItem main_items[MAX_MAIN_ITEMS];
 
 static SettingsPage appearance_page;
-static SettingsPage layouts_page;
 static SettingsPage display_page;
 static SettingsPage system_page;
 static SettingsPage fn_page;
@@ -1520,9 +1532,9 @@ static void shortcuts_save(void) {
 	if (!EmuShortcuts_write(shortcuts_path, shortcut_labels))
 		LOG_error("Failed to write %s\n", shortcuts_path);
 }
-// LEFT/RIGHT (auto-repeat included) only mark the file dirty; it is written
-// when the page closes or Settings exits, so a held direction doesn't sync the
-// SD card on every step. A capture, a clear or a reset writes right away.
+// A change through the setter only marks the file dirty; it is written when the
+// page closes or Settings exits. A capture, a clear or a reset writes right away
+// (capture rows no longer step with LEFT/RIGHT, so those are the only changes).
 static void shortcuts_flush(void) {
 	if (shortcuts_dirty)
 		shortcuts_save();
@@ -1556,8 +1568,8 @@ static void shortcut_set(int id, int label) {
 	if (label < 0 || label >= SHORTCUT_LABEL_COUNT)
 		label = 0;
 	if (shortcut_taken(label, id)) {
-		// step past taken ones the way LEFT/RIGHT (or L1/R1's bigger, wrapping
-		// step) came; NONE is never taken, so this stops
+		// step past taken ones in the direction the new label lies from the old
+		// (a captured or reset label that is taken); NONE is never taken, so this stops
 		int fwd = (label - shortcut_labels[id] + SHORTCUT_LABEL_COUNT) % SHORTCUT_LABEL_COUNT <= SHORTCUT_LABEL_COUNT / 2;
 		while (shortcut_taken(label, id))
 			label = (label + (fwd ? 1 : SHORTCUT_LABEL_COUNT - 1)) % SHORTCUT_LABEL_COUNT;
@@ -1827,24 +1839,38 @@ static void reset_fn_keys_page(void) {
 // Reset button callbacks (reference pages)
 // ============================================
 
-// Reset the Layouts page. Defaults can show or hide rows (orientations, a tab's rows) above the selected row, so the
-// highlight is kept on the same item (the "Reset to defaults" row when pressed there) by re-mapping it to its new
-// visible index.
-// When the reset hides that row, the highlight goes to the nearest visible row above it (the first row if none).
+// Reset Layouts: every row of the root page and of each page under it. Defaults can show or hide rows (a tab's rows,
+// a layout's options) above a page's selected row, so each page's highlight is kept on the same item (on the root,
+// the "Reset to defaults" row) by re-mapping it to its new visible index. When the reset hides that row, the highlight
+// goes to the nearest selectable row above it, never a group label (the page's first selectable row if none).
+static SettingsPage* const layouts_all_pages[] = {
+	&layouts_page, &layouts_home_page, &layouts_games_page, &layouts_tab_pages[MENU_CAT_CONSOLES],
+	&layouts_tab_pages[MENU_CAT_COLLECTIONS], &layouts_tab_pages[MENU_CAT_TOOLS], &layouts_toprow_page,
+	&layouts_hints_page, &layouts_switcher_page};
+#define LAYOUTS_PAGE_COUNT ((int)(sizeof(layouts_all_pages) / sizeof(layouts_all_pages[0])))
+
 static void reset_layouts_items(void) {
-	SettingItem* sel = settings_page_visible_item(&layouts_page, layouts_page.selected);
-	settings_page_reset_all(&layouts_page); // style and tab resets re-sync the rows they show
+	SettingItem* sel[LAYOUTS_PAGE_COUNT];
+	for (int p = 0; p < LAYOUTS_PAGE_COUNT; p++)
+		sel[p] = settings_page_visible_item(layouts_all_pages[p], layouts_all_pages[p]->selected);
+	for (int p = 0; p < LAYOUTS_PAGE_COUNT; p++)
+		settings_page_reset_all(layouts_all_pages[p]); // style, tab and hint resets re-sync the rows they show
 	sync_layouts_rows();
-	if (sel) {
-		int vis = -1;
-		for (int actual = (int)(sel - layouts_page.items); actual >= 0 && vis < 0; actual--)
-			vis = settings_page_actual_to_visible(&layouts_page, actual);
-		layouts_page.selected = vis >= 0 ? vis : 0;
+	for (int p = 0; p < LAYOUTS_PAGE_COUNT; p++) {
+		SettingsPage* page = layouts_all_pages[p];
+		if (sel[p]) {
+			int vis = -1;
+			for (int actual = (int)(sel[p] - page->items); actual >= 0 && vis < 0; actual--)
+				if (page->items[actual].type != ITEM_SECTION)
+					vis = settings_page_actual_to_visible(page, actual);
+			page->selected = vis >= 0 ? vis : 0;
+			settings_page_settle(page);
+		}
+		// rows came and went: the old window could now end past the last row (an empty slot under it). From the top,
+		// the list's own scroll (UI_scrollKeepClear) brings the highlight into view, a row clear of the bottom fade,
+		// never past the last row.
+		page->scroll = 0;
 	}
-	// rows came and went: the old window could now end past the last row (an empty slot under it). From the top,
-	// the list's own scroll (UI_adjustListScroll) brings the highlight into view with the window ending on it at
-	// the latest, never past the last row.
-	layouts_page.scroll = 0;
 }
 static void reset_appearance_page(void) {
 	if (!confirm_reset_page())
@@ -1959,129 +1985,211 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	int idx;
 
 	// ============================
-	// Layouts page (main page category)
+	// Layouts pages (main page category)
 	// ============================
+	// One page per tab, then the pages for every page (Top row, Button hints, Game Switcher). A changes a row by
+	// its control (a switch flips, others edit or pick: SR_padA). A page's rows show and hide with the settings
+	// (sync_layouts_rows, run once the pages are built).
+#define LAYOUTS_ROW(_items, _label, _desc, _labels, _count, _values, _get, _set, _reset)                \
+	do {                                                                                                \
+		_items[idx] = (SettingItem)ITEM_CYCLE_INIT(_label, _desc, _labels, _count, _values, _get, _set, \
+												   _reset);                                             \
+		_items[idx++].a_cycles = 1; /* was: A steps it; the Settings rows now act by the control */     \
+	} while (0)
+#define LAYOUTS_SHOW_ROW(_items, _label, _desc, _name) \
+	LAYOUTS_ROW(_items, _label, _desc, hide_show_labels, 2, on_off_values, get_##_name, set_##_name, reset_##_name)
+#define LAYOUTS_LABEL(_items, _label) (_items[idx++] = (SettingItem)ITEM_SECTION_INIT(_label))
+	// the row just added keeps its description for the X help card only (none under it)
+#define LAYOUTS_HELP_ONLY(_items) (_items[idx - 1].desc_in_help = 1)
+	// the row just added: its short description, under it when the whole one doesn't fit
+#define LAYOUTS_SHORT(_items, _text) (_items[idx - 1].desc_short = (_text))
+
+	// Home: Visible, Layout; INFO
 	idx = 0;
-	// Grouped by what they shape: each tab's show row, then its layout, orientation and background rows (shown only
-	// while the tab is, sync_layouts_rows), then the game lists' rows, then the rows for everything, then the boot view
-	// and the Game Switcher.
-#define LAYOUTS_CYCLE_ROW(_label, _desc, _labels, _count, _values, _get, _set, _reset)                 \
-	do {                                                                                               \
-		layouts_items[idx] =                                                                           \
-			(SettingItem)ITEM_CYCLE_INIT(_label, _desc, _labels, _count, _values, _get, _set, _reset); \
-		layouts_items[idx++].a_cycles = 1; /* A flips it too, as LEFT and RIGHT */                     \
-	} while (0)
-	// Each "<tab> orientation" row sits directly under its layout row (sync_layouts_rows shows it)
-#define LAYOUTS_ORIENT_ROW(_slot, _label, _desc, _get, _set, _reset)                                  \
-	do {                                                                                              \
-		_slot = &layouts_items[idx];                                                                  \
-		LAYOUTS_CYCLE_ROW(_label, _desc, orient_labels, MENU_ORIENT_COUNT, orient_values, _get, _set, \
-						  _reset);                                                                    \
-	} while (0)
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Home tab", "Show the Home tab. It still shows when no other tab does.",
-		hide_show_labels, 2, on_off_values, get_show_home, set_show_home, reset_show_home);
-	home_style_item = &layouts_items[idx];
-	LAYOUTS_CYCLE_ROW(
-		"Home layout",
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Visible", "Show the Home tab. It still shows when no other tab does.",
+					 show_home);
+	LAYOUTS_ROW(
+		layouts_home_items, "Layout",
 		"List: Continue, games and tools in one list. Grid: Continue beside tools, games below. Carousel: games in a row, tools below. Minimal: big names, the selected one lit.",
 		home_style_labels, HOME_STYLE_COUNT, home_style_values, get_home_style, set_home_style, reset_home_style);
+	LAYOUTS_HELP_ONLY(layouts_home_items);
+	LAYOUTS_LABEL(layouts_home_items, "Info");
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Achievements", "A game's achievements on Home.", home_info_ach);
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Play time", "A game's play time on Home.", home_info_time);
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "Home's strip of this month's play.", home_stats);
+	init_page(&layouts_home_page, "Layouts | Home", layouts_home_items, idx, 0);
 
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Consoles tab", "Show the Consoles tab.",
-		hide_show_labels, 2, on_off_values, get_show_emulators, set_show_emulators, reset_show_emulators);
-	menu_style_items[MENU_CAT_CONSOLES] = &layouts_items[idx];
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Consoles layout", "How the Consoles tab draws.",
-		menu_style_labels, MENUSTYLE_MAIN_COUNT, menu_style_values, get_menu_style_consoles, set_menu_style_consoles, reset_menu_style_consoles);
-	LAYOUTS_ORIENT_ROW(menu_orient_items[MENU_CAT_CONSOLES], "Consoles orientation",
-					   "Whether the Consoles carousel runs across or down.",
-					   get_menu_orient_consoles, set_menu_orient_consoles, reset_menu_orient_consoles);
-	menu_controller_item = &layouts_items[idx];
-	LAYOUTS_CYCLE_ROW(
-		"Consoles background",
-		"What shows with the Consoles tab: each console's controller, your own background pictures (bg.png), "
-		"or nothing.",
-		console_art_labels, CONSOLE_ART_COUNT, console_art_values, get_console_art, set_console_art, reset_console_art);
+	// Games: Visible, Layout; the layout's options under its name; PAGE TITLE; INFO. Hidden, only the tab goes: every
+	// console's and collection's game list still follows the rows.
+	idx = 0;
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Visible",
+					 "Show the Games tab, every game in one list. Game lists keep the rows below.", show_games);
+	LAYOUTS_SHORT(layouts_games_items, "Show the Games tab.");
+	LAYOUTS_ROW(layouts_games_items, "Layout", "Also every console's and collection's game list.",
+				game_list_style_labels, MENUSTYLE_GAMELIST_COUNT, game_list_style_values, get_game_list_style,
+				set_game_list_style, reset_game_list_style);
+	LAYOUTS_HELP_ONLY(layouts_games_items);
+	layouts_games_items[idx - 1].segments = 1; // its five layouts side by side, as Home's four
+	games_style_label = &layouts_games_items[idx];
+	LAYOUTS_LABEL(layouts_games_items, "Carousel"); // named after the layout (sync_layouts_rows)
+	games_orient_item = &layouts_games_items[idx];
+	LAYOUTS_ROW(layouts_games_items, "Orientation",
+				"Whether the row runs across, or stands on end at the left or the right.", orient3_labels,
+				MENU_ORIENT3_COUNT, orient3_values, get_game_list_orient3, set_game_list_orient3,
+				reset_game_list_orient3);
+	LAYOUTS_SHORT(layouts_games_items, "Which way the row runs.");
+	games_backdrop_art_item = &layouts_games_items[idx];
+	LAYOUTS_ROW(layouts_games_items, "Backdrop art",
+				"The pictures in the Backdrop's row. 2D box art and Wheel come from Artwork Manager > Settings.",
+				backdrop_art_labels, BACKDROP_ART_COUNT, backdrop_art_values, get_backdrop_art, set_backdrop_art,
+				reset_backdrop_art);
+	LAYOUTS_SHORT(layouts_games_items, "The pictures in the Backdrop's row.");
+	games_list_art_item = &layouts_games_items[idx];
+	LAYOUTS_ROW(layouts_games_items, "List art",
+				"The picture behind the List. Mix, 2D box art and Wheel come from Artwork Manager > Settings. None "
+				"shows a plain list with no picture or background.",
+				list_art_labels, GAME_LIST_ART_COUNT, list_art_values, get_list_art, set_list_art, reset_list_art);
+	LAYOUTS_SHORT(layouts_games_items, "The picture behind the List.");
+	LAYOUTS_LABEL(layouts_games_items, "Page title");
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Name", "The list's name in its title.", title_name);
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Count", "The selected game's place in the list, as in 3 / 15.",
+					 title_count);
+	LAYOUTS_LABEL(layouts_games_items, "Info");
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Achievements", "A game's achievements in the game lists.", games_info_ach);
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Play time", "A game's play time in the game lists.", games_info_time);
+	init_page(&layouts_games_page, "Layouts | Games", layouts_games_items, idx, 0);
 
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Collections tab", "Show the Collections tab.",
-		hide_show_labels, 2, on_off_values, get_show_collections, set_show_collections, reset_show_collections);
-	menu_style_items[MENU_CAT_COLLECTIONS] = &layouts_items[idx];
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Collections layout", "How the Collections tab draws.",
-		menu_style_labels, MENUSTYLE_MAIN_COUNT, menu_style_values, get_menu_style_collections, set_menu_style_collections, reset_menu_style_collections);
-	LAYOUTS_ORIENT_ROW(menu_orient_items[MENU_CAT_COLLECTIONS], "Collections orientation",
-					   "Whether the Collections carousel runs across or down.",
-					   get_menu_orient_collections, set_menu_orient_collections, reset_menu_orient_collections);
+	// Consoles, Collections, Tools: Visible, Layout; CAROUSEL: Orientation; the Consoles' Background (no label)
+	{
+		static const struct {
+			int cat;
+			const char* title;
+			const char* visible_desc;
+			const char* layout_desc;
+			const char* orient_desc;
+			int (*get_style)(void);
+			void (*set_style)(int);
+			void (*reset_style)(void);
+			int (*get_orient)(void);
+			void (*set_orient)(int);
+			void (*reset_orient)(void);
+		} tabs[] = {
+			{MENU_CAT_CONSOLES, "Layouts | Consoles", "Show the Consoles tab.", "How the Consoles tab draws.",
+			 "Whether the Consoles carousel runs across or down.", get_menu_style_consoles, set_menu_style_consoles,
+			 reset_menu_style_consoles, get_menu_orient_consoles, set_menu_orient_consoles,
+			 reset_menu_orient_consoles},
+			{MENU_CAT_COLLECTIONS, "Layouts | Collections", "Show the Collections tab.",
+			 "How the Collections tab draws.", "Whether the Collections carousel runs across or down.",
+			 get_menu_style_collections, set_menu_style_collections, reset_menu_style_collections,
+			 get_menu_orient_collections, set_menu_orient_collections, reset_menu_orient_collections},
+			{MENU_CAT_TOOLS, "Layouts | Tools", "Show the Tools tab.", "How the Tools tab draws.",
+			 "Whether the Tools carousel runs across or down.", get_menu_style_tools, set_menu_style_tools,
+			 reset_menu_style_tools, get_menu_orient_tools, set_menu_orient_tools, reset_menu_orient_tools},
+		};
+		for (int t = 0; t < (int)(sizeof(tabs) / sizeof(tabs[0])); t++) {
+			int c = tabs[t].cat;
+			SettingItem* items = layouts_tab_items[c];
+			idx = 0;
+			if (c == MENU_CAT_CONSOLES)
+				LAYOUTS_SHOW_ROW(items, "Visible", tabs[t].visible_desc, show_emulators);
+			else if (c == MENU_CAT_COLLECTIONS)
+				LAYOUTS_SHOW_ROW(items, "Visible", tabs[t].visible_desc, show_collections);
+			else
+				LAYOUTS_SHOW_ROW(items, "Visible", tabs[t].visible_desc, show_tools);
+			LAYOUTS_ROW(items, "Layout", tabs[t].layout_desc, menu_style_labels, MENUSTYLE_MAIN_COUNT,
+						menu_style_values, tabs[t].get_style, tabs[t].set_style, tabs[t].reset_style);
+			LAYOUTS_HELP_ONLY(items);
+			tab_carousel_label[c] = &items[idx];
+			LAYOUTS_LABEL(items, "Carousel");
+			tab_orient_item[c] = &items[idx];
+			LAYOUTS_ROW(items, "Orientation", tabs[t].orient_desc, orient_labels, MENU_ORIENT_COUNT, orient_values,
+						tabs[t].get_orient, tabs[t].set_orient, tabs[t].reset_orient);
+			LAYOUTS_HELP_ONLY(items);
+			if (c == MENU_CAT_CONSOLES) {
+				consoles_bg_item = &items[idx];
+				LAYOUTS_ROW(items, "Background",
+							"What shows with the Consoles tab: each console's controller, your own background "
+							"pictures (bg.png), or nothing.",
+							console_art_labels, CONSOLE_ART_COUNT, console_art_values, get_console_art,
+							set_console_art, reset_console_art);
+				LAYOUTS_HELP_ONLY(items);
+			}
+			init_page(&layouts_tab_pages[c], tabs[t].title, items, idx, 0);
+		}
+	}
 
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Tools tab", "Show the Tools tab.",
-		hide_show_labels, 2, on_off_values, get_show_tools, set_show_tools, reset_show_tools);
-	menu_style_items[MENU_CAT_TOOLS] = &layouts_items[idx];
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Tools layout", "How the Tools tab draws.",
-		menu_style_labels, MENUSTYLE_MAIN_COUNT, menu_style_values, get_menu_style_tools, set_menu_style_tools, reset_menu_style_tools);
-	LAYOUTS_ORIENT_ROW(menu_orient_items[MENU_CAT_TOOLS], "Tools orientation",
-					   "Whether the Tools carousel runs across or down.",
-					   get_menu_orient_tools, set_menu_orient_tools, reset_menu_orient_tools);
+	// Top row: Tabs, Page title
+	idx = 0;
+	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Tabs", "The tab names. Hidden, L1/R1 still switch tabs.", tabs_show);
+	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Page title", "The page titles. The status icons always show.",
+					 page_title);
+	init_page(&layouts_toprow_page, "Layouts | Top row", layouts_toprow_items, idx, 0);
 
-	layouts_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Game lists layout", "How a console's or collection's games draw.",
-		game_list_style_labels, MENUSTYLE_GAMELIST_COUNT, game_list_style_values, get_game_list_style, set_game_list_style, reset_game_list_style);
-	LAYOUTS_ORIENT_ROW(game_list_orient_item, "Game lists orientation",
-					   "Whether a game list's carousel or backdrop runs across or down.",
-					   get_game_list_orient, set_game_list_orient, reset_game_list_orient);
-	game_list_valign_item = &layouts_items[idx];
-	LAYOUTS_CYCLE_ROW(
-		"Game lists alignment", "Which side a vertical game list's stack sits on; its details take the other side.",
-		valign_labels, MENU_VALIGN_COUNT, valign_values, get_game_list_valign, set_game_list_valign,
-		reset_game_list_valign);
-	list_art_item = &layouts_items[idx];
-	LAYOUTS_CYCLE_ROW(
-		"List art",
-		"The picture behind the List. Mix, 2D box art and Wheel come from Artwork Manager > Settings. None shows a "
-		"plain list with no picture or background.",
-		list_art_labels, GAME_LIST_ART_COUNT, list_art_values, get_list_art, set_list_art, reset_list_art);
-	backdrop_art_item = &layouts_items[idx];
-	LAYOUTS_CYCLE_ROW(
-		"Backdrop art", "The pictures in the Backdrop's row. 2D box art and Wheel come from Artwork Manager > Settings.",
-		backdrop_art_labels, BACKDROP_ART_COUNT, backdrop_art_values, get_backdrop_art, set_backdrop_art,
-		reset_backdrop_art);
-#undef LAYOUTS_ORIENT_ROW
+	// Button hints: Button hints, then its hints under it while it shows
+	idx = 0;
+	LAYOUTS_SHOW_ROW(layouts_hints_items, "Button hints",
+					 "The button hints at the bottom. Hidden, a List shows a game's info there.", button_hints);
+	LAYOUTS_SHORT(layouts_hints_items, "The button hints at the bottom.");
+	LAYOUTS_SHOW_ROW(layouts_hints_items, "Recent hint", "The SELECT recent games hint on the main menu.",
+					 show_recent_hint);
+	LAYOUTS_SHOW_ROW(layouts_hints_items, "Search hint", "The START search hint on the main menu.", show_search_hint);
+	LAYOUTS_SHOW_ROW(layouts_hints_items, "Netplay hint", "The Y netplay hint in game lists and search.",
+					 show_netplay_hint);
+	for (int i = 1; i < idx; i++)
+		layouts_hints_items[i].indent = 1;
+	init_page(&layouts_hints_page, "Layouts | Button hints", layouts_hints_items, idx, 0);
 
-	LAYOUTS_CYCLE_ROW(
-		"Grid selection ring", "A ring in the Main color around the selected item in every Grid layout.",
-		on_off_labels, 2, on_off_values, get_grid_ring, set_grid_ring, reset_grid_ring);
-	LAYOUTS_CYCLE_ROW(
-		"Extra info", "A game's play time and achievements, in the menus and the Game Switcher.",
-		hide_show_labels, 2, on_off_values, get_extra_info, set_extra_info, reset_extra_info);
-	LAYOUTS_CYCLE_ROW(
-		"Top bar", "Page titles, Home's stats and the console's name. The status icons always show.",
-		hide_show_labels, 2, on_off_values, get_page_title, set_page_title, reset_page_title);
-	LAYOUTS_CYCLE_ROW(
-		"Bottom bar", "The tabs and the button hints. Hidden, L1/R1 still switch tabs; Lists show play time there.",
-		hide_show_labels, 2, on_off_values, get_button_hints, set_button_hints, reset_button_hints);
-	LAYOUTS_CYCLE_ROW(
-		"Default view", "The initial view to show on boot",
-		default_view_labels, DEFAULT_VIEW_COUNT, default_view_values, get_default_view, set_default_view,
-		reset_default_view);
-	LAYOUTS_CYCLE_ROW(
-		"Game Switcher layout",
-		"Full screen: one game's resume frame at a time. List: the recent games as a list, the selected one's resume "
-		"frame behind it.",
-		switcher_layout_labels, SWITCHER_LAYOUT_COUNT, switcher_layout_values, get_switcher_layout,
-		set_switcher_layout, reset_switcher_layout);
-	LAYOUTS_CYCLE_ROW(
-		"Game Switcher games", "Which recently played games appear in the Game Switcher.",
-		switcher_games_labels, SWITCHER_GAMES_COUNT, switcher_games_values, get_switcher_resumable_only,
-		set_switcher_resumable_only, reset_switcher_resumable_only);
-#undef LAYOUTS_CYCLE_ROW
-	sync_layouts_rows();
+	// Game Switcher: Layout, Games; INFO
+	idx = 0;
+	LAYOUTS_ROW(layouts_switcher_items, "Layout",
+				"Full screen: one game's resume frame at a time. List: the recent games as a list, the selected "
+				"one's resume frame behind it.",
+				switcher_layout_labels, SWITCHER_LAYOUT_COUNT, switcher_layout_values, get_switcher_layout,
+				set_switcher_layout, reset_switcher_layout);
+	LAYOUTS_SHORT(layouts_switcher_items, "How the Game Switcher shows your games.");
+	LAYOUTS_ROW(layouts_switcher_items, "Games", "Which recently played games appear in the Game Switcher.",
+				switcher_games_labels, SWITCHER_GAMES_COUNT, switcher_games_values, get_switcher_resumable_only,
+				set_switcher_resumable_only, reset_switcher_resumable_only);
+	LAYOUTS_LABEL(layouts_switcher_items, "Info");
+	LAYOUTS_SHOW_ROW(layouts_switcher_items, "Achievements", "A game's achievements in the Game Switcher.",
+					 switcher_info_ach);
+	LAYOUTS_SHOW_ROW(layouts_switcher_items, "Play time", "A game's play time in the Game Switcher.",
+					 switcher_info_time);
+	init_page(&layouts_switcher_page, "Layouts | Game Switcher", layouts_switcher_items, idx, 0);
+
+	// The root: TABS, a row per tab with its layout (or Hidden); EVERY PAGE; Default view; Reset to defaults
+	idx = 0;
+#define LAYOUTS_PAGE_ROW(_label, _desc, _page, _summary)                                    \
+	do {                                                                                    \
+		layouts_items[idx] = (SettingItem)ITEM_SUBMENU_INIT(_label, _desc, _page);          \
+		layouts_items[idx++].get_display = _summary; /* the page's summary, as its value */ \
+	} while (0)
+	LAYOUTS_LABEL(layouts_items, "Tabs");
+	// the tabs: their names only
+	LAYOUTS_PAGE_ROW("Home", "", &layouts_home_page, summary_home);
+	LAYOUTS_PAGE_ROW("Games", "", &layouts_games_page, summary_games);
+	LAYOUTS_PAGE_ROW("Consoles", "", &layouts_tab_pages[MENU_CAT_CONSOLES], summary_consoles);
+	LAYOUTS_PAGE_ROW("Collections", "", &layouts_tab_pages[MENU_CAT_COLLECTIONS], summary_collections);
+	LAYOUTS_PAGE_ROW("Tools", "", &layouts_tab_pages[MENU_CAT_TOOLS], summary_tools);
+	LAYOUTS_LABEL(layouts_items, "Every page");
+	LAYOUTS_PAGE_ROW("Top row", "The tab names and the page titles.", &layouts_toprow_page, summary_top_row);
+	LAYOUTS_PAGE_ROW("Button hints", "The button hints at the bottom and which ones show.", &layouts_hints_page,
+					 summary_button_hints);
+	LAYOUTS_PAGE_ROW("Game Switcher", "How the Game Switcher draws and what it shows.", &layouts_switcher_page,
+					 summary_switcher);
+	LAYOUTS_ROW(layouts_items, "Default view", "The initial view to show on boot.", default_view_labels,
+				DEFAULT_VIEW_COUNT, default_view_values, get_default_view, set_default_view, reset_default_view);
 	layouts_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
-		"Reset to defaults", "Resets all options in this menu to their default values.",
+		"Reset to defaults", "Resets every option in Layouts, on all its pages, to its default value.",
 		reset_layouts_page);
 	init_page(&layouts_page, "Settings | Layouts", layouts_items, idx, 0);
+#undef LAYOUTS_PAGE_ROW
+#undef LAYOUTS_LABEL
+#undef LAYOUTS_HELP_ONLY
+#undef LAYOUTS_SHORT
+#undef LAYOUTS_SHOW_ROW
+#undef LAYOUTS_ROW
+	sync_layouts_rows();
 
 	// ============================
 	// Appearance page
@@ -2124,15 +2232,10 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show 24h time format", "Show clock in the 24hrs time format",
 		on_off_labels, 2, on_off_values, get_clock24h, set_clock24h, reset_clock24h);
-	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Show search hint", "Show the START search button hint on the main menu",
-		on_off_labels, 2, on_off_values, get_show_search_hint, set_show_search_hint, reset_show_search_hint);
-	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Show recent hint", "Show the SELECT recent games button hint on the main menu",
-		on_off_labels, 2, on_off_values, get_show_recent_hint, set_show_recent_hint, reset_show_recent_hint);
-	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Show netplay hint", "Show the Y netplay button hint in game lists and search",
-		on_off_labels, 2, on_off_values, get_show_netplay_hint, set_show_netplay_hint, reset_show_netplay_hint);
+	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
+		"Grid selection ring", "A ring in the Main color around the selected item in every Grid layout.",
+		on_off_labels, 2, on_off_values, get_grid_ring, set_grid_ring, reset_grid_ring);
+	appearance_items[idx++].a_cycles = 1; // was: A flips it; the Settings rows now act by the control (a switch flips)
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show menu animations", "Enable or disable menu animations",
 		on_off_labels, 2, on_off_values, get_menu_animations, set_menu_animations, reset_menu_animations);
@@ -2153,28 +2256,28 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	idx = 0;
 	if (has_display_hw(dev)) {
 		display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Brightness", "Display brightness (0 to 10)",
+			"Brightness", "",
 			brightness_labels, BRIGHTNESS_LABEL_COUNT, NULL, get_brightness, set_brightness, reset_brightness);
 
 		if (has_color_temp(dev)) {
 			display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Color temperature", "Color temperature (0 to 40)",
+				"Color temperature", "",
 				colortemp_labels, COLORTEMP_LABEL_COUNT, NULL, get_colortemp, set_colortemp, reset_colortemp);
 		}
 	}
 
 	if (has_contrast_sat(dev)) {
 		display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Contrast", "Contrast enhancement (-4 to 5)",
+			"Contrast", "",
 			contrast_labels, CONTRAST_LABEL_COUNT, contrast_values, get_contrast, set_contrast, reset_contrast);
 		display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Saturation", "Saturation enhancement (-5 to 5)",
+			"Saturation", "",
 			saturation_labels, SATURATION_LABEL_COUNT, saturation_values, get_saturation, set_saturation, reset_saturation);
 	}
 
 	if (has_exposure(dev)) {
 		display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Exposure", "Exposure enhancement (-4 to 5)",
+			"Exposure", "",
 			exposure_labels, EXPOSURE_LABEL_COUNT, exposure_values, get_exposure, set_exposure, reset_exposure);
 	}
 
@@ -2187,72 +2290,84 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// System page
 	// ============================
 	idx = 0;
+	// Power, Controls, Date and time, Games; then the maintenance rows
+	bool power_rows = has_power_mgmt(dev) || has_active_cooling(dev);
+	if (power_rows)
+		system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Power");
 	if (has_power_mgmt(dev)) {
 		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Screen timeout", "Period of inactivity before screen turns off (0-600s)",
+			"Screen timeout", "How long the screen stays on with nothing pressed.",
 			screen_timeout_labels, SCREEN_TIMEOUT_COUNT, screen_timeout_values, get_screen_timeout, set_screen_timeout, reset_screen_timeout);
 		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Suspend timeout", "Time before device goes to sleep after screen is off (5-600s)",
+			"Suspend timeout", "How long after the screen turns off the device sleeps.",
 			sleep_timeout_labels, SLEEP_TIMEOUT_COUNT, sleep_timeout_values, get_suspend_timeout, set_suspend_timeout, reset_suspend_timeout);
 	}
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Haptic feedback", "Enable or disable haptic feedback on certain actions in the OS",
-		on_off_labels, 2, on_off_values, get_haptics, set_haptics, reset_haptics);
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Vibration strength", "How hard the motor rumbles in games and for haptic feedback",
-		rumble_strength_labels, 3, rumble_strength_values, get_rumble_strength, set_rumble_strength, reset_rumble_strength);
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Button layout", "Xbox puts A at the bottom and B on the right. The quick menu (OSD) follows after a restart",
-		button_layout_labels, 2, button_layout_values, get_button_layout, set_button_layout, reset_button_layout);
-	hint_labels_item = &system_items[idx];
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Hint labels", "What the A/B/X/Y hints show when Xbox layout is on. Applies as soon as you leave Settings",
-		hint_labels_labels, 2, hint_labels_values, get_hint_labels, set_hint_labels, reset_hint_labels);
-	sync_hint_labels_visibility();
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Set time and date automatically", "Sync time via NTP (requires internet)",
-		on_off_labels, 2, on_off_values, get_ntp, set_ntp, reset_ntp);
-	system_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
-		"Set time and date manually", "Adjust date and time using the clock editor",
-		launch_clock_adjustment);
-
-	if (tz_count > 0) {
-		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Time zone", "Your time zone",
-			tz_labels, tz_count, tz_values, get_timezone, set_timezone, reset_timezone);
-	}
-
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Save format", "The save format to use.",
-		save_format_labels, SAVE_FORMAT_COUNT, save_format_values, get_save_format, set_save_format, reset_save_format);
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Save state format", "The save state format to use.",
-		state_format_labels, STATE_FORMAT_COUNT, state_format_values, get_state_format, set_state_format, reset_state_format);
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Use extracted file name", "Use the extracted file name instead of the archive name.",
-		on_off_labels, 2, on_off_values, get_use_extracted_filename, set_use_extracted_filename, reset_use_extracted_filename);
-
 	if (has_power_mgmt(dev) && (dev->platform == PLAT_TG5040 || dev->platform == PLAT_TG5050)) {
 		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 			"Safe poweroff", "Bypasses the stock shutdown procedure to avoid the \"limbo bug\".",
 			on_off_labels, 2, on_off_values, get_power_off_protection, set_power_off_protection, reset_power_off_protection);
 	}
+	if (has_active_cooling(dev)) {
+		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Fan speed", "",
+			fan_speed_labels, FAN_SPEED_COUNT, fan_speed_values, get_fan_speed, set_fan_speed, reset_fan_speed);
+	}
 
+	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Controls");
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Haptic feedback", "A short vibration on some menu actions.",
+		on_off_labels, 2, on_off_values, get_haptics, set_haptics, reset_haptics);
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Vibration strength", "How hard the motor rumbles in games and for haptic feedback.",
+		rumble_strength_labels, 3, rumble_strength_values, get_rumble_strength, set_rumble_strength, reset_rumble_strength);
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Button layout", "Xbox puts A at the bottom and B on the right. The quick menu (OSD) follows after a restart.",
+		button_layout_labels, 2, button_layout_values, get_button_layout, set_button_layout, reset_button_layout);
+	system_items[idx - 1].desc_short = "Where A and B sit on the pad.";
+	hint_labels_item = &system_items[idx];
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Hint labels", "What the A/B/X/Y hints show when Xbox layout is on. Applies as soon as you leave Settings.",
+		hint_labels_labels, 2, hint_labels_values, get_hint_labels, set_hint_labels, reset_hint_labels);
+	system_items[idx - 1].desc_short = "What the button hints show with the Xbox layout.";
+	sync_hint_labels_visibility();
+
+	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Date and time");
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Set automatically", "Takes the time from the internet over Wi-Fi.",
+		on_off_labels, 2, on_off_values, get_ntp, set_ntp, reset_ntp);
+	system_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
+		"Set manually", "Opens the clock editor.",
+		launch_clock_adjustment);
+	if (tz_count > 0) {
+		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Time zone", "",
+			tz_labels, tz_count, tz_values, get_timezone, set_timezone, reset_timezone);
+	}
+
+	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Games");
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"A resumes", "A resumes a game with a save state. Off: A starts it fresh.",
+		on_off_labels, 2, on_off_values, get_a_resumes, set_a_resumes, reset_a_resumes);
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Save format", "MinUI's own, or RetroArch's to share saves with it.",
+		save_format_labels, SAVE_FORMAT_COUNT, save_format_values, get_save_format, set_save_format, reset_save_format);
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Save state format", "MinUI's own, or RetroArch's to share save states with it.",
+		state_format_labels, STATE_FORMAT_COUNT, state_format_values, get_state_format, set_state_format, reset_state_format);
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Use extracted file name", "A zipped game's saves and cheats take the name of the file inside the zip.",
+		on_off_labels, 2, on_off_values, get_use_extracted_filename, set_use_extracted_filename, reset_use_extracted_filename);
+
+	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Maintenance");
 	if (has_stock_osd_restore(dev)) {
 		system_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 			"Restore stock files", "Restores the console's factory OSD files and reverts NX boot patches, if any. The NX OSD is unaffected.",
 			restore_stock_osd);
 		restore_osd_item = &system_items[idx - 1];
+		restore_osd_item->desc_short = "Put the console's factory files back.";
 	}
-
-	if (has_active_cooling(dev)) {
-		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Fan Speed", "Select the fan speed percentage (Quiet/Normal/Performance or 0-100%)",
-			fan_speed_labels, FAN_SPEED_COUNT, fan_speed_values, get_fan_speed, set_fan_speed, reset_fan_speed);
-	}
-
 	system_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
-		"Refresh emulator/roms list", "Clears the cached emulator/roms list so it rescans on next launch.",
+		"Rescan games", "Clears the saved list of consoles and games; the next launch rescans the SD card.",
 		refresh_emulist);
 	refresh_emulist_item = &system_items[idx - 1];
 	system_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
@@ -2265,32 +2380,32 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// ============================
 	idx = 0;
 	fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Volume when FN is on", "Speaker volume (0-20)",
+		"Volume", "",
 		fn_volume_labels, FN_VOLUME_COUNT, fn_volume_values, get_fn_volume, set_fn_volume, reset_fn_volume);
 	fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"FN switch disables LED", "Switch will also disable LEDs",
+		"Turn off LEDs", "",
 		on_off_labels, 2, on_off_values, get_fn_leds, set_fn_leds, reset_fn_leds);
 	fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Brightness when FN is on", "Display brightness (0 to 10)",
+		"Brightness", "",
 		fn_brightness_labels, FN_BRIGHTNESS_COUNT, fn_brightness_values, get_fn_brightness, set_fn_brightness, reset_fn_brightness);
 
 	if (has_fn_switch(dev)) {
 		if (has_color_temp(dev)) {
 			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Color temperature when FN is on", "Color temperature (0 to 40)",
+				"Color temperature", "",
 				fn_colortemp_labels, FN_COLORTEMP_COUNT, fn_colortemp_values, get_fn_colortemp, set_fn_colortemp, reset_fn_colortemp);
 		}
 		if (has_contrast_sat(dev)) {
 			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Contrast when FN is on", "Contrast enhancement (-4 to 5)",
+				"Contrast", "",
 				fn_contrast_labels, FN_CONTRAST_COUNT, fn_contrast_values, get_fn_contrast, set_fn_contrast, reset_fn_contrast);
 			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Saturation when FN is on", "Saturation enhancement (-5 to 5)",
+				"Saturation", "",
 				fn_saturation_labels, FN_SATURATION_COUNT, fn_saturation_values, get_fn_saturation, set_fn_saturation, reset_fn_saturation);
 		}
 		if (has_exposure(dev)) {
 			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Exposure when FN is on", "Exposure enhancement (-4 to 5)",
+				"Exposure", "",
 				fn_exposure_labels, FN_EXPOSURE_COUNT, fn_exposure_values, get_fn_exposure, set_fn_exposure, reset_fn_exposure);
 		}
 	}
@@ -2299,6 +2414,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		"Reset to defaults", "Resets all options in this menu to their default values.",
 		reset_fn_page);
 	init_page(&fn_switch_page, "Settings | FN Switch", fn_items, idx, 0);
+	fn_switch_page.desc = "While the FN switch is on, the device uses these settings.";
 
 	// ============================
 	// F1/F2 keys page (Brick family only)
@@ -2306,15 +2422,16 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	idx = 0;
 	fn_tools_scan();
 	fnkey_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"F1 launches", "Tool the F1 key opens from the main menu.",
+		"F1 launches", "",
 		fn_tool_labels, fn_tool_count, NULL, get_fn1_tool, set_fn1_tool, reset_fn1_tool);
 	fnkey_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"F2 launches", "Tool the F2 key opens from the main menu.",
+		"F2 launches", "",
 		fn_tool_labels, fn_tool_count, NULL, get_fn2_tool, set_fn2_tool, reset_fn2_tool);
 	fnkey_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"Reset to defaults", "Resets all options in this menu to their default values.",
 		reset_fn_keys_page);
 	init_page(&fn_keys_page, "Settings | F1 / F2 Keys", fnkey_items, idx, 0);
+	fn_keys_page.desc = "The tool each key opens from the main menu.";
 
 	// ============================
 	// Emulator shortcuts page (global, read by minarch at every launch; a
@@ -2326,9 +2443,10 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		if (!shortcut_shown(i))
 			continue;
 		const ShortcutRow* row = &shortcut_rows[i];
+		// what every row shares is the page's description; a row keeps only what is its own
 		const char* desc = i == SHORTCUT_TOGGLE_DPAD_JOYSTICK
-							   ? "D-pad moves the left stick until pressed again (games and ports).\nA: press the button (or MENU+button) to use. X: clear."
-							   : "Every console's shortcut (in-game Options can override it).\nA: press the button (or MENU+button) to use. X: clear.";
+							   ? "D-pad moves the left stick until pressed again (games and ports)."
+							   : NULL;
 		shortcut_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
 			shortcut_names[i], desc,
 			(const char**)button_labels, SHORTCUT_LABEL_COUNT, NULL, row->get, row->set, row->clear);
@@ -2341,37 +2459,40 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		reset_shortcuts_page);
 	init_page(&shortcuts_page, "Settings | Emulator Shortcuts", shortcut_items, idx, 0);
 	shortcuts_page.on_hide = shortcuts_page_hide;
+	shortcuts_page.desc = "Every console's shortcuts (in-game Options can override them).\n"
+						  "A: press the button (or MENU+button) to use. X: clear.";
 
 	// ============================
 	// Notifications page
 	// ============================
 	idx = 0;
 	notify_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Save states", "Show notification when saving game state",
+		"Save states", "",
 		on_off_labels, 2, on_off_values, get_notify_save, set_notify_save, reset_notify_save);
 	notify_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Load states", "Show notification when loading game state",
+		"Load states", "",
 		on_off_labels, 2, on_off_values, get_notify_load, set_notify_load, reset_notify_load);
 	notify_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Screenshots", "Show notification when taking a screenshot",
+		"Screenshots", "",
 		on_off_labels, 2, on_off_values, get_notify_screenshot, set_notify_screenshot, reset_notify_screenshot);
 	notify_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Vol / Display Adjustments", "Show overlay for volume, brightness, and color temp adjustments",
+		"Volume and display changes", "Volume, brightness and color temperature as you change them.",
 		on_off_labels, 2, on_off_values, get_notify_adjustments, set_notify_adjustments, reset_notify_adjustments);
 	notify_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Duration", "How long notifications stay on screen",
+		"Duration", "How long a notification stays on screen.",
 		notify_duration_labels, NOTIFY_DURATION_COUNT, notify_duration_values, get_notify_duration, set_notify_duration, reset_notify_duration);
 	notify_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"Reset to defaults", "Resets all options in this menu to their default values.",
 		reset_notify_page);
-	init_page(&notify_page, "Settings | Notifications", notify_items, idx, 0);
+	init_page(&notify_page, "Settings | In-game Notifications", notify_items, idx, 0);
+	notify_page.desc = "What shows a notification during a game.";
 
 	// ============================
 	// Simple Mode page
 	// ============================
 	idx = 0;
 	simple_mode_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Simple Mode", "Enable simplified menu for children or casual users.",
+		"Simple Mode", "A simpler menu for children or casual players.",
 		on_off_labels, 2, on_off_values, get_simple_mode, set_simple_mode, reset_simple_mode);
 	simple_mode_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"How it works", "Explains Simple Mode and PIN recovery.",
@@ -2393,11 +2514,32 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		"", get_about_os_version);
 	about_items[idx++] = (SettingItem)ITEM_STATIC_INIT(
 		"Busybox version", "", get_about_busybox);
-	about_items[idx++] = (SettingItem)ITEM_STATIC_INIT(
-		"Font", "Third-party licenses are in .system/licenses", get_about_font);
 	about_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"Updater", "",
 		updater_check_for_updates);
+	// Licenses: what NX Redux ships and under which licenses (the mobile app's System > Licenses, for the handheld),
+	// then where the full texts are
+	about_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Licenses");
+	about_items[idx++] = (SettingItem)ITEM_PARAGRAPH_INIT(
+		"NX Redux is free software under the GNU General Public License v3.0. It does not host or distribute "
+		"games: you play the ones you own.");
+	about_items[idx++] = (SettingItem)ITEM_PARAGRAPH_INIT(
+		"Its text is set in MiSans by Xiaomi, embedded under Xiaomi's MiSans font terms, which let software embed "
+		"the font and ask it to say so. The font files are not distributed on their own.");
+	about_items[idx++] = (SettingItem)ITEM_PARAGRAPH_INIT(
+		"Games run on libretro emulator cores, among them mGBA, gpSP, Gambatte, Snes9x, FCEUmm, Genesis Plus GX, "
+		"PicoDrive, PCSX ReARMed, SwanStation, Mupen64Plus-Next, Flycast, PPSSPP and FB Neo. Each keeps its own "
+		"license, most of them the GPL; FB Neo, Genesis Plus GX, PicoDrive and Snes9x do not allow commercial use. "
+		"Nintendo DS games run on DraStic, closed-source freeware.");
+	about_items[idx++] = (SettingItem)ITEM_PARAGRAPH_INIT(
+		"The launcher builds on NextUI and MinUI, with rcheevos for RetroAchievements (MIT), libretro-common (MIT) "
+		"and libchdr (BSD-3-Clause) among other open-source libraries. Ports run through PortMaster, whose runtime "
+		"and ports keep their own licenses.");
+	about_items[idx++] = (SettingItem)ITEM_STATIC_INIT(
+		"Full list of licenses", "Every license text is on the SD card in .system/licenses, and online at "
+								 "nxredux.com/reference/licenses.",
+		NULL);
+	about_items[idx - 1].desc_short = "On the SD card in .system/licenses.";
 	init_page(&about_page, "Settings | About", about_items, idx, 0);
 	about_page.on_show = updater_about_on_show;
 	about_page.on_tick = updater_about_on_tick;
@@ -2408,7 +2550,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	idx = 0;
 	if (has_display_hw(dev) || has_contrast_sat(dev) || has_exposure(dev)) {
 		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
-			"Display", "", &display_page);
+			"Display", "Brightness, color temperature and picture", &display_page);
 	}
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 		"Appearance", "UI customization", &appearance_page);
@@ -2428,14 +2570,14 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	if (has_wifi(dev)) {
 		wifi_page_ptr = wifi_page_create();
 		if (wifi_page_ptr) {
-			main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Network", "", wifi_page_ptr);
+			main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Network", "Wi-Fi networks and diagnostics", wifi_page_ptr);
 		}
 	}
 
 	if (has_bluetooth(dev)) {
 		bt_page_ptr = bt_page_create();
 		if (bt_page_ptr) {
-			main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Bluetooth", "", bt_page_ptr);
+			main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Bluetooth", "Pair and connect Bluetooth devices", bt_page_ptr);
 		}
 	}
 
@@ -2468,7 +2610,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		"Simple Mode", "Simplified menu for children", &simple_mode_page);
 
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
-		"System", "", &system_page);
+		"System", "Sleep, buttons, time, saves and power", &system_page);
 
 	dev_page_ptr = developer_page_create(dev->platform);
 	if (dev_page_ptr) {
@@ -2481,7 +2623,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		launch_input_tester);
 
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
-		"About", "", &about_page);
+		"About", "Version, firmware and updates", &about_page);
 
 	init_page(&main_page, "Settings", main_items, idx, 1);
 
@@ -2490,8 +2632,10 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// ============================
 	{
 		SettingsPage* pages[] = {
-			&appearance_page, &layouts_page, &display_page, &system_page,
-			&fn_switch_page, &notify_page, &simple_mode_page, &shortcuts_page, NULL};
+			&appearance_page, &layouts_page, &layouts_home_page, &layouts_games_page,
+			&layouts_tab_pages[MENU_CAT_CONSOLES], &layouts_tab_pages[MENU_CAT_COLLECTIONS],
+			&layouts_tab_pages[MENU_CAT_TOOLS], &layouts_toprow_page, &layouts_hints_page, &layouts_switcher_page,
+			&display_page, &system_page, &fn_switch_page, &notify_page, &simple_mode_page, &shortcuts_page, NULL};
 		for (int p = 0; pages[p]; p++) {
 			for (int i = 0; i < pages[p]->item_count; i++) {
 				settings_item_sync(&pages[p]->items[i]);

@@ -406,12 +406,12 @@ SettingsPage* developer_page_create(DevicePlatform dev_platform) {
 	int idx = 0;
 
 	items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Disable sleep", "Prevent deep sleep mode. Useful for ADB debugging.",
+		"Disable sleep", "Never deep sleep. Useful for ADB debugging.",
 		on_off_labels, 2, on_off_values,
 		dev_get_disable_sleep, dev_set_disable_sleep, dev_reset_disable_sleep);
 
 	items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Keep awake over USB", "Keep the screen on and block sleep while connected to a computer over USB.",
+		"Keep awake over USB", "Keep the screen on and never sleep while a computer is connected over USB.",
 		on_off_labels, 2, on_off_values,
 		dev_get_keep_awake_usb, dev_set_keep_awake_usb, dev_reset_keep_awake_usb);
 
@@ -421,7 +421,7 @@ SettingsPage* developer_page_create(DevicePlatform dev_platform) {
 		dev_get_ssh, dev_set_ssh, dev_reset_ssh);
 
 	items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Start SSH / SFTP on boot", "Automatically start SSH/SFTP when device boots.",
+		"Start SSH / SFTP on boot", "",
 		on_off_labels, 2, on_off_values,
 		dev_get_ssh_on_boot, dev_set_ssh_on_boot, dev_reset_ssh_on_boot);
 
@@ -429,10 +429,11 @@ SettingsPage* developer_page_create(DevicePlatform dev_platform) {
 		"Debug logging", "Save app and game logs to the SD card (.userdata/logs). Off keeps them in RAM only.",
 		on_off_labels, 2, on_off_values,
 		dev_get_debug_logging, dev_set_debug_logging, dev_reset_debug_logging);
+	items[idx - 1].desc_short = "Save logs to the SD card.";
 
 	items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"Clean dot files",
-		"Remove macOS junk files (.DS_Store, ._*, .Trashes, etc.)",
+		"Delete the macOS files left on the SD card (.DS_Store, ._*, .Trashes and the like).",
 		dev_clean_dotfiles);
 
 	page->title = "Settings | Developer";
