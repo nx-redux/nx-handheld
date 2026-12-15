@@ -50,8 +50,13 @@
 #include "opts_launch.h"
 #include "opts_minarch.h"
 #include "opts_override.h"
+#include "opts_rows.h"
+#include "settings_menu.h"		 // the Settings app's rows and page engine (../settings)
+#include "settings_rows_model.h" // the description rules (SR_descRedundant, SR_descFirstSentence)
+#include "display_helper.h"
 #include "ui_buttonhintbar.h"
 #include "ui_list.h"
+#include "ui_list_layout.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"
@@ -63,20 +68,8 @@
 // last by Emulator Settings.pak, were all silently dropped at 32), so the
 // cap needs real headroom above the worst known card.
 #define MAX_PICK_ENTRIES 64
-// Longest screen is a section's items plus the trailing reset row.
-#define MAX_ROWS (EMU_OVL_MAX_ITEMS + 1)
-/*
- * A section name, or an item's "* " + label. 256 is far more than either needs
- * — the longest label the shipped schemas carry is mupen64plus's 22-char
- * "Hi-Res Noise Dithering" — and the buffer size is not what keeps a row
- * legible anyway: the section screen's pill truncates to fit, but
- * UI_renderSettingsRow measures and blits an item label whole, so a long
- * enough user-authored label runs under the value column. That is the
- * component's limitation, shared with every screen built on it.
- */
+// A row's name: an item's "* " + label (the Settings rows cut a long one to fit)
 #define ROW_TEXT_MAX 256
-// Right-hand value column on the item screen; the row right-aligns and clips it.
-#define ROW_VALUE_MAX 64
 // How long a terminal message stays up before the process moves on (ms).
 #define OPTS_MESSAGE_MS 2000
 
@@ -91,114 +84,57 @@ static EmuOvlConfig cfg;
 static OptsOverrideState st;
 static OptsMinarchState mst;
 
-// Row text for whichever list is on screen, rebuilt on every state change and
-// after every edit.
-static char row_text[MAX_ROWS][ROW_TEXT_MAX];
-// Section screen only: the pill list takes an array of label pointers.
-static const char* row_ptr[MAX_ROWS];
-// Section screen only: real cfg.sections[] index behind each visible row (a
-// row is skipped when emu_ovl_cfg_section_visible() hides it), so the editor
-// never indexes the schema by on-screen row. -1 marks the trailing per-game
-// "Clear All Overrides" row. Rebuilt by build_section_rows.
-static int row_section[MAX_ROWS];
-/*
- * Item screen only. UI_renderSettingsPage borrows every string by pointer, and
- * the rows are built once per state change but rendered on many later frames,
- * so nothing it reads may live on the builder's stack: hence a values table
- * beside row_text, a row_item[] that outlives build_item_rows, and .desc
- * pointed straight into the (also file-scope) cfg.
- */
-static char row_value[MAX_ROWS][ROW_VALUE_MAX];
-static UISettingsItem row_item[MAX_ROWS];
-
 static SDL_Surface* screen = NULL;
 
 //////////////////////////////////
-// Screens
+// Screens: the Settings app's rows and page engine (settings_menu), as Settings, Artwork Manager and
+// RetroAchievements draw them
 //////////////////////////////////
 
-/*
- * Pill list, used by the picker and the section screen.
- *
- * This renders directly from the shared ListView pill primitives so the
- * button hints can be passed in as a parameter: the A hint here is not
- * "OPEN" — A picks an emulator on the picker — and this owns its own single
- * hint bar (drawing a second bar over a widget-supplied one would stack
- * UI_getScrim's 70%-opaque black twice and leave the first bar's labels
- * showing through). Everything else uses the same shared components.
- */
-static void render_list(const char* title, const char** labels, int count,
-						int selected, int* scroll, char** hints) {
-	GFX_clear(screen);
-	UI_renderMenuBar(screen, title);
+// Runs the engine on `root` until B on it, MENU + SELECT, or *stop. `back`: B's hint on the first page. `frame`, when
+// set, runs after each frame's input (the rows' values to the schema and back); true asks for a redraw.
+static void run_pages(SettingsPage* root, const char* back, const char* quit_prompt, bool (*frame)(void),
+					  const bool* stop) {
+	settings_menu_init();
+	settings_menu_set_root_back(back);
+	settings_menu_push(root);
+	if (frame)
+		frame();
 
-	ListLayout layout = UI_calcListLayout(screen);
-	UI_adjustListScroll(selected, scroll, layout.items_per_page);
-
-	int visible = count - *scroll;
-	if (visible > layout.items_per_page)
-		visible = layout.items_per_page;
-	if (visible < 0)
-		visible = 0;
-
-	char truncated[ROW_TEXT_MAX];
-	for (int i = 0; i < visible; i++) {
-		int idx = *scroll + i;
-		bool is_selected = (idx == selected);
-		MenuItemPos pos = UI_renderMenuItemPill(screen, &layout, labels[idx], truncated, i, is_selected, 0);
-		UI_renderListItemText(screen, NULL, truncated, font.large,
-							  pos.text_x, pos.text_y, layout.max_width, is_selected);
+	bool done = false, dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
+	while (!done) {
+		GFX_startFrame();
+		PAD_poll();
+		bool req_quit = false;
+		UI_handleQuitRequest(screen, &req_quit, &dirty, quit_prompt, NULL); // MENU + SELECT, as the other tools
+		if (req_quit)
+			break;
+		bool quit = false;
+		settings_menu_handle_input(&quit, &dirty); // B on the first page: quit
+		if (frame && frame())
+			dirty = true;
+		if (quit || (stop && *stop))
+			done = true;
+		SDL_Surface* ns = DisplayHelper_getReinitScreen(); // tg5050: a modal may have re-created the display
+		if (ns) {
+			screen = ns;
+			dirty = true;
+		}
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+		if (dirty && !done) {
+			GFX_clear(screen);
+			settings_menu_render(screen, show_setting);
+			GFX_flip(screen);
+			dirty = false;
+		} else
+			GFX_sync();
 	}
-
-	UI_renderScrollIndicatorsAt(screen, &layout, *scroll, layout.items_per_page, count);
-
-	UI_renderButtonHintBar(screen, hints);
-	GFX_flip(screen);
+	while (settings_menu_current()) // B or a stop may leave pages pushed: the next run starts clean
+		settings_menu_pop();
 }
-
-/*
- * Item screen: the Settings app's two-column rows (label pill left, value
- * right, "< value >" on the selected row) instead of one long "Label: Value"
- * pill. Options rows are 0.75 x the pill list pitch (LIST-LAYOUT §10.2), and
- * the component's description area under the rows carries the
- * selected item's description — which is where the schema's options_hint now
- * lands too, as the fallback for items that ship no description of their own.
- *
- * `selected` is absolute (the component windows it itself), and the component
- * runs UI_adjustListScroll on *scroll, so nothing outside touches it.
- *
- * UI_renderSettingsPage rewrites layout.item_h/items_per_page for its own row
- * count, so the layout is recomputed here every frame rather than shared with
- * render_list. The component draws no chrome: bar, hints and flip stay here.
- *
- * The hints are the one piece of chrome this screen cannot hand in from the
- * outside, because they change per row — so they are built here rather than
- * passed as a parameter.
- */
-static void render_item_page(const char* parent, const char* title, UISettingsItem* items, int count,
-							 int selected, int* scroll) {
-	GFX_clear(screen);
-	UI_renderMenuBarPage(screen, parent, title); // a section page names its parent, the editor (LIST-LAYOUT §10.1)
-
-	ListLayout layout = UI_calcListLayout(screen);
-	UI_renderSettingsPage(screen, &layout, items, count, selected, scroll, NULL);
-
-	/*
-	 * Keyed off the very flag the component draws its "< >" arrows from, so the
-	 * hint and the row it describes can never disagree: an arrow-less row (the
-	 * reset row) is pressed, a cycleable one is stepped. Same shape as
-	 * musicplayer/ui_settings.c's settings screen. A still cycles a value as
-	 * well as LEFT/RIGHT, but the bar names the arrows the row is showing.
-	 */
-	bool cycleable = (selected >= 0 && selected < count && items[selected].cycleable);
-	UI_renderButtonHintBar(screen, (char*[]){
-									   cycleable ? "LEFT/RIGHT" : "A",
-									   cycleable ? "CHANGE" : "SELECT",
-									   "B", "BACK",
-									   NULL});
-	GFX_flip(screen);
-}
-
 
 //////////////////////////////////
 // Picker
@@ -250,6 +186,15 @@ static void stdout_restore(int saved) {
 	close(saved);
 }
 
+// The picker's page and its answer, for picker_choose (an on_press takes no arguments)
+static SettingsPage* picker_page;
+static int* picker_chosen;
+static bool* picker_picked;
+static void picker_choose(void) {
+	*picker_chosen = picker_page->selected; // every row shows: the visible index is the entry's
+	*picker_picked = true;
+}
+
 // Returns 0 with *out_path pointing into argv when an entry was chosen,
 // 1 when the user backed out, 2 when there was nothing to pick.
 static int run_picker(int argc, char** argv, const char** out_path) {
@@ -292,78 +237,37 @@ static int run_picker(int argc, char** argv, const char** out_path) {
 		paths[j + 1] = p;
 	}
 
-	int selected = 0;
-	int scroll = 0;
-	bool dirty = true;
-	IndicatorType show_setting = INDICATOR_NONE;
-
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-
-		if (UI_statusBarChanged())
-			dirty = true;
-
-		if (PAD_navigateMenu(&selected, count)) {
-			dirty = true;
-		} else if (PAD_justPressed(BTN_A)) {
-			*out_path = paths[selected];
-			return 0;
-		} else if (PAD_justPressed(BTN_B)) {
-			return 1;
-		}
-
-		if (dirty) {
-			render_list("Emulator Settings", names, count, selected, &scroll,
-						(char*[]){"A", "SELECT", "B", "EXIT", NULL}); // the tool's first level
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
+	// a page of the emulators, A opens one (the tool's first level: B exits)
+	static SettingsPage page;
+	static SettingItem items[MAX_PICK_ENTRIES];
+	static int chosen;
+	static bool picked;
+	chosen = -1;
+	picked = false;
+	for (int i = 0; i < count; i++) {
+		items[i] = (SettingItem)ITEM_BUTTON_INIT(names[i], NULL, NULL);
+		items[i].on_press = picker_choose;
 	}
+	memset(&page, 0, sizeof(page));
+	page.title = "Emulator Settings";
+	page.items = items;
+	page.item_count = count;
+	page.max_items = count;
+	page.dynamic_start = -1;
+	page.is_list = 1;
+	picker_page = &page;
+	picker_chosen = &chosen;
+	picker_picked = &picked;
+	run_pages(&page, "EXIT", "Exit Emulator Settings?", NULL, &picked);
+	if (!picked || chosen < 0 || chosen >= count)
+		return 1;
+	*out_path = paths[chosen];
+	return 0;
 }
 
 //////////////////////////////////
 // Editing
 //////////////////////////////////
-
-// BOOL toggles, CYCLE steps through values[] with wrap, INT steps by int_step
-// and clamps (unlike the in-game overlay's wrap: that screen only has a "next"
-// action, this one has LEFT and RIGHT).
-static void cycle_item(EmuOvlItem* item, int dir) {
-	switch (item->type) {
-	case EMU_OVL_TYPE_BOOL:
-		item->staged_value = item->staged_value ? 0 : 1;
-		break;
-	case EMU_OVL_TYPE_CYCLE: {
-		if (item->value_count <= 0)
-			break;
-		int idx = 0;
-		for (int i = 0; i < item->value_count; i++) {
-			if (item->values[i] == item->staged_value) {
-				idx = i;
-				break;
-			}
-		}
-		idx = (idx + dir + item->value_count) % item->value_count;
-		item->staged_value = item->values[idx];
-		break;
-	}
-	case EMU_OVL_TYPE_INT:
-		item->staged_value += dir * item->int_step;
-		if (item->staged_value > item->int_max)
-			item->staged_value = item->int_max;
-		else if (item->staged_value < item->int_min)
-			item->staged_value = item->int_min;
-		break;
-	case EMU_OVL_TYPE_ENUM:
-		if (item->value_count <= 0)
-			break;
-		item->staged_value = (item->staged_value + dir + item->value_count) % item->value_count;
-		break;
-	}
-}
 
 // Per-game mode: back to the device-global value. Global mode: back to the
 // schema default (the same primitive the in-game overlay's reset row uses).
@@ -398,330 +302,250 @@ static void row_label(const EmuOvlItem* item, bool overridden, char* out, int ou
 	snprintf(out, out_size, "%s%s", overridden ? "* " : "", item->label);
 }
 
-// The row's right column. The value shown is the STAGED one, so edits are
-// visible immediately, and it prefers the schema's human label over
-// emu_ovl_cfg_format_value's output — that formatter speaks the INI's dialect
-// ("True"/"False", raw ints), which is right for the file and wrong for a row.
-// ENUM rows ride the same label scan (values[i] == i for enums), and the
-// format_value fallback prints the raw value string.
-static void row_value_text(const EmuOvlItem* item, char* out, int out_size) {
-	const char* human = NULL;
+// One option on a row: its choices (built once), the row it is on (NULL when none shows it), the choice the row was
+// last given (a press since moves current_idx off it) and the row's name ("* " + label when it overrides).
+typedef struct {
+	SettingItem* row;
+	OptsChoices ch;
+	bool ch_built;
+	int shown_idx;
+	char name[ROW_TEXT_MAX];
+	char short_desc[ROW_TEXT_MAX]; // the description's first sentence, under the row when the whole one doesn't fit
+} OptsBinding;
+static OptsBinding bind[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS];
+static bool rows_per_game;
 
-	for (int v = 0; v < item->value_count; v++) {
-		if (item->values[v] == item->staged_value && item->labels[v][0] != '\0') {
-			human = item->labels[v];
-			break;
+// Puts option (s, i) on `row`: a CYCLE row over its choices (a switch, segments, stepped numbers or a picker as the
+// Settings rows decide); a value only when it offers nothing to choose. Its description: none when it only says the
+// label again; under the row when it fits, else in the X card with the first sentence under the row.
+static void bind_row(SettingItem* row, int s, int i) {
+	EmuOvlItem* item = &cfg.sections[s].items[i];
+	OptsBinding* b = &bind[s][i];
+	if (!b->ch_built) {
+		opts_choices(item, &b->ch);
+		b->ch_built = true;
+	}
+	b->row = row;
+	b->shown_idx = -1;
+	snprintf(b->name, sizeof(b->name), "%s", item->label);
+	const char* desc = item->description[0] && !SR_descRedundant(item->label, item->description)
+						   ? item->description
+						   : NULL;
+	SR_descFirstSentence(desc, b->short_desc, sizeof(b->short_desc));
+	if (b->ch.count > 0)
+		*row = (SettingItem)ITEM_CYCLE_INIT(b->name, desc, b->ch.labels, b->ch.count, b->ch.values, NULL, NULL, NULL);
+	else {
+		*row = (SettingItem)ITEM_STATIC_INIT(b->name, desc, NULL);
+		emu_ovl_cfg_format_value(item, item->staged_value, row->display_text, sizeof(row->display_text));
+	}
+	row->desc_short = b->short_desc[0] ? b->short_desc : NULL;
+}
+
+static void unbind_all(void) {
+	for (int s = 0; s < cfg.section_count; s++)
+		for (int i = 0; i < cfg.sections[s].item_count; i++)
+			bind[s][i].row = NULL;
+}
+
+// A row the user changed since the last sync: its value staged. True when any moved.
+static bool rows_to_staged(void) {
+	bool moved = false;
+	for (int s = 0; s < cfg.section_count; s++)
+		for (int i = 0; i < cfg.sections[s].item_count; i++) {
+			OptsBinding* b = &bind[s][i];
+			if (!b->row || b->row->type != ITEM_CYCLE || b->row->current_idx == b->shown_idx)
+				continue;
+			int k = b->row->current_idx;
+			if (k >= 0 && k < b->ch.count && cfg.sections[s].items[i].staged_value != b->ch.values[k]) {
+				cfg.sections[s].items[i].staged_value = b->ch.values[k];
+				moved = true;
+			}
+			b->shown_idx = k;
 		}
-	}
-
-	if (human)
-		snprintf(out, out_size, "%s", human);
-	else if (item->type == EMU_OVL_TYPE_BOOL)
-		// Matches the in-game overlay's On/Off; the shipped schemas give bools
-		// no labels[] of their own.
-		snprintf(out, out_size, "%s", item->staged_value ? "On" : "Off");
-	else
-		emu_ovl_cfg_format_value(item, item->staged_value, out, out_size);
+	return moved;
 }
 
-static int build_section_rows(bool per_game) {
-	int n = 0;
-	for (int s = 0; s < cfg.section_count && n < MAX_ROWS; s++) {
-		// A section gated off by the current staged plugin choice is hidden as
-		// a row but kept in the array — per-game bookkeeping still indexes it
-		// by real section index (st.global_value[s][i], reset, save all).
-		if (!emu_ovl_cfg_section_visible(&cfg, s))
-			continue;
-		row_section[n] = s;
-		snprintf(row_text[n], ROW_TEXT_MAX, "%s", cfg.sections[s].name);
-		n++;
-	}
-	// The count is this row's only feedback: clearing overrides changes nothing
-	// on this screen (section rows carry no values), so without it a press of A
-	// here looks like it did nothing at all. row_section -1 flags it below.
-	if (per_game && n < MAX_ROWS) {
-		row_section[n] = -1;
-		snprintf(row_text[n], ROW_TEXT_MAX, "Clear All Overrides (%d)", count_overrides());
-		n++;
-	}
-	for (int i = 0; i < n; i++)
-		row_ptr[i] = row_text[i];
-	return n;
+// Every row from the staged values: the choice shown and the "* " of an override.
+static void staged_to_rows(void) {
+	for (int s = 0; s < cfg.section_count; s++)
+		for (int i = 0; i < cfg.sections[s].item_count; i++) {
+			OptsBinding* b = &bind[s][i];
+			if (!b->row)
+				continue;
+			const EmuOvlItem* item = &cfg.sections[s].items[i];
+			row_label(item, rows_per_game && item->staged_value != st.global_value[s][i], b->name, sizeof(b->name));
+			if (b->row->type == ITEM_CYCLE) {
+				b->shown_idx = opts_choice_index(&b->ch, item->staged_value);
+				b->row->current_idx = b->shown_idx;
+			}
+		}
 }
 
-/*
- * Fills row_item[] for the item screen. `.swatch` is -1 on every row: zero
- * would be a valid colour (black) to UI_renderSettingsRow, not "no swatch".
- * `.desc` prefers the item's own description and falls back to the schema's
- * options_hint, which is how the "Restart game to apply changes" notice stays
- * on screen now that the hand-rolled footer is gone.
- */
-static int build_item_rows(int s, bool per_game) {
-	EmuOvlSection* sec = &cfg.sections[s];
-	int n = 0;
-	for (int i = 0; i < sec->item_count && n < MAX_ROWS - 1; i++) {
-		const EmuOvlItem* item = &sec->items[i];
-		// Recomputed from staged_value on every rebuild, so the marker tracks
-		// the edit in progress; on entry it matches the file because
-		// opts_read_override staged what it read.
-		bool overridden = per_game && item->staged_value != st.global_value[s][i];
-		row_label(item, overridden, row_text[n], ROW_TEXT_MAX);
-		row_value_text(item, row_value[n], ROW_VALUE_MAX);
-		row_item[n] = (UISettingsItem){
-			.label = row_text[n],
-			.value = row_value[n],
-			.swatch = -1,
-			.cycleable = 1,
-			.desc = item->description[0] != '\0' ? item->description : cfg.options_hint,
-		};
-		n++;
-	}
-	// No value, so UI_renderSettingsRow gives it the label-only highlight the
-	// other reset rows in this UI get rather than a "< >" value column.
-	snprintf(row_text[n], ROW_TEXT_MAX, "%s", per_game ? "Reset to Global" : "Reset to Default");
-	row_item[n] = (UISettingsItem){
-		.label = row_text[n],
-		.value = NULL,
-		.swatch = -1,
-		.cycleable = 0,
-		.desc = cfg.options_hint,
-	};
-	n++;
-	return n;
+// The editor: the sections (a gated one only while its condition holds) and, per game, Clear all overrides; each
+// section a page of its options and its reset row. The schema's options_hint is each page's description.
+static SettingsPage ed_root;
+static SettingItem ed_root_items[EMU_OVL_MAX_SECTIONS + 1];
+static int ed_root_section[EMU_OVL_MAX_SECTIONS + 1]; // the section behind each row, -1 the clear row
+static char ed_clear_name[64];
+static SettingsPage ed_page[EMU_OVL_MAX_SECTIONS];
+static SettingItem ed_items[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS + 1];
+static char ed_title[EMU_OVL_MAX_SECTIONS][2 * EMU_OVL_MAX_STR + 4];
+
+static void ed_page_init(SettingsPage* page, const char* title, SettingItem* items, int count) {
+	memset(page, 0, sizeof(*page));
+	page->title = title;
+	page->items = items;
+	page->item_count = count;
+	page->max_items = count;
+	page->dynamic_start = -1;
+	page->desc = cfg.options_hint[0] ? cfg.options_hint : NULL;
 }
 
-typedef enum { ED_SECTIONS,
-			   ED_ITEMS } EdState;
+static void ed_refresh(void) {
+	staged_to_rows();
+	for (int r = 0; r < ed_root.item_count; r++) {
+		int s = ed_root_section[r];
+		if (s >= 0)
+			ed_root_items[r].visible = emu_ovl_cfg_section_visible(&cfg, s) ? 1 : 0;
+	}
+	snprintf(ed_clear_name, sizeof(ed_clear_name), "Clear all overrides (%d)", count_overrides());
+	settings_page_settle(&ed_root); // a section that hid itself: the cursor onto a row still shown
+}
+
+static bool ed_frame(void) {
+	if (!rows_to_staged())
+		return false;
+	ed_refresh(); // a plugin choice can show or hide sections; the "* " and the count follow
+	return true;
+}
+
+// The section page on screen: back to the global value (per game) or the schema's defaults
+static void ed_reset_section(void) {
+	SettingsPage* p = settings_menu_current();
+	if (p < ed_page || p >= ed_page + cfg.section_count)
+		return;
+	reset_section((int)(p - ed_page), rows_per_game);
+	ed_refresh();
+}
+
+static void ed_clear_all(void) {
+	clear_all_overrides();
+	ed_refresh();
+}
 
 // Runs until B on the section list. Nothing here touches the SD card: every
 // edit moves staged_value only, and the single write happens in save_edits().
 static void run_editor(const char* title, bool per_game) {
-	EdState state = ED_SECTIONS;
-	int section_selected = 0;
-	int section_scroll = 0;
-	int item_selected = 0;
-	int item_scroll = 0;
-	int current_section = 0;
-	int row_count = build_section_rows(per_game);
-	bool dirty = true;
-	bool done = false;
-	IndicatorType show_setting = INDICATOR_NONE;
+	rows_per_game = per_game;
+	int n = 0;
+	for (int s = 0; s < cfg.section_count; s++) {
+		EmuOvlSection* sec = &cfg.sections[s];
+		int k = 0;
+		for (int i = 0; i < sec->item_count; i++)
+			bind_row(&ed_items[s][k++], s, i);
+		ed_items[s][k] = (SettingItem)ITEM_BUTTON_INIT(per_game ? "Reset to global" : "Reset to default",
+													   per_game ? "Every option on this page back to the console's value."
+																: "Every option on this page back to its default.",
+													   ed_reset_section);
+		k++;
+		snprintf(ed_title[s], sizeof(ed_title[s]), "%s | %s", title, sec->name);
+		ed_page_init(&ed_page[s], ed_title[s], ed_items[s], k);
 
-	while (!done) {
-		GFX_startFrame();
-		PAD_poll();
-		// MENU + SELECT exits (same combo as in-game and the other pak tools).
-		bool req_quit = false;
-		UI_handleQuitRequest(screen, &req_quit, &dirty, "Exit Emulator Settings?", NULL);
-		if (req_quit)
-			done = true;
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-
-		if (UI_statusBarChanged())
-			dirty = true;
-
-		if (state == ED_SECTIONS) {
-			if (PAD_navigateMenu(&section_selected, row_count)) {
-				dirty = true;
-			} else if (PAD_justPressed(BTN_A)) {
-				if (row_section[section_selected] < 0) {
-					clear_all_overrides(); // the trailing per-game row
-					row_count = build_section_rows(per_game);
-					// Clearing can revert the staged VideoPlugin gate and hide
-					// sections, so the row count may shrink below the trailing
-					// row the cursor sat on — reclamp so the highlight stays valid.
-					if (section_selected >= row_count)
-						section_selected = row_count ? row_count - 1 : 0;
-					section_scroll = 0;
-				} else {
-					current_section = row_section[section_selected];
-					item_selected = 0;
-					item_scroll = 0;
-					row_count = build_item_rows(current_section, per_game);
-					state = ED_ITEMS;
-				}
-				dirty = true;
-			} else if (PAD_justPressed(BTN_B)) {
-				done = true;
-			}
-		} else {
-			EmuOvlSection* sec = &cfg.sections[current_section];
-
-			if (PAD_navigateMenu(&item_selected, row_count)) {
-				dirty = true;
-			} else if (PAD_justPressed(BTN_B)) {
-				// Editing the plugin gate in its own item page can hide or show
-				// other sections, so rebuild the rows and re-find the one for
-				// the section we just left rather than trusting its old
-				// on-screen index; clamp to the top if it hid itself.
-				row_count = build_section_rows(per_game);
-				section_selected = 0;
-				for (int i = 0; i < row_count; i++) {
-					if (row_section[i] == current_section) {
-						section_selected = i;
-						break;
-					}
-				}
-				section_scroll = 0;
-				state = ED_SECTIONS;
-				dirty = true;
-			} else if (item_selected >= sec->item_count) {
-				if (PAD_justPressed(BTN_A)) {
-					reset_section(current_section, per_game);
-					row_count = build_item_rows(current_section, per_game);
-					dirty = true;
-				}
-			} else {
-				int dir = 0;
-				if (PAD_justPressed(BTN_A) || PAD_justRepeated(BTN_RIGHT))
-					dir = 1;
-				else if (PAD_justRepeated(BTN_LEFT))
-					dir = -1;
-				if (dir != 0) {
-					cycle_item(&sec->items[item_selected], dir);
-					row_count = build_item_rows(current_section, per_game);
-					dirty = true;
-				}
-			}
-		}
-
-		if (dirty) {
-			if (state == ED_SECTIONS)
-				render_list(title, row_ptr, row_count, section_selected, &section_scroll,
-							(char*[]){"A", "OPEN", "B", "SAVE", NULL});
-			else
-				render_item_page(title, cfg.sections[current_section].name, row_item, row_count,
-								 item_selected, &item_scroll);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
+		ed_root_items[n] = (SettingItem)ITEM_SUBMENU_INIT(sec->name, NULL, &ed_page[s]);
+		ed_root_section[n++] = s;
 	}
+	if (per_game) {
+		// the count is this row's feedback: clearing changes no value on this page
+		ed_root_items[n] = (SettingItem)ITEM_BUTTON_INIT(ed_clear_name, "Every option of this game back to the "
+																		"console's value.",
+														 ed_clear_all);
+		ed_root_section[n++] = -1;
+	}
+	ed_page_init(&ed_root, title, ed_root_items, n);
+	ed_root.desc = NULL;
+	ed_refresh();
+	run_pages(&ed_root, "BACK", "Exit Emulator Settings?", ed_frame, NULL); // B: back to the emulator list
+	rows_to_staged();
+	unbind_all();
 }
 
-// Launch page only: the (section, item) pair behind each item row, as
-// opts_launch_collect fills it. Two rows short of MAX_ROWS so the trailing
-// Launch and Reset to Global rows always fit.
-#define LAUNCH_MAX_ITEMS (MAX_ROWS - 2)
+// Launch page: every item of every visible section (per game, so the "* " marker is on), then Launch and Reset to
+// global. Re-collected when an edit flips a visible_when gate.
+#define LAUNCH_MAX_ITEMS (EMU_OVL_MAX_ITEMS - 1)
 static int launch_sec[LAUNCH_MAX_ITEMS];
 static int launch_item[LAUNCH_MAX_ITEMS];
 static int launch_count = 0;
+static SettingsPage launch_page;
+static SettingItem launch_items[LAUNCH_MAX_ITEMS + 2];
+static bool launch_chosen;
 
-/*
- * Fills row_item[] for the launch page: every item of every visible section
- * (always per-game, so the "* " marker is on), then a label-only "Launch" row,
- * then "Reset to Global". Re-collects first, since a visible_when gate flipped
- * by the last edit can add or drop rows.
- */
-static int build_launch_rows(void) {
+static void launch_choose(void) {
+	launch_chosen = true;
+}
+
+static void launch_build(void);
+
+static void launch_reset(void) {
+	// every collected item belongs to a visible section and every item of a visible section is collected, so this
+	// reverts exactly the rows on screen
+	for (int s = 0; s < cfg.section_count; s++)
+		if (emu_ovl_cfg_section_visible(&cfg, s))
+			reset_section(s, true);
+	launch_build(); // the revert can close a gate and drop rows: the cursor stays on Reset
+	launch_page.selected = launch_page.item_count - 1;
+}
+
+static void launch_build(void) {
+	// the row the cursor is on, to find again after the rows change
+	int sel = launch_page.selected, sel_s = -1, sel_i = -1;
+	if (launch_page.items && sel >= 0 && sel < launch_count) {
+		sel_s = launch_sec[sel];
+		sel_i = launch_item[sel];
+	}
+	unbind_all();
 	launch_count = opts_launch_collect(&cfg, launch_sec, launch_item, LAUNCH_MAX_ITEMS);
 	int n = 0;
-	for (int r = 0; r < launch_count; r++) {
-		int s = launch_sec[r];
-		int i = launch_item[r];
-		const EmuOvlItem* item = &cfg.sections[s].items[i];
-		row_label(item, item->staged_value != st.global_value[s][i], row_text[n], ROW_TEXT_MAX);
-		row_value_text(item, row_value[n], ROW_VALUE_MAX);
-		row_item[n] = (UISettingsItem){
-			.label = row_text[n],
-			.value = row_value[n],
-			.swatch = -1,
-			.cycleable = 1,
-			.desc = item->description[0] != '\0' ? item->description : cfg.options_hint,
-		};
-		n++;
-	}
-	snprintf(row_text[n], ROW_TEXT_MAX, "%s", "Launch");
-	row_item[n] = (UISettingsItem){
-		.label = row_text[n],
-		.value = NULL,
-		.swatch = -1,
-		.cycleable = 0,
-		.desc = cfg.options_hint,
-	};
-	n++;
-	snprintf(row_text[n], ROW_TEXT_MAX, "%s", "Reset to Global");
-	row_item[n] = (UISettingsItem){
-		.label = row_text[n],
-		.value = NULL,
-		.swatch = -1,
-		.cycleable = 0,
-		.desc = cfg.options_hint,
-	};
-	n++;
-	return n;
+	for (int r = 0; r < launch_count; r++)
+		bind_row(&launch_items[n++], launch_sec[r], launch_item[r]);
+	launch_items[n++] = (SettingItem)ITEM_BUTTON_INIT("Launch", "Start the game with these options.", launch_choose);
+	launch_items[n++] =
+		(SettingItem)ITEM_BUTTON_INIT("Reset to global", "Every option back to the console's value.", launch_reset);
+	int keep = launch_page.selected;
+	launch_page.items = launch_items;
+	launch_page.item_count = n;
+	launch_page.max_items = n;
+	launch_page.selected = keep < n ? keep : n - 1;
+	for (int r = 0; r < launch_count; r++)
+		if (launch_sec[r] == sel_s && launch_item[r] == sel_i)
+			launch_page.selected = r;
+	staged_to_rows();
+}
+
+static bool launch_frame(void) {
+	if (!rows_to_staged())
+		return false;
+	launch_build();
+	return true;
 }
 
 // --launch mode: one flat item page, no section list. Like run_editor it
 // only moves staged values; main saves on the way out. Returns true when the
 // user picked Launch, false on B or MENU+SELECT.
 static bool run_launch_page(const char* title) {
-	int selected = 0;
-	int scroll = 0;
-	int row_count = build_launch_rows();
-	bool dirty = true;
-	bool done = false;
-	bool launch = false;
-	IndicatorType show_setting = INDICATOR_NONE;
-
-	while (!done) {
-		GFX_startFrame();
-		PAD_poll();
-		bool req_quit = false;
-		UI_handleQuitRequest(screen, &req_quit, &dirty, "Exit Launch Options?", NULL);
-		if (req_quit)
-			done = true;
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-
-		if (UI_statusBarChanged())
-			dirty = true;
-
-		// Row layout: launch_count items, then Launch, then Reset to Global.
-		if (PAD_navigateMenu(&selected, row_count)) {
-			dirty = true;
-		} else if (PAD_justPressed(BTN_B)) {
-			done = true;
-		} else if (selected == launch_count) {
-			if (PAD_justPressed(BTN_A)) {
-				launch = true;
-				done = true;
-			}
-		} else if (selected > launch_count) {
-			if (PAD_justPressed(BTN_A)) {
-				// Every collected item belongs to a visible section and every
-				// item of a visible section is collected, so this reverts
-				// exactly the rows on screen.
-				for (int s = 0; s < cfg.section_count; s++)
-					if (emu_ovl_cfg_section_visible(&cfg, s))
-						reset_section(s, true);
-				row_count = build_launch_rows();
-				// The revert can close a gate and drop rows: stay on Reset.
-				selected = row_count - 1;
-				dirty = true;
-			}
-		} else {
-			int dir = 0;
-			if (PAD_justPressed(BTN_A) || PAD_justRepeated(BTN_RIGHT))
-				dir = 1;
-			else if (PAD_justRepeated(BTN_LEFT))
-				dir = -1;
-			if (dir != 0) {
-				cycle_item(&cfg.sections[launch_sec[selected]].items[launch_item[selected]], dir);
-				row_count = build_launch_rows();
-				if (selected >= row_count)
-					selected = row_count - 1;
-				dirty = true;
-			}
-		}
-
-		if (dirty) {
-			render_item_page(title, "Launch Options", row_item, row_count, selected, &scroll);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
-	return launch;
+	static char page_title[EMU_OVL_MAX_STR + 32];
+	snprintf(page_title, sizeof(page_title), "%s | Launch options", title);
+	rows_per_game = true;
+	launch_chosen = false;
+	memset(&launch_page, 0, sizeof(launch_page));
+	launch_page.title = page_title;
+	launch_page.dynamic_start = -1;
+	launch_page.desc = cfg.options_hint[0] ? cfg.options_hint : NULL;
+	launch_build();
+	launch_page.selected = 0;
+	run_pages(&launch_page, "BACK", "Exit Launch Options?", launch_frame, &launch_chosen);
+	rows_to_staged();
+	unbind_all();
+	return launch_chosen;
 }
 
 // The one and only write, on the way out. Per cursor move would mean an SD

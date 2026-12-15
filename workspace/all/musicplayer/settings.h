@@ -61,6 +61,15 @@ void Settings_cycleBufferFramesNext(void);
 void Settings_cycleBufferFramesPrev(void);
 const char* Settings_getBufferFramesDisplayStr(void);
 
+// Direct setters for the Settings rows (a value not in the setting's list is ignored); each saves on a change
+void Settings_setScreenOffTimeout(int seconds);
+void Settings_setBassFilterHz(int hz);
+int Settings_getSoftLimiterIndex(void);
+void Settings_setSoftLimiterIndex(int index);
+void Settings_setRateModeFollowSource(int follow);
+void Settings_setResamplerQuality(int quality);
+void Settings_setBufferFrames(int frames);
+
 // Save settings to file (auto-called on change)
 void Settings_save(void);
 
