@@ -218,7 +218,7 @@ gearcoleco_HASH = cc4bea36410d185f97a706f78caf0a96b2d59095
 # patches are in all/cores/patches/flycast/. Only the submodules the libretro
 # build uses are initialised (tinygettext's own submodule is finished by the script).
 flycast_REPO = https://github.com/flyinghead/flycast
-flycast_HASH = 7adbf3caef251b153e348df3f469a0f35878339d
+flycast_HASH = 3ca60892cc2d852cec41a49f9398ec0cf22ed15b
 flycast_SUBMODULES = core/deps/libchdr core/deps/tinygettext core/deps/asio
 flycast_MAKE = sh $(CURDIR)/../../all/cores/flycast/build-libretro.sh $(PLATFORM)
 flycast_DEPS = ../../all/cores/flycast/build-libretro.sh ../../all/cores/flycast/toolchain-aarch64.cmake
