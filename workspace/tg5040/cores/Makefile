@@ -164,7 +164,7 @@ snes9x2005_plus_LICENSE = copyright
 snes9x_REPO = https://github.com/libretro/snes9x
 snes9x_CORE = snes9x_libretro.so
 snes9x_BUILD_PATH = snes9x/libretro
-snes9x_HASH = fae2fea08f74180759ef540ee94259213f503480
+snes9x_HASH = af870e0e46e02c64818d02db221040cc06d4aafc
 
 libretro-uae_REPO = https://github.com/libretro/libretro-uae
 libretro-uae_BRANCH = 2.6.1
