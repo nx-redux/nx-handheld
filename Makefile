@@ -412,7 +412,7 @@ setup: name
 	# MiSans UI fonts: shipped, but fetched from Xiaomi rather than committed
 	# (see scripts/fetch-misans.py; .cache/ keeps them between builds)
 	python3 ./scripts/fetch-misans.py ./.cache/misans
-	cp ./.cache/misans/font1.ttf ./.cache/misans/font1-arabic.ttf ./build/SYSTEM/res/
+	cp ./.cache/misans/font1.ttf ./.cache/misans/font1-regular.ttf ./.cache/misans/font1-arabic.ttf ./build/SYSTEM/res/
 	# skeleton/SYSTEM/osd is layered OSD *source*, assembled per-device at
 	# package time by scripts/assemble-osd.sh. It is never shipped verbatim,
 	# so keep build/ a faithful picture of what ships.
