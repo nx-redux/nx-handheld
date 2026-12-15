@@ -143,7 +143,8 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 			GFX_clear(screen);
 			UI_renderMenuBarAt(screen, title, suffix, -1, true, false);
 
-			// the band: the title's letters to the hint icons, with 16 dp strips (the detail-page strip)
+			// the band: the title's letters to the hint icons, 16 dp in (the detail-page margin); scroll fades over
+			// its top and bottom
 			int strip = NX_DP(16);
 			int band_top = UI_pageTitleBandTop() + strip;
 			int band_bottom = UI_buttonHintIconTop(screen->h) - strip;
@@ -240,8 +241,7 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 
 			SDL_SetClipRect(screen, &old_clip);
 			if (max_offset > 0)
-				UI_renderScrollArrows(screen, band_top - strip / 2, band_bottom + strip / 2, offset > 0,
-									  offset < max_offset);
+				UI_renderScrollFades(screen, 0, band_top, screen->w, band_h, offset > 0, offset < max_offset);
 
 			if (count > 1)
 				UI_renderButtonHintBar(screen, (char*[]){"LEFT/RIGHT", "PREV/NEXT", "B", "BACK", NULL});
@@ -259,7 +259,7 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 // ---------------- achievements screen (one game) ----------------
 
 // The rich-row layout shared by the achievements list and the games list (LIST-LAYOUT §10.2): 1.5 x pill rows
-// rounded to whole rows in the band under the title, half-row arrow strips.
+// rounded to whole rows in the band under the title, half-row margin strips.
 static ListLayout rat_rich_layout(SDL_Surface* screen) {
 	ListLayout layout = UI_calcListLayout(screen);
 	int row_h = UI_listFitRowHeight(layout.avail_bottom - layout.avail_top, SCALE1(PILL_SIZE) * 3 / 2);
@@ -363,10 +363,7 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 			dirty = true;
 		}
 
-		if (selected < scroll)
-			scroll = selected;
-		if (selected >= scroll + rows_visible)
-			scroll = selected - rows_visible + 1;
+		scroll = UI_scrollKeepClear(selected, scroll, rows_visible, count); // a row clear of the scroll fades
 
 		if (dirty) {
 			GFX_clear(screen);
@@ -460,10 +457,7 @@ void RATBrowser_run(SDL_Surface* screen) {
 			dirty = true;
 		}
 
-		if (selected < scroll)
-			scroll = selected;
-		if (selected >= scroll + rows_visible)
-			scroll = selected - rows_visible + 1;
+		scroll = UI_scrollKeepClear(selected, scroll, rows_visible, count); // a row clear of the scroll fades
 
 		if (dirty) {
 			GFX_clear(screen);

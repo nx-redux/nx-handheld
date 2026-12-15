@@ -106,7 +106,7 @@ static void clamp_channel_selection(void) {
 		curated_channel_selected = sorted_channel_count > 0 ? sorted_channel_count - 1 : 0;
 	if (curated_channel_selected < 0)
 		curated_channel_selected = 0;
-	curated_channel_scroll = 0; // render's UI_adjustListScroll re-derives it from the selection
+	curated_channel_scroll = 0; // render's UI_scrollKeepClear re-derives it from the selection
 }
 
 void IPTVModule_cleanup(void) {

@@ -8,6 +8,7 @@
 #include "ui_radio.h"
 #include "ui_fonts.h"
 #include "ui_list.h"
+#include "ui_list_layout.h"
 #include "ui_listview.h"
 #include "ui_toast.h"
 #include "ui_album_art.h"
@@ -388,7 +389,9 @@ void render_radio_add_stations(SDL_Surface* screen, IndicatorType show_setting,
 
 	// Use common list layout calculation
 	ListLayout layout = UI_calcListLayout(screen);
-	UI_adjustListScroll(add_station_selected, add_station_scroll, layout.items_per_page);
+	// in view, a row clear of the scroll fades
+	*add_station_scroll = UI_scrollKeepClear(add_station_selected, *add_station_scroll, layout.items_per_page,
+											 sorted_count);
 
 	// Determine if the currently selected station is already added
 	bool selected_exists = false;
@@ -479,8 +482,8 @@ void render_radio_help(SDL_Surface* screen, IndicatorType show_setting, int* hel
 	int right_padding = SCALE1(PADDING);
 	int max_content_width = hw - left_padding - right_padding;
 
-	// Instructions text: a detail page (LIST-LAYOUT §10.2), so the text band has a 16 dp arrow strip above and
-	// below it, between the title's letters and the hint icons; lines scroll inside the band (clipped).
+	// Instructions text: a detail page (LIST-LAYOUT §10.2), so the text band sits 16 dp in from the title's letters
+	// and the hint icons; lines scroll inside the band (clipped), with scroll fades over its top and bottom.
 	int strip = NX_DP(16);
 	int content_start_y = UI_pageTitleBandTop() + strip;
 	int content_end_y = UI_buttonHintIconTop(hh) - strip;
@@ -572,10 +575,10 @@ void render_radio_help(SDL_Surface* screen, IndicatorType show_setting, int* hel
 
 	SDL_SetClipRect(screen, &old_clip);
 
-	// Scroll indicators, centred in the strips
+	// Scroll fades over the band's top and bottom
 	if (max_scroll > 0)
-		UI_renderScrollArrows(screen, content_start_y - strip / 2, content_end_y + strip / 2,
-							  *help_scroll > 0, *help_scroll < max_scroll);
+		UI_renderScrollFades(screen, 0, content_start_y, hw, visible_height, *help_scroll > 0,
+							 *help_scroll < max_scroll);
 
 	// Button hints
 	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});

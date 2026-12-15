@@ -813,7 +813,7 @@ void render_podcast_top_shows(SDL_Surface* screen, MusicIndicatorType show_setti
 	// List layout (rich 2-row items)
 	ListLayout layout = UI_calcListLayout(screen);
 	UI_listLayoutSetRowHeight(&layout, UI_listFitRowHeight(layout.avail_bottom - layout.avail_top, SCALE1(PILL_SIZE) * 3 / 2), 0);
-	UI_adjustListScroll(selected, scroll, layout.items_per_page);
+	*scroll = UI_scrollKeepClear(selected, *scroll, layout.items_per_page, count); // a row clear of the fades
 
 	int thumb_size = layout.item_h - SCALE1(4) * 2; // same as image_size in pill_rich
 	for (int i = 0; i < layout.items_per_page && *scroll + i < count; i++) {
@@ -891,7 +891,7 @@ void render_podcast_search_results(SDL_Surface* screen, MusicIndicatorType show_
 	// List layout (rich 2-row items)
 	ListLayout layout = UI_calcListLayout(screen);
 	UI_listLayoutSetRowHeight(&layout, UI_listFitRowHeight(layout.avail_bottom - layout.avail_top, SCALE1(PILL_SIZE) * 3 / 2), 0);
-	UI_adjustListScroll(selected, scroll, layout.items_per_page);
+	*scroll = UI_scrollKeepClear(selected, *scroll, layout.items_per_page, count); // a row clear of the fades
 
 	// Check if selected item is already subscribed
 	bool selected_is_subscribed = false;
@@ -1397,9 +1397,9 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 
 	// List layout — use taller item height for two-row pills (title + subtitle)
 	ListLayout layout = UI_calcListLayout(screen);
-	// at most 5 rows, the block (and its arrows) sized for what's drawn
+	// at most 5 rows, the block (and its margins) sized for what's drawn
 	UI_listLayoutSetRowHeight(&layout, UI_listFitRowHeight(layout.avail_bottom - layout.avail_top, SCALE1(PILL_SIZE) * 3 / 2), 5);
-	UI_adjustListScroll(selected, scroll, layout.items_per_page);
+	*scroll = UI_scrollKeepClear(selected, *scroll, layout.items_per_page, queue_count); // clear of the fades
 
 	for (int i = 0; i < layout.items_per_page && *scroll + i < queue_count; i++) {
 		int idx = *scroll + i;

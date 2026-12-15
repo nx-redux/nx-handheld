@@ -1,6 +1,7 @@
 #include "ui_listdialog.h"
 #include "ui_list.h"
 #include "list_nav.h"
+#include "../ui_list_layout.h"
 #include "ui_accent.h"
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
@@ -175,10 +176,11 @@ void ListDialog_render(SDL_Surface* screen) {
 	}
 
 	// Calculate layout
-	// compact rows (3/4 pill) in the standard block: equal arrow strips, centred under the title
+	// compact rows (3/4 pill) in the standard block (its half-row strips as margins), centred under the title
 	ListLayout layout = UI_calcListLayoutEx(screen, -1, -1, SCALE1(PILL_SIZE) * 3 / 4, 0);
 
-	UI_adjustListScroll(dialog_selected, &dialog_scroll, layout.items_per_page);
+	// in view, a row clear of the scroll fades
+	dialog_scroll = UI_scrollKeepClear(dialog_selected, dialog_scroll, layout.items_per_page, dialog_count);
 
 	int end = dialog_scroll + layout.items_per_page;
 	if (end > dialog_count)

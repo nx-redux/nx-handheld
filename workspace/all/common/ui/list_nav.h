@@ -107,6 +107,24 @@ static inline int ListNav_window(int count, int selected, int scroll, int list_h
 	return first;
 }
 
+// ListNav_window for a list that draws scroll fades: from 3 rows in the band, the rows right above and below the
+// selection come into view with it, so it stays one row clear of an edge with rows beyond it (where a fade shows).
+// At the list's ends the first or last row may sit on the edge. The selection itself always ends in view.
+static inline int ListNav_windowKeepClear(int count, int selected, int scroll, int list_h, int item_h,
+										  int max_visible, ListNav_isHeaderFn is_header, void* ctx, int* visible) {
+	int n = 0;
+	int first = ListNav_window(count, selected, scroll, list_h, item_h, max_visible, is_header, ctx, &n);
+	if (n >= 3) {
+		if (selected + 1 < count) // the row below (scrolling down)
+			first = ListNav_window(count, selected + 1, first, list_h, item_h, max_visible, is_header, ctx, &n);
+		if (selected > 0 && selected - 1 < first) // the row above (scrolling up), its header along
+			first = ListNav_window(count, selected - 1, first, list_h, item_h, max_visible, is_header, ctx, &n);
+		first = ListNav_window(count, selected, first, list_h, item_h, max_visible, is_header, ctx, &n);
+	}
+	*visible = n;
+	return first;
+}
+
 // After a list's rows change to `count`: the selection stays on a row (the last when the list shrank past it, 0 when
 // empty) and the scroll never starts below the selection.
 static inline void ListNav_clampSelection(int count, int* selected, int* scroll) {
