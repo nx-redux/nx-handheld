@@ -35,7 +35,7 @@ typedef struct {
 } HomeListOpts;
 
 typedef struct {
-	int strip_lines;   // 0 (fresh, or Layouts > Top bar hidden), 1 or 2
+	int strip_lines;   // 0 (fresh, or Layouts > Home > INFO Stats hidden), 1 or 2
 	int strip_base[2]; // the lines' baselines
 	int list_top;	   // the first row's top
 } HomeListGeom;

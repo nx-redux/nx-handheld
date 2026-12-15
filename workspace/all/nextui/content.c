@@ -17,6 +17,7 @@
 #include "emulist_model.h"
 #include "entry_cache.h"
 #include "entry_names.h"
+#include "games_sort.h"
 #include "api.h"
 
 static bool _simple_mode = false;
@@ -216,7 +217,12 @@ static void Directory_index(Directory* self) {
 	// a collection's games (not the Collections tab, whose rows are the collection files Collections/map.txt names)
 	bool collection_games = is_collection && !exactMatch(COLLECTIONS_PATH, self->path);
 	AliasMaps console_maps = {NULL, 0};
-	int skip_index = exactMatch(FAUX_RECENT_PATH, self->path) || is_collection; // not alphabetized
+	// not alphabetized: Recents, a collection's games (file order); the Collections tab is sorted, so it gets letter
+	// groups (L2/R2 jump)
+	int skip_index = exactMatch(FAUX_RECENT_PATH, self->path) || collection_games;
+	// the Games tab: ROM index rows, already named (map.txt aliases, arcade titles and clone labels, the console tag)
+	// and in Content_allGames' order, so no alias pass (an arcade title would drop the tag) and no resort
+	bool games_list = exactMatch(FAUX_GAMES_PATH, self->path);
 
 	char map_path[MAX_PATH];
 	const char* map_dir = is_collection						  ? COLLECTIONS_PATH
@@ -224,11 +230,11 @@ static void Directory_index(Directory* self) {
 															  : self->path;
 	snprintf(map_path, sizeof(map_path), "%s/map.txt", map_dir);
 	// for a collection's games this is only the legacy Collections/map.txt (keyed by bare file name, which older
-	// builds' Rename Rom wrote): still honoured, after the game's own console map.txt
-	Hash* map = EntryNames_readMap(map_path);
+	// builds' Rename wrote): still honoured, after the game's own console map.txt
+	Hash* map = games_list ? NULL : EntryNames_readMap(map_path);
 	// Recents names come from the alias recorded at launch (a Rename or the
 	// arcade title it showed then); the arcade table must not override that.
-	bool use_arcade = !exactMatch(FAUX_RECENT_PATH, self->path);
+	bool use_arcade = !exactMatch(FAUX_RECENT_PATH, self->path) && !games_list;
 
 	bool resort = false;
 	bool filter = false;
@@ -299,6 +305,12 @@ static void Directory_index(Directory* self) {
 				j++;
 
 			EntryNamesRun run = EntryNames_runInfo(self->entries, i, j);
+			if (games_list) {
+				// every row of a run already shares its tag in the name ("Tetris (GB)" from Tetris.gb and Tetris.gbc):
+				// told apart by file, the tag kept, as the rest of the list ("Tetris.gb (GB)")
+				run.same_file = false;
+				run.tags_differ = true;
+			}
 			bool arcade_labelled = !run.same_file && !run.tags_differ && arcadeLabelRun(self, map, i, j);
 			if (!arcade_labelled)
 				EntryNames_labelRun(self->entries, i, j, run);
@@ -345,6 +357,10 @@ Directory* Directory_new(char* path, int selected) {
 		char title[MAX_PATH];
 		snprintf(title, sizeof(title), "Search: %s", search_query); // as nx-mobile's
 		self->name = strdup(title);
+	} else if (exactMatch(path, FAUX_GAMES_PATH)) {
+		self->entries = Content_allGames();
+		free(self->name);
+		self->name = strdup("Games");
 	} else if (exactMatch(path, ROMS_PATH)) {
 		self->entries = getRoms();
 	} else if (exactMatch(path, COLLECTIONS_PATH)) {
@@ -609,10 +625,10 @@ static uint64_t cacheSourcesFingerprint(void) {
 }
 
 // The walk above is ~100 stats on a stock card (5 roots, each arcade table, and a stat, the folder and its
-// map.txt per Roms entry), and the Consoles memo, Search, and Delete Rom (before and after) each need it. It is
+// map.txt per Roms entry), and the Consoles memo, Search, and Delete (before and after) each need it. It is
 // taken once and kept like the memo: out-of-band card edits are picked up at the next nextui start, which follows
-// every game, and every in-app write to a source clears it -- Content_sourcesChanged (an edited map.txt: Rename
-// Rom), Content_invalidateEmulist (Refresh Roms), Content_forgetRom (the delete and its map.txt clean-up).
+// every game, and every in-app write to a source clears it -- Content_sourcesChanged (an edited map.txt: Rename),
+// Content_invalidateEmulist (Refresh games), Content_forgetRom (the delete and its map.txt clean-up).
 // UI thread only.
 static uint64_t src_fp = 0;
 static bool src_fp_valid = false;
@@ -839,7 +855,7 @@ static Array* readRomIndexCache(void) {
 void Content_invalidateEmulist(void) {
 	unlink(EMULIST_CACHE_PATH);
 	unlink(ROMINDEX_CACHE_PATH);
-	Content_sourcesChanged(); // Refresh Roms also picks up card edits made over SFTP since the start
+	Content_sourcesChanged(); // Refresh games also picks up card edits made over SFTP since the start
 	dropEmulistMemo();
 }
 
@@ -931,6 +947,54 @@ Array* Content_searchRoms(const char* query) {
 	Array_free(all_roms);
 
 	return results;
+}
+
+// A Games row with its label split for Content_compareGames (name and tag share one allocation).
+typedef struct {
+	Entry* entry;
+	char* name;
+	char* tag;
+} GameKey;
+
+static int compareGameKey(const void* a, const void* b) {
+	const GameKey* x = a;
+	const GameKey* y = b;
+	int c = Content_compareGames(x->name, x->tag, y->name, y->tag);
+	if (c)
+		return c;
+	// a total order, so qsort is deterministic (as EntryArray_sort): same-name rows stay adjacent for Directory_index's
+	// run labels and keep one order from boot to boot
+	c = strcmp(x->entry->name, y->entry->name);
+	return c ? c : strcmp(x->entry->path, y->entry->path);
+}
+
+Array* Content_allGames(void) {
+	Array* games = Content_searchRoms("");
+	int n = games->count;
+	if (n < 2)
+		return games;
+	GameKey* keys = calloc((size_t)n, sizeof(GameKey));
+	if (!keys)
+		return games; // out of memory: the index's own order
+	int made = 0;
+	for (; made < n; made++) {
+		Entry* e = games->items[made];
+		size_t len = strlen(e->name) + 1;
+		char* buf = malloc(len * 2);
+		if (!buf)
+			break;
+		keys[made] = (GameKey){e, buf, buf + len};
+		Content_splitGameLabel(e->name, keys[made].name, len, keys[made].tag, len);
+	}
+	if (made == n) {
+		qsort(keys, (size_t)n, sizeof(GameKey), compareGameKey);
+		for (int i = 0; i < n; i++)
+			games->items[i] = keys[i].entry;
+	}
+	for (int i = 0; i < made; i++)
+		free(keys[i].name);
+	free(keys);
+	return games;
 }
 
 // A search-index row named from an arcade table, kept until the folder scan

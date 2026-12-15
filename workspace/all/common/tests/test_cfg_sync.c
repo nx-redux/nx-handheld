@@ -1,6 +1,7 @@
 // Host test for config.c CFG_sync: the settings-file merge keeps every known
 // key (no fixed line-table cap: one used to stop saving keys past line 96),
-// keeps unknown lines verbatim and collapses duplicate known keys.
+// keeps unknown lines verbatim and collapses duplicate known keys. Also CFG_init's carry-over of the redesign's
+// Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +52,25 @@ static int count_key(const char* s, const char* key) {
 			p++;
 	}
 	return n;
+}
+
+static void write_settings(const char* body) {
+	FILE* f = fopen(path, "w");
+	fputs(body, f);
+	fclose(f);
+}
+
+static const char* new_keys[] = {"games=", "tabsShow=", "titleName=", "titleCount=",
+								 "homeInfoAch=", "homeInfoTime=", "homeStats=", "gamesInfoAch=",
+								 "gamesInfoTime=", "switcherInfoAch=", "switcherInfoTime=", "aResumes="};
+#define NEW_KEY_COUNT ((int)(sizeof(new_keys) / sizeof(new_keys[0])))
+
+// Every INFO toggle (Achievements, Play time) on every page reads `want`.
+static bool all_info(bool want) {
+	for (int p = 0; p < INFO_PAGE_COUNT; p++)
+		if (CFG_getInfoAch((InfoPage)p) != want || CFG_getInfoTime((InfoPage)p) != want)
+			return false;
+	return true;
 }
 
 int main(void) {
@@ -124,6 +144,77 @@ int main(void) {
 	merged = slurp();
 	CHECK(!CFG_getWifi() && !CFG_getBluetooth(), "the explicit flag is used once");
 	CHECK(count_key(merged, "wifi=0") == 1 && count_key(merged, "bluetooth=0") == 1, "the radios follow the file");
+
+	// carry-over: a v2.5 file (no new keys) keeps its look through the old keys it holds
+	write_settings("extraInfo=0\npagetitle=0\nbuttonhints=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(all_info(false), "extraInfo=0: every INFO toggle hidden");
+	CHECK(!CFG_getHomeStats(), "pagetitle=0: Home stats hidden");
+	CHECK(!CFG_getTitleName() && !CFG_getTitleCount(), "pagetitle=0: Games name and count hidden");
+	CHECK(!CFG_getPageTitle(), "pagetitle keeps its meaning (Top row > Page title)");
+	CHECK(!CFG_getTabsShow(), "buttonhints=0: Top row tabs hidden");
+	CHECK(!CFG_getButtonHints(), "buttonhints=0: button hints hidden");
+	CHECK(CFG_getShowGames() && CFG_getAResumes(), "keys with no old key start on");
+	merged = slurp();
+	CHECK(count_key(merged, "homeInfoAch=0") == 1 && count_key(merged, "tabsShow=0") == 1 &&
+			  count_key(merged, "titleName=0") == 1 && count_key(merged, "homeStats=0") == 1,
+		  "the carried-over values are written");
+
+	// a written new key wins over the old one
+	write_settings("extraInfo=0\npagetitle=0\nbuttonhints=0\nhomeInfoTime=1\ntabsShow=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getInfoTime(INFO_PAGE_HOME) && CFG_getTabsShow(), "written new keys win");
+	CHECK(!CFG_getInfoAch(INFO_PAGE_HOME) && !CFG_getInfoAch(INFO_PAGE_GAMES) && !CFG_getInfoTime(INFO_PAGE_GAMES) &&
+			  !CFG_getInfoAch(INFO_PAGE_SWITCHER) && !CFG_getInfoTime(INFO_PAGE_SWITCHER),
+		  "the other INFO toggles still follow extraInfo=0");
+	CHECK(!CFG_getHomeStats() && !CFG_getTitleName() && !CFG_getTitleCount(), "the others still follow pagetitle=0");
+	CHECK(!CFG_getButtonHints() && CFG_getShowGames() && CFG_getAResumes(), "the rest as before");
+
+	// a written new key is not overridden by a later change of the old one
+	write_settings("extraInfo=1\npagetitle=1\nbuttonhints=1\ngamesInfoAch=0\ntitleCount=0\ntabsShow=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(!CFG_getInfoAch(INFO_PAGE_GAMES) && !CFG_getTitleCount() && !CFG_getTabsShow(),
+		  "written new keys win over old keys that are on");
+	CHECK(CFG_getInfoTime(INFO_PAGE_GAMES) && CFG_getTitleName() && CFG_getHomeStats(), "unwritten ones follow on");
+
+	// an empty file: every new setting on
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTitleCount() && CFG_getTabsShow() &&
+			  CFG_getShowGames() && CFG_getAResumes(),
+		  "empty file: every new getter on");
+
+	// the setters store and read back, and the file holds each new key once
+	CFG_setShowGames(false);
+	CFG_setTabsShow(false);
+	CFG_setTitleName(false);
+	CFG_setTitleCount(false);
+	CFG_setHomeStats(false);
+	CFG_setAResumes(false);
+	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		CFG_setInfoAch((InfoPage)p, false);
+		CFG_setInfoTime((InfoPage)p, false);
+	}
+	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
+			  !CFG_getHomeStats() && !CFG_getAResumes() && all_info(false),
+		  "every new setter reads back");
+	merged = slurp();
+	int once = 0;
+	for (int i = 0; i < NEW_KEY_COUNT; i++) {
+		char want[64];
+		snprintf(want, sizeof(want), "%s0", new_keys[i]);
+		if (count_key(merged, new_keys[i]) == 1 && count_key(merged, want) == 1)
+			once++;
+		else
+			printf("  key %s not written once as 0\n", new_keys[i]);
+	}
+	CHECK(once == NEW_KEY_COUNT, "the written file holds each new key once");
+	CFG_init(NULL, NULL);
+	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
+			  !CFG_getHomeStats() && !CFG_getAResumes() && all_info(false),
+		  "every new key reads back from the file");
+	// the old keys keep their own values (on) and do not undo the new ones
+	CHECK(CFG_getExtraInfo() && CFG_getPageTitle() && CFG_getButtonHints(), "the old keys stay as written");
 
 	free(canon);
 	unlink(path);

@@ -43,6 +43,8 @@
 #define FAUX_RECENT_PATH SDCARD_PATH "/Recently Played"
 // Search's results, a game list over the root (Search_open); Directory_new runs the query again (a refresh)
 #define FAUX_SEARCH_PATH SDCARD_PATH "/.search"
+// The Games tab's list: every game of every console (Content_allGames, the ROM index Search searches), sorted
+#define FAUX_GAMES_PATH SDCARD_PATH "/.games"
 #define COLLECTIONS_PATH SDCARD_PATH "/Collections"
 #define EMULIST_CACHE_PATH USERDATA_PATH "/emulist_cache.txt"
 #define ROMINDEX_CACHE_PATH USERDATA_PATH "/romindex_cache.txt"

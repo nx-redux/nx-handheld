@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <time.h>
 
+#include "config.h" // InfoPage
+
 typedef struct {
 	bool has_time;
 	time_t last_played;
@@ -23,5 +25,12 @@ bool GameInfo_get(const char* path, GameInfo* out);
 bool GameInfo_prefetch(const char* path, GameInfo* out);
 // True once after the worker produced a new result (main loop: redraw).
 bool GameInfo_checkAsyncLoaded(void);
+
+// Whether a page shows any of a game's info: its INFO Achievements or Play time (Layouts > Home / Games / Game
+// Switcher). Neither: callers ask GameInfo for nothing.
+bool GameInfo_pageShows(InfoPage page);
+// *info as the page shows it: the play time dropped (has_time false) with its INFO Play time hidden, the achievements
+// (has_ra false) with its INFO Achievements hidden. True when anything is left.
+bool GameInfo_forPage(InfoPage page, GameInfo* info);
 
 #endif

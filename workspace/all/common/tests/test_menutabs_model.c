@@ -309,8 +309,8 @@ static void slots_drop_keeps_hint(void) {
 static void reload_plan_all_sets_everything(void) {
 	MenuReloadPlan p = MenuTabs_reloadPlan(MENU_RELOAD_ALL);
 	assert(p.validate_pins && p.load_recents && p.check_consoles && p.check_collections && p.check_all);
-	assert(p.stale_tabs == ((1u << MENU_TAB_HOME) | (1u << MENU_TAB_CONSOLES) | (1u << MENU_TAB_COLLECTIONS) |
-							(1u << MENU_TAB_TOOLS)));
+	assert(p.stale_tabs == ((1u << MENU_TAB_HOME) | (1u << MENU_TAB_GAMES) | (1u << MENU_TAB_CONSOLES) |
+							(1u << MENU_TAB_COLLECTIONS) | (1u << MENU_TAB_TOOLS)));
 	assert(MENU_RELOAD_ALL == (MENU_RELOAD_PINS | MENU_RELOAD_RECENTS | MENU_RELOAD_ROMS | MENU_RELOAD_COLLECTIONS |
 							   MENU_RELOAD_TOOLS));
 }
@@ -329,7 +329,8 @@ static void reload_plan_collections_bit(void) {
 	assert(p.stale_tabs == ((1u << MENU_TAB_HOME) | (1u << MENU_TAB_COLLECTIONS)));
 	MenuReloadPlan t = MenuTabs_reloadPlan(MENU_RELOAD_PINS | MENU_RELOAD_TOOLS | MENU_RELOAD_ROMS);
 	assert(t.check_consoles && !t.check_collections && !t.check_all);
-	assert(t.stale_tabs == ((1u << MENU_TAB_HOME) | (1u << MENU_TAB_CONSOLES) | (1u << MENU_TAB_TOOLS)));
+	assert(t.stale_tabs ==
+		   ((1u << MENU_TAB_HOME) | (1u << MENU_TAB_GAMES) | (1u << MENU_TAB_CONSOLES) | (1u << MENU_TAB_TOOLS)));
 }
 
 static void reload_plan_recents_marks_no_tab(void) {
@@ -368,6 +369,115 @@ static void pick_initial_without_home_opens_first_tab(void) {
 	assert(MenuTabs_pickInitial(only_tools, 1, false, MENU_TAB_HOME, false, MENU_TAB_HOME, false) == MENU_TAB_TOOLS);
 }
 
+// ---- Games tab (redesign p1, Task 3) ----
+
+static MenuTabInputs all_on_games(void) {
+	MenuTabInputs in = all_on();
+	in.show_games = true;
+	return in;
+}
+
+static void games_visible_order(void) {
+	MenuTabId t[MENU_TAB_COUNT];
+	MenuTabInputs in = all_on_games();
+	assert(MenuTabs_visible(&in, t) == 5);
+	assert(t[0] == MENU_TAB_HOME && t[1] == MENU_TAB_GAMES && t[2] == MENU_TAB_CONSOLES &&
+		   t[3] == MENU_TAB_COLLECTIONS && t[4] == MENU_TAB_TOOLS);
+}
+
+static void games_hidden_by_setting(void) {
+	MenuTabId t[MENU_TAB_COUNT];
+	MenuTabInputs in = all_on_games();
+	in.show_games = false;
+	assert(MenuTabs_visible(&in, t) == 4);
+	assert(MenuTabs_indexOf(t, 4, MENU_TAB_GAMES) < 0);
+	assert(t[1] == MENU_TAB_CONSOLES);
+}
+
+static void games_needs_consoles_content(void) {
+	MenuTabId t[MENU_TAB_COUNT];
+	MenuTabInputs in = all_on_games();
+	in.has_consoles = false; // no ROMs: neither Games nor Consoles
+	assert(MenuTabs_visible(&in, t) == 3);
+	assert(t[0] == MENU_TAB_HOME && t[1] == MENU_TAB_COLLECTIONS && t[2] == MENU_TAB_TOOLS);
+	// Consoles hidden by its own setting: Games still shows (it needs the content, not the Consoles tab)
+	in = all_on_games();
+	in.show_consoles = false;
+	assert(MenuTabs_visible(&in, t) == 4);
+	assert(t[1] == MENU_TAB_GAMES && t[2] == MENU_TAB_COLLECTIONS);
+}
+
+static void games_key_and_label(void) {
+	assert(strcmp(MenuTabs_key(MENU_TAB_GAMES), "games") == 0);
+	assert(strcmp(MenuTabs_label(MENU_TAB_GAMES), "Games") == 0);
+	MenuTabId id = MENU_TAB_HOME;
+	assert(MenuTabs_parseKey("games", &id) && id == MENU_TAB_GAMES);
+	// the others keep their keys (saved by key, so the new id in between moves nothing)
+	assert(MenuTabs_parseKey("consoles", &id) && id == MENU_TAB_CONSOLES);
+	assert(MenuTabs_parseKey("tools", &id) && id == MENU_TAB_TOOLS);
+}
+
+static void games_for_path(void) {
+	MenuTabPaths p = P;
+	p.games = "/mnt/SDCARD/.games";
+	assert(MenuTabs_forPath("/mnt/SDCARD/.games", &p) == MENU_TAB_GAMES);
+	assert(MenuTabs_forPath("/mnt/SDCARD/Roms/Game Boy (GB)/Tetris.gb", &p) == MENU_TAB_CONSOLES);
+	assert(MenuTabs_forPath("/mnt/SDCARD/.gamesx", &p) == MENU_TAB_HOME); // a whole segment only
+	// without a games path (P leaves it NULL) nothing is Games
+	assert(MenuTabs_forPath("/mnt/SDCARD/.games", &P) == MENU_TAB_HOME);
+}
+
+static void games_reload_plan_roms(void) {
+	MenuReloadPlan p = MenuTabs_reloadPlan(MENU_RELOAD_ROMS);
+	assert(p.check_consoles);
+	assert(p.stale_tabs == ((1u << MENU_TAB_GAMES) | (1u << MENU_TAB_CONSOLES)));
+	MenuReloadPlan c = MenuTabs_reloadPlan(MENU_RELOAD_PINS | MENU_RELOAD_COLLECTIONS);
+	assert(!(c.stale_tabs & (1u << MENU_TAB_GAMES)));
+}
+
+static void games_pick_initial(void) {
+	MenuTabId t[MENU_TAB_COUNT];
+	MenuTabInputs in = all_on_games();
+	int n = MenuTabs_visible(&in, t);
+	// a launch from the Games tab: the ROM's path is Consoles', but Games owns it
+	assert(MenuTabs_pickInitial(t, n, true, MENU_TAB_GAMES, true, MENU_TAB_CONSOLES, true) == MENU_TAB_GAMES);
+	// saved Games without a path (an HDMI restart): kept
+	assert(MenuTabs_pickInitial(t, n, true, MENU_TAB_GAMES, false, MENU_TAB_HOME, false) == MENU_TAB_GAMES);
+	// Games hidden since: the ROM's own tab
+	in.show_games = false;
+	n = MenuTabs_visible(&in, t);
+	assert(MenuTabs_pickInitial(t, n, true, MENU_TAB_GAMES, true, MENU_TAB_CONSOLES, true) == MENU_TAB_CONSOLES);
+}
+
+static void games_resolve_and_slots(void) {
+	// Games vanishing (its last ROM gone) moves to the next tab in fixed order
+	MenuTabId t[] = {MENU_TAB_HOME, MENU_TAB_COLLECTIONS, MENU_TAB_TOOLS};
+	assert(MenuTabs_resolve(t, 3, MENU_TAB_GAMES) == 1);
+	MenuTabSlot slots[MENU_TAB_COUNT] = {{0}};
+	int a = 0;
+	assert(MenuTabs_slotPark(slots, MENU_TAB_GAMES, &a, 1, 0, 5) == NULL);
+	assert(MenuTabs_slotTake(slots, MENU_TAB_GAMES) == &a);
+}
+
+static void page_lists_games_only_for_game_rows(void) {
+	// the Game Switcher's List, Home, the Games tab and every game list (look tab -1) count their INFO toggles
+	assert(MenuTabs_pageListsGames(true, MENU_TAB_CONSOLES));
+	assert(MenuTabs_pageListsGames(false, -1));
+	assert(MenuTabs_pageListsGames(false, MENU_TAB_HOME));
+	assert(MenuTabs_pageListsGames(false, MENU_TAB_GAMES));
+	// the Consoles, Collections and Tools pages never
+	assert(!MenuTabs_pageListsGames(false, MENU_TAB_CONSOLES));
+	assert(!MenuTabs_pageListsGames(false, MENU_TAB_COLLECTIONS));
+	assert(!MenuTabs_pageListsGames(false, MENU_TAB_TOOLS));
+}
+
+static void pick_game_tab_falls_back_to_games(void) {
+	assert(MenuTabs_pickGameTab(true, true) == MENU_TAB_CONSOLES);
+	assert(MenuTabs_pickGameTab(true, false) == MENU_TAB_CONSOLES);
+	assert(MenuTabs_pickGameTab(false, true) == MENU_TAB_GAMES); // Consoles hidden, Games shown
+	assert(MenuTabs_pickGameTab(false, false) == MENU_TAB_COUNT);
+}
+
 int main(void) {
 	visible_fixed_order_and_toggles();
 	home_always_first_and_visible();
@@ -396,6 +506,16 @@ int main(void) {
 	home_hidden_drops_the_tab();
 	home_hidden_but_nothing_else_keeps_home();
 	pick_initial_without_home_opens_first_tab();
+	games_visible_order();
+	games_hidden_by_setting();
+	games_needs_consoles_content();
+	games_key_and_label();
+	games_for_path();
+	games_reload_plan_roms();
+	games_pick_initial();
+	games_resolve_and_slots();
+	page_lists_games_only_for_game_rows();
+	pick_game_tab_falls_back_to_games();
 	printf("test_menutabs_model: ok\n");
 	return 0;
 }

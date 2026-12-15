@@ -286,10 +286,11 @@ static void drawMorph(SDL_Surface* dst) {
 		MinDraw_blit(morph.text, (SDL_Rect){(int)lroundf(x), (int)lroundf(y), 0, 0}, k, &whole, 255, sprites, dst);
 }
 
-// The title the bar draws over this list (nextui's listTitle, at the game lists' gutter), and its rect.
+// The title's name the bar draws over this list (nextui's listTitle, at the game lists' gutter), and its rect. None
+// while the bar draws no name (Layouts > Top row > Page title, Games > PAGE TITLE: Name): no morph then.
 static SDL_Surface* titleSurface(SDL_Rect* r) {
 	TTF_Font* f = UI_pageTitleFont();
-	if (!f || !top || !top->name)
+	if (!f || !top || !top->name || !CFG_getPageTitle() || !CFG_getTitleName())
 		return NULL;
 	char* name = top->name;
 	trimSortingMeta(&name);
@@ -327,6 +328,10 @@ bool MinView_afterOpen(bool opened_list) {
 	}
 	GFX_freeSurfaceAndTexture(morph.text);
 	morph.text = titleSurface(&morph.title);
+	if (!morph.text) { // no name in the title to fly into
+		morphFree();
+		return false;
+	}
 	morph.back = false;
 	morph.start = SDL_GetTicks();
 	morph.active = true;

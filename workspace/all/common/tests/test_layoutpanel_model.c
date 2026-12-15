@@ -1,0 +1,120 @@
+// The in-menu Layout panel's cells and rows (nextui/layoutpanel_model.c): spec
+// 2026-12-15-redesign-p1-options-lists-design.md §7.
+#include "../../nextui/layoutpanel_model.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static void ints_are(const int* got, int n, const int* want, int wn, const char* what) {
+	bool ok = n == wn;
+	for (int i = 0; ok && i < n; i++)
+		ok = got[i] == want[i];
+	if (!ok) {
+		printf("%s: got %d:", what, n);
+		for (int i = 0; i < n; i++)
+			printf(" %d", got[i]);
+		printf("\n");
+		assert(0);
+	}
+}
+
+static void rows_are(LPPage page, int style, const LPRow* want, int wn, const char* what) {
+	LPRow rows[LP_MAX_ROWS];
+	int n = LayoutPanel_rows(page, style, rows);
+	int got[LP_MAX_ROWS], w[LP_MAX_ROWS];
+	for (int i = 0; i < n; i++)
+		got[i] = rows[i];
+	for (int i = 0; i < wn; i++)
+		w[i] = want[i];
+	ints_are(got, n, w, wn, what);
+}
+
+static void test_cells(void) {
+	int s[LP_MAX_CELLS];
+	int n = LayoutPanel_layouts(LP_PAGE_GAMELISTS, s);
+	ints_are(s, n,
+			 (int[]){MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_BACKDROP, MENU_STYLE_MINIMAL}, 5,
+			 "game lists' cells");
+	n = LayoutPanel_layouts(LP_PAGE_HOME, s);
+	ints_are(s, n, (int[]){HOME_STYLE_LIST, HOME_STYLE_GRID, HOME_STYLE_CAROUSEL, HOME_STYLE_MINIMAL}, 4, "Home's cells");
+	LPPage tabs[] = {LP_PAGE_CONSOLES, LP_PAGE_COLLECTIONS, LP_PAGE_TOOLS};
+	for (int i = 0; i < 3; i++) {
+		n = LayoutPanel_layouts(tabs[i], s);
+		ints_are(s, n, (int[]){MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_MINIMAL}, 4,
+				 "a tab's cells");
+	}
+}
+
+static void test_rows(void) {
+	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT}, 2, "game lists Carousel");
+	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_BACKDROP, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT, LP_ROW_BACKDROP_ART}, 3,
+			 "game lists Backdrop");
+	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_LIST_ART}, 2, "game lists List");
+	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "game lists Grid");
+	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_MINIMAL, (LPRow[]){LP_ROW_LAYOUT}, 1, "game lists Minimal");
+	rows_are(LP_PAGE_CONSOLES, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT}, 2, "Consoles Carousel");
+	rows_are(LP_PAGE_TOOLS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT}, 2, "Tools Carousel");
+	rows_are(LP_PAGE_COLLECTIONS, MENU_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT}, 1, "Collections List (no List art)");
+	rows_are(LP_PAGE_CONSOLES, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "Consoles Grid");
+	for (int s = 0; s < HOME_STYLE_COUNT; s++)
+		rows_are(LP_PAGE_HOME, s, (LPRow[]){LP_ROW_LAYOUT}, 1, "Home any");
+}
+
+static void test_step(void) {
+	assert(LayoutPanel_step(0, 5, 1) == 1);
+	assert(LayoutPanel_step(4, 5, 1) == 0);
+	assert(LayoutPanel_step(0, 5, -1) == 4);
+	assert(LayoutPanel_step(2, 3, -1) == 1);
+	assert(LayoutPanel_step(9, 3, 1) == 1);	  // out of range starts from 0
+	assert(LayoutPanel_step(-2, 3, -1) == 2); // out of range starts from 0
+	assert(LayoutPanel_step(0, 0, 1) == 0);
+	assert(LayoutPanel_step(0, 1, 1) == 0);
+}
+
+static void test_values(void) {
+	int v[LP_MAX_VALUES];
+	const char* l[LP_MAX_VALUES];
+	int n = LayoutPanel_values(LP_PAGE_GAMELISTS, LP_ROW_ORIENT, v, l);
+	ints_are(v, n, (int[]){MENU_ORIENT3_HORIZONTAL, MENU_ORIENT3_VLEFT, MENU_ORIENT3_VRIGHT}, 3, "game lists Orientation");
+	assert(!strcmp(l[0], "Horizontal") && !strcmp(l[1], "Vertical left") && !strcmp(l[2], "Vertical right"));
+	n = LayoutPanel_values(LP_PAGE_CONSOLES, LP_ROW_ORIENT, v, l);
+	ints_are(v, n, (int[]){MENU_ORIENT_HORIZONTAL, MENU_ORIENT_VERTICAL}, 2, "a tab's Orientation");
+	assert(!strcmp(l[1], "Vertical"));
+	n = LayoutPanel_values(LP_PAGE_GAMELISTS, LP_ROW_LIST_ART, v, l);
+	ints_are(v, n,
+			 (int[]){GAME_LIST_ART_SCREENSHOT, GAME_LIST_ART_MIX, GAME_LIST_ART_BOXART3D, GAME_LIST_ART_BOXART2D,
+					 GAME_LIST_ART_WHEEL, GAME_LIST_ART_NONE},
+			 6, "List art");
+	assert(!strcmp(l[2], "3D box art") && !strcmp(l[5], "None"));
+	n = LayoutPanel_values(LP_PAGE_GAMELISTS, LP_ROW_BACKDROP_ART, v, l);
+	ints_are(v, n, (int[]){BACKDROP_ART_BOXART3D, BACKDROP_ART_BOXART2D, BACKDROP_ART_WHEEL}, 3, "Backdrop art");
+	n = LayoutPanel_values(LP_PAGE_HOME, LP_ROW_LAYOUT, v, l);
+	ints_are(v, n, (int[]){HOME_STYLE_LIST, HOME_STYLE_GRID, HOME_STYLE_CAROUSEL, HOME_STYLE_MINIMAL}, 4, "Home layouts");
+	assert(!strcmp(l[0], "List") && !strcmp(l[3], "Minimal"));
+	n = LayoutPanel_values(LP_PAGE_GAMELISTS, LP_ROW_LAYOUT, NULL, l);
+	assert(n == 5 && !strcmp(l[3], "Backdrop"));
+
+	assert(LayoutPanel_indexOf(LP_PAGE_HOME, LP_ROW_LAYOUT, HOME_STYLE_GRID) == 1);
+	assert(LayoutPanel_indexOf(LP_PAGE_GAMELISTS, LP_ROW_LIST_ART, GAME_LIST_ART_BOXART3D) == 2);
+	assert(LayoutPanel_indexOf(LP_PAGE_GAMELISTS, LP_ROW_LIST_ART, 99) == 0);
+	assert(LayoutPanel_indexOf(LP_PAGE_TOOLS, LP_ROW_LAYOUT, MENU_STYLE_MINIMAL) == 3);
+
+	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_ORIENT), "Orientation"));
+	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_LIST_ART), "List art"));
+	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_BACKDROP_ART), "Backdrop art"));
+
+	assert(LayoutPanel_glyphStyle(LP_PAGE_HOME, HOME_STYLE_LIST) == MENU_STYLE_LIST);
+	assert(LayoutPanel_glyphStyle(LP_PAGE_HOME, HOME_STYLE_GRID) == MENU_STYLE_GRID);
+	assert(LayoutPanel_glyphStyle(LP_PAGE_HOME, HOME_STYLE_CAROUSEL) == MENU_STYLE_CAROUSEL);
+	assert(LayoutPanel_glyphStyle(LP_PAGE_HOME, HOME_STYLE_MINIMAL) == MENU_STYLE_MINIMAL);
+	assert(LayoutPanel_glyphStyle(LP_PAGE_GAMELISTS, MENU_STYLE_BACKDROP) == MENU_STYLE_BACKDROP);
+}
+
+int main(void) {
+	test_cells();
+	test_rows();
+	test_step();
+	test_values();
+	printf("test_layoutpanel_model: all passed\n");
+	return 0;
+}

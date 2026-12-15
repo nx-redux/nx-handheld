@@ -50,9 +50,9 @@ bool HomeArt_checkAsyncLoaded(void);
 unsigned HomeArt_changes(void);
 // Drop every cached picture of rom_path (after its art was fetched): the next request loads it afresh.
 void HomeArt_forget(const char* rom_path);
-// Drop every cached picture (Refresh Roms: art copied onto the card since must show).
+// Drop every cached picture (Refresh games: art copied onto the card since must show).
 void HomeArt_forgetAll(void);
-// Delete Rom: remove the abstract pictures generated for rom_path (tile and box). They are keyed by the file name's
+// Delete: remove the abstract pictures generated for rom_path (tile and box). They are keyed by the file name's
 // stem, so a same-named game elsewhere gets the identical picture made again on its next view.
 void HomeArt_dropPlaceholders(const char* rom_path);
 // Stop the worker and free the cache. Safe to call when nothing was loaded.

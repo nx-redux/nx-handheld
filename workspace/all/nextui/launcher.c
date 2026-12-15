@@ -635,9 +635,10 @@ void Entry_open(Entry* self) {
 			snprintf(last_path, sizeof(last_path), "%s/%s", top->path, filename);
 			last = last_path;
 			putFile(LAST_ROM_PATH, self->path); // which of the rows of that name (loadLast)
-		} else if (onHomeTab()) {
+		} else if (onHomeTab() || exactMatch(top->path, FAUX_GAMES_PATH)) {
 			// save the pinned row itself, not a game folder it sits in, so
-			// loadLast reselects it on the Home tab
+			// loadLast reselects it on the Home tab; likewise the Games list's row
+			// (a multi-disc game's cue/m3u), at its root or pushed over a tab
 			last = self->path;
 		}
 		openRom(self->path, last);
@@ -690,6 +691,26 @@ void pushTabOverTab(MenuTabId id, const char* select_path) {
 	top = list;
 }
 
+// The Games list (`top`, the root or pushed): select the row a launch from it saved (Entry_open: the row's own path),
+// else the row of a game the path is a folder of (a Search or Game Switcher launch saves a multi-disc game by its
+// folder). False when none matches: the selection stays.
+static bool selectGamesRow(const char* last_path) {
+	int row = -1;
+	for (int i = 0; i < top->entries->count && row < 0; i++)
+		if (exactMatch(((Entry*)top->entries->items[i])->path, (char*)last_path))
+			row = i;
+	for (int i = 0; i < top->entries->count && row < 0; i++)
+		if (MenuTabs_underPath(((Entry*)top->entries->items[i])->path, last_path))
+			row = i;
+	if (row < 0)
+		return false;
+	top->selected = row;
+	if (row < top->start || row >= top->end)
+		ListWindow_selectAtTop(top->entries->count, GameList_rowCount(), row, &top->start, &top->end);
+	readyResume(top->entries->items[row]);
+	return true;
+}
+
 // The row of the current list a launch from a collection saved (MenuTabs_collectionRow), -1 for none.
 static int collectionRowIndex(const char* filename, const char* rom) {
 	int count = top->entries->count;
@@ -726,6 +747,13 @@ void loadLast(void) { // call after loading root directory
 		// a launch from a hidden tab's list pushed over a tab: boot opened that tab, re-push the list
 		char pushed_dir[MAX_PATH];
 		snprintf(pushed_dir, sizeof(pushed_dir), "%s/", MenuTabs_path(pushed));
+		if (pushed == MENU_TAB_GAMES && MenuTabs_pushable(pushed)) {
+			// the Games list holds ROMs (their own paths, not under FAUX_GAMES_PATH): on the game's row
+			pushTabOverTab(pushed, NULL);
+			if (!selectGamesRow(last_path) && top->entries->count > 0)
+				readyResume(top->entries->items[top->selected]);
+			return;
+		}
 		if (prefixMatch(pushed_dir, last_path) && MenuTabs_pushable(pushed)) {
 			if (pushed == MENU_TAB_TOOLS) { // on the tool's row
 				pushTabOverTab(pushed, last_path);
@@ -756,6 +784,13 @@ void loadLast(void) { // call after loading root directory
 		// land inside a pinned folder's tab (Consoles › … › folder) when the row is gone
 		if (home_launch)
 			return;
+	}
+
+	// the Games tab: its rows are games, so there is nothing to walk into; the game's row, else the top as it was
+	if (MenuTabs_listsGames(MenuTabs_current()) && !pushed_list) {
+		if (!selectGamesRow(last_path) && top->entries->count > 0)
+			readyResume(top->entries->items[top->selected]);
+		return;
 	}
 
 	char full_path[MAX_PATH];

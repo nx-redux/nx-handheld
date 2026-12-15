@@ -77,6 +77,31 @@ static inline int MenuStyle_storeVAlign(int valign) {
 	return valign;
 }
 
+// The game lists' Orientation as Settings shows it (Layouts > Games): one row of three values over the stored pair
+// (gameListOrient, gameListVerticalAlign). Not stored itself; the order is the row's.
+enum { MENU_ORIENT3_HORIZONTAL = 0,
+	   MENU_ORIENT3_VLEFT,
+	   MENU_ORIENT3_VRIGHT,
+	   MENU_ORIENT3_COUNT };
+
+// The three-value Orientation of a stored (orientation, alignment) pair; out-of-range values read as their setters
+// store them (Horizontal, Left).
+static inline int MenuStyle_orient3(int orient, int valign) {
+	if (MenuStyle_storeOrient(orient) != MENU_ORIENT_VERTICAL)
+		return MENU_ORIENT3_HORIZONTAL;
+	return MenuStyle_storeVAlign(valign) == MENU_VALIGN_RIGHT ? MENU_ORIENT3_VRIGHT : MENU_ORIENT3_VLEFT;
+}
+
+// The stored pair for a three-value Orientation. Horizontal (and an out-of-range value) keeps the stored alignment,
+// so a later Vertical comes back on the same side.
+static inline void MenuStyle_fromOrient3(int v, int* orient, int* valign) {
+	if (v == MENU_ORIENT3_VLEFT || v == MENU_ORIENT3_VRIGHT) {
+		*orient = MENU_ORIENT_VERTICAL;
+		*valign = v == MENU_ORIENT3_VRIGHT ? MENU_VALIGN_RIGHT : MENU_VALIGN_LEFT;
+	} else
+		*orient = MENU_ORIENT_HORIZONTAL;
+}
+
 // The Home tab's layout (Layouts > Home layout): Grid, Continue beside the tool squares with the pinned games below;
 // Carousel, Continue first in a row of the pinned games, the tools in a dock under it; List, one pill list of
 // Continue, the pinned games and the pinned tools; or Minimal, the List's items as big names, the selected one solid

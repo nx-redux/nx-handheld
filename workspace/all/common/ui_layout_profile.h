@@ -1,0 +1,36 @@
+// Per-device layout profile: the layout choices that differ by device, picked from a fixed table per UIDevice and
+// never from screen-size thresholds. The Brick is nx-mobile's small screen (nx_333), the Brick Pro about nx_nova, the
+// Smart Pro family about nx_foldcover / nx_phone. Later phases add fields here instead of computing screen classes.
+// Header-only, pure (no SDL): host-tested by tests/test_layout_profile.c.
+#ifndef UI_LAYOUT_PROFILE_H
+#define UI_LAYOUT_PROFILE_H
+
+#include <stdbool.h>
+#include "ui_scale.h"
+
+typedef struct {
+	// nx-mobile's small-screen layouts (the Brick only).
+	bool small_screen;
+	// Rows the options menu shows in one column before it splits into two; group label rows count as rows.
+	int menu_rows_one_column;
+	// The Layout panel's width in dp (the caller keeps it within the screen less the margins); unused on a small screen,
+	// where the panel is the screen width less the margins.
+	int layout_panel_w_dp;
+} UILayoutProfile;
+
+static inline UILayoutProfile UILayout_profile(UIDevice d) {
+	UILayoutProfile p = {.small_screen = false, .menu_rows_one_column = 11, .layout_panel_w_dp = 300};
+	switch (d) {
+	case UI_DEVICE_BRICK:
+		p.small_screen = true;
+		p.menu_rows_one_column = 9;
+		break;
+	case UI_DEVICE_BRICKPRO:
+		break;
+	default: // the Smart Pro family
+		break;
+	}
+	return p;
+}
+
+#endif

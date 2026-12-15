@@ -2,23 +2,48 @@
 #include "ui_list.h"
 #include "ui_accent.h"
 #include "ui_draw.h"
+#include "contextmenu_layout.h"
 #include "api.h"
 #include "defines.h"
+#include "../ui_layout_profile.h"
+#include <stdio.h>
 #include <string.h>
 
 static ContextMenuItem cm_items[CONTEXTMENU_MAX_ITEMS];
+static bool cm_header[CONTEXTMENU_MAX_ITEMS];
 static int cm_count;
-static int cm_selected;
+static int cm_split;	// where column 2 starts; cm_count for one column
+static int cm_selected; // -1 when no row is selectable
 static bool cm_open;
 static int cm_close_guard; // counts down frames after close to prevent reopen
 
 void ContextMenu_open(ContextMenuItem* items, int count) {
 	if (count > CONTEXTMENU_MAX_ITEMS)
 		count = CONTEXTMENU_MAX_ITEMS;
+	if (count < 0)
+		count = 0;
 	memcpy(cm_items, items, count * sizeof(ContextMenuItem));
+	for (int i = 0; i < count; i++) {
+		cm_header[i] = cm_items[i].header;
+		if (cm_header[i])
+			cm_items[i].id = -1;
+	}
 	cm_count = count;
-	cm_selected = 0;
+	cm_split = ContextMenu_splitColumns(cm_header, count,
+										UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).menu_rows_one_column);
+	cm_selected = ContextMenu_firstSelectable(cm_header, count);
 	cm_open = true;
+}
+
+void ContextMenu_addHeader(ContextMenuItem* items, int* idx, int max, const char* label) {
+	if (max > CONTEXTMENU_MAX_ITEMS)
+		max = CONTEXTMENU_MAX_ITEMS;
+	if (!items || !idx || *idx >= max)
+		return;
+	snprintf(items[*idx].label, CONTEXTMENU_MAX_TEXT, "%s", label ? label : "");
+	items[*idx].id = -1;
+	items[*idx].header = true;
+	(*idx)++;
 }
 
 ContextMenuResult ContextMenu_handleInput(void) {
@@ -48,6 +73,9 @@ ContextMenuResult ContextMenu_handleInput(void) {
 	if (cm_count == 0)
 		return result;
 
+	if (cm_selected < 0) // only headers: nothing to choose
+		return result;
+
 	if (PAD_justPressed(BTN_A)) {
 		result.action = CONTEXTMENU_SELECTED;
 		result.id = cm_items[cm_selected].id;
@@ -57,7 +85,16 @@ ContextMenuResult ContextMenu_handleInput(void) {
 		return result;
 	}
 
-	PAD_navigateMenu(&cm_selected, cm_count);
+	// UP / DOWN wrap within the column (as PAD_navigateMenu in one column without headers); LEFT / RIGHT cross
+	// to the other column, if any
+	if (PAD_justRepeated(BTN_UP))
+		cm_selected = ContextMenu_stepRow(cm_header, cm_count, cm_split, cm_selected, -1);
+	else if (PAD_justRepeated(BTN_DOWN))
+		cm_selected = ContextMenu_stepRow(cm_header, cm_count, cm_split, cm_selected, +1);
+	else if (PAD_justRepeated(BTN_LEFT))
+		cm_selected = ContextMenu_otherColumn(cm_header, cm_count, cm_split, cm_selected, -1);
+	else if (PAD_justRepeated(BTN_RIGHT))
+		cm_selected = ContextMenu_otherColumn(cm_header, cm_count, cm_split, cm_selected, +1);
 
 	return result;
 }
@@ -86,40 +123,95 @@ void ContextMenu_render(SDL_Surface* screen) {
 	// Layout calculations
 	int pad = SCALE1(PADDING);
 	int item_h = SCALE1(PILL_SIZE) * 3 / 4;
-	int panel_w = sw * 3 / 4;
-	int panel_h = item_h * cm_count + pad * 2;
+	int text_pad = SCALE1(BUTTON_PADDING);
+	bool two = cm_split < cm_count;
+	// columns: each a pill-wide strip; one column fills the panel (3/4 of the screen), two take their widest row
+	int col_start[2] = {0, cm_split}, col_end[2] = {cm_split, cm_count}, col_w[2] = {0, 0};
+	int panel_w;
+	if (!two) {
+		panel_w = sw * 3 / 4;
+		col_w[0] = panel_w - pad * 2;
+	} else {
+		for (int c = 0; c < 2; c++) {
+			for (int i = col_start[c]; i < col_end[c]; i++) {
+				int w = 0;
+				if (cm_header[i])
+					w = UI_groupLabelWidth(cm_items[i].label);
+				else
+					GFX_measureText(font.small, cm_items[i].label, &w, NULL);
+				if (w + text_pad * 2 > col_w[c])
+					col_w[c] = w + text_pad * 2;
+			}
+		}
+		// within the screen less its margins: both columns give up width in proportion
+		int avail = sw - pad * 2 - pad * 3; // the margins, the panel's insets and the gap
+		if (col_w[0] + col_w[1] > avail) {
+			int total = col_w[0] + col_w[1];
+			col_w[0] = col_w[0] * avail / total;
+			col_w[1] = avail - col_w[0];
+		}
+		panel_w = pad + col_w[0] + pad + col_w[1] + pad;
+	}
+	// the taller column, its gaps included: half a row over each group label after a column's first row
+	int col_h = 0;
+	for (int c = 0; c < (two ? 2 : 1); c++) {
+		int rows = col_end[c] - col_start[c];
+		int gaps = ContextMenu_columnHalfRows(cm_header, col_start[c], col_end[c]) - 2 * rows;
+		int h = rows * item_h + gaps * (item_h / 2);
+		if (h > col_h)
+			col_h = h;
+	}
+	int panel_h = col_h + pad * 2;
 	int panel_x = (sw - panel_w) / 2;
 	int panel_y = (sh - panel_h) / 2;
+	int col_x[2] = {panel_x + pad, panel_x + pad + col_w[0] + pad};
 
 	// Panel background (dark rounded rect)
 	uint32_t panel_color = SDL_MapRGBA(surf->format, 30, 30, 30, 255);
 	UI_fillRoundedRect(surf, panel_x, panel_y, panel_w, panel_h, SCALE1(8), panel_color);
 
-	// Items
+	// Items, both columns top-aligned
 	int items_y = panel_y + pad;
-	for (int i = 0; i < cm_count; i++) {
-		int y = items_y + i * item_h;
-		bool selected = (i == cm_selected);
+	for (int c = 0; c < (two ? 2 : 1); c++) {
+		int y = items_y;
+		for (int i = col_start[c]; i < col_end[c]; y += item_h, i++) {
+			int x = col_x[c];
+			if (cm_header[i] && i > col_start[c])
+				y += item_h / 2; // the gap between groups
+			int text_x = x + text_pad;
 
-		// Selection highlight (themed rounded pill)
-		if (selected) {
-			// Convert the accent (mapped to screen format) to ARGB for our surface, carrying the alpha through
-			uint8_t cr, cg, cb, ca;
-			SDL_GetRGBA(UI_accentMapped(screen->format), screen->format, &cr, &cg, &cb, &ca);
-			uint32_t pill_color = SDL_MapRGBA(surf->format, cr, cg, cb, ca);
-			UI_fillRoundedRect(surf, panel_x + pad, y, panel_w - pad * 2, item_h,
-							   item_h / 3, pill_color);
-		}
+			// Group label: upper case, font.tiny, 50% list text colour, on the row text x; never selected
+			if (cm_header[i]) {
+				UI_renderGroupLabel(surf, cm_items[i].label, text_x, y, item_h, col_w[c] - text_pad * 2);
+				continue;
+			}
 
-		// Item text (themed colors matching list items)
-		SDL_Color text_color = UI_getListTextColor(selected);
-		SDL_Surface* text_surf = GFX_renderText(font.small, cm_items[i].label, text_color);
-		if (text_surf) {
-			SDL_SetSurfaceBlendMode(text_surf, SDL_BLENDMODE_BLEND);
-			int text_x = panel_x + pad + SCALE1(BUTTON_PADDING);
-			int text_y = y + (item_h - text_surf->h) / 2;
-			SDL_BlitSurface(text_surf, NULL, surf, &(SDL_Rect){text_x, text_y, 0, 0});
-			SDL_FreeSurface(text_surf);
+			bool selected = (i == cm_selected);
+
+			// Selection highlight (themed rounded pill)
+			if (selected) {
+				// Convert the accent (mapped to screen format) to ARGB for our surface, carrying the alpha through
+				uint8_t cr, cg, cb, ca;
+				SDL_GetRGBA(UI_accentMapped(screen->format), screen->format, &cr, &cg, &cb, &ca);
+				uint32_t pill_color = SDL_MapRGBA(surf->format, cr, cg, cb, ca);
+				UI_fillRoundedRect(surf, x, y, col_w[c], item_h, item_h / 3, pill_color);
+			}
+
+			// Item text (themed colors matching list items); two columns cut a row too long for its column
+			SDL_Color text_color = UI_getListTextColor(selected);
+			const char* label = cm_items[i].label;
+			char fitted[CONTEXTMENU_MAX_TEXT * 2];
+			if (two) {
+				GFX_truncateText(font.small, label, fitted, sizeof(fitted), col_w[c] - text_pad * 2, 0);
+				label = fitted;
+			}
+			SDL_Surface* text_surf = GFX_renderText(font.small, label, text_color);
+			if (text_surf) {
+				SDL_SetSurfaceBlendMode(text_surf, SDL_BLENDMODE_BLEND);
+				int text_y = y + (item_h - text_surf->h) / 2;
+				SDL_BlitSurface(text_surf, NULL, surf, &(SDL_Rect){text_x, text_y, 0, 0});
+				SDL_FreeSurface(text_surf);
+			}
 		}
 	}
 

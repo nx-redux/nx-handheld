@@ -2,7 +2,7 @@
 // squares) and the pinned games in rows under it. home_layout.c owns the geometry and the D-pad in Brick px,
 // home_strip.c the strip's text; this file turns them into pixels, draws and handles input. With Layouts > Home
 // layout on Carousel, home_carousel_layout.c's row (Continue and the pinned games) and dock (the tools) take the
-// place of the top section and the pins; the strip, the cards' looks, the hints, A and MENU are shared. On List
+// place of the top section and the pins; the strip, the cards' looks, the hints, A, X and MENU are shared. On List
 // (home_list_layout.c), gamelist.c draws the rows as its main-menu List over a list of Home's own (Home_listDir); this
 // file keeps the strip, the Continue tag, the hints and the input. A List with no Continue (a fresh install) draws
 // the Carousel's Pick a game instead.
@@ -526,6 +526,34 @@ static bool plainDir(const HomeTile* t) {
 	return t && t->kind == HOME_TILE_GAME && t->ref >= 0 && t->ref < ngames && game_plain_dir[t->ref];
 }
 
+// The focus held across a layout change (Home_holdFocus): the item the new layout lands on (rebuild).
+static bool held_valid = false;
+static HomeTile held;
+
+void Home_holdFocus(void) {
+	if (!Home_active())
+		return;
+	ensureBuilt(); // the last change's layout first (it lands on what was held then)
+	held_valid = false;
+	const HomeTile* t = focusedTile();
+	if (t) {
+		held = *t;
+		held_valid = true;
+	}
+}
+
+// The List's and the Minimal's row of a tile: Continue (or Pick a game) 0, else the pinned game's or tool's row.
+static int listRowOf(HomeTileKind kind, int ref) {
+	int n = HomeList_count(ngames, ntools);
+	for (int i = 0; i < n; i++) {
+		HomeListItem it = HomeList_item(i, ngames, ntools);
+		if ((kind == HOME_TILE_GAME && it.kind == HOMELIST_GAME && it.ref == ref) ||
+			(kind == HOME_TILE_TOOL && it.kind == HOMELIST_TOOL && it.ref == ref))
+			return i;
+	}
+	return 0;
+}
+
 Entry* Home_focusedEntry(void) {
 	if (!Home_active())
 		return NULL;
@@ -542,6 +570,17 @@ static void readyFocus(void) {
 		return;
 	readyResume(e);
 	focus_can_resume = resume.can_resume;
+}
+
+// The tab "Pick a game" opens (MenuTabs_pickGameTab): Consoles, else Games; MENU_TAB_COUNT for none.
+static MenuTabId pickGameTab(void) {
+	return MenuTabs_pickGameTab(MenuTabs_isVisible(MENU_TAB_CONSOLES), MenuTabs_isVisible(MENU_TAB_GAMES));
+}
+
+// Whether X resumes the focused item: a game (Continue or a pin) with a save state while A starts fresh (Settings >
+// System > A resumes off), as the Game Switcher's X; while A resumes X does nothing here (A is the resume).
+static bool xResumes(const HomeTile* t) {
+	return t && t->kind != HOME_TILE_TOOL && !plainDir(t) && focus_can_resume && !CFG_getAResumes();
 }
 
 // The strip's input from the latest stats (not ready before the first result).
@@ -566,9 +605,16 @@ static bool currentStats(HomeStats* st) {
 	return st->ready;
 }
 
-// None with Layouts > Top bar (pagetitle) hidden: the page lays out as a fresh install's, without the strip.
+// Home's top bar row is kept for the page: a page title shows there (Layouts > Top row > Page title) or the stats strip
+// does (Home > INFO Stats; its first line sits in the bar's row beside the status icons). Both hidden, Minimal's names
+// and Home's top fade reach up to the screen's top edge. The settings alone decide it, not whether stats are in yet.
+bool Home_topRowKept(void) {
+	return CFG_getPageTitle() || CFG_getHomeStats();
+}
+
+// None with Layouts > Home > INFO Stats hidden (homeStats): the page lays out as a fresh install's, without the strip.
 static int stripLines(void) {
-	if (!CFG_getPageTitle())
+	if (!CFG_getHomeStats())
 		return 0;
 	HomeStats st;
 	currentStats(&st);
@@ -601,11 +647,11 @@ static void stripInk(int* up, int* down) {
 		*down = -TTF_FontDescent(f);
 }
 
-// The stats strip in the top bar's row (Layouts > Top bar, which also shows or hides it), beside the status icons, its
+// The stats strip in the top bar's row (Layouts > Home > INFO Stats shows or hides it), beside the status icons, its
 // first line centred on the bar (its cap height's middle on the bar's middle). Its first baseline in px, 0 with the
-// top bar hidden (no strip).
+// strip hidden.
 static int stripBarBase0(void) {
-	if (!CFG_getPageTitle())
+	if (!CFG_getHomeStats())
 		return 0;
 	return (int)(barPx() / 2.0f + 0.36f * statsPx() + 0.5f);
 }
@@ -619,9 +665,9 @@ static HomeListOpts listOpts(TTF_Font* f) {
 						  f ? -TTF_FontDescent(f) : 0, px(36.0f * stripK() * statsTextK())};
 }
 
-// The screen's height as Home's layouts take it (Home's units): with Layouts > Bottom bar hidden there is no bar at the
-// bottom, so its room is the page's too, less the side margin's distance from the edge (the layouts keep a bar's height
-// and HOME_PAGE_BOTTOM off the bottom: 16 dp in all, as at the sides).
+// The screen's height as Home's layouts take it (Home's units): with no bottom bar (MenuTabs_bottomBar) its room is the
+// page's too, less the side margin's distance from the edge (the layouts keep a bar's height and HOME_PAGE_BOTTOM off
+// the bottom: 16 dp in all, as at the sides).
 static float layoutH(void) {
 	int bottom = MenuTabs_bottomBar() ? 0 : barPx() - NX_DP(NX_EDGE_DP - NX_BOTTOM_GAP_DP);
 	return (screen->h + bottom) / unitPx();
@@ -750,7 +796,7 @@ static void rebuild(void) {
 			snprintf(cont_preview, sizeof(cont_preview), "%s", resume.preview_path);
 		// Continue's info asked for once here, ahead of the focused pin's (GameInfo serves the latest request): its
 		// card then only polls while that answer is on the way (infoFor)
-		if (CFG_getExtraInfo() && GameInfo_get(cont->path, &cont_info))
+		if (GameInfo_pageShows(INFO_PAGE_HOME) && GameInfo_get(cont->path, &cont_info))
 			cont_info_ready = true;
 	}
 
@@ -774,7 +820,35 @@ static void rebuild(void) {
 		listBuild(reset);
 	if (minimalMode()) // Home_reset puts the selection back on Continue; any other rebuild keeps it on its row
 		min_sel = reset ? 0 : HomeList_clampSel(min_sel, ngames, ntools);
+	// a layout change (the Layout panel) lands on the item the old layout had focused: the rows and the row's item
+	// before their geometry (which clamps them), the Grid's tile once its tiles are placed
+	bool hold = held_valid && !reset;
+	held_valid = false;
+	if (hold && (listMode() || minimalMode())) {
+		int row = listRowOf(held.kind, held.ref);
+		if (listMode())
+			hl_dir.selected = row;
+		else
+			min_sel = row;
+	} else if (hold && carousel()) {
+		car_focus.dock = held.kind == HOME_TILE_TOOL;
+		if (car_focus.dock)
+			car_focus.tool = held.ref;
+		else
+			car_focus.sel = held.kind == HOME_TILE_GAME ? held.ref + 1 : 0;
+	}
 	relayout(stripLines());
+	if (hold && !listMode() && !minimalMode() && !carousel()) {
+		for (int i = 0; i < layout.ntop; i++)
+			if (layout.top[i].kind == held.kind && (held.kind == HOME_TILE_CONTINUE || layout.top[i].ref == held.ref))
+				focus = (HomeFocus){HOME_SEC_TOP, i, focus.pin, -1};
+		for (int i = 0; i < layout.npins; i++)
+			if (layout.pins[i].kind == held.kind && layout.pins[i].ref == held.ref)
+				focus = (HomeFocus){HOME_SEC_PINS, focus.top, i, -1};
+		float u = unitPx();
+		scroll_to = HomeLayout_scrollFor(&layout, focus, layoutH(), barPx() / u, scroll_to);
+		scroll_from = scroll_to;
+	}
 	// the card cache is kept: each card's key carries a stamp of everything it shows (cardStamp), so a changed pin or
 	// Continue recomposes on its own, and a card unchanged since the last visit is blitted without being composed again
 	readyFocus();
@@ -792,7 +866,7 @@ static void ensureBuilt(void) {
 	if (stats_due) {
 		stats_due = false;
 		stats_day = HomeStats_localDay(minute * 60);
-		if (CFG_getPageTitle()) // hidden, the strip isn't drawn: nothing to count
+		if (CFG_getHomeStats()) // hidden, the strip isn't drawn: nothing to count
 			HomeStats_request();
 	}
 	// Home's own inputs only: a reset, the root list (the pins are borrowed from it) and the screen. Not the tab
@@ -857,28 +931,30 @@ void Home_quit(void) {
 // instead of keeping its stamp (cachedCard).
 static bool stamp_waiting = false;
 
-// The game's info, false while GameInfo hasn't got it yet (queued then) or with Layouts > Extra info hidden.
-// Continue's is kept once it came (asked for on rebuild), so its card doesn't ask GameInfo again.
+// The game's info as Home shows it (Layouts > Home > INFO: the play time and the achievements each dropped while
+// hidden), false while GameInfo hasn't got it yet (queued then) or with both hidden. Continue's is kept once it came
+// (asked for on rebuild), so its card doesn't ask GameInfo again.
 static bool infoFor(const char* path, GameInfo* out) {
-	if (!path || !CFG_getExtraInfo())
+	if (!path || !GameInfo_pageShows(INFO_PAGE_HOME))
 		return false;
 	bool is_cont = cont && path == cont->path;
 	if (is_cont && cont_info_ready) {
 		*out = cont_info;
-		return true;
+	} else {
+		if (!GameInfo_get(path, out)) {
+			stamp_waiting = true;
+			return false;
+		}
+		if (is_cont) {
+			cont_info = *out;
+			cont_info_ready = true;
+		}
 	}
-	if (!GameInfo_get(path, out)) {
-		stamp_waiting = true;
-		return false;
-	}
-	if (is_cont) {
-		cont_info = *out;
-		cont_info_ready = true;
-	}
+	GameInfo_forPage(INFO_PAGE_HOME, out);
 	return true;
 }
 
-// The time segment ("Today - 18m 37s") for a game; "" without one (and with Layouts > Extra info hidden).
+// The time segment ("Today - 18m 37s") for a game; "" without one (and with Layouts > Home > INFO Play time hidden).
 static void timeText(const char* path, char* out, size_t size) {
 	out[0] = '\0';
 	GameInfo info;
@@ -995,7 +1071,7 @@ static void composeContinue(SDL_Surface* s, int w, int h, bool lit) {
 		int lh = (int)(TTF_FontHeight(f) * 1.1f + 0.5f);
 		drawCentredLines(s, f, lines, nl, lh, name_c, name_a, w, 0, h - (int)(title_up + 0.5f));
 	} else {
-		// the name alone (no time, Layouts > Extra info hidden) sits where the time would, as a pin's
+		// the name alone (no time, Layouts > Home > INFO Play time hidden) sits where the time would, as a pin's
 		char name[LINE_MAX];
 		ellipsize(f, View_displayName(cont), name, w - 2 * inset);
 		drawTextBaseline(s, f, name, name_c, inset, h - (int)((when[0] ? title_up : sub_up) + 0.5f), name_a);
@@ -1209,7 +1285,8 @@ static HomeArtState carArt(bool is_cont, Entry* e, SDL_Surface** pic) {
 
 // The game's info segments in order (time, "n of m", "Next: …"; the game-list Carousel caption's, rowview.c
 // gameSegments); *row0: those on the first info line (all but Next). 0 without data yet (GameInfo is async: the
-// card's stamp carries the text, so the card recomposes when it arrives), and with Layouts > Extra info hidden.
+// card's stamp carries the text, so the card recomposes when it arrives), and with both of Layouts > Home > INFO
+// hidden; each part follows its own toggle.
 static int carInfo(const char* path, InfoSeg segs[3], int* row0) {
 	GameInfo info;
 	*row0 = 0;
@@ -1398,7 +1475,6 @@ static void drawStrip(SDL_Surface* dst, const HomeStats* st, int scroll_px) {
 			strip_surf = SDL_CreateRGBSurfaceWithFormat(0, dst->w, h, 32, SDL_PIXELFORMAT_ARGB8888);
 		if (!strip_surf)
 			return;
-		PLAT_freeSurfaceTexture(strip_surf); // Minimal's sprite of it (minRender) is made again from the new pixels
 		SDL_FillRect(strip_surf, NULL, 0);
 		drawStripLine(strip_surf, f, &l1, x, right, base[0] - top, centre);
 		if (l2.n > 0)
@@ -1502,7 +1578,7 @@ static Uint32 artStamp(Uint32 h, HomeArtState st, SDL_Surface* pic, unsigned gen
 	return View_fnv(h, &pic, sizeof(pic));
 }
 // What a settled card's stamp is kept against: Home's own changes (rebuild, relayout, a show), a picture loaded or
-// forgotten, the wall-clock minute (the relative "Today" / "3 days ago", a wake from sleep), Layouts > Extra info and
+// forgotten, the wall-clock minute (the relative "Today" / "3 days ago", a wake from sleep), Layouts > Home > INFO and
 // the theme's accent. Cheap (no lock), so cachedCard skips cardStamp's lookups (HomeArt's mutex and slot compares,
 // GameInfo's, the names) for every visible card every frame.
 static Uint32 stampEpoch(void) {
@@ -1512,8 +1588,8 @@ static Uint32 stampEpoch(void) {
 	e = View_fnv(e, &art, sizeof(art));
 	long long minute = (long long)time(NULL) / 60;
 	e = View_fnv(e, &minute, sizeof(minute));
-	bool extra = CFG_getExtraInfo();
-	e = View_fnv(e, &extra, sizeof(extra));
+	bool info[2] = {CFG_getInfoAch(INFO_PAGE_HOME), CFG_getInfoTime(INFO_PAGE_HOME)};
+	e = View_fnv(e, info, sizeof(info));
 	SDL_Color bg = cardBg(true), ink = cardInk(true);
 	e = View_fnv(e, &bg, sizeof(bg));
 	return View_fnv(e, &ink, sizeof(ink));
@@ -1970,11 +2046,11 @@ static void drawCarousel(SDL_Surface* dst) {
 }
 
 static void renderHints(SDL_Surface* dst) {
-	// Button hints hidden (Layouts > Bottom bar): no bar at all, a volume or brightness change included; the tab row
+	// Button hints hidden (Layouts > Button hints): no bar at all, a volume or brightness change included; the tab row
 	// holds the bottom bar (its own SELECT RECENT)
 	if (!CFG_getButtonHints() || MenuTabs_rowShown())
 		return;
-	char* pairs[10] = {NULL};
+	char* pairs[12] = {NULL};
 	int p = 0;
 	if (CFG_getShowRecentHint()) { // Appearance > Show recent hint (SELECT still opens the Game Switcher)
 		pairs[p++] = "SELECT";
@@ -1983,8 +2059,8 @@ static void renderHints(SDL_Surface* dst) {
 	const HomeTile* t = focusedTile();
 	Entry* e = tileEntry(t);
 	static char tool_name[64]; // the A label on a tool square: its name in capitals
-	if (!e) {				   // Pick a game: A opens the Consoles tab, when there is one
-		if (MenuTabs_isVisible(MENU_TAB_CONSOLES)) {
+	if (!e) {				   // Pick a game: A opens the Consoles tab, else the Games tab, when there is one
+		if (pickGameTab() != MENU_TAB_COUNT) {
 			pairs[p++] = "A";
 			pairs[p++] = "OPEN";
 		}
@@ -1996,6 +2072,10 @@ static void renderHints(SDL_Surface* dst) {
 			pairs[p++] = "Y";
 			pairs[p++] = "NETPLAY";
 		}
+		if (xResumes(t)) { // A starts fresh: X keeps the save state's resume (as the Game Switcher)
+			pairs[p++] = "X";
+			pairs[p++] = "RESUME";
+		}
 		pairs[p++] = "A";
 		if (t->kind == HOME_TILE_TOOL) {
 			size_t i = 0;
@@ -2004,8 +2084,9 @@ static void renderHints(SDL_Surface* dst) {
 			tool_name[i] = '\0';
 			pairs[p++] = tool_name;
 		} else {
-			pairs[p++] = plainDir(t) ? "OPEN" : focus_can_resume ? "RESUME"
-																 : "PLAY";
+			bool resumes = focus_can_resume && CFG_getAResumes(); // A resumes (Settings > System), as launchGame
+			pairs[p++] = plainDir(t) ? "OPEN" : resumes ? "RESUME"
+														: "PLAY";
 		}
 	}
 	// The bar sits on cleared (transparent) screen and changes only with the focus: render it once into its own
@@ -2190,14 +2271,14 @@ static void minDraw(SDL_Surface* dst) {
 	float p = currentPos();
 	int gutter = NX_DP(NX_MENU_GUTTER_DP);
 	// the names from the strip's bottom to the hint bar (a sprite draws over the screen, the strip's text included);
-	// with the page title hidden from the screen's top (under the top fade, the strip over it), with the hints hidden
-	// to its bottom
-	int top = CFG_getPageTitle() ? min_area_top : 0, bottom = MenuTabs_bottomBar() ? dst->h - barPx() : dst->h;
+	// with the top row given up (Home_topRowKept: no page title, no strip) from the screen's top (under the top fade),
+	// with the hints hidden to its bottom
+	int top = Home_topRowKept() ? min_area_top : 0, bottom = MenuTabs_bottomBar() ? dst->h - barPx() : dst->h;
 	SDL_Rect clip = {0, top, dst->w, bottom - top};
 	// the names fade out at the strip's bottom and the hint bar's top while more lie past them (scroll_fade.h; where a
 	// bar is hidden, its edge fade does: minDrawFades)
 	int fade_h = NX_DP(MIN_EDGE_FADE_DP);
-	ScrollFade fade = {top, CFG_getPageTitle() ? fade_h : 0, bottom, MenuTabs_bottomBar() ? fade_h : 0, false,
+	ScrollFade fade = {top, Home_topRowKept() ? fade_h : 0, bottom, MenuTabs_bottomBar() ? fade_h : 0, false,
 					   min_sprites};
 	ScrollFade_begin(dst, &fade);
 	for (int i = 0; i < min_n; i++) {
@@ -2228,11 +2309,11 @@ static SDL_Surface* minFade(int i, int w, int h) {
 	return MinFade_get(&min_fade[i], i == 0, w, h);
 }
 
-// The fades over the names where a bar is hidden: from the top edge down to the strip's bottom (the page title
-// hidden), from the bottom edge up a bar and a little more (the hints hidden).
+// The fades over the names where a bar is hidden: from the top edge down a bar (the top row given up,
+// Home_topRowKept), from the bottom edge up a bar and a little more (the hints hidden).
 static void minDrawFades(SDL_Surface* dst) {
 	SDL_Rect whole = {0, 0, dst->w, dst->h};
-	if (!CFG_getPageTitle()) {
+	if (!Home_topRowKept()) {
 		int h = min_area_top > barPx() ? min_area_top : barPx();
 		SDL_Surface* f = minFade(0, dst->w, h);
 		if (min_sprites)
@@ -2250,7 +2331,7 @@ static void minDrawFades(SDL_Surface* dst) {
 	}
 }
 
-// The status icons over the top fade (sprite mode, the page title hidden): the screen's top bar as nextui drew it (the
+// The status icons over the top fade (sprite mode, the top row given up): the screen's top bar as nextui drew it (the
 // icons on clear pixels), copied into a surface of its own, made again only when those pixels change.
 static void minBarOverFade(SDL_Surface* dst) {
 	int h = barPx();
@@ -2274,7 +2355,7 @@ static void minBarOverFade(SDL_Surface* dst) {
 
 static void minRender(SDL_Surface* dst) {
 	int bar_h = barPx();
-	int top = CFG_getPageTitle() ? bar_h : 0, bottom = MenuTabs_bottomBar() ? dst->h - bar_h : dst->h;
+	int top = Home_topRowKept() ? bar_h : 0, bottom = MenuTabs_bottomBar() ? dst->h - bar_h : dst->h;
 	if (bottom <= top)
 		return;
 	SDL_Rect body = {0, top, dst->w, bottom - top};
@@ -2283,14 +2364,11 @@ static void minRender(SDL_Surface* dst) {
 	HomeStats st;
 	currentStats(&st);
 	if (min_sprites) {
-		drawStrip(dst, &st, 0); // on the screen, under the names (they stop at its bottom with the page title shown)
+		drawStrip(dst, &st, 0); // on the screen, under the names (they stop at its bottom while the top row is kept)
 		minDraw(dst);
 		minDrawFades(dst);
-		if (!CFG_getPageTitle()) { // the strip and the status icons over the names and the top fade
-			if (strip_surf && built_lines > 0)
-				minBlit(strip_surf, 0, strip_top, 1.0f, &(SDL_Rect){0, 0, dst->w, dst->h}, dst);
+		if (!Home_topRowKept()) // the status icons over the names and the top fade (Stats hidden: no strip then)
 			minBarOverFade(dst);
-		}
 	} else {
 		minDraw(dst);
 		minDrawFades(dst);
@@ -2383,7 +2461,7 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 		// the screen under the band is still clear here (nextui.c drew only the bars), so tiles go straight on
 		SDL_SetClipRect(dst, &(SDL_Rect){0, bar_h, dst->w, body_h});
 		int scroll_px = px(currentScroll());
-		bool top_fade = scroll_px > 0 && CFG_getPageTitle(); // the page title hidden: the page cut clean at the bar
+		bool top_fade = scroll_px > 0 && Home_topRowKept(); // the row given up: the page cut clean at the bar
 		HomeStats st;
 		currentStats(&st);
 
@@ -2600,10 +2678,11 @@ static void setCarFocus(HomeCarFocus f) {
 	readyFocus();
 }
 
-// Resume (save state) or play, exactly as the list's A/X do; Home marks the launch so the return opens Home.
+// Resume (save state) or play, exactly as the list's A does (Settings > System > A resumes: off starts fresh); Home
+// marks the launch so the return opens Home.
 static void launchGame(Entry* e) {
 	readyResume(e);
-	resume.should_resume = resume.can_resume;
+	resume.should_resume = CFG_getAResumes() && resume.can_resume;
 	MenuTabs_markHomeLaunch();
 	Entry_open(e);
 }
@@ -2618,8 +2697,8 @@ static void activate(bool* dirty) {
 	case HOME_TILE_CONTINUE:
 		if (cont)
 			launchGame(cont);
-		else
-			GameList_openTab(MENU_TAB_CONSOLES, dirty); // Pick a game
+		else if (pickGameTab() != MENU_TAB_COUNT) // Pick a game: Consoles, or Games while Consoles is hidden
+			GameList_openTab(pickGameTab(), dirty);
 		break;
 	case HOME_TILE_TOOL:
 		if (e && GameList_settingsPinAllows(e)) { // simple mode's Settings PIN
@@ -2636,6 +2715,22 @@ static void activate(bool* dirty) {
 			launchGame(e);
 		break;
 	}
+}
+
+// X: the focused game's save state (xResumes), Home marking the launch as its A does.
+static void resumeFocused(bool* dirty) {
+	const HomeTile* t = focusedTile();
+	Entry* e = tileEntry(t);
+	if (!e || !xResumes(t))
+		return;
+	readyResume(e);
+	if (!resume.can_resume)
+		return;
+	resume.should_resume = true;
+	MenuTabs_markHomeLaunch();
+	Entry_open(e);
+	resume.should_resume = false; // openRom consumed it; never left set when nothing launched
+	*dirty = true;
 }
 
 static bool sameFocus(HomeFocus a, HomeFocus b) {
@@ -2659,13 +2754,11 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 	}
 
 	if (PAD_tappedMenu(now)) {
-		const HomeTile* t = focusedTile();
-		Entry* e = tileEntry(t);
-		if (e) {
-			GameList_openContextMenuFor(e, t->kind != HOME_TILE_CONTINUE, t->kind == HOME_TILE_CONTINUE);
-			*dirty = true;
-		}
-		return true; // nothing for Pick a game
+		// the focused item's menu; nothing focused ("Pick a game", a fresh card): THIS PAGE alone (Layout, the hidden
+		// tabs), so Tools > Settings stays reachable from Home
+		GameList_openContextMenuFor(tileEntry(focusedTile()));
+		*dirty = true;
+		return true;
 	}
 
 	static const struct {
@@ -2737,6 +2830,11 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 		} else if (PAD_justPressed(dpad[i].btn) && (res == HOME_MOVE_EDGE_PREV || res == HOME_MOVE_EDGE_NEXT)) {
 			GameList_switchTab(res == HOME_MOVE_EDGE_PREV ? -1 : 1, dirty); // a fresh press only: a held key stops
 		}
+		return true;
+	}
+
+	if (PAD_justReleased(BTN_RESUME) && !PAD_isPressed(BTN_L2) && !PAD_isPressed(BTN_R2) && xResumes(focusedTile())) {
+		resumeFocused(dirty);
 		return true;
 	}
 

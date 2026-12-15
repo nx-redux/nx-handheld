@@ -14,6 +14,7 @@ static inline void ContextMenu_addItemCapped(ContextMenuItem* items, int* count,
 		return;
 	snprintf(items[*count].label, CONTEXTMENU_MAX_TEXT, "%s", label);
 	items[*count].id = id;
+	items[*count].header = false;
 	(*count)++;
 }
 
@@ -22,5 +23,9 @@ static inline void ContextMenu_addItemCapped(ContextMenuItem* items, int* count,
 // stack array.
 #define ContextMenu_addItem(items, count, label, id) \
 	ContextMenu_addItemCapped((items), (count), (int)(sizeof(items) / sizeof((items)[0])), (label), (id))
+
+// A group label (header), capped the same way: `items` must be a real array in scope.
+#define ContextMenu_addHeaderTo(items, count, label) \
+	ContextMenu_addHeader((items), (count), (int)(sizeof(items) / sizeof((items)[0])), (label))
 
 #endif // UI_CONTEXTMENU_ADD_H

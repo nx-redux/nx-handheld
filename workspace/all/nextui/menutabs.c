@@ -38,10 +38,15 @@ static bool simple_mode = false;
 // is dropped. Dropped by MenuTabs_reload (the tabs in its plan's stale_tabs, and the tabs it hid), MenuTabs_setCurrent
 // and MenuTabs_dropCached (one).
 static MenuTabSlot slots[MENU_TAB_COUNT];
-// Content_libraryGen() when stack[0] was built, and when the parked Consoles root was: a Consoles root built
-// against an older emulist (a refresh, a delete, a Search rescan) is rebuilt instead of reused.
+// Content_libraryGen() when stack[0] was built, and when each library tab's root was parked: a Consoles or Games root
+// built against an older emulist or ROM index (a refresh, a delete, a Search rescan) is rebuilt instead of reused.
 static unsigned root_gen = 0;
-static unsigned consoles_gen = 0;
+static unsigned parked_gen[MENU_TAB_COUNT];
+
+// The tabs listing the ROM library (Consoles the emulist, Games the ROM index): stale once Content_libraryGen moves.
+static bool libraryTab(MenuTabId id) {
+	return id == MENU_TAB_CONSOLES || id == MENU_TAB_GAMES;
+}
 
 static void dropSlot(MenuTabId id) {
 	Directory* root = MenuTabs_slotDrop(slots, id);
@@ -81,6 +86,7 @@ static void refreshInputs(const MenuReloadPlan* plan) {
 		Recents_load();
 	if (plan->check_all) {
 		last_in.hide_home = !CFG_getShowHome();
+		last_in.show_games = CFG_getShowGames();
 		last_in.show_consoles = CFG_getShowEmulators();
 		last_in.show_collections = CFG_getShowCollections();
 		last_in.show_tools = CFG_getShowTools();
@@ -149,6 +155,7 @@ bool MenuTabs_pushable(MenuTabId id) {
 	if (simple_mode || MenuTabs_isVisible(id))
 		return false;
 	switch (id) {
+	case MENU_TAB_GAMES: // lists what Consoles does
 	case MENU_TAB_CONSOLES:
 		return last_in.has_consoles;
 	case MENU_TAB_COLLECTIONS:
@@ -165,7 +172,7 @@ static MenuTabId pushedTab(void) {
 	if (!stack || stack->count < 2)
 		return MENU_TAB_HOME;
 	const char* path = ((Directory*)stack->items[1])->path;
-	for (int id = MENU_TAB_CONSOLES; id < MENU_TAB_COUNT; id++)
+	for (int id = MENU_TAB_HOME + 1; id < MENU_TAB_COUNT; id++)
 		if (!MenuTabs_isVisible((MenuTabId)id) && exactMatch((char*)path, (char*)MenuTabs_path((MenuTabId)id)))
 			return (MenuTabId)id;
 	return MENU_TAB_HOME;
@@ -173,6 +180,8 @@ static MenuTabId pushedTab(void) {
 
 int MenuTabs_styleCategory(MenuTabId id) {
 	switch (id) {
+	case MENU_TAB_GAMES:
+		return MENU_TAB_CAT_GAME_LISTS; // Layouts > Game list layout, as every game list
 	case MENU_TAB_CONSOLES:
 		return MENU_CAT_CONSOLES;
 	case MENU_TAB_COLLECTIONS:
@@ -180,12 +189,18 @@ int MenuTabs_styleCategory(MenuTabId id) {
 	case MENU_TAB_TOOLS:
 		return MENU_CAT_TOOLS;
 	default:
-		return -1; // Home has no style setting
+		return MENU_TAB_CAT_HOME; // Home has no style setting
 	}
+}
+
+bool MenuTabs_listsGames(MenuTabId id) {
+	return MenuTabs_styleCategory(id) == MENU_TAB_CAT_GAME_LISTS;
 }
 
 const char* MenuTabs_path(MenuTabId id) {
 	switch (id) {
+	case MENU_TAB_GAMES:
+		return FAUX_GAMES_PATH;
 	case MENU_TAB_CONSOLES:
 		return ROMS_PATH;
 	case MENU_TAB_COLLECTIONS:
@@ -200,7 +215,7 @@ const char* MenuTabs_path(MenuTabId id) {
 static MenuTabPaths tabPaths(void) {
 	static char sys_tools[MAX_PATH];
 	snprintf(sys_tools, sizeof(sys_tools), "%s/Tools", PAKS_PATH);
-	return (MenuTabPaths){ROMS_PATH, COLLECTIONS_PATH, TOOLS_PATH, sys_tools};
+	return (MenuTabPaths){ROMS_PATH, COLLECTIONS_PATH, TOOLS_PATH, sys_tools, FAUX_GAMES_PATH};
 }
 
 MenuTabId MenuTabs_forPathVisible(const char* path) {
@@ -225,6 +240,10 @@ unsigned MenuTabs_generation(void) {
 	return generation;
 }
 
+void MenuTabs_layoutChanged(void) {
+	nextGeneration();
+}
+
 // Empty the stack (it stays allocated): the lists pushed over the old root are freed (they belong to it), and the
 // root is parked when it is the current tab's plain root, else freed.
 static void parkStack(void) {
@@ -236,8 +255,8 @@ static void parkStack(void) {
 		Directory* displaced = MenuTabs_slotPark(slots, current, old, old->selected, old->start, old->end);
 		if (displaced)
 			Directory_free(displaced);
-		if (current == MENU_TAB_CONSOLES)
-			consoles_gen = root_gen;
+		if (libraryTab(current))
+			parked_gen[current] = root_gen;
 	} else if (old)
 		Directory_free(old);
 	top = NULL;
@@ -259,15 +278,15 @@ void MenuTabs_openRoot(MenuTabId id) {
 
 	current = id; // before anything reads the row count
 	Directory* dir = MenuTabs_slotTake(slots, id);
-	if (dir && id == MENU_TAB_CONSOLES && consoles_gen != Content_libraryGen()) {
+	if (dir && libraryTab(id) && parked_gen[id] != Content_libraryGen()) {
 		Directory_free(dir);
 		dir = NULL;
 	}
 	if (dir) {
 		// the rows depend on the layout and scale, which may have changed while it was parked
 		MenuTabs_clampWindow(dir->entries->count, GameList_rowCountAt(true), &dir->selected, &dir->start, &dir->end);
-		if (id == MENU_TAB_CONSOLES)
-			root_gen = consoles_gen;
+		if (libraryTab(id))
+			root_gen = parked_gen[id];
 	} else {
 		const MenuTabSlot* hint = &slots[id];
 		dir = hint->hint ? buildRoot(id, hint->selected, hint->start, hint->end) : buildRoot(id, 0, 0, 0);
@@ -288,8 +307,8 @@ void MenuTabs_reload(int keep_selected, unsigned what) {
 	MenuReloadPlan plan = MenuTabs_reloadPlan(what);
 	nextGeneration(); // per-view state resets as for a fresh root, whether or not stack[0] is rebuilt
 	// only a tab the change can show in has an out-of-date parked root; it is rebuilt on its next visit (from its
-	// hint). The others stay parked: they equal a rebuild (and a Consoles root parked before an emulist refill is
-	// still caught by MenuTabs_openRoot's consoles_gen check).
+	// hint). The others stay parked: they equal a rebuild (and a Consoles or Games root parked before an emulist refill
+	// is still caught by MenuTabs_openRoot's parked_gen check).
 	for (int id = 0; id < MENU_TAB_COUNT; id++) {
 		if (plan.stale_tabs & (1u << id))
 			dropSlot((MenuTabId)id);
@@ -308,7 +327,7 @@ void MenuTabs_reload(int keep_selected, unsigned what) {
 	// re-windowed exactly as a rebuild is (ListWindow_reload ignores the old window)
 	bool keep_root = next == old_tab && !(plan.stale_tabs & (1u << old_tab)) &&
 					 exactMatch(old->path, MenuTabs_path(old_tab)) &&
-					 (old_tab != MENU_TAB_CONSOLES || root_gen == Content_libraryGen());
+					 (!libraryTab(old_tab) || root_gen == Content_libraryGen());
 	if (keep_root) {
 		old->selected =
 			ListWindow_reload(old->entries->count, GameList_rowCountAt(true), keep_selected, &old->start, &old->end);
@@ -397,7 +416,7 @@ static void readSavedState(const char** key, const char** second) {
 	*second = saved_state.second;
 }
 
-// The pushed tab a second line names (Consoles, Collections or Tools), else MENU_TAB_HOME.
+// The pushed tab a second line names (Games, Consoles, Collections or Tools), else MENU_TAB_HOME.
 static MenuTabId pushedFromLine(const char* second) {
 	MenuTabId id = MENU_TAB_HOME;
 	if (!second || !MenuTabs_parseKey(second, &id))
@@ -437,6 +456,12 @@ static bool homeOwnsPath(const char* path) {
 	return false;
 }
 
+// Whether `tab` lists a path of path_tab's (MenuTabs_forPath): its own, and the Games tab every console's ROMs (a ROM
+// in a console's subfolder, which the ROM index leaves out, included: loadLast then finds no row and keeps the top).
+static bool tabListsPath(MenuTabId tab, MenuTabId path_tab) {
+	return path_tab == tab || (tab == MENU_TAB_GAMES && path_tab == MENU_TAB_CONSOLES);
+}
+
 // Whether the saved tab is where last_path was saved from. A launch from
 // Search or the Game Switcher saves the ROM under whatever tab was showing;
 // that tab doesn't list it, so boot should open the ROM's own tab instead.
@@ -445,7 +470,7 @@ static bool savedOwnsPath(MenuTabId saved, const char* last_path, MenuTabId path
 	case MENU_TAB_HOME:
 		return homeOwnsPath(last_path);
 	default:
-		return path_tab == saved;
+		return tabListsPath(saved, path_tab);
 	}
 }
 
@@ -463,7 +488,7 @@ MenuTabId MenuTabs_initialTab(const char* last_path) {
 		path_tab = MenuTabs_forPath(last_path, &p);
 		// a launch from a hidden tab's list pushed over the saved tab: boot reopens that tab (loadLast re-pushes the list)
 		MenuTabId pushed = pushedFromLine(second);
-		bool list_push = pushed != MENU_TAB_HOME && path_tab == pushed && !MenuTabs_isVisible(pushed);
+		bool list_push = pushed != MENU_TAB_HOME && tabListsPath(pushed, path_tab) && !MenuTabs_isVisible(pushed);
 		owns = home_launched || list_push || (saved_valid && savedOwnsPath(saved, last_path, path_tab));
 	}
 	return MenuTabs_pickInitial(tabs, tab_count, saved_valid, saved, has_path, path_tab, owns);
@@ -620,7 +645,7 @@ static int glyphTop(TTF_Font* f, Uint16 ch, int fallback) {
 }
 
 bool MenuTabs_rowShown(void) {
-	return tab_count > 1 && CFG_getButtonHints(); // Layouts > Bottom bar (buttonhints): the tabs and the hints
+	return tab_count > 1 && CFG_getTabsShow(); // Layouts > Top row > Tabs (tabsShow); L1/R1 switch tabs either way
 }
 
 int MenuTabs_rowInkTop(int screen_h) {
@@ -634,13 +659,15 @@ int MenuTabs_rowInkTop(int screen_h) {
 }
 
 bool MenuTabs_bottomBar(void) {
-	return CFG_getButtonHints(); // the tab row at the root, the hint bar elsewhere: both shown by Layouts > Bottom bar
+	// the settings alone (Layouts > Button hints, Top row > Tabs), not the tab count: a tab emptying or hidden down to
+	// one leaves every layout where it was (the row then draws nothing)
+	return CFG_getButtonHints() || CFG_getTabsShow();
 }
 
 void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 	(void)ow; // the status group stays in the top bar
-	// one tab left (the others hidden or empty): no row, a lone label has nothing to switch to; Layouts > Bottom bar
-	// hidden: none either (L1/R1 still switch tabs)
+	// one tab left (the others hidden or empty): no row, a lone label has nothing to switch to; Layouts > Top row >
+	// Tabs hidden: none either (L1/R1 still switch tabs)
 	if (!MenuTabs_rowShown())
 		return;
 

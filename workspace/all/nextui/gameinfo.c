@@ -315,3 +315,15 @@ bool GameInfo_prefetch(const char* path, GameInfo* out) {
 bool GameInfo_checkAsyncLoaded(void) {
 	return SDL_AtomicSet(&loaded, 0) != 0;
 }
+
+bool GameInfo_pageShows(InfoPage page) {
+	return CFG_getInfoAch(page) || CFG_getInfoTime(page);
+}
+
+bool GameInfo_forPage(InfoPage page, GameInfo* info) {
+	if (!CFG_getInfoTime(page))
+		info->has_time = false;
+	if (!CFG_getInfoAch(page))
+		info->has_ra = false;
+	return info->has_time || info->has_ra;
+}
