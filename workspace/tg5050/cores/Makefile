@@ -88,7 +88,7 @@ fake-08_BUILD_PATH = fake-08/platform/libretro
 fake-08_HASH = 814991a2571ad3970e386cef48f3b148aa1c27b9
 
 fceumm_REPO = https://github.com/libretro/libretro-fceumm
-fceumm_HASH = e0f3086a8104f8fbbe49a2615b10401504a9533f
+fceumm_HASH = fb919fb6fa881aaa6279b765d480220579e5c606
 
 gambatte_REPO = https://github.com/libretro/gambatte-libretro
 gambatte_HASH = 77f2567d718b8973d02caa2daa8dce4953faf811
