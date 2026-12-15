@@ -119,7 +119,7 @@ mgba_DEPS = ../../all/cores/mgba/build-libretro.sh ../../all/cores/flycast/toolc
 mgba_LICENSE_NOTICE = ../../all/cores/mgba/LICENSE-sio_lockstep.txt ../../all/cores/gba_wifi_link/NOTICE.txt
 
 pcsx_rearmed_MAKEFILE = Makefile.libretro
-pcsx_rearmed_HASH = 7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e
+pcsx_rearmed_HASH = e18c57469424764a191275868fa292da5899cb42
 # pcsx has a disabled submodule for gnulib, which takes forever to check out and is unused - skip checkout
 pcsx_rearmed_SUBMODULES = frontend/libpicofe
 
