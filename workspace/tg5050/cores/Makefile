@@ -75,7 +75,7 @@ mednafen_pce_fast_REPO = https://github.com/libretro/beetle-pce-fast-libretro
 mednafen_pce_fast_HASH = 2de1ce1c3f237b161c126c54ba407990bb86d1e9
 
 mednafen_vb_REPO = https://github.com/libretro/beetle-vb-libretro
-mednafen_vb_HASH = d5ae54c8e23b573a3b34e888b2d48a588027e92c
+mednafen_vb_HASH = 3d8052cfee21bf3987545edc684c37f150155d4f
 
 # WonderSwan / WonderSwan Color (WSC.pak). RetroAchievements via the WSC/WS
 # tags (see all/minarch/ra_consoles.h).
