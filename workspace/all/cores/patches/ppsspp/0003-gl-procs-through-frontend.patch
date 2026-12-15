@@ -6,10 +6,10 @@
 # libEGL link and the EGL-extension query (only used by an Android EGL timer)
 # for the libretro GLES build (tg5050's sysroot has no libEGL.so).
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 49f8c05..a0f1641 100644
+index 60d355c1bd..c5232d6bc4 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -315,7 +315,11 @@ include_directories(ext/glew)
+@@ -351,7 +351,11 @@ include_directories(ext/glew)
  if(OPENXR AND NOT ARMV7_DEVICE)
  	set(OPENGL_LIBRARIES GLESv3 EGL)
  elseif(NOT OPENGL_LIBRARIES AND USING_GLES2)
@@ -21,12 +21,12 @@ index 49f8c05..a0f1641 100644
 +	endif()
  endif()
  
- # The iOS app is Vulkan (MoltenVK) only. Must match PPSSPP_API_ANY_GL in ppsspp_config.h.
+ # The iOS app is Metal only. Must match PPSSPP_API_ANY_GL in ppsspp_config.h.
 diff --git a/Common/GPU/OpenGL/GLFeatures.cpp b/Common/GPU/OpenGL/GLFeatures.cpp
-index b80d4ce..3f610b6 100644
+index 6455c8168a..478911726f 100644
 --- a/Common/GPU/OpenGL/GLFeatures.cpp
 +++ b/Common/GPU/OpenGL/GLFeatures.cpp
-@@ -491,7 +491,7 @@ bool CheckGLExtensions() {
+@@ -535,7 +535,7 @@ bool CheckGLExtensions() {
  		eglGetSystemTimeNV = (PFNEGLGETSYSTEMTIMENVPROC)eglGetProcAddress("eglGetSystemTimeNV");
  		eglGetSystemTimeFrequencyNV = (PFNEGLGETSYSTEMTIMEFREQUENCYNVPROC)eglGetProcAddress("eglGetSystemTimeFrequencyNV");
  	}
@@ -36,11 +36,11 @@ index b80d4ce..3f610b6 100644
  	g_all_egl_extensions = eglString ? eglString : "";
  	if (eglString) {
 diff --git a/Common/GPU/OpenGL/gl3stub.c b/Common/GPU/OpenGL/gl3stub.c
-index 9f47314..fb4a924 100644
+index 63139ccfc9..56ce6f156b 100644
 --- a/Common/GPU/OpenGL/gl3stub.c
 +++ b/Common/GPU/OpenGL/gl3stub.c
 @@ -22,8 +22,24 @@
- #if !PPSSPP_PLATFORM(IOS)
+ #if !PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(SWITCH)
  #include "EGL/egl.h"
  
 +#ifdef __LIBRETRO__

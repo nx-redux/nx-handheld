@@ -3,10 +3,10 @@
 # bEnableCheats, which only the "Internal Cheats Support" option (off by default) set.
 # Cheats the frontend sends now turn it on; retro_cheat_reset hands it back to the option.
 diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
-index 58dd53b..ae69ea8 100644
+index 6f3e92c6f1..376c97ed02 100644
 --- a/libretro/libretro.cpp
 +++ b/libretro/libretro.cpp
-@@ -112,6 +112,8 @@ static bool libretro_supports_bitmasks = false;
+@@ -115,6 +115,8 @@ static bool libretro_supports_bitmasks = false;
  static bool show_ip_address_options = true;
  static bool show_upnp_port_option = true;
  static bool show_detect_frame_rate_option = true;
@@ -15,7 +15,7 @@ index 58dd53b..ae69ea8 100644
  static std::string changeProAdhocServer;
  
  void* unserialize_data = NULL;
-@@ -523,6 +525,18 @@ static void check_dynamic_variables(CoreParameter &coreParam) {
+@@ -526,6 +528,18 @@ static void check_dynamic_variables(CoreParameter &coreParam) {
  
  extern int DefaultDepthRaster();
  
@@ -34,7 +34,7 @@ index 58dd53b..ae69ea8 100644
  static void check_variables(CoreParameter &coreParam)
  {
     check_dynamic_variables(coreParam);
-@@ -652,14 +666,7 @@ static void check_variables(CoreParameter &coreParam)
+@@ -655,14 +669,7 @@ static void check_variables(CoreParameter &coreParam)
           g_Config.bCacheFullIsoInRam = true;
     }
  
@@ -50,7 +50,7 @@ index 58dd53b..ae69ea8 100644
  
     var.key = "ppsspp_psp_model";
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-@@ -1970,6 +1977,9 @@ size_t retro_get_memory_size(unsigned id)
+@@ -1989,6 +1996,9 @@ size_t retro_get_memory_size(unsigned id)
  }
  
  void retro_cheat_reset(void) {
@@ -60,7 +60,7 @@ index 58dd53b..ae69ea8 100644
     // Init Cheat Engine
     CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
     CWCheatEngine *cheatEngine = &cheatEngineObj;
-@@ -1993,6 +2003,11 @@ void retro_cheat_reset(void) {
+@@ -2012,6 +2022,11 @@ void retro_cheat_reset(void) {
  }
  
  void retro_cheat_set(unsigned index, bool enabled, const char *code) {

@@ -3,7 +3,7 @@
 # `new IndependentTask(type, prio, lambda)` in Core/Screenshot.cpp; a factory
 # function template deduces fine on every compiler.
 diff --git a/Common/Thread/Promise.h b/Common/Thread/Promise.h
-index 9a98ac1..21d7a1c 100644
+index 9a98ac1cab..21d7a1c2da 100644
 --- a/Common/Thread/Promise.h
 +++ b/Common/Thread/Promise.h
 @@ -23,6 +23,12 @@ class IndependentTask : public Task {
@@ -20,10 +20,10 @@ index 9a98ac1..21d7a1c 100644
  class PromiseTask : public Task {
  public:
 diff --git a/Core/Screenshot.cpp b/Core/Screenshot.cpp
-index 38662b2..7a00874 100644
+index 5401c55d05..8b17041832 100644
 --- a/Core/Screenshot.cpp
 +++ b/Core/Screenshot.cpp
-@@ -393,7 +393,7 @@ bool ScreenshotNotifyPostGameRender(Draw::DrawContext *draw) {
+@@ -396,7 +396,7 @@ bool ScreenshotNotifyPostGameRender(Draw::DrawContext *draw) {
  }
  
  static void SaveScreenshotAsync(GPUDebugBuffer &&buf, int w, int h, int maxRes) {

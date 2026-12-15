@@ -2,10 +2,10 @@
 # NX_PPSSPP_ASSETS (set by PSP.pak launch.sh) points the core at the assets shipped
 # inside the system pak instead of <system dir>/PPSSPP (Bios/PSP, the player's space).
 diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
-index a217af8..88714ec 100644
+index 3cab2dada6..0afc0987e1 100644
 --- a/libretro/libretro.cpp
 +++ b/libretro/libretro.cpp
-@@ -1227,6 +1227,11 @@ void retro_init(void)
+@@ -1271,6 +1271,11 @@ void retro_init(void)
        retro_save_dir = Path(dir_ptr);
  
     retro_base_dir /= "PPSSPP";
