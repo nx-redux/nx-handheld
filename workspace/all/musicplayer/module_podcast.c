@@ -545,7 +545,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 						dirty = 1;
 						break;
 					}
-					char* query = UIKeyboard_open("Search podcasts");
+					char* query = UIKeyboard_openEx("Search podcasts", NULL, "Search");
 					PAD_poll();
 					PAD_reset();
 					{
