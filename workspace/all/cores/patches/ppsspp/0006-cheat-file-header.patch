@@ -3,10 +3,10 @@
 # with) back as a "_C" line, so CwCheat rejected the file ("could not parse cheat name
 # line") and no cheat set through the libretro API ever applied.
 diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
-index 67196f8..de3cd13 100644
+index 0afc0987e1..6f3e92c6f1 100644
 --- a/libretro/libretro.cpp
 +++ b/libretro/libretro.cpp
-@@ -1889,6 +1889,10 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
+@@ -2035,6 +2035,10 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
     }
     std::string existing_cheats=ReplaceAll(cheat_content, std::string("\n_C"), std::string("|"));
     SplitString(existing_cheats, '|', cheats);
@@ -17,7 +17,7 @@ index 67196f8..de3cd13 100644
  
     // Generate Cheat String
     std::stringstream cheat("");
-@@ -1922,9 +1926,10 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
+@@ -2068,9 +2072,10 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
     FILE *outFile = File::OpenCFile(file, "wb");
     if (outFile != nullptr) {
        fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());

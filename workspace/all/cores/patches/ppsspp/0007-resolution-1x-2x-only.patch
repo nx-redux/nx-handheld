@@ -3,10 +3,10 @@
 # and Smart Pro S (1280x720) panels, so they only cost speed and heat (Tekken 6 at 3x
 # throttled the Smart Pro S). minarch maps a saved value no longer listed to 1x.
 diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
-index 333ac3a..d403849 100644
+index 4ee024c01f..d8a6fe93c5 100644
 --- a/libretro/libretro_core_options.h
 +++ b/libretro/libretro_core_options.h
-@@ -323,14 +323,8 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+@@ -332,14 +332,8 @@ struct retro_core_option_v2_definition option_defs_us[] = {
        {
           { "480x272",   "1x (480x272)" },
           { "960x544",   "2x (960x544)" },

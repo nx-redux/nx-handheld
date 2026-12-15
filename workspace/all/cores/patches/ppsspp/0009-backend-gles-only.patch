@@ -3,9 +3,10 @@
 # accepts only GLES hw contexts, so Vulkan was refused and PPSSPP fell back to its software
 # renderer (very slow), as None does. minarch maps a saved value no longer listed to Automatic.
 diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+index d8a6fe93c5..7d7a66fe66 100644
 --- a/libretro/libretro_core_options.h
 +++ b/libretro/libretro_core_options.h
-@@ -292,13 +292,9 @@
+@@ -301,13 +301,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
        {
           { "auto",   "Automatic" },
           { "opengl", "OpenGL" },

@@ -3,7 +3,7 @@
 # inlined into TransformUnit::ReadVertex and Rasterizer::DrawRectangle. ldexpf of a positive q is positive, so setting
 # w's sign bit by hand gives the same float.
 diff --git a/GPU/Software/GEMath.h b/GPU/Software/GEMath.h
-index 0998a84..2ddf74f 100644
+index 0998a8409b..2ddf74fc30 100644
 --- a/GPU/Software/GEMath.h
 +++ b/GPU/Software/GEMath.h
 @@ -115,7 +115,13 @@ inline float GERecip(float w) {
