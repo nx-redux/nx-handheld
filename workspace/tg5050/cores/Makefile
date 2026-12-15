@@ -127,7 +127,7 @@ pcsx_rearmed_SUBMODULES = frontend/libpicofe
 # core than pcsx_rearmed with a GLES hardware renderer. Its Makefile.libretro only
 # knows host platforms, so build as unix and name the CPU (the docker host is
 # x86_64); the shared patch strips the .so.
-swanstation_HASH = 631f0fb31b809e0f889d7c551fe695788e39c1d3
+swanstation_HASH = c79458aa0b1ec2b19705e4d1f2a9971db9b2590e
 swanstation_MAKE = make -f Makefile.libretro platform=unix CPU_ARCH=aarch64
 
 picodrive_REPO = https://github.com/irixxxx/picodrive
