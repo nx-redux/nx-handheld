@@ -134,7 +134,7 @@ picodrive_REPO = https://github.com/irixxxx/picodrive
 picodrive_MAKEFILE = Makefile.libretro
 # No background Audio on Sega CD
 # https://github.com/LoveRetro/NextUI/issues/68
-picodrive_HASH = 9c298c1fe7347a50b07a494cdb8c91d2f9b40c6a
+picodrive_HASH = f19ca59df9b8a10540619f28bfb46d26c8aae8e7
 
 # Alternative Mega Drive/Genesis (+ SegaCD/SMS/GG/SG-1000) core. Its
 # Makefile.libretro doesn't recognise our platform= value and would fall through
