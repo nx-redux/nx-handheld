@@ -1,3 +1,5 @@
+#include <strings.h>
+
 #include "ma_internal.h"
 #include "utils.h"
 #include "ma_config.h"
@@ -571,8 +573,8 @@ struct Config config = {
 		.count = 18,
 		.options = (Option[]){[SH_EXTRASETTINGS] = {
 								  .key = "minarch_shaders_settings",
-								  .name = "Optional Shaders Settings",
-								  .desc = "If shaders have extra settings they will show up in this settings menu",
+								  .name = "Shader settings",
+								  .desc = "The settings of the shaders in use.",
 								  .default_value = 1,
 								  .value = 1,
 								  .values = NULL,
@@ -580,10 +582,10 @@ struct Config config = {
 							  },
 							  [SH_SHADERS_PRESET] = {
 								  .key = "minarch_shaders_preset",
-								  .name = "Shader / Emulator Settings Preset",
-								  .desc = "Load a premade shaders/emulators config.\nTo try out a preset, exit the game without saving settings!",
-								  .default_value = 1,
-								  .value = 1,
+								  .name = "Shaders preset",
+								  .desc = "A premade set of shaders and their settings; None turns the shaders off. To try one out, leave the game without saving settings.",
+								  .default_value = 0,
+								  .value = 0,
 								  .values = NULL,
 								  .labels = NULL,
 							  },
@@ -937,14 +939,24 @@ void Config_init(void) {
 	if (count < RETRO_BUTTON_COUNT)
 		core_button_mapping[count].name = NULL;
 
-	// populate shader presets
-	// TODO: None option?
+	// populate shader presets: None (no shaders) first, then the Shaders folder's presets
 	int preset_filecount;
 	char shaders_folder[MAX_PATH];
 	snprintf(shaders_folder, sizeof(shaders_folder), "%s/Shaders", SDCARD_PATH);
-	char** preset_filelist = list_files_in_folder(shaders_folder, &preset_filecount, NULL, ".cfg");
+	char** preset_filelist = list_files_in_folder(shaders_folder, &preset_filecount, "None", ".cfg");
 	config.shaders.options[SH_SHADERS_PRESET].values = preset_filelist;
-	config.shaders.options[SH_SHADERS_PRESET].labels = preset_filelist;
+	// shown by name: the file names without ".cfg" (the values stay the file names the config saves)
+	char** preset_labels = NULL;
+	if (preset_filelist) {
+		preset_labels = calloc((size_t)preset_filecount + 1, sizeof(char*));
+		for (int k = 0; preset_labels && k < preset_filecount && preset_filelist[k]; k++) {
+			preset_labels[k] = strdup(preset_filelist[k]);
+			char* dot = preset_labels[k] ? strrchr(preset_labels[k], '.') : NULL;
+			if (dot && strcasecmp(dot, ".cfg") == 0)
+				*dot = '\0';
+		}
+	}
+	config.shaders.options[SH_SHADERS_PRESET].labels = preset_labels ? preset_labels : preset_filelist;
 
 	// populate shader options
 	// TODO: None option?

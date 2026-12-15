@@ -3,6 +3,9 @@
 #include "ma_frontend_opts.h"
 #include "notification.h"
 #include "ui_buttonhintbar.h"
+#include "ui_draw.h"
+#include "ui_accent.h"
+#include <strings.h>
 #include "ra_integration.h"
 #include "ma_core.h"
 #include <libgen.h>
@@ -85,6 +88,7 @@ int OptionFrontend_openMenu(MenuList* list, int i) {
 			item->key = option->key;
 			item->name = option->name;
 			item->desc = option->desc;
+			item->full = option->full;
 			item->value = option->value;
 			item->values = option->labels;
 		}
@@ -244,6 +248,7 @@ int OptionEmulator_openMenu(MenuList* list, int index) {
 		item->key = option->key;
 		item->name = option->name;
 		item->desc = option->desc;
+		item->full = option->full;
 		item->value = option->value;
 		item->values = option->labels;
 	}
@@ -723,9 +728,11 @@ static int OptionPragmas_openMenu(MenuList* list, int i) {
 }
 // Rows of a shader slot past "Number of Shaders" are hidden: with shaders
 // off the menu shows only the preset and the count, so a slot's file name no
-// longer looks like an active shader. Rows above the slots never move, so the
-// selection stays put when the count changes.
+// longer looks like an active shader; Shader settings shows only while a
+// shader is on.
 static int shaderRowVisible(int opt) {
+	if (opt == SH_EXTRASETTINGS)
+		return config.shaders.options[SH_NROFSHADERS].value > 0;
 	if (opt < SH_SHADER1)
 		return 1;
 	int slot = (opt - SH_SHADER1) / (SH_SHADER2 - SH_SHADER1) + 1;
@@ -733,10 +740,21 @@ static int shaderRowVisible(int opt) {
 }
 // Fills items (config.shaders.count + 1 entries) with the visible rows and
 // NULL-terminates the rest; Menu_options recounts the rows every frame
+static int OptionShaders_previewPreset(MenuList* list, int i);
+
+// The order shown: the preset first, Shader settings, then the count and the slots
+static int shaderRowOption(int row) {
+	if (row == 0)
+		return SH_SHADERS_PRESET;
+	if (row == 1)
+		return SH_EXTRASETTINGS;
+	return row; // SH_NROFSHADERS onwards keep their place
+}
 static void fillShaderItems(MenuItem* items) {
 	memset(items, 0, (config.shaders.count + 1) * sizeof(MenuItem));
 	int n = 0;
-	for (int i = 0; i < config.shaders.count; i++) {
+	for (int row = 0; row < config.shaders.count; row++) {
+		int i = shaderRowOption(row);
 		if (!shaderRowVisible(i))
 			continue;
 		MenuItem* item = &items[n++];
@@ -746,16 +764,126 @@ static void fillShaderItems(MenuItem* items) {
 		item->desc = configitem->desc;
 		item->value = configitem->value;
 		item->key = configitem->key;
-		item->values = configitem->values;
+		// the presets by name (labels: the file names without ".cfg"); the other rows show their values
+		item->values = i == SH_SHADERS_PRESET && configitem->labels ? configitem->labels : configitem->values;
 		if (i == SH_EXTRASETTINGS)
 			item->on_confirm = OptionPragmas_openMenu;
+		if (i == SH_SHADERS_PRESET)
+			item->on_confirm = OptionShaders_previewPreset; // A: the live preview
 	}
 }
+// ---- Shaders preset: the live preview ----
+//
+// A on Shaders preset: the paused game frame drawn through the shaders (the menu's own drawing set aside), a strip at
+// the bottom naming the preset between "<" ">". LEFT / RIGHT load the previous / next preset (None first) at once;
+// A or B goes back to the page with the preset kept.
+
+#define SH_STRIP_MARGIN_DP 12
+#define SH_STRIP_PAD_DP 16
+#define SH_STRIP_ARROW_GAP_DP 14
+#define SH_STRIP_ALPHA 235
+
+static void shaderPreviewText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int cy, bool right) {
+	SDL_Surface* t = TTF_RenderUTF8_Blended(f, text, c);
+	if (!t)
+		return;
+	SDL_BlitSurface(t, NULL, dst, &(SDL_Rect){right ? x - t->w : x, cy - t->h / 2, 0, 0});
+	SDL_FreeSurface(t);
+}
+
+// The strip, on a transparent full-screen surface the GL frame draws over the game: an accent-tinted bar holding the
+// row's name on an accent pill and the preset between arrows, the hints under it
+static void shaderPreviewStrip(SDL_Surface* s, const char* name, const char* value) {
+	SDL_FillRect(s, NULL, 0);
+	int hint_top = UI_buttonHintBarTop(s->h);
+	int margin = NX_DP(SH_STRIP_MARGIN_DP), pad = NX_DP(SH_STRIP_PAD_DP);
+	int h = SCALE1(PILL_SIZE);
+	int x = margin, w = s->w - 2 * margin, y = hint_top - h - NX_DP(4);
+	SDL_Color accent = UI_accent(), on = UI_onAccent(), white = {255, 255, 255, 255};
+	Uint32 bar = SDL_MapRGBA(s->format, accent.r * 2 / 5, accent.g * 2 / 5, accent.b * 2 / 5, SH_STRIP_ALPHA);
+	UI_fillRoundedRect(s, x, y, w, h, h / 2, bar);
+	int label_w = 0;
+	TTF_SizeUTF8(font.small, name, &label_w, NULL);
+	UI_fillRoundedRect(s, x, y, label_w + 2 * pad, h, h / 2, SDL_MapRGBA(s->format, accent.r, accent.g, accent.b, 255));
+	shaderPreviewText(s, font.small, name, on, x + pad, y + h / 2, false);
+	int gap = NX_DP(SH_STRIP_ARROW_GAP_DP);
+	int rx = x + w - pad;
+	int aw = 0;
+	TTF_SizeUTF8(font.small, ">", &aw, NULL);
+	shaderPreviewText(s, font.small, ">", white, rx, y + h / 2, true);
+	rx -= aw + gap;
+	int vw = 0;
+	TTF_SizeUTF8(font.small, value, &vw, NULL);
+	shaderPreviewText(s, font.small, value, white, rx, y + h / 2, true);
+	rx -= vw + gap;
+	shaderPreviewText(s, font.small, "<", white, rx, y + h / 2, true);
+	UI_renderButtonHintBar(s, (char*[]){"LEFT/RIGHT", "CHANGE", "B", "DONE", NULL});
+}
+
+static int OptionShaders_previewPreset(MenuList* list, int i) {
+	Option* preset = &config.shaders.options[SH_SHADERS_PRESET];
+	int count = 0;
+	while (preset->values && preset->values[count])
+		count++;
+	if (count == 0 || renderer.true_w <= 0)
+		return MENU_CALLBACK_NOP; // nothing to show the shaders on
+	SDL_Surface* strip = SDL_CreateRGBSurfaceWithFormat(0, DEVICE_WIDTH, DEVICE_HEIGHT, 32, SDL_PIXELFORMAT_ABGR8888);
+	if (!strip)
+		return MENU_CALLBACK_NOP;
+
+	Present_stop();
+	IndicatorType show_setting = INDICATOR_NONE;
+	bool dirty = true, done = false;
+	int frames = 0; // a change draws twice: both buffers show it
+	PAD_reset();
+	while (!done) {
+		GFX_startFrame();
+		PAD_poll();
+		int dir = PAD_justRepeated(BTN_LEFT) ? -1 : PAD_justRepeated(BTN_RIGHT) ? 1
+																				: 0;
+		if (dir) {
+			int to = (preset->value + dir + count) % count;
+			Config_syncShaders(preset->key, to);
+			applyShaderSettings();
+			initShaders(); // the preset's shaders and their settings, as a change on the page does
+			dirty = true;
+		}
+		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
+			done = true;
+		PWR_update(&dirty, &show_setting, Menu_beforeSleep, Menu_afterSleep);
+		if (dirty) {
+			frames = 2;
+			dirty = false;
+		}
+		if (frames > 0 && !done) {
+			const char* const* names = (const char* const*)(preset->labels ? preset->labels : preset->values);
+			shaderPreviewStrip(strip, "Shaders preset", names[preset->value]);
+			PLAT_setNotificationSurface(strip, 0, 0);
+			renderer.dst = screen->pixels;
+			GFX_blitRenderer(&renderer); // the paused frame, through the shaders now set
+			GFX_GL_Swap();
+			frames--;
+		} else
+			GFX_delay();
+		hdmimon();
+	}
+
+	PLAT_clearNotificationSurface();
+	GFX_clearShaders(); // back to the menu's own drawing
+	SDL_FreeSurface(strip);
+	PAD_reset();
+	fillShaderItems(list->items); // the preset and what it set
+	return MENU_CALLBACK_NOP;
+}
+
 int OptionShaders_optionChanged(MenuList* list, int i) {
 	MenuItem* item = &list->items[i];
 	int id = item->id;
 	// Process menu entry change, update underlying config cruft and call handler
 	Config_syncShaders(item->key, item->value);
+	// no shaders: no preset in use
+	if (id == SH_NROFSHADERS && item->value == 0)
+		config.shaders.options[SH_SHADERS_PRESET].value = 0;
 	// Apply shader pragmas if needed
 	applyShaderSettings();
 	// Rebuild the rows: values may have changed in the handler and the
@@ -796,6 +924,9 @@ int OptionShaders_openMenu(MenuList* list, int i) {
 		config.shaders.options[i].values = filelist;
 		config.shaders.options[i].labels = filelist;
 	}
+	// no shader on: no preset in use, whatever name the settings kept
+	if (config.shaders.options[SH_NROFSHADERS].value == 0)
+		config.shaders.options[SH_SHADERS_PRESET].value = 0;
 	ShaderOptions_menu.items = calloc(config.shaders.count + 1, sizeof(MenuItem));
 	fillShaderItems(ShaderOptions_menu.items);
 
