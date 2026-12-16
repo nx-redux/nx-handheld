@@ -191,8 +191,12 @@ MinName* MinNames_get(MinNames* c, const MinMetrics* m, int i, int sel, const ch
 	}
 	int far = 0, far_d = -1;
 	for (int k = 0; k < MIN_NAME_SLOTS; k++) {
-		if (c->slot[k].used && c->slot[k].index == i)
-			return &c->slot[k];
+		if (c->slot[k].used && c->slot[k].index == i) {
+			if (c->slot[k].room == room)
+				return &c->slot[k];
+			far = k; // the same name at another width: made again in its own slot
+			break;
+		}
 		int d = c->slot[k].used ? abs(c->slot[k].index - sel) : 1 << 30;
 		if (d > far_d)
 			far = k, far_d = d;
@@ -200,12 +204,24 @@ MinName* MinNames_get(MinNames* c, const MinMetrics* m, int i, int sel, const ch
 	MinName* s = &c->slot[far];
 	GFX_freeSurfaceAndTexture(s->solid);
 	GFX_freeSurfaceAndTexture(s->outline);
-	*s = (MinName){.used = true, .index = i};
+	*s = (MinName){.used = true, .index = i, .room = room};
 	MinDraw_ellipsize(m->font, name, s->text, room);
 	s->text_w = MinDraw_textW(m->font, s->text);
 	s->solid = MinDraw_name(m, s->text, acc, false);
 	s->outline = MinDraw_name(m, s->text, ink, true);
 	return s;
+}
+
+void MinDraw_nameAt(const MinName* s, const MinMetrics* m, int x, int y, float a, float fill, float scale,
+					const SDL_Rect* clip, bool sprite, SDL_Surface* dst) {
+	SDL_Surface* copies[2] = {s->outline, s->solid};
+	float alphas[2] = {a * (1.0f - fill), a * fill};
+	for (int c = 0; c < 2; c++)
+		if (copies[c])
+			MinDraw_blit(copies[c],
+						 (SDL_Rect){x - m->outline, y - m->outline, (int)lroundf(copies[c]->w * scale),
+									(int)lroundf(copies[c]->h * scale)},
+						 alphas[c], clip, 255, sprite, dst);
 }
 
 ///////////////////////////////////////

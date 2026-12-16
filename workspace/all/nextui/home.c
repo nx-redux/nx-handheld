@@ -56,7 +56,6 @@
 #include "infoband.h"
 #include "launcher.h"
 #include "list_window.h"
-#include "scroll_fade.h"
 #include "menuart.h"
 #include "menutabs.h"
 #include "ui_menubar.h" // UI_statusWidth
@@ -119,8 +118,8 @@ static bool need_rebuild = true; // Home_reset: the pins or Continue may have ch
 // changed (home_stats.c compares its input key off the UI thread; a miss re-parses every cached RA game).
 static bool was_active = false; // Home_active()'s last answer: the false → true edge sets stats_due
 static bool stats_due = false;
-// A count due, asked for once Home shows a layout that draws one (the List shows neither the strip nor the cards: a
-// count meanwhile would be a worker pass for nothing; a switch to another layout asks then).
+// A count due, asked for once Home shows a layout that draws one (List and Minimal show neither the strip nor the
+// cards: a count meanwhile would be a worker pass for nothing; a switch to another layout asks then).
 static bool stats_wanted = false;
 // GameList_render's frame (Home_frameHold): Home brought up to date at its start, then left as built until it ends.
 static bool frame_held = false;
@@ -169,8 +168,8 @@ static char most_path[MAX_PATH]; // the stats' top path the card was built from 
 static int built_art = -1, built_cards = -1;
 static unsigned built_stats = 0; // HomeStats_gen() the cards were last stamped against
 // The shelves are asked for with the stats' edge (a show, a day change), and only while Home is on Grid with a shelf
-// shown or no Continue, or on List with a shelf shown (shelvesRequestIfDue): held until then, so a switch to either
-// within the same show still asks.
+// shown or no Continue, or on List or Minimal with a shelf shown (shelvesRequestIfDue): held until then, so a switch
+// to one of them within the same show still asks.
 static bool shelves_due = false;
 // Game Tracker (This month's A, and the Most played card's whose game is gone): the Tools list's pak, looked up once
 // when such a card first takes the focus, kept until Home_reset. 0 not looked up, 1 found, -1 none.
@@ -205,51 +204,32 @@ static bool focus_can_resume = false;
 static Directory hl_dir;
 static Array* hl_entries = NULL;
 static unsigned hl_gen = 0;
-static HomeListGeom hl_geom;
 static HomeTile hl_tile; // the selected row as a tile (focusedTile)
-// The List's reason tags, each word in each ink made once (listTagSurface): a screen shows a handful of words at a
-// time, and a shelf's times recur across rows
+// The reason tags (the List's and the Minimal's), each word in each look made once (tagSurface): a screen shows a
+// handful of words at a time, and a shelf's times recur across rows
 #define LIST_TAGS 24
 static struct {
 	char text[32];
 	bool lit;
-	Uint32 key; // the tag's px and its ink
+	bool minimal; // the Minimal's size
+	Uint32 key;	  // the tag's px and its ink
 	SDL_Surface* s;
 	unsigned lru;
 } list_tags[LIST_TAGS];
 static unsigned list_tags_tick = 0;
 
-// The Minimal (Layouts > Home layout: Minimal): the List's rows (Continue or Pick a game, the pinned games) as big
-// names, the selection one row under the strip, solid in the accent, the others its outline fading with their distance
-// (HomeMin_alpha). Each name is rendered once, solid and outlined, into its own surface (minBuild); a frame only blits
-// them. The row's slide is the Carousel's (pos_from / pos_to). The look itself (the font, the outline, the fade steps,
-// the open band) is minimal_draw's, shared with the tabs' and game lists' Minimal (minview.c).
-#define MIN_UNDER_STRIP 0.3f // a name above the body's top (behind the strip) keeps this share of its fade
-#define MIN_TAG_K 1.25f		 // the tag pill's text: a step (x 1.25) over the Continue badge's (TEXT_HOME_CONT_BADGE)
-#define MIN_ROWS (1 + HOME_MAX_PINS)
-typedef struct {
-	SDL_Surface* solid;	  // the name's lines in the accent (straight alpha), its outline offset included
-	SDL_Surface* outline; // the same lines as outlines
-	int h;				  // its rows' height: lines x the pitch, and the gap to the next name
-	int tag;			  // its tag (0 none, 1 Continue) at the end of its name
-	int tag_x, tag_line;  // where the tag sits: px from the name's left, on which line
-} MinRow;
+// The Minimal (Layouts > Home layout: Minimal): the List's rows (Continue or Pick a game, the pinned games, the shown
+// shelves' games) as big names on the Minimal body every Minimal page shares (minimal_body.h: the band under the top
+// row, the selection's line a third of the way down, the others outlined on the distance ladder), each with the List's
+// tag after it; no strip. Only the names near the selection are composed (MinNames). The row's slide is the
+// Carousel's (pos_from / pos_to); the look (the font, the outline, the open band) is minimal_draw's.
 static int min_sel = 0; // the selected row, in HomeList order
-static int min_n = 0;	// rows built (0: build on the next draw)
-static MinRow min_rows[MIN_ROWS];
-static int min_tops[MIN_ROWS]; // each row's top in the stacked names (px from the first's)
+static MinBody min_body;
+static MinNames min_names;
 static MinMetrics min_m;
-static int min_area_top = 0;
-static SDL_Surface* min_tags[2] = {NULL, NULL}; // the tag pills by kind (minTag: Continue's, 1)
+static bool min_have_m = false; // the names' fonts are there
 static MinOpen min_open;
 static bool min_sprites = false; // this frame draws the names as GPU sprites (not under a context menu: as the Carousel)
-// With Page title or Button hints hidden the names run on to the screen's top or bottom edge under a fade to black
-// (MinFade), instead of stopping at the bar's room.
-static MinFade min_fade[2]; // top, bottom
-// The top bar's own pixels (the status icons nextui drew there), copied for a sprite over the top fade
-static SDL_Surface* min_bar = NULL;
-static Uint32 min_bar_key = 0;
-static void minFree(void);
 
 static Tween sel_tw;
 static float scroll_from = 0, scroll_to = 0; // the Grid's page scroll, screen px (the other layouts don't scroll)
@@ -565,9 +545,8 @@ static const HomeTile* focusedTile(void) {
 		bar_tile = (HomeTile){HOME_TILE_TOOL, t, {0, 0, 0, 0}};
 		return &bar_tile;
 	}
-	if (listMode() || minimalMode()) { // the selected row: Continue (or Pick a game), a pin or (List) a shelf game
-		HomeListItem it = minimalMode() ? HomeList_item(min_sel, ngames, 0)
-										: HomeList_item(hl_dir.selected, ngames, nshelf);
+	if (listMode() || minimalMode()) { // the selected row: Continue (or Pick a game), a pin or a shelf game
+		HomeListItem it = HomeList_item(minimalMode() ? min_sel : hl_dir.selected, ngames, nshelf);
 		HomeTileKind kind = it.kind == HOMELIST_GAME	? HOME_TILE_GAME
 							: it.kind == HOMELIST_SHELF ? HOME_TILE_SHELF
 														: HOME_TILE_CONTINUE;
@@ -642,15 +621,14 @@ static int gridFind(HomeTileKind kind, int ref, const char* path) {
 	return -1;
 }
 
-// The List's and the Minimal's row of a tile: Continue (or Pick a game) 0, the pinned game's row, on List a shelf
-// game's by its path (as gridFind); -1 when it isn't on the rows.
+// The List's and the Minimal's row of a tile: Continue (or Pick a game) 0, the pinned game's row, a shelf game's by
+// its path (as gridFind); -1 when it isn't on the rows.
 static int listRowOf(HomeTileKind kind, int ref, const char* path) {
 	if (kind == HOME_TILE_CONTINUE)
 		return 0;
-	int ns = minimalMode() ? 0 : nshelf;
-	int n = HomeList_count(ngames, ns);
+	int n = HomeList_count(ngames, nshelf);
 	for (int i = 1; i < n; i++) {
-		HomeListItem it = HomeList_item(i, ngames, ns);
+		HomeListItem it = HomeList_item(i, ngames, nshelf);
 		if (kind == HOME_TILE_GAME && it.kind == HOMELIST_GAME && it.ref == ref)
 			return i;
 		if (kind == HOME_TILE_SHELF && it.kind == HOMELIST_SHELF && path && path[0] && shelf_games[it.ref] &&
@@ -768,14 +746,6 @@ static bool currentStats(HomeStats* st) {
 	return st->ready;
 }
 
-// Home's top bar row is kept for the page: the tab row or a title shows there (Layouts > Top row), or the stats strip
-// does (Home > INFO Stats; with nothing else in the row its first line sits there beside the status icons). All hidden,
-// Minimal's names and their top fade reach up to the screen's top edge. The settings alone decide it, not whether
-// stats are in yet.
-static bool topRowKept(void) {
-	return CFG_getPageTitle() || CFG_getHomeStats() || MenuTabs_rowShown();
-}
-
 // None with Layouts > Home > INFO Stats hidden (homeStats): the page lays out as a fresh install's, without the strip.
 static int stripLines(void) {
 	if (!CFG_getHomeStats())
@@ -819,15 +789,6 @@ static int stripBarBase0(void) {
 	if (!CFG_getHomeStats() || MenuTabs_rowShown() || CFG_getPageTitle())
 		return 0;
 	return (int)(barPx() / 2.0f + 0.36f * statsPx() + 0.5f);
-}
-
-// The Minimal's strip and first row (home_list_layout.c): the strip's lines strip_gap under `bar` (the
-// top bar's bottom, or with the strip in the bar's row the height that puts its first baseline there).
-static HomeListOpts listOpts(TTF_Font* f) {
-	int asc = f ? TTF_FontAscent(f) : 0, gap = NX_DP(8);
-	int b0 = stripBarBase0();
-	return (HomeListOpts){b0 > 0 ? b0 - gap - asc : barPx(), gap, NX_DP(12), barPx() + NX_DP(12), asc,
-						  f ? -TTF_FontDescent(f) : 0, px(36.0f * stripK() * statsTextK())};
 }
 
 // The screen's height as Home's layouts take it (Home's units): with no bottom row (bottomRow) its room is the
@@ -1090,6 +1051,22 @@ static void gridRelayout(void) {
 	gridSnapScroll();
 }
 
+// The Minimal's body on this screen and bottom row, the selection kept in range and the names snapped to it; the names
+// composed again on the next draw (their rows may hold other games now).
+static void minRelayout(void) {
+	MinBody_compute(screen->w, screen->h, pxPerDp(),
+					UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp, BAR_HEIGHT,
+					bottomRow() ? BAR_HEIGHT : 0, &min_body);
+	min_have_m = MinDraw_metricsFor(&min_body, &min_m);
+	min_sel = HomeList_clampSel(min_sel, ngames, nshelf);
+	pos_from = pos_to = (float)min_sel;
+	min_glide.dir = 0;
+	slide_tw.active = false;
+	scroll_from = scroll_to = 0; // the Grid's scroll stays with it: the Minimal doesn't scroll
+	scroll_tw.active = false;
+	MinNames_clear(&min_names);
+}
+
 // The geometry for this screen and strip; the focus kept in range, the scroll kept, clamped (no tween across it).
 static void relayout(int lines) {
 	built_lines = lines;
@@ -1099,18 +1076,8 @@ static void relayout(int lines) {
 		bar_focus = false;
 	else if (bar_place > bar.n - 1)
 		bar_place = bar.n - 1;
-	if (minimalMode()) { // the strip; the names under it (built again on the next draw)
-		TTF_Font* f = UIFont_getPx(statsPx(), false);
-		HomeListOpts o = listOpts(f);
-		HomeList_compute(lines, &o, &hl_geom);
-		min_area_top = hl_geom.list_top;
-		min_sel = HomeList_clampSel(min_sel, ngames, 0);
-		pos_from = pos_to = (float)min_sel;
-		min_glide.dir = 0;
-		slide_tw.active = false;
-		scroll_from = scroll_to = 0; // the Grid's scroll stays with it: the Minimal doesn't scroll
-		scroll_tw.active = false;
-		minFree();
+	if (minimalMode()) {
+		minRelayout();
 		return;
 	}
 	if (listMode()) {
@@ -1187,8 +1154,13 @@ static void rebuild(void) {
 	built_bottom = bottomRow(); // the tools first: they keep the row
 	if (listMode())
 		listBuild(reset);
-	if (minimalMode()) // Home_reset puts the selection back on Continue; any other rebuild keeps it on its row
-		min_sel = reset ? 0 : HomeList_clampSel(min_sel, ngames, 0);
+	// the Minimal's rows are the List's; Home_reset puts the selection back on Continue, any other rebuild keeps it on
+	// its row
+	if (minimalMode()) {
+		shelvesSync();
+		shelvesPick();
+		min_sel = reset ? 0 : HomeList_clampSel(min_sel, ngames, nshelf);
+	}
 	// a layout change (the Layout panel) lands on the item the old layout had focused: the rows and the row's item
 	// before their geometry (which clamps them), the Grid's tile once its tiles are placed; a tool on the bar, on its
 	// place once the bar is placed (a tool behind "+N" lands there)
@@ -1210,7 +1182,7 @@ static void rebuild(void) {
 	} else if (hold && carousel()) {
 		car_focus.sel = held.kind == HOME_TILE_GAME ? held.ref + 1 : 0;
 	}
-	relayout(gridMode() || listMode() ? 0 : stripLines());
+	relayout(carousel() ? stripLines() : 0);
 	if (held_tool >= 0 && bar.n > 0) {
 		bar_focus = true;
 		bar_place = HomeBar_placeOf(&bar, held_tool);
@@ -1237,23 +1209,32 @@ static Uint32 focusIdent(void) {
 	return View_fnvStr(View_fnv(2166136261u, v, sizeof(v)), e && e->path ? e->path : "");
 }
 
-// New shelves on List: the rows again, the focus kept on its item (a shelf game by its path, else its row clamped).
-// The shelves only ever append after the pins, so Continue and the pins never move.
+// New shelves on List or Minimal: the rows again, the focus kept on its item (a shelf game by its path, else its row
+// clamped). The shelves only ever append after the pins, so Continue and the pins never move.
 static void listDataRelayout(void) {
 	held_valid = false; // spent, as the Grid's: a later rebuild doesn't land on it
 	Uint32 was = focusIdent();
-	HomeListItem it = HomeList_item(hl_dir.selected, ngames, nshelf);
+	int* sel = minimalMode() ? &min_sel : &hl_dir.selected;
+	HomeListItem it = HomeList_item(*sel, ngames, nshelf);
 	HomeTileKind kind = it.kind == HOMELIST_GAME	? HOME_TILE_GAME
 						: it.kind == HOMELIST_SHELF ? HOME_TILE_SHELF
 													: HOME_TILE_CONTINUE;
 	char path[MAX_PATH] = "";
 	if (it.kind == HOMELIST_SHELF && it.ref < nshelf && shelf_games[it.ref])
 		snprintf(path, sizeof(path), "%s", shelf_games[it.ref]->path);
-	int old = hl_dir.selected;
-	listBuild(false);
+	int old = *sel;
+	if (minimalMode()) {
+		shelvesSync();
+		shelvesPick();
+	} else {
+		listBuild(false);
+	}
 	int row = listRowOf(kind, it.ref, path);
-	hl_dir.selected = row >= 0 ? row : HomeList_clampSel(old, ngames, nshelf);
-	listRelayout();
+	*sel = row >= 0 ? row : HomeList_clampSel(old, ngames, nshelf);
+	if (minimalMode())
+		minRelayout();
+	else
+		listRelayout();
 	if (focusIdent() != was) // the resume state is read again only for another item
 		readyFocus();
 }
@@ -1266,12 +1247,14 @@ static bool anyShelfShown(void) {
 }
 
 // The shelves asked for once due, on Grid with a shelf shown or no Continue (Pick a game's "N games ready" counts the
-// library from their result; the pick then takes nothing from a hidden shelf), or on List with a shelf shown. Before
-// a rebuild (Continue as last built: the result's cached copy is there for the build) and after it (Continue as built
-// now).
+// library from their result; the pick then takes nothing from a hidden shelf), or on List or Minimal with a shelf
+// shown. Before a rebuild (Continue as last built: the result's cached copy is there for the build) and after it
+// (Continue as built now).
 static void shelvesRequestIfDue(void) {
 	int style = CFG_getHomeStyle();
-	bool wanted = style == HOME_STYLE_GRID ? anyShelfShown() || !cont : style == HOME_STYLE_LIST && anyShelfShown();
+	bool wanted = style == HOME_STYLE_GRID
+					  ? anyShelfShown() || !cont
+					  : (style == HOME_STYLE_LIST || style == HOME_STYLE_MINIMAL) && anyShelfShown();
 	if (shelves_due && wanted) {
 		shelves_due = false;
 		HomeShelves_request();
@@ -1293,7 +1276,8 @@ static void ensureBuilt(void) {
 		stats_wanted = true;
 		shelves_due = true;
 	}
-	if (stats_wanted && !(CFG_getHomeStyle() == HOME_STYLE_LIST && cont)) {
+	int style = CFG_getHomeStyle();
+	if (stats_wanted && !((style == HOME_STYLE_LIST && cont) || style == HOME_STYLE_MINIMAL)) {
 		stats_wanted = false;
 		if (CFG_getHomeStats()) // hidden, neither the strip nor the cards are drawn: nothing to count
 			HomeStats_request();
@@ -1332,12 +1316,13 @@ static void ensureBuilt(void) {
 		}
 		return;
 	}
-	if (listMode()) { // no strip; new shelves append their rows
+	if (listMode() || minimalMode()) { // no strip; new shelves append their rows
 		if (HomeShelves_gen() != shelf_gen)
 			listDataRelayout();
 		return;
 	}
-	// the stats' first result (or a month with no play) changes the strip's line count, and with it the layout
+	// the Carousel: the stats' first result (or a month with no play) changes the strip's line count, and with it the
+	// layout
 	int lines = stripLines();
 	if (lines != built_lines)
 		relayout(lines);
@@ -1355,16 +1340,8 @@ void Home_frameHold(bool hold) {
 }
 
 void Home_quit(void) {
-	minFree();
-	for (int i = 0; i < 2; i++) {
-		GFX_freeSurfaceAndTexture(min_tags[i]);
-		min_tags[i] = NULL;
-	}
+	MinNames_clear(&min_names);
 	MinOpen_free(&min_open);
-	MinFade_free(&min_fade[0]);
-	MinFade_free(&min_fade[1]);
-	GFX_freeSurfaceAndTexture(min_bar);
-	min_bar = NULL;
 	if (cont)
 		Entry_free(cont);
 	cont = NULL;
@@ -1974,26 +1951,13 @@ static void drawStripLine(SDL_Surface* s, TTF_Font* f, StripLine* l, int x, int 
 	}
 }
 
-// The strip under the tab row (not selectable), rendered whole into its own surface when its text changes. The
-// Carousel's: its own baselines (lower), each line centred. Minimal's: its own baselines, left-aligned at the names'
-// gutter. (The Grid's cards and the List's rows say it: no strip.)
+// The Carousel's strip under the tab row (not selectable), rendered whole into its own surface when its text changes:
+// its own baselines, each line centred under the bar, left-aligned in it. (The Grid's cards say it; List and Minimal
+// have no strip.)
 static void drawStrip(SDL_Surface* dst, const HomeStats* st) {
-	int mode = minimalMode() ? 2 : 1;
-	bool centre = mode == 1 && stripBarBase0() == 0; // the Carousel's under the bar; in the bar's row, left-aligned
-	int lines, base[2], x, right;
-	if (mode == 2) {
-		lines = hl_geom.strip_lines;
-		base[0] = hl_geom.strip_base[0];
-		base[1] = hl_geom.strip_base[1];
-		x = NX_DP(NX_MENU_GUTTER_DP); // Minimal's names
-		right = dst->w - x;
-	} else { // the Carousel's own geometry (centred under the bar, left-aligned in it)
-		lines = car.strip_lines;
-		base[0] = px(car.strip_base[0]);
-		base[1] = px(car.strip_base[1]);
-		x = px(car.strip_left);
-		right = px(car.strip_right);
-	}
+	bool centre = stripBarBase0() == 0;
+	int lines = car.strip_lines, base[2] = {px(car.strip_base[0]), px(car.strip_base[1])};
+	int x = px(car.strip_left), right = px(car.strip_right);
 	if (lines <= 0)
 		return;
 	bool in_bar = stripBarBase0() > 0;
@@ -2011,7 +1975,6 @@ static void drawStrip(SDL_Surface* dst, const HomeStats* st) {
 	Uint32 key = 2166136261u;
 	key = View_fnv(key, &dst->w, sizeof(dst->w));
 	key = View_fnv(key, &lines, sizeof(lines));
-	key = View_fnv(key, &mode, sizeof(mode));
 	// where it sits: the Carousel's baselines move with its row (HomeCar_compute), and the surface's top with them
 	key = View_fnv(key, base, sizeof(base));
 	key = View_fnv(key, &x, sizeof(x));
@@ -3060,270 +3023,95 @@ static void renderHints(SDL_Surface* dst) {
 ///////////////////////////////////////
 // The Minimal
 
-// The Continue tag's pill (filled, unlike the List's outlined reason tags), made once (kind 1; 0 is no tag).
-static SDL_Surface* minTag(int kind) {
-	if (kind != 1)
-		return NULL;
-	if (min_tags[kind])
-		return min_tags[kind];
-	// a step over the Continue badge's size (TEXT_HOME_CONT_BADGE), beside the Minimal's big names
-	int tag_px = (int)(TextPx_for(TEXT_HOME_CONT_BADGE, UIScale_deviceIndex(UI_DEVICE_NAME)) * MIN_TAG_K + 0.5f);
-	TTF_Font* f = tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
-	if (!f)
-		return NULL;
-	const char* word = "Continue";
-	// solid in the accent with its ink, as a lit card (cardBg / cardInk)
-	SDL_Color fill = cardBg(true), ink = cardInk(true);
-	HomeListTag t = HomeList_tag(TTF_FontHeight(f), textW(f, word));
-	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, t.w, t.h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!s)
-		return NULL;
-	float r = t.h / 2.0f;
-	Uint32 rgb = (Uint32)fill.r << 16 | (Uint32)fill.g << 8 | fill.b;
-	for (int y = 0; y < t.h; y++) {
-		Uint32* row = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
-		for (int x = 0; x < t.w; x++) {
-			float cx = x + 0.5f < r ? r : x + 0.5f > t.w - r ? t.w - r
-															 : x + 0.5f;
-			float dx = x + 0.5f - cx, dy = y + 0.5f - r;
-			float cov = clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f);
-			row[x] = (Uint32)(cov * 255.0f + 0.5f) << 24 | rgb;
-		}
-	}
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	drawText(s, f, word, ink, t.pad_x, t.pad_y, 255);
-	min_tags[kind] = s;
+static void listTagText(int row, char* out, size_t size);
+static SDL_Surface* tagSurface(const char* text, bool lit, bool minimal);
+
+static int minCount(void) {
+	return HomeList_count(ngames, nshelf);
+}
+
+// Row i's name: Continue's game (Pick a game with none), a pinned game or a shelf game.
+static const char* minLabel(int i) {
+	HomeListItem it = HomeList_item(i, ngames, nshelf);
+	Entry* e = it.kind == HOMELIST_GAME ? games[it.ref] : it.kind == HOMELIST_SHELF ? shelf_games[it.ref]
+																					: cont;
+	if (e)
+		return View_displayName(e);
+	return it.kind == HOMELIST_CONTINUE ? "Pick a game" : "";
+}
+
+// Row i's tag at the Minimal's size (NULL: none) and its box.
+static SDL_Surface* minTag(int i, MinBodyTag* t) {
+	char text[32];
+	listTagText(i, text, sizeof(text));
+	SDL_Surface* s = text[0] ? tagSurface(text, false, true) : NULL;
+	*t = MinBody_tag(pxPerDp(), 0);
+	t->w = s ? s->w : 0;
 	return s;
 }
 
-static void minFree(void) {
-	for (int i = 0; i < min_n; i++) {
-		GFX_freeSurfaceAndTexture(min_rows[i].solid);
-		GFX_freeSurfaceAndTexture(min_rows[i].outline);
-		min_rows[i] = (MinRow){0};
-	}
-	min_n = 0;
+// Row i's name, fitted to its row less its tag (the name ellipsizes first so the tag always shows after it), and the
+// tag.
+static MinName* minName(int i, SDL_Surface** tag, MinBodyTag* t) {
+	*tag = minTag(i, t);
+	int room = MinBody_nameRoom(&min_body, *tag ? t->gap + t->w : 0);
+	return MinNames_get(&min_names, &min_m, i, min_sel, minLabel(i), room);
 }
 
-// Row i's name and tag kind (1: Continue's game, else 0): Continue's game (Pick a game with none), or a pinned game.
-static const char* minLabel(int i, int* tag) {
-	HomeListItem it = HomeList_item(i, ngames, 0);
-	*tag = 0;
-	if (it.kind == HOMELIST_GAME)
-		return games[it.ref] ? View_displayName(games[it.ref]) : "";
-	if (!cont)
-		return "Pick a game";
-	*tag = 1;
-	return View_displayName(cont);
-}
-
-// Every row's surfaces and place: wrapped at the gutters onto up to MIN_MAX_LINES lines, the tag after the last word
-// (on the last line when it fits there, else on the next line with the name's last word, else on a line of its own,
-// else that line cut to make room).
-static void minBuild(SDL_Surface* dst) {
-	if (min_n > 0 || !MinDraw_metrics(&min_m))
-		return;
-	TTF_Font* f = min_m.font;
-	int gutter = NX_DP(NX_MENU_GUTTER_DP), max_w = dst->w - 2 * gutter;
-	int space = textW(f, "a a") - textW(f, "aa");
-	SDL_Color acc = opaque(UI_accent());
-	int n = HomeList_count(ngames, 0);
-	if (n > MIN_ROWS)
-		n = MIN_ROWS;
-	for (int i = 0; i < n; i++) {
-		MinRow* r = &min_rows[i];
-		const char* label = minLabel(i, &r->tag);
-		char lines[MIN_MAX_LINES + 1][LINE_MAX];
-		int c = wrapLines(f, label, max_w, MIN_MAX_LINES, lines);
-		if (c < 1) {
-			lines[0][0] = '\0';
-			c = 1;
-		}
-		SDL_Surface* ts = minTag(r->tag);
-		if (ts) {
-			int lw = textW(f, lines[c - 1]);
-			char* last_sp = strrchr(lines[c - 1], ' ');
-			if (lw + space + ts->w <= max_w) {
-				r->tag_line = c - 1;
-				r->tag_x = lw + space;
-			} else if (c < MIN_MAX_LINES && last_sp && last_sp != lines[c - 1] &&
-					   textW(f, last_sp + 1) + space + ts->w <= max_w) {
-				// the tag keeps the name's last word: that word goes down with it ("Metroid - Zero" / "Mission [tag]")
-				snprintf(lines[c], LINE_MAX, "%s", last_sp + 1);
-				*last_sp = '\0';
-				r->tag_line = c;
-				r->tag_x = textW(f, lines[c]) + space;
-				c++;
-			} else if (c < MIN_MAX_LINES) { // a one-word line: the tag on a line of its own
-				lines[c][0] = '\0';
-				r->tag_line = c++;
-				r->tag_x = 0;
-			} else {
-				ellipsize(f, lines[c - 1], lines[c - 1], max_w - space - ts->w);
-				r->tag_line = c - 1;
-				r->tag_x = textW(f, lines[c - 1]) + space;
-			}
-		}
-		r->h = c * min_m.pitch + min_m.gap; // its lines, and the gap to the next name
-		r->solid = MinDraw_lines(&min_m, lines, c, max_w, acc, false);
-		r->outline = MinDraw_lines(&min_m, lines, c, max_w, acc, true);
-		min_tops[i] = i == 0 ? 0 : min_tops[i - 1] + min_rows[i - 1].h;
-	}
-	min_n = n;
-}
-
-// The stacked names' offset at the shown position p (between two rows' tops; past the ends, a pitch a step).
-static float minTopAt(float p) {
-	int f = (int)floorf(p);
-	if (f < 0)
-		return min_tops[0] + p * min_m.pitch;
-	if (f >= min_n - 1)
-		return min_tops[min_n - 1] + (p - (min_n - 1)) * min_m.pitch;
-	return min_tops[f] + (min_tops[f + 1] - min_tops[f]) * (p - f);
-}
-
-// Row i's top on the screen: the shown position one row under the body's top.
-static int minRowY(int i, float p) {
-	return (int)lroundf(min_area_top + min_m.pitch + min_tops[i] - minTopAt(p));
-}
-
-// s into r at alpha and shade: a GPU sprite in sprite mode (MinDraw_blit)
-static void minBlitAt(SDL_Surface* s, SDL_Rect r, float alpha, const SDL_Rect* clip, Uint8 shade, SDL_Surface* dst) {
-	MinDraw_blit(s, r, alpha, clip, shade, min_sprites, dst);
-}
-
-static void minBlit(SDL_Surface* s, int x, int y, float alpha, const SDL_Rect* clip, SDL_Surface* dst) {
-	minBlitAt(s, (SDL_Rect){x, y, 0, 0}, alpha, clip, 255, dst);
-}
-
-// The names: each at its fade step (fainter behind the strip), the outline giving way to the solid name as the shown
-// position nears it, its tag fading in with the solid.
+// The names near the selection on the body, each with its tag at its row's alpha (the tag keeps its size and its grey
+// while the selected name grows in the accent); with the bottom row holding the focus none is lit, the name last
+// selected keeping its place. The overlay fades show at an edge only while a name lies past it.
 static void minDraw(SDL_Surface* dst) {
-	minBuild(dst);
-	if (min_n <= 0)
+	int n = minCount();
+	if (!min_have_m || n <= 0 || min_body.bottom <= min_body.top)
 		return;
+	bool lit = !bar_focus;
 	float p = currentPos();
-	int gutter = NX_DP(NX_MENU_GUTTER_DP);
-	// the names from the strip's bottom to the hint bar (a sprite draws over the screen, the strip's text included);
-	// with the top row given up (topRowKept: no page title, no strip) from the screen's top (under the top fade),
-	// with the hints hidden to its bottom
-	int top = topRowKept() ? min_area_top : 0, bottom = bottomRow() ? dst->h - barPx() : dst->h;
-	SDL_Rect clip = {0, top, dst->w, bottom - top};
-	// the names fade out at the strip's bottom and the hint bar's top while more lie past them (scroll_fade.h; where a
-	// bar is hidden, its edge fade does: minDrawFades)
-	int fade_h = NX_DP(MIN_EDGE_FADE_DP);
-	ScrollFade fade = {top, topRowKept() ? fade_h : 0, bottom, bottomRow() ? fade_h : 0, false,
-					   min_sprites};
-	ScrollFade_begin(dst, &fade);
-	for (int i = 0; i < min_n; i++) {
-		MinRow* r = &min_rows[i];
-		int y = minRowY(i, p);
-		if (y > dst->h || y + r->h + min_m.font_h < 0)
-			continue;
-		float d = i - p;
-		// the bar focused: the shown name unselected too, its outline at the next name's fade step
-		if (bar_focus && fabsf(d) < 1.0f)
-			d = 1.0f;
-		float under = clamp01((min_area_top - y - min_m.pitch / 2.0f) / min_m.pitch);
-		float a = HomeMin_alpha(d) * (1.0f - (1.0f - MIN_UNDER_STRIP) * under);
+	SDL_Rect clip = {0, min_body.top, dst->w, min_body.bottom - min_body.top}, prev;
+	SDL_GetClipRect(dst, &prev);
+	SDL_SetClipRect(dst, &clip);
+	int first, end;
+	MinBody_window(&min_body, p, n, &first, &end);
+	for (int i = first; i < end; i++) {
+		SDL_Surface* tag;
+		MinBodyTag t;
+		MinName* s = minName(i, &tag, &t);
+		float y = MinBody_nameY(&min_body, i, p, lit);
+		float a = MinBody_alpha(&min_body, i, p, lit);
 		if (i != min_sel) // A: the others fade out before the band
 			a *= MinOpen_othersAlpha(&min_open);
-		float fill = clamp01(1.0f - fabsf(d));
-		minBlit(r->outline, gutter - min_m.outline, y - min_m.outline, a * (1.0f - fill) * MIN_OUTLINE_ALPHA, &clip, dst);
-		minBlit(r->solid, gutter - min_m.outline, y - min_m.outline, a * fill, &clip, dst);
-		SDL_Surface* ts = minTag(r->tag);
-		if (ts && fill > 0)
-			minBlit(ts, gutter + r->tag_x, y + r->tag_line * min_m.pitch + (min_m.font_h - ts->h) / 2, a * fill, &clip, dst);
+		float scale = MinBody_scale(i, p, lit);
+		MinDraw_nameAt(s, &min_m, min_body.x, (int)lroundf(y), a, MinBody_fill(i, p, lit), scale, &clip, min_sprites,
+					   dst);
+		if (tag) {
+			int tx, ty;
+			MinBody_tagAt(min_body.x, y, scale, s->text_w, min_m.ascent, min_body.name_px, &t, &tx, &ty);
+			MinDraw_blit(tag, (SDL_Rect){tx, ty, 0, 0}, a, &clip, 255, min_sprites, dst);
+		}
 	}
-	// a name above the first one shown (the selection sits a pitch under the top), or the last one running past the
-	// bottom
-	int last = min_n - 1;
-	ScrollFade_end(dst, p > 0.0f, minRowY(last, p) + min_rows[last].h - min_m.gap > bottom);
-}
-
-// Fade i (0 top, 1 bottom) h tall: black at the screen's edge, clear at its inner end.
-static SDL_Surface* minFade(int i, int w, int h) {
-	return MinFade_get(&min_fade[i], i == 0, w, h);
-}
-
-// The fades over the names where a bar is hidden: from the top edge down a bar (the top row given up,
-// topRowKept), from the bottom edge up a bar and a little more (the hints hidden).
-static void minDrawFades(SDL_Surface* dst) {
-	SDL_Rect whole = {0, 0, dst->w, dst->h};
-	if (!topRowKept()) {
-		int h = min_area_top > barPx() ? min_area_top : barPx();
-		SDL_Surface* f = minFade(0, dst->w, h);
-		if (min_sprites)
-			minBlit(f, 0, 0, 1.0f, &whole, dst);
-		else if (f)
-			UI_blitFade(f, NULL, dst, 0, 0);
-	}
-	if (!bottomRow()) {
-		int h = barPx() + NX_DP(24);
-		SDL_Surface* f = minFade(1, dst->w, h);
-		if (min_sprites)
-			minBlit(f, 0, dst->h - h, 1.0f, &whole, dst);
-		else if (f)
-			UI_blitFade(f, NULL, dst, 0, dst->h - h);
-	}
-}
-
-// The status icons over the top fade (sprite mode, the top row given up): the screen's top bar as nextui drew it (the
-// icons on clear pixels), copied into a surface of its own, made again only when those pixels change.
-static void minBarOverFade(SDL_Surface* dst) {
-	int h = barPx();
-	if (h <= 0 || h > dst->h || dst->format->BytesPerPixel != 4)
-		return;
-	Uint32 key = 2166136261u;
-	for (int y = 0; y < h; y++)
-		key = View_fnv(key, (Uint8*)dst->pixels + y * dst->pitch, dst->w * 4);
-	if (!min_bar || min_bar_key != key || min_bar->w != dst->w || min_bar->h != h) {
-		GFX_freeSurfaceAndTexture(min_bar);
-		min_bar = SDL_CreateRGBSurfaceWithFormat(0, dst->w, h, 32, dst->format->format);
-		if (!min_bar)
-			return;
-		for (int y = 0; y < h; y++)
-			memcpy((Uint8*)min_bar->pixels + y * min_bar->pitch, (Uint8*)dst->pixels + y * dst->pitch, dst->w * 4);
-		SDL_SetSurfaceBlendMode(min_bar, SDL_BLENDMODE_BLEND);
-		min_bar_key = key;
-	}
-	minBlit(min_bar, 0, 0, 1.0f, &(SDL_Rect){0, 0, dst->w, h}, dst);
+	SDL_SetClipRect(dst, &prev);
+	// unclipped: a dropped bottom row's dim lies below the band
+	GameList_bodyFades(dst, min_body.top, min_body.bottom, min_body.fade, MinBody_moreAbove(&min_body, p, lit),
+					   MinBody_moreBelow(&min_body, n, p, lit), min_sprites);
 }
 
 static void minRender(SDL_Surface* dst) {
-	int bar_h = barPx();
-	int top = topRowKept() ? bar_h : 0, bottom = bottomRow() ? dst->h - bar_h : dst->h;
-	if (bottom <= top)
-		return;
-	SDL_Rect body = {0, top, dst->w, bottom - top};
-	SDL_SetClipRect(dst, &body);
 	min_sprites = !ContextMenu_isOpen(); // a context menu draws on the screen, which sprites would cover
-	HomeStats st;
-	currentStats(&st);
-	if (min_sprites) {
-		drawStrip(dst, &st); // on the screen, under the names (they stop at its bottom while the top row is kept)
-		minDraw(dst);
-		minDrawFades(dst);
-		if (!topRowKept()) // the status icons over the names and the top fade (Stats hidden: no strip then)
-			minBarOverFade(dst);
-	} else {
-		minDraw(dst);
-		minDrawFades(dst);
-		drawStrip(dst, &st); // over the names that run on behind it
-	}
-	SDL_SetClipRect(dst, NULL);
+	minDraw(dst);
 }
 
-// A on a name: its band starts on its rows; false with Menu animations off (the item opens straight away).
-static bool minOpenStart(SDL_Surface* dst) {
-	if (min_n <= 0 || min_sel >= min_n)
+// A on a name: its band starts on its row, the name as it was drawn (at the grow); false with Menu animations off
+// (the item opens straight away).
+static bool minOpenStart(void) {
+	if (!min_have_m || min_sel < 0 || min_sel >= minCount())
 		return false;
-	int tag;
-	char lines[MIN_MAX_LINES][MIN_LINE_MAX];
-	int gutter = NX_DP(NX_MENU_GUTTER_DP);
-	int c = MinDraw_wrap(min_m.font, minLabel(min_sel, &tag), dst->w - 2 * gutter, MIN_MAX_LINES, lines);
-	SDL_Rect from = {gutter, minRowY(min_sel, currentPos()), dst->w - 2 * gutter, min_rows[min_sel].h - min_m.gap};
-	return MinOpen_start(&min_open, &min_m, lines, c, from, 1.0f);
+	SDL_Surface* tag;
+	MinBodyTag t;
+	MinName* s = minName(min_sel, &tag, &t);
+	float p = currentPos();
+	SDL_Rect from = {min_body.x, (int)lroundf(MinBody_nameY(&min_body, min_sel, p, true)), s->text_w,
+					 min_body.pitch};
+	return MinOpen_startName(&min_open, &min_m, s->text, from, MinBody_scale(min_sel, p, true));
 }
 
 // A new selection: the names slide there from wherever they are (a held D-pad retargets the slide).
@@ -3348,7 +3136,7 @@ static void minGlideStart(int dir) {
 // Let go: the names ease out into the next name the glide was heading for, from its speed.
 static void minGlideRelease(void) {
 	pos_from = min_glide.pos;
-	pos_to = (float)HomeMin_glideSettle(&min_glide, HomeList_count(ngames, 0), &slide_ms);
+	pos_to = (float)HomeMin_glideSettle(&min_glide, minCount(), &slide_ms);
 	slide_decel = true;
 	tweenStart(&slide_tw);
 	if (!slide_tw.active || pos_from == pos_to)
@@ -3368,7 +3156,7 @@ static void minGlideStep(bool* dirty) {
 		*dirty = true;
 		return;
 	}
-	HomeMin_glideStep(&min_glide, SDL_GetTicks(), HomeList_count(ngames, 0));
+	HomeMin_glideStep(&min_glide, SDL_GetTicks(), minCount());
 	int sel = (int)roundf(min_glide.pos);
 	if (sel != min_sel) {
 		min_sel = sel;
@@ -3471,12 +3259,13 @@ void Home_renderListHints(SDL_Surface* dst) {
 		renderHints(dst);
 }
 
-// Row's reason tag on the List ("" none): Continue's, none for a pin, a shelf game's why (its play time or when last
-// played while Layouts > Home > Info > Play time shows them).
+// Row's reason tag on the List and the Minimal ("" none): Continue's (none for Pick a game), none for a pin, a shelf
+// game's why (its play time or when last played while Layouts > Home > Info > Play time shows them).
 static void listTagText(int row, char* out, size_t size) {
 	HomeListItem it = HomeList_item(row, ngames, nshelf);
 	HomeNameIn in = {0};
-	in.kind = it.kind == HOMELIST_CONTINUE ? HOMENAME_CONTINUE : HOMENAME_PIN;
+	in.kind = it.kind != HOMELIST_CONTINUE ? HOMENAME_PIN : cont ? HOMENAME_CONTINUE
+																 : HOMENAME_PICK;
 	if (it.kind == HOMELIST_SHELF && it.ref < nshelf)
 		shelfNameIn(it.ref, &in);
 	in.time_shown = CFG_getInfoTime(INFO_PAGE_HOME);
@@ -3493,10 +3282,19 @@ static TTF_Font* listTagFont(int* px_out) {
 // A reason tag: the word inside a fully round outline, no fill, both in one ink (unlit the list's text colour at 38%,
 // lit the on-accent ink at 70%, so it sits under the name's weight). One surface in straight alpha (a sprite's): every
 // pixel the ink's colour, its alpha the larger of the ring's and the glyphs' coverage times the ink's, so the word and
-// the ring blend over the row as one layer. Cached by word, look and key (list_tags), remade when the size or ink moves.
-static SDL_Surface* listTagSurface(const char* text, bool lit) {
+// the ring blend over the row as one layer. The List's at its tag size (HomeList_outlineTag); the Minimal's (minimal)
+// at the Minimal body's, the word centred in the box, never lit. Cached by word, look and key (list_tags), remade when
+// the size or ink moves.
+static SDL_Surface* tagSurface(const char* text, bool lit, bool minimal) {
 	int tag_px;
-	TTF_Font* f = listTagFont(&tag_px);
+	TTF_Font* f;
+	if (minimal) {
+		tag_px = MinBody_tag(pxPerDp(), 0).text_px;
+		f = tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
+		lit = false;
+	} else {
+		f = listTagFont(&tag_px);
+	}
 	if (!f || !text || !text[0])
 		return NULL;
 	SDL_Color ink = lit ? UI_onAccent() : UI_getListTextColor(false);
@@ -3506,7 +3304,8 @@ static SDL_Surface* listTagSurface(const char* text, bool lit) {
 	key = View_fnv(key, &ink.r, 3);
 	int slot = 0;
 	for (int i = 0; i < LIST_TAGS; i++) {
-		if (list_tags[i].s && list_tags[i].lit == lit && list_tags[i].key == key && !strcmp(list_tags[i].text, text)) {
+		if (list_tags[i].s && list_tags[i].lit == lit && list_tags[i].minimal == minimal && list_tags[i].key == key &&
+			!strcmp(list_tags[i].text, text)) {
 			list_tags[i].lru = ++list_tags_tick;
 			return list_tags[i].s;
 		}
@@ -3514,8 +3313,17 @@ static SDL_Surface* listTagSurface(const char* text, bool lit) {
 			slot = i;
 	}
 
-	HomeListOutlineTag t = HomeList_outlineTag(pxPerDp(), TTF_FontHeight(f), textW(f, text));
-	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, t.w, t.h, 32, SDL_PIXELFORMAT_ARGB8888);
+	int w, h, pad_x, glyph_y, line;
+	if (minimal) {
+		MinBodyTag t = MinBody_tag(pxPerDp(), textW(f, text));
+		w = t.w, h = t.h, pad_x = t.pad_x, line = t.ring;
+		glyph_y = (h - TTF_FontHeight(f)) / 2;
+	} else {
+		HomeListOutlineTag t = HomeList_outlineTag(pxPerDp(), TTF_FontHeight(f), textW(f, text));
+		w = t.w, h = t.h, pad_x = t.pad_x, line = t.line;
+		glyph_y = t.pad_y;
+	}
+	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
 	if (!s)
 		return NULL;
 	SDL_Color solid = {ink.r, ink.g, ink.b, 255};
@@ -3524,19 +3332,19 @@ static SDL_Surface* listTagSurface(const char* text, bool lit) {
 	if (glyphs)
 		SDL_FreeSurface(glyphs);
 	// the ring: the stadium's coverage less the one inset by the line, each anti-aliased as a half-px edge
-	float r = t.h / 2.0f, r_in = r - t.line;
+	float r = h / 2.0f, r_in = r - line;
 	Uint32 rgb = (Uint32)ink.r << 16 | (Uint32)ink.g << 8 | ink.b;
-	for (int y = 0; y < t.h; y++) {
+	for (int y = 0; y < h; y++) {
 		Uint32* row = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
-		int gy = y - t.pad_y;
+		int gy = y - glyph_y;
 		const Uint32* grow = g && gy >= 0 && gy < g->h ? (const Uint32*)((const Uint8*)g->pixels + gy * g->pitch) : NULL;
-		for (int x = 0; x < t.w; x++) {
-			float cx = x + 0.5f < r ? r : x + 0.5f > t.w - r ? t.w - r
-															 : x + 0.5f;
+		for (int x = 0; x < w; x++) {
+			float cx = x + 0.5f < r ? r : x + 0.5f > w - r ? w - r
+														   : x + 0.5f;
 			float dx = x + 0.5f - cx, dy = y + 0.5f - r;
 			float d = sqrtf(dx * dx + dy * dy);
 			float cov = clamp01(r - d + 0.5f) - clamp01(r_in - d + 0.5f);
-			int gx = x - t.pad_x;
+			int gx = x - pad_x;
 			if (grow && gx >= 0 && gx < g->w) {
 				float ga = (grow[gx] >> 24) / 255.0f;
 				if (ga > cov)
@@ -3552,6 +3360,7 @@ static SDL_Surface* listTagSurface(const char* text, bool lit) {
 	GFX_freeSurfaceAndTexture(list_tags[slot].s);
 	snprintf(list_tags[slot].text, sizeof(list_tags[slot].text), "%s", text);
 	list_tags[slot].lit = lit;
+	list_tags[slot].minimal = minimal;
 	list_tags[slot].key = key;
 	list_tags[slot].s = s;
 	list_tags[slot].lru = ++list_tags_tick;
@@ -3568,7 +3377,7 @@ static int listTagGap(void) {
 int Home_listTagWidth(int row) {
 	char text[32];
 	listTagText(row, text, sizeof(text));
-	SDL_Surface* s = text[0] ? listTagSurface(text, false) : NULL;
+	SDL_Surface* s = text[0] ? tagSurface(text, false, false) : NULL;
 	return s ? listTagGap() + s->w : 0;
 }
 
@@ -3576,7 +3385,7 @@ void Home_listDrawTag(SDL_Surface* dst, int row, int x, int text_y, int text_h, 
 					  const SDL_Rect* clip) {
 	char text[32];
 	listTagText(row, text, sizeof(text));
-	SDL_Surface* s = text[0] ? listTagSurface(text, lit) : NULL;
+	SDL_Surface* s = text[0] ? tagSurface(text, lit, false) : NULL;
 	if (!s)
 		return;
 	SDL_Rect r = {x + listTagGap(), text_y + (text_h - s->h) / 2, s->w, s->h};
@@ -3742,8 +3551,7 @@ static void barLeave(bool up) {
 	int x = bar.x[bar_place] + bar.sq / 2;
 	bar_focus = false;
 	if (minimalMode()) {
-		int n = HomeList_count(ngames, 0);
-		minSetSel(up ? n - 1 : 0);
+		minSetSel(up ? minCount() - 1 : 0);
 		return;
 	}
 	if (listMode()) {
@@ -3820,7 +3628,7 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 		if (minimalMode()) { // UP/DOWN one name, a fresh press at either end wrapping to the other (as the List);
 			// LEFT/RIGHT tab
 			bool fresh = PAD_justPressed(dpad[i].btn);
-			int n = HomeList_count(ngames, 0);
+			int n = minCount();
 			if (dpad[i].dir == HOME_DIR_LEFT || dpad[i].dir == HOME_DIR_RIGHT) {
 				if (fresh)
 					GameList_switchTab(dpad[i].dir == HOME_DIR_LEFT ? -1 : 1, dirty);
@@ -3903,7 +3711,7 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 	}
 
 	if (PAD_justPressed(BTN_A)) {
-		if (minimalMode() && !bar_focus && minOpenStart(screen)) { // the band first; activate() once it has gone dark
+		if (minimalMode() && !bar_focus && minOpenStart()) { // the band first; activate() once it has gone dark
 			*dirty = true;
 			return true;
 		}

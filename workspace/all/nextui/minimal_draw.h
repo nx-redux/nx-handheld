@@ -60,6 +60,7 @@ SDL_Surface* MinDraw_name(const MinMetrics* m, const char* text, SDL_Color c, bo
 typedef struct {
 	bool used;
 	int index;				 // its row's
+	int room;				 // the width it was fitted to (a tag's change of width fits it again)
 	int text_w;				 // its fitted text's width: where its tag goes
 	char text[MIN_LINE_MAX]; // its fitted text: the open band and the morph draw it again
 	SDL_Surface* solid;		 // in the accent
@@ -69,9 +70,15 @@ typedef struct {
 	MinName slot[MIN_NAME_SLOTS];
 	Uint32 colors; // the accent and the ink the slots were made in (every slot dropped when either changes)
 } MinNames;
-// Row i's name fitted to room (MinDraw_ellipsize), composed once into a free slot or the one farthest from sel.
+// Row i's name fitted to room (MinDraw_ellipsize), composed once into a free slot or the one farthest from sel (again
+// in its own slot when room changes).
 MinName* MinNames_get(MinNames* c, const MinMetrics* m, int i, int sel, const char* name, int room);
 void MinNames_clear(MinNames* c); // every slot freed
+// Name s with its text's top left at (x, y), at alpha a: the outline (a * (1 - fill)) giving way to the solid
+// (a * fill), both grown by scale from the same top left (mid-move both show, and an outline left at its own size
+// would double the name's end).
+void MinDraw_nameAt(const MinName* s, const MinMetrics* m, int x, int y, float a, float fill, float scale,
+					const SDL_Rect* clip, bool sprite, SDL_Surface* dst);
 
 // s into r at alpha and grey level shade: a GPU sprite clipped to clip
 // when sprite (the CPU blending a dozen big names a frame held the Brick near 10 fps), else blended into dst (clipped

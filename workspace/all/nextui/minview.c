@@ -161,19 +161,8 @@ static void drawName(SDL_Surface* dst, int i, float p, int sel, int k, const SDL
 	float ta = transitionAlpha(i, sel, k, &rise);
 	if (ta <= 0.0f)
 		return;
-	MinName* s = nameFor(i, sel);
-	float a = MinBody_alpha(&body, i, p, true) * ta;
-	float fill = MinBody_fill(i, p, true);
-	float scale = MinBody_scale(i, p, true);
-	int x = body.x - m.outline, y = nameY(i, p) + rise - m.outline;
-	// both copies at the grow: mid-move they show together, and an unscaled outline would double the name's end
-	SDL_Surface* copies[2] = {s->outline, s->solid};
-	float alphas[2] = {a * (1.0f - fill), a * fill};
-	for (int c = 0; c < 2; c++)
-		if (copies[c])
-			MinDraw_blit(copies[c],
-						 (SDL_Rect){x, y, (int)lroundf(copies[c]->w * scale), (int)lroundf(copies[c]->h * scale)},
-						 alphas[c], clip, 255, sprites, dst);
+	MinDraw_nameAt(nameFor(i, sel), &m, body.x, nameY(i, p) + rise, MinBody_alpha(&body, i, p, true) * ta,
+				   MinBody_fill(i, p, true), MinBody_scale(i, p, true), clip, sprites, dst);
 }
 
 static void morphFree(void) {

@@ -8,10 +8,11 @@
 // The Home tab. Grid: one scrolling grid of Continue (or Pick a game), the This month and Most played cards, the pinned
 // games and the shelves' games (home_grid.h), named by the name line under the top row; no stats strip. Carousel: one
 // row (Continue, then the pinned games; home_carousel_layout.h); List: Continue, the pinned games and the shown
-// shelves' games as rows, Continue and each shelf game tagged with why it is there, no stats strip; Minimal: Continue
-// and the pinned games as big names (both home_list_layout.h). The Carousel and the Minimal keep the stats strip. Home
-// owns the screen whenever the root is on Home; stack[0] stays the pins Directory. Every layout has the pinned tools on
-// the bottom row, left of the hints (home_bar.h).
+// shelves' games as rows, Continue and each shelf game tagged with why it is there, no stats strip; Minimal: List's
+// rows (Continue, the pinned games, the shown shelves' games) as big names with their tags, no stats strip
+// (minimal_body.h). Only the Carousel keeps the stats strip. Home owns the screen whenever the root is on Home;
+// stack[0] stays the pins Directory. Every layout has the pinned tools on the bottom row, left of the hints
+// (home_bar.h).
 
 bool Home_active(void); // stack->count == 1 && MenuTabs_current() == MENU_TAB_HOME
 // Body + hints. The tab row is drawn by nextui.c first; the Grid draws its own grounds and fades over and under it.

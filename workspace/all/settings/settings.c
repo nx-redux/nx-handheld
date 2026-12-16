@@ -661,7 +661,7 @@ static bool layouts_tab_shown(int cat) {
 
 /* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; Home's layout
    label named after its layout (GRID or LIST) over Art type for Grid or List art for List, and the SHELVES rows,
-   only while Home is a Grid or a List (the layouts with shelves); a tab's Orientation and its CAROUSEL
+   only while Home is a Grid, a List or a Minimal (the layouts with shelves); a tab's Orientation and its CAROUSEL
    label only while it is a Carousel; the game lists' layout label named after their layout (CAROUSEL, BACKDROP or
    LIST; none for Grid and Minimal, which have no options) over its rows (Orientation for Carousel and Backdrop,
    Backdrop art, List art); the hint rows while Button hints is Show. Each row sits under the row that shows it and a
@@ -674,6 +674,7 @@ static void sync_layouts_rows(void) {
 	int home_style = CFG_getHomeStyle();
 	int home_grid = CFG_getShowHome() && home_style == HOME_STYLE_GRID ? 1 : 0;
 	int home_list = CFG_getShowHome() && home_style == HOME_STYLE_LIST ? 1 : 0;
+	int home_minimal = CFG_getShowHome() && home_style == HOME_STYLE_MINIMAL ? 1 : 0;
 	if (home_style_label) {
 		home_style_label->visible = home_grid || home_list;
 		home_style_label->name = home_list ? "List" : "Grid";
@@ -683,10 +684,10 @@ static void sync_layouts_rows(void) {
 	if (home_list_art_item)
 		home_list_art_item->visible = home_list;
 	if (home_shelves_label)
-		home_shelves_label->visible = home_grid || home_list;
+		home_shelves_label->visible = home_grid || home_list || home_minimal;
 	for (int i = 0; i < HOME_SHELF_COUNT; i++)
 		if (home_shelf_item[i])
-			home_shelf_item[i]->visible = home_grid || home_list;
+			home_shelf_item[i]->visible = home_grid || home_list || home_minimal;
 
 	int style = CFG_getGameListStyle();
 	bool list = style == MENU_STYLE_LIST, backdrop = style == MENU_STYLE_BACKDROP;
@@ -2048,14 +2049,14 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// the row just added: its short description, under it when the whole one doesn't fit
 #define LAYOUTS_SHORT(_items, _text) (_items[idx - 1].desc_short = (_text))
 
-	// Home: Visible, Layout; the layout's label (GRID with Art type, LIST with List art) and SHELVES while Home is a
-	// Grid or a List; INFO
+	// Home: Visible, Layout; the layout's label (GRID with Art type, LIST with List art); SHELVES while Home is a Grid,
+	// a List or a Minimal; INFO
 	idx = 0;
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Visible", "Show the Home tab. It still shows when no other tab does.",
 					 show_home);
 	LAYOUTS_ROW(
 		layouts_home_items, "Layout",
-		"List: Continue, your games and shelves in one list. Grid: Continue, this month's cards, your games and shelves. Carousel: games in a row, tools below. Minimal: big names, the selected one lit.",
+		"List: Continue, your games and shelves in one list. Grid: Continue, this month's cards, your games and shelves. Carousel: games in a row, tools below. Minimal: Continue, your games and shelves as big names.",
 		home_style_labels, HOME_STYLE_COUNT, home_style_values, get_home_style, set_home_style, reset_home_style);
 	LAYOUTS_HELP_ONLY(layouts_home_items);
 	home_style_label = &layouts_home_items[idx];
@@ -2084,7 +2085,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	LAYOUTS_LABEL(layouts_home_items, "Info");
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Achievements", "A game's achievements on Home.", home_info_ach);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Play time", "A game's play time on Home.", home_info_time);
-	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "This month's play: Grid's two cards, the Carousel's and Minimal's strip.",
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "This month's play: Grid's two cards and the Carousel's strip.",
 					 home_stats);
 	init_page(&layouts_home_page, "Layouts | Home", layouts_home_items, idx, 0);
 
