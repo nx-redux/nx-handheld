@@ -15,6 +15,10 @@ int UI_renderButtonHintBarEx(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha);
 // The same with the first glyph's circle at x = left; left < 0 (every other call): in line with the list rows' text
 // (UI_listTextX).
 int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, int left);
+// The hints alone (no scrim), the last one ending at `right`: at most max_hints of the caller's pairs and no wider
+// than room, dropped in UI_hintDropRank order, hardware hints first and never dropped; drawn in pad order on the
+// bar's line (as UI_renderButtonHintBarAt's). Returns the drawn width.
+int UI_renderButtonHintsEnd(SDL_Surface* dst, char** pairs, int right, int room, int max_hints);
 
 // y of the hint icons' top in a screen of screen_h rows (the bar is SCALE1(BUTTON_SIZE + 2 x BUTTON_MARGIN)
 // tall at the bottom, its icons centred in it): where a list's band ends (LIST-LAYOUT §10.2).

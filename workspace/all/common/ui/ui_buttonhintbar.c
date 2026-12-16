@@ -13,22 +13,27 @@ int UI_renderButtonHintBarEx(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha) 
 	return UI_renderButtonHintBarAt(dst, pairs, scrim_alpha, -1);
 }
 
-int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, int left) {
+struct Hint {
+	char* hint;
+	char* button;
+	int ow;
+};
+
+#define HINT_CANDIDATES 8
+
+// The hints to draw, into hints: hardware hints first (always kept), then the caller's pairs; over max (all of them)
+// or max_own (the caller's), or wider than room (with a BUTTON_MARGIN before each and after the last), the least
+// needed are dropped (UI_hintDropRank), never a hardware hint. Returns the count; *total_w their width with the
+// margins.
+static int fitHints(char** pairs, int max, int max_own, int room, struct Hint* hints, int* total_w) {
 	IndicatorType show_setting = PWR_getShowSetting();
 	char** hw_pairs = show_setting ? GFX_getHardwareHintPairs(show_setting) : NULL;
 
-	struct Hint {
-		char* hint;
-		char* button;
-		int ow;
-	};
-
-#define HINT_CANDIDATES 8
-	struct Hint hints[HINT_CANDIDATES];
 	const char* buttons[HINT_CANDIDATES];
 	int keep[HINT_CANDIDATES];
 	int count = 0;
-	int total_w = 0;
+	int nkeep = 0;
+	*total_w = 0;
 
 	// Parse hardware hints first (always kept), then caller pairs
 	char** groups[] = {hw_pairs, pairs};
@@ -43,27 +48,36 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 			int w = GFX_getButtonWidth(hint, button);
 			buttons[count] = button;
 			keep[count] = g == 0;
+			nkeep += g == 0;
 			hints[count++] = (struct Hint){hint, button, w};
-			total_w += SCALE1(BUTTON_MARGIN) + w;
+			*total_w += SCALE1(BUTTON_MARGIN) + w;
 		}
 	}
 
 	if (count == 0)
 		return 0;
-	total_w += SCALE1(BUTTON_MARGIN);
+	*total_w += SCALE1(BUTTON_MARGIN);
 
-	// Over UI_HINTBAR_MAX, or wider than the screen: the least needed go first (UI_hintDropRank: B, A, MENU, Y,
-	// X, START, SELECT, ...), never a hardware hint
-	int room = dst->w - 2 * SCALE1(PADDING);
-	while (count > UI_HINTBAR_MAX || total_w > room) {
+	// Too many, or too wide: the least needed go first (UI_hintDropRank: B, A, MENU, Y, X, START, SELECT, ...),
+	// never a hardware hint
+	while (count > max || count - nkeep > max_own || *total_w > room) {
 		int d = UI_hintDropPick(buttons, keep, count);
 		if (d < 0)
 			break;
-		total_w -= SCALE1(BUTTON_MARGIN) + hints[d].ow;
+		*total_w -= SCALE1(BUTTON_MARGIN) + hints[d].ow;
 		for (int k = d; k + 1 < count; k++)
 			hints[k] = hints[k + 1], buttons[k] = buttons[k + 1], keep[k] = keep[k + 1];
 		count--;
 	}
+	return count;
+}
+
+int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, int left) {
+	struct Hint hints[HINT_CANDIDATES];
+	int total_w;
+	int count = fitHints(pairs, UI_HINTBAR_MAX, UI_HINTBAR_MAX, dst->w - 2 * SCALE1(PADDING), hints, &total_w);
+	if (count == 0)
+		return 0;
 
 	// Full-width semi-transparent black bar (keep in step with UI_buttonHintIconTop): BAR_HEIGHT (the space every screen
 	// reserves), the hints in it centred
@@ -95,6 +109,28 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 	}
 
 	return total_w;
+}
+
+// The hints start their width left of `right`: a hint's width ends with its label's text, which has no inset to pull
+// in (unlike UI_renderButtonHintBarAt's first glyph, whose circle sits 16/128 inside it), so the text ends on `right`.
+int UI_renderButtonHintsEnd(SDL_Surface* dst, char** pairs, int right, int room, int max_hints) {
+	struct Hint hints[HINT_CANDIDATES];
+	int total_w;
+	// fitHints counts a BUTTON_MARGIN on either side; only the gaps between the hints are drawn here
+	int margins = 2 * SCALE1(BUTTON_MARGIN);
+	int count = fitHints(pairs, HINT_CANDIDATES, max_hints, room + margins, hints, &total_w);
+	if (count == 0)
+		return 0;
+
+	int w = total_w - margins;
+	int btn_sz = SCALE1(BUTTON_SIZE);
+	int by = dst->h - BAR_HEIGHT + UI_hintBarIconOffset(BAR_HEIGHT, btn_sz);
+	int ox = right - w;
+	for (int i = 0; i < count; i++) {
+		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, by});
+		ox += hints[i].ow + SCALE1(BUTTON_MARGIN);
+	}
+	return w;
 }
 
 int UI_buttonHintIconTop(int screen_h) {
