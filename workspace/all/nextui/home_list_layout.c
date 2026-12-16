@@ -42,45 +42,6 @@ HomeListOutlineTag HomeList_outlineTag(float px_per_dp, int th, int text_w) {
 	return t;
 }
 
-void HomeList_compute(int strip_lines, const HomeListOpts* o, HomeListGeom* out) {
-	int lines = strip_lines < 0 ? 0 : strip_lines > 2 ? 2
-													  : strip_lines;
-	out->strip_lines = lines;
-	out->strip_base[0] = out->strip_base[1] = 0;
-	if (lines == 0) {
-		out->list_top = o->list_top_plain;
-		return;
-	}
-	out->strip_base[0] = o->bar + o->strip_gap + o->asc;
-	out->strip_base[1] = out->strip_base[0] + o->line_step;
-	out->list_top = out->strip_base[lines - 1] + o->desc + o->list_gap;
-}
-
-static const float MIN_BELOW[] = {1.0f, 0.8f, 0.6f, 0.5f, 0.42f};
-static const float MIN_ABOVE[] = {1.0f, 0.6f, 0.48f, 0.4f};
-
-float HomeMin_alpha(float distance) {
-	const float* steps = distance < 0 ? MIN_ABOVE : MIN_BELOW;
-	int last = distance < 0 ? (int)(sizeof(MIN_ABOVE) / sizeof(MIN_ABOVE[0])) - 1
-							: (int)(sizeof(MIN_BELOW) / sizeof(MIN_BELOW[0])) - 1;
-	float d = distance < 0 ? -distance : distance;
-	if (d >= last)
-		return steps[last];
-	int i = (int)d;
-	return steps[i] + (steps[i + 1] - steps[i]) * (d - i);
-}
-
-// 2 / 16 and 8 / 16 of the tag's line, its gap 10 / 16 of it (2, 8 and 10 dp on a 16 dp line, at any size)
-HomeListTag HomeList_tag(int th, int text_w) {
-	HomeListTag t;
-	t.pad_y = (th * 2 + 8) / 16;
-	t.pad_x = (th * 8 + 8) / 16;
-	t.gap = (th * 10 + 8) / 16;
-	t.w = text_w + 2 * t.pad_x;
-	t.h = th + 2 * t.pad_y;
-	return t;
-}
-
 void HomeMin_glideStart(HomeMinGlide* g, int dir, float pos, unsigned now) {
 	g->dir = dir;
 	g->pos = pos;

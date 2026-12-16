@@ -7,6 +7,8 @@
 // (home_list_layout.c), gamelist.c draws the rows as the frame's List over a list of Home's own (Home_listDir:
 // Continue, the pinned games, then the shown shelves' games; no strip); this file keeps the rows, their reason tags,
 // the art, the hints and the input. A List with no Continue (a fresh install) draws the Carousel's Pick a game instead.
+// On Minimal, the same rows are big names, one a line, on the body every Minimal page shares (minimal_body.h), each
+// with its row's tag after it.
 //
 // Drawing: the page is painted straight onto the screen. Each tile is composed once into its own surface (base,
 // picture, fade, text, edge, anti-aliased corners) and cached under a key of its kind, size, look and a stamp of what
@@ -207,7 +209,7 @@ static unsigned hl_gen = 0;
 static HomeTile hl_tile; // the selected row as a tile (focusedTile)
 // The reason tags (the List's and the Minimal's), each word in each look made once (tagSurface): a screen shows a
 // handful of words at a time, and a shelf's times recur across rows
-#define LIST_TAGS 24
+#define LIST_TAGS 24 // twice the rows a frame draws (about 12 on the Brick at most, the window's edges included)
 static struct {
 	char text[32];
 	bool lit;
@@ -498,9 +500,47 @@ static void ellipsize(TTF_Font* f, const char* in, char* out, int max_w) {
 	MinDraw_ellipsize(f, in, out, max_w);
 }
 
-// Greedy word wrap into at most max_lines lines, the last ellipsized (MinDraw_wrap). Returns the count.
+// Greedy word wrap into at most max_lines lines; the last line takes the rest, ellipsized. Returns the count.
 static int wrapLines(TTF_Font* f, const char* text, int max_w, int max_lines, char lines[][LINE_MAX]) {
-	return MinDraw_wrap(f, text, max_w, max_lines, lines);
+	char work[LINE_MAX];
+	snprintf(work, sizeof(work), "%s", text ? text : "");
+	int n = 0;
+	const char* p = work;
+	while (*p == ' ')
+		p++;
+	while (*p && n < max_lines) {
+		if (n == max_lines - 1) { // the rest, cut to fit
+			ellipsize(f, p, lines[n], max_w);
+			if (lines[n][0])
+				n++;
+			break;
+		}
+		// take words while they fit; a single word too wide is cut on its own line
+		char line[LINE_MAX] = "";
+		const char* q = p;
+		const char* taken_end = p;
+		while (*q) {
+			const char* word_end = strchr(q, ' ');
+			if (!word_end)
+				word_end = q + strlen(q);
+			char cand[LINE_MAX];
+			snprintf(cand, sizeof(cand), "%.*s", (int)(word_end - p), p);
+			if (line[0] && textW(f, cand) > max_w)
+				break;
+			snprintf(line, sizeof(line), "%s", cand);
+			taken_end = word_end;
+			q = word_end;
+			while (*q == ' ')
+				q++;
+		}
+		ellipsize(f, line, lines[n], max_w);
+		if (lines[n][0])
+			n++;
+		p = taken_end;
+		while (*p == ' ')
+			p++;
+	}
+	return n;
 }
 
 ///////////////////////////////////////

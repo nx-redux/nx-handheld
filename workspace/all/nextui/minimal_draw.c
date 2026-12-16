@@ -10,7 +10,6 @@
 #include "defines.h"
 #include "ui_accent.h"
 #include "ui_ease.h"
-#include "ui_fade.h"
 #include "ui_font.h"
 #include "ui_list.h"
 
@@ -21,20 +20,6 @@ static float clamp01(float v) {
 static SDL_Color opaque(SDL_Color c) {
 	c.a = 255;
 	return c;
-}
-
-bool MinDraw_metrics(MinMetrics* m) {
-	int px = NX_DP(MIN_NAME_DP);
-	m->font = UIFont_getPx(px, true);
-	if (!m->font)
-		return false;
-	m->font_h = TTF_FontHeight(m->font);
-	m->pitch = px + NX_DP(2);
-	m->outline = 1; // a hairline at every scale: NX_DP(1)'s 2 px read heavy on the 2.x-scale handhelds
-	m->gap = NX_DP(MIN_ITEM_GAP_DP);
-	m->grown = m->font;
-	m->ascent = TTF_FontAscent(m->font);
-	return true;
 }
 
 bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m) {
@@ -49,7 +34,6 @@ bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m) {
 	m->outline = (int)lroundf(NX_DP(1) / 2.0f);
 	if (m->outline < 1)
 		m->outline = 1;
-	m->gap = 0;
 	return true;
 }
 
@@ -79,48 +63,6 @@ void MinDraw_ellipsize(TTF_Font* f, const char* in, char* out, int max_w) {
 		snprintf(out, MIN_LINE_MAX, "%s", cut);
 }
 
-int MinDraw_wrap(TTF_Font* f, const char* text, int max_w, int max_lines, char lines[][MIN_LINE_MAX]) {
-	char work[MIN_LINE_MAX];
-	snprintf(work, sizeof(work), "%s", text ? text : "");
-	int n = 0;
-	const char* p = work;
-	while (*p == ' ')
-		p++;
-	while (*p && n < max_lines) {
-		if (n == max_lines - 1) { // the rest, cut to fit
-			MinDraw_ellipsize(f, p, lines[n], max_w);
-			if (lines[n][0])
-				n++;
-			break;
-		}
-		// take words while they fit; a single word too wide is cut on its own line
-		char line[MIN_LINE_MAX] = "";
-		const char* q = p;
-		const char* taken_end = p;
-		while (*q) {
-			const char* word_end = strchr(q, ' ');
-			if (!word_end)
-				word_end = q + strlen(q);
-			char cand[MIN_LINE_MAX];
-			snprintf(cand, sizeof(cand), "%.*s", (int)(word_end - p), p);
-			if (line[0] && MinDraw_textW(f, cand) > max_w)
-				break;
-			snprintf(line, sizeof(line), "%s", cand);
-			taken_end = word_end;
-			q = word_end;
-			while (*q == ' ')
-				q++;
-		}
-		MinDraw_ellipsize(f, line, lines[n], max_w);
-		if (lines[n][0])
-			n++;
-		p = taken_end;
-		while (*p == ' ')
-			p++;
-	}
-	return n;
-}
-
 // Text with its top-left at (x, y). Rendered fresh, not through GFX_getCachedText: the names are composed once into
 // their own surfaces, and they would only evict the lists' text from that shared cache.
 static void drawText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int y) {
@@ -131,23 +73,6 @@ static void drawText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color 
 		return;
 	SDL_BlitSurface(surf, NULL, dst, &(SDL_Rect){x, y});
 	SDL_FreeSurface(surf);
-}
-
-SDL_Surface* MinDraw_lines(const MinMetrics* m, char lines[][MIN_LINE_MAX], int n, int w, SDL_Color c, bool outlined) {
-	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w + 2 * m->outline, n * m->pitch + m->font_h + 2 * m->outline,
-													32, SDL_PIXELFORMAT_ARGB8888);
-	if (!s)
-		return NULL;
-	SDL_FillRect(s, NULL, (Uint32)c.r << 16 | (Uint32)c.g << 8 | c.b);
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	if (outlined)
-		TTF_SetFontOutline(m->font, m->outline);
-	int in = outlined ? 0 : m->outline;
-	for (int l = 0; l < n; l++)
-		drawText(s, m->font, lines[l], c, in, in + l * m->pitch);
-	if (outlined)
-		TTF_SetFontOutline(m->font, 0);
-	return s;
 }
 
 SDL_Surface* MinDraw_name(const MinMetrics* m, const char* text, SDL_Color c, bool outlined) {
@@ -250,32 +175,6 @@ void MinDraw_blit(SDL_Surface* s, SDL_Rect r, float alpha, const SDL_Rect* clip,
 	SDL_SetSurfaceColorMod(s, 255, 255, 255);
 }
 
-SDL_Surface* MinFade_get(MinFade* f, bool top, int w, int h) {
-	if (h <= 0)
-		return NULL;
-	if (f->s && f->w == w && f->h == h)
-		return f->s;
-	MinFade_free(f);
-	// its own copy of the eased fade (UI_easedFadeSurface's is shared), for its GPU texture
-	SDL_Surface* src = UI_easedFadeSurface(w, h, 0.9f, 3.5f, top);
-	SDL_Surface* s = src ? SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
-	if (!s)
-		return NULL;
-	SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
-	SDL_BlitSurface(src, NULL, s, NULL);
-	SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_BLEND);
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	f->s = s;
-	f->w = w;
-	f->h = h;
-	return s;
-}
-
-void MinFade_free(MinFade* f) {
-	GFX_freeSurfaceAndTexture(f->s);
-	*f = (MinFade){0};
-}
-
 ///////////////////////////////////////
 // The open band
 
@@ -286,13 +185,6 @@ static void openOn(MinOpen* o, SDL_Surface* name, SDL_Rect from, float scale) {
 	o->scale = scale;
 	o->start = SDL_GetTicks();
 	o->active = true;
-}
-
-bool MinOpen_start(MinOpen* o, const MinMetrics* m, char lines[][MIN_LINE_MAX], int n, SDL_Rect from, float scale) {
-	if (!CFG_getMenuAnimations())
-		return false;
-	openOn(o, MinDraw_lines(m, lines, n > 0 ? n : 1, from.w, opaque(UI_accent()), false), from, scale);
-	return true;
 }
 
 bool MinOpen_startName(MinOpen* o, const MinMetrics* m, const char* name, SDL_Rect from, float scale) {

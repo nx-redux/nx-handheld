@@ -1,5 +1,5 @@
-// Home's List and Minimal rows and geometry (nextui/home_list_layout.h): the row order with the shelves, the selection
-// clamp, the Minimal's strip and first row, its Continue tag and the List's outlined reason tag.
+// Home's List and Minimal rows (nextui/home_list_layout.h): the row order with the shelves, the selection clamp, the
+// outlined reason tag and the Minimal's glide.
 #include "../../nextui/home_list_layout.h"
 #include <assert.h>
 #include <stdio.h>
@@ -71,43 +71,9 @@ static void outline_tag(void) {
 	assert(t.w == 2 * t.pad_x);
 }
 
-// The Brick: bar 66, 8 dp = 11, 12 dp = 17, a 33 px strip font (ascent 31, descent 8), lines 36 apart.
-static void geometry(void) {
-	HomeListOpts o = {66, 11, 17, 66 + 17, 31, 8, 36};
-	HomeListGeom g;
-	HomeList_compute(0, &o, &g);
-	assert(g.strip_lines == 0 && g.list_top == 83);
-	HomeList_compute(1, &o, &g);
-	assert(g.strip_lines == 1 && g.strip_base[0] == 66 + 11 + 31);
-	assert(g.list_top == g.strip_base[0] + 8 + 17);
-	HomeList_compute(2, &o, &g);
-	assert(g.strip_lines == 2 && g.strip_base[1] == g.strip_base[0] + 36);
-	assert(g.list_top == g.strip_base[1] + 8 + 17);
-	HomeList_compute(5, &o, &g); // clamped to 2
-	assert(g.strip_lines == 2);
-}
-
-// The Minimal's tag on a 16 px line: 2 and 8 px padding, 10 px from the name.
-static void tag(void) {
-	HomeListTag t = HomeList_tag(16, 50);
-	assert(t.pad_y == 2 && t.pad_x == 8 && t.gap == 10);
-	assert(t.w == 66 && t.h == 20);
-	t = HomeList_tag(24, 70); // 1.5 x
-	assert(t.pad_y == 3 && t.pad_x == 12 && t.gap == 15 && t.w == 94 && t.h == 30);
-}
-
-// Minimal's fade: the selection 1; below 0.6, 0.4, 0.28, then 0.2 on; above 0.3, 0.22, then 0.2; linear between.
 static int near(float a, float b) {
 	return a - b < 0.0001f && b - a < 0.0001f;
 }
-static void minimal_fade(void) {
-	assert(near(HomeMin_alpha(0), 1.0f));
-	assert(near(HomeMin_alpha(1), 0.8f) && near(HomeMin_alpha(2), 0.6f) && near(HomeMin_alpha(3), 0.5f));
-	assert(near(HomeMin_alpha(4), 0.42f) && near(HomeMin_alpha(9), 0.42f));
-	assert(near(HomeMin_alpha(-1), 0.6f) && near(HomeMin_alpha(-2), 0.48f) && near(HomeMin_alpha(-9), 0.4f));
-	assert(near(HomeMin_alpha(0.5f), 0.9f) && near(HomeMin_alpha(-0.5f), 0.8f));
-}
-
 static void minimal_glide(void) {
 	HomeMinGlide g;
 	HomeMin_glideStart(&g, 1, 2.0f, 1000);
@@ -146,9 +112,6 @@ int main(void) {
 	clamp();
 	rows_with_shelves();
 	outline_tag();
-	geometry();
-	tag();
-	minimal_fade();
 	minimal_glide();
 	printf("test_home_list_layout: all passed\n");
 	return 0;

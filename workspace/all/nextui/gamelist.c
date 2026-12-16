@@ -313,14 +313,16 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 		list_hold_tex = NULL;
 		return false;
 	}
+	// f is the page's grown font, held with its layout (MinMetrics), so the same pointer comes back every frame until
+	// the page lays out again: a different one (another size, or the List's own font left in the marquee) means
+	// another name's look, and the scroll starts over
 	if (!list_scroll.clear_ground || list_scroll.last_font != f || list_scroll.max_width != w ||
 		strcmp(list_scroll.text, text) != 0) {
 		ScrollText_reset(&list_scroll, text, f, w, true);
 		list_scroll.clear_ground = true;
 		list_scroll.clip = (SDL_Rect){0, 0, 0, 0};
 	}
-	// the idle tick draws from these between full frames: this frame's, whether or not the scroll has started (the
-	// font is fetched again every frame, so it stays open while this page shows)
+	// the idle tick draws from these between full frames: this frame's, whether or not the scroll has started
 	list_scroll.last_font = f;
 	list_scroll.last_x = x;
 	list_scroll.last_y = y;

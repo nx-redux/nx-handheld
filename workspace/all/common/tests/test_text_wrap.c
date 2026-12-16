@@ -149,6 +149,24 @@ static void test_truncate_bounded_by_out_size(void) {
 	free(out);
 }
 
+// A cut right after a space keeps no space before the dots: "Return of ..." reads as a gap, so the kept text ends on
+// its last word ("Return of..."), still within the width. Two spaces go the same way.
+static void test_truncate_no_space_before_ellipsis(void) {
+	char out[64];
+	const char* ins[] = {"Return of the King", "Return of  the King"};
+	for (int k = 0; k < 2; k++)
+		for (int w = 40; w <= 170; w += 10) {
+			int got = TextWrap_truncate(measure_10px, NULL, ins[k], out, sizeof(out), w, 0);
+			assert(got <= w);
+			assert(strstr(out, " ...") == NULL);
+			size_t n = strlen(out);
+			assert(n > 3 && strcmp(out + n - 3, "...") == 0 && out[n - 4] != ' ');
+		}
+	// 130 px holds "Return of " and the dots: the cut falls right after the space
+	TextWrap_truncate(measure_10px, NULL, "Return of the King", out, sizeof(out), 130, 0);
+	assert(strcmp(out, "Return of...") == 0);
+}
+
 int main(void) {
 	test_long_tail_does_not_overflow();
 	test_first_word_wider_than_line();
@@ -157,6 +175,7 @@ int main(void) {
 	test_wide_middle_word();
 	test_truncate_keeps_whole_code_points();
 	test_truncate_bounded_by_out_size();
+	test_truncate_no_space_before_ellipsis();
 	printf("test_text_wrap: OK\n");
 	return 0;
 }
