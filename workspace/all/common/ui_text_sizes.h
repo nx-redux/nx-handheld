@@ -37,6 +37,8 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // reverted); the Brick Pro and Smart Pro keep the UI scale's (font.large, SCALE1(PILL_SIZE)).
 #define TEXT_MENU_LIST ((TextPx){48, 40, 36})
 #define MENU_LIST_PITCH ((TextPx){90, 75, 68})
+// The frame's List rows' names, 20.15 sp through NX_SP at each UI scale (not tuned on a device)
+#define TEXT_LIST_NAME ((TextPx){52, 43, 39})
 // The apps' main lists (a ListView in the large font: Settings' categories, the tools' menus): this many rows, at
 // TEXT_MENU_LIST, their height fitted between the page title and the hint bar (2026-10-07: 7 on the Brick tested with
 // the main menu's, reverted); 0 keeps the UI scale's (SCALE1(PILL_SIZE) rows, as many as fit).

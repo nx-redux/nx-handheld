@@ -66,6 +66,8 @@ cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -
 /tmp/nx_test_nextui_types
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_window ../../nextui/list_window.c test_list_window.c
 /tmp/nx_test_list_window
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_body ../../nextui/list_body.c test_list_body.c
+/tmp/nx_test_list_body
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_trigger_jump test_trigger_jump.c
 /tmp/nx_test_trigger_jump
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_scroll_fade test_scroll_fade.c

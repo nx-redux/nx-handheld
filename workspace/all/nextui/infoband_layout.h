@@ -27,6 +27,11 @@ InfoBandLayout InfoBand_layout(int screen_h, int bar_h, int list_top, int row_h,
 // target `pitch`): rows and row_h, the leftover px below the last row.
 InfoBandLayout InfoBand_fixedLayout(int screen_h, int bar_h, int list_top, int pitch, int line_h, int pad, int overlap);
 
+// The framed List's info line in the bottom row (band_top = screen_h - bar_h, band_bottom = screen_h, fill_bottom =
+// band_top: no fill), its line_h line centred in the row (text_top = band_top + (bar_h - line_h) / 2); info_top 0,
+// text_x 0, list_top / rows / row_h 0 (the rows are list_body's).
+InfoBandLayout InfoBand_rowLayout(int screen_h, int bar_h, int line_h);
+
 // nxListFit: n = max(2, floor(slot / (0.95 * pitch))) rows, each floor(slot / n) whole px (*row_h), so n rows never
 // overrun the slot and the under-n px left over fall below the last row. The 5% slack: a row may shrink by up to 5%
 // rather than lose a row to a pixel-level shortfall (it grows as needed otherwise). Returns n.

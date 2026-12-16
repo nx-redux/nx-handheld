@@ -1,5 +1,6 @@
 // The List geometry under the info band: a fixed band reaching into the hint bar down to its ink, for main-menu tabs
-// and game lists alike, with whole px rows filling the slot above it (InfoBand_fixedLayout, InfoBand_listFit).
+// and game lists alike, with whole px rows filling the slot above it (InfoBand_fixedLayout, InfoBand_listFit). On the
+// frame the line sits in the bottom row instead, under rows laid out by list_body (InfoBand_rowLayout).
 // InfoBand_layout (the band on the bar, bottom to top: the hint bar, dp2 of solid ground, the text line, dp12 of fade)
 // is the former game-list geometry, kept as the tests' reference. Pure, host-tested.
 
@@ -36,6 +37,16 @@ InfoBandLayout InfoBand_fixedLayout(int screen_h, int bar_h, int list_top, int p
 	l.band_top = l.band_bottom - (line_h + 2 * pad);
 	l.text_top = l.band_top + pad;
 	l.rows = InfoBand_listFit(l.band_top - list_top, pitch, &l.row_h);
+	return l;
+}
+
+InfoBandLayout InfoBand_rowLayout(int screen_h, int bar_h, int line_h) {
+	InfoBandLayout l = {0};
+	l.band_top = screen_h - bar_h;
+	l.band_bottom = screen_h;
+	l.fill_bottom = l.band_top; // the bottom row draws its own ground
+	l.text_h = line_h;
+	l.text_top = l.band_top + (bar_h - line_h) / 2;
 	return l;
 }
 

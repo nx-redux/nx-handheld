@@ -110,6 +110,18 @@ static void list_screens(void) {
 	assert(InfoBand_fixedLayout(200, 56, 73, 60, 26, 6, 12).rows == 2);
 }
 
+// The framed List's info line in the bottom row: the band is the row (no fill), its line centred in it.
+static void row_layout(void) {
+	InfoBandLayout l = InfoBand_rowLayout(768, 84, 39); // Brick
+	assert(l.band_top == 684 && l.band_bottom == 768 && l.fill_bottom == 684);
+	assert(l.text_top == 706 && l.text_h == 39 && l.info_top == 0);
+	assert(l.text_x == 0 && l.list_top == 0 && l.rows == 0 && l.row_h == 0);
+	l = InfoBand_rowLayout(768, 70, 32); // Brick Pro
+	assert(l.band_top == 698 && l.band_bottom == 768 && l.fill_bottom == 698 && l.text_top == 717);
+	l = InfoBand_rowLayout(720, 63, 29); // Smart Pro S
+	assert(l.band_top == 657 && l.band_bottom == 720 && l.fill_bottom == 657 && l.text_top == 674);
+}
+
 static void layout_independent_of_text(void) {
 	// same inputs → same rows whether or not the caller has text to show: there is no text argument at all
 	InfoBandLayout a = InfoBand_layout(720, 56, 60, 60, 24, 3, 17);
@@ -263,6 +275,7 @@ int main(void) {
 	list_fit();
 	overlap_from_ink_top();
 	list_screens();
+	row_layout();
 	layout_independent_of_text();
 	at_least_one_row();
 	cut_whole_code_points();
