@@ -921,90 +921,12 @@ void Config_getPath(char* filename, int override) {
 	else
 		snprintf(filename, MAX_PATH, "%s/minarch%s.cfg", core.config_dir, device_tag);
 }
+static int Config_isShortcut(const char* name) {
+	return EmuShortcuts_find(name) >= 0;
+}
 static int Config_parseDefaultBinds(const char* cfg, int count) {
-	if (!cfg)
-		return count;
-
-	const char* tmp = cfg;
-	char* tmp2;
-	const char* key;
-
-	char button_name[128];
-	char button_id[128];
-	while (count < RETRO_BUTTON_COUNT && (tmp = strstr(tmp, "bind "))) {
-		tmp += 5; // tmp now points to the button name (plus the rest of the line)
-		key = tmp;
-		tmp = strstr(tmp, " = ");
-		if (!tmp)
-			break;
-
-		int len = (int)(tmp - key);
-		if (len <= 0 || len >= (int)sizeof(button_name)) {
-			tmp += 3;
-			continue; // malformed or oversized bind name
-		}
-		strncpy(button_name, key, len);
-		button_name[len] = '\0';
-
-		tmp += 3;
-		if (EmuShortcuts_find(button_name) >= 0)
-			continue; // a shortcut, not a core button (Config_readShortcuts)
-		strncpy(button_id, tmp, sizeof(button_id) - 1);
-		button_id[sizeof(button_id) - 1] = '\0';
-		tmp2 = strchr(button_id, '\n');
-		if (!tmp2)
-			tmp2 = strchr(button_id, '\r');
-		if (tmp2)
-			*tmp2 = '\0';
-
-		int retro_id = -1;
-		int local_id = -1;
-
-		tmp2 = strrchr(button_id, ':');
-		if (tmp2) {
-			for (int j = 0; button_label_mapping[j].name; j++) {
-				ButtonMapping* button = &button_label_mapping[j];
-				if (!strcmp(tmp2 + 1, button->name)) {
-					retro_id = button->retro;
-					break;
-				}
-			}
-			*tmp2 = '\0';
-		}
-		for (int j = 0; button_label_mapping[j].name; j++) {
-			ButtonMapping* button = &button_label_mapping[j];
-			if (!strcmp(button_id, button->name)) {
-				local_id = button->local;
-				if (retro_id == -1)
-					retro_id = button->retro;
-				break;
-			}
-		}
-
-		tmp += strlen(button_id); // prepare to continue search
-
-		// Update in place if default.cfg already registered this button name
-		int existing = -1;
-		for (int k = 0; k < count; k++) {
-			if (core_button_mapping[k].name && !strcmp(core_button_mapping[k].name, button_name)) {
-				existing = k;
-				break;
-			}
-		}
-		if (existing >= 0) {
-			core_button_mapping[existing].local = local_id;
-			if (retro_id != -1)
-				core_button_mapping[existing].retro = retro_id;
-		} else {
-			tmp2 = calloc(strlen(button_name) + 1, sizeof(char));
-			strcpy(tmp2, button_name);
-			ButtonMapping* button = &core_button_mapping[count++];
-			button->name = tmp2;
-			button->retro = retro_id;
-			button->local = local_id;
-		}
-	}
-	return count;
+	return Config_parseBinds(cfg, count, RETRO_BUTTON_COUNT, core_button_mapping, button_label_mapping,
+							 Config_isShortcut);
 }
 void Config_init(void) {
 	if ((!config.default_cfg && !config.device_default_cfg) || config.initialized)

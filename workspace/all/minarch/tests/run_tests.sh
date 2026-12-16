@@ -34,6 +34,8 @@ $CC -I.. -o /tmp/nx_test_state_read ../ma_state_read.c test_state_read.c
 /tmp/nx_test_state_read
 $CC -I.. -o /tmp/nx_test_config_value ../ma_config_value.c test_config_value.c
 /tmp/nx_test_config_value
+$CC -I.. -o /tmp/nx_test_config_binds ../ma_config_binds.c test_config_binds.c
+/tmp/nx_test_config_binds
 $CC -I.. -o /tmp/nx_test_file_list ../ma_file_list.c test_file_list.c
 /tmp/nx_test_file_list
 $CC -I.. -o /tmp/nx_test_option_list ../ma_option_list.c test_option_list.c

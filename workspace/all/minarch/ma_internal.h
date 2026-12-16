@@ -163,14 +163,7 @@ extern SDL_Thread* screenshotsavethread;
 #define LOCAL_BUTTON_COUNT SHORTCUT_BUTTON_COUNT
 #define RETRO_BUTTON_COUNT 16 // allow L3/R3 to be remapped by user if desired, eg. Virtual Boy uses extra buttons for right d-pad
 
-typedef struct ButtonMapping {
-	char* name;
-	int retro;
-	int local; // TODO: dislike this name...
-	int mod;
-	int default_;
-	int ignore;
-} ButtonMapping;
+#include "ma_config_binds.h" // ButtonMapping
 
 // local BTN_* bitmask for a mapping — local is -1 (BTN_ID_NONE) when unbound,
 // and 1 << -1 is undefined behavior, so always convert through this
