@@ -5,17 +5,16 @@
 
 #include "../common/nx_edge.h"
 
-// Home B2 (docs/home-b2.md): the stats strip under the tabs, the top section (Continue and the tool squares) and the
-// pinned games in rows below. Pure, host-tested.
+// Home B2 (docs/home-b2.md): the stats strip under the tabs, the top section (Continue, and on a wide screen a column
+// of games) and the pinned games in rows below. Pure, host-tested.
 //
 // Units are Brick px (the mockup's): a screen at FIXED_SCALE s draws s / 3 px per Brick px, so the Brick (3x) is
 // 1024 x 768 of them and the Smart Pro S (2x) 1920 x 1080. The page is laid out for its size: a screen under 1.6:1
 // takes the Brick's arrangement, a wider one the Smart Pro S's 8-column grid.
 
 #define HOME_MAX_PINS 16
-#define HOME_MAX_TOP 15		  // Continue, 2 games (the wide layout's game column), 12 tool squares
-#define HOME_WIDE_COL_GAMES 2 // the wide layout puts up to this many games in the top section, beside Continue
-#define HOME_TOOL_COLS 3	  // the tool squares' columns at most (more tools than fit are left off, see shortcuts.h)
+#define HOME_WIDE_COL_GAMES 2				   // the wide layout puts up to this many games in the top section, beside Continue
+#define HOME_MAX_TOP (1 + HOME_WIDE_COL_GAMES) // Continue and the wide layout's game column
 
 // Home's units per dp: 1.5 a px at the Brick's 3.0 (2.14 px a dp), 2 at the Smart Pro S's 2.25 (1.61): 45/14 on both
 #define HOME_UNITS_PER_DP (45.0f / 14.0f)
@@ -38,7 +37,7 @@ typedef struct {
 
 typedef enum { HOME_TILE_CONTINUE,			  // Continue, or Pick a game
 			   HOME_TILE_GAME,				  // a pinned game, in the rows or the wide game column (ref: its index)
-			   HOME_TILE_TOOL } HomeTileKind; // a pinned tool's square (ref: its index in the tools)
+			   HOME_TILE_TOOL } HomeTileKind; // a pinned tool, on the bottom row (home_bar.h), not in these layouts
 typedef struct {
 	HomeTileKind kind;
 	int ref;
@@ -50,9 +49,8 @@ typedef struct {
 	int strip_lines; // 0 (fresh), 1 or 2
 	float strip_x, strip_right, strip_base[2];
 	float top_y, top_h;
-	float square, glyph; // the tool squares' side and glyph (0: no tools)
 	int ntop;
-	HomeTile top[HOME_MAX_TOP]; // Continue first, then the column's games, then the squares in reading order
+	HomeTile top[HOME_MAX_TOP]; // Continue first, then the column's games
 	int k;						// pins per row
 	float pin_h;				// a pin row's height: two rows to the page scrolled to them (no rows: HOME_PIN_H)
 	int npins;
@@ -61,32 +59,29 @@ typedef struct {
 } HomeLayout;
 
 // W x H: the screen (Brick px); bar: the tab row's and the hint bar's height. ngames: the pinned games (Continue's own
-// excluded), ntools: the pinned tools.
-void HomeLayout_compute(float W, float H, float bar, int strip_lines, int ngames, int ntools, HomeLayout* out);
+// excluded).
+void HomeLayout_compute(float W, float H, float bar, int strip_lines, int ngames, HomeLayout* out);
 // The same with the stats strip's offsets (its baselines and the top section's start under it) strip_k times their
 // size: Home passes the UI scale over its own (1.5), so the strip is drawn at the UI scale.
-// The top section always runs down to the hint bar: the tools four rows of squares filling it (a column per 4 tools;
-// HomeLayoutOpts.tool_rows), on a wide screen (1.6:1, the Smart Pro S) the first HOME_WIDE_COL_GAMES games a column
-// left of them (stacked, top tiles; six squares wide, at most 40% of what the tools leave), and Continue the rest. The
-// other pinned games are rows below it, past the screen's end (the page scrolls to them, two rows to a page): two a
-// row under 1.6:1 (the Brick, the Brick Pro), four on a wide screen (HomeLayoutOpts.wide_pin_cols).
-void HomeLayout_computeStrip(float W, float H, float bar, int strip_lines, float strip_k, int ngames, int ntools,
-							 HomeLayout* out);
+// The top section always runs down to the hint bar: on a wide screen (1.6:1, the Smart Pro S) the first
+// HOME_WIDE_COL_GAMES games a column at its right (stacked, top tiles; 40% of the content's width), and Continue the
+// rest. The other pinned games are rows below it, past the screen's end (the page scrolls to them, two rows to a
+// page): two a row under 1.6:1 (the Brick, the Brick Pro), four on a wide screen (HomeLayoutOpts.wide_pin_cols).
+void HomeLayout_computeStrip(float W, float H, float bar, int strip_lines, float strip_k, int ngames, HomeLayout* out);
 // The same with the stats text text_k times its default size: the strip's baselines and the top section's start move
 // with it (strip_k still sizes the rest).
 // What HomeLayout_computeOpts takes beyond the screen: strip_k and text_k as HomeLayout_computeStripText's (0, or a
-// NULL opts, is 1). tool_rows: the top section's tool squares per column (0: 4). wide_pin_cols: the wide layout's pins
-// a row (0: 4).
+// NULL opts, is 1). wide_pin_cols: the wide layout's pins a row (0: 4).
 // strip_base0: the strip's first baseline (0: under the top bar, its tab row); with nothing else in the top bar's row
 // the strip moves up into it, the top section HOME_BOTTOM-ish (30 × the strip's scale) under its last line.
 typedef struct {
 	float strip_k, text_k;
-	int tool_rows, wide_pin_cols;
+	int wide_pin_cols;
 	float strip_base0;
 } HomeLayoutOpts;
 void HomeLayout_computeOpts(float W, float H, float bar, int strip_lines, const HomeLayoutOpts* opts, int ngames,
-							int ntools, HomeLayout* out);
-void HomeLayout_computeStripText(float W, float H, float bar, int strip_lines, float strip_k, float text_k, int ngames, int ntools,
+							HomeLayout* out);
+void HomeLayout_computeStripText(float W, float H, float bar, int strip_lines, float strip_k, float text_k, int ngames,
 								 HomeLayout* out);
 
 typedef enum { HOME_SEC_TOP,
@@ -112,6 +107,10 @@ typedef enum { HOME_MOVE_STAY,
 // last row takes its last pin), UP from the first row returns to the top tile last on. DOWN off the bottom of the page
 // stays.
 HomeMoveResult HomeLayout_move(const HomeLayout* l, HomeFocus* f, HomeDir dir);
+// The focus on the page's first row (!last) or its last one, at the tile whose centre is nearest x (a tie to the left
+// one), for a step in from the bottom row's tools (the D-pad wraps through them). The first row: the top section's
+// tiles at its least y. The last: the last pin row, or with no pins the top section's tiles at its greatest bottom.
+HomeFocus HomeLayout_rowFocus(const HomeLayout* l, bool last, float x);
 // A focus kept in range after a rebuild (fewer tiles: the last one; no pins: the top section).
 HomeFocus HomeLayout_clampFocus(const HomeLayout* l, HomeFocus f);
 // The focused tile's rect.

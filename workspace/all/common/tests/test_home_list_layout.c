@@ -4,35 +4,28 @@
 #include <assert.h>
 #include <stdio.h>
 
-// Continue, then the games in pin order, then the tools.
+// Continue, then the games in pin order.
 static void row_order(void) {
-	assert(HomeList_count(0, 0) == 1);
-	assert(HomeList_count(3, 2) == 6);
-	HomeListItem it = HomeList_item(0, 3, 2);
+	assert(HomeList_count(0) == 1);
+	assert(HomeList_count(3) == 4);
+	HomeListItem it = HomeList_item(0, 3);
 	assert(it.kind == HOMELIST_CONTINUE && it.ref == 0);
-	it = HomeList_item(1, 3, 2);
+	it = HomeList_item(1, 3);
 	assert(it.kind == HOMELIST_GAME && it.ref == 0);
-	it = HomeList_item(3, 3, 2);
+	it = HomeList_item(3, 3);
 	assert(it.kind == HOMELIST_GAME && it.ref == 2);
-	it = HomeList_item(4, 3, 2);
-	assert(it.kind == HOMELIST_TOOL && it.ref == 0);
-	it = HomeList_item(5, 3, 2);
-	assert(it.kind == HOMELIST_TOOL && it.ref == 1);
-	// tools only
-	it = HomeList_item(1, 0, 2);
-	assert(it.kind == HOMELIST_TOOL && it.ref == 0);
 	// out of range reads as the nearest row
-	it = HomeList_item(9, 1, 1);
-	assert(it.kind == HOMELIST_TOOL && it.ref == 0);
-	it = HomeList_item(-1, 1, 1);
+	it = HomeList_item(9, 1);
+	assert(it.kind == HOMELIST_GAME && it.ref == 0);
+	it = HomeList_item(-1, 1);
 	assert(it.kind == HOMELIST_CONTINUE);
 }
 
 static void clamp(void) {
-	assert(HomeList_clampSel(4, 2, 0) == 2);
-	assert(HomeList_clampSel(-3, 2, 0) == 0);
-	assert(HomeList_clampSel(1, 2, 0) == 1);
-	assert(HomeList_clampSel(5, 0, 0) == 0);
+	assert(HomeList_clampSel(4, 2) == 2);
+	assert(HomeList_clampSel(-3, 2) == 0);
+	assert(HomeList_clampSel(1, 2) == 1);
+	assert(HomeList_clampSel(5, 0) == 0);
 }
 
 // The Brick: bar 66, 8 dp = 11, 12 dp = 17, a 33 px strip font (ascent 31, descent 8), lines 36 apart.

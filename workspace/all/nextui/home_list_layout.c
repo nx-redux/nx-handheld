@@ -1,24 +1,18 @@
 #include "home_list_layout.h"
 
-int HomeList_count(int ngames, int ntools) {
-	return 1 + (ngames > 0 ? ngames : 0) + (ntools > 0 ? ntools : 0);
+int HomeList_count(int ngames) {
+	return 1 + (ngames > 0 ? ngames : 0);
 }
 
-HomeListItem HomeList_item(int i, int ngames, int ntools) {
-	if (ngames < 0)
-		ngames = 0;
-	if (ntools < 0)
-		ntools = 0;
-	i = HomeList_clampSel(i, ngames, ntools);
+HomeListItem HomeList_item(int i, int ngames) {
+	i = HomeList_clampSel(i, ngames);
 	if (i == 0)
 		return (HomeListItem){HOMELIST_CONTINUE, 0};
-	if (i <= ngames)
-		return (HomeListItem){HOMELIST_GAME, i - 1};
-	return (HomeListItem){HOMELIST_TOOL, i - 1 - ngames};
+	return (HomeListItem){HOMELIST_GAME, i - 1};
 }
 
-int HomeList_clampSel(int sel, int ngames, int ntools) {
-	int n = HomeList_count(ngames, ntools);
+int HomeList_clampSel(int sel, int ngames) {
+	int n = HomeList_count(ngames);
 	if (sel >= n)
 		sel = n - 1;
 	return sel < 0 ? 0 : sel;

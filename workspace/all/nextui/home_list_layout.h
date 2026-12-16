@@ -4,25 +4,24 @@
 #include <stdbool.h>
 
 // Home's List layout (Layouts > Home layout: List; the mockup's buildHomeList, nx-showcase.html): the stats strip on
-// left-aligned lines under the tab row, then one pill list in the main menu's List style: Continue, the pinned games
-// in pin order, the pinned tools. What the rows are and where the strip and the list start; the rows themselves are
+// left-aligned lines under the tab row, then one pill list in the main menu's List style: Continue and the pinned
+// games in pin order. What the rows are and where the strip and the list start; the rows themselves are
 // gamelist.c's List. Pure, host-tested (common/tests/test_home_list_layout.c). Units are screen px.
 
 typedef enum { HOMELIST_CONTINUE,
-			   HOMELIST_GAME,
-			   HOMELIST_TOOL } HomeListKind;
+			   HOMELIST_GAME } HomeListKind;
 
 typedef struct {
 	HomeListKind kind;
-	int ref; // the game's or the tool's index (0 for Continue)
+	int ref; // the game's index (0 for Continue)
 } HomeListItem;
 
-// The rows: Continue, then ngames pinned games (Continue's own excluded by the caller), then ntools tools.
-int HomeList_count(int ngames, int ntools);
+// The rows: Continue, then ngames pinned games (Continue's own excluded by the caller).
+int HomeList_count(int ngames);
 // Row i (clamped into the list) as its kind and index.
-HomeListItem HomeList_item(int i, int ngames, int ntools);
+HomeListItem HomeList_item(int i, int ngames);
 // A selection kept on a row after a rebuild: the last row when the list got shorter, never below 0.
-int HomeList_clampSel(int sel, int ngames, int ntools);
+int HomeList_clampSel(int sel, int ngames);
 
 // What HomeList_compute takes beyond the strip's line count.
 typedef struct {

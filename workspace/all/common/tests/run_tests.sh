@@ -98,6 +98,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_carousel_
 /tmp/nx_test_home_carousel_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_list_layout ../../nextui/home_list_layout.c test_home_list_layout.c
 /tmp/nx_test_home_list_layout
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_bar ../../nextui/home_bar.c test_home_bar.c
+/tmp/nx_test_home_bar
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_homeart_model ../../nextui/homeart_model.c test_homeart_model.c
 /tmp/nx_test_homeart_model
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_stats_model ../../nextui/home_stats_model.c test_home_stats_model.c

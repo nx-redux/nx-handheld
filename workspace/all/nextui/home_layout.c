@@ -30,45 +30,24 @@ static void addRows(HomeLayout* l, float y, float pw, int first, int ngames) {
 	}
 }
 
-// The tool squares, sq a side: `rows` tall from y0 (vgap apart down, HOME_GAP across), the block's left edge at bx, in
-// cols columns, filled a column at a time (col_first) or in reading order. Tools past the slots are left off: Pin to Home
-// keeps within them (shortcuts.h, MAX_PINNED_TOOLS). Into out[] (n of them).
-static void placeTools(HomeLayout* l, HomeTile* out, int* n, float bx, float y0, float sq, float vgap, int rows, int cols,
-					   bool col_first, int ntools) {
-	int slots = rows * cols, shown = ntools < slots ? ntools : slots;
-	for (int i = 0; i < shown && *n < HOME_MAX_TOP; i++) {
-		int c = col_first ? i / rows : i % cols, r = col_first ? i % rows : i / cols;
-		out[(*n)++] = (HomeTile){HOME_TILE_TOOL, i, rect(bx + (float)c * (sq + HOME_GAP), y0 + (float)r * (sq + vgap), sq, sq)};
-	}
+void HomeLayout_compute(float W, float H, float bar, int strip_lines, int ngames, HomeLayout* out) {
+	HomeLayout_computeStrip(W, H, bar, strip_lines, 1.0f, ngames, out);
 }
 
-// Columns for ntools in `rows`-tall columns: as many as they fill, 1 to HOME_TOOL_COLS.
-static int toolCols(int ntools, int rows) {
-	int c = (ntools + rows - 1) / rows;
-	return c < 1 ? 1 : c > HOME_TOOL_COLS ? HOME_TOOL_COLS
-										  : c;
-}
-
-void HomeLayout_compute(float W, float H, float bar, int strip_lines, int ngames, int ntools, HomeLayout* out) {
-	HomeLayout_computeStrip(W, H, bar, strip_lines, 1.0f, ngames, ntools, out);
-}
-
-void HomeLayout_computeStrip(float W, float H, float bar, int strip_lines, float strip_k, int ngames, int ntools,
-							 HomeLayout* out) {
-	HomeLayout_computeStripText(W, H, bar, strip_lines, strip_k, 1.0f, ngames, ntools, out);
+void HomeLayout_computeStrip(float W, float H, float bar, int strip_lines, float strip_k, int ngames, HomeLayout* out) {
+	HomeLayout_computeStripText(W, H, bar, strip_lines, strip_k, 1.0f, ngames, out);
 }
 
 void HomeLayout_computeStripText(float W, float H, float bar, int strip_lines, float strip_k, float text_k, int ngames,
-								 int ntools, HomeLayout* out) {
-	HomeLayoutOpts o = {strip_k, text_k, 0, 0};
-	HomeLayout_computeOpts(W, H, bar, strip_lines, &o, ngames, ntools, out);
+								 HomeLayout* out) {
+	HomeLayoutOpts o = {strip_k, text_k, 0};
+	HomeLayout_computeOpts(W, H, bar, strip_lines, &o, ngames, out);
 }
 
 void HomeLayout_computeOpts(float W, float H, float bar, int strip_lines, const HomeLayoutOpts* opts, int ngames,
-							int ntools, HomeLayout* out) {
+							HomeLayout* out) {
 	float strip_k = opts && opts->strip_k > 0 ? opts->strip_k : 1.0f;
 	float text_k = opts && opts->text_k > 0 ? opts->text_k : 1.0f;
-	int tool_rows = opts && opts->tool_rows > 0 ? opts->tool_rows : 4;
 	int wide_cols = opts && opts->wide_pin_cols > 0 ? opts->wide_pin_cols : 4;
 	memset(out, 0, sizeof(*out));
 	HomeLayout* l = out;
@@ -78,8 +57,6 @@ void HomeLayout_computeOpts(float W, float H, float bar, int strip_lines, const 
 	float pin_fit = (bottom - (bar + HOME_BOTTOM) - HOME_BOTTOM) / 2;
 	if (ngames < 0)
 		ngames = 0;
-	if (ntools < 0)
-		ntools = 0;
 	l->wide = W >= 1.6f * H;
 	l->strip_lines = strip_lines < 0 ? 0 : strip_lines > 2 ? 2
 														   : strip_lines;
@@ -104,31 +81,15 @@ void HomeLayout_computeOpts(float W, float H, float bar, int strip_lines, const 
 	l->pin_h = HOME_PIN_H;
 	l->k = l->wide ? wide_cols : 2;
 	float page_bottom = bottom;
-	HomeTile tiles[HOME_MAX_TOP]; // the squares, added after Continue (and the game column)
-	int nt = 0;
 
-	// the top section down to the bottom. The tools tool_rows rows of squares filling it, a column per tool_rows, flush
-	// right; on a wide screen the first HOME_WIDE_COL_GAMES games a column left of them, stacked;
-	// Continue the rest, from the left edge. The other games rows below it, past the screen's end (the page scrolls to
-	// them): from the hint bar's top (HOME_BOTTOM under the top section), where Home's page clip ends, so none of them
-	// peeks in under it; two rows fill the page scrolled to them (until 2026-10-24 the wide screen's rows shared the
-	// first page with a shorter top section)
-	const int srows = tool_rows;
+	// the top section down to the bottom: on a wide screen the first HOME_WIDE_COL_GAMES games a column flush right,
+	// stacked; Continue the rest, from the left edge. The other games rows below it, past the screen's end (the page
+	// scrolls to them): from the hint bar's top (HOME_BOTTOM under the top section), where Home's page clip ends, so none
+	// of them peeks in under it; two rows fill the page scrolled to them
 	int colgames = l->wide ? (ngames < HOME_WIDE_COL_GAMES ? ngames : HOME_WIDE_COL_GAMES) : 0;
 	float h = H - bar - HOME_PAGE_BOTTOM - y0; // down to where the Grid's last row ends
 	l->top_h = h;
-	float sq = roundf((h - (srows - 1) * HOME_GAP) / srows), vgap = (h - srows * sq) / (srows - 1);
-	float x = R; // the next column's right edge, right to left
-	if (ntools > 0) {
-		int cols = toolCols(ntools, srows);
-		float bx = R - cols * sq - (cols - 1) * HOME_GAP;
-		l->square = sq;
-		l->glyph = roundf(sq * 0.58f);
-		placeTools(l, tiles, &nt, bx, y0, sq, vgap, srows, cols, true, ntools);
-		x = bx - HOME_GAP;
-	}
-	// the column six squares wide, at most 40% of what the tools leave (three squares until 2026-10-24)
-	float gw = minf(2 * (3 * sq + 2 * HOME_GAP), 0.4f * (x - L));
+	float x = R, gw = 0.4f * (R - L); // the column 40% of the content's width, Continue the larger share
 	if (colgames > 0)
 		x -= gw;
 	addTop(l, HOME_TILE_CONTINUE, 0, rect(L, y0, (colgames > 0 ? x - HOME_GAP : x) - L, h));
@@ -139,8 +100,6 @@ void HomeLayout_computeOpts(float W, float H, float bar, int strip_lines, const 
 		l->pin_h = pin_fit;
 		addRows(l, bottom + HOME_BOTTOM, (R - L - (l->k - 1) * HOME_GAP) / l->k, colgames, ngames);
 	}
-	for (int i = 0; i < nt; i++)
-		addTop(l, tiles[i].kind, tiles[i].ref, tiles[i].r);
 	if (l->npins > 0) {
 		HomeRect last = l->pins[l->npins - 1].r;
 		if (last.y + last.h > page_bottom)
@@ -260,6 +219,45 @@ HomeMoveResult HomeLayout_move(const HomeLayout* l, HomeFocus* f, HomeDir dir) {
 		return HOME_MOVE_MOVED;
 	}
 	return HOME_MOVE_STAY;
+}
+
+// Among tiles[0..n) those whose edge (top, or bottom with by_bottom) is at `edge`, the one whose centre is nearest x;
+// a tie to the left one. -1 when none.
+static int nearestAt(const HomeTile* tiles, int n, bool by_bottom, float edge, float x) {
+	int best = -1;
+	float best_d = 0, best_cx = 0;
+	for (int i = 0; i < n; i++) {
+		HomeRect r = tiles[i].r;
+		if (fabsf((by_bottom ? r.y + r.h : r.y) - edge) > EPS)
+			continue;
+		float cx = r.x + r.w / 2, d = fabsf(cx - x);
+		if (best < 0 || d < best_d - EPS || (fabsf(d - best_d) <= EPS && cx < best_cx))
+			best = i, best_d = d, best_cx = cx;
+	}
+	return best;
+}
+
+HomeFocus HomeLayout_rowFocus(const HomeLayout* l, bool last, float x) {
+	HomeFocus f = {HOME_SEC_TOP, 0, 0, -1};
+	if (last && l->npins > 0) {
+		float y = l->pins[0].r.y;
+		for (int i = 1; i < l->npins; i++)
+			y = fmaxf(y, l->pins[i].r.y);
+		int p = nearestAt(l->pins, l->npins, false, y, x);
+		f.sec = HOME_SEC_PINS;
+		f.pin = p < 0 ? 0 : p;
+		return f;
+	}
+	if (l->ntop <= 0)
+		return f;
+	float edge = last ? l->top[0].r.y + l->top[0].r.h : l->top[0].r.y;
+	for (int i = 1; i < l->ntop; i++) {
+		HomeRect r = l->top[i].r;
+		edge = last ? fmaxf(edge, r.y + r.h) : minf(edge, r.y);
+	}
+	int t = nearestAt(l->top, l->ntop, last, edge, x);
+	f.top = t < 0 ? 0 : t;
+	return f;
 }
 
 HomeFocus HomeLayout_clampFocus(const HomeLayout* l, HomeFocus f) {

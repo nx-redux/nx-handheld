@@ -193,12 +193,18 @@ static InfoPage listInfoPage(void);
 static bool listInfoShown(void);
 static bool atRoot(void);
 
+// The shown List has a bottom row: the hint bar (Layouts > Button hints), or on Home's List its pinned tools with the
+// hints hidden (Home_bottomRow). A game's info line moves into the row only while it is empty.
+static bool bottomRowShown(void) {
+	return MenuTabs_bottomBar() || Home_bottomRow();
+}
+
 // A List that shows a game's info line (Layouts > Button hints: Hide, with its page's INFO shown): its neighbours' play
 // time and achievements looked up ahead, nearest first, one at a time (GameInfo keeps one prefetch slot). Without it a
 // step onto a game seen for the first time drew the band without the line, and the line's arrival rebuilt the band
 // mid-glide: a frame over its vsync. True while one is still on its way.
 static bool prefetchListInfo(void) {
-	if (CFG_getButtonHints() || !listInfoShown() || GameList_pillAnimating()) // not under a glide, as the pictures'
+	if (bottomRowShown() || !listInfoShown() || GameList_pillAnimating()) // not under a glide, as the pictures'
 		return false;
 	Directory* list = shownList();
 	if (!list || list->entries->count < 2)
@@ -1852,6 +1858,19 @@ void GameList_openTab(MenuTabId id, bool* dirty) {
 	tabChanged(&ignored, dirty);
 }
 
+void GameList_openOrPushTab(MenuTabId id, bool* dirty) {
+	if (MenuTabs_isVisible(id)) {
+		GameList_openTab(id, dirty);
+		return;
+	}
+	if (stack->count != 1 || !MenuTabs_pushable(id))
+		return;
+	pushTabOverTab(id, NULL); // as THIS PAGE's item for the hidden tab: B comes back to the tab under it
+	bool has_row = top->entries->count > 0 && top->selected >= 0 && top->selected < top->entries->count;
+	readyResume(has_row ? top->entries->items[top->selected] : NULL);
+	*dirty = true;
+}
+
 ///////////////////////////////////////
 // Context-menu items (the options menu: menu_items_model.c lays out the groups)
 
@@ -2331,12 +2350,14 @@ static bool brickHomeList(void) {
 	return Home_isList() && UIScale_deviceIndex(UI_DEVICE_NAME) != UI_DEVICE_SMARTPRO;
 }
 
-static InfoBandLayout listLayoutFrom(int list_top, bool root, bool home) {
+// home_row: the List measured may be Home's (its bottom row Home's own); a list pushed from Home (listLayoutAt) measures
+// with a game list's row while Home is still the shown page.
+static InfoBandLayout listLayoutFrom(int list_top, bool root, bool home, bool home_row) {
 	int screen_h = screen ? screen->h : FIXED_HEIGHT;
 	// the hint bar (UI_buttonHintBarTop). No bottom bar (Layouts > Button hints and Top row > Tabs hidden) and the
 	// page's INFO all hidden: nothing ever sits in its row, so the List runs to the bottom edge. With either INFO part
 	// shown the row stays, a game's info line moving into it, so the rows don't jump between games with and without one
-	bool no_bar = !MenuTabs_bottomBar() && !listInfoShown();
+	bool no_bar = !(home_row ? bottomRowShown() : MenuTabs_bottomBar()) && !listInfoShown();
 	int bar_h = no_bar ? 0 : BAR_HEIGHT;
 	// the bar's ink top: the padding over its centred BUTTON_SIZE icons, plus the glyphs' margin (host-tested)
 	int overlap = no_bar ? 0 : InfoBand_overlap(NX_DP(12), InfoBand_hintInkTop(bar_h, SCALE1(BUTTON_SIZE)));
@@ -2354,7 +2375,7 @@ static InfoBandLayout listLayoutFrom(int list_top, bool root, bool home) {
 }
 
 static InfoBandLayout listLayoutAt(bool root) {
-	return listLayoutFrom(listTopAt(root), root, false);
+	return listLayoutFrom(listTopAt(root), root, false, false);
 }
 
 // The List shown: the Game Switcher's (Layouts > Game Switcher layout: List, as a game list's), Home's (Layouts > Home
@@ -2392,11 +2413,11 @@ static int listShift(int list_top, bool root) {
 	// a game's info line may sit in the band (the hints hidden, the page's INFO shown): the rows stay clear of it;
 	// the tabs' rows never carry one
 	bool info = listInfoShown();
-	if (info && !CFG_getButtonHints())
+	if (info && !bottomRowShown())
 		return 0;
-	InfoBandLayout l = listLayoutFrom(list_top, root, brickHomeList());
+	InfoBandLayout l = listLayoutFrom(list_top, root, brickHomeList(), true);
 	int screen_h = screen ? screen->h : FIXED_HEIGHT;
-	bool no_bar = !MenuTabs_bottomBar() && !info; // as listLayoutFrom: the rows run to the bottom edge
+	bool no_bar = !bottomRowShown() && !info; // as listLayoutFrom: the rows run to the bottom edge
 	int bar_ink = no_bar ? screen_h : screen_h - BAR_HEIGHT + InfoBand_hintInkTop(BAR_HEIGHT, SCALE1(BUTTON_SIZE));
 	int above = root ? NX_DP(12) : list_top - UI_pageTitleBaseline();
 	int below = bar_ink - (list_top + l.rows * l.row_h);
@@ -2415,11 +2436,11 @@ static int shownListTop(void) {
 static InfoBandLayout listLayout(void) {
 	if (GameSwitcher_isList())
 		return listLayoutAt(false);
-	return Home_isList() ? listLayoutFrom(Home_listTop(), true, brickHomeList()) : listLayoutAt(atRoot());
+	return Home_isList() ? listLayoutFrom(Home_listTop(), true, brickHomeList(), true) : listLayoutAt(atRoot());
 }
 
 int GameList_rowCountFrom(int list_top) {
-	return listLayoutFrom(list_top, true, UIScale_deviceIndex(UI_DEVICE_NAME) != UI_DEVICE_SMARTPRO).rows;
+	return listLayoutFrom(list_top, true, UIScale_deviceIndex(UI_DEVICE_NAME) != UI_DEVICE_SMARTPRO, true).rows;
 }
 
 // The launcher's List rows (the main menu's, the game lists' and the Game Switcher's): the shared list's text start
@@ -2521,7 +2542,7 @@ static struct {
 // page's INFO shown, a game with a shown part to show (renderInfoBand draws the line). The bar's scrim goes under it
 // only then; without a line the List runs to the bottom edge.
 static bool infoLineInBar(void) {
-	if (CFG_getButtonHints() || !listInfoShown())
+	if (bottomRowShown() || !listInfoShown())
 		return false;
 	Directory* list = shownList();
 	if (!list || list->entries->count <= 0 || list->selected < 0 || list->selected >= list->entries->count)
@@ -2563,7 +2584,7 @@ static void renderInfoBand(void) {
 		InfoSeg segs[3];
 		int n = 0;
 		InfoPage page = listInfoPage();
-		if (!CFG_getButtonHints() && GameInfo_pageShows(page) && GameInfo_get(entry->path, &info) &&
+		if (!bottomRowShown() && GameInfo_pageShows(page) && GameInfo_get(entry->path, &info) &&
 			GameInfo_forPage(page, &info))
 			n = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0,
 								  info.has_time ? info.seconds : -1, info.has_ra ? info.unlocked : 0,
@@ -2707,8 +2728,8 @@ static void clearArtForGrid(SDL_Surface* screen, int lastScreen) {
 		ScrollText_clear(&list_scroll);
 }
 
-// A console's logo (or Home's List's tool icon) dimmed on the right behind the rows, centred on them (band_y, band_h): a
-// GPU sprite under the screen, decoded on the art loader's thread. True while it is still decoding.
+// A console's logo dimmed on the right behind the rows, centred on them (band_y, band_h): a GPU sprite under the
+// screen, decoded on the art loader's thread. True while it is still decoding.
 static bool listLogoSprite(SDL_Surface* screen, const char* file, int band_y, int band_h) {
 	bool pending = false;
 	SDL_Surface* logo = MenuArt_peek(file, screen->w * 40 / 100, band_h * 60 / 100, &pending);
@@ -2846,8 +2867,8 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		// nothing. The screenshot paints behind the rows, so the title runs the full screen width (matching an
 		// art-less row) and a long title may reach over the image's bright side; the box is solid, so the titles
 		// stop short of it.
-		// Home's List: Continue's resume frame first, a game without a screenshot its abstract picture, a tool none
-		// (always behind the rows)
+		// Home's List: Continue's resume frame first, a game without a screenshot its abstract picture, none while the
+		// bottom row's tools hold the focus (always behind the rows)
 		char thumbpath[1024];
 		bool fit = false;
 		if (home_list)
@@ -2897,9 +2918,6 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 			PLAT_spriteAddUnder(tex, NULL, &(SDL_Rect){pad_x, pad_y, pad->w, pad->h}, 255, NULL);
 		else if (!pad_pending && logo_file)
 			list_art_waiting = listLogoSprite(screen, logo_file, shownListTop(), rows_layout.rows * row_h);
-	} else if (home_list && Home_listToolIcon()) {
-		// Home's List on a tool: its icon large and dim on the right, as a console's logo
-		list_art_waiting = listLogoSprite(screen, Home_listToolIcon(), shownListTop(), rows_layout.rows * row_h);
 	} else {
 		list_art_waiting = false;
 	}
@@ -2910,8 +2928,8 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		GameSwitcher_renderListHints(screen); // the switcher's own (B BACK, Y REMOVE, A RESUME), as on Full screen
 	else if (sw_list && infoLineInBar())
 		renderHintScrim(screen); // a game's info line sits in the bar's row, as a game list's
-	else if (CFG_getButtonHints() && home_list)
-		Home_renderListHints(screen); // Home's own (A RESUME / PLAY / the tool's name), as its Grid's and Carousel's
+	else if (home_list && Home_bottomRow())
+		Home_renderListHints(screen); // Home's own row (its tools, A RESUME / PLAY / the tool's name), as its Grid's
 	else if (CFG_getButtonHints())
 		renderHints(screen, show_setting);
 	else if ((stack->count > 1 || GameList_gamesRoot() || home_list) && infoLineInBar())
@@ -2935,7 +2953,9 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 	// may present mid-render, and the band must already be back on its layer by then (no blink).
 	renderInfoBand();
 	if (total > 0) {
-		int selected_row = list->selected - list->start;
+		// Home's bottom row holding the focus: no row is selected meanwhile (no pill, no lit text, no marquee)
+		bool no_sel = home_list && Home_barFocused();
+		int selected_row = no_sel ? -1 : list->selected - list->start;
 		// Row text start (GameList_textX): the pill's edge on the side margin, the text its 14 dp
 		// (SCALE1(BUTTON_PADDING)) in from there.
 		int row_text_x = GameList_textX();
@@ -2953,7 +2973,9 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		int rows_top = shownListTop(), fade_h = row_h / LIST_FADE_DIV;
 		ScrollFade fade = {rows_top, fade_h, rows_top + rows_layout.rows * row_h, fade_h, true, row_sprites};
 		ScrollFade_begin(screen, &fade);
-		if (list_show_entry_names) {
+		if (no_sel)
+			list_pill_target = -1; // back on a row, the pill snaps there instead of gliding in from where it was
+		if (list_show_entry_names && !no_sel) {
 			Entry* sel = list->entries->items[list->selected];
 			char* sel_name = sel->name;
 			char* sel_unique = sel->unique;

@@ -102,6 +102,9 @@ void GameList_contextMenuClosed(void);
 void GameList_switchTab(int delta, bool* dirty);
 // Open a visible tab at the root (Home's "Pick a game" → Consoles), with the same clears as a switch.
 void GameList_openTab(MenuTabId id, bool* dirty);
+// The tab opened as GameList_openTab, or while it is hidden its list pushed over the current tab (as THIS PAGE's item
+// for it) when it has one to push (MenuTabs_pushable); else nothing.
+void GameList_openOrPushTab(MenuTabId id, bool* dirty);
 // Simple mode: launching Settings asks for the parent PIN (true = go ahead).
 bool GameList_settingsPinAllows(Entry* entry);
 // A layout setting of the current page changed while it is shown (the Layout panel): the page is laid out again as
