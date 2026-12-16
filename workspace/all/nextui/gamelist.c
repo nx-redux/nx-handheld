@@ -304,6 +304,38 @@ void GameList_clearScroll(void) {
 	ScrollText_clear(&list_scroll);
 }
 
+bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w, SDL_Color c, SDL_Texture* hold) {
+	if (!text || !text[0] || !f) {
+		if (list_scroll.text[0]) {
+			ScrollText_clear(&list_scroll);
+			GFX_clearLayers(LAYER_SCROLLTEXT);
+		}
+		list_hold_tex = NULL;
+		return false;
+	}
+	if (!list_scroll.clear_ground || list_scroll.last_font != f || list_scroll.max_width != w ||
+		strcmp(list_scroll.text, text) != 0) {
+		ScrollText_reset(&list_scroll, text, f, w, true);
+		list_scroll.clear_ground = true;
+		list_scroll.clip = (SDL_Rect){0, 0, 0, 0};
+	}
+	// the idle tick draws from these between full frames: this frame's, whether or not the scroll has started (the
+	// font is fetched again every frame, so it stays open while this page shows)
+	list_scroll.last_font = f;
+	list_scroll.last_x = x;
+	list_scroll.last_y = y;
+	list_scroll.last_color = c;
+	ScrollText_activateAfterDelay(&list_scroll);
+	if (!ScrollText_isScrolling(&list_scroll)) {
+		list_hold_tex = hold;
+		return false;
+	}
+	PLAT_spriteRemove(hold);
+	list_hold_tex = NULL;
+	ScrollText_render(&list_scroll, f, c, NULL, x, y); // scrolling: its GPU strip, nothing drawn into a screen
+	return true;
+}
+
 // tab_bg: the user's background for the selected main-menu row (tabBackground), shown instead of the global
 // bg.png; NULL for none.
 static void resolveAndLoadBackground(Entry* entry, const char* rompath, const char* tab_bg,
@@ -2684,8 +2716,9 @@ static void clearArtForGrid(SDL_Surface* screen, int lastScreen) {
 		startLoadThumb("", THUMB_COMPOSE_BG);
 		list_art_cleared = true;
 	}
-	// no marquee on a Grid screen: a List's leftover state would keep ticking on the scroll-text layer
-	if (GameList_scrollBusy())
+	// no marquee on a Grid screen: a List's leftover state would keep ticking on the scroll-text layer (a Minimal
+	// page drives its own, GameList_minimalMarquee)
+	if (GameList_scrollBusy() && !MinView_active())
 		ScrollText_clear(&list_scroll);
 }
 
@@ -2877,6 +2910,9 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 	bool home_list = Home_isList();
 	Directory* list = shownList();
 	int total = list->entries->count;
+	// a Minimal page's marquee left over (its name's place and font): the List's own starts over
+	if (list_scroll.clear_ground)
+		ScrollText_clear(&list_scroll);
 
 	Entry* entry = total > 0 ? list->entries->items[list->selected] : NULL;
 	char path_copy[1024];

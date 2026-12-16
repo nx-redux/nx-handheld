@@ -298,7 +298,7 @@ void GFX_setScreen(SDL_Surface* s);								   // refresh the cached screen after
 #define GFX_animateSlidePages PLAT_animateSlidePages
 #define GFX_textShouldScroll PLAT_textShouldScroll			 // (TTF_Font* font, const char* in_name,int max_width, SDL_mutex* fontMutex);
 #define GFX_resetScrollText PLAT_resetScrollText			 // (void);
-#define GFX_scrollTextTexture PLAT_scrollTextTexture		 // (TTF_Font* font, const char* in_name,int x, int y, int w, int h, SDL_Color color, float transparency, bool rtl, SDL_mutex* fontMutex, const SDL_Rect* clip);
+#define GFX_scrollTextTexture PLAT_scrollTextTexture		 // (TTF_Font* font, const char* in_name,int x, int y, int w, int h, SDL_Color color, float transparency, bool rtl, SDL_mutex* fontMutex, const SDL_Rect* clip, bool clear_ground);
 #define GFX_flipHidden PLAT_flipHidden						 //(void)
 #define GFX_GL_screenCapture PLAT_GL_screenCapture			 //(void)
 #define GFX_GL_screenCaptureClean PLAT_GL_screenCaptureClean //(void)
@@ -779,8 +779,9 @@ void PLAT_scrollTextTexture(
 	float transparency,
 	bool rtl,			  // true: scroll right-to-left (Arabic), right-aligned start
 	SDL_mutex* fontMutex, // Mutex for thread-safe font access (can be NULL)
-	const SDL_Rect* clip  // the strip (its accent ground included) kept inside it, e.g. a pill shorter than the
+	const SDL_Rect* clip, // the strip (its accent ground included) kept inside it, e.g. a pill shorter than the
 						  // font's line (NULL: none)
+	bool clear_ground	  // the strip's ground clear (the text alone over what is under it) instead of the accent's
 );
 void PLAT_vsync(int remaining);
 scaler_t PLAT_getScaler(GFX_Renderer* renderer);

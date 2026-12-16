@@ -76,6 +76,12 @@ bool GameList_listBodyClear(SDL_Rect* row);
 bool GameList_scrollIsScrolling(void); // actively scrolling right now
 void GameList_scrollTickIdle(void);	   // advance marquee on non-dirty frames
 void GameList_clearScroll(void);	   // drop cached scroll state (screen switch/exit)
+// A Minimal page's selected name on the List's marquee (one marquee: one page shows at a time), called last on every
+// full frame, after every sprite. text NULL (the names moving, the bottom row focused, a context menu up): the
+// marquee and its layer cleared. Else the whole name in f (the grown size) at (x, y), w wide, in c on a clear ground:
+// false while it holds still (the caller's own sprite of the name shows; `hold`, its texture, is taken down when the
+// scroll starts between frames), true once it scrolls (the name's sprite taken down, the strip drawn).
+bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w, SDL_Color c, SDL_Texture* hold);
 // Build ahead what the current view's next move draws first (Grid, Carousel, Backdrop), until `deadline` (SDL ticks),
 // with no redraw: the next real frame picks the items up. True while more remains. The main loop runs it in a dirty
 // frame's leftover time and in the idle slot.

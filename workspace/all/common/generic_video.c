@@ -2546,8 +2546,8 @@ void PLAT_scrollTextTexture(
 	float transparency,
 	bool rtl,			  // true: scroll right-to-left (Arabic), right-aligned start
 	SDL_mutex* fontMutex, // Mutex for thread-safe font access (can be NULL)
-	const SDL_Rect* clip  // NULL: none
-) {
+	const SDL_Rect* clip, // NULL: none
+	bool clear_ground) {
 	int padding = 30;
 
 	if (transparency < 0.0f)
@@ -2572,7 +2572,11 @@ void PLAT_scrollTextTexture(
 	SDL_Surface* text_surface = SDL_CreateRGBSurfaceWithFormat(0,
 															   single_width * 2 + padding, single_height, 32, SDL_PIXELFORMAT_ARGB8888);
 
-	SDL_FillRect(text_surface, NULL, THEME_COLOR1);
+	SDL_FillRect(text_surface, NULL, clear_ground ? 0 : THEME_COLOR1);
+	// on a clear ground the glyphs are copied as they are: blended onto it, their edges would darken twice once the
+	// strip is blended in turn
+	if (clear_ground)
+		SDL_SetSurfaceBlendMode(singleSur, SDL_BLENDMODE_NONE);
 	SDL_BlitSurface(singleSur, NULL, text_surface, NULL);
 
 	SDL_Rect second = {single_width + padding, 0, single_width, single_height};
@@ -2600,7 +2604,7 @@ void PLAT_scrollTextTexture(
 
 	SDL_Rect src_rect = {text_offset, 0, w, single_height};
 	SDL_Rect dst_rect = {x, y, w, single_height};
-	if (clip) { // the strip's ground is opaque: cut it to the clip, the source cut alike
+	if (clip) { // the strip's ground may be opaque: cut it to the clip, the source cut alike
 		SDL_Rect cut;
 		if (!SDL_IntersectRect(&dst_rect, clip, &cut))
 			cut.w = cut.h = 0;

@@ -52,6 +52,7 @@ void ScrollText_reset(ScrollTextState* state, const char* text, TTF_Font* font, 
 	state->use_gpu_scroll = use_gpu;
 	state->scroll_active = false;
 	state->needs_scroll = false;
+	state->clear_ground = false;
 
 	if ((state->text_width > max_width) && use_gpu) {
 		int padding = SCALE1(SCROLL_GAP);
@@ -84,6 +85,7 @@ void ScrollText_clear(ScrollTextState* state) {
 	state->text[0] = '\0';
 	state->needs_scroll = false;
 	state->scroll_active = false;
+	state->clear_ground = false;
 }
 
 bool ScrollText_isScrolling(ScrollTextState* state) {
@@ -118,7 +120,8 @@ void ScrollText_animateOnly(ScrollTextState* state) {
 		1.0f,
 		state->rtl,
 		NULL,
-		state->clip.w > 0 ? &state->clip : NULL);
+		state->clip.w > 0 ? &state->clip : NULL,
+		state->clear_ground);
 }
 
 void ScrollText_render(ScrollTextState* state, TTF_Font* font, SDL_Color color,
@@ -167,7 +170,8 @@ void ScrollText_render(ScrollTextState* state, TTF_Font* font, SDL_Color color,
 			1.0f,
 			state->rtl,
 			NULL,
-			state->clip.w > 0 ? &state->clip : NULL);
+			state->clip.w > 0 ? &state->clip : NULL,
+			state->clear_ground);
 	} else {
 		GFX_clearLayers(LAYER_SCROLLTEXT);
 

@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "api.h"
 #include "config.h"
@@ -279,6 +280,24 @@ bool MinView_afterBack(void) {
 	return true;
 }
 
+// The selected name's whole text on the List's marquee while the names hold still and its own was cut (a name that
+// fits never scrolls: the grown font measures a little wider than the grow, which would scroll it by a pixel or two);
+// else none.
+static void marquee(int n, int sel, float p) {
+	bool still = n > 0 && have_m && sprites && !slide_tw.active && !glide.dir && !open_band.active && !leaving &&
+				 !morph.active;
+	MinName* s = still ? nameFor(sel, sel) : NULL;
+	const char* whole = s ? nameOf(sel) : NULL;
+	if (!s || !s->solid || !s->text[0] || !whole || strcmp(s->text, whole) == 0) {
+		GameList_minimalMarquee(NULL, NULL, 0, 0, 0, (SDL_Color){0}, NULL);
+		return;
+	}
+	SDL_Color acc = UI_accent();
+	acc.a = 255;
+	GameList_minimalMarquee(whole, m.grown, body.x, nameY(sel, p), (int)(s->room * MINBODY_GROW), acc,
+							PLAT_textureForSurface(s->solid));
+}
+
 bool MinView_active(void) {
 	return GameList_currentStyle() == MENU_STYLE_MINIMAL && !Home_active();
 }
@@ -294,6 +313,7 @@ void MinView_render(SDL_Surface* dst, int lastScreen) {
 		slide_tw.active = false;
 		if (n <= 0)
 			UI_renderCenteredMessage(dst, GameList_emptyText());
+		marquee(0, 0, 0);
 		return;
 	}
 
@@ -335,6 +355,7 @@ void MinView_render(SDL_Surface* dst, int lastScreen) {
 					   MinBody_moreBelow(&body, n, p, true), sprites);
 	drawMorph(dst);
 	MinOpen_draw(&open_band, &m, sprites, dst); // over everything, the bars included
+	marquee(n, sel, p);							// last: a scrolling strip presents the frame itself
 	RowView_beginSprites(false);
 	sprites = false;
 }

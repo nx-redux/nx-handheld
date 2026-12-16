@@ -25,6 +25,9 @@ typedef struct {
 	// The GPU scroll's strip (its opaque accent ground) kept inside this rect, set by the caller before an update:
 	// the selection pill when it is shorter than the font's line (w 0: none).
 	SDL_Rect clip;
+	// the GPU strip draws the text alone over what is under it (a Minimal name), not on the accent pill's opaque
+	// ground; ScrollText_reset and ScrollText_clear set it false
+	bool clear_ground;
 } ScrollTextState;
 
 void ScrollText_reset(ScrollTextState* state, const char* text,

@@ -3058,6 +3058,17 @@ static MinName* minName(int i, SDL_Surface** tag, MinBodyTag* t) {
 	return MinNames_get(&min_names, &min_m, i, min_sel, minLabel(i), room);
 }
 
+// The names hold still on the selection, lit, as sprites: the selected one's marquee may run.
+static bool minStill(void) {
+	return min_sprites && !bar_focus && !slide_tw.active && !min_glide.dir && !min_open.active;
+}
+
+// Row i's name went to the marquee: selected, still and cut (a name that fits never scrolls: the grown font measures
+// a little wider than the grow, which would scroll it by a pixel or two; a room too small for any text has none).
+static bool minOnMarquee(int i, const MinName* s) {
+	return i == min_sel && minStill() && s->solid && s->text[0] && strcmp(s->text, minLabel(i)) != 0;
+}
+
 // The names near the selection on the body, each with its tag at its row's alpha (the tag keeps its size and its grey
 // while the selected name grows in the accent); with the bottom row holding the focus none is lit, the name last
 // selected keeping its place. The overlay fades show at an edge only while a name lies past it.
@@ -3084,8 +3095,9 @@ static void minDraw(SDL_Surface* dst) {
 		MinDraw_nameAt(s, &min_m, min_body.x, (int)lroundf(y), a, MinBody_fill(i, p, lit), scale, &clip, min_sprites,
 					   dst);
 		if (tag) {
-			int tx, ty;
-			MinBody_tagAt(min_body.x, y, scale, s->text_w, min_m.ascent, min_body.name_px, &t, &tx, &ty);
+			// at the room's end once the name is on the marquee (as the List's tag): the whole name runs up to it
+			int tx, ty, name_w = minOnMarquee(i, s) ? s->room : s->text_w;
+			MinBody_tagAt(min_body.x, y, scale, name_w, min_m.ascent, min_body.name_px, &t, &tx, &ty);
 			MinDraw_blit(tag, (SDL_Rect){tx, ty, 0, 0}, a, &clip, 255, min_sprites, dst);
 		}
 	}
@@ -3098,6 +3110,26 @@ static void minDraw(SDL_Surface* dst) {
 static void minRender(SDL_Surface* dst) {
 	min_sprites = !ContextMenu_isOpen(); // a context menu draws on the screen, which sprites would cover
 	minDraw(dst);
+}
+
+// The selected cut name's whole text on the List's marquee while the names hold still; else none. Last in the frame: a
+// scrolling strip presents the frame itself.
+static void minMarquee(void) {
+	MinName* s = NULL;
+	if (min_have_m && min_sel >= 0 && min_sel < minCount() && minStill()) {
+		SDL_Surface* tag;
+		MinBodyTag t;
+		s = minName(min_sel, &tag, &t);
+	}
+	if (!s || !minOnMarquee(min_sel, s)) {
+		GameList_minimalMarquee(NULL, NULL, 0, 0, 0, (SDL_Color){0}, NULL);
+		return;
+	}
+	SDL_Color acc = UI_accent();
+	acc.a = 255;
+	int y = (int)lroundf(MinBody_nameY(&min_body, min_sel, currentPos(), true));
+	GameList_minimalMarquee(minLabel(min_sel), min_m.grown, min_body.x, y, (int)(s->room * MINBODY_GROW), acc,
+							PLAT_textureForSurface(s->solid));
 }
 
 // A on a name: its band starts on its row, the name as it was drawn (at the grow); false with Menu animations off
@@ -3170,12 +3202,15 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 	if (!dst || !Home_active())
 		return;
 	ensureBuilt();
+	if (!minimalMode()) // no marquee on Home's other layouts
+		GameList_minimalMarquee(NULL, NULL, 0, 0, 0, (SDL_Color){0}, NULL);
 	if (listMode()) // gamelist.c draws the List (Home_isList)
 		return;
 	if (minimalMode()) {
 		minRender(dst);
 		renderHints(dst);
 		MinOpen_draw(&min_open, &min_m, min_sprites, dst); // over everything, the bars included
+		minMarquee();
 		return;
 	}
 	if (gridMode()) {
