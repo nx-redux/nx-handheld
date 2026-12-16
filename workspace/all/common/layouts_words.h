@@ -31,5 +31,8 @@ static int list_art_values[] = {GAME_LIST_ART_SCREENSHOT, GAME_LIST_ART_MIX, GAM
 // Backdrop's art
 static const char* backdrop_art_labels[] = {"3D box art", "2D box art", "Wheel"};
 static int backdrop_art_values[] = {BACKDROP_ART_BOXART3D, BACKDROP_ART_BOXART2D, BACKDROP_ART_WHEEL};
+// Home Grid's art type
+static const char* home_art_labels[] = {"Square", "Landscape"};
+static int home_art_values[] = {HOME_GRID_ART_SQUARE, HOME_GRID_ART_LANDSCAPE};
 
 #endif // LAYOUTS_WORDS_H

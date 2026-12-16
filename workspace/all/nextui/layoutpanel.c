@@ -72,6 +72,8 @@ static int getValue(LPPage page, LPRow row) {
 		return CFG_getGameListArt();
 	case LP_ROW_BACKDROP_ART:
 		return CFG_getBackdropArt();
+	case LP_ROW_HOME_ART:
+		return CFG_getHomeGridArt();
 	}
 	return 0;
 }
@@ -100,6 +102,9 @@ static void setValue(LPPage page, LPRow row, int v) {
 		break;
 	case LP_ROW_BACKDROP_ART:
 		CFG_setBackdropArt(v);
+		break;
+	case LP_ROW_HOME_ART:
+		CFG_setHomeGridArt(v);
 		break;
 	}
 }

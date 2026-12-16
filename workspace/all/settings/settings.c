@@ -279,6 +279,10 @@ static const char* hide_show_labels[] = {"Hide", "Show"};
 /* Game Switcher layout */
 static const char* switcher_layout_labels[] = {"Full screen", "List"};
 static int switcher_layout_values[] = {SWITCHER_LAYOUT_FULL, SWITCHER_LAYOUT_LIST};
+/* Home Grid's Art type */
+/* Appearance's Unselected art */
+static const char* unselected_art_labels[] = {"Row focus", "Full colour", "Greyscale"};
+static int unselected_art_values[] = {UNSELECTED_ART_ROW_FOCUS, UNSELECTED_ART_FULL_COLOUR, UNSELECTED_ART_GREYSCALE};
 
 /* Layouts: the root page (TABS: one row per tab; EVERY PAGE: Top row, Button hints, Game Switcher, Default view) and
    a page per row. The rows a page shows depend on the settings (sync_layouts_rows): a hidden tab's page keeps only
@@ -299,6 +303,11 @@ static SettingItem* games_list_art_item = NULL;
 static SettingItem* tab_carousel_label[MENU_CAT_COUNT] = {NULL}; // CAROUSEL over a tab's Orientation
 static SettingItem* tab_orient_item[MENU_CAT_COUNT] = {NULL};
 static SettingItem* consoles_bg_item = NULL; // the Consoles tab's Background: its List and Carousel draw it
+// Home's Grid options: the GRID label, Art type, the SHELVES label and a row per shelf (HOME_SHELF_* order)
+static SettingItem* home_grid_label = NULL;
+static SettingItem* home_art_item = NULL;
+static SettingItem* home_shelves_label = NULL;
+static SettingItem* home_shelf_item[HOME_SHELF_COUNT] = {NULL};
 
 // "Vibration strength": values are libmsettings rumble_strength levels
 // (vib_levels.h); 0 = Normal is the default and sits in the middle of the UI.
@@ -647,16 +656,25 @@ static bool layouts_tab_shown(int cat) {
 										 : CFG_getShowTools();
 }
 
-/* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; a tab's
-   Orientation and its CAROUSEL label only while it is a Carousel; the game lists' layout label named after their
-   layout (CAROUSEL, BACKDROP or LIST; none for Grid and Minimal, which have no options) over its rows (Orientation
-   for Carousel and Backdrop, Backdrop art, List art); the hint rows while Button hints is Show. Each row sits under the
-   row that shows it and a page's selection is a visible index, so a row that appears or disappears under the row
-   being cycled leaves the highlight on that row. */
+/* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; Home's GRID and
+   SHELVES rows only while Home is a Grid (the only layout with shelves); a tab's Orientation and its CAROUSEL
+   label only while it is a Carousel; the game lists' layout label named after their layout (CAROUSEL, BACKDROP or
+   LIST; none for Grid and Minimal, which have no options) over its rows (Orientation for Carousel and Backdrop,
+   Backdrop art, List art); the hint rows while Button hints is Show. Each row sits under the row that shows it and a
+   page's selection is a visible index, so a row that appears or disappears under the row being cycled leaves the
+   highlight on that row. */
 static void sync_layouts_rows(void) {
 	if (!layouts_home_page.items)
 		return; // the pages are being built
 	show_tab_rows(&layouts_home_page, CFG_getShowHome());
+	int home_grid = CFG_getShowHome() && CFG_getHomeStyle() == HOME_STYLE_GRID ? 1 : 0;
+	SettingItem* grid_rows[] = {home_grid_label, home_art_item, home_shelves_label};
+	for (int i = 0; i < (int)(sizeof(grid_rows) / sizeof(grid_rows[0])); i++)
+		if (grid_rows[i])
+			grid_rows[i]->visible = home_grid;
+	for (int i = 0; i < HOME_SHELF_COUNT; i++)
+		if (home_shelf_item[i])
+			home_shelf_item[i]->visible = home_grid;
 
 	int style = CFG_getGameListStyle();
 	bool list = style == MENU_STYLE_LIST, backdrop = style == MENU_STYLE_BACKDROP;
@@ -868,9 +886,46 @@ static int get_home_style(void) {
 }
 static void set_home_style(int v) {
 	CFG_setHomeStyle(v);
+	sync_layouts_rows();
 }
 static void reset_home_style(void) {
 	CFG_setHomeStyle(CFG_DEFAULT_HOMESTYLE);
+	sync_layouts_rows();
+}
+static int get_home_art(void) {
+	return CFG_getHomeGridArt();
+}
+static void set_home_art(int v) {
+	CFG_setHomeGridArt(v);
+}
+static void reset_home_art(void) {
+	CFG_setHomeGridArt(CFG_DEFAULT_HOMEGRIDART);
+}
+
+/* Home Grid's shelves, one Show / Hide row each */
+#define HOME_SHELF_CALLBACKS(_name, _shelf)              \
+	static int get_##_name(void) {                       \
+		return CFG_getHomeShelf(_shelf) ? 1 : 0;         \
+	}                                                    \
+	static void set_##_name(int v) {                     \
+		CFG_setHomeShelf(_shelf, v != 0);                \
+	}                                                    \
+	static void reset_##_name(void) {                    \
+		CFG_setHomeShelf(_shelf, CFG_DEFAULT_HOMESHELF); \
+	}
+HOME_SHELF_CALLBACKS(shelf_most_played, HOME_SHELF_MOST_PLAYED)
+HOME_SHELF_CALLBACKS(shelf_not_started, HOME_SHELF_NOT_STARTED)
+HOME_SHELF_CALLBACKS(shelf_pick_up, HOME_SHELF_PICK_UP)
+
+/* Appearance's Unselected art */
+static int get_unselected_art(void) {
+	return CFG_getUnselectedArt();
+}
+static void set_unselected_art(int v) {
+	CFG_setUnselectedArt(v);
+}
+static void reset_unselected_art(void) {
+	CFG_setUnselectedArt(CFG_DEFAULT_UNSELECTEDART);
 }
 
 /* Consoles background: what draws behind the Consoles tab */
@@ -1383,7 +1438,7 @@ static void init_about_info(void) {
 
 #define MAX_APPEARANCE_ITEMS 28
 #define MAX_LAYOUTS_ITEMS 14	 // the root: 12 rows
-#define MAX_LAYOUTS_SUB_ITEMS 14 // a Layouts page's rows (the Games page has the most: 12)
+#define MAX_LAYOUTS_SUB_ITEMS 14 // a Layouts page's rows (the Home and Games pages have the most: 12)
 #define MAX_DISPLAY_ITEMS 8
 #define MAX_SYSTEM_ITEMS 28
 #define MAX_FN_ITEMS 20
@@ -1974,19 +2029,36 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// the row just added: its short description, under it when the whole one doesn't fit
 #define LAYOUTS_SHORT(_items, _text) (_items[idx - 1].desc_short = (_text))
 
-	// Home: Visible, Layout; INFO
+	// Home: Visible, Layout; GRID (Art type) and SHELVES while Home is a Grid; INFO
 	idx = 0;
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Visible", "Show the Home tab. It still shows when no other tab does.",
 					 show_home);
 	LAYOUTS_ROW(
 		layouts_home_items, "Layout",
-		"List: Continue, games and tools in one list. Grid: Continue beside tools, games below. Carousel: games in a row, tools below. Minimal: big names, the selected one lit.",
+		"List: Continue, games and tools in one list. Grid: Continue, this month's cards, your games and shelves. Carousel: games in a row, tools below. Minimal: big names, the selected one lit.",
 		home_style_labels, HOME_STYLE_COUNT, home_style_values, get_home_style, set_home_style, reset_home_style);
 	LAYOUTS_HELP_ONLY(layouts_home_items);
+	home_grid_label = &layouts_home_items[idx];
+	LAYOUTS_LABEL(layouts_home_items, "Grid");
+	home_art_item = &layouts_home_items[idx];
+	LAYOUTS_ROW(layouts_home_items, "Art type", "The games' pictures on Grid: Square, or Landscape, twice as wide.",
+				home_art_labels, HOME_GRID_ART_COUNT, home_art_values, get_home_art, set_home_art, reset_home_art);
+	home_shelves_label = &layouts_home_items[idx];
+	LAYOUTS_LABEL(layouts_home_items, "Shelves");
+	home_shelf_item[HOME_SHELF_MOST_PLAYED] = &layouts_home_items[idx];
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Most played", "The games you played longest, after the pinned games.",
+					 shelf_most_played);
+	home_shelf_item[HOME_SHELF_NOT_STARTED] = &layouts_home_items[idx];
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Not started", "Games you have never played, a new few each day.",
+					 shelf_not_started);
+	home_shelf_item[HOME_SHELF_PICK_UP] = &layouts_home_items[idx];
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Pick up again", "Games you played a lot but not in the last two weeks.",
+					 shelf_pick_up);
 	LAYOUTS_LABEL(layouts_home_items, "Info");
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Achievements", "A game's achievements on Home.", home_info_ach);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Play time", "A game's play time on Home.", home_info_time);
-	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "Home's strip of this month's play.", home_stats);
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "This month's play: Grid's two cards, the other layouts' strip.",
+					 home_stats);
 	init_page(&layouts_home_page, "Layouts | Home", layouts_home_items, idx, 0);
 
 	// Games: Visible, Layout; the layout's options under its name; PAGE TITLE; INFO. Hidden, only the tab goes: every
@@ -2202,9 +2274,19 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show 24h time format", "Show clock in the 24hrs time format",
 		on_off_labels, 2, on_off_values, get_clock24h, set_clock24h, reset_clock24h);
-	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Grid selection ring", "A ring in the Main color around the selected item in every Grid layout.",
+	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
+		"Grid selection ring",
+		"A ring in the Main color around the selected item in every Grid layout. Home's Grid rings it whatever this says, unless Unselected art is Greyscale: in colour, nothing else marks the selection.",
 		on_off_labels, 2, on_off_values, get_grid_ring, set_grid_ring, reset_grid_ring);
+	appearance_items[idx].desc_short = "A ring in the Main color around the selected item.";
+	idx++;
+	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
+		"Unselected art",
+		"How Home's Grid draws the game pictures that are not selected. Row focus: the row you are on in colour, the others in grey. Full colour: every picture in colour. Greyscale: every picture but the selected one in grey. Tools, stats and text always stay in colour.",
+		unselected_art_labels, UNSELECTED_ART_COUNT, unselected_art_values, get_unselected_art, set_unselected_art,
+		reset_unselected_art);
+	appearance_items[idx].desc_short = "How Home's Grid draws the pictures not selected.";
+	idx++;
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show menu animations", "Enable or disable menu animations",
 		on_off_labels, 2, on_off_values, get_menu_animations, set_menu_animations, reset_menu_animations);

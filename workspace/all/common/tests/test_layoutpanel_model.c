@@ -55,8 +55,10 @@ static void test_rows(void) {
 	rows_are(LP_PAGE_TOOLS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT}, 2, "Tools Carousel");
 	rows_are(LP_PAGE_COLLECTIONS, MENU_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT}, 1, "Collections List (no List art)");
 	rows_are(LP_PAGE_CONSOLES, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "Consoles Grid");
-	for (int s = 0; s < HOME_STYLE_COUNT; s++)
-		rows_are(LP_PAGE_HOME, s, (LPRow[]){LP_ROW_LAYOUT}, 1, "Home any");
+	rows_are(LP_PAGE_HOME, HOME_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_HOME_ART}, 2, "Home Grid");
+	rows_are(LP_PAGE_HOME, HOME_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT}, 1, "Home List");
+	rows_are(LP_PAGE_HOME, HOME_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT}, 1, "Home Carousel");
+	rows_are(LP_PAGE_HOME, HOME_STYLE_MINIMAL, (LPRow[]){LP_ROW_LAYOUT}, 1, "Home Minimal");
 }
 
 static void test_step(void) {
@@ -90,6 +92,11 @@ static void test_values(void) {
 	n = LayoutPanel_values(LP_PAGE_HOME, LP_ROW_LAYOUT, v, l);
 	ints_are(v, n, (int[]){HOME_STYLE_LIST, HOME_STYLE_GRID, HOME_STYLE_CAROUSEL, HOME_STYLE_MINIMAL}, 4, "Home layouts");
 	assert(!strcmp(l[0], "List") && !strcmp(l[3], "Minimal"));
+	n = LayoutPanel_values(LP_PAGE_HOME, LP_ROW_HOME_ART, v, l);
+	ints_are(v, n, (int[]){HOME_GRID_ART_SQUARE, HOME_GRID_ART_LANDSCAPE}, 2, "Home's Art type");
+	assert(!strcmp(l[0], "Square") && !strcmp(l[1], "Landscape"));
+	assert(LayoutPanel_indexOf(LP_PAGE_HOME, LP_ROW_HOME_ART, HOME_GRID_ART_LANDSCAPE) == 1);
+	assert(LayoutPanel_indexOf(LP_PAGE_HOME, LP_ROW_HOME_ART, 7) == 0);
 	n = LayoutPanel_values(LP_PAGE_GAMELISTS, LP_ROW_LAYOUT, NULL, l);
 	assert(n == 5 && !strcmp(l[3], "Backdrop"));
 
@@ -101,6 +108,7 @@ static void test_values(void) {
 	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_ORIENT), "Orientation"));
 	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_LIST_ART), "List art"));
 	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_BACKDROP_ART), "Backdrop art"));
+	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_HOME_ART), "Art type"));
 
 	assert(LayoutPanel_glyphStyle(LP_PAGE_HOME, HOME_STYLE_LIST) == MENU_STYLE_LIST);
 	assert(LayoutPanel_glyphStyle(LP_PAGE_HOME, HOME_STYLE_GRID) == MENU_STYLE_GRID);

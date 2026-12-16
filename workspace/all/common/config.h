@@ -83,8 +83,26 @@ enum { BACKDROP_ART_BOXART3D = 0,
 	   BACKDROP_ART_WHEEL = 2,
 	   BACKDROP_ART_COUNT };
 
+// How Home's Grid draws the game pictures that are not selected (Appearance > Unselected art): Row focus, the
+// selection's row in colour and the others in grey; Full colour, every picture in colour; Greyscale, every picture but
+// the selected one in grey. Stored as unselectedArt=; never renumber.
+enum { UNSELECTED_ART_ROW_FOCUS = 0,
+	   UNSELECTED_ART_FULL_COLOUR,
+	   UNSELECTED_ART_GREYSCALE,
+	   UNSELECTED_ART_COUNT };
+
 // Main menu tab and game list layout styles (MENU_STYLE_*), their defaults and the stored-value mapping.
 #include "menustyle_model.h"
+// Home's shelves in page order (also the index of their Layouts > Home rows): Most played, Not started, Pick up again.
+enum { HOME_SHELF_MOST_PLAYED = 0,
+	   HOME_SHELF_NOT_STARTED,
+	   HOME_SHELF_PICK_UP,
+	   HOME_SHELF_COUNT };
+// Home Grid's game pictures (Layouts > Home > Art type): square tiles, or landscape ones two to a square's width.
+// Stored as homeGridArt=; never renumber.
+enum { HOME_GRID_ART_SQUARE = 0,
+	   HOME_GRID_ART_LANDSCAPE,
+	   HOME_GRID_ART_COUNT };
 // Main menu style categories; MenuTabs_styleCategory (menutabs.h) maps a tab to one (Home and Games have none: Games
 // takes the game lists' layout).
 enum { MENU_CAT_CONSOLES = 0,
@@ -185,14 +203,17 @@ typedef struct
 
 	// Layouts: a file without one of these keys carries it over from extraInfo / pagetitle /
 	// buttonhints while it is read (CFG_init)
-	bool showGames;					// the Games tab (Layouts > Games > Visible)
-	bool tabsShow;					// the tab words (Layouts > Top row > Tabs)
-	bool titleName;					// a game list's title, its name part (Layouts > Games > PAGE TITLE: Name)
-	bool titleCount;				// a game list's title, its place part (Layouts > Games > PAGE TITLE: Count)
-	bool homeStats;					// Home's stats strip (Layouts > Home > INFO: Stats)
-	bool infoAch[INFO_PAGE_COUNT];	// per page (InfoPage), the achievements info (INFO: Achievements)
-	bool infoTime[INFO_PAGE_COUNT]; // per page (InfoPage), the play time info (INFO: Play time)
-	bool aResumes;					// A on a game with a save state resumes it (System > A resumes)
+	bool showGames;					  // the Games tab (Layouts > Games > Visible)
+	bool tabsShow;					  // the tab words (Layouts > Top row > Tabs)
+	bool titleName;					  // a game list's title, its name part (Layouts > Games > PAGE TITLE: Name)
+	bool titleCount;				  // a game list's title, its place part (Layouts > Games > PAGE TITLE: Count)
+	bool homeStats;					  // Home's stats strip (Layouts > Home > INFO: Stats)
+	int homeGridArt;				  // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
+	bool homeShelf[HOME_SHELF_COUNT]; // per HOME_SHELF_*, the shelf shows on Home's Grid (Layouts > Home)
+	int unselectedArt;				  // UNSELECTED_ART_*: the Grid's unselected pictures (Appearance > Unselected art)
+	bool infoAch[INFO_PAGE_COUNT];	  // per page (InfoPage), the achievements info (INFO: Achievements)
+	bool infoTime[INFO_PAGE_COUNT];	  // per page (InfoPage), the play time info (INFO: Play time)
+	bool aResumes;					  // A on a game with a save state resumes it (System > A resumes)
 
 	// F1/F2 tool shortcuts (Brick family): SD-relative path of the tool pak
 	// the key launches from the menus ("" = disabled), e.g. "/Tools/Files.pak"
@@ -320,6 +341,9 @@ typedef struct
 #define CFG_DEFAULT_TITLENAME true
 #define CFG_DEFAULT_TITLECOUNT true
 #define CFG_DEFAULT_HOMESTATS true
+#define CFG_DEFAULT_HOMEGRIDART HOME_GRID_ART_SQUARE
+#define CFG_DEFAULT_HOMESHELF true
+#define CFG_DEFAULT_UNSELECTEDART UNSELECTED_ART_ROW_FOCUS
 #define CFG_DEFAULT_INFOACH true
 #define CFG_DEFAULT_INFOTIME true
 #define CFG_DEFAULT_ARESUMES true
@@ -458,6 +482,18 @@ void CFG_setTitleCount(bool show);
 // Home's stats strip (Layouts > Home > INFO: Stats; key homeStats=). A file without it takes pagetitle=.
 bool CFG_getHomeStats(void);
 void CFG_setHomeStats(bool show);
+// Home Grid's game pictures, HOME_GRID_ART_* (Layouts > Home > Art type; key homeGridArt=). An out-of-range value
+// reads as Square.
+int CFG_getHomeGridArt(void);
+void CFG_setHomeGridArt(int art);
+// Home Grid's shelves, by HOME_SHELF_* (Layouts > Home; keys homeShelfMostPlayed=, homeShelfNotStarted=,
+// homeShelfPickUp=). An out-of-range shelf reads as hidden.
+bool CFG_getHomeShelf(int shelf);
+void CFG_setHomeShelf(int shelf, bool show);
+// How Home's Grid draws the pictures that are not selected, UNSELECTED_ART_* (Appearance > Unselected art; key
+// unselectedArt=). An out-of-range value reads as Row focus.
+int CFG_getUnselectedArt(void);
+void CFG_setUnselectedArt(int mode);
 // A page's INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Achievements, Play time; keys homeInfoAch=,
 // homeInfoTime=, gamesInfoAch=, ...). A file without one takes extraInfo=.
 bool CFG_getInfoAch(InfoPage page);

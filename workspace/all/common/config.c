@@ -30,6 +30,9 @@ static const char* menu_orient_keys[MENU_CAT_COUNT] = {
 // minuisettings.txt keys for the per-page INFO toggles, indexed by INFO_PAGE_*.
 static const char* info_ach_keys[INFO_PAGE_COUNT] = {"homeInfoAch", "gamesInfoAch", "switcherInfoAch"};
 static const char* info_time_keys[INFO_PAGE_COUNT] = {"homeInfoTime", "gamesInfoTime", "switcherInfoTime"};
+// minuisettings.txt keys for Home's shelf toggles, indexed by HOME_SHELF_*.
+static const char* home_shelf_keys[HOME_SHELF_COUNT] = {"homeShelfMostPlayed", "homeShelfNotStarted",
+														"homeShelfPickUp"};
 
 // The settings file: $SHARED_USERDATA_PATH (what launch.sh exports), else the compile-time path. Read and written
 // at the same place.
@@ -99,6 +102,9 @@ void CFG_defaults(NextUISettings* cfg) {
 		.titleName = CFG_DEFAULT_TITLENAME,
 		.titleCount = CFG_DEFAULT_TITLECOUNT,
 		.homeStats = CFG_DEFAULT_HOMESTATS,
+		.homeGridArt = CFG_DEFAULT_HOMEGRIDART,
+		.homeShelf = {CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF},
+		.unselectedArt = CFG_DEFAULT_UNSELECTEDART,
 		.infoAch = {CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH},
 		.infoTime = {CFG_DEFAULT_INFOTIME, CFG_DEFAULT_INFOTIME, CFG_DEFAULT_INFOTIME},
 		.aResumes = CFG_DEFAULT_ARESUMES,
@@ -382,6 +388,27 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 				CFG_setHomeStats((bool)temp_value);
 				seenHomeStats = true;
 				continue;
+			}
+			if (sscanf(line, "homeGridArt=%i", &temp_value) == 1) {
+				CFG_setHomeGridArt(temp_value);
+				continue;
+			}
+			if (sscanf(line, "unselectedArt=%i", &temp_value) == 1) {
+				CFG_setUnselectedArt(temp_value);
+				continue;
+			}
+			{
+				bool matched = false;
+				for (int i = 0; i < HOME_SHELF_COUNT && !matched; i++) {
+					char fmt[48];
+					snprintf(fmt, sizeof(fmt), "%s=%%i", home_shelf_keys[i]);
+					if (sscanf(line, fmt, &temp_value) == 1) {
+						CFG_setHomeShelf(i, (bool)temp_value);
+						matched = true;
+					}
+				}
+				if (matched)
+					continue;
 			}
 			{
 				bool matched = false;
@@ -891,6 +918,38 @@ bool CFG_getHomeStats(void) {
 
 void CFG_setHomeStats(bool show) {
 	settings.homeStats = show;
+	CFG_sync();
+}
+
+int CFG_getHomeGridArt(void) {
+	int art = settings.homeGridArt;
+	return (art < HOME_GRID_ART_SQUARE || art >= HOME_GRID_ART_COUNT) ? CFG_DEFAULT_HOMEGRIDART : art;
+}
+
+void CFG_setHomeGridArt(int art) {
+	settings.homeGridArt = (art < HOME_GRID_ART_SQUARE || art >= HOME_GRID_ART_COUNT) ? CFG_DEFAULT_HOMEGRIDART : art;
+	CFG_sync();
+}
+
+bool CFG_getHomeShelf(int shelf) {
+	return (unsigned)shelf < HOME_SHELF_COUNT ? settings.homeShelf[shelf] : false;
+}
+
+void CFG_setHomeShelf(int shelf, bool show) {
+	if ((unsigned)shelf >= HOME_SHELF_COUNT)
+		return;
+	settings.homeShelf[shelf] = show;
+	CFG_sync();
+}
+
+int CFG_getUnselectedArt(void) {
+	int mode = settings.unselectedArt;
+	return (mode < UNSELECTED_ART_ROW_FOCUS || mode >= UNSELECTED_ART_COUNT) ? CFG_DEFAULT_UNSELECTEDART : mode;
+}
+
+void CFG_setUnselectedArt(int mode) {
+	settings.unselectedArt =
+		(mode < UNSELECTED_ART_ROW_FOCUS || mode >= UNSELECTED_ART_COUNT) ? CFG_DEFAULT_UNSELECTEDART : mode;
 	CFG_sync();
 }
 
@@ -1552,6 +1611,16 @@ void CFG_get(const char* key, char* value) {
 		sprintf(value, "%i", CFG_getTitleCount());
 	} else if (strcmp(key, "homeStats") == 0) {
 		sprintf(value, "%i", CFG_getHomeStats());
+	} else if (strcmp(key, "homeGridArt") == 0) {
+		sprintf(value, "%i", CFG_getHomeGridArt());
+	} else if (strcmp(key, "homeShelfMostPlayed") == 0) {
+		sprintf(value, "%i", CFG_getHomeShelf(HOME_SHELF_MOST_PLAYED));
+	} else if (strcmp(key, "homeShelfNotStarted") == 0) {
+		sprintf(value, "%i", CFG_getHomeShelf(HOME_SHELF_NOT_STARTED));
+	} else if (strcmp(key, "homeShelfPickUp") == 0) {
+		sprintf(value, "%i", CFG_getHomeShelf(HOME_SHELF_PICK_UP));
+	} else if (strcmp(key, "unselectedArt") == 0) {
+		sprintf(value, "%i", CFG_getUnselectedArt());
 	} else if (strcmp(key, "aResumes") == 0) {
 		sprintf(value, "%i", CFG_getAResumes());
 	} else if (strcmp(key, "gridRing") == 0) {
@@ -1664,6 +1733,10 @@ static int CFG_serialize(char* buf, size_t cap) {
 	EMIT("titleName=%i\n", settings.titleName);
 	EMIT("titleCount=%i\n", settings.titleCount);
 	EMIT("homeStats=%i\n", settings.homeStats);
+	EMIT("homeGridArt=%i\n", settings.homeGridArt);
+	for (int i = 0; i < HOME_SHELF_COUNT; i++)
+		EMIT("%s=%i\n", home_shelf_keys[i], settings.homeShelf[i]);
+	EMIT("unselectedArt=%i\n", settings.unselectedArt);
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
 		EMIT("%s=%i\n", info_ach_keys[p], settings.infoAch[p]);
 		EMIT("%s=%i\n", info_time_keys[p], settings.infoTime[p]);
@@ -1929,6 +2002,10 @@ void CFG_print(void) {
 	printf("\t\"titleName\": %i,\n", settings.titleName);
 	printf("\t\"titleCount\": %i,\n", settings.titleCount);
 	printf("\t\"homeStats\": %i,\n", settings.homeStats);
+	printf("\t\"homeGridArt\": %i,\n", settings.homeGridArt);
+	for (int i = 0; i < HOME_SHELF_COUNT; i++)
+		printf("\t\"%s\": %i,\n", home_shelf_keys[i], settings.homeShelf[i]);
+	printf("\t\"unselectedArt\": %i,\n", settings.unselectedArt);
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
 		printf("\t\"%s\": %i,\n", info_ach_keys[p], settings.infoAch[p]);
 		printf("\t\"%s\": %i,\n", info_time_keys[p], settings.infoTime[p]);

@@ -215,6 +215,30 @@ int main(void) {
 	// the old keys keep their own values (on) and do not undo the new ones
 	CHECK(CFG_getExtraInfo() && CFG_getPageTitle() && CFG_getButtonHints(), "the old keys stay as written");
 
+	// Home Grid's keys: defaults without them, read back, out-of-range values read as the defaults
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_SQUARE && CFG_getUnselectedArt() == UNSELECTED_ART_ROW_FOCUS &&
+			  CFG_getHomeShelf(HOME_SHELF_MOST_PLAYED) && CFG_getHomeShelf(HOME_SHELF_NOT_STARTED) &&
+			  CFG_getHomeShelf(HOME_SHELF_PICK_UP) && !CFG_getHomeShelf(HOME_SHELF_COUNT) && !CFG_getHomeShelf(-1),
+		  "Home Grid keys: defaults");
+	write_settings("homeGridArt=1\nunselectedArt=2\nhomeShelfNotStarted=0\nhomeShelfPickUp=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_LANDSCAPE && CFG_getUnselectedArt() == UNSELECTED_ART_GREYSCALE &&
+			  CFG_getHomeShelf(HOME_SHELF_MOST_PLAYED) && !CFG_getHomeShelf(HOME_SHELF_NOT_STARTED) &&
+			  !CFG_getHomeShelf(HOME_SHELF_PICK_UP),
+		  "Home Grid keys: read from the file");
+	CFG_setShowClock(false);
+	merged = slurp();
+	CHECK(count_key(merged, "homeGridArt=1") == 1 && count_key(merged, "unselectedArt=2") == 1 &&
+			  count_key(merged, "homeShelfMostPlayed=1") == 1 && count_key(merged, "homeShelfNotStarted=0") == 1 &&
+			  count_key(merged, "homeShelfPickUp=0") == 1,
+		  "Home Grid keys: written back once");
+	write_settings("homeGridArt=7\nunselectedArt=-1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_SQUARE && CFG_getUnselectedArt() == UNSELECTED_ART_ROW_FOCUS,
+		  "Home Grid keys: out of range reads as the default");
+
 	free(canon);
 	unlink(path);
 	rmdir(dir);
