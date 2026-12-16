@@ -85,6 +85,9 @@ bool GameList_prefetchIdle(Uint32 deadline);
 // Invalidate the folder-background cache so the next render reloads it.
 // Call when another screen clears the shared background surface.
 void GameList_invalidateBackground(void);
+// Bumped whenever a game's art changes on the card (a fetch landing, a delete, a rename, Refresh games), so a picture
+// remembered for a row (Home's List art) is looked up again even though the row and its list stayed.
+unsigned GameList_listArtEpoch(void);
 
 // Run an options-menu action selected in the overlay (a MENU_ID_* of menu_items_model.h). Called by nextui.c when
 // ContextMenu returns SELECTED.

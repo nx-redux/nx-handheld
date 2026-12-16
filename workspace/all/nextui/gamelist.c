@@ -129,6 +129,10 @@ static void listArtForget(void) {
 	list_art_epoch++;
 }
 
+unsigned GameList_listArtEpoch(void) {
+	return list_art_epoch;
+}
+
 void GameList_invalidateBackground(void) {
 	// force resolveAndLoadBackground to reload next render — call this whenever
 	// something else (eg. Search) clears the shared folder background, otherwise

@@ -3425,19 +3425,21 @@ bool Home_listArtPath(char* out, size_t size) {
 	if (!e || t->kind == HOME_TILE_TOOL || plainDir(t))
 		return false;
 	const char* preview = t->kind == HOME_TILE_CONTINUE ? cont_preview : "";
-	// Remembered while the row, the setting, the rows and Continue's preview stay: a box art lookup is 2-6 stats and
-	// the List redraws every frame of a glide or marquee
+	// Remembered while the row, the setting, the rows, Continue's preview and the card's art stay: a box art lookup is
+	// 2-6 stats and the List redraws every frame of a glide or marquee
 	static char last_rom[MAX_PATH], last_preview[MAX_PATH], last_out[MAX_PATH];
-	static unsigned last_serial;
+	static unsigned last_serial, last_epoch;
 	static int last_art = -1;
 	static bool last_fit;
-	if (last_art != art || last_serial != hl_dir.serial || strcmp(last_rom, e->path) != 0 ||
+	unsigned epoch = GameList_listArtEpoch();
+	if (last_art != art || last_serial != hl_dir.serial || last_epoch != epoch || strcmp(last_rom, e->path) != 0 ||
 		strcmp(last_preview, preview) != 0) {
 		last_fit = art != GAME_LIST_ART_SCREENSHOT && ROM_findListArt(e->path, art, last_out, sizeof(last_out));
 		if (!last_fit) // Continue's resume frame, the screenshot, else the abstract picture, behind the rows
 			HomeArt_listPath(e->path, preview[0] ? preview : NULL, last_out, sizeof(last_out));
 		last_art = art;
 		last_serial = hl_dir.serial;
+		last_epoch = epoch;
 		snprintf(last_rom, sizeof(last_rom), "%s", e->path);
 		snprintf(last_preview, sizeof(last_preview), "%s", preview);
 	}
