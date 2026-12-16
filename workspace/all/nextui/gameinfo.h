@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include <time.h>
 
-#include "config.h" // InfoPage
+#include "config.h"		// InfoPage
+#include "play_cands.h" // PlayCands_visit
 
 typedef struct {
 	bool has_time;
@@ -14,6 +15,11 @@ typedef struct {
 	int unlocked, total;
 	char next[128];
 } GameInfo;
+
+// Visits the paths a game's play may be logged under, GameInfo's own lookup order (play_cands.h), checking the card
+// only as far as needed. is_file: the caller knows path is not a directory (a ROM index row), so no folder game's file
+// is looked for. Any thread: it keeps no state.
+bool GameInfo_eachPlayCandidate(const char* path, bool is_file, PlayCands_visit visit, void* ctx);
 
 void GameInfo_init(void); // starts the worker; loads nothing yet
 void GameInfo_quit(void); // stops and joins the worker

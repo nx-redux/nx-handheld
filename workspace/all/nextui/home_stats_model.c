@@ -92,10 +92,11 @@ void HomeStats_compute(const HomeSession* s, int n, long long now, HomeStats* ou
 			g->group = s[k].group;
 		}
 		g->seconds += secs;
-		if (end >= g->last) { // the title of the most recent session
+		if (end >= g->last) { // the title and path of the most recent session
 			g->last = end;
 			strncpy(g->title, s[k].title, sizeof(g->title) - 1);
 			g->title[sizeof(g->title) - 1] = '\0';
+			snprintf(g->path, sizeof(g->path), "%.*s", (int)sizeof(s[k].path) - 1, s[k].path); // bounded
 		}
 	}
 
@@ -128,15 +129,25 @@ bool HomeStats_keyEqual(const HomeStatsKey* x, const HomeStatsKey* y) {
 		   sigEqual(x->games, y->games) && sigEqual(x->sessions, y->sessions);
 }
 
-#define HOME_CACHE_MAGIC "homestats 2" // 2: the calendar month (1: the 35-day heatmap window)
+#define HOME_CACHE_MAGIC "homestats 3" // an older file lacks the top's path: a miss, recomputed once
 
 // Format, one item per line:
-//   homestats 2
+//   homestats 3
 //   key <day> <signed_in> <db> <journal> <confirmed> <games> <sessions>   (each sig = two numbers)
 //   stats <window_start> <today> <total> <unlocks> <ntop>
 //   days <35 numbers>
-//   top <group> <seconds> <last> <title to end of line>   (ntop lines)
+//   top <group> <seconds> <last> <title to end of line>   (ntop lines, each followed by its path)
+//   path <rom path to end of line>
 //   end
+// One entry per line: a line break in a title or path becomes a space.
+static void oneLine(const char* s, char* out, size_t size) {
+	snprintf(out, size, "%s", s);
+	for (char* c = out; *c; c++) {
+		if (*c == '\n' || *c == '\r')
+			*c = ' ';
+	}
+}
+
 size_t HomeStats_format(const HomeStatsKey* key, const HomeStats* st, char* buf, size_t size) {
 	if (!st->ready || size == 0)
 		return 0;
@@ -157,13 +168,10 @@ size_t HomeStats_format(const HomeStatsKey* key, const HomeStats* st, char* buf,
 		APPEND(" %d", st->days[i]);
 	APPEND("\n");
 	for (int i = 0; i < st->ntop; i++) {
-		char title[sizeof(st->top[i].title)];
-		snprintf(title, sizeof(title), "%s", st->top[i].title);
-		for (char* c = title; *c; c++) {
-			if (*c == '\n' || *c == '\r')
-				*c = ' '; // one line per entry
-		}
-		APPEND("top %d %d %lld %s\n", st->top[i].group, st->top[i].seconds, st->top[i].last, title);
+		char title[sizeof(st->top[i].title)], path[sizeof(st->top[i].path)];
+		oneLine(st->top[i].title, title, sizeof(title));
+		oneLine(st->top[i].path, path, sizeof(path));
+		APPEND("top %d %d %lld %s\npath %s\n", st->top[i].group, st->top[i].seconds, st->top[i].last, title, path);
 	}
 	APPEND("end\n");
 #undef APPEND
@@ -188,7 +196,7 @@ static bool nextLine(const char** text, char* line, size_t size) {
 bool HomeStats_parse(const char* text, const HomeStatsKey* key, HomeStats* out) {
 	if (!text)
 		return false;
-	char line[512];
+	char line[HOME_PATH_MAX + 16];
 	if (!nextLine(&text, line, sizeof(line)) || strcmp(line, HOME_CACHE_MAGIC) != 0)
 		return false;
 
@@ -229,6 +237,10 @@ bool HomeStats_parse(const char* text, const HomeStatsKey* key, HomeStats* out) 
 			sscanf(line, "top %d %d %lld %n", &t->group, &t->seconds, &t->last, &title_at) != 3 || title_at == 0)
 			return false;
 		snprintf(t->title, sizeof(t->title), "%s", line + title_at);
+		if (!nextLine(&text, line, sizeof(line)) || strncmp(line, "path ", 5) != 0 ||
+			strlen(line + 5) >= sizeof(t->path))
+			return false;
+		snprintf(t->path, sizeof(t->path), "%s", line + 5);
 	}
 	if (!nextLine(&text, line, sizeof(line)) || strcmp(line, "end") != 0)
 		return false;
@@ -246,4 +258,52 @@ int HomeStats_shadeAlpha(int seconds) {
 	if (seconds < 2 * 3600)
 		return 115; // 45%
 	return 204;		// 80%
+}
+
+int HomeStats_monthDays(long long window_start) {
+	time_t tt = (time_t)window_start;
+	struct tm tm;
+	localtime_r(&tt, &tm);
+	tm.tm_mon += 1;
+	tm.tm_mday = 0; // the day before the next month's 1st: this month's last
+	tm.tm_hour = 12;
+	tm.tm_min = tm.tm_sec = 0;
+	tm.tm_isdst = -1;
+	mktime(&tm);
+	return tm.tm_mday;
+}
+
+int HomeStats_daysPlayed(const HomeStats* st) {
+	int n = 0;
+	for (int i = 0; i <= st->today && i < HOME_DAYS; i++)
+		n += st->days[i] > 0;
+	return n;
+}
+
+static int alpha255(float a) {
+	if (a > 1)
+		a = 1;
+	return (int)(a * 255 + 0.5f);
+}
+
+int HomeStats_cellAlpha(const HomeStats* st, int i, bool lit, bool* accent) {
+	*accent = false;
+	if (i < 0 || i >= HOME_DAYS)
+		return 0;
+	if (i > st->today)
+		return alpha255(0.07f);
+	if (i == st->today) {
+		*accent = lit;
+		return alpha255(lit ? 1.0f : 0.5f);
+	}
+	if (st->days[i] <= 0)
+		return alpha255(0.10f);
+	int longest = 0;
+	for (int k = 0; k <= st->today && k < HOME_DAYS; k++) {
+		if (st->days[k] > longest)
+			longest = st->days[k];
+	}
+	float a = 0.16f + 0.18f * st->days[i] / longest; // the longest day shows brightest
+	*accent = lit;
+	return alpha255(lit ? 3 * a : a);
 }

@@ -76,6 +76,7 @@ static bool loadSessions(long long window_start, HomeSession** out, int* count) 
 				pathStem(path, s->title, sizeof(s->title));
 			else
 				s->title[0] = '\0';
+			snprintf(s->path, sizeof(s->path), "%s", path ? path : "");
 			s->start = sqlite3_column_int64(stmt, 3);
 			s->end = sqlite3_column_type(stmt, 4) == SQLITE_NULL
 						 ? 0
@@ -186,6 +187,7 @@ static HomeStats result;		  // the latest published result
 static HomeStatsKey result_key;	  // the inputs `result` was computed from (worker thread only)
 static bool result_keyed = false; // result_key is valid: `result` is current for it (worker thread only)
 static SDL_atomic_t loaded;
+static SDL_atomic_t gen;		 // bumped whenever `result` changes (HomeStats_gen)
 static SDL_atomic_t cancel_scan; // set by quit: the RA scan stops before the next cached hash
 
 static bool scanCancelled(void) {
@@ -220,6 +222,7 @@ static void* workerMain(void* arg) {
 			result_keyed = true;
 			pthread_mutex_lock(&lock);
 			result = cached;
+			SDL_AtomicIncRef(&gen);
 			SDL_AtomicSet(&loaded, 1);
 			continue;
 		}
@@ -247,6 +250,7 @@ static void* workerMain(void* arg) {
 		// a DB error (e.g. SQLITE_BUSY past the timeout) keeps the previous result; the next request retries
 		if (!scan_failed && (ok || !have_result)) {
 			result = stats;
+			SDL_AtomicIncRef(&gen);
 			SDL_AtomicSet(&loaded, 1);
 		}
 	}
@@ -274,6 +278,7 @@ void HomeStats_init(void) {
 	pending = false;
 	SDL_AtomicSet(&cancel_scan, 0);
 	memset(&result, 0, sizeof(result));
+	SDL_AtomicIncRef(&gen);
 	result_keyed = false;
 	SDL_AtomicSet(&loaded, 0);
 	worker_running = pthread_create(&worker, NULL, workerMain, NULL) == 0;
@@ -305,6 +310,10 @@ bool HomeStats_get(HomeStats* out) {
 	*out = result;
 	pthread_mutex_unlock(&lock);
 	return out->ready;
+}
+
+unsigned HomeStats_gen(void) {
+	return (unsigned)SDL_AtomicGet(&gen);
 }
 
 bool HomeStats_checkAsyncLoaded(void) {
