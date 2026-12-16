@@ -23,8 +23,9 @@ typedef struct {
 	unsigned long last_at; // the previous step (0: never stepped)
 } TriggerJump;
 
-// One frame: l2 / r2 are the triggers' pressed state now, or pressed since the last step (the caller feeds
-// "pressed || just pressed", so a press and release between two steps is a hold this step and a tap the next). Returns -1 (L2: previous letter), +1 (R2: next), else 0.
+// One frame: l2 / r2 are the triggers' pressed state now, or pressed since the last step (the caller feeds "pressed ||
+// just pressed", so a press and release between two steps is a hold this step and a tap the next). Returns -1 (L2:
+// previous letter), +1 (R2: next), else 0.
 static inline int TriggerJump_step(TriggerJump* s, bool l2, bool r2, unsigned long now, unsigned long delay,
 								   unsigned long interval) {
 	if (s->last_at && now - s->last_at > TRIGGER_JUMP_STALE_MS)

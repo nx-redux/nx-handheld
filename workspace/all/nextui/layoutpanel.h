@@ -1,11 +1,11 @@
 #ifndef LAYOUTPANEL_H
 #define LAYOUTPANEL_H
 
-// The in-menu Layout panel (MENU > THIS PAGE > Layout; spec 2026-12-15-redesign-p1-options-lists-design.md §7): a
-// compact panel under the top bar at the right, on the modal grey over a 70% black fade, with a row of layout glyph
-// cells for the page and the chosen layout's value rows (layoutpanel_model.h). UP / DOWN move between the cells and
-// the rows, LEFT / RIGHT change the value at once (written through CFG_set*, the page re-laid out under the panel:
-// GameList_layoutChanged), B, MENU or A close it. While it is open it takes every key (gamelist.c routes them here).
+// The in-menu Layout panel (MENU > THIS PAGE > Layout): a compact panel under the top bar at the right, on the modal
+// grey over a 70% black fade, with a row of layout glyph cells for the page and the chosen layout's value rows
+// (layoutpanel_model.h). UP / DOWN move between the cells and the rows, LEFT / RIGHT change the value at once (written
+// through CFG_set*, the page re-laid out under the panel: GameList_layoutChanged), B, MENU or A close it. While it is
+// open it takes every key (gamelist.c routes them here).
 
 #include "sdl.h"
 #include <stdbool.h>

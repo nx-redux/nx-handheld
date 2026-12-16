@@ -39,7 +39,7 @@ static void test_split(void) {
 	// a single group of 12 rows at 9: never splits inside a group
 	headers_at(h, 12, (int[]){0}, 1);
 	assert(ContextMenu_splitColumns(h, 12, 9) == 12);
-	// no headers at all (today's menus): one column however long
+	// no headers at all: one column however long
 	headers_at(h, 16, (int[]){0}, 0);
 	assert(ContextMenu_splitColumns(h, 16, 9) == 16);
 	// ties: the earlier break (headers at 0,4,6, 10 rows: 4 -> 6, 6 -> 6)

@@ -1,10 +1,9 @@
 #ifndef LAYOUTPANEL_MODEL_H
 #define LAYOUTPANEL_MODEL_H
 
-// The in-menu Layout panel's content (spec 2026-12-15-redesign-p1-options-lists-design.md §7): which layout cells a
-// page offers and, for the chosen layout, which value rows follow, each row's values in the Settings > Layouts order
-// with the same words. Pure (config.h's enums only, no SDL, no settings file): host-tested by
-// common/tests/test_layoutpanel_model.c. layoutpanel.c reads and writes the settings.
+// The in-menu Layout panel's content: which layout cells a page offers and, for the chosen layout, which value rows
+// follow, each row's values in the Settings > Layouts order with the same words. Pure (config.h's enums only, no SDL,
+// no settings file): host-tested by common/tests/test_layoutpanel_model.c. layoutpanel.c reads and writes the settings.
 
 #include "config.h" // MENU_STYLE_*, HOME_STYLE_*, GAME_LIST_ART_*, BACKDROP_ART_* (menustyle_model.h)
 

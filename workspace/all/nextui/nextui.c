@@ -187,10 +187,10 @@ static SDL_Surface* cropBelowMenuBar(SDL_Surface* src, int bar_h) {
 	return out;
 }
 
-// A game list's title (LIST-LAYOUT §10.1): its own name (2026-10-06: no "Consoles |", "Collections |" or
-// "<console> |" before it), less the sorting prefix, into out, and the selection's place ("  3 / 15") into count,
-// drawn as the title's suffix, which the bar never cuts (a long name is cut instead). Layouts > Games > PAGE TITLE:
-// Name, Count (GameList_titleParts): the count alone is the title itself; both hidden leave "" (no title).
+// A game list's title (LIST-LAYOUT §10.1): its own name, with no tab or console prefix, less the sorting prefix, into
+// out, and the selection's place ("  3 / 15") into count, drawn as the title's suffix, which the bar never cuts (a long
+// name is cut instead). Layouts > Games > PAGE TITLE: Name, Count (GameList_titleParts): the count alone is the title
+// itself; both hidden leave "" (no title).
 static const char* listTitle(char* out, size_t size, char* count, size_t count_size) {
 	char* name = top->name;
 	trimSortingMeta(&name);

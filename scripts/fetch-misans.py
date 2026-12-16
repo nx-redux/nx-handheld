@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # fetch-misans.py <out dir>: downloads the MiSans UI fonts from Xiaomi and
-# writes font1.ttf (MiSans Semibold), font1-regular.ttf (MiSans Regular, the
-# Settings descriptions) and font1-arabic.ttf (MiSans Arabic Semibold) into
-# <out dir>.
+# writes font1.ttf (MiSans Semibold), font1-regular.ttf (MiSans Regular:
+# setting descriptions and the keyboard's keys) and font1-arabic.ttf (MiSans
+# Arabic Semibold) into <out dir>.
 #
 # MiSans may ship inside the release (Xiaomi's FAQ: embedding is allowed when
 # the software credits MiSans) but isn't committed to the repo, where each TTF

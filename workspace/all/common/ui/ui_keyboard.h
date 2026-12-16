@@ -13,8 +13,7 @@ char* UIKeyboard_open(const char* prompt);
 // prompts that edit an existing value such as Rename.
 char* UIKeyboard_openWith(const char* prompt, const char* initial);
 
-// UIKeyboard_openWith with the confirm key's word (NULL for "OK"), as
-// nx-mobile's prompts name it: "Search" for a search.
+// UIKeyboard_openWith with the confirm key's word (NULL for "OK"), e.g. "Search" for a search.
 char* UIKeyboard_openEx(const char* prompt, const char* initial, const char* confirm);
 
 #endif // UI_KEYBOARD_H

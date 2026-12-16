@@ -1,10 +1,9 @@
 #ifndef __KB_KEYS_H__
 #define __KB_KEYS_H__
 
-// The on-screen keyboard's keys and how the highlight moves on them (ui_keyboard.c), the same layout as nx-mobile's
-// NX keyboard (NxKeys.kt) minus its Paste key (no clipboard here). Header-only so it can be unit-tested on the host
-// without SDL: see tests/test_kb_keys.c. Both pages have the same five rows, so the highlight keeps its place when the
-// page flips.
+// The on-screen keyboard's keys and how the highlight moves on them (ui_keyboard.c). No Paste key (no clipboard here).
+// Header-only so it can be unit-tested on the host without SDL: see tests/test_kb_keys.c. Both pages have the same five
+// rows, so the highlight keeps its place when the page flips.
 
 typedef enum {
 	KB_KEY_CHAR,

@@ -1,7 +1,6 @@
-// Host test for config.c CFG_sync: the settings-file merge keeps every known
-// key (no fixed line-table cap: one used to stop saving keys past line 96),
-// keeps unknown lines verbatim and collapses duplicate known keys. Also CFG_init's carry-over of the redesign's
-// Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them.
+// Host test for config.c CFG_sync: the settings-file merge keeps every known key (no fixed line-table cap: one used to
+// stop saving keys past line 96), keeps unknown lines verbatim and collapses duplicate known keys. Also CFG_init's
+// carry-over of the per-page Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

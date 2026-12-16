@@ -161,7 +161,7 @@ int main(void) {
 	empty.selected = 3; // e.g. a scanner page between scans: kept for when its rows come back
 	assert(settings_page_settle(&empty) == -1 && empty.selected == 3);
 
-	// a page without labels behaves as before: plain wrap
+	// a page without labels: plain wrap
 	SettingItem plain[] = {
 		ITEM_BUTTON_INIT("X", NULL, NULL),
 		ITEM_BUTTON_INIT("Y", NULL, NULL),

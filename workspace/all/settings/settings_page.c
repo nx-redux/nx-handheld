@@ -96,7 +96,6 @@ void settings_item_sync(SettingItem* item) {
 	int val = item->get_value();
 
 	if (item->values) {
-		// Find matching value in values array
 		for (int i = 0; i < item->label_count; i++) {
 			if (item->values[i] == val) {
 				item->current_idx = i;
@@ -104,7 +103,6 @@ void settings_item_sync(SettingItem* item) {
 			}
 		}
 	} else {
-		// Direct mapping: idx = value
 		if (val >= 0 && val < item->label_count)
 			item->current_idx = val;
 	}

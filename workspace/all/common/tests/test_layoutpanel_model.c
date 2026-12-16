@@ -1,5 +1,4 @@
-// The in-menu Layout panel's cells and rows (nextui/layoutpanel_model.c): spec
-// 2026-12-15-redesign-p1-options-lists-design.md §7.
+// The in-menu Layout panel's cells and rows (nextui/layoutpanel_model.c).
 #include "../../nextui/layoutpanel_model.h"
 #include <assert.h>
 #include <stdio.h>

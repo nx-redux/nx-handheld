@@ -369,7 +369,7 @@ static void pick_initial_without_home_opens_first_tab(void) {
 	assert(MenuTabs_pickInitial(only_tools, 1, false, MENU_TAB_HOME, false, MENU_TAB_HOME, false) == MENU_TAB_TOOLS);
 }
 
-// ---- Games tab (redesign p1, Task 3) ----
+// ---- Games tab ----
 
 static MenuTabInputs all_on_games(void) {
 	MenuTabInputs in = all_on();

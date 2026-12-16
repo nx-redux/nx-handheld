@@ -1995,7 +1995,7 @@ static void leaveList(GameListResult* result, bool* dirty) {
 		readyResume(top->entries->items[top->selected]);
 }
 
-// SELECT + LEFT / RIGHT (spec 2026-12-15-redesign-p1-options-lists-design.md §7): the page's layout one step back or
+// SELECT + LEFT / RIGHT: the page's layout one step back or
 // on, wrapping, with its name in a short notice (LayoutPanel_stepLayout: Home's layouts on Home, the game lists' on
 // the Games tab and every game list, Consoles / Collections / Tools their own). While SELECT is held LEFT / RIGHT are
 // the combo's alone: a key pressed into it stays the combo's, its repeats swallowed, until it is let go, so it moves no
