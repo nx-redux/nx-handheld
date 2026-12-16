@@ -34,6 +34,8 @@ int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** lab
 		return copyOut(backdrop_art_values, backdrop_art_labels, COUNT(backdrop_art_values), values_out, labels_out);
 	case LP_ROW_HOME_ART:
 		return copyOut(home_art_values, home_art_labels, COUNT(home_art_values), values_out, labels_out);
+	case LP_ROW_HOME_LIST_ART:
+		return copyOut(list_art_values, list_art_labels, COUNT(list_art_values), values_out, labels_out);
 	}
 	return 0;
 }
@@ -45,9 +47,11 @@ int LayoutPanel_layouts(LPPage page, int* styles_out) {
 int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out) {
 	int n = 0;
 	rows_out[n++] = LP_ROW_LAYOUT;
-	if (page == LP_PAGE_HOME) { // only the Grid has an option here
+	if (page == LP_PAGE_HOME) { // only the Grid and the List have an option here
 		if (style == HOME_STYLE_GRID)
 			rows_out[n++] = LP_ROW_HOME_ART;
+		if (style == HOME_STYLE_LIST)
+			rows_out[n++] = LP_ROW_HOME_LIST_ART;
 		return n;
 	}
 	if (page == LP_PAGE_GAMELISTS) {
@@ -93,6 +97,8 @@ const char* LayoutPanel_rowLabel(LPRow row) {
 		return "Backdrop art";
 	case LP_ROW_HOME_ART:
 		return "Art type";
+	case LP_ROW_HOME_LIST_ART:
+		return "List art";
 	}
 	return "";
 }

@@ -103,6 +103,7 @@ void CFG_defaults(NextUISettings* cfg) {
 		.titleCount = CFG_DEFAULT_TITLECOUNT,
 		.homeStats = CFG_DEFAULT_HOMESTATS,
 		.homeGridArt = CFG_DEFAULT_HOMEGRIDART,
+		.homeListArt = CFG_DEFAULT_HOMELISTART,
 		.homeShelf = {CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF},
 		.unselectedArt = CFG_DEFAULT_UNSELECTEDART,
 		.infoAch = {CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH},
@@ -391,6 +392,10 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			}
 			if (sscanf(line, "homeGridArt=%i", &temp_value) == 1) {
 				CFG_setHomeGridArt(temp_value);
+				continue;
+			}
+			if (sscanf(line, "homeListArt=%i", &temp_value) == 1) {
+				CFG_setHomeListArt(temp_value);
 				continue;
 			}
 			if (sscanf(line, "unselectedArt=%i", &temp_value) == 1) {
@@ -928,6 +933,16 @@ int CFG_getHomeGridArt(void) {
 
 void CFG_setHomeGridArt(int art) {
 	settings.homeGridArt = (art < HOME_GRID_ART_SQUARE || art >= HOME_GRID_ART_COUNT) ? CFG_DEFAULT_HOMEGRIDART : art;
+	CFG_sync();
+}
+
+int CFG_getHomeListArt(void) {
+	int art = settings.homeListArt;
+	return (art < GAME_LIST_ART_SCREENSHOT || art >= GAME_LIST_ART_COUNT) ? CFG_DEFAULT_HOMELISTART : art;
+}
+
+void CFG_setHomeListArt(int art) {
+	settings.homeListArt = (art < GAME_LIST_ART_SCREENSHOT || art >= GAME_LIST_ART_COUNT) ? CFG_DEFAULT_HOMELISTART : art;
 	CFG_sync();
 }
 
@@ -1613,6 +1628,8 @@ void CFG_get(const char* key, char* value) {
 		sprintf(value, "%i", CFG_getHomeStats());
 	} else if (strcmp(key, "homeGridArt") == 0) {
 		sprintf(value, "%i", CFG_getHomeGridArt());
+	} else if (strcmp(key, "homeListArt") == 0) {
+		sprintf(value, "%i", CFG_getHomeListArt());
 	} else if (strcmp(key, "homeShelfMostPlayed") == 0) {
 		sprintf(value, "%i", CFG_getHomeShelf(HOME_SHELF_MOST_PLAYED));
 	} else if (strcmp(key, "homeShelfNotStarted") == 0) {
@@ -1734,6 +1751,7 @@ static int CFG_serialize(char* buf, size_t cap) {
 	EMIT("titleCount=%i\n", settings.titleCount);
 	EMIT("homeStats=%i\n", settings.homeStats);
 	EMIT("homeGridArt=%i\n", settings.homeGridArt);
+	EMIT("homeListArt=%i\n", settings.homeListArt);
 	for (int i = 0; i < HOME_SHELF_COUNT; i++)
 		EMIT("%s=%i\n", home_shelf_keys[i], settings.homeShelf[i]);
 	EMIT("unselectedArt=%i\n", settings.unselectedArt);
@@ -2003,6 +2021,7 @@ void CFG_print(void) {
 	printf("\t\"titleCount\": %i,\n", settings.titleCount);
 	printf("\t\"homeStats\": %i,\n", settings.homeStats);
 	printf("\t\"homeGridArt\": %i,\n", settings.homeGridArt);
+	printf("\t\"homeListArt\": %i,\n", settings.homeListArt);
 	for (int i = 0; i < HOME_SHELF_COUNT; i++)
 		printf("\t\"%s\": %i,\n", home_shelf_keys[i], settings.homeShelf[i]);
 	printf("\t\"unselectedArt\": %i,\n", settings.unselectedArt);

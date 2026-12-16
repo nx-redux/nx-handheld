@@ -239,6 +239,21 @@ int main(void) {
 	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_SQUARE && CFG_getUnselectedArt() == UNSELECTED_ART_ROW_FOCUS,
 		  "Home Grid keys: out of range reads as the default");
 
+	// Home List's art: Screenshot without it, apart from the game lists', an out-of-range value reads as Screenshot
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeListArt() == GAME_LIST_ART_SCREENSHOT, "Home List art: default");
+	write_settings("gamelistart=2\nhomeListArt=5\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListArt() == GAME_LIST_ART_BOXART2D && CFG_getHomeListArt() == GAME_LIST_ART_NONE,
+		  "Home List art: apart from the game lists'");
+	CFG_setShowClock(false);
+	merged = slurp();
+	CHECK(count_key(merged, "homeListArt=5") == 1, "Home List art: written back once");
+	write_settings("homeListArt=9\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeListArt() == GAME_LIST_ART_SCREENSHOT, "Home List art: out of range reads as Screenshot");
+
 	free(canon);
 	unlink(path);
 	rmdir(dir);

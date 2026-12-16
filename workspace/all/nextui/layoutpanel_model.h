@@ -20,7 +20,8 @@ typedef enum { LP_ROW_LAYOUT,
 			   LP_ROW_ORIENT,
 			   LP_ROW_LIST_ART,
 			   LP_ROW_BACKDROP_ART,
-			   LP_ROW_HOME_ART } LPRow;
+			   LP_ROW_HOME_ART,
+			   LP_ROW_HOME_LIST_ART } LPRow;
 
 #define LP_MAX_CELLS 5
 #define LP_MAX_ROWS 4
@@ -32,7 +33,8 @@ typedef enum { LP_ROW_LAYOUT,
 int LayoutPanel_layouts(LPPage page, int* styles_out);
 
 // The rows for the page in `style` (a value LayoutPanel_layouts gives), LAYOUT first: ORIENT under Carousel, and under
-// Backdrop on game lists; LIST_ART under List on game lists; BACKDROP_ART under Backdrop; HOME_ART under Home's Grid.
+// Backdrop on game lists; LIST_ART under List on game lists; BACKDROP_ART under Backdrop; HOME_ART under Home's Grid;
+// HOME_LIST_ART under Home's List.
 // rows_out holds LP_MAX_ROWS. Returns the count.
 int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out);
 

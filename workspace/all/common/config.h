@@ -209,7 +209,8 @@ typedef struct
 	bool titleCount;				  // a game list's title, its place part (Layouts > Games > PAGE TITLE: Count)
 	bool homeStats;					  // Home's stats strip (Layouts > Home > INFO: Stats)
 	int homeGridArt;				  // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
-	bool homeShelf[HOME_SHELF_COUNT]; // per HOME_SHELF_*, the shelf shows on Home's Grid (Layouts > Home)
+	int homeListArt;				  // GAME_LIST_ART_*: Home List's picture (Layouts > Home > List art)
+	bool homeShelf[HOME_SHELF_COUNT]; // per HOME_SHELF_*, the shelf shows on Home's Grid and List (Layouts > Home)
 	int unselectedArt;				  // UNSELECTED_ART_*: the Grid's unselected pictures (Appearance > Unselected art)
 	bool infoAch[INFO_PAGE_COUNT];	  // per page (InfoPage), the achievements info (INFO: Achievements)
 	bool infoTime[INFO_PAGE_COUNT];	  // per page (InfoPage), the play time info (INFO: Play time)
@@ -342,6 +343,7 @@ typedef struct
 #define CFG_DEFAULT_TITLECOUNT true
 #define CFG_DEFAULT_HOMESTATS true
 #define CFG_DEFAULT_HOMEGRIDART HOME_GRID_ART_SQUARE
+#define CFG_DEFAULT_HOMELISTART GAME_LIST_ART_SCREENSHOT
 #define CFG_DEFAULT_HOMESHELF true
 #define CFG_DEFAULT_UNSELECTEDART UNSELECTED_ART_ROW_FOCUS
 #define CFG_DEFAULT_INFOACH true
@@ -486,7 +488,11 @@ void CFG_setHomeStats(bool show);
 // reads as Square.
 int CFG_getHomeGridArt(void);
 void CFG_setHomeGridArt(int art);
-// Home Grid's shelves, by HOME_SHELF_* (Layouts > Home; keys homeShelfMostPlayed=, homeShelfNotStarted=,
+// Home List's picture, GAME_LIST_ART_* (Layouts > Home > List art; key homeListArt=), apart from the game lists'
+// (gamelistart=). An out-of-range value reads as Screenshot.
+int CFG_getHomeListArt(void);
+void CFG_setHomeListArt(int art);
+// Home's shelves on Grid and List, by HOME_SHELF_* (Layouts > Home; keys homeShelfMostPlayed=, homeShelfNotStarted=,
 // homeShelfPickUp=). An out-of-range shelf reads as hidden.
 bool CFG_getHomeShelf(int shelf);
 void CFG_setHomeShelf(int shelf, bool show);
