@@ -12,8 +12,11 @@ static int imax(int a, int b) {
 	return a > b ? a : b;
 }
 static int clampi(int v, int lo, int hi) {
-	return v < lo ? lo : v > hi ? hi
-								: v;
+	if (v < lo)
+		return lo;
+	if (v > hi)
+		return hi;
+	return v;
 }
 
 void ListBody_compute(int screen_h, float px_per_dp, int top_row, int bottom_row, ListBody* out) {
@@ -47,10 +50,13 @@ void ListBody_follow(const ListBody* b, int count, int sel, int* scroll, int* st
 		return;
 	}
 	// a window the scroll no longer implies was moved by something else, which the scroll then follows
-	int current = *start == *scroll / b->pitch ? *scroll : *start * b->pitch;
+	int current = *start == (*scroll + b->pitch - 1) / b->pitch ? *scroll : *start * b->pitch;
 	*scroll = ListBody_scroll(count, b->pitch, sel, b->view, current, LISTBODY_MARGIN, b->fade);
-	*start = *scroll / b->pitch;
-	*end = imin(count, *start + b->rows);
+	// the first row fully in view, so the selection (kept whole by the scroll) lies in the window and rows can be
+	// indexed by sel - start; a body shorter than a pitch never shows the selection whole, so its row is the window
+	int first = imin((*scroll + b->pitch - 1) / b->pitch, sel);
+	*end = imin(count, first + b->rows);
+	*start = imax(0, *end - b->rows);
 }
 
 void ListBody_shown(const ListBody* b, int count, int scroll, int* first, int* end) {

@@ -56,29 +56,35 @@ static void scroll(void) {
 	assert(ListBody_scroll(20, 77, 6, 600, 0, 0, 0) == 0);	  // no margin, no clear: row 6 already shows whole
 }
 
+// One follow, then its scroll and window; the selection always lies in the window it writes back.
+static void follows(const ListBody* b, int count, int sel, int* s, int* start, int* end, int want_s, int want_start,
+					int want_end) {
+	ListBody_follow(b, count, sel, s, start, end);
+	assert(*s == want_s && *start == want_start && *end == want_end);
+	assert(count <= 0 || (*start <= sel && sel < *end));
+}
+
+// The window is the whole rows fully in view: start = ceil(scroll / pitch), rows long, ending at most on the last row.
 static void follow(void) {
 	ListBody b = brick();
 	int s = 0, start = 0, end = 7;
-	ListBody_follow(&b, 20, 6, &s, &start, &end);
-	assert(s == 16 && start == 0 && end == 7);
-	start = 1, end = 8; // a step moved the window: the scroll restarts from it
-	ListBody_follow(&b, 20, 7, &s, &start, &end);
-	assert(s == 93 && start == 1 && end == 8);
-	start = 13, end = 20;
-	ListBody_follow(&b, 20, 19, &s, &start, &end);
-	assert(s == 940 && start == 12 && end == 19);
-	start = 12, end = 19; // the window the scroll implies: the scroll is kept
-	ListBody_follow(&b, 20, 12, &s, &start, &end);
-	assert(s == 847 && start == 11 && end == 18);
-	start = 0, end = 7, s = 940; // a wrap to the top
-	ListBody_follow(&b, 20, 0, &s, &start, &end);
-	assert(s == 0 && start == 0 && end == 7);
+	follows(&b, 20, 6, &s, &start, &end, 16, 1, 8);		// row 0 partly scrolled off: the window starts on row 1
+	follows(&b, 20, 7, &s, &start, &end, 93, 2, 9);		// the window the scroll implies: the scroll is kept
+	start = 13, end = 20;								// a step moved the window: the scroll restarts from it
+	follows(&b, 20, 19, &s, &start, &end, 940, 13, 20); // the end: rows 13..19 fully in view
+	follows(&b, 20, 12, &s, &start, &end, 847, 11, 18);
+	start = 0, end = 7; // a wrap to the top
+	follows(&b, 20, 0, &s, &start, &end, 0, 0, 7);
+	start = 10, end = 17; // a jump put the selection on top: from 770 px, not from 0
+	follows(&b, 20, 10, &s, &start, &end, 693, 9, 16);
 	s = 0, start = 0, end = 5;
-	ListBody_follow(&b, 5, 4, &s, &start, &end);
-	assert(s == 0 && start == 0 && end == 5);
+	follows(&b, 5, 4, &s, &start, &end, 0, 0, 5);
 	s = 77, start = 3, end = 4;
-	ListBody_follow(&b, 0, 0, &s, &start, &end);
-	assert(s == 0 && start == 0 && end == 0);
+	follows(&b, 0, 0, &s, &start, &end, 0, 0, 0);
+	// a body shorter than a pitch: the centred row is never whole, the window is the selection's row
+	ListBody tiny = {.top = 0, .bottom = 60, .view = 60, .pitch = 77, .pill_h = 65, .rows = 1, .fade = 43};
+	s = 0, start = 0, end = 1;
+	follows(&tiny, 20, 5, &s, &start, &end, 393, 5, 6);
 }
 
 static void shown(void) {
