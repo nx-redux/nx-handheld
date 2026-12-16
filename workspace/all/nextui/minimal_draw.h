@@ -22,11 +22,12 @@ typedef struct {
 	int font_h;		 // the font's height
 	int ascent;		 // TTF_FontAscent(font): where a tag centres
 	int pitch;		 // a line's step (the font's size and 2 dp)
-	int outline;	 // the outline's width
+	int outline;	 // the font's outline radius (the stroke it draws is about twice it)
 } MinMetrics;
 
 // From the body: font UIFont_getPx(name_px, true), grown UIFont_getPx(grown_px, true), pitch b->pitch, outline
-// NX_DP(1) / 2 rounded (at least 1: the font's outline radius for a 1 dp stroke). False when a font isn't there.
+// NX_DP(1) / 2 rounded (at least 1: the font's outline radius for a 1 dp stroke). False when a font isn't there or
+// the body isn't laid out yet. A cache lookup once the fonts are open, so a page can call it every frame.
 bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m);
 
 int MinDraw_textW(TTF_Font* f, const char* text);
@@ -72,7 +73,7 @@ void MinDraw_blit(SDL_Surface* s, SDL_Rect r, float alpha, const SDL_Rect* clip,
 				  SDL_Surface* dst);
 
 // The launch: A on a game or a tool fades the other names out (MinOpen_othersAlpha, for the list's own draw), then
-// a dark tint of the accent grows from the name's rows over the screen while it goes black, the name (in the
+// a dark tint of the accent grows from the name's place over the screen while it goes black, the name (in the
 // accent, as it was drawn) staying where it was and fading with it; then the item opens.
 typedef struct {
 	bool active;

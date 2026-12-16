@@ -1091,13 +1091,20 @@ static void gridRelayout(void) {
 	gridSnapScroll();
 }
 
+// The names' fonts fetched again from the body's sizes: each Minimal frame and each input-side use starts here, since
+// the font cache may close a size another page evicted (the same pointer comes back while it stays cached).
+static bool minFonts(void) {
+	min_have_m = MinDraw_metricsFor(&min_body, &min_m);
+	return min_have_m;
+}
+
 // The Minimal's body on this screen and bottom row, the selection kept in range and the names snapped to it; the names
 // composed again on the next draw (their rows may hold other games now).
 static void minRelayout(void) {
 	MinBody_compute(screen->w, screen->h, pxPerDp(),
 					UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp, BAR_HEIGHT,
 					bottomRow() ? BAR_HEIGHT : 0, &min_body);
-	min_have_m = MinDraw_metricsFor(&min_body, &min_m);
+	minFonts();
 	min_sel = HomeList_clampSel(min_sel, ngames, nshelf);
 	pos_from = pos_to = (float)min_sel;
 	min_glide.dir = 0;
@@ -3149,6 +3156,7 @@ static void minDraw(SDL_Surface* dst) {
 
 static void minRender(SDL_Surface* dst) {
 	min_sprites = !ContextMenu_isOpen(); // a context menu draws on the screen, which sprites would cover
+	minFonts();
 	minDraw(dst);
 }
 
@@ -3156,7 +3164,7 @@ static void minRender(SDL_Surface* dst) {
 // scrolling strip presents the frame itself.
 static void minMarquee(void) {
 	MinName* s = NULL;
-	if (min_have_m && min_sel >= 0 && min_sel < minCount() && minStill()) {
+	if (minFonts() && min_sel >= 0 && min_sel < minCount() && minStill()) {
 		SDL_Surface* tag;
 		MinBodyTag t;
 		s = minName(min_sel, &tag, &t);
@@ -3175,7 +3183,7 @@ static void minMarquee(void) {
 // A on a name: its band starts on its row, the name as it was drawn (at the grow); false with Menu animations off
 // (the item opens straight away).
 static bool minOpenStart(void) {
-	if (!min_have_m || min_sel < 0 || min_sel >= minCount())
+	if (!minFonts() || min_sel < 0 || min_sel >= minCount())
 		return false;
 	SDL_Surface* tag;
 	MinBodyTag t;

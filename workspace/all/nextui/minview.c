@@ -90,6 +90,13 @@ static float currentPos(void) {
 	return pos_from + (pos_to - pos_from) * (slide_decel ? HomeMin_easeOut(t) : UI_easeStandard(t));
 }
 
+// The names' fonts fetched again from the body's sizes: each frame and each input-side use starts here, since the
+// font cache may close a size another page evicted (the same pointer comes back while it stays cached).
+static bool fonts(void) {
+	have_m = MinDraw_metricsFor(&body, &m);
+	return have_m;
+}
+
 // A list, tab, screen size, scale, bottom row or accent change: drop what was composed for the last one, lay the body
 // out again and snap to the selection.
 static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
@@ -110,7 +117,7 @@ static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	seen_accent = accent;
 	MinBody_compute(dst->w, dst->h, pxPerDp(), UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp,
 					BAR_HEIGHT, bottom_bar ? BAR_HEIGHT : 0, &body);
-	have_m = MinDraw_metricsFor(&body, &m);
+	fonts();
 	MinNames_clear(&names);
 	return true;
 }
@@ -223,7 +230,7 @@ static SDL_Surface* titleSurface(SDL_Rect* r) {
 // The selected name solid in the accent as the list draws it (before the grow), and its row on the screen.
 static SDL_Surface* rowSurface(SDL_Rect* r) {
 	int n = top ? top->entries->count : 0;
-	if (!have_m || !screen || n <= 0)
+	if (!screen || n <= 0 || !fonts())
 		return NULL;
 	int sel = View_selectedIndex(n);
 	MinName* s = nameFor(sel, sel);
@@ -284,7 +291,7 @@ bool MinView_afterBack(void) {
 // fits never scrolls: the grown font measures a little wider than the grow, which would scroll it by a pixel or two);
 // else none.
 static void marquee(int n, int sel, float p) {
-	bool still = n > 0 && have_m && sprites && !slide_tw.active && !glide.dir && !open_band.active && !leaving &&
+	bool still = n > 0 && fonts() && sprites && !slide_tw.active && !glide.dir && !open_band.active && !leaving &&
 				 !morph.active;
 	MinName* s = still ? nameFor(sel, sel) : NULL;
 	const char* whole = s ? nameOf(sel) : NULL;
@@ -307,6 +314,7 @@ void MinView_render(SDL_Surface* dst, int lastScreen) {
 		return;
 	int n = top->entries->count;
 	bool snap = syncList(dst, n, lastScreen);
+	fonts();
 	SDL_FillRect(dst, &(SDL_Rect){0, body.top, dst->w, body.bottom - body.top}, SDL_MapRGBA(dst->format, 0, 0, 0, 255));
 	if (n <= 0 || !have_m || body.bottom <= body.top) {
 		last_sel = -1;
@@ -368,7 +376,7 @@ static void selectName(int i, int n) {
 // A on the selection: a folder's name gets ready to become the next list's title (the others fade out first); a
 // game's or a tool's band starts on its row. False with Menu animations off (it opens straight away).
 static bool openStart(int n) {
-	if (!have_m || !screen || !animationsOn())
+	if (!screen || !animationsOn() || !fonts())
 		return false;
 	int sel = View_selectedIndex(n);
 	if (((Entry*)top->entries->items[sel])->type == ENTRY_DIR) {

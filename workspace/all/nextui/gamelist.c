@@ -313,9 +313,9 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 		list_hold_tex = NULL;
 		return false;
 	}
-	// f is the page's grown font, held with its layout (MinMetrics), so the same pointer comes back every frame until
-	// the page lays out again: a different one (another size, or the List's own font left in the marquee) means
-	// another name's look, and the scroll starts over
+	// f is the page's grown font, fetched from the font cache each frame, so the same pointer comes back while it stays
+	// cached: a different one (another size, a font the cache closed and opened again, or the List's own font left in
+	// the marquee) means another name's look, and the scroll starts over
 	if (!list_scroll.clear_ground || list_scroll.last_font != f || list_scroll.max_width != w ||
 		strcmp(list_scroll.text, text) != 0) {
 		ScrollText_reset(&list_scroll, text, f, w, true);

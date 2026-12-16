@@ -23,6 +23,9 @@ static SDL_Color opaque(SDL_Color c) {
 }
 
 bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m) {
+	m->font = m->grown = NULL;
+	if (b->name_px <= 0 || b->grown_px <= 0)
+		return false;
 	m->font = UIFont_getPx(b->name_px, true);
 	m->grown = UIFont_getPx(b->grown_px, true);
 	if (!m->font || !m->grown)
