@@ -18,6 +18,7 @@
 #include "collcount.h"
 #include "gameinfo.h"
 #include "list_title.h"
+#include "home_shelves.h"
 #include "home_stats.h"
 #include "gamelist.h"
 #include "layoutpanel.h"
@@ -268,6 +269,7 @@ int main(int argc, char* argv[]) {
 	initImageLoaderPool();
 	GameInfo_init();
 	HomeStats_init();
+	HomeShelves_init();
 	CollCount_init();
 	Menu_init();
 	// Launch Options' Launch: the pak script left a ROM to start. This needs Menu_init (Recents, the tabs and
@@ -393,10 +395,12 @@ int main(int argc, char* argv[]) {
 		// A collection's game count finished on its worker
 		if (CollCount_checkAsyncLoaded())
 			dirty = true;
-		// Home: a picture finished loading, or the stats card's numbers arrived
+		// Home: a picture finished loading, the stats card's numbers or the shelves' games arrived
 		if (HomeArt_checkAsyncLoaded())
 			dirty = true;
 		if (HomeStats_checkAsyncLoaded())
+			dirty = true;
+		if (HomeShelves_checkAsyncLoaded())
 			dirty = true;
 
 		int gsanimdir = ANIM_NONE;
@@ -551,17 +555,16 @@ int main(int argc, char* argv[]) {
 				int fade_h = drawScreen == SCREEN_GAMESWITCHER
 								 ? GameSwitcher_headerBottom() + NX_DP(64) // 64 dp below the subtitle
 								 : bar_h + NX_DP(48);
-				// Home shows it only while its page is scrolled, under a page title (its List: always, as every List)
+				// none on Home: its Grid draws its own ground and fade under the top row, its other layouts don't
+				// scroll (its List: always, as every List)
 				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList();
-				SDL_Surface* fade = !over_art && (!home || (Home_scrolled() && Home_topRowKept()))
-										? UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true)
-										: NULL;
-				// cached: blit right away. Home draws the part below the strip itself, over its page; a Grid screen
-				// paints its body plain black, so the part below the strip would only be painted over.
-				// Carousel and Backdrop: their body is plain black, or the picture with no fade (over_art), or a sprite
-				// frame's body that must hold nothing but what the row left there.
+				SDL_Surface* fade =
+					!over_art && !home ? UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true) : NULL;
+				// cached: blit right away. A Grid screen paints its body plain black, so the part below the strip would
+				// only be painted over. Carousel and Backdrop: their body is plain black, or the picture with no fade
+				// (over_art), or a sprite frame's body that must hold nothing but what the row left there.
 				bool strip_only =
-					home || (drawScreen == SCREEN_GAMELIST && (GridView_active() || RowView_active() || MinView_active()));
+					drawScreen == SCREEN_GAMELIST && (GridView_active() || RowView_active() || MinView_active());
 				if (fade && screen_clear && !over_art) // nothing drawn under it yet: the fade's own pixels
 					UI_fillFade(fade, strip_only ? &(SDL_Rect){0, 0, screen->w, bar_h} : NULL, screen, 0, 0);
 				else if (fade)
@@ -875,6 +878,7 @@ int main(int argc, char* argv[]) {
 	// Cleanup worker threads and their synchronization primitives
 	GameInfo_quit();
 	HomeStats_quit();
+	HomeShelves_quit();
 	HomeArt_quit();
 	CollCount_quit(); // writes the count cache when it changed
 	cleanupImageLoaderPool();

@@ -20,13 +20,13 @@
 
 // What HomeCar_compute takes beyond the screen and the counts.
 typedef struct {
-	float strip_k, text_k; // as HomeLayoutOpts': the strip's line step (Grid's 36) × strip_k × text_k
+	float strip_k, text_k; // the strip's line step (36) × strip_k × text_k
 	float strip_asc;	   // the strip font's ascent: its first line's top above its baseline
 	float strip_desc;	   // the strip font's descent: its last line's bottom under its baseline
 	float tile_max_h;	   // the centre tile's height at most (the game-list Carousel's centre); 0: no cap
 	float row_gap;		   // between neighbouring tiles (the game-list Carousel's gap)
 	float tabs_bottom;	   // the tab row's underline's bottom, where the first space starts; 0: bar
-	bool no_continue;	   // no Continue: item 0 is Pick a game (alone, with no pinned games: Grid's card, see below)
+	bool no_continue;	   // no Continue: item 0 is Pick a game (alone, with no pinned games: one wide card, see below)
 	float strip_base0;	   // >0: the strip's first baseline, fixed (in the top bar's row); the spaces then share the
 						   // body under the strip (two: above the ring, under the block)
 } HomeCarOpts;
@@ -51,9 +51,9 @@ typedef struct {
 // takes what the body leaves once the strip and three HOMECAR_MARGINs are in, up to opts->tile_max_h, in the 340:240
 // shape and never wider than the content (HOME_EDGE in from each side); the spaces share the rest. No strip (fresh):
 // two spaces, above the ring and under the block.
-// Pick a game alone (opts->no_continue, no pinned games): the card Grid draws (home_layout.c's Continue tile), the
-// content's width (HOME_EDGE in from each side) from Grid's top-section top (its strip's baselines too) down to
-// HOME_BOTTOM over the hint bar.
+// Pick a game alone (opts->no_continue, no pinned games): one card the content's width (HOME_EDGE in from each side)
+// from a fixed offset under the bar (under the strip's lines, their baselines fixed too) down to HOME_BOTTOM over the
+// hint bar.
 void HomeCar_compute(float W, float H, float bar, int strip_lines, const HomeCarOpts* opts, int ngames,
 					 HomeCarLayout* out);
 

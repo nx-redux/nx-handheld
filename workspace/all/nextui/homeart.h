@@ -22,6 +22,13 @@ HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, in
 							  SDL_Surface** out);
 // A pin's screenshot, else its abstract picture, cropped to fill w×h, corners rounded. Same ownership.
 HomeArtState HomeArt_pin(const char* rom_path, int w, int h, int radius_px, SDL_Surface** out);
+// A Home Grid tile's kind of picture: a square tile, or a landscape one (about 2:1).
+typedef enum { HOMEART_TILE_SQUARE,
+			   HOMEART_TILE_LANDSCAPE } HomeArtTile;
+// A Home Grid tile's picture (and the Most played card's), cropped to fill w×h with square corners: the screenshot,
+// else the game's abstract picture, as a pin's, for both kinds (the card holds no square, landscape or hero art). Every
+// Grid tile's picture goes through here, so a kind's own art is looked up in this one place. Same ownership.
+HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out);
 // A Backdrop row item: box art (.media/boxart) fitted (contain, aspect kept) into w×h px with its soft shadow baked in.
 // `art` (BACKDROP_ART_*, Layouts > Backdrop art) picks the picture: 3D box art, or the scraped 2D box art
 // (.media/boxart2d) or wheel (.media/wheel), each falling back to the 3D box art when the game has none. The returned

@@ -100,10 +100,18 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_list_layo
 /tmp/nx_test_home_list_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_bar ../../nextui/home_bar.c test_home_bar.c
 /tmp/nx_test_home_bar
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_home_grid ../../nextui/home_grid.c test_home_grid.c -lm
+/tmp/nx_test_home_grid
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_name ../../nextui/home_name.c ../../nextui/gameinfo_text.c test_home_name.c
+/tmp/nx_test_home_name
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_homeart_model ../../nextui/homeart_model.c test_homeart_model.c
 /tmp/nx_test_homeart_model
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_stats_model ../../nextui/home_stats_model.c test_home_stats_model.c
 /tmp/nx_test_home_stats_model
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_home_shelves_model ../../nextui/home_shelves_model.c test_home_shelves_model.c
+/tmp/nx_test_home_shelves_model
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_play_cands ../../nextui/play_cands.c test_play_cands.c
+/tmp/nx_test_play_cands
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_strip ../../nextui/home_strip.c ../../nextui/gameinfo_text.c test_home_strip.c
 /tmp/nx_test_home_strip
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_grid_layout ../../nextui/grid_layout.c ../../nextui/row_model.c test_grid_layout.c -lm

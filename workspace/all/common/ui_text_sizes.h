@@ -27,13 +27,10 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // Home's Continue card: its "Continue" badge, a pill top-left (2026-10-08, from the mockup's 12 sp beside the title's 17,
 // about 0.7 of the title)
 #define TEXT_HOME_CONT_BADGE ((TextPx){23, 20, 18})
-// Home's pinned games: the name and its info line (the time, shown on the selected pin). Were 23 and 19 on the Brick
-// (2026-10-07: both 33, as the Continue card; their line boxes grow with them); the Brick Pro and Smart Pro keep the UI
-// scale's (PIN_NAME_PX 33.8 / PIN_INFO_PX 28.6 at Home's scale).
-#define TEXT_HOME_PIN_NAME ((TextPx){33, 28, 26})
-#define TEXT_HOME_PIN_INFO ((TextPx){33, 28, 26})
-// Not a text size: the wide (16:9) Home's pins a row (2026-10-07: 3 on the Smart Pro S; was 4). 0: 4.
-#define HOME_WIDE_PIN_COLS ((TextPx){0, 0, 3})
+// Home Grid's name line: the name, and the reason under it on the Brick (16 and 12 sp through NX_SP at each UI scale,
+// not tuned on a device)
+#define TEXT_HOME_NAME ((TextPx){41, 34, 31})
+#define TEXT_HOME_REASON ((TextPx){31, 26, 23})
 // The main menu's List layout (the Consoles, Collections and Tools tabs as a list): the rows' text, and their pitch (the
 // list fits as many as the pitch allows, each shrinking by up to 5%; the selection pill takes the row's height when
 // it is shorter than PILL_SIZE). The Brick: 48 on a 90 pitch, 6 rows (2026-10-07: 41 on 80, 7 rows of 76, tested and

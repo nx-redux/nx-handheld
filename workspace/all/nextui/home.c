@@ -1,23 +1,25 @@
-// The Home tab, B2 (docs/home-b2.md; home.h): the stats strip under the tab row, the top section (Continue, and on a
-// wide screen a column of games) and the pinned games in rows under it; the pinned tools on the bottom row
-// (home_bar.c). home_layout.c owns the geometry and the D-pad in Brick px, home_strip.c the strip's text; this file
-// turns them into pixels, draws and handles input. With Layouts > Home layout on Carousel, home_carousel_layout.c's
-// row (Continue and the pinned games) takes the place of the top section and the pins; the strip, the cards' looks,
-// the bottom row, A, X and MENU are shared. On List
+// The Home tab (home.h). Grid: one unit grid (home_grid.c: units, packing, scroll, D-pad in screen px) holding
+// Continue (or Pick a game), the This month and Most played cards, the pinned games and the shelves' games
+// (home_shelves.c), named by the name line under the top row (home_name.c); tiles run on under the top and bottom
+// rows' 90% grounds as far as the screen's edges. The pinned tools are on the bottom row (home_bar.c). With Layouts >
+// Home layout on Carousel, home_carousel_layout.c's row (Continue and the pinned games) and the stats strip
+// (home_strip.c) take the grid's place; the cards' cache, the bottom row, A, X and MENU are shared. On List
 // (home_list_layout.c), gamelist.c draws the rows as its main-menu List over a list of Home's own (Home_listDir); this
 // file keeps the strip, the Continue tag, the hints and the input. A List with no Continue (a fresh install) draws
 // the Carousel's Pick a game instead.
 //
-// Drawing: the page is painted straight onto the screen, clipped to the band between the tab strip and the hint bar
-// so scrolled tiles are cut at both bars. Each tile is composed once into its own surface (base, picture, fade, text,
-// edge, anti-aliased corners) and cached under a key of its kind, size, look (plain/lit) and a stamp of what it shows;
-// a frame only blits cached tiles (and the strip, cached whole), and a tile is recomposed only when its key changes. A
-// selection crossfade blends the cached lit look over the plain one. No ring marks the selection (nx-mobile's "drained"
-// look): a game's plain look has its picture in grey at 25% (HomeArt_drain) and its text dimmed, its lit look in colour.
+// Drawing: the page is painted straight onto the screen. Each tile is composed once into its own surface (base,
+// picture, fade, text, edge, anti-aliased corners) and cached under a key of its kind, size, look and a stamp of what
+// it shows; a tile is recomposed only when its key changes. A look change crossfades the cached new look over the old
+// one. The Grid's look is a grey level per game picture (Appearance > Unselected art, HomeGrid_artLevel) with a ring
+// on the selection; the Carousel's is plain (picture in grey at 25%, text dimmed) or lit (in colour). The strip, the
+// name line and the bottom row are each rendered whole into a surface of their own when their text changes.
 //
 // Frame cost (the Brick's A133 draws the UI in software): SDL's per-pixel-alpha blit runs ~20 ns a pixel there, so a
 // tile goes through it only for its four anti-aliased corners. Everything else in a tile is opaque and is copied, or
-// for a crossfade lerped, by UI_blitOpaque; the hint bar is cached whole and the fades use UI_blitFade.
+// for a crossfade lerped, by UI_blitOpaque; the fades use UI_blitFade. On the Grid the rows' grounds are drawn over
+// the tiles each frame (UI_dimRect at 90%), and the name line and the bottom row (and, scrolled, the top row nextui
+// drew) laid over them with a premultiplied "over" that only blends their edge pixels (overPremul).
 
 #include "home.h"
 #include "gameswitcher.h"
@@ -42,8 +44,11 @@
 #include "gamelist.h"
 #include "home_bar.h"
 #include "home_carousel_layout.h"
+#include "home_grid.h"
 #include "home_layout.h"
 #include "home_list_layout.h"
+#include "home_name.h"
+#include "home_shelves.h"
 #include "home_stats.h"
 #include "home_strip.h"
 #include "homeart.h"
@@ -57,6 +62,7 @@
 #include "ui_menubar.h" // UI_statusWidth
 #include "minimal_draw.h"
 #include "placeholder_art.h"
+#include "recents.h"
 #include "row_model.h"
 #include "ui_accent.h"
 #include "ui_font.h"
@@ -67,6 +73,7 @@
 #include "ui_draw.h" // UI_getScrimAlpha
 #include "ui_ease.h"
 #include "ui_fade.h"
+#include "ui_layout_profile.h"
 #include "view_common.h"
 
 #define BORDER_ALPHA 36 // white at 14%: a subtle grey edge on every card (as the Grid's tiles)
@@ -74,16 +81,15 @@
 #define SCROLL_MS 320	// page scroll, UI_easeStandard
 #define SLIDE_MS 300	// the Carousel row's slide, UI_easeStandard (as the game lists' Carousel)
 #define LINE_MAX MIN_LINE_MAX
+#define PENDING "\xE2\x80\xA6" // U+2026: a card's or the name line's value before the stats arrive
 
-// The B2 type (Brick px; docs/home-b2.md)
+// The Carousel's caption and the stats strip's type (Brick px at Home's scale)
 #define STRIP_PX 27.0f
 #define CONT_TITLE_PX 44.0f
 #define CONT_SUB_PX 31.0f
 #define CONT_INSET 29.0f
 #define CONT_TITLE_UP 74.0f // the title's baseline above the card's bottom
 #define CONT_SUB_UP 31.0f
-#define PIN_NAME_PX 33.8f
-#define PIN_NAME_LH 41.6f
 
 static const SDL_Color C_WHITE = {255, 255, 255, 255};
 static const SDL_Color C_BLACK = {0, 0, 0, 255};
@@ -122,18 +128,48 @@ static unsigned built_root = 0;		// the root Directory's serial (0 = none)
 static int built_w = 0, built_h = 0, built_lines = -1;
 static float built_scale = 0;
 
-static HomeLayout layout;
 static Entry* cont = NULL; // owned; NULL = no Continue (the Pick-a-game card takes its slot)
 static char cont_preview[MAX_PATH];
 static GameInfo cont_info; // Continue's game info once GameInfo had it (asked for on rebuild; infoFor)
 static bool cont_info_ready = false;
 static Entry* games[HOME_MAX_PINS];		   // borrowed from stack[0], valid while its serial is built_root
 static bool game_plain_dir[HOME_MAX_PINS]; // a legacy pinned folder (no cue/m3u): A opens it
+// The game file the ROM index lists for a pinned folder game (its folder-named cue, else m3u), "" for any other pin;
+// and for Continue, its folder's game file when that is another file (Continue's m3u while the index lists the cue).
+// The shelves name games by that file, so these keep a pin and Continue off the shelves (shelvesPick).
+static char game_file[HOME_MAX_PINS][MAX_PATH];
+static char cont_file[MAX_PATH];
 static int ngames = 0;
 static Entry* tools[HOME_MAX_PINS];
 static int ntools = 0;
 
-static HomeFocus focus = {HOME_SEC_TOP, 0, 0, -1};
+// The Grid (Layouts > Home layout: Grid): its items in page order, placed by HomeGrid_compute in screen px. grid_sel
+// is the focused item while the bar does not hold the focus; grid_prev / grid_prev_bar the look the selection
+// crossfade comes from (every tile whose look changed with the move fades from that one to its new one).
+static HomeGrid grid;
+static HomeGridItem grid_items[HOMEGRID_MAX];
+static int grid_sel = 0;
+static int grid_prev = 0;
+static bool grid_prev_bar = false;
+// The shelves' candidates, copied only when HomeShelves_gen() moves (about 68 KB: kept static, never on the stack),
+// and the games picked from them on each relayout, owned here (MENU's context menu copies the one it acts on).
+static HomeShelfCands shelf_cands;
+static unsigned shelf_gen = 0;
+static HomeShelfItem shelf_items[HOMESHELF_ITEMS];
+static Entry* shelf_games[HOMESHELF_ITEMS];
+static int nshelf = 0;
+static Entry* most_entry = NULL; // owned: the Most played card's game (ROMS_PATH/top.path, when it exists)
+static char most_path[MAX_PATH]; // the stats' top path the card was built from ("" none)
+// What the Grid was built from beyond the rebuild's inputs: Art type, the cards shown (bit 0 This month, 1 Most played)
+static int built_art = -1, built_cards = -1;
+static unsigned built_stats = 0; // HomeStats_gen() the cards were last stamped against
+// The shelves are asked for with the stats' edge (a show, a day change), and only while Home is on Grid with a shelf
+// shown or no Continue (shelvesRequestIfDue): held until then, so a switch to Grid within the same show still asks.
+static bool shelves_due = false;
+// Game Tracker (This month's A, and the Most played card's whose game is gone): the Tools list's pak, looked up once
+// when such a card first takes the focus, kept until Home_reset. 0 not looked up, 1 found, -1 none.
+static Entry* tracker = NULL;
+static int tracker_state = 0;
 
 // The pinned tools on the bottom row (home_bar.h), placed in relayout for every layout: the layouts are built without
 // them. While the bar holds the focus (bar_focus, on place bar_place) the layout keeps its own focus for the step back.
@@ -201,9 +237,8 @@ static SDL_Surface* min_bar = NULL;
 static Uint32 min_bar_key = 0;
 static void minFree(void);
 
-static int prev_id = -1; // the tile the selection crossfades from (tileId)
 static Tween sel_tw;
-static float scroll_from = 0, scroll_to = 0; // Brick px
+static float scroll_from = 0, scroll_to = 0; // the Grid's page scroll, screen px (the other layouts don't scroll)
 static Tween scroll_tw;
 
 static SDL_Surface* hint_bar = NULL; // the rendered hint bar (see renderHints)
@@ -213,6 +248,7 @@ static Uint32 strip_key = 0;
 static int strip_top = 0; // the surface's top on the unscrolled page (px)
 
 static void cardCacheClear(void);
+static void gridSurfacesFree(void);
 static void stretchFree(void);
 static void pickArtFree(void);
 
@@ -271,6 +307,10 @@ static bool minimalMode(void) {
 	return built_style == HOME_STYLE_MINIMAL;
 }
 
+static bool gridMode(void) {
+	return built_style == HOME_STYLE_GRID;
+}
+
 static float currentPos(void) {
 	if (min_glide.dir)
 		return min_glide.pos;
@@ -285,12 +325,6 @@ static float currentScroll(void) {
 	if (!scroll_tw.active)
 		return scroll_to;
 	return scroll_from + (scroll_to - scroll_from) * UI_easeStandard(tweenProgress(&scroll_tw, SCROLL_MS));
-}
-
-static SDL_Rect toScreen(HomeRect r, int scroll_px) {
-	int x0 = px(r.x), x1 = px(r.x + r.w);
-	int y0 = px(r.y), y1 = px(r.y + r.h);
-	return (SDL_Rect){x0, y0 - scroll_px, x1 - x0, y1 - y0};
 }
 
 static int radiusPx(void) {
@@ -530,13 +564,13 @@ static const HomeTile* focusedTile(void) {
 			car_tile = (HomeTile){HOME_TILE_CONTINUE, 0, {0, 0, 0, 0}};
 		return &car_tile;
 	}
-	if (focus.sec == HOME_SEC_PINS && focus.pin >= 0 && focus.pin < layout.npins)
-		return &layout.pins[focus.pin];
-	if (focus.top >= 0 && focus.top < layout.ntop)
-		return &layout.top[focus.top];
+	if (grid_sel >= 0 && grid_sel < grid.n)
+		return &grid.tiles[grid_sel];
 	return NULL;
 }
 
+// A tile's entry: Continue's, a pin's, a tool's, a shelf game's, the Most played card's game; NULL for Pick a game and
+// This month (MENU then opens THIS PAGE alone).
 static Entry* tileEntry(const HomeTile* t) {
 	if (!t)
 		return NULL;
@@ -547,6 +581,12 @@ static Entry* tileEntry(const HomeTile* t) {
 		return t->ref >= 0 && t->ref < ngames ? games[t->ref] : NULL;
 	case HOME_TILE_TOOL:
 		return t->ref >= 0 && t->ref < ntools ? tools[t->ref] : NULL;
+	case HOME_TILE_SHELF:
+		return t->ref >= 0 && t->ref < nshelf ? shelf_games[t->ref] : NULL;
+	case HOME_TILE_MOST:
+		return most_entry;
+	case HOME_TILE_MONTH:
+		return NULL;
 	}
 	return NULL;
 }
@@ -558,6 +598,7 @@ static bool plainDir(const HomeTile* t) {
 // The focus held across a layout change (Home_holdFocus): the item the new layout lands on (rebuild).
 static bool held_valid = false;
 static HomeTile held;
+static char held_path[MAX_PATH]; // a held shelf game's path: its ref is an index into picks that are made again
 
 void Home_holdFocus(void) {
 	if (!Home_active())
@@ -567,8 +608,21 @@ void Home_holdFocus(void) {
 	const HomeTile* t = focusedTile();
 	if (t) {
 		held = *t;
+		Entry* e = tileEntry(t);
+		snprintf(held_path, sizeof(held_path), "%s", e ? e->path : "");
 		held_valid = true;
 	}
+}
+
+// The Grid's item for (kind, ref), a shelf game by its path (path, its ref meaning nothing once the shelves are picked
+// again); -1 when it is gone.
+static int gridFind(HomeTileKind kind, int ref, const char* path) {
+	if (kind != HOME_TILE_SHELF)
+		return HomeGrid_find(&grid, kind, ref);
+	for (int i = 0; i < nshelf; i++)
+		if (path && path[0] && shelf_games[i] && exactMatch(shelf_games[i]->path, path))
+			return HomeGrid_find(&grid, HOME_TILE_SHELF, i);
+	return -1;
 }
 
 // The List's and the Minimal's row of a tile: Continue (or Pick a game) 0, else the pinned game's row.
@@ -586,12 +640,58 @@ Entry* Home_focusedEntry(void) {
 	if (!Home_active())
 		return NULL;
 	ensureBuilt(); // the pins are borrowed from stack[0]: never hand out one from a replaced list
-	return tileEntry(focusedTile());
+	const HomeTile* t = focusedTile();
+	Entry* e = tileEntry(t);
+	// a shelf game or the Most played card's game whose file went since it was picked: none (Y launches nothing)
+	if (e && (t->kind == HOME_TILE_SHELF || t->kind == HOME_TILE_MOST) && !exists(e->path))
+		return NULL;
+	return e;
+}
+
+// Game Tracker's pak (This month's A): the Tools list read once (a directory walk), only when a card that opens it
+// takes the focus.
+static Entry* gameTracker(void) {
+	if (tracker_state == 0) {
+		tracker_state = -1;
+		Array* list = getTools();
+		for (int i = 0; list && i < list->count; i++) {
+			Entry* e = list->items[i];
+			if (e->type == ENTRY_PAK && suffixMatch("/Game Tracker.pak", e->path)) {
+				Array_remove(list, e);
+				tracker = e;
+				tracker_state = 1;
+				break;
+			}
+		}
+		if (list)
+			EntryArray_free(list);
+	}
+	return tracker;
+}
+
+static void trackerFree(void) {
+	if (tracker)
+		Entry_free(tracker);
+	tracker = NULL;
+	tracker_state = 0;
+}
+
+// The Most played card's game is gone: the stats name one (most_path) whose file isn't there. Not while they are
+// pending: the card then has no game yet and A does nothing.
+static bool mostGone(void) {
+	return most_path[0] && !most_entry;
+}
+
+// A card whose A opens Game Tracker: This month, and the Most played card whose game is gone.
+static bool opensTracker(const HomeTile* t) {
+	return t && (t->kind == HOME_TILE_MONTH || (t->kind == HOME_TILE_MOST && mostGone()));
 }
 
 // The focused game's resume state for the hint (readyResume stats the SD card: once per focus change).
 static void readyFocus(void) {
 	const HomeTile* t = focusedTile();
+	if (!bar_focus && opensTracker(t))
+		gameTracker();
 	Entry* e = tileEntry(t);
 	focus_can_resume = false;
 	if (!e || e->type == ENTRY_PAK || plainDir(t))
@@ -626,18 +726,29 @@ static StripInput stripInput(const HomeStats* st) {
 	return in;
 }
 
+// The latest stats, copied from the worker only when it published (HomeStats_gen): read several times a frame.
+static HomeStats stats_seen;
+static unsigned stats_seen_gen = 0;
+static bool stats_seen_valid = false;
+
 static bool currentStats(HomeStats* st) {
-	memset(st, 0, sizeof(*st));
-	if (!HomeStats_get(st))
-		st->ready = false;
+	unsigned g = HomeStats_gen();
+	if (!stats_seen_valid || g != stats_seen_gen) {
+		stats_seen_gen = g;
+		stats_seen_valid = true;
+		memset(&stats_seen, 0, sizeof(stats_seen));
+		if (!HomeStats_get(&stats_seen))
+			stats_seen.ready = false;
+	}
+	*st = stats_seen;
 	return st->ready;
 }
 
 // Home's top bar row is kept for the page: the tab row or a title shows there (Layouts > Top row), or the stats strip
 // does (Home > INFO Stats; with nothing else in the row its first line sits there beside the status icons). All hidden,
-// Minimal's names and Home's top fade reach up to the screen's top edge. The settings alone decide it, not whether
+// Minimal's names and their top fade reach up to the screen's top edge. The settings alone decide it, not whether
 // stats are in yet.
-bool Home_topRowKept(void) {
+static bool topRowKept(void) {
 	return CFG_getPageTitle() || CFG_getHomeStats() || MenuTabs_rowShown();
 }
 
@@ -696,7 +807,7 @@ static HomeListOpts listOpts(TTF_Font* f) {
 }
 
 // The screen's height as Home's layouts take it (Home's units): with no bottom row (bottomRow) its room is the
-// page's too, less the side margin's distance from the edge (the layouts keep a bar's height and HOME_PAGE_BOTTOM off
+// page's too, less the side margin's distance from the edge (the layouts keep a bar's height and NX_BOTTOM_GAP_DP off
 // the bottom: 16 dp in all, as at the sides).
 static float layoutH(void) {
 	int bottom = bottomRow() ? 0 : barPx() - NX_DP(NX_EDGE_DP - NX_BOTTOM_GAP_DP);
@@ -731,7 +842,7 @@ static void carRelayout(int lines) {
 }
 
 // The List's strip and first row (home_list_layout.c): the strip's lines 8 dp under the tab row at its own size and
-// line step (Grid's: 36 Brick px at the strip's scale), the rows 12 dp under it; no strip, the main menu List's top.
+// line step (36 Brick px at the strip's scale), the rows 12 dp under it; no strip, the main menu List's top.
 // The window kept on the selection for the rows that now fit.
 static void listRelayout(int lines) {
 	TTF_Font* f = UIFont_getPx(statsPx(), false);
@@ -766,9 +877,190 @@ static void listBuild(bool to_continue) {
 	hl_dir.selected = to_continue ? 0 : HomeList_clampSel(hl_dir.selected, ngames);
 }
 
+// The shelves' games for this build: each shown shelf's picks (Continue, the pins and, for Not started, the recents
+// left out; a folder game also by the file the ROM index lists for it, game_file / cont_file), as entries of their
+// own. A game whose file is gone (a cached result while the ROM index is rebuilt) is
+// left out: the shelf is one short until the worker runs again.
+static void shelvesPick(void) {
+	for (int i = 0; i < nshelf; i++)
+		Entry_free(shelf_games[i]);
+	nshelf = 0;
+	const char* exclude[2 + 2 * HOME_MAX_PINS];
+	int nexclude = 0;
+	if (cont)
+		exclude[nexclude++] = cont->path;
+	if (cont_file[0])
+		exclude[nexclude++] = cont_file;
+	for (int i = 0; i < ngames; i++) {
+		exclude[nexclude++] = games[i]->path;
+		if (game_file[i][0]) // a folder game is pinned as its folder; the shelves list its file
+			exclude[nexclude++] = game_file[i];
+	}
+	static char recent_paths[MAX_RECENTS][MAX_PATH]; // the stored form is under SDCARD_PATH: the shelves' are full
+	const char* recent[MAX_RECENTS];
+	int nrecent = 0;
+	for (int i = 0; i < Recents_count() && nrecent < MAX_RECENTS; i++) {
+		Recent* r = Recents_at(i);
+		if (!r || !r->path)
+			continue;
+		snprintf(recent_paths[nrecent], MAX_PATH, "%s%s", SDCARD_PATH, r->path);
+		recent[nrecent] = recent_paths[nrecent];
+		nrecent++;
+	}
+	bool shown[HOME_SHELF_COUNT];
+	for (int s = 0; s < HOME_SHELF_COUNT; s++)
+		shown[s] = CFG_getHomeShelf(s);
+	HomeShelfItem picked[HOMESHELF_ITEMS];
+	int n = HomeShelves_pick(&shelf_cands, exclude, nexclude, recent, nrecent, shown, picked);
+	for (int i = 0; i < n; i++) {
+		const HomeShelfGame* g = HomeShelves_game(&shelf_cands, picked[i]);
+		if (!g || !exists((char*)g->path))
+			continue;
+		Entry* e = Entry_newNamed(g->path, ENTRY_ROM, g->name);
+		if (!e)
+			continue;
+		shelf_items[nshelf] = picked[i];
+		shelf_games[nshelf++] = e;
+	}
+}
+
+static void shelvesFree(void) {
+	for (int i = 0; i < nshelf; i++)
+		Entry_free(shelf_games[i]);
+	nshelf = 0;
+}
+
+// The cards the Grid shows (bit 0 This month, bit 1 Most played): with Continue and Layouts > Home > Stats on; Most
+// played also while the stats are pending (so a return from a game never moves the pins), gone once they say nothing
+// was played this month.
+static int gridCards(const HomeStats* st) {
+	if (!CFG_getHomeStats() || !cont)
+		return 0;
+	return 1 | (st->ready && st->ntop == 0 ? 0 : 2);
+}
+
+// The stats' top game as the play log names it: under ROMS_PATH, "" before the stats or with nothing played.
+static const char* statsTopPath(const HomeStats* st) {
+	return st->ready && st->ntop > 0 ? st->top[0].path : "";
+}
+
+// The Most played card's game: the play log's path joined to ROMS_PATH (a disc mapped to its game's m3u), while the
+// file is there.
+static void mostBuild(const char* rel) {
+	if (most_entry && strcmp(rel, most_path) == 0)
+		return;
+	if (most_entry)
+		Entry_free(most_entry);
+	most_entry = NULL;
+	snprintf(most_path, sizeof(most_path), "%s", rel);
+	if (!rel[0])
+		return;
+	char full[MAX_PATH], m3u[MAX_PATH];
+	snprintf(full, sizeof(full), "%s/%s", ROMS_PATH, rel);
+	// the log names a multi-disc game by the disc played: the card is the game (MENU pins it, its art keyed by it)
+	if (hasM3u(full, m3u))
+		snprintf(full, sizeof(full), "%s", m3u);
+	if (exists(full))
+		most_entry = Entry_new(full, ENTRY_ROM);
+}
+
+// Set by ensureBuilt around a relayout for new data or a setting (gridRelayout keeps a motion under way then).
+static bool grid_data_relayout = false;
+
+// The scroll that shows the focused row, set at once (a rebuild doesn't animate); a bar tool keeps the scroll there was.
+static void gridSnapScroll(void) {
+	if (!bar_focus)
+		scroll_to = HomeGrid_scrollFor(&grid, grid_sel);
+	else if (scroll_to > grid.scroll_end)
+		scroll_to = grid.scroll_end;
+	if (scroll_to < 0)
+		scroll_to = 0;
+	scroll_from = scroll_to;
+	scroll_tw.active = false;
+}
+
+// The Grid's items in page order (Continue or Pick a game, the cards, the pins, the shelves' games) placed on its units;
+// the focus stays on the item it was on (a shelf game by its path), else its index is clamped. For new data or a
+// setting (grid_data_relayout) with the focus where it was: a crossfade under way runs on, and the page stays where it
+// is while the focused tile didn't move (rows appended under it; clamped to the new end), else a scroll under way
+// turns to the new target. Otherwise the scroll is set at once.
+static void gridRelayout(void) {
+	int old_sel = grid_sel;
+	HomeTileKind kind = HOME_TILE_CONTINUE;
+	int ref = 0;
+	char path[MAX_PATH] = "";
+	HomeRect old_r = {0, 0, 0, 0};
+	if (grid_sel >= 0 && grid_sel < grid.n) {
+		old_r = grid.tiles[grid_sel].r;
+		kind = grid.tiles[grid_sel].kind;
+		ref = grid.tiles[grid_sel].ref;
+		if (kind == HOME_TILE_SHELF && ref >= 0 && ref < nshelf)
+			snprintf(path, sizeof(path), "%s", shelf_games[ref]->path);
+	}
+	if (HomeShelves_gen() != shelf_gen) { // the worker published: its result copied once
+		shelf_gen = HomeShelves_gen();
+		HomeShelves_get(&shelf_cands);
+	}
+	HomeStats st;
+	currentStats(&st);
+	shelvesPick();
+	mostBuild(statsTopPath(&st));
+	int cards = gridCards(&st), n = 0;
+	grid_items[n++] = (HomeGridItem){HOME_TILE_CONTINUE, 0};
+	if (cards & 1)
+		grid_items[n++] = (HomeGridItem){HOME_TILE_MONTH, 0};
+	if (cards & 2)
+		grid_items[n++] = (HomeGridItem){HOME_TILE_MOST, 0};
+	for (int i = 0; i < ngames && n < HOMEGRID_MAX; i++)
+		grid_items[n++] = (HomeGridItem){HOME_TILE_GAME, i};
+	for (int i = 0; i < nshelf && n < HOMEGRID_MAX; i++)
+		grid_items[n++] = (HomeGridItem){HOME_TILE_SHELF, i};
+	built_art = CFG_getHomeGridArt();
+	built_cards = cards;
+	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
+	HomeGridFrame f = {screen->w, screen->h, pxPerDp(), Home_edgePx(), BAR_HEIGHT, bottomRow() ? BAR_HEIGHT : 0,
+					   prof.small_screen, built_art == HOME_GRID_ART_LANDSCAPE, prof.home_grid_cols};
+	HomeGrid_compute(&f, grid_items, n, &grid);
+	int at = gridFind(kind, ref, path);
+	if (at >= 0)
+		grid_sel = at;
+	else if (grid_sel > grid.n - 1)
+		grid_sel = grid.n - 1;
+	if (grid_sel < 0)
+		grid_sel = 0;
+	bool keep = grid_data_relayout && grid_sel == old_sel;
+	if (!keep || grid_prev >= grid.n) {
+		grid_prev = grid_sel;
+		grid_prev_bar = bar_focus;
+		sel_tw.active = false;
+	}
+	HomeRect nr = grid.n > 0 ? grid.tiles[grid_sel].r : old_r;
+	bool same_place = fabsf(nr.x - old_r.x) < 0.5f && fabsf(nr.y - old_r.y) < 0.5f && fabsf(nr.w - old_r.w) < 0.5f &&
+					  fabsf(nr.h - old_r.h) < 0.5f;
+	if (keep && same_place) {
+		float end = grid.scroll_end > 0 ? grid.scroll_end : 0;
+		if (scroll_to > end)
+			scroll_to = end;
+		if (!scroll_tw.active)
+			scroll_from = scroll_to;
+		return;
+	}
+	if (keep && scroll_tw.active && !bar_focus) {
+		float target = HomeGrid_scrollFor(&grid, grid_sel);
+		if (fabsf(target - scroll_to) >= 0.5f) { // the row moved: on from where the page is now
+			scroll_from = currentScroll();
+			scroll_to = target;
+			tweenStart(&scroll_tw);
+			if (!scroll_tw.active)
+				scroll_from = scroll_to;
+		}
+		return;
+	}
+	gridSnapScroll();
+}
+
 // The geometry for this screen and strip; the focus kept in range, the scroll kept, clamped (no tween across it).
 static void relayout(int lines) {
-	float u = unitPx();
 	built_lines = lines;
 	card_epoch++;
 	HomeBar_compute(screen->w, screen->h, BAR_HEIGHT, pxPerDp(), Home_edgePx(), ntools, &bar);
@@ -785,6 +1077,8 @@ static void relayout(int lines) {
 		pos_from = pos_to = (float)min_sel;
 		min_glide.dir = 0;
 		slide_tw.active = false;
+		scroll_from = scroll_to = 0; // the Grid's scroll stays with it: the Minimal doesn't scroll
+		scroll_tw.active = false;
 		minFree();
 		return;
 	}
@@ -796,14 +1090,7 @@ static void relayout(int lines) {
 		carRelayout(lines);
 		return;
 	}
-	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	HomeLayoutOpts opts = {stripK(), statsTextK(), (int)TextPx_for(HOME_WIDE_PIN_COLS, dev), stripBarBase0() / u};
-	HomeLayout_computeOpts(screen->w / u, layoutH(), barPx() / u, lines, &opts, ngames, &layout);
-	focus = HomeLayout_clampFocus(&layout, focus);
-	scroll_to = HomeLayout_scrollFor(&layout, focus, layoutH(), barPx() / u, scroll_to);
-	scroll_from = scroll_to;
-	scroll_tw.active = false;
-	sel_tw.active = false;
+	gridRelayout();
 }
 
 static void rebuild(void) {
@@ -811,8 +1098,11 @@ static void rebuild(void) {
 		return;
 	bool reset = need_rebuild;
 	need_rebuild = false;
-	if (reset)
+	if (reset) {
 		bar_focus = false;
+		grid_sel = 0;
+		trackerFree();
+	}
 	built_root = ((Directory*)stack->items[0])->serial;
 	built_w = screen->w;
 	built_h = screen->h;
@@ -823,6 +1113,17 @@ static void rebuild(void) {
 		Entry_free(cont);
 	cont = Home_continueEntry();
 	cont_preview[0] = '\0';
+	cont_file[0] = '\0';
+	if (cont) { // a folder game's file, when Continue is its other one (the m3u beside a cue)
+		char dir[MAX_PATH];
+		snprintf(dir, sizeof(dir), "%s", cont->path);
+		char* slash = strrchr(dir, '/');
+		if (slash) {
+			*slash = '\0';
+			if (!dirGameFile(dir, cont_file) || exactMatch(cont_file, cont->path))
+				cont_file[0] = '\0';
+		}
+	}
 	cont_info_ready = false;
 	if (cont) {
 		readyResume(cont);
@@ -848,6 +1149,8 @@ static void rebuild(void) {
 		if (ngames >= HOME_MAX_PINS || (cont && exactMatch(e->path, cont->path)))
 			continue;
 		game_plain_dir[ngames] = e->type == ENTRY_DIR && !canPinEntry(e);
+		if (e->type != ENTRY_DIR || game_plain_dir[ngames] || !dirGameFile(e->path, game_file[ngames]))
+			game_file[ngames][0] = '\0';
 		games[ngames++] = e;
 	}
 	built_bottom = bottomRow(); // the tools first: they keep the row
@@ -874,25 +1177,48 @@ static void rebuild(void) {
 	} else if (hold && carousel()) {
 		car_focus.sel = held.kind == HOME_TILE_GAME ? held.ref + 1 : 0;
 	}
-	relayout(stripLines());
+	relayout(gridMode() ? 0 : stripLines());
 	if (held_tool >= 0 && bar.n > 0) {
 		bar_focus = true;
 		bar_place = HomeBar_placeOf(&bar, held_tool);
 	}
-	if (hold && !listMode() && !minimalMode() && !carousel()) {
-		for (int i = 0; i < layout.ntop; i++)
-			if (layout.top[i].kind == held.kind && (held.kind == HOME_TILE_CONTINUE || layout.top[i].ref == held.ref))
-				focus = (HomeFocus){HOME_SEC_TOP, i, focus.pin, -1};
-		for (int i = 0; i < layout.npins; i++)
-			if (layout.pins[i].kind == held.kind && layout.pins[i].ref == held.ref)
-				focus = (HomeFocus){HOME_SEC_PINS, focus.top, i, -1};
-		float u = unitPx();
-		scroll_to = HomeLayout_scrollFor(&layout, focus, layoutH(), barPx() / u, scroll_to);
-		scroll_from = scroll_to;
+	if (hold && gridMode()) {
+		int at = gridFind(held.kind, held.ref, held_path);
+		if (at >= 0) {
+			grid_sel = grid_prev = at;
+			gridSnapScroll();
+		}
 	}
 	// the card cache is kept: each card's key carries a stamp of everything it shows (cardStamp), so a changed pin or
 	// Continue recomposes on its own, and a card unchanged since the last visit is blitted without being composed again
 	readyFocus();
+}
+
+// The focused item as readyFocus reads it: the bar's place, the tile's kind and ref (a shelf game by its path alone, its
+// ref being an index into picks made again) and its entry's path.
+static Uint32 focusIdent(void) {
+	const HomeTile* t = focusedTile();
+	Entry* e = tileEntry(t);
+	int v[4] = {bar_focus ? 1 + bar_place : 0, t ? (int)t->kind : -1,
+				t && t->kind != HOME_TILE_SHELF ? t->ref : 0, mostGone()};
+	return View_fnvStr(View_fnv(2166136261u, v, sizeof(v)), e && e->path ? e->path : "");
+}
+
+static bool anyShelfShown(void) {
+	for (int s = 0; s < HOME_SHELF_COUNT; s++)
+		if (CFG_getHomeShelf(s))
+			return true;
+	return false;
+}
+
+// The shelves asked for once due, on Grid, with a shelf shown or no Continue: Pick a game's "N games ready" counts the
+// library from their result (the pick then takes nothing from a hidden shelf). Before a rebuild (Continue as last
+// built: the result's cached copy is there for the build) and after it (Continue as built now).
+static void shelvesRequestIfDue(void) {
+	if (shelves_due && CFG_getHomeStyle() == HOME_STYLE_GRID && (anyShelfShown() || !cont)) {
+		shelves_due = false;
+		HomeShelves_request();
+	}
 }
 
 static void ensureBuilt(void) {
@@ -907,18 +1233,45 @@ static void ensureBuilt(void) {
 	if (stats_due) {
 		stats_due = false;
 		stats_day = HomeStats_localDay(minute * 60);
-		if (CFG_getHomeStats()) // hidden, the strip isn't drawn: nothing to count
+		if (CFG_getHomeStats()) // hidden, neither the strip nor the cards are drawn: nothing to count
 			HomeStats_request();
+		shelves_due = true;
 	}
+	shelvesRequestIfDue();
 	// Home's own inputs only: a reset, the root list (the pins are borrowed from it) and the screen. Not the tab
 	// generation: stepping tabs alone changes nothing Home shows.
 	if (need_rebuild || built_root != ((Directory*)stack->items[0])->serial || built_w != screen->w ||
 		built_h != screen->h || built_scale != homeScale() || built_style != CFG_getHomeStyle() ||
 		built_bottom != (int)bottomRow()) {
 		rebuild();
+		shelvesRequestIfDue();
 		return;
 	}
-	// the stats' first result (or a month with no play) changes the strip's line count, and with it the top section
+	if (gridMode()) {
+		// new shelves (copied only when the worker published), Art type, the cards shown or the Most played card's
+		// game: the items again, the focus kept
+		HomeStats st;
+		currentStats(&st);
+		// the cards read the stats when composed: a new result is looked at again (stampEpoch)
+		if (HomeStats_gen() != built_stats) {
+			built_stats = HomeStats_gen();
+			card_epoch++;
+		}
+		if (HomeShelves_gen() != shelf_gen || built_art != CFG_getHomeGridArt() || built_cards != gridCards(&st) ||
+			strcmp(statsTopPath(&st), most_path) != 0) {
+			// relaid out in place, the focus kept by identity: a hold taken for it (the Layout panel's Art type) is
+			// spent, so a later rebuild doesn't land on it
+			held_valid = false;
+			Uint32 was = focusIdent();
+			grid_data_relayout = true;
+			relayout(0);
+			grid_data_relayout = false;
+			if (focusIdent() != was) // the resume state is read again only for another item (a stat or two)
+				readyFocus();
+		}
+		return;
+	}
+	// the stats' first result (or a month with no play) changes the strip's line count, and with it the layout
 	int lines = stripLines();
 	if (lines != built_lines)
 		relayout(lines);
@@ -944,6 +1297,13 @@ void Home_quit(void) {
 	cont = NULL;
 	cont_info_ready = false;
 	ngames = ntools = 0;
+	shelvesFree();
+	if (most_entry)
+		Entry_free(most_entry);
+	most_entry = NULL;
+	most_path[0] = '\0';
+	grid.n = 0;
+	trackerFree();
 	if (hl_entries)
 		Array_free(hl_entries); // the list only: its entries are borrowed
 	hl_entries = NULL;
@@ -959,6 +1319,7 @@ void Home_quit(void) {
 	GFX_freeSurfaceAndTexture(strip_surf);
 	strip_surf = NULL;
 	strip_key = 0;
+	gridSurfacesFree();
 	pickArtFree();
 	cardCacheClear();
 	stretchFree();
@@ -993,18 +1354,6 @@ static bool infoFor(const char* path, GameInfo* out) {
 	}
 	GameInfo_forPage(INFO_PAGE_HOME, out);
 	return true;
-}
-
-// The time segment ("Today - 18m 37s") for a game; "" without one (and with Layouts > Home > INFO Play time hidden).
-static void timeText(const char* path, char* out, size_t size) {
-	out[0] = '\0';
-	GameInfo info;
-	if (!infoFor(path, &info) || !info.has_time)
-		return;
-	InfoSeg segs[3];
-	int n = GameInfo_segments(time(NULL), info.last_played, info.seconds, 0, 0, NULL, false, segs);
-	if (n > 0)
-		snprintf(out, size, "%s", segs[0].text);
 }
 
 ///////////////////////////////////////
@@ -1072,53 +1421,6 @@ static int drawContinueBadge(SDL_Surface* s, int inset, float k, bool lit) {
 	fillRounded(s, at, at, bw, bh, bh / 2, C_BLACK, (int)(158 * dim + 0.5f));
 	drawText(s, f, word, C_WHITE, at + pad_x, at + pad_y, (int)(255 * dim + 0.5f));
 	return at + bh;
-}
-
-// Continue: the art full-bleed under the caption fade; the title (TEXT_HOME_CONT_TITLE, one line with "...") and the time
-// (TEXT_HOME_CONT_INFO, grey), 29 in, baselines 74 and 31 above the bottom at the UI scale's sizes (44 and 31), further
-// up as the time grows (HomeLayout_captionBaselines) (the art: the game's own, else its abstract picture). No picture
-// at all: the name centred (up to 2 lines) over the time.
-static void composeContinue(SDL_Surface* s, int w, int h, bool lit) {
-	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
-	SDL_Surface* pic = NULL;
-	HomeArtState st = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, 0, &pic);
-	int name_a = lit ? 255 : DIM_NAME_A, sub_a = lit ? 255 : DIM_SUB_A;
-	SDL_Color name_c = nameColour(lit);
-	if (pic) {
-		SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){0, 0});
-		if (!lit)
-			drainCard(s, w, h);
-		captionFade(s, w, h);
-	}
-	int inset = px(CONT_INSET);
-	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	int sub_px = (int)TextPx_for(TEXT_HOME_CONT_INFO, dev), title_px = (int)TextPx_for(TEXT_HOME_CONT_TITLE, dev);
-	float sub_up, title_up;
-	HomeLayout_captionBaselines(px(CONT_SUB_UP), px(CONT_TITLE_UP), px(CONT_SUB_PX), sub_px, &sub_up, &title_up);
-	char when[160];
-	timeText(cont->path, when, sizeof(when));
-	TTF_Font* f = UIFont_getPx(sub_px, false);
-	if (f && when[0]) {
-		char line[LINE_MAX];
-		ellipsize(f, when, line, w - 2 * inset);
-		drawTextBaseline(s, f, line, lit ? C_GREY : C_WHITE, inset, h - (int)(sub_up + 0.5f), sub_a);
-	}
-	f = UIFont_getPx(title_px, false);
-	if (!f)
-		return;
-	if (st == HOMEART_NONE) { // a title card
-		char lines[2][LINE_MAX];
-		int nl = wrapLines(f, View_displayName(cont), w - 2 * inset, 2, lines);
-		int lh = (int)(TTF_FontHeight(f) * 1.1f + 0.5f);
-		drawCentredLines(s, f, lines, nl, lh, name_c, name_a, w, 0, h - (int)(title_up + 0.5f));
-	} else {
-		// the name alone (no time, Layouts > Home > INFO Play time hidden) sits where the time would, as a pin's
-		char name[LINE_MAX];
-		ellipsize(f, View_displayName(cont), name, w - 2 * inset);
-		drawTextBaseline(s, f, name, name_c, inset, h - (int)((when[0] ? title_up : sub_up) + 0.5f), name_a);
-	}
-	drawContinueBadge(s, inset, 1.0f, lit);
-	tileBorder(s, w, h);
 }
 
 // The accent as 0xRRGGBB (the theme's alpha dropped).
@@ -1210,67 +1512,221 @@ static void composePick(SDL_Surface* s, int w, int h, bool lit) {
 	tileBorder(s, w, h);
 }
 
-// A pinned game: its art; lit, the caption fade and the name (TEXT_HOME_PIN_NAME, up to 2 lines, white) over the time
-// (TEXT_HOME_PIN_INFO, grey), placed as the Continue card's caption (its inset and baselines). No art: the name centred (lit: the time alone
-// under it).
-static void composeGame(SDL_Surface* s, int w, int h, bool lit, int g) {
-	Entry* e = games[g];
+// The Grid's picture kind for its tiles (Layouts > Home > Art type, as the Grid was built).
+static HomeArtTile gridArtKind(void) {
+	return built_art == HOME_GRID_ART_LANDSCAPE ? HOMEART_TILE_LANDSCAPE : HOMEART_TILE_SQUARE;
+}
+
+// A Grid picture already on s at (x, y, w, h), at its look: HOMEGRID_ART_COLOUR leaves it as it is (HomeArt_drain at
+// 256 would turn it grey at full brightness), any other level greys it.
+static void gridGrey(SDL_Surface* s, int x, int y, int w, int h, int level) {
+	if (level == HOMEGRID_ART_COLOUR || w <= 0 || h <= 0)
+		return;
+	HomeArt_drain((unsigned*)((Uint8*)s->pixels + y * s->pitch) + x, w, h, s->pitch / 4, level);
+}
+
+// A game with no picture at all: its name centred, 15 sp, smaller (to 11) until its longest word fits, up to 3 lines.
+static void drawTitleCard(SDL_Surface* s, int w, int h, Entry* e) {
+	int side = px(CONT_INSET);
+	float sp = Tiles_fitWordsSp(View_displayName(e), homeSp(15), homeSp(11), false, w - 2 * side);
+	TTF_Font* f = UIFont_get(sp, false);
+	if (!f)
+		return;
+	float lh = NX_SP(sp) * 1.15f;
+	int max_lines = (int)floorf(h / lh);
+	if (max_lines > 3)
+		max_lines = 3;
+	if (max_lines < 1)
+		max_lines = 1;
+	char lines[3][LINE_MAX];
+	int nl = wrapLines(f, View_displayName(e), w - 2 * side, max_lines, lines);
+	drawCentredLines(s, f, lines, nl, (int)(lh + 0.5f), C_WHITE, 255, w, 0, h);
+}
+
+// Continue on the Grid: its picture alone (the name line names it): the resume frame, else the screenshot, else the
+// abstract picture; none at all, the title card.
+static void composeContinue(SDL_Surface* s, int w, int h, int level) {
 	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
 	SDL_Surface* pic = NULL;
-	HomeArtState st = HomeArt_pin(e->path, w, h, 0, &pic);
-	bool title_tile = st == HOMEART_NONE;
+	HomeArtState st = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, 0, &pic);
 	if (pic) {
 		SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){0, 0});
-		if (!lit)
-			drainCard(s, w, h);
+		gridGrey(s, 0, 0, w, h, level);
+	} else if (st == HOMEART_NONE) {
+		drawTitleCard(s, w, h, cont);
 	}
-	char when[160] = "";
-	if (lit) {
-		captionFade(s, w, h);
-		timeText(e->path, when, sizeof(when));
+	tileBorder(s, w, h);
+}
+
+// A pinned or shelf game on the Grid: its picture alone (HomeArt_tile, the Art type's kind); none at all, the title
+// card.
+static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e) {
+	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
+	SDL_Surface* pic = NULL;
+	HomeArtState st = e ? HomeArt_tile(e->path, gridArtKind(), w, h, &pic) : HOMEART_NONE;
+	if (pic) {
+		SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){0, 0});
+		gridGrey(s, 0, 0, w, h, level);
+	} else if (st == HOMEART_NONE && e) {
+		drawTitleCard(s, w, h, e);
 	}
-	// the caption as the Continue card's: its inset from the sides, the time's and the name's baselines as far up
-	// from the bottom (HomeLayout_captionBaselines at the pin's sizes)
-	int side = px(CONT_INSET);
-	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	int name_px = (int)TextPx_for(TEXT_HOME_PIN_NAME, dev), info_px = (int)TextPx_for(TEXT_HOME_PIN_INFO, dev);
-	int name_lh = (int)(px(PIN_NAME_LH) * (float)name_px / px(PIN_NAME_PX) + 0.5f);
-	float sub_up, title_up;
-	HomeLayout_captionBaselines(px(CONT_SUB_UP), px(CONT_TITLE_UP), px(CONT_SUB_PX), info_px, &sub_up, &title_up);
-	int info_base = h - (int)(sub_up + 0.5f);
-	int name_base = when[0] ? h - (int)(title_up + 0.5f) : info_base; // the name alone sits where the time would
-	int info_top = info_base;
-	if (lit && when[0]) {
-		TTF_Font* f = UIFont_getPx(info_px, false);
-		if (f) {
-			char line[LINE_MAX];
-			ellipsize(f, when, line, w - 2 * side);
-			drawTextBaseline(s, f, line, C_GREY, side, info_base, 255);
-			info_top = info_base - TTF_FontAscent(f);
+	tileBorder(s, w, h);
+}
+
+///////////////////////////////////////
+// The Grid's cards (This month, Most played): sizes in dp (pxPerDp) and sp (NX_SP); a card under 150 dp wide takes
+// the small text sizes
+
+#define CARD_PAD_DP 10.0f
+#define CARD_CELL_GAP_DP 3.0f
+#define CARD_ART_TOP_DP 26.0f  // the title band over the Most played card's picture
+#define CARD_TOP_FADE_DP 28.0f // the band melting into the picture under it
+#define CARD_GRID_TOP_DP 28.0f // This month's day grid, under its title
+#define CARD_FADE_SHARE 0.55f  // the bottom fade, of the card's height
+#define CARD_SMALL_DP 150.0f
+
+static bool cardSmall(int w) {
+	return w / pxPerDp() < CARD_SMALL_DP;
+}
+
+// The cards' fades: black down rows [y0, y0 + n) of s at the stops' alphas (t from 0 at y0 to 1 at the last row,
+// linear between them).
+static void cardGradient(SDL_Surface* s, int w, int y0, int n, const float* t, const float* a, int nstops) {
+	for (int r = 0; r < n; r++) {
+		float u = n > 1 ? (float)r / (n - 1) : 0.0f;
+		int k = 0;
+		while (k < nstops - 2 && u > t[k + 1])
+			k++;
+		float span = t[k + 1] - t[k], f = span > 0 ? clamp01((u - t[k]) / span) : 1.0f;
+		float alpha = a[k] + (a[k + 1] - a[k]) * f;
+		if (alpha > 0.0f)
+			UI_dimRect(s, &(SDL_Rect){0, y0 + r, w, 1}, (Uint8)(alpha * 255.0f + 0.5f));
+	}
+}
+
+// The cards' bottom fade, so the text over it reads: clear, 85% at 55% of its height, black at the foot.
+static void cardBottomFade(SDL_Surface* s, int w, int h) {
+	static const float t[] = {0.0f, 0.55f, 1.0f}, a[] = {0.0f, 0.85f, 1.0f};
+	int n = (int)(h * CARD_FADE_SHARE + 0.5f);
+	cardGradient(s, w, h - n, n, t, a, 3);
+}
+
+// A line of card text at sp, its top at y, cut with "..." to max_w.
+static void cardText(SDL_Surface* s, float sp, const char* text, SDL_Color c, int x, int y, int max_w) {
+	TTF_Font* f = UIFont_get(sp, false);
+	if (!f || !text || !text[0])
+		return;
+	char line[LINE_MAX];
+	ellipsize(f, text, line, max_w);
+	drawText(s, f, line, c, x, y, 255);
+}
+
+static int spHeight(float sp) {
+	TTF_Font* f = UIFont_get(sp, false);
+	return f ? TTF_FontHeight(f) : 0;
+}
+
+// This month: its title, the month's days 7 a row from the 1st (across under the title on a square card, its bottom
+// fading under the text; on a landscape card on the right, centred top to bottom), the month's time and the
+// achievements bottom-left. Selected (lit), the played days and today in the accent. Never greyed.
+static void composeMonth(SDL_Surface* s, int w, int h, bool lit) {
+	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
+	HomeStats st;
+	currentStats(&st);
+	float dp = pxPerDp(), pad = CARD_PAD_DP * dp, gap = CARD_CELL_GAP_DP * dp;
+	bool small = cardSmall(w), wide = w > h * 1.4f;
+	int text_right = w - (int)(pad + 0.5f);
+	if (st.ready) {
+		float cell, gx, gy;
+		if (wide) {
+			cell = (h - (CARD_ART_TOP_DP + CARD_PAD_DP + 4 * CARD_CELL_GAP_DP) * dp) / 5;
+			float gw = 7 * cell + 6 * gap, gh = 5 * cell + 4 * gap;
+			gx = w - pad - gw;
+			gy = (h - gh) / 2;
+			text_right = (int)(gx - pad + 0.5f);
+		} else {
+			cell = (w - 2 * pad - 6 * gap) / 7;
+			gx = pad;
+			gy = CARD_GRID_TOP_DP * dp;
 		}
-	}
-	if (title_tile) {
-		// the name above the caption, centred; 15 sp, smaller (to 11) until its longest word fits
-		float sp = Tiles_fitWordsSp(View_displayName(e), homeSp(15), homeSp(11), false, w - 2 * side);
-		TTF_Font* f = UIFont_get(sp, false);
-		if (f) {
-			int caption = lit && when[0] ? h - info_top : 0;
-			float lh = NX_SP(sp) * 1.15f;
-			int lines_fit = (int)floorf((h - caption) / lh);
-			int max_lines = lines_fit < 3 ? lines_fit : 3;
-			if (max_lines < 1)
-				max_lines = 1;
-			char lines[3][LINE_MAX];
-			int nl = wrapLines(f, View_displayName(e), w - 2 * side, max_lines, lines);
-			drawCentredLines(s, f, lines, nl, (int)(lh + 0.5f), nameColour(lit), lit ? 255 : DIM_NAME_A, w, 0, h - caption);
+		int days = HomeStats_monthDays(st.window_start);
+		for (int i = 0; i < days && i < HOME_DAYS; i++) {
+			bool accent = false;
+			int a = HomeStats_cellAlpha(&st, i, lit, &accent);
+			float x = gx + (i % 7) * (cell + gap), y = gy + (i / 7) * (cell + gap);
+			int x0 = (int)lroundf(x), y0 = (int)lroundf(y);
+			int cw = (int)lroundf(x + cell) - x0, ch = (int)lroundf(y + cell) - y0;
+			fillRounded(s, x0, y0, cw, ch, (int)lroundf(cell * 0.2f), accent ? cardBg(true) : C_WHITE, a);
 		}
-	} else if (lit) {
-		// the name on up to 2 lines (the rest "..."), stacked up from where one line would sit
-		TTF_Font* f = UIFont_getPx(name_px, false);
+		if (!wide)
+			cardBottomFade(s, w, h);
+	}
+	int x = (int)(pad + 0.5f), room = text_right - x;
+	cardText(s, small ? 11 : 12, "This month", C_GREY, x, x, room);
+	char value[64], ach[64] = "";
+	bool played = st.ready && st.total > 0;
+	if (!st.ready)
+		snprintf(value, sizeof(value), PENDING);
+	else if (played)
+		GameInfo_durationText(st.total, value, sizeof(value));
+	else
+		snprintf(value, sizeof(value), "No play yet");
+	if (played && CFG_getRAEnable() && CFG_getRAAuthenticated())
+		snprintf(ach, sizeof(ach), "%d achievements", st.unlocks < 0 ? 0 : st.unlocks);
+	float value_sp = small ? 17 : 20;
+	int bottom = h - (int)(pad + 0.5f);
+	if (ach[0]) {
+		bottom -= spHeight(11);
+		cardText(s, 11, ach, C_GREY, x, bottom, room);
+	}
+	cardText(s, value_sp, value, played || !st.ready ? C_WHITE : C_GREY, x, bottom - spHeight(value_sp), room);
+	tileBorder(s, w, h);
+}
+
+// Most played this month: the title band, the game's picture from under it (greyed at the card's level, as any game
+// picture), its top melting into the band, the bottom fade under the cleaned title (up to 2 lines) and its time this
+// month. Pending: an ellipsis for the name and no picture.
+static void composeMost(SDL_Surface* s, int w, int h, int level) {
+	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
+	HomeStats st;
+	currentStats(&st);
+	float dp = pxPerDp();
+	bool small = cardSmall(w);
+	int art_top = (int)(CARD_ART_TOP_DP * dp + 0.5f), pad = (int)(CARD_PAD_DP * dp + 0.5f);
+	SDL_Surface* pic = NULL;
+	if (most_entry && h > art_top)
+		HomeArt_tile(most_entry->path, gridArtKind(), w, h - art_top, &pic);
+	if (pic) {
+		SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){0, art_top});
+		gridGrey(s, 0, art_top, w, h - art_top, level);
+		static const float t[] = {0.0f, 0.45f, 1.0f}, a[] = {1.0f, 0.6f, 0.0f};
+		cardGradient(s, w, art_top, (int)(CARD_TOP_FADE_DP * dp + 0.5f), t, a, 3);
+	}
+	cardBottomFade(s, w, h);
+	int room = w - 2 * pad;
+	cardText(s, small ? 11 : 12, "Most played", C_GREY, pad, (int)(8 * dp + 0.5f), room);
+	bool known = st.ready && st.ntop > 0;
+	char name[256] = PENDING, when[64] = "";
+	if (known) {
+		HomeStrip_cleanTitle(st.top[0].title, name, sizeof(name));
+		char d[48];
+		GameInfo_durationText(st.top[0].seconds, d, sizeof(d));
+		snprintf(when, sizeof(when), "%s this month", d);
+	}
+	int bottom = h - pad;
+	if (when[0]) {
+		bottom -= spHeight(11);
+		cardText(s, 11, when, C_GREY, pad, bottom, room);
+	}
+	float name_sp = small ? 14 : 16;
+	int lh = NX_SP(small ? 17 : 19);
+	TTF_Font* f = UIFont_get(name_sp, false);
+	if (f) {
 		char lines[2][LINE_MAX];
-		int nl = f ? wrapLines(f, View_displayName(e), w - 2 * side, 2, lines) : 0;
-		for (int i = 0; i < nl; i++)
-			drawTextBaseline(s, f, lines[i], nameColour(true), side, name_base - (nl - 1 - i) * name_lh, 255);
+		int nl = wrapLines(f, name, room, 2, lines);
+		int fh = TTF_FontHeight(f);
+		for (int i = 0; i < nl; i++) // the lines' boxes stacked up from the time, each line centred in its box
+			drawText(s, f, lines[i], C_WHITE, pad, bottom - (nl - i) * lh + (lh - fh) / 2, 255);
 	}
 	tileBorder(s, w, h);
 }
@@ -1428,9 +1884,8 @@ static void drawStripLine(SDL_Surface* s, TTF_Font* f, StripLine* l, int x, int 
 // The strip under the tab row (not selectable), rendered whole into its own surface when its text changes. The
 // Carousel's: its own baselines (lower), each line centred. The List's: its own baselines, left-aligned at the rows'
 // text start (GameList_textX, as the tab row's labels); Minimal's at the names' gutter.
-static void drawStrip(SDL_Surface* dst, const HomeStats* st, int scroll_px) {
-	int mode = listMode() || minimalMode() ? 2 : carousel() ? 1
-															: 0;
+static void drawStrip(SDL_Surface* dst, const HomeStats* st) {
+	int mode = listMode() || minimalMode() ? 2 : 1;	 // the Grid has no strip (its cards say it)
 	bool centre = mode == 1 && stripBarBase0() == 0; // the Carousel's under the bar; in the bar's row, left-aligned
 	int lines, base[2], x, right;
 	if (mode == 2) {
@@ -1439,14 +1894,12 @@ static void drawStrip(SDL_Surface* dst, const HomeStats* st, int scroll_px) {
 		base[1] = hl_geom.strip_base[1];
 		x = listMode() ? GameList_textX() : NX_DP(NX_MENU_GUTTER_DP); // the List's rows' text, Minimal's names
 		right = dst->w - x;
-	} else {
-		bool car_strip = mode == 1; // the Carousel's own geometry (centred under the bar, left-aligned in it)
-		lines = car_strip ? car.strip_lines : layout.strip_lines;
-		const float* b = car_strip ? car.strip_base : layout.strip_base;
-		base[0] = px(b[0]);
-		base[1] = px(b[1]);
-		x = px(car_strip ? car.strip_left : layout.strip_x);
-		right = px(car_strip ? car.strip_right : layout.strip_right);
+	} else { // the Carousel's own geometry (centred under the bar, left-aligned in it)
+		lines = car.strip_lines;
+		base[0] = px(car.strip_base[0]);
+		base[1] = px(car.strip_base[1]);
+		x = px(car.strip_left);
+		right = px(car.strip_right);
 	}
 	if (lines <= 0)
 		return;
@@ -1455,7 +1908,6 @@ static void drawStrip(SDL_Surface* dst, const HomeStats* st, int scroll_px) {
 		int cut = dst->w - UI_statusWidth() - NX_DP(16);
 		if (right > cut)
 			right = cut;
-		scroll_px = 0; // the bar's row doesn't scroll with the page
 	}
 	StripInput in = stripInput(st);
 	StripLine l1, l2;
@@ -1501,39 +1953,26 @@ static void drawStrip(SDL_Surface* dst, const HomeStats* st, int scroll_px) {
 	SDL_GetClipRect(dst, &clip);
 	if (in_bar) // in the top bar's row, outside the page's clip
 		SDL_SetClipRect(dst, NULL);
-	SDL_BlitSurface(strip_surf, NULL, dst, &(SDL_Rect){0, strip_top - scroll_px});
+	SDL_BlitSurface(strip_surf, NULL, dst, &(SDL_Rect){0, strip_top});
 	SDL_SetClipRect(dst, &clip);
 }
 
 ///////////////////////////////////////
 // Render
 
-typedef enum { CARD_CONTINUE,
+typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game (also the Carousel's), pins, shelf games and cards
 			   CARD_PICK,
 			   CARD_GAME,
+			   CARD_SHELF,
+			   CARD_MONTH,
+			   CARD_MOST,
 			   CARD_CAR_CONTINUE, // the Carousel's Continue and pinned games (composeCar)
 			   CARD_CAR_GAME } CardKind;
 
-// A tile's identity across frames (the selection crossfade): a top tile by its index, a row pin past them.
-static int tileId(HomeFocus f) {
-	f = HomeLayout_clampFocus(&layout, f);
-	return f.sec == HOME_SEC_PINS ? HOME_MAX_TOP + f.pin : f.top;
-}
-
-// The Carousel's: the row as one (its items light with the row's position instead).
-#define CAR_ID_ROW 100
-
-// How lit a tile is (0..1): the focused tile fades in, the previous one out. With the bar focused no Grid tile is (the
-// Carousel's centre card stays: its selection is its place in the row).
-static float litAmount(int id) {
-	if (bar_focus && !carousel())
-		return 0.0f;
-	float p = tweenProgress(&sel_tw, SEL_MS);
-	if (id == (carousel() ? CAR_ID_ROW : tileId(focus)))
-		return p;
-	if (sel_tw.active && id == prev_id)
-		return 1.0f - p;
-	return 0.0f;
+// How lit the Carousel's centre card is (0..1): it fades in with a new selection (its selection is its place in the
+// row, so the bar's focus leaves it lit).
+static float carRowLit(void) {
+	return tweenProgress(&sel_tw, SEL_MS);
 }
 
 ///////////////////////////////////////
@@ -1546,7 +1985,7 @@ typedef struct {
 	CardKind kind;
 	int ref, w, h;
 	float scale;
-	bool lit;
+	int look;	  // the Carousel's plain (0) or lit (1); the Grid's grey level, or This month's and Pick a game's lit
 	Uint32 stamp; // what the card shows (see cardStamp)
 	Uint32 epoch; // stampEpoch() when stamp was taken
 	bool settled; // nothing stamp read was still on its way: kept while the epoch holds
@@ -1566,11 +2005,11 @@ static void cardCacheClear(void) {
 	}
 }
 
-// Every visible tile in both looks. The Carousel: the row's items within reach (Row_visibleRange: up to 4 each side) in
-// three (the centre's two, a neighbour's).
+// Every tile in two looks (a crossfade's). The Carousel: the row's items within reach (Row_visibleRange: up to 4 each
+// side) in three (the centre's two, a neighbour's).
 static int cardCacheLimit(void) {
 	int reach = car.nitems < 9 ? car.nitems : 9;
-	int n = carousel() ? 3 * reach + 2 : 2 * (layout.ntop + layout.npins) + 2;
+	int n = carousel() ? 3 * reach + 2 : 2 * grid.n + 2;
 	return n < CARD_CACHE_MAX ? n : CARD_CACHE_MAX;
 }
 
@@ -1609,12 +2048,13 @@ static Uint32 stampEpoch(void) {
 
 // A stamp of the data a card's composition reads (the same lookups compose does, all cached and cheap). The cache
 // outlives rebuilds (and so Home visits), so this must cover every input compose reads beyond the slot's key (kind, ref,
-// w, h, homeScale(), lit).
-static Uint32 cardStamp(CardKind kind, int ref, int w, int h, bool lit) {
+// w, h, homeScale(), look).
+static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 	Uint32 hs = 2166136261u;
 	SDL_Surface* pic = NULL;
-	char when[160];
-	if (lit) { // the lit look's ground and ink (the theme's accent); plain cards use fixed colours
+	// the accent, where a look draws in it: This month's lit days, the Carousel's lit caption (Pick a game's picture
+	// stamps its own); the Grid's game levels never use it
+	if (look && (kind == CARD_MONTH || kind == CARD_CAR_CONTINUE || kind == CARD_CAR_GAME)) {
 		SDL_Color bg = cardBg(true), ink = cardInk(true);
 		hs = View_fnv(hs, &bg, sizeof(bg));
 		hs = View_fnv(hs, &ink, sizeof(ink));
@@ -1626,8 +2066,6 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, bool lit) {
 		hs = fnvStr(hs, cont->path);
 		hs = fnvStr(hs, cont_preview);
 		hs = fnvStr(hs, View_displayName(cont));
-		timeText(cont->path, when, sizeof(when));
-		hs = fnvStr(hs, when);
 		break;
 	}
 	case CARD_PICK: {
@@ -1635,15 +2073,40 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, bool lit) {
 		hs = View_fnv(hs, &rgb, sizeof(rgb));
 		break;
 	}
-	case CARD_GAME: {
-		Entry* e = games[ref];
-		HomeArtState as = HomeArt_pin(e->path, w, h, 0, &pic);
+	case CARD_GAME:
+	case CARD_SHELF: {
+		Entry* e = kind == CARD_GAME ? games[ref] : shelf_games[ref];
+		HomeArtTile art = gridArtKind();
+		HomeArtState as = HomeArt_tile(e->path, art, w, h, &pic);
 		hs = artStamp(hs, as, pic, HomeArt_lastGen()); // right after the lookup it describes
+		hs = View_fnv(hs, &art, sizeof(art));
 		hs = fnvStr(hs, e->path);
 		hs = fnvStr(hs, View_displayName(e));
-		if (lit) {
-			timeText(e->path, when, sizeof(when));
-			hs = fnvStr(hs, when);
+		break;
+	}
+	case CARD_MONTH:
+	case CARD_MOST: {
+		HomeStats st;
+		currentStats(&st);
+		int v[5] = {st.ready, st.today, st.total, st.unlocks, CFG_getRAEnable() && CFG_getRAAuthenticated()};
+		hs = View_fnv(hs, v, sizeof(v));
+		if (kind == CARD_MONTH) {
+			hs = View_fnv(hs, st.days, sizeof(st.days));
+			hs = View_fnv(hs, &st.window_start, sizeof(st.window_start));
+			break;
+		}
+		bool known = st.ready && st.ntop > 0;
+		hs = fnvStr(hs, known ? st.top[0].path : "");
+		hs = fnvStr(hs, known ? st.top[0].title : "");
+		int secs = known ? st.top[0].seconds : 0;
+		hs = View_fnv(hs, &secs, sizeof(secs));
+		hs = fnvStr(hs, most_entry ? most_entry->path : "");
+		int art_top = (int)(CARD_ART_TOP_DP * pxPerDp() + 0.5f);
+		if (most_entry && h > art_top) {
+			HomeArtTile art = gridArtKind();
+			HomeArtState as = HomeArt_tile(most_entry->path, art, w, h - art_top, &pic);
+			hs = artStamp(hs, as, pic, HomeArt_lastGen());
+			hs = View_fnv(hs, &art, sizeof(art));
 		}
 		break;
 	}
@@ -1659,7 +2122,7 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, bool lit) {
 		if (is_cont)
 			hs = fnvStr(hs, cont_preview);
 		hs = fnvStr(hs, View_displayName(e));
-		if (lit) {
+		if (look) {
 			InfoSeg segs[3];
 			int n0;
 			int n = carInfo(e->path, segs, &n0);
@@ -1674,22 +2137,31 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, bool lit) {
 	return hs;
 }
 
-static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, bool lit, int ref) {
+static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int look, int ref) {
 	PLAT_freeSurfaceTexture(s); // a Carousel card's sprite texture holds the old look: made again on its next use
 	SDL_SetClipRect(s, &(SDL_Rect){0, 0, w, h});
 	switch (kind) {
 	case CARD_CONTINUE:
-		composeContinue(s, w, h, lit);
+		composeContinue(s, w, h, look);
 		break;
 	case CARD_PICK:
-		composePick(s, w, h, lit);
+		composePick(s, w, h, look != 0);
 		break;
 	case CARD_GAME:
-		composeGame(s, w, h, lit, ref);
+		composeGame(s, w, h, look, games[ref]);
+		break;
+	case CARD_SHELF:
+		composeGame(s, w, h, look, shelf_games[ref]);
+		break;
+	case CARD_MONTH:
+		composeMonth(s, w, h, look != 0);
+		break;
+	case CARD_MOST:
+		composeMost(s, w, h, look);
 		break;
 	case CARD_CAR_CONTINUE:
 	case CARD_CAR_GAME:
-		composeCar(s, w, h, lit, kind == CARD_CAR_CONTINUE, ref);
+		composeCar(s, w, h, look != 0, kind == CARD_CAR_CONTINUE, ref);
 		break;
 	}
 	maskCorners(s, w, h, radiusPx());
@@ -1703,6 +2175,10 @@ static Uint32 cardIdent(CardKind kind, int ref) {
 		path = cont ? cont->path : NULL;
 	else if (kind == CARD_GAME || kind == CARD_CAR_GAME)
 		path = games[ref]->path;
+	else if (kind == CARD_SHELF)
+		path = shelf_games[ref]->path;
+	else if (kind == CARD_MOST)
+		path = most_entry ? most_entry->path : NULL;
 	return path ? fnvStr(2166136261u, path) : 0;
 }
 
@@ -1710,8 +2186,8 @@ static Uint32 cardIdent(CardKind kind, int ref) {
 // stampEpoch() holds; one still waiting on a lookup is stamped again each frame until it settles. A settled look of the
 // same game is held while a lookup comes back again (its picture evicted while the card kept its stamp, a fetched
 // picture after HomeArt_forget, its info evicted from GameInfo's cache), so it never flashes to its loading look.
-static SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, bool lit) {
-	if (kind == CARD_PICK)
+static SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
+	if (kind == CARD_PICK || kind == CARD_MONTH || kind == CARD_MOST)
 		ref = -1;
 	if (kind == CARD_CAR_CONTINUE)
 		ref = 0;
@@ -1726,17 +2202,17 @@ static SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, bool lit) {
 			continue;
 		}
 		used++;
-		if (c->kind == kind && c->ref == ref && c->w == w && c->h == h && c->scale == homeScale() && c->lit == lit) {
+		if (c->kind == kind && c->ref == ref && c->w == w && c->h == h && c->scale == homeScale() && c->look == look) {
 			if (!c->settled || c->epoch != epoch) {
 				stamp_waiting = false;
-				Uint32 stamp = cardStamp(kind, ref, w, h, lit);
+				Uint32 stamp = cardStamp(kind, ref, w, h, look);
 				bool waiting = stamp_waiting;
 				Uint32 ident = cardIdent(kind, ref);
 				bool hold = waiting && c->full && c->ident == ident;
 				if (c->stamp != stamp && !hold) { // same card, new content: recompose in place
 					c->stamp = stamp;
 					c->full = !waiting;
-					composeCardKind(c->surf, kind, w, h, lit, ref);
+					composeCardKind(c->surf, kind, w, h, look, ref);
 				}
 				c->settled = !waiting;
 				c->epoch = epoch;
@@ -1769,9 +2245,9 @@ static SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, bool lit) {
 	}
 	SDL_Surface* surf = victim->surf;
 	stamp_waiting = false;
-	Uint32 stamp = cardStamp(kind, ref, w, h, lit);
-	*victim = (CardSlot){.used = true, .kind = kind, .ref = ref, .w = w, .h = h, .scale = homeScale(), .lit = lit, .stamp = stamp, .epoch = epoch, .settled = !stamp_waiting, .full = !stamp_waiting, .ident = cardIdent(kind, ref), .lru = ++card_lru, .surf = surf};
-	composeCardKind(surf, kind, w, h, lit, ref);
+	Uint32 stamp = cardStamp(kind, ref, w, h, look);
+	*victim = (CardSlot){.used = true, .kind = kind, .ref = ref, .w = w, .h = h, .scale = homeScale(), .look = look, .stamp = stamp, .epoch = epoch, .settled = !stamp_waiting, .full = !stamp_waiting, .ident = cardIdent(kind, ref), .lru = ++card_lru, .surf = surf};
+	composeCardKind(surf, kind, w, h, look, ref);
 	return surf;
 }
 
@@ -1822,32 +2298,318 @@ static void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under
 static void blitCard(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha) {
 	blitCardOver(dst, surf, NULL, r, alpha, 0);
 }
-// The layouts' tiles are Continue (or Pick a game) and the pinned games; the tools are on the bottom row.
-static CardKind cardKind(const HomeTile* t) {
-	if (t->kind == HOME_TILE_GAME)
+// A Grid tile's card.
+static CardKind gridCardKind(const HomeTile* t) {
+	switch (t->kind) {
+	case HOME_TILE_GAME:
 		return CARD_GAME;
-	return cont ? CARD_CONTINUE : CARD_PICK;
+	case HOME_TILE_SHELF:
+		return CARD_SHELF;
+	case HOME_TILE_MONTH:
+		return CARD_MONTH;
+	case HOME_TILE_MOST:
+		return CARD_MOST;
+	default:
+		return cont ? CARD_CONTINUE : CARD_PICK;
+	}
 }
 
-// dst's clip rect is the page band: a tile wholly outside it costs nothing. The selection is its lit look (a game in
-// colour) and, with Layouts > Grid selection ring on, the HOME_RING ring outside it.
-static void drawTile(SDL_Surface* dst, const HomeTile* t, int id, int scroll_px) {
-	SDL_Rect r = toScreen(t->r, scroll_px);
-	int ring = CFG_getGridRing() ? px(HOME_RING) : 0; // Layouts > Grid selection ring
-	const SDL_Rect* band = &dst->clip_rect;
-	if (r.w <= 0 || r.h <= 0 || r.y + r.h + ring <= band->y || r.y - ring >= band->y + band->h)
-		return; // outside the band
-	CardKind kind = cardKind(t);
-	float lit = litAmount(id);
-	if (ring && lit > 0.0f) // the selection ring, outside the card in the Main color
-		strokeRounded(dst, r.x - ring, r.y - ring, r.w + 2 * ring, r.h + 2 * ring, radiusPx() + ring, ring,
-					  cardBg(true), (int)(lit * 255 + 0.5f));
-	if (lit > 0.0f && lit < 1.0f) { // a crossfade: both looks in one pass
-		blitCardOver(dst, cachedCard(kind, t->ref, r.w, r.h, true), cachedCard(kind, t->ref, r.w, r.h, false), r,
-					 (int)(lit * 255 + 0.5f), 0);
+// Tile i's look with the selection on sel (on_bar: the bar's tools hold the focus, so no grid row does): a game
+// picture's grey level (Appearance > Unselected art; game art only), This month lit while selected, Pick a game lit.
+static int gridLook(int i, int sel, bool on_bar) {
+	CardKind k = gridCardKind(&grid.tiles[i]);
+	bool selected = !on_bar && i == sel;
+	if (k == CARD_PICK)
+		return 1;
+	if (k == CARD_MONTH)
+		return selected;
+	bool in_row = !on_bar && sel >= 0 && sel < grid.n && grid.row[i] == grid.row[sel];
+	return HomeGrid_artLevel(CFG_getUnselectedArt(), selected, in_row);
+}
+
+// The selection ring outside the tile, as the bar's: black next to it, then the accent (HOMEGRID_RING_OUT_DP in all).
+static void gridRing(SDL_Surface* dst, SDL_Rect r, int alpha) {
+	float dp = pxPerDp();
+	int g = (int)(3.0f * dp + 0.5f), w = (int)((HOMEGRID_RING_OUT_DP - 3.0f) * dp + 0.5f), o = g + w;
+	strokeRounded(dst, r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o, radiusPx() + o, w, cardBg(true), alpha);
+	strokeRounded(dst, r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g, radiusPx() + g, g, C_BLACK, alpha);
+}
+
+// Tile i at the page's scroll, inside dst's clip rect: its look, crossfading from the look it had before the last
+// move while that fades (every tile whose look changed: the one selected, the one left, the rows gaining or losing
+// the selection's row), and the ring on the selection. The size is rounded unscrolled, so a scroll never changes it
+// (a new size would be composed again).
+static void drawGridTile(SDL_Surface* dst, int i, float scroll, bool ring_on) {
+	HomeRect pr = grid.tiles[i].r;
+	int x0 = (int)lroundf(pr.x), w = (int)lroundf(pr.x + pr.w) - x0;
+	int h = (int)lroundf(pr.y + pr.h) - (int)lroundf(pr.y);
+	SDL_Rect r = {x0, (int)lroundf(pr.y - scroll), w, h};
+	int reach = (int)(HOMEGRID_RING_OUT_DP * pxPerDp() + 0.5f);
+	const SDL_Rect* clip = &dst->clip_rect;
+	if (w <= 0 || h <= 0 || r.y + h + reach <= clip->y || r.y - reach >= clip->y + clip->h)
+		return;
+	CardKind kind = gridCardKind(&grid.tiles[i]);
+	int ref = grid.tiles[i].ref;
+	float p = sel_tw.active ? tweenProgress(&sel_tw, SEL_MS) : 1.0f;
+	int look = gridLook(i, grid_sel, bar_focus);
+	int old = p < 1.0f ? gridLook(i, grid_prev, grid_prev_bar) : look;
+	bool sel_now = !bar_focus && i == grid_sel, sel_was = p < 1.0f && !grid_prev_bar && i == grid_prev;
+	float ring_a = sel_now && sel_was ? 1.0f : sel_now ? p
+										   : sel_was   ? 1.0f - p
+													   : 0.0f;
+	if (ring_on && ring_a > 0.0f)
+		gridRing(dst, r, (int)(ring_a * 255 + 0.5f));
+	if (old != look) {
+		blitCardOver(dst, cachedCard(kind, ref, w, h, look), cachedCard(kind, ref, w, h, old), r, (int)(p * 255 + 0.5f),
+					 0);
 		return;
 	}
-	blitCard(dst, cachedCard(kind, t->ref, r.w, r.h, lit >= 1.0f), r, 255);
+	blitCard(dst, cachedCard(kind, ref, w, h, look), r, 255);
+}
+
+// Premultiplied src over dst at (dx, dy), the whole of dst (no clip): the screen holds premultiplied colour (what
+// SDL's blend leaves on clear pixels), so the top row's words and the bottom row's hints, drawn on clear and laid
+// back over the grid, keep their edges. Clear source pixels cost a test.
+static void overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy) {
+	if (!src || !dst || src->format->BytesPerPixel != 4 || dst->format->BytesPerPixel != 4)
+		return;
+	for (int y = 0; y < src->h; y++) {
+		int ty = dy + y;
+		if (ty < 0 || ty >= dst->h)
+			continue;
+		const Uint32* s = (const Uint32*)((const Uint8*)src->pixels + y * src->pitch);
+		Uint32* d = (Uint32*)((Uint8*)dst->pixels + ty * dst->pitch) + dx;
+		int n = src->w < dst->w - dx ? src->w : dst->w - dx;
+		for (int x = 0; x < n; x++) {
+			Uint32 c = s[x], a = c >> 24;
+			if (!a)
+				continue;
+			if (a == 255) {
+				d[x] = c;
+				continue;
+			}
+			Uint32 o = d[x], ia = 255 - a, out = 0;
+			for (int sh = 0; sh < 32; sh += 8) {
+				Uint32 v = ((c >> sh) & 0xFF) + (((o >> sh) & 0xFF) * ia + 127) / 255;
+				out |= (v > 255 ? 255 : v) << sh;
+			}
+			d[x] = out;
+		}
+	}
+}
+
+// The top row as nextui drew it this frame (its words and icons on clear pixels), kept to lay back over the scrolled
+// grid's ground: the tiles run on under the row.
+static SDL_Surface* top_row = NULL;
+
+static void topRowSave(SDL_Surface* dst, int h) {
+	if (h <= 0 || h > dst->h || dst->format->BytesPerPixel != 4)
+		return;
+	if (top_row && (top_row->w != dst->w || top_row->h != h)) {
+		SDL_FreeSurface(top_row);
+		top_row = NULL;
+	}
+	if (!top_row)
+		top_row = SDL_CreateRGBSurfaceWithFormat(0, dst->w, h, 32, dst->format->format);
+	if (!top_row)
+		return;
+	for (int y = 0; y < h; y++)
+		memcpy((Uint8*)top_row->pixels + y * top_row->pitch, (Uint8*)dst->pixels + y * dst->pitch, dst->w * 4);
+}
+
+// The name line's text, from the focused item (or the bar's tool, or "+N"): the name, the reason and, for a game, its
+// console.
+static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize) {
+	name[0] = reason[0] = console[0] = '\0';
+	HomeNameIn in = {0};
+	in.time_shown = CFG_getInfoTime(INFO_PAGE_HOME);
+	const char* path = NULL;
+	if (bar_focus) {
+		int t = HomeBar_tool(&bar, bar_place);
+		if (t >= 0 && t < ntools) {
+			snprintf(name, nsize, "%s", View_displayName(tools[t]));
+			in.kind = HOMENAME_TOOL;
+		} else {
+			snprintf(name, nsize, "Pinned tools");
+			in.kind = HOMENAME_MORE_TOOLS;
+			in.count = bar.more;
+		}
+		HomeName_reason(&in, time(NULL), reason, rsize);
+		return;
+	}
+	const HomeTile* t = focusedTile();
+	if (!t)
+		return;
+	HomeStats st;
+	switch (t->kind) {
+	case HOME_TILE_CONTINUE:
+		if (cont) {
+			snprintf(name, nsize, "%s", View_displayName(cont));
+			in.kind = HOMENAME_CONTINUE;
+			path = cont->path;
+		} else {
+			snprintf(name, nsize, "%s", HOMENAME_WELCOME);
+			in.kind = HOMENAME_PICK;
+			in.count = shelf_cands.games > 0 ? shelf_cands.games : -1;
+		}
+		break;
+	case HOME_TILE_GAME:
+		if (t->ref < 0 || t->ref >= ngames)
+			return;
+		snprintf(name, nsize, "%s", View_displayName(games[t->ref]));
+		in.kind = HOMENAME_PIN;
+		path = games[t->ref]->path;
+		break;
+	case HOME_TILE_SHELF: {
+		if (t->ref < 0 || t->ref >= nshelf)
+			return;
+		const HomeShelfGame* g = HomeShelves_game(&shelf_cands, shelf_items[t->ref]);
+		int shelf = shelf_items[t->ref].shelf;
+		snprintf(name, nsize, "%s", View_displayName(shelf_games[t->ref]));
+		in.kind = shelf == HOME_SHELF_MOST_PLAYED ? HOMENAME_MOST_PLAYED
+				  : shelf == HOME_SHELF_PICK_UP	  ? HOMENAME_PICK_UP
+												  : HOMENAME_NOT_STARTED;
+		in.seconds = g ? g->seconds : 0;
+		in.last = g ? g->last : 0;
+		path = shelf_games[t->ref]->path;
+		break;
+	}
+	case HOME_TILE_MONTH:
+		currentStats(&st);
+		snprintf(name, nsize, "This month");
+		in.kind = HOMENAME_MONTH;
+		if (st.ready) {
+			in.days_played = HomeStats_daysPlayed(&st);
+			in.days_so_far = st.today + 1;
+		}
+		break;
+	case HOME_TILE_MOST:
+		currentStats(&st);
+		if (st.ready && st.ntop > 0)
+			HomeStrip_cleanTitle(st.top[0].title, name, nsize);
+		else
+			snprintf(name, nsize, PENDING);
+		in.kind = HOMENAME_MOST_CARD;
+		path = most_entry ? most_entry->path : NULL;
+		break;
+	case HOME_TILE_TOOL:
+		return;
+	}
+	HomeName_reason(&in, time(NULL), reason, rsize);
+	if (path)
+		HomeName_console(path, ROMS_PATH, console, csize);
+}
+
+static SDL_Surface* name_surf = NULL;
+static Uint32 name_key = 0;
+
+// The name line under the top row, rendered into its own surface when its text changes. Two lines (the small screen):
+// the name in the accent on its row over the reason in grey; one line: the name, then " · " and the console and the
+// reason in grey at the name's size, the name keeping at least half the room when both don't fit (HomeName_fit), the
+// facts then whole or the reason alone.
+static void drawNameLine(SDL_Surface* dst) {
+	char name[256], reason[128], console[128];
+	nameLineText(name, sizeof(name), reason, sizeof(reason), console, sizeof(console));
+	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
+	int name_px = (int)TextPx_for(TEXT_HOME_NAME, dev), reason_px = (int)TextPx_for(TEXT_HOME_REASON, dev);
+	bool two = grid.reason_row > 0;
+	int top = (int)lroundf(grid.name_top), h = (int)lroundf(grid.name_foot) - top;
+	int x = Home_edgePx(), room = dst->w - 2 * x;
+	if (h <= 0 || room <= 0)
+		return;
+	SDL_Color acc = cardBg(true);
+	Uint32 key = 2166136261u;
+	key = fnvStr(key, name);
+	key = fnvStr(key, reason);
+	key = fnvStr(key, console);
+	int v[6] = {name_px, reason_px, dst->w, h, two, (int)accentRgb()};
+	key = View_fnv(key, v, sizeof(v));
+	if (!name_surf || name_key != key || name_surf->w != dst->w || name_surf->h != h) {
+		if (name_surf && (name_surf->w != dst->w || name_surf->h != h)) {
+			SDL_FreeSurface(name_surf);
+			name_surf = NULL;
+		}
+		if (!name_surf)
+			name_surf = SDL_CreateRGBSurfaceWithFormat(0, dst->w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+		if (!name_surf)
+			return;
+		SDL_FillRect(name_surf, NULL, 0);
+		char line[LINE_MAX];
+		int name_row = (int)lroundf(grid.name_row);
+		TTF_Font* f = UIFont_getPx(name_px, false);
+		if (two) {
+			ellipsize(f, name, line, room);
+			drawInLine(name_surf, f, line, acc, x, 0, name_row);
+			f = UIFont_getPx(reason_px, false);
+			ellipsize(f, reason, line, room);
+			drawInLine(name_surf, f, line, C_GREY, x, name_row, (int)lroundf(grid.reason_row));
+		} else if (f) {
+			char facts[256];
+			if (console[0] && reason[0])
+				snprintf(facts, sizeof(facts), "%s%s%s", console, HOMENAME_SEP, reason);
+			else
+				snprintf(facts, sizeof(facts), "%s", console[0] ? console : reason);
+			const char* short_facts = reason[0] ? reason : facts;
+			int sep_w = textW(f, HOMENAME_SEP);
+			HomeNameFit fit = HomeName_fit(textW(f, name), sep_w, facts[0] ? textW(f, facts) : 0,
+										   short_facts[0] ? textW(f, short_facts) : 0, room);
+			ellipsize(f, name, line, fit.name_w);
+			drawInLine(name_surf, f, line, acc, x, 0, name_row);
+			int nx = x + textW(f, line);
+			if (fit.facts_w > 0 && facts[0]) {
+				drawInLine(name_surf, f, HOMENAME_SEP, C_GREY, nx, 0, name_row);
+				ellipsize(f, fit.whole ? facts : short_facts, line, fit.facts_w);
+				drawInLine(name_surf, f, line, C_GREY, nx + sep_w, 0, name_row);
+			}
+		}
+		name_key = key;
+	}
+	overPremul(name_surf, dst, 0, top);
+}
+
+static void gridSurfacesFree(void) {
+	if (top_row)
+		SDL_FreeSurface(top_row);
+	top_row = NULL;
+	if (name_surf)
+		SDL_FreeSurface(name_surf);
+	name_surf = NULL;
+	name_key = 0;
+}
+
+// The Grid: the tiles at the page's scroll, running on under the top and bottom rows to the screen's edges. Scrolled,
+// black at 90% over everything above the name line's foot (the top row's words laid back over it) and the smoothstep
+// top fade under it; with more below, the bottom fade over the view's end; with the bottom row dropped, black at 90%
+// under the view (the bottom row's own ground is renderHints').
+static void gridRender(SDL_Surface* dst) {
+	float scroll = currentScroll();
+	bool scrolled = scroll > 0.5f;
+	int name_top = (int)lroundf(grid.name_top), name_foot = (int)lroundf(grid.name_foot);
+	int view_bottom = (int)lroundf(grid.view_bottom), fade = (int)lroundf(grid.fade);
+	if (scrolled)
+		topRowSave(dst, name_top);
+	int clip_top = scrolled ? 0 : name_top; // at rest nothing reaches above the name line
+	SDL_SetClipRect(dst, &(SDL_Rect){0, clip_top, dst->w, dst->h - clip_top});
+	bool ring_on = HomeGrid_ringShown(CFG_getUnselectedArt(), CFG_getGridRing());
+	for (int i = 0; i < grid.n; i++)
+		drawGridTile(dst, i, scroll, ring_on);
+	SDL_SetClipRect(dst, NULL);
+	if (scrolled) {
+		UI_dimRect(dst, &(SDL_Rect){0, 0, dst->w, name_foot}, 230);
+		if (top_row)
+			overPremul(top_row, dst, 0, 0);
+		SDL_Surface* f = fade > 0 ? UI_smoothFadeSurface(dst->w, fade, 0.9f, true) : NULL;
+		if (f)
+			UI_blitFade(f, NULL, dst, 0, name_foot);
+	}
+	drawNameLine(dst);
+	if (HomeGrid_moreBelow(&grid, scroll) && fade > 0) {
+		SDL_Surface* f = UI_smoothFadeSurface(dst->w, fade, 0.9f, false);
+		if (f)
+			UI_blitFade(f, NULL, dst, 0, view_bottom - fade);
+	}
+	if (!bottomRow() && view_bottom < dst->h)
+		UI_dimRect(dst, &(SDL_Rect){0, view_bottom, dst->w, dst->h - view_bottom}, 230);
 }
 
 ///////////////////////////////////////
@@ -1921,7 +2683,7 @@ static void cardSprite(SDL_Surface* dst, SDL_Surface* card, SDL_Rect r, int a, U
 
 // Row item i with the row at pos: 1:1 from its cached card at a rest size (the centre's, lit; a neighbour's, plain),
 // else both looks with the lit one crossfading in (1 − d, as the game lists' Carousel; stretched from the centre's
-// while the item changes size); the darkening (Row_item's) over it. row_lit: how lit the centre is (litAmount).
+// while the item changes size); the darkening (Row_item's) over it. row_lit: how lit the centre is (carRowLit).
 static void drawCarItem(SDL_Surface* dst, int i, float pos, float row_lit) {
 	HomeCarItem it = HomeCar_item(&car, i, pos);
 	if (!it.visible || it.darken >= 1.0f)
@@ -2026,7 +2788,7 @@ static void drawCarousel(SDL_Surface* dst) {
 			order[b] = order[b - 1];
 			order[b - 1] = t;
 		}
-	float row_lit = litAmount(CAR_ID_ROW);
+	float row_lit = carRowLit();
 	for (int k = 0; k < n; k++)
 		drawCarItem(dst, order[k], pos, row_lit);
 	if (car_sprites && !slide_tw.active && !sel_tw.active)
@@ -2086,12 +2848,12 @@ static void drawBar(SDL_Surface* s, int dy) {
 	}
 }
 
-// The bottom row with tools into s (its top at `top`, the screen's y moved by dy there): the hint bar's scrim, the
-// tools from the left margin and, with pairs, the hints ending at the right margin: at most two, in the room the bar
-// leaves them.
-static void drawToolsRow(SDL_Surface* s, int top, int dy, char** pairs) {
+// The bottom row with tools into s (its top at `top`, the screen's y moved by dy there): the hint bar's scrim (none:
+// the Grid lays its own ground under the row), the tools from the left margin and, with pairs, the hints ending at
+// the right margin: at most two, in the room the bar leaves them.
+static void drawToolsRow(SDL_Surface* s, int top, int dy, char** pairs, bool scrim_on) {
 	static SDL_Surface* scrim = NULL;
-	SDL_Surface* sc = UI_getScrimAlpha(&scrim, s->w, barPx(), 204); // the hint bar's (UI_renderButtonHintBar)
+	SDL_Surface* sc = scrim_on ? UI_getScrimAlpha(&scrim, s->w, barPx(), UI_MENU_BAR_ALPHA) : NULL; // the hint bar's
 	if (sc)
 		SDL_BlitSurface(sc, NULL, s, &(SDL_Rect){0, top});
 	drawBar(s, dy);
@@ -2117,9 +2879,15 @@ static void renderHints(SDL_Surface* dst) {
 	const HomeTile* t = focusedTile();
 	Entry* e = tileEntry(t);
 	static char tool_name[64]; // the A label on a tool: its name in capitals
-	// "+N": A opens the Tools tab; Pick a game: the Consoles tab, else the Games tab; each when there is one
+	// "+N": A opens the Tools tab; This month (and the Most played card with its game gone): Game Tracker; Pick a
+	// game: the Consoles tab, else the Games tab; each when there is one. The Most played card while the stats are
+	// pending: nothing yet
 	if (!e) {
-		if (bar_focus ? moreOpens() : pickGameTab() != MENU_TAB_COUNT) {
+		bool opens = bar_focus							  ? moreOpens()
+					 : opensTracker(t)					  ? gameTracker() != NULL
+					 : t && t->kind == HOME_TILE_CONTINUE ? pickGameTab() != MENU_TAB_COUNT
+														  : false;
+		if (opens) {
 			pairs[p++] = "A";
 			pairs[p++] = "OPEN";
 		}
@@ -2149,19 +2917,23 @@ static void renderHints(SDL_Surface* dst) {
 		}
 	}
 	char** shown = hints ? pairs : NULL; // the tools alone with the hints hidden
-	// The row sits on cleared (transparent) screen and changes only with the focus: render it once into its own
-	// surface and copy it (the scrim alone blends ~100k pixels a frame). A hardware hint (volume, brightness) is
-	// drawn straight, uncached.
+	// The row changes only with the focus: render it once into its own surface and copy it (the scrim alone blends
+	// ~100k pixels a frame). A hardware hint (volume, brightness) is drawn straight, uncached. The Grid's tiles run on
+	// under the row: its ground is black at 90% over them (as the top row's), and the row's words and icons are laid over
+	// that instead of copied.
 	int bar_h = barPx();
+	bool grid_row = gridMode();
+	if (grid_row && bar_h > 0 && bar_h <= dst->h)
+		UI_dimRect(dst, &(SDL_Rect){0, dst->h - bar_h, dst->w, bar_h}, UI_MENU_BAR_ALPHA);
 	if (PWR_getShowSetting() || bar_h <= 0 || bar_h > dst->h) {
 		if (tools_row)
-			drawToolsRow(dst, dst->h - bar_h, 0, shown);
+			drawToolsRow(dst, dst->h - bar_h, 0, shown, !grid_row);
 		else
-			UI_renderButtonHintBar(dst, pairs);
+			UI_renderButtonHintBarEx(dst, pairs, grid_row ? 0 : UI_MENU_BAR_ALPHA);
 		return;
 	}
 	char key[sizeof(hint_key)];
-	int n = snprintf(key, sizeof(key), "%dx%d@%g", dst->w, bar_h, FIXED_SCALE);
+	int n = snprintf(key, sizeof(key), "%dx%d@%g%s", dst->w, bar_h, FIXED_SCALE, grid_row ? "|g" : "");
 	if (tools_row)
 		n += snprintf(key + n, sizeof(key) - n, "|bar %08x%s", (unsigned)barStamp(), hints ? "" : " alone");
 	for (int i = 0; shown && shown[i] && n < (int)sizeof(key); i++)
@@ -2175,17 +2947,21 @@ static void renderHints(SDL_Surface* dst) {
 			hint_bar = SDL_CreateRGBSurfaceWithFormat(0, dst->w, bar_h, 32, SDL_PIXELFORMAT_ARGB8888);
 		if (!hint_bar) {
 			if (tools_row)
-				drawToolsRow(dst, dst->h - bar_h, 0, shown);
+				drawToolsRow(dst, dst->h - bar_h, 0, shown, !grid_row);
 			else
-				UI_renderButtonHintBar(dst, pairs);
+				UI_renderButtonHintBarEx(dst, pairs, grid_row ? 0 : UI_MENU_BAR_ALPHA);
 			return;
 		}
 		SDL_FillRect(hint_bar, NULL, 0);
 		if (tools_row) // the surface is the row: the screen's y moved up by the row's top
-			drawToolsRow(hint_bar, 0, -(dst->h - bar_h), shown);
-		else
-			UI_renderButtonHintBar(hint_bar, pairs); // its bar is the whole surface (bottom-aligned, bar_h tall)
+			drawToolsRow(hint_bar, 0, -(dst->h - bar_h), shown, !grid_row);
+		else // its bar is the whole surface (bottom-aligned, bar_h tall)
+			UI_renderButtonHintBarEx(hint_bar, pairs, grid_row ? 0 : UI_MENU_BAR_ALPHA);
 		snprintf(hint_key, sizeof(hint_key), "%s", key);
+	}
+	if (grid_row) {
+		overPremul(hint_bar, dst, 0, dst->h - bar_h);
+		return;
 	}
 	SDL_SetSurfaceBlendMode(hint_bar, SDL_BLENDMODE_NONE);
 	SDL_BlitSurface(hint_bar, NULL, dst, &(SDL_Rect){0, dst->h - bar_h});
@@ -2338,14 +3114,14 @@ static void minDraw(SDL_Surface* dst) {
 	float p = currentPos();
 	int gutter = NX_DP(NX_MENU_GUTTER_DP);
 	// the names from the strip's bottom to the hint bar (a sprite draws over the screen, the strip's text included);
-	// with the top row given up (Home_topRowKept: no page title, no strip) from the screen's top (under the top fade),
+	// with the top row given up (topRowKept: no page title, no strip) from the screen's top (under the top fade),
 	// with the hints hidden to its bottom
-	int top = Home_topRowKept() ? min_area_top : 0, bottom = bottomRow() ? dst->h - barPx() : dst->h;
+	int top = topRowKept() ? min_area_top : 0, bottom = bottomRow() ? dst->h - barPx() : dst->h;
 	SDL_Rect clip = {0, top, dst->w, bottom - top};
 	// the names fade out at the strip's bottom and the hint bar's top while more lie past them (scroll_fade.h; where a
 	// bar is hidden, its edge fade does: minDrawFades)
 	int fade_h = NX_DP(MIN_EDGE_FADE_DP);
-	ScrollFade fade = {top, Home_topRowKept() ? fade_h : 0, bottom, bottomRow() ? fade_h : 0, false,
+	ScrollFade fade = {top, topRowKept() ? fade_h : 0, bottom, bottomRow() ? fade_h : 0, false,
 					   min_sprites};
 	ScrollFade_begin(dst, &fade);
 	for (int i = 0; i < min_n; i++) {
@@ -2380,10 +3156,10 @@ static SDL_Surface* minFade(int i, int w, int h) {
 }
 
 // The fades over the names where a bar is hidden: from the top edge down a bar (the top row given up,
-// Home_topRowKept), from the bottom edge up a bar and a little more (the hints hidden).
+// topRowKept), from the bottom edge up a bar and a little more (the hints hidden).
 static void minDrawFades(SDL_Surface* dst) {
 	SDL_Rect whole = {0, 0, dst->w, dst->h};
-	if (!Home_topRowKept()) {
+	if (!topRowKept()) {
 		int h = min_area_top > barPx() ? min_area_top : barPx();
 		SDL_Surface* f = minFade(0, dst->w, h);
 		if (min_sprites)
@@ -2425,7 +3201,7 @@ static void minBarOverFade(SDL_Surface* dst) {
 
 static void minRender(SDL_Surface* dst) {
 	int bar_h = barPx();
-	int top = Home_topRowKept() ? bar_h : 0, bottom = bottomRow() ? dst->h - bar_h : dst->h;
+	int top = topRowKept() ? bar_h : 0, bottom = bottomRow() ? dst->h - bar_h : dst->h;
 	if (bottom <= top)
 		return;
 	SDL_Rect body = {0, top, dst->w, bottom - top};
@@ -2434,15 +3210,15 @@ static void minRender(SDL_Surface* dst) {
 	HomeStats st;
 	currentStats(&st);
 	if (min_sprites) {
-		drawStrip(dst, &st, 0); // on the screen, under the names (they stop at its bottom while the top row is kept)
+		drawStrip(dst, &st); // on the screen, under the names (they stop at its bottom while the top row is kept)
 		minDraw(dst);
 		minDrawFades(dst);
-		if (!Home_topRowKept()) // the status icons over the names and the top fade (Stats hidden: no strip then)
+		if (!topRowKept()) // the status icons over the names and the top fade (Stats hidden: no strip then)
 			minBarOverFade(dst);
 	} else {
 		minDraw(dst);
 		minDrawFades(dst);
-		drawStrip(dst, &st, 0); // over the names that run on behind it
+		drawStrip(dst, &st); // over the names that run on behind it
 	}
 	SDL_SetClipRect(dst, NULL);
 }
@@ -2523,37 +3299,25 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 		MinOpen_draw(&min_open, &min_m, min_sprites, dst); // over everything, the bars included
 		return;
 	}
+	if (gridMode()) {
+		gridRender(dst);
+		renderHints(dst);
+		return;
+	}
 	int bar_h = barPx();
-	// the page clip down to the bottom bar, or without it to where the page ends (the side margin over the edge, less
-	// the top section's own gap): the next page's pins stay out of sight under it, as under the bar
+	// the Carousel's clip: down to the bottom bar, or without it to where the page ends (the side margin over the edge,
+	// less the page's own bottom gap)
 	int body_h = dst->h - bar_h - (bottomRow() ? bar_h : NX_DP(NX_EDGE_DP - NX_BOTTOM_GAP_DP));
 	if (body_h > 0) {
-		// the screen under the band is still clear here (nextui.c drew only the bars), so tiles go straight on
+		// the screen under the band is still clear here (nextui.c drew only the bars), so cards go straight on
 		SDL_SetClipRect(dst, &(SDL_Rect){0, bar_h, dst->w, body_h});
-		int scroll_px = px(currentScroll());
-		bool top_fade = scroll_px > 0 && Home_topRowKept(); // the row given up: the page cut clean at the bar
 		HomeStats st;
 		currentStats(&st);
-
-		drawStrip(dst, &st, scroll_px);
-		if (carousel()) {
-			// sprites: not under a context menu (it draws on the screen, which they would cover)
-			car_sprites = !ContextMenu_isOpen();
-			car_warming = false;
-			drawCarousel(dst);
-		} else {
-			for (int i = 0; i < layout.ntop; i++)
-				drawTile(dst, &layout.top[i], i, scroll_px);
-			for (int i = 0; i < layout.npins; i++)
-				drawTile(dst, &layout.pins[i], HOME_MAX_TOP + i, scroll_px);
-		}
-		// scrolled: the top band's part below the tab strip goes over the page (nextui.c drew the strip's part)
-		if (top_fade) {
-			int fade_h = bar_h + homeDp(48);
-			SDL_Surface* fade = UI_easedFadeSurface(dst->w, fade_h, 0.9f, 3.5f, true);
-			if (fade)
-				UI_blitFade(fade, &(SDL_Rect){0, bar_h, dst->w, fade_h - bar_h}, dst, 0, bar_h);
-		}
+		drawStrip(dst, &st);
+		// sprites: not under a context menu (it draws on the screen, which they would cover)
+		car_sprites = !ContextMenu_isOpen();
+		car_warming = false;
+		drawCarousel(dst);
 		SDL_SetClipRect(dst, NULL);
 	}
 	renderHints(dst);
@@ -2593,7 +3357,7 @@ void Home_renderListStrip(SDL_Surface* dst) {
 		return;
 	HomeStats st;
 	currentStats(&st);
-	drawStrip(dst, &st, 0);
+	drawStrip(dst, &st);
 }
 
 int Home_edgePx(void) {
@@ -2696,20 +3460,17 @@ bool Home_animating(void) {
 	return a || b || c || (carousel() && car_warming) || min_open.active || min_glide.dir;
 }
 
-bool Home_scrolled(void) {
-	return Home_active() && !carousel() && !listMode() && px(currentScroll()) > 0; // the Carousel never scrolls (the
-																				   // List scrolls its rows instead)
-}
-
 ///////////////////////////////////////
 // Input
 
-static void setFocus(HomeFocus f) {
-	prev_id = tileId(focus);
-	focus = f;
+// The Grid's focus on item i: every tile whose look changes crossfades from the look it had (from_bar: the bar held
+// the focus), and the page scrolls to the item's row (the only thing that scrolls it).
+static void gridSetFocus(int i, bool from_bar) {
+	grid_prev = grid_sel;
+	grid_prev_bar = from_bar;
+	grid_sel = i;
 	tweenStart(&sel_tw);
-	float u = unitPx();
-	float target = HomeLayout_scrollFor(&layout, focus, layoutH(), barPx() / u, scroll_to);
+	float target = HomeGrid_scrollFor(&grid, grid_sel);
 	if (fabsf(target - scroll_to) > 0.001f) {
 		scroll_from = currentScroll();
 		scroll_to = target;
@@ -2755,6 +3516,22 @@ static void activate(bool* dirty) {
 	}
 	Entry* e = tileEntry(t);
 	switch (t->kind) {
+	case HOME_TILE_MONTH:
+		if (gameTracker()) {
+			MenuTabs_markHomeLaunch();
+			Entry_open(gameTracker());
+		}
+		break;
+	case HOME_TILE_MOST:
+	case HOME_TILE_SHELF:
+		if (e) { // a game whose file went since the shelves were read: nothing (it leaves on the next rebuild)
+			if (exists(e->path))
+				launchGame(e);
+		} else if (t->kind == HOME_TILE_MOST && mostGone() && gameTracker()) { // its game is gone: Game Tracker
+			MenuTabs_markHomeLaunch();
+			Entry_open(gameTracker());
+		}
+		break;
 	case HOME_TILE_CONTINUE:
 		if (cont)
 			launchGame(cont);
@@ -2784,6 +3561,9 @@ static void resumeFocused(bool* dirty) {
 	Entry* e = tileEntry(t);
 	if (!e || !xResumes(t))
 		return;
+	// a shelf game or the Most played card's game whose file went since it was picked: nothing, as A
+	if ((t->kind == HOME_TILE_SHELF || t->kind == HOME_TILE_MOST) && !exists(e->path))
+		return;
 	readyResume(e);
 	if (!resume.can_resume)
 		return;
@@ -2794,18 +3574,19 @@ static void resumeFocused(bool* dirty) {
 	*dirty = true;
 }
 
-static bool sameFocus(HomeFocus a, HomeFocus b) {
-	return tileId(a) == tileId(b);
-}
-
 // Into the bar from the layout (a fresh press past its first or last row) at the place nearest x (px): the layout
-// shows no selection meanwhile (no crossfade out of it).
+// shows no selection meanwhile; the Grid's tiles crossfade to their looks with no row focused, its scroll kept.
 static void barEnter(int x) {
 	bar_focus = true;
 	bar_place = HomeBar_nearest(&bar, x);
 	if (bar_place < 0)
 		bar_place = 0;
 	sel_tw.active = false;
+	if (gridMode()) {
+		grid_prev = grid_sel;
+		grid_prev_bar = false;
+		tweenStart(&sel_tw);
+	}
 	readyFocus();
 }
 
@@ -2830,11 +3611,8 @@ static void barLeave(bool up) {
 		readyFocus();
 		return;
 	}
-	HomeFocus f = HomeLayout_rowFocus(&layout, up, x / unitPx());
-	if (f.sec == HOME_SEC_PINS)
-		f.top = focus.top; // the top tile last on: UP from the first pin row goes back to it
-	setFocus(f);
-	prev_id = -1; // the tile left for the bar shows unlit already: only the new one fades in
+	int i = HomeGrid_nearestInRow(&grid, up ? grid.rows - 1 : 0, (float)x);
+	gridSetFocus(i >= 0 ? i : 0, true);
 }
 
 // The D-pad on the bar: LEFT/RIGHT along it (past an end the tab switches, a fresh press only); UP back to the layout's
@@ -2956,20 +3734,19 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 			}
 			return true;
 		}
-		HomeFocus f = focus;
-		HomeMoveResult res = HomeLayout_move(&layout, &f, dpad[i].dir);
-		if (res == HOME_MOVE_MOVED) {
-			if (!sameFocus(f, focus))
-				setFocus(f);
-			else
-				focus = f; // the memory moved (the section's own tile is the same)
+		// the Grid: along a row, to the adjacent row's nearest item; past a row's end a fresh press switches tab, past
+		// the first or last row it reaches the bar (or wraps)
+		bool fresh = PAD_justPressed(dpad[i].btn);
+		int to = grid_sel;
+		HomeGridMove m = HomeGrid_step(&grid, &to, dpad[i].dir, bar.n > 0, fresh);
+		if (m == HOMEGRID_MOVED) {
+			gridSetFocus(to, false);
 			*dirty = true;
-		} else if (res == HOME_MOVE_STAY && into_bar) { // UP off the first row, DOWN off the last
-			HomeRect r = HomeLayout_focusRect(&layout, focus);
-			barEnter(px(r.x + r.w / 2));
+		} else if (m == HOMEGRID_TO_BAR) {
+			barEnter((int)lroundf(HomeGrid_centreX(&grid, grid_sel)));
 			*dirty = true;
-		} else if (PAD_justPressed(dpad[i].btn) && (res == HOME_MOVE_EDGE_PREV || res == HOME_MOVE_EDGE_NEXT)) {
-			GameList_switchTab(res == HOME_MOVE_EDGE_PREV ? -1 : 1, dirty); // a fresh press only: a held key stops
+		} else if (fresh && (m == HOMEGRID_TAB_PREV || m == HOMEGRID_TAB_NEXT)) {
+			GameList_switchTab(m == HOMEGRID_TAB_PREV ? -1 : 1, dirty);
 		}
 		return true;
 	}

@@ -8,7 +8,8 @@
 #define NX_EDGE_DP 16.0f
 
 // The room between the content's last row and the bottom bar (the tab row): the Grid's tiles (and their room at the
-// top of the body), Home's top section. In dp; Home rounds it to its whole units (home_layout.h HOME_PAGE_BOTTOM).
+// top of the body), and Home's layouts with the bottom row dropped (with it, the side margin off the screen's bottom).
+// In dp.
 #define NX_BOTTOM_GAP_DP 4.0f
 
 #endif // NX_EDGE_H

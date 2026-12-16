@@ -5,25 +5,25 @@
 #include "types.h"
 #include <stdbool.h>
 
-// The Home tab's dashboard: Continue, the stats card and the pin tiles (landscape split, §9 of the layout
-// reference). It owns the screen whenever the root is on Home; stack[0] stays the pins Directory. With Layouts > Home
-// layout on Carousel: one row (Continue, then the pinned games) instead (home_carousel_layout.h). Every layout has the
-// pinned tools on the bottom row, left of the hints (home_bar.h).
+// The Home tab. Grid: one scrolling grid of Continue (or Pick a game), the This month and Most played cards, the pinned
+// games and the shelves' games (home_grid.h), named by the name line under the top row; no stats strip. Carousel: one
+// row (Continue, then the pinned games; home_carousel_layout.h); List and Minimal: Continue and the pinned games as
+// rows (home_list_layout.h); those three keep the stats strip. Home owns the screen whenever the root is on Home;
+// stack[0] stays the pins Directory. Every layout has the pinned tools on the bottom row, left of the hints
+// (home_bar.h).
 
 bool Home_active(void); // stack->count == 1 && MenuTabs_current() == MENU_TAB_HOME
-// Body + hints. The tab row and the top band are drawn by nextui.c (the band only while Home_scrolled()).
+// Body + hints. The tab row is drawn by nextui.c first; the Grid draws its own grounds and fades over and under it.
 void Home_render(SDL_Surface* screen, int lastScreen);
 // Returns true when it handled input (the D-pad, A, MENU); sets *dirty. Edge moves switch tab through
 // GameList_switchTab. SELECT, START, L1/R1 and the rest return false for the root's own handlers.
 bool Home_handleInput(unsigned long now, bool* dirty);
-bool Home_animating(void); // scroll tween, selection crossfade, card flip (one settled frame after each)
-bool Home_scrolled(void);  // offset > 0: nextui.c draws the top band fade (never on the Carousel, which doesn't scroll)
-// The top bar row is kept for the page (Layouts > Top row > Page title or Home > INFO Stats shown): content stays
-// under it.
-bool Home_topRowKept(void);
-// Data changed (pins, rescan, menu show): rebuild the layout on the next use, clamp the focus, request stats.
+bool Home_animating(void); // the Grid's scroll and crossfade, the Carousel's slide (one settled frame after each)
+// Data changed (pins, rescan, menu show): rebuild the layout on the next use, the focus back on the first item.
 void Home_reset(void);
-// Continue's or the focused pin's entry (borrowed), NULL for the stats card and the Pick-a-game card.
+// The focused game's or tool's entry (borrowed): Continue, a pin, a shelf game, the Most played card's game, a bar
+// tool; NULL for Pick a game, This month, the Most played card while the stats are pending and a shelf or Most played
+// game whose file went.
 Entry* Home_focusedEntry(void);
 // Before Home's layout changes (the Layout panel): the new layout lands on the item focused now.
 void Home_holdFocus(void);

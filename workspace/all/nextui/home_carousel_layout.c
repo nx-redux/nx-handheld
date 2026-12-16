@@ -28,7 +28,7 @@ void HomeCar_compute(float W, float H, float bar, int strip_lines, const HomeCar
 	l->side_scale = HOMECAR_SIDE_SCALE;
 	l->gap = opts && opts->row_gap > 0 ? opts->row_gap : 0.0f;
 
-	// the strip: its lines Grid's step apart (home_layout.c: baselines 37 and 73 × strip_k × text_k), each centred across
+	// the strip: its lines the strip's step apart (36 × strip_k × text_k, as the List's), each centred across
 	l->strip_lines = strip_lines < 0 ? 0 : strip_lines > 2 ? 2
 														   : strip_lines;
 	l->strip_left = HOME_EDGE + 3;
@@ -81,13 +81,13 @@ void HomeCar_compute(float W, float H, float bar, int strip_lines, const HomeCar
 	l->row_y = y + HOME_RING;
 	l->row_cy = l->row_y + h / 2;
 
-	// Pick a game alone: Grid's card (home_layout.c HomeLayout_computeOpts: its top section's top and strip baselines
-	// from the bar, its bottom HOME_BOTTOM over the hint bar)
+	// Pick a game alone: one card the content's width, its top and the strip's baselines at fixed offsets from the bar
+	// (Brick px × the strip's scale), its bottom HOME_BOTTOM over the hint bar
 	if (opts && opts->no_continue && ngames == 0) {
 		float sk = strip_k * text_k;
 		float top = bar + (l->strip_lines == 2 ? 103 * sk : l->strip_lines == 1 ? 71 * sk
 																				: 27);
-		if (strip_fixed) // the strip in the top bar's row: the card under its last line, as Grid's top section
+		if (strip_fixed) // the strip in the top bar's row: the card under its last line
 			top = fmaxf(l->strip_base[l->strip_lines - 1] + 30 * sk, bar + HOME_BOTTOM);
 		float bottom = H - bar - HOME_BOTTOM;
 		l->tile_w = cw;

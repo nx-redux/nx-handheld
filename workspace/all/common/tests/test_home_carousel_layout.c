@@ -29,7 +29,7 @@ static void assertSpaces(const HomeCarLayout* l, float H, const HomeCarOpts* o) 
 	float under_block = (H - BAR) - blockBottom(l);
 	assert(near(above_strip, l->space) && near(under_strip, l->space) && near(under_block, l->space));
 	assert(l->space >= HOMECAR_MARGIN - 0.01f);
-	// the strip's ink between its first baseline's tall letters and its last's descenders, Grid's step apart
+	// the strip's ink between its first baseline's tall letters and its last's descenders, the strip's step apart
 	float step = 36 * o->strip_k * o->text_k;
 	assert(near(l->strip_base[0] - o->strip_asc, l->strip_top));
 	assert(near(l->strip_base[l->strip_lines - 1] + o->strip_desc, l->strip_bottom));
@@ -131,8 +131,8 @@ static void moves(void) {
 	assert(f.sel == 2);
 }
 
-// Pick a game alone (no Continue, no pinned games): Grid's card, the content's width from Grid's top-section top
-// (bar + 27 with no strip) down to HOME_BOTTOM over the hint bar.
+// Pick a game alone (no Continue, no pinned games): one card the content's width from its top under the bar (bar + 27
+// with no strip) down to HOME_BOTTOM over the hint bar.
 static void pick_alone(float W, float H, const HomeCarOpts* base) {
 	HomeCarOpts o = *base;
 	o.no_continue = true;
@@ -144,7 +144,7 @@ static void pick_alone(float W, float H, const HomeCarOpts* base) {
 	assert(it.visible && near(it.scale, 1) && near(it.r.x, HOME_EDGE) && near(it.r.y, BAR + 27));
 	assert(near(it.r.w, W - 2 * HOME_EDGE) && near(it.r.y + it.r.h, H - BAR - HOME_BOTTOM));
 	assert(!HomeCar_item(&l, 1, 0).visible); // no neighbours
-	// a strip: Grid's baselines and top section under them
+	// a strip: its fixed baselines and the card under them
 	float sk = o.strip_k * o.text_k;
 	HomeCar_compute(W, H, BAR, 1, &o, 0, &l);
 	assert(near(l.strip_base[0], BAR + 40 * sk) && near(l.row_y, BAR + 71 * sk) && near(l.strip_top, l.strip_base[0] - o.strip_asc));

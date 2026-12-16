@@ -596,6 +596,11 @@ HomeArtState HomeArt_pin(const char* rom_path, int w, int h, int radius_px, SDL_
 	return lookup(KIND_PIN, rom_path, NULL, w, h, radius_px, out, NULL, NULL);
 }
 
+HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out) {
+	(void)tile; // both kinds frame the screenshot or the abstract picture: the card holds no square or landscape art
+	return HomeArt_pin(rom_path, w, h, 0, out);
+}
+
 HomeArtState HomeArt_boxart(const char* rom_path, int art, int w, int h, SDL_Surface** out, int* ox, int* oy) {
 	int kind = art == BACKDROP_ART_BOXART2D ? KIND_BOXART_2D : art == BACKDROP_ART_WHEEL ? KIND_WHEEL
 																						 : KIND_BOXART;

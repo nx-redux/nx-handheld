@@ -122,6 +122,8 @@ Sizes are the text's height in screen px (the TTF point size the font opens at).
 | 2026-10-24 | Smart Pro S | Home | Tool squares per column | `HOME_TOOL_ROWS` | 4 | 5 | not text: "keep the pinned tools to 5 items per column regardless the number of pinned games" |
 | 2026-10-24 | Smart Pro S | Home | Games column width | `home_layout.c` | 3 squares | 6 squares, at most 40% of the width the tools leave | not text: "double the current width, or max 40% of the available width" |
 | 2026-10-24 | all | Settings and every options page | Rows' position | `UI_optionsBlock` | centred between the title and the hints | top-aligned (the first row where a scrolling page's is), the description over the hint bar | not text: "aligned top like normal" |
+| 2026-12-16 | all | Home, Grid | Name line: name and reason | `TEXT_HOME_NAME`, `TEXT_HOME_REASON` (new) | none | 41 / 31 (Brick), 34 / 26 (Brick Pro), 31 / 23 (Smart Pro) | 16 and 12 sp through the UI scale, untuned |
+| 2026-12-16 | all | Home, Grid | Pinned games' caption, wide pins a row | `TEXT_HOME_PIN_NAME`, `TEXT_HOME_PIN_INFO`, `HOME_WIDE_PIN_COLS` removed | as above | none | the Grid's tiles show the picture alone (the name line names them) and its columns come from home_grid |
 
 Untuned devices keep their current sizes in each entry (what the UI scale gives
 them at Home's scale):
@@ -131,8 +133,8 @@ them at Home's scale):
 | `TEXT_HOME_STATS` | 28 (tuned) | 26 (tuned) |
 | `TEXT_HOME_CONT_TITLE` | 28 (tuned) | 26 (tuned) |
 | `TEXT_HOME_CONT_INFO` | 28 (tuned) | 26 (tuned) |
-| `TEXT_HOME_PIN_NAME` | 28 (tuned) | 26 (tuned) |
-| `TEXT_HOME_PIN_INFO` | 28 (tuned) | 26 (tuned) |
+| `TEXT_HOME_NAME` | 34 | 31 |
+| `TEXT_HOME_REASON` | 26 | 23 |
 | `HOME_TOOL_ROWS` | 5 (tuned) | 5 (tuned) |
 | `TEXT_MENU_LIST` | 40 | 36 |
 | `MENU_LIST_PITCH` | 75 | 68 |
