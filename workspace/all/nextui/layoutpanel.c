@@ -11,6 +11,7 @@
 #include "ui_toast.h"
 #include "../common/nx_edge.h"
 #include "../common/ui_layout_profile.h"
+#include <math.h>
 #include <stdio.h>
 
 // Sizes in dp: the panel's padding and corners, the cells' gap and corners, the 6 dp from the cells to the value rows,
@@ -35,8 +36,15 @@
 #define LP_ROW_H_DP 28
 #define LP_ROW_GAP_DP 2
 #define LP_ROW_PAD_DP 14
-#define LP_FADE_ALPHA 178 // 70% black behind the panel
-#define LP_NOTICE_MS 1000 // SELECT + LEFT / RIGHT's notice: the new layout's name, 1 s
+// A value row's value between its arrows: each a 12 dp chevron 4 dp inside its slot, 10 dp from the value, which is
+// centred on at least 88 dp so the arrows stay put as the value steps
+#define LP_ARROW_DP 12
+#define LP_ARROW_PAD_DP 4
+#define LP_ARROW_GAP_DP 10
+#define LP_VALUE_MIN_DP 88
+#define LP_ARROW_IDLE 0.42f // an arrow's ink off the pad's row: the text faint
+#define LP_FADE_ALPHA 178	// 70% black behind the panel
+#define LP_NOTICE_MS 1000	// SELECT + LEFT / RIGHT's notice: the new layout's name, 1 s
 
 static struct {
 	bool open;
@@ -314,6 +322,44 @@ static void drawGlyph(SDL_Surface* s, SDL_Rect box, int style, bool games, int o
 #undef BARS
 }
 
+// A value row's "<" or ">": a chevron stroked on a 14-unit square (the stroke 2 units), its edges smoothed, in ink over
+// what the box already holds.
+static void drawChevron(SDL_Surface* s, int bx, int by, int size, bool left, SDL_Color ink) {
+	float u = size / 14.0f, half = u; // the stroke's half width
+	float ax = (left ? 9 : 5) * u, mx = (left ? 4 : 10) * u;
+	const float pts[3][2] = {{ax, 2 * u}, {mx, 7 * u}, {ax, 12 * u}};
+	for (int y = 0; y < size; y++) {
+		int py = by + y;
+		if (py < 0 || py >= s->h)
+			continue;
+		Uint32* row = (Uint32*)((Uint8*)s->pixels + py * s->pitch);
+		for (int x = 0; x < size; x++) {
+			int px = bx + x;
+			if (px < 0 || px >= s->w)
+				continue;
+			float qx = x + 0.5f, qy = y + 0.5f, d = 1e9f;
+			for (int k = 0; k < 2; k++) { // the distance to the nearer of the two strokes
+				float x0 = pts[k][0], y0 = pts[k][1], dx = pts[k + 1][0] - x0, dy = pts[k + 1][1] - y0;
+				float t = ((qx - x0) * dx + (qy - y0) * dy) / (dx * dx + dy * dy);
+				t = t < 0 ? 0 : t > 1 ? 1
+									  : t;
+				float ex = qx - (x0 + t * dx), ey = qy - (y0 + t * dy), e = sqrtf(ex * ex + ey * ey);
+				if (e < d)
+					d = e;
+			}
+			float a = half + 0.5f - d;
+			if (a <= 0)
+				continue;
+			if (a > 1)
+				a = 1;
+			Uint8 r, g, b, al;
+			SDL_GetRGBA(row[px], s->format, &r, &g, &b, &al);
+			row[px] = SDL_MapRGBA(s->format, (Uint8)(r + (ink.r - r) * a + 0.5f), (Uint8)(g + (ink.g - g) * a + 0.5f),
+								  (Uint8)(b + (ink.b - b) * a + 0.5f), al > a * 255 ? al : (Uint8)(a * 255 + 0.5f));
+		}
+	}
+}
+
 static void drawText(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int h, bool right) {
 	SDL_Surface* t = GFX_renderText(f, text, c);
 	if (!t)
@@ -425,11 +471,17 @@ void LayoutPanel_render(SDL_Surface* screen) {
 		}
 	}
 
-	// the value rows: "Label   value", the value right-aligned, the selected one on the list's pill
+	// the value rows: "Label   < value >", the value centred between its arrows at the row's end, the selected row on
+	// the list's pill
 	TTF_Font* f = font.tiny;
 	int ry = cy + cell_h + NX_DP(LP_CELLS_ROWS_GAP_DP), row_pad = NX_DP(LP_ROW_PAD_DP);
 	SDL_Color dim_text = {(Uint8)(panel.r + (text.r - panel.r) * 0.6f), (Uint8)(panel.g + (text.g - panel.g) * 0.6f),
 						  (Uint8)(panel.b + (text.b - panel.b) * 0.6f), 255};
+	SDL_Color idle_arrow = {(Uint8)(panel.r + (text.r - panel.r) * LP_ARROW_IDLE),
+							(Uint8)(panel.g + (text.g - panel.g) * LP_ARROW_IDLE),
+							(Uint8)(panel.b + (text.b - panel.b) * LP_ARROW_IDLE), 255};
+	int arrow = NX_DP(LP_ARROW_DP), arrow_pad = NX_DP(LP_ARROW_PAD_DP), arrow_slot = arrow + 2 * arrow_pad;
+	int arrow_gap = NX_DP(LP_ARROW_GAP_DP);
 	for (int i = 1; i < nrows; i++) {
 		bool selected = i == lp.sel;
 		if (selected)
@@ -438,8 +490,21 @@ void LayoutPanel_render(SDL_Surface* screen) {
 		LayoutPanel_values(lp.page, rows[i], NULL, labels);
 		const char* value = labels[LayoutPanel_indexOf(lp.page, rows[i], getValue(lp.page, rows[i]))];
 		SDL_Color c = UI_getListTextColor(selected);
-		drawText(surf, f, LayoutPanel_rowLabel(rows[i]), c, cx + row_pad, ry, row_h, false);
-		drawText(surf, f, value, selected ? c : dim_text, cx + inner_w - row_pad, ry, row_h, true);
+		int vw = 0;
+		TTF_SizeUTF8(f, value, &vw, NULL);
+		int value_w = vw > NX_DP(LP_VALUE_MIN_DP) ? vw : NX_DP(LP_VALUE_MIN_DP);
+		int right = cx + inner_w - row_pad;						// the ">" slot's end
+		int value_x = right - arrow_slot - arrow_gap - value_w; // the value's box
+		int left = value_x - arrow_gap - arrow_slot;			// the "<" slot's start
+		int ay = ry + (row_h - arrow) / 2;
+		SDL_Color arrow_ink = selected ? c : idle_arrow;
+		drawChevron(surf, left + arrow_pad, ay, arrow, true, arrow_ink);
+		drawChevron(surf, right - arrow_pad - arrow, ay, arrow, false, arrow_ink);
+		drawText(surf, f, value, selected ? c : dim_text, value_x + (value_w - vw) / 2, ry, row_h, false);
+		// the label takes what the value leaves, cut short with "…" past it
+		char label[64];
+		GFX_truncateText(f, LayoutPanel_rowLabel(rows[i]), label, sizeof(label), left - row_pad - (cx + row_pad), 0);
+		drawText(surf, f, label, c, cx + row_pad, ry, row_h, false);
 		ry += row_h + row_gap;
 	}
 
