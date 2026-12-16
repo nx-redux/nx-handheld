@@ -1,5 +1,5 @@
-// Home's List rows and geometry (nextui/home_list_layout.h): the row order with the shelves, the selection clamp, the
-// strip and the list's top, the Continue tag and the outlined reason tag.
+// Home's List and Minimal rows and geometry (nextui/home_list_layout.h): the row order with the shelves, the selection
+// clamp, the Minimal's strip and first row, its Continue tag and the List's outlined reason tag.
 #include "../../nextui/home_list_layout.h"
 #include <assert.h>
 #include <stdio.h>
@@ -87,7 +87,7 @@ static void geometry(void) {
 	assert(g.strip_lines == 2);
 }
 
-// The mockup's tag on its 16 px line: 2 and 8 px padding, 10 px before the name.
+// The Minimal's tag on a 16 px line: 2 and 8 px padding, 10 px from the name.
 static void tag(void) {
 	HomeListTag t = HomeList_tag(16, 50);
 	assert(t.pad_y == 2 && t.pad_x == 8 && t.gap == 10);

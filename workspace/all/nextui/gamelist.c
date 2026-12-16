@@ -2796,8 +2796,9 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		return;
 	}
 
-	// Home's List (Layouts > Home layout: List) is this List over Home's own rows: Continue (its tag after the name)
-	// and the pinned games; its art and hints (its pinned tools on the bottom row) its own
+	// Home's List (Layouts > Home layout: List) is this List over Home's own rows: Continue, the pinned games and the
+	// shown shelves' games, each game but a pin tagged after its name; its art and hints (its pinned tools on the
+	// bottom row) its own
 	bool home_list = Home_isList();
 	Directory* list = shownList();
 	int total = list->entries->count;

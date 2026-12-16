@@ -63,8 +63,8 @@ static void overlap_from_ink_top(void) {
 	assert(InfoBand_overlap(26, -3) == 0);
 }
 
-// One List screen (list_top: 12 dp under the tab row on the main menu, right under the header on a game list): a 26 dp
-// band (18 dp line, 4 dp each side) its bottom min(12 dp, ink top) inside the hint bar, whole px rows above it.
+// One List screen of the fixed band (list_top: where its rows start, e.g. 12 dp under a tab row or under a header): a
+// 26 dp band (18 dp line, 4 dp each side) its bottom min(12 dp, ink top) inside the hint bar, whole px rows above it.
 // `rows_before` is the former count: whole PILL_SIZE rows down to a band whose bottom sat a flat 12 dp inside the bar.
 static InfoBandLayout list_screen(const char* what, int screen_h, int s, int list_top, int rows_before, int rows_after,
 								  int row_after) {

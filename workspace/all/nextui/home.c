@@ -4,9 +4,9 @@
 // rows' 90% grounds as far as the screen's edges. The pinned tools are on the bottom row (home_bar.c). With Layouts >
 // Home layout on Carousel, home_carousel_layout.c's row (Continue and the pinned games) and the stats strip
 // (home_strip.c) take the grid's place; the cards' cache, the bottom row, A, X and MENU are shared. On List
-// (home_list_layout.c), gamelist.c draws the rows as its main-menu List over a list of Home's own (Home_listDir); this
-// file keeps the strip, the Continue tag, the hints and the input. A List with no Continue (a fresh install) draws
-// the Carousel's Pick a game instead.
+// (home_list_layout.c), gamelist.c draws the rows as the frame's List over a list of Home's own (Home_listDir:
+// Continue, the pinned games, then the shown shelves' games; no strip); this file keeps the rows, their reason tags,
+// the art, the hints and the input. A List with no Continue (a fresh install) draws the Carousel's Pick a game instead.
 //
 // Drawing: the page is painted straight onto the screen. Each tile is composed once into its own surface (base,
 // picture, fade, text, edge, anti-aliased corners) and cached under a key of its kind, size, look and a stamp of what
@@ -214,12 +214,11 @@ static struct {
 } list_tags[LIST_TAGS];
 static unsigned list_tags_tick = 0;
 
-// The Minimal (Layouts > Home layout: Minimal; nx-mobile's HomeMinimalScreen): the List's rows (Continue or Pick a
-// game, the pinned games) as big names, the selection one row under the strip, solid in the accent,
-// the others its outline fading with their distance (HomeMin_alpha). Each name is rendered once, solid and outlined,
-// into its own surface (minBuild); a frame only blits them. The row's slide is the Carousel's (pos_from / pos_to).
-// The look itself (the font, the outline, the fade steps, the open band) is minimal_draw's, shared with the tabs' and
-// game lists' Minimal (minview.c).
+// The Minimal (Layouts > Home layout: Minimal): the List's rows (Continue or Pick a game, the pinned games) as big
+// names, the selection one row under the strip, solid in the accent, the others its outline fading with their distance
+// (HomeMin_alpha). Each name is rendered once, solid and outlined, into its own surface (minBuild); a frame only blits
+// them. The row's slide is the Carousel's (pos_from / pos_to). The look itself (the font, the outline, the fade steps,
+// the open band) is minimal_draw's, shared with the tabs' and game lists' Minimal (minview.c).
 #define MIN_UNDER_STRIP 0.3f // a name above the body's top (behind the strip) keeps this share of its fade
 #define MIN_TAG_K 1.25f		 // the tag pill's text: a step (x 1.25) over the Continue badge's (TEXT_HOME_CONT_BADGE)
 #define MIN_ROWS (1 + HOME_MAX_PINS)
@@ -1448,13 +1447,13 @@ static void tileBorder(SDL_Surface* s, int w, int h, CardKind kind) {
 	strokeRounded(s, 0, 0, w, h, cardRadius(kind), t > 0 ? t : 1, C_WHITE, BORDER_ALPHA);
 }
 
-// A plain (unselected) card's picture, already on s: grey at 25%, as over black (nx-mobile's DRAIN_PICTURE_ALPHA).
+// A plain (unselected) card's picture, already on s: grey at 25%, as over black, so the lit card stands out.
 static void drainCard(SDL_Surface* s, int w, int h) {
 	HomeArt_drain(s->pixels, w, h, s->pitch / 4, HOMEART_DRAIN_LEVEL);
 }
 
-// A card's text alpha: the lit look's own a, else the plain look's dimmed ink (nx-mobile's inkDim, white at 38%; the
-// lines under a name at 70% of that, DRAIN_SUB_OF_NAME) and badge (30%, DRAIN_BADGE_ALPHA).
+// A card's text alpha: the lit look's own a, else the plain look's dimmed ink (white at 38%, so it reads under the lit
+// card; the lines under a name at 70% of that, DRAIN_SUB_OF_NAME) and badge (30%, DRAIN_BADGE_ALPHA).
 #define DIM_NAME_A 97
 // A card's name: the Main color (Color 1) on the selected card, white (dimmed by its alpha) on the others.
 static SDL_Color nameColour(bool lit) {
@@ -1491,7 +1490,7 @@ static void drawInLine(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color 
 
 // The "Continue" badge: a black pill at 62% top-left, the word in white (TEXT_HOME_CONT_BADGE), so the card reads apart
 // from the pinned games. Its corner sits three quarters of the caption's inset in; padding 0.26 / 0.74 of the text's
-// height (the mockup's 3 and 9 dp round 12 sp). k: the card's size over its full size (a Carousel neighbour's 0.62).
+// height (3 and 9 dp round 12 sp text). k: the card's size over its full size (a Carousel neighbour's 0.62).
 // Returns the pill's bottom (0: none drawn).
 static int drawContinueBadge(SDL_Surface* s, int inset, float k, bool lit) {
 	int badge_px = (int)(TextPx_for(TEXT_HOME_CONT_BADGE, UIScale_deviceIndex(UI_DEVICE_NAME)) * k + 0.5f);
@@ -3045,7 +3044,7 @@ static void renderHints(SDL_Surface* dst) {
 ///////////////////////////////////////
 // The Minimal
 
-// The Continue tag's pill (as the List's Continue tag), made once (kind 1; 0 is no tag).
+// The Continue tag's pill (filled, unlike the List's outlined reason tags), made once (kind 1; 0 is no tag).
 static SDL_Surface* minTag(int kind) {
 	if (kind != 1)
 		return NULL;

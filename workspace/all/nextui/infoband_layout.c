@@ -1,6 +1,6 @@
-// The List geometry under the info band: a fixed band reaching into the hint bar down to its ink, for main-menu tabs
-// and game lists alike, with whole px rows filling the slot above it (InfoBand_fixedLayout, InfoBand_listFit). On the
-// frame the line sits in the bottom row instead, under rows laid out by list_body (InfoBand_rowLayout).
+// The Game Switcher's List geometry under the info band: a fixed band reaching into the hint bar down to its ink, with
+// whole px rows filling the slot above it (InfoBand_fixedLayout, InfoBand_listFit). Every other List is on the frame,
+// its line in the bottom row under rows laid out by list_body (InfoBand_rowLayout).
 // InfoBand_layout (the band on the bar, bottom to top: the hint bar, dp2 of solid ground, the text line, dp12 of fade)
 // is the former game-list geometry, kept as the tests' reference. Pure, host-tested.
 

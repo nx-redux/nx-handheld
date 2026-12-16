@@ -70,7 +70,7 @@ float HomeMin_alpha(float distance) {
 	return steps[i] + (steps[i + 1] - steps[i]) * (d - i);
 }
 
-// 2 / 16 and 8 / 16 of the tag's line, its gap 10 / 16 of it (the mockup's px on its 16 px line)
+// 2 / 16 and 8 / 16 of the tag's line, its gap 10 / 16 of it (2, 8 and 10 dp on a 16 dp line, at any size)
 HomeListTag HomeList_tag(int th, int text_w) {
 	HomeListTag t;
 	t.pad_y = (th * 2 + 8) / 16;

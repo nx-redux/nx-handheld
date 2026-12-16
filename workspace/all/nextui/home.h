@@ -7,10 +7,11 @@
 
 // The Home tab. Grid: one scrolling grid of Continue (or Pick a game), the This month and Most played cards, the pinned
 // games and the shelves' games (home_grid.h), named by the name line under the top row; no stats strip. Carousel: one
-// row (Continue, then the pinned games; home_carousel_layout.h); List and Minimal: Continue and the pinned games as
-// rows (home_list_layout.h); those three keep the stats strip. Home owns the screen whenever the root is on Home;
-// stack[0] stays the pins Directory. Every layout has the pinned tools on the bottom row, left of the hints
-// (home_bar.h).
+// row (Continue, then the pinned games; home_carousel_layout.h); List: Continue, the pinned games and the shown
+// shelves' games as rows, Continue and each shelf game tagged with why it is there, no stats strip; Minimal: Continue
+// and the pinned games as big names (both home_list_layout.h). The Carousel and the Minimal keep the stats strip. Home
+// owns the screen whenever the root is on Home; stack[0] stays the pins Directory. Every layout has the pinned tools on
+// the bottom row, left of the hints (home_bar.h).
 
 bool Home_active(void); // stack->count == 1 && MenuTabs_current() == MENU_TAB_HOME
 // Body + hints. The tab row is drawn by nextui.c first; the Grid draws its own grounds and fades over and under it.
@@ -28,14 +29,15 @@ Entry* Home_focusedEntry(void);
 // Before Home's layout changes (the Layout panel): the new layout lands on the item focused now.
 void Home_holdFocus(void);
 // Layouts > Home layout: List (home_list_layout.h). With a Continue, Home is one pill list that gamelist.c draws as the
-// frame's List over Home_listDir (Continue and the pinned games; Home owns the input), its rows under the top row with
-// no strip; without one (a fresh install) Home draws the Carousel's Pick a game itself and Home_isList is false.
+// frame's List over Home_listDir (Continue, the pinned games, the shown shelves' games; Home owns the input), its rows
+// under the top row with no strip; without one (a fresh install) Home draws the Carousel's Pick a game itself and
+// Home_isList is false.
 bool Home_isList(void);
 Directory* Home_listDir(void); // NULL unless Home_isList(); entries borrowed, valid until the next rebuild
-// The focused row's picture for the List (imgloader.c startLoadThumb) by Layouts > Home > List art, "" for none (a
-// tool, a plain folder, the bottom row's tools focused, None). True: a fitted box (THUMB_COMPOSE_FIT), as a game
-// list's Mix / box art / Wheel; false: behind the rows (Continue's resume frame, the screenshot, else the abstract
-// picture: homeart.h HomeArt_listPath), also a box art setting's fallback when the card has none for the game.
+// The focused row's picture for the List (imgloader.c startLoadThumb) by Layouts > Home > List art, "" for none (the
+// bottom row's tools focused, a plain folder, None). True: a fitted box (THUMB_COMPOSE_FIT), as a game list's Mix / box
+// art / Wheel; false: behind the rows (Continue's resume frame, the screenshot, else the abstract picture: homeart.h
+// HomeArt_listPath), also a box art setting's fallback when the card has none for the game.
 bool Home_listArtPath(char* out, size_t size);
 void Home_renderListHints(SDL_Surface* dst); // Home's hint bar (as Grid's and the Carousel's)
 // Row `row`'s reason tag (Continue's, a shelf game's why; a pin has none): its gap and width (0: none), and the tag

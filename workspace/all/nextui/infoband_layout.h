@@ -14,17 +14,16 @@ typedef struct {
 	int info_top;	 // y of the info text when not on the band's line (0 = text_top): the empty hint-bar row, hints hidden
 } InfoBandLayout;
 
-// The former game-list geometry, no longer used by nextui (game lists now use InfoBand_fixedLayout too); kept as the
-// host test's "before" reference. The band sits on the hint bar (band_bottom == fill_bottom == screen_h - bar_h), its
-// text line dp2 above the bar and dp12 of fade above that. Rows end at the top of the text line (landscape rule):
-// rows = (text_top - list_top) / row_h, floored, at least 1.
+// Not used by nextui; kept as the host test's "before" reference. The band sits on the hint bar (band_bottom ==
+// fill_bottom == screen_h - bar_h), its text line dp2 above the bar and dp12 of fade above that. Rows end at the top of
+// the text line (landscape rule): rows = (text_top - list_top) / row_h, floored, at least 1.
 InfoBandLayout InfoBand_layout(int screen_h, int bar_h, int list_top, int row_h, int text_h, int dp2, int dp12);
 
-// The List geometry (main-menu tabs and game lists alike; only list_top differs, LIST-LAYOUT §3.3): a fixed band just
-// above the hints, whatever the list length. It is line_h + 2 * pad tall (18 dp line, 4 dp each side) with its bottom
-// `overlap` inside the hint bar (InfoBand_overlap), so it draws over the bar; its fill stops at the bar's top
-// (fill_bottom). The rows fill the slot from list_top down to the band's top in whole rows (InfoBand_listFit at the
-// target `pitch`): rows and row_h, the leftover px below the last row.
+// The Game Switcher's List geometry (LIST-LAYOUT §3.3): a fixed band just above the hints, whatever the list length. It
+// is line_h + 2 * pad tall (18 dp line, 4 dp each side) with its bottom `overlap` inside the hint bar
+// (InfoBand_overlap), so it draws over the bar; its fill stops at the bar's top (fill_bottom). The rows fill the slot
+// from list_top down to the band's top in whole rows (InfoBand_listFit at the target `pitch`): rows and row_h, the
+// leftover px below the last row.
 InfoBandLayout InfoBand_fixedLayout(int screen_h, int bar_h, int list_top, int pitch, int line_h, int pad, int overlap);
 
 // The framed List's info line in the bottom row (band_top = screen_h - bar_h, band_bottom = screen_h, fill_bottom =
