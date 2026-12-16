@@ -39,6 +39,8 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 #define MENU_LIST_PITCH ((TextPx){90, 75, 68})
 // The frame's List rows' names, 20.15 sp through NX_SP at each UI scale (not tuned on a device)
 #define TEXT_LIST_NAME ((TextPx){52, 43, 39})
+// The List's reason tag, 14.5 sp (the name's 0.8 x 0.9) through NX_SP, not tuned on a device
+#define TEXT_LIST_TAG ((TextPx){37, 31, 28})
 // The apps' main lists (a ListView in the large font: Settings' categories, the tools' menus): this many rows, at
 // TEXT_MENU_LIST, their height fitted between the page title and the hint bar (2026-10-07: 7 on the Brick tested with
 // the main menu's, reverted); 0 keeps the UI scale's (SCALE1(PILL_SIZE) rows, as many as fit).

@@ -201,9 +201,18 @@ static Directory hl_dir;
 static Array* hl_entries = NULL;
 static unsigned hl_gen = 0;
 static HomeListGeom hl_geom;
-static HomeTile hl_tile;						// the selected row as a tile (focusedTile)
-static SDL_Surface* tag_surf[2] = {NULL, NULL}; // the Continue tag, plain and lit (listTag)
-static Uint32 tag_key[2] = {0, 0};
+static HomeTile hl_tile; // the selected row as a tile (focusedTile)
+// The List's reason tags, each word in each ink made once (listTagSurface): a screen shows a handful of words at a
+// time, and a shelf's times recur across rows
+#define LIST_TAGS 24
+static struct {
+	char text[32];
+	bool lit;
+	Uint32 key; // the tag's px and its ink
+	SDL_Surface* s;
+	unsigned lru;
+} list_tags[LIST_TAGS];
+static unsigned list_tags_tick = 0;
 
 // The Minimal (Layouts > Home layout: Minimal; nx-mobile's HomeMinimalScreen): the List's rows (Continue or Pick a
 // game, the pinned games) as big names, the selection one row under the strip, solid in the accent,
@@ -212,7 +221,7 @@ static Uint32 tag_key[2] = {0, 0};
 // The look itself (the font, the outline, the fade steps, the open band) is minimal_draw's, shared with the tabs' and
 // game lists' Minimal (minview.c).
 #define MIN_UNDER_STRIP 0.3f // a name above the body's top (behind the strip) keeps this share of its fade
-#define MIN_TAG_K 1.25f		 // the tag pill's text: a step (x 1.25) over the List's Continue tag
+#define MIN_TAG_K 1.25f		 // the tag pill's text: a step (x 1.25) over the Continue badge's (TEXT_HOME_CONT_BADGE)
 #define MIN_ROWS (1 + HOME_MAX_PINS)
 typedef struct {
 	SDL_Surface* solid;	  // the name's lines in the accent (straight alpha), its outline offset included
@@ -1357,9 +1366,9 @@ void Home_quit(void) {
 		Array_free(hl_entries); // the list only: its entries are borrowed
 	hl_entries = NULL;
 	hl_dir.entries = NULL;
-	for (int i = 0; i < 2; i++) {
-		GFX_freeSurfaceAndTexture(tag_surf[i]);
-		tag_surf[i] = NULL;
+	for (int i = 0; i < LIST_TAGS; i++) {
+		GFX_freeSurfaceAndTexture(list_tags[i].s);
+		list_tags[i].s = NULL;
 	}
 	if (hint_bar)
 		SDL_FreeSurface(hint_bar);
@@ -3042,7 +3051,7 @@ static SDL_Surface* minTag(int kind) {
 		return NULL;
 	if (min_tags[kind])
 		return min_tags[kind];
-	// a step over the List's Continue tag (TEXT_HOME_CONT_BADGE), beside the Minimal's big names
+	// a step over the Continue badge's size (TEXT_HOME_CONT_BADGE), beside the Minimal's big names
 	int tag_px = (int)(TextPx_for(TEXT_HOME_CONT_BADGE, UIScale_deviceIndex(UI_DEVICE_NAME)) * MIN_TAG_K + 0.5f);
 	TTF_Font* f = tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
 	if (!f)
@@ -3424,53 +3433,9 @@ void Home_renderListHints(SDL_Surface* dst) {
 		renderHints(dst);
 }
 
-// The "Continue" tag (the mockup's .ptag): a full pill in the list's text colour at 14% under the word in that colour,
-// at the Continue badge's size (TEXT_HOME_CONT_BADGE); lit (under the selection pill), black at 14% over the accent
-// with the selected rows' text colour. Each look made once into its own surface (straight alpha, as a text sprite's)
-// and remade when its colours or size change.
-static SDL_Surface* listTag(bool lit) {
-	int tag_px = (int)TextPx_for(TEXT_HOME_CONT_BADGE, UIScale_deviceIndex(UI_DEVICE_NAME));
-	TTF_Font* f = tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
-	if (!f)
-		return NULL;
-	const char* word = "Continue";
-	SDL_Color ink = UI_getListTextColor(lit), ground = lit ? C_BLACK : UI_getListTextColor(false);
-	Uint32 key = 2166136261u;
-	key = View_fnv(key, &tag_px, sizeof(tag_px));
-	key = View_fnv(key, &ink, sizeof(ink));
-	key = View_fnv(key, &ground, sizeof(ground));
-	int i = lit ? 1 : 0;
-	if (tag_surf[i] && tag_key[i] == key)
-		return tag_surf[i];
-	GFX_freeSurfaceAndTexture(tag_surf[i]);
-	tag_surf[i] = NULL;
-	HomeListTag t = HomeList_tag(TTF_FontHeight(f), textW(f, word));
-	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, t.w, t.h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!s)
-		return NULL;
-	// the pill's coverage at 14% (36 of 255), its colour straight
-	float r = t.h / 2.0f;
-	Uint32 rgb = (Uint32)ground.r << 16 | (Uint32)ground.g << 8 | ground.b;
-	for (int y = 0; y < t.h; y++) {
-		Uint32* row = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
-		for (int x = 0; x < t.w; x++) {
-			float cx = x + 0.5f < r ? r : x + 0.5f > t.w - r ? t.w - r
-															 : x + 0.5f;
-			float dx = x + 0.5f - cx, dy = y + 0.5f - r;
-			float cov = clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f);
-			row[x] = (Uint32)(cov * 36.0f + 0.5f) << 24 | rgb;
-		}
-	}
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	drawText(s, f, word, ink, t.pad_x, t.pad_y, 255);
-	tag_surf[i] = s;
-	tag_key[i] = key;
-	return s;
-}
-
 // Row's reason tag on the List ("" none): Continue's, none for a pin, a shelf game's why (its play time or when last
 // played while Layouts > Home > Info > Play time shows them).
-static __attribute__((unused)) void listTagText(int row, char* out, size_t size) {
+static void listTagText(int row, char* out, size_t size) {
 	HomeListItem it = HomeList_item(row, ngames, nshelf);
 	HomeNameIn in = {0};
 	in.kind = it.kind == HOMELIST_CONTINUE ? HOMENAME_CONTINUE : HOMENAME_PIN;
@@ -3480,20 +3445,100 @@ static __attribute__((unused)) void listTagText(int row, char* out, size_t size)
 	HomeName_tag(&in, time(NULL), out, size);
 }
 
-// The gap between the name and the tag (px), 0 with no tag font.
-static int listTagGap(void) {
-	int tag_px = (int)TextPx_for(TEXT_HOME_CONT_BADGE, UIScale_deviceIndex(UI_DEVICE_NAME));
-	TTF_Font* f = tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
-	return f ? HomeList_tag(TTF_FontHeight(f), 0).gap : 0;
+// The tag's font (TEXT_LIST_TAG, the List's own face: the handheld has no medium one) and its px; NULL with none.
+static TTF_Font* listTagFont(int* px_out) {
+	int tag_px = (int)TextPx_for(TEXT_LIST_TAG, UIScale_deviceIndex(UI_DEVICE_NAME));
+	*px_out = tag_px;
+	return tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
 }
 
-int Home_listTagWidth(void) {
-	SDL_Surface* s = listTag(false);
+// A reason tag: the word inside a fully round outline, no fill, both in one ink (unlit the list's text colour at 38%,
+// lit the on-accent ink at 70%, so it sits under the name's weight). One surface in straight alpha (a sprite's): every
+// pixel the ink's colour, its alpha the larger of the ring's and the glyphs' coverage times the ink's, so the word and
+// the ring blend over the row as one layer. Cached by word, look and key (list_tags), remade when the size or ink moves.
+static SDL_Surface* listTagSurface(const char* text, bool lit) {
+	int tag_px;
+	TTF_Font* f = listTagFont(&tag_px);
+	if (!f || !text || !text[0])
+		return NULL;
+	SDL_Color ink = lit ? UI_onAccent() : UI_getListTextColor(false);
+	int ink_a = lit ? 179 : 97;
+	Uint32 key = 2166136261u;
+	key = View_fnv(key, &tag_px, sizeof(tag_px));
+	key = View_fnv(key, &ink.r, 3);
+	int slot = 0;
+	for (int i = 0; i < LIST_TAGS; i++) {
+		if (list_tags[i].s && list_tags[i].lit == lit && list_tags[i].key == key && !strcmp(list_tags[i].text, text)) {
+			list_tags[i].lru = ++list_tags_tick;
+			return list_tags[i].s;
+		}
+		if (!list_tags[i].s || (list_tags[slot].s && list_tags[i].lru < list_tags[slot].lru))
+			slot = i;
+	}
+
+	HomeListOutlineTag t = HomeList_outlineTag(pxPerDp(), TTF_FontHeight(f), textW(f, text));
+	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, t.w, t.h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s)
+		return NULL;
+	SDL_Color solid = {ink.r, ink.g, ink.b, 255};
+	SDL_Surface* glyphs = GFX_renderText(f, text, solid);
+	SDL_Surface* g = glyphs ? SDL_ConvertSurfaceFormat(glyphs, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
+	if (glyphs)
+		SDL_FreeSurface(glyphs);
+	// the ring: the stadium's coverage less the one inset by the line, each anti-aliased as a half-px edge
+	float r = t.h / 2.0f, r_in = r - t.line;
+	Uint32 rgb = (Uint32)ink.r << 16 | (Uint32)ink.g << 8 | ink.b;
+	for (int y = 0; y < t.h; y++) {
+		Uint32* row = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
+		int gy = y - t.pad_y;
+		const Uint32* grow = g && gy >= 0 && gy < g->h ? (const Uint32*)((const Uint8*)g->pixels + gy * g->pitch) : NULL;
+		for (int x = 0; x < t.w; x++) {
+			float cx = x + 0.5f < r ? r : x + 0.5f > t.w - r ? t.w - r
+															 : x + 0.5f;
+			float dx = x + 0.5f - cx, dy = y + 0.5f - r;
+			float d = sqrtf(dx * dx + dy * dy);
+			float cov = clamp01(r - d + 0.5f) - clamp01(r_in - d + 0.5f);
+			int gx = x - t.pad_x;
+			if (grow && gx >= 0 && gx < g->w) {
+				float ga = (grow[gx] >> 24) / 255.0f;
+				if (ga > cov)
+					cov = ga;
+			}
+			row[x] = (Uint32)(cov * ink_a + 0.5f) << 24 | rgb;
+		}
+	}
+	if (g)
+		SDL_FreeSurface(g);
+	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
+
+	GFX_freeSurfaceAndTexture(list_tags[slot].s);
+	snprintf(list_tags[slot].text, sizeof(list_tags[slot].text), "%s", text);
+	list_tags[slot].lit = lit;
+	list_tags[slot].key = key;
+	list_tags[slot].s = s;
+	list_tags[slot].lru = ++list_tags_tick;
+	return s;
+}
+
+// The gap between the name and the tag (px), 0 with no tag font.
+static int listTagGap(void) {
+	int tag_px;
+	TTF_Font* f = listTagFont(&tag_px);
+	return f ? HomeList_outlineTag(pxPerDp(), TTF_FontHeight(f), 0).gap : 0;
+}
+
+int Home_listTagWidth(int row) {
+	char text[32];
+	listTagText(row, text, sizeof(text));
+	SDL_Surface* s = text[0] ? listTagSurface(text, false) : NULL;
 	return s ? listTagGap() + s->w : 0;
 }
 
-void Home_listDrawTag(SDL_Surface* dst, int x, int text_y, int text_h, bool lit, bool sprite, const SDL_Rect* clip) {
-	SDL_Surface* s = listTag(lit);
+void Home_listDrawTag(SDL_Surface* dst, int row, int x, int text_y, int text_h, bool lit, bool sprite,
+					  const SDL_Rect* clip) {
+	char text[32];
+	listTagText(row, text, sizeof(text));
+	SDL_Surface* s = text[0] ? listTagSurface(text, lit) : NULL;
 	if (!s)
 		return;
 	SDL_Rect r = {x + listTagGap(), text_y + (text_h - s->h) / 2, s->w, s->h};

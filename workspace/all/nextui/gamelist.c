@@ -2946,8 +2946,6 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 	// marquee stays in the screen (its own layer).
 	bool row_sprites = !ContextMenu_isOpen();
 	list_body_clear = row_sprites;
-	// Home's List: Continue's row (always the first) wears its tag after the name, the name's room short of it
-	int tag_w = home_list ? Home_listTagWidth() : 0;
 
 	// The info band (a GPU layer), drawn even for an empty list. Drawn before the rows: the marquee below
 	// may present mid-render, and the band must already be back on its layer by then (no blink).
@@ -2988,7 +2986,8 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 									   SCALE1(PADDING) - UI_listEdgeInset() - row_pill_x);
 			char sel_trunc[256];
 			int sel_pill_w =
-				UI_calcListPillWidth(list_font, sel_text, sel_trunc, sel_avail, list->selected == 0 ? tag_w : 0);
+				UI_calcListPillWidth(list_font, sel_text, sel_trunc, sel_avail,
+									 home_list ? Home_listTagWidth(list->selected) : 0); // the pill wraps name and tag
 			int target_y = body.top + selected_row * row_h - scroll;
 			// A page/list change (folder enter/exit, a tab switch: the `top` Directory's serial
 			// changes) snaps the pill to the new selection instead of gliding in
@@ -3093,7 +3092,8 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 				};
 				// selected=false: the selection background is the moving pill drawn
 				// above, not a per-row static pill.
-				int row_tag_w = i == 0 ? tag_w : 0; // Home's Continue tag, after the name
+				// Home's List: a row's reason tag after its name, the name's room short of it (it ellipsizes first)
+				int row_tag_w = home_list ? Home_listTagWidth(i) : 0;
 				ListItemPos pos = UI_renderListItemPill(
 					screen, &item_layout, list_font,
 					display_text, truncated, y, false, row_tag_w);
@@ -3106,8 +3106,8 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 					TTF_SizeUTF8(list_font, display_text, &name_w, NULL);
 					if (name_w > text_width)
 						name_w = text_width;
-					Home_listDrawTag(screen, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font), tag_over,
-									 row_sprites, &area);
+					Home_listDrawTag(screen, i, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font),
+									 tag_over, row_sprites, &area);
 				}
 				// This call site is the only place list_scroll resyncs (via
 				// ScrollText_update's strcmp), so while it's gated off below a

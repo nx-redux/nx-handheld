@@ -36,11 +36,13 @@ Directory* Home_listDir(void); // NULL unless Home_isList(); entries borrowed, v
 // for a plain folder and while the bottom row's tools hold the focus (the List shows no selection then).
 void Home_listArtPath(char* out, size_t size);
 void Home_renderListHints(SDL_Surface* dst); // Home's hint bar (as Grid's and the Carousel's)
-// The "Continue" tag after Continue's name: its width with the gap before it, and the tag drawn that gap after x (the
-// name's end), centred on the text line (text_y, text_h); lit under the selection pill; a sprite over the screen when
-// sprite, clipped to clip (the List's body: a row partly scrolled off; NULL: none), else into dst inside its clip rect.
-int Home_listTagWidth(void);
-void Home_listDrawTag(SDL_Surface* dst, int x, int text_y, int text_h, bool lit, bool sprite, const SDL_Rect* clip);
+// Row `row`'s reason tag (Continue's, a shelf game's why; a pin has none): its gap and width (0: none), and the tag
+// drawn its gap after x (the name's visible end), centred on the name's line (text_y, text_h); lit under the selection
+// pill; a sprite over the screen when sprite, clipped to clip (the List's body: a row partly scrolled off; NULL: none),
+// else into dst inside its clip rect.
+int Home_listTagWidth(int row);
+void Home_listDrawTag(SDL_Surface* dst, int row, int x, int text_y, int text_h, bool lit, bool sprite,
+					  const SDL_Rect* clip);
 void Home_quit(void); // free the drawing surfaces and Continue's entry
 
 // Home's bottom row shows: the button hints (Layouts > Button hints) or, with them hidden, the pinned tools that live on
