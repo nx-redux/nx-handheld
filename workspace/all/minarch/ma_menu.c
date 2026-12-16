@@ -419,10 +419,8 @@ static int OptionAchievements_showDetail(MenuList* list, int i) {
 				content_y += badge_size + SCALE1(6);
 			}
 
-			// Title centered - wrap to max 2 lines with ellipsis if needed.
-			// Wider side margins (3x PADDING each side) keep long wrapped
-			// descriptions from hugging the screen edges.
-			int max_text_width = screen->w - SCALE1(PADDING * 6);
+			// Title centered - wrap to max 2 lines with ellipsis if needed, between the side margins
+			int max_text_width = screen->w - 2 * UI_listTextX();
 			content_y = GFX_blitWrappedText(font.medium, ach->title, max_text_width, 2, COLOR_WHITE, detail_canvas, content_y);
 			content_y += SCALE1(2); // Spacing after title
 
@@ -762,12 +760,12 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 			GFX_clear(screen);
 			GFX_blitHardwareGroup(screen, 0);
 
-			// Layout constants matching MENU_FIXED style
-			int mw = screen->w - SCALE1(PADDING * 2);
-			int ox = SCALE1(PADDING);
+			// the rows' pills 6 dp from each side of the screen, their badge, title and ">" on the side margin
+			int ox = UI_listPillX();
+			int mw = screen->w - UI_listEdgeInset() - ox;
 			int row_height = SCALE1(BUTTON_SIZE);
 			int selected_row = selected - start;
-			int opt_pad = SCALE1(8); // Local option padding
+			int opt_pad = UI_listTextX() - ox;
 
 			// Status text at top, aligned with hardware pill (not part of centered content)
 			char status_text[64];
@@ -2007,7 +2005,7 @@ void Menu_loop(void) {
 			else
 				UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "SELECT", NULL});
 
-			// list: the text on the 14 dp list inset under the title, the pill edge 14 dp left of it (LIST-LAYOUT §10.1)
+			// list: the text on the side margin under the title, the pill edge 14 dp left of it (LIST-LAYOUT §10.1)
 			int oy = (((DEVICE_HEIGHT / FIXED_SCALE) - PADDING * 2) - (MENU_ITEM_COUNT * PILL_SIZE)) / 2;
 			int pill_x = UI_listPillX();
 			int text_x = UI_listTextX();
@@ -2020,12 +2018,12 @@ void Menu_loop(void) {
 
 					// disc change: "< Disc N >" like a cycleable settings value
 					if (menu.total_discs > 1 && i == ITEM_CONT) {
-						GFX_blitPillDark(ASSET_WHITE_PILL, screen, &(SDL_Rect){pill_x, SCALE1(oy + PADDING), screen->w - SCALE1(PADDING) - pill_x, SCALE1(PILL_SIZE)});
+						GFX_blitPillDark(ASSET_WHITE_PILL, screen, &(SDL_Rect){pill_x, SCALE1(oy + PADDING), screen->w - UI_listEdgeInset() - pill_x, SCALE1(PILL_SIZE)});
 						char disc_label[32];
 						snprintf(disc_label, sizeof(disc_label), "< %s >", disc_name);
 						SDL_Surface* disc_text = GFX_renderText(font.large, disc_label, text_color);
 						if (disc_text) {
-							SDL_BlitSurface(disc_text, NULL, screen, &(SDL_Rect){screen->w - SCALE1(PADDING + BUTTON_PADDING) - disc_text->w, SCALE1(oy + PADDING + 4)});
+							SDL_BlitSurface(disc_text, NULL, screen, &(SDL_Rect){screen->w - text_x - disc_text->w, SCALE1(oy + PADDING + 4)});
 							SDL_FreeSurface(disc_text);
 						}
 					}
@@ -2055,7 +2053,7 @@ void Menu_loop(void) {
 				int hh = DEVICE_HEIGHT / 2;
 				int pw = hw + SCALE1(WINDOW_RADIUS * 2);
 				int ph = hh + SCALE1(WINDOW_RADIUS * 2 + PAGINATION_HEIGHT + WINDOW_RADIUS);
-				int ox = DEVICE_WIDTH - pw - SCALE1(PADDING);
+				int ox = DEVICE_WIDTH - pw - UI_listTextX(); // its frame on the side margin
 				oy = (DEVICE_HEIGHT - ph) / 2;
 
 				// window

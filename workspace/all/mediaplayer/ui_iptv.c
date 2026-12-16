@@ -189,7 +189,7 @@ void render_iptv_curated_channels(SDL_Surface* screen, IndicatorType show_settin
 			SDL_Color cat_color = is_selected ? COLOR_GRAY : COLOR_DARK_TEXT;
 			SDL_Surface* cat_text = GFX_renderText(font.tiny, channel->category, cat_color);
 			if (cat_text) {
-				SDL_BlitSurface(cat_text, NULL, screen, &(SDL_Rect){hw - cat_text->w - SCALE1(PADDING * 2), y + (layout.item_h - cat_text->h) / 2});
+				SDL_BlitSurface(cat_text, NULL, screen, &(SDL_Rect){hw - UI_listTextX() - cat_text->w, y + (layout.item_h - cat_text->h) / 2});
 				SDL_FreeSurface(cat_text);
 			}
 		}

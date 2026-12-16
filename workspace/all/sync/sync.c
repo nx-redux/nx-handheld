@@ -1551,9 +1551,8 @@ static void render_log(int top_y, int bottom_y) {
 	pthread_mutex_lock(&log_mutex);
 
 	int line_h = SCALE1(FONT_SMALL + 2);
-	int pad = SCALE1(PADDING * 2);
-	int x = pad;
-	int max_w = screen->w - pad * 2;
+	int x = UI_listTextX(); // the side margin, both sides
+	int max_w = screen->w - 2 * x;
 	int avail_h = bottom_y - top_y;
 	int max_visible = avail_h / line_h;
 
@@ -1590,7 +1589,7 @@ static void render_screen(void) {
 
 	case STATE_READY: {
 		UI_renderButtonHintBar(screen, (char*[]){"B", "EXIT", "X", sync_roms ? "ROMS: ON" : "ROMS: OFF", "A", "START", NULL});
-		int max_w = screen->w - SCALE1(PADDING * 2);
+		int max_w = screen->w - 2 * UI_listTextX();
 		int ll = TTF_FontLineSkip(font.large);
 		int sl = TTF_FontLineSkip(font.small);
 		int gap = SCALE1(PADDING * 2);
@@ -1609,7 +1608,7 @@ static void render_screen(void) {
 		GFX_blitText(font.large, sync_roms ? "Sync saves, states and ROMs\nbetween two devices." : "Sync saves and states\nbetween two devices.",
 					 ll,
 					 COLOR_WHITE, screen,
-					 &(SDL_Rect){SCALE1(PADDING), y, max_w, ll * 2});
+					 &(SDL_Rect){UI_listTextX(), y, max_w, ll * 2});
 		y += ll * 2 + gap;
 
 
@@ -1630,7 +1629,7 @@ static void render_screen(void) {
 
 		GFX_blitText(font.small, via_cable ? "Connect one device's top port to the\nother's bottom port, then pick cable on both." : "Put both devices on the same Wi-Fi,\nthen pick Wi-Fi on both.",
 					 sl, COLOR_WHITE, screen,
-					 &(SDL_Rect){SCALE1(PADDING), y, max_w, sl * 2});
+					 &(SDL_Rect){UI_listTextX(), y, max_w, sl * 2});
 	} break;
 
 	case STATE_WAITING: {
@@ -1653,7 +1652,7 @@ static void render_screen(void) {
 
 		int y = screen->h / 2 - large_leading * 2;
 		GFX_blitText(font.large, msg, large_leading, COLOR_WHITE, screen,
-					 &(SDL_Rect){SCALE1(PADDING), y, screen->w - SCALE1(PADDING * 2), screen->h});
+					 &(SDL_Rect){UI_listTextX(), y, screen->w - 2 * UI_listTextX(), screen->h});
 	}
 		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
 		break;
@@ -1665,7 +1664,7 @@ static void render_screen(void) {
 			msg[0] = '\0';
 		int y = screen->h / 2 - large_leading * 2;
 		GFX_blitText(font.large, msg, large_leading, COLOR_WHITE, screen,
-					 &(SDL_Rect){SCALE1(PADDING), y, screen->w - SCALE1(PADDING * 2), screen->h});
+					 &(SDL_Rect){UI_listTextX(), y, screen->w - 2 * UI_listTextX(), screen->h});
 	}
 		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "SYNC", NULL});
 		break;
@@ -1709,12 +1708,12 @@ static void render_screen(void) {
 					snprintf(hdr, sizeof(hdr), "[%d/%d] %s",
 							 p, total_phases, phase_labels[p]);
 				GFX_blitText(font.large, hdr, 0, COLOR_WHITE, screen,
-							 &(SDL_Rect){SCALE1(PADDING), top_y,
-										 screen->w - SCALE1(PADDING * 2), SCALE1(FONT_LARGE)});
+							 &(SDL_Rect){UI_listTextX(), top_y,
+										 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
 			} else if (is_server) {
 				GFX_blitText(font.large, "Waiting for client...", 0, COLOR_WHITE, screen,
-							 &(SDL_Rect){SCALE1(PADDING), top_y,
-										 screen->w - SCALE1(PADDING * 2), SCALE1(FONT_LARGE)});
+							 &(SDL_Rect){UI_listTextX(), top_y,
+										 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
 			}
 			top_y += TTF_FontLineSkip(font.large) + SCALE1(PADDING);
 		}
@@ -1731,8 +1730,8 @@ static void render_screen(void) {
 
 		// Error message below log
 		GFX_blitText(font.large, "Sync failed. Press A to retry.", 0, COLOR_WHITE, screen,
-					 &(SDL_Rect){SCALE1(PADDING), bottom_y + SCALE1(PADDING),
-								 screen->w - SCALE1(PADDING * 2), SCALE1(FONT_LARGE)});
+					 &(SDL_Rect){UI_listTextX(), bottom_y + SCALE1(PADDING),
+								 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
 	}
 		UI_renderButtonHintBar(screen, (char*[]){"B", "EXIT", "A", "RETRY", NULL});
 		break;
@@ -1744,8 +1743,8 @@ static void render_screen(void) {
 		render_log(top_y, bottom_y);
 
 		GFX_blitText(font.large, "Sync complete!", 0, COLOR_WHITE, screen,
-					 &(SDL_Rect){SCALE1(PADDING), bottom_y + SCALE1(PADDING),
-								 screen->w - SCALE1(PADDING * 2), SCALE1(FONT_LARGE)});
+					 &(SDL_Rect){UI_listTextX(), bottom_y + SCALE1(PADDING),
+								 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
 	}
 		UI_renderButtonHintBar(screen, (char*[]){"B", "EXIT", "A", "SYNC AGAIN", NULL});
 		break;

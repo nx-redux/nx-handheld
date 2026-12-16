@@ -4,14 +4,14 @@
 #include <stdbool.h>
 #include "sdl.h"
 
-// The List's fitted art (nextui artbg.h): a box ARTBG_FIT_BOX_W (384) px wide
-// by ARTBG_FIT_BOX_H_FRAC (75%) of the screen height, 576 on the taller
-// 1024x768 screen. The mix is stored no larger than it is shown there: a 4:3
-// canvas the box's width. The 2D box art and wheel are also drawn in the
+// The List's fitted art (nextui artbg_fit.h): a box a share of the screen's
+// width (0.28 on the small 1024x768 screen, 0.38 otherwise) by 70% of its
+// height: 287x538 on the 1024x768 screen, 486x504 on the 1280x720 one. The
+// mix is a 4:3 canvas 384 wide. The 2D box art and wheel are also drawn in the
 // Backdrop game list, whose item slot is ~474 px wide on the 1024x768 screen,
 // so they are fitted within 480x576 (downscale only): wide enough for that
-// slot without upscaling and still covering the List's 384-wide box (the
-// 1280x720 screen's 384x540 box takes a small downscale).
+// slot without upscaling; the 1280x720 screen's 486-wide box takes a slight
+// upscale.
 #define COMPOSITOR_MIX_W 384
 #define COMPOSITOR_MIX_H 288
 #define COMPOSITOR_LIST_ART_MAX_W 480
