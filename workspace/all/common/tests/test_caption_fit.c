@@ -21,8 +21,8 @@ static InfoSeg seg(InfoSegKind k, const char* t) {
 
 // The screens. Brick 1024×768 at scale 3: 14 sp ≈ 36 px, ~18 px a character; the separator " · " 3 characters; the
 // trophy (12 dp × the line's ratio) and its 6 dp ≈ 26 + 13 px. Captions: the Backdrop-Vertical's side caption 446 px
-// (527 … 973), the Carousel-Vertical's 410 px (the 40% guard), the horizontal captions 922 px (24 dp gutters).
-// Smart Pro S 1280×720 at scale 2: ~12 px a character, trophy 17 + 9 px; side captions 658 / 553 px, horizontal 1212.
+// (527 … 973), the Carousel-Vertical's 409 px (the 40% guard), a horizontal caption 922 px (about the screen less its
+// margins). Smart Pro S 1280×720 at scale 2: ~12 px a character, trophy 17 + 9 px; side captions 658 / 553 px, horizontal 1212.
 #define BRICK_CH 18
 #define BRICK_SEP (3 * BRICK_CH)
 #define BRICK_TROPHY 39

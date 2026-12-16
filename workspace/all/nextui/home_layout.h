@@ -17,8 +17,8 @@
 
 // Home's units per dp: 1.5 a px at the Brick's 3.0 (2.14 px a dp), 2 at the Smart Pro S's 2.25 (1.61): 45/14 on both
 #define HOME_UNITS_PER_DP (45.0f / 14.0f)
-// the content's left and right margin: the shared NX_EDGE_DP (16 dp) in whole units (51), the same px as 16 dp on every
-// screen (Brick 34, Brick Pro 29, Smart Pro S 26)
+// the content's left and right margin: the shared NX_EDGE_DP (20 dp) in whole units (64), the same px as 20 dp on every
+// screen (Brick 43, Brick Pro 36, Smart Pro S 32)
 #define HOME_EDGE ((float)(int)(NX_EDGE_DP * HOME_UNITS_PER_DP + 0.5f))
 #define HOME_BOTTOM 34.0f // the Carousel's margin at either bar (Pick a game alone, from the hint bar)
 #define HOME_RADIUS 24.0f // a tile's corners

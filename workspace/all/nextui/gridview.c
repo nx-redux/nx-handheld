@@ -293,9 +293,9 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 	int fit_cols = root && tab == MENU_TAB_TOOLS ? 0 : panel_cols;
 	float size = root && !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
 	float top_dp = headerLayout(NULL, NULL) / pd; // under the Consoles header, else the bar
-	// No bottom bar (MenuTabs_bottomBar): the rows run down to the side margin's distance from the edge (the layout
-	// keeps its own NX_BOTTOM_GAP_DP under them: 16 dp in all)
-	float bottom_dp = MenuTabs_bottomBar() ? BAR_DP : NX_EDGE_DP - NX_BOTTOM_GAP_DP;
+	// No bottom bar (MenuTabs_bottomBar): the rows run down to the empty-row edge (the layout keeps its own
+	// NX_BOTTOM_GAP_DP under them: NX_EMPTY_ROW_EDGE_DP in all, as the List body ends)
+	float bottom_dp = MenuTabs_bottomBar() ? BAR_DP : NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP;
 	GridLayout_computeFit(sw, top_dp, sh - top_dp - bottom_dp, n, mul, 1.0f, size, fit_cols, g);
 }
 

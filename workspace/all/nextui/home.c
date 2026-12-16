@@ -831,10 +831,10 @@ static HomeListOpts listOpts(TTF_Font* f) {
 }
 
 // The screen's height as Home's layouts take it (Home's units): with no bottom row (bottomRow) its room is the
-// page's too, less the side margin's distance from the edge (the layouts keep a bar's height and NX_BOTTOM_GAP_DP off
-// the bottom: 16 dp in all, as at the sides).
+// page's too, less the empty-row edge (the layouts keep a bar's height and NX_BOTTOM_GAP_DP off the bottom:
+// NX_EMPTY_ROW_EDGE_DP in all, as the List body and Home's Grid end).
 static float layoutH(void) {
-	int bottom = bottomRow() ? 0 : barPx() - NX_DP(NX_EDGE_DP - NX_BOTTOM_GAP_DP);
+	int bottom = bottomRow() ? 0 : barPx() - NX_DP(NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP);
 	return (screen->h + bottom) / unitPx();
 }
 
@@ -3396,9 +3396,9 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 		return;
 	}
 	int bar_h = barPx();
-	// the Carousel's clip: down to the bottom bar, or without it to where the page ends (the side margin over the edge,
-	// less the page's own bottom gap)
-	int body_h = dst->h - bar_h - (bottomRow() ? bar_h : NX_DP(NX_EDGE_DP - NX_BOTTOM_GAP_DP));
+	// the Carousel's clip: down to the bottom bar, or without it to where the page ends (the empty-row edge over the
+	// screen's edge, less the page's own bottom gap)
+	int body_h = dst->h - bar_h - (bottomRow() ? bar_h : NX_DP(NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP));
 	if (body_h > 0) {
 		// the screen under the band is still clear here (nextui.c drew only the bars), so cards go straight on
 		SDL_SetClipRect(dst, &(SDL_Rect){0, bar_h, dst->w, body_h});

@@ -17,7 +17,7 @@ typedef enum { STACK_MAIN_CONSOLES, // the logo slot
 			   STACK_GAME_BACKDROP,				// box art over the picture (§8f.5)
 			   STACK_GAME_CAROUSEL } StackKind; // the game tiles on black (§8f.6)
 
-#define STACK_GUTTER_DP NX_EDGE_DP // a slot's width is held to body width − 2 · this (the side margin, 16 dp)
+#define STACK_GUTTER_DP NX_EDGE_DP // a slot's width is held to body width − 2 · this (the side margin, 20 dp)
 #define STACK_EDGE_FADE_DP 20.0f   // to transparent at the body's top and bottom (plain-black stacks)
 #define STACK_SLIDE_MS 300		   // the position's tween (UI_easeStandard), as the row's
 #define STACK_HIDE_D 4.0f		   // items fade out over 3..4 steps and are hidden from 4 on
@@ -32,19 +32,19 @@ typedef struct {
 	float side_alpha; // the neighbours' alpha × this, eased in over the first step (Consoles 0.65); 0: no extra fade
 } StackSizes;
 
-// The main-menu Carousel-Vertical's slots (§8f.3), the width held to body_w − 2 · the 16 dp side margin. Consoles is sized by the
-// screen alone, like the horizontal Carousel's logo slot (u = body_w / 960, so its px are the same at every UI scale):
-// 490 u × 149 u, s 0.5, gap max(30 u, 16), cap 26, neighbours at 0.65 × the frameless fade. Collections min(400, ·) × 100, s 0.5,
-// gap 14; Tools 150 × 140, s 0.6, gap 10 (dp, unscaled).
+// The main-menu Carousel-Vertical's slots (§8f.3), the width held to body_w − 2 · the 20 dp side margin. Consoles is
+// sized by the screen alone, like the horizontal Carousel's logo slot (u = body_w / 960, so its px are the same at
+// every UI scale): 490 u × 149 u, s 0.5, gap max(30 u, 16), cap 26, neighbours at 0.65 × the frameless fade.
+// Collections min(400, ·) × 100, s 0.5, gap 14; Tools 150 × 140, s 0.6, gap 10 (dp, unscaled).
 StackSizes Stack_mainSizes(StackKind k, float body_w);
 
 // The game-list stacks' side arrangement (§8f.4, landscape family): h = round(want), w = round(h · ar), the stack's
-// centre x = round(0.32 · width), the caption's left edge cap_x = x + w/2 + 32, its right margin the 16 dp side margin. The guard keeps
-// the caption at least 40% of the width: with R = width − 16 − 32 − 0.4 · width, a w > R − gutter becomes
-// floor(R − gutter) and h = round(w / ar); x is clamped to [gutter + w/2, R − w/2]. All dp; ar = ar_w : ar_h (worked
-// in double, as the mockup's JavaScript: 234 · 340/240 = 331.5 rounds up).
+// centre x = round(0.32 · width), the caption's left edge cap_x = x + w/2 + 32, its right margin the 20 dp side margin.
+// The guard keeps the caption at least 40% of the width: with R = width − 20 − 32 − 0.4 · width, a w > R − gutter
+// becomes floor(R − gutter) and h = round(w / ar); x is clamped to [gutter + w/2, R − w/2]. All dp; ar = ar_w : ar_h
+// (worked in double, as the mockup's JavaScript: 234 · 340/240 = 331.5 rounds up).
 // Stack_gameSizes then gives both stacks equal side margins M = STACK_CAROUSEL_MARGIN_DP (48), held to what keeps the
-// caption at 40% of the width and never under the 16 dp side margin: the stack's left edge at M (x = M + w/2), the
+// caption at 40% of the width and never under the 20 dp side margin: the stack's left edge at M (x = M + w/2), the
 // caption's right margin M.
 #define STACK_SIDE_X_SHARE 0.32f
 #define STACK_SIDE_CAP_GAP_DP 32.0f
@@ -57,7 +57,7 @@ typedef struct {
 	float x;			  // the stack's centre, from the screen's left
 	float cap_x, cap_w;	  // the caption's left edge and width (to the right margin)
 	bool guarded;		  // the 40% guard took the width
-	float margin;		  // the caption's right margin (dp): the 16 dp side margin, a game list's its stack's left margin
+	float margin;		  // the caption's right margin (dp): the 20 dp side margin, a game list's its stack's left margin
 } StackSide;
 StackSide Stack_sideGeom(float want, int ar_w, int ar_h, float width);
 // The caption's left edge on screen (px), from the drawn stack: the stack's centre cx_px + its selected item's half
@@ -71,7 +71,7 @@ void Stack_mirrorSide(int screen_w, int* cx_px, int* cap_x_px, int* cap_w_px, in
 
 // Equal side margins M (the game lists' Carousel and Backdrop): the stack's left edge at M (x = M + w/2), the
 // caption's right margin M; M = STACK_CAROUSEL_MARGIN_DP, held to what keeps the caption at 40% of the width and
-// never under the 16 dp side margin.
+// never under the 20 dp side margin.
 void Stack_equalMargins(StackSide* sd, float width);
 
 // A game-list stack's wanted height (dp): Backdrop clamp(0.58 · body, 110, 320), Carousel clamp(0.55 · body, 100, 240).

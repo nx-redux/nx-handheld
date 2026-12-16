@@ -82,7 +82,7 @@ static float clampf(float v, float lo, float hi) {
 
 void Stack_equalMargins(StackSide* sd, float width) {
 	// the stack's left = the caption's right, 48 dp where the caption keeps 40% of the width with it, less (never
-	// under the 24 dp gutter) where it wouldn't
+	// under the side margin) where it wouldn't
 	double room = (double)width - sd->item_w - STACK_SIDE_CAP_GAP_DP - STACK_SIDE_CAP_MIN_SHARE * width;
 	double m = room / 2 < STACK_CAROUSEL_MARGIN_DP ? room / 2 : STACK_CAROUSEL_MARGIN_DP;
 	if (m < STACK_GUTTER_DP)

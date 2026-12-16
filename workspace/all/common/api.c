@@ -2317,8 +2317,9 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 	int ow = 0;
 
 	int bar_h = HW1(BUTTON_SIZE) + HW1(BUTTON_MARGIN * 2);
-	// the right inset: the screen's edge padding, as the hint bar's left one
-	int pad = SCALE1(PADDING);
+	// the right inset: the group's last icon (a BUTTON_MARGIN inside its end) ends on the screen's side margin, as the
+	// page title starts on it
+	int pad = NX_DP(NX_EDGE_DP) - HW1(BUTTON_MARGIN);
 
 	if (show_setting && !GetHDMI()) {
 		// the indicator keeps its own size (INDICATOR_SCALE), centred in the top bar

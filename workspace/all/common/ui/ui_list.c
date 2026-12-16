@@ -226,8 +226,8 @@ ListLayout UI_calcListLayoutEx(SDL_Surface* screen, int avail_top, int avail_bot
 	ListLayout layout;
 	layout.avail_top = avail_top >= 0 ? avail_top : UI_pageTitleBandTop();
 	layout.avail_bottom = avail_bottom >= 0 ? avail_bottom : UI_buttonHintIconTop(screen->h);
-	// the pill runs from UI_listPillX() to PADDING short of the right edge (symmetric with the flush-left pill)
-	layout.max_width = screen->w - SCALE1(PADDING) - UI_listEdgeInset() - UI_listPillX();
+	// the pill runs from UI_listPillX() to as far short of the right edge, its text ending on the side margin there too
+	layout.max_width = screen->w - UI_listEdgeInset() - UI_listPillX();
 	layout.item_h = row_h;
 	layout.titled = true;
 	UI_listLayoutSetRowHeight(&layout, row_h, rows_wanted);
@@ -247,14 +247,15 @@ void UI_listLayoutSetRowHeight(ListLayout* layout, int row_h, int rows_wanted) {
 	layout->strip = b.strip;
 }
 
-// The pill's end off the screen's sides: none on the Bricks (the pill's edge on the screen's), 6 dp on the Smart Pros,
-// whose panel edge clips a pill's end flush with it.
+// The pill's end off the screen's sides: the side margin less the pill's padding (about 6 dp on every device), so a
+// pill clears the screen's frame on both sides.
 int UI_listEdgeInset(void) {
-	return UIScale_deviceIndex(UI_DEVICE_NAME) == UI_DEVICE_SMARTPRO ? NX_DP(6) : 0;
+	return UI_listPillX();
 }
 
+// The screen's side margin (nx_edge.h): a row's text starts where the main menu's tab words and tiles do.
 int UI_listTextX(void) {
-	return UI_listEdgeInset() + SCALE1(BUTTON_PADDING); // the pill's padding in from its edge
+	return NX_DP(NX_EDGE_DP);
 }
 
 int UI_listPillXFor(int text_x) {
@@ -696,7 +697,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	if (layout->titled && desc_h > 0 && block.rows < rows_needed) {
 		// Rather than scroll a page that only misses the full description area, let the area shrink to the
 		// lines its descriptions really take.
-		int lines = 0, desc_max_w = hw - SCALE1(PADDING * 2);
+		int lines = 0, desc_max_w = hw - 2 * UI_listTextX();
 		for (int i = 0; i < count && lines < 2; i++) {
 			const char* d = items[i].desc;
 			if (!d || !d[0])
@@ -740,10 +741,9 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 
 		// Custom draw override
 		if (item->custom_draw) {
-			// x is the pill edge (the text sits SCALE1(BUTTON_PADDING) in); the row still ends PADDING short of
-			// the right edge
+			// x is the pill edge (the text sits SCALE1(BUTTON_PADDING) in); the row ends as far in from the right
 			int x = UI_listPillX();
-			item->custom_draw(screen, item->custom_draw_ctx, x, item_y, hw - SCALE1(PADDING) - x, layout->item_h,
+			item->custom_draw(screen, item->custom_draw_ctx, x, item_y, hw - UI_listEdgeInset() - x, layout->item_h,
 							  sel);
 			continue;
 		}
@@ -786,7 +786,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 		if (area_y < layout->avail_bottom - desc_h)
 			area_y = layout->avail_bottom - desc_h;
 		int area_b = UI_buttonHintBarTop(screen->h);
-		int desc_max_w = hw - SCALE1(PADDING * 2);
+		int desc_max_w = hw - 2 * UI_listTextX();
 		int line_h = TTF_FontHeight(font.tiny);
 
 		char wrapped[256];
@@ -850,7 +850,8 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 	TTF_Font* f = font.small;
 
 	int pill_h = layout->item_h;
-	// The label starts on the list inset (14 dp), the pill edge 14 dp left of it, like every other list row
+	// The label starts on the side margin (nx_edge.h NX_EDGE_DP), the pill edge 14 dp left of it, like every other
+	// list row
 	int pill_x = UI_listPillX();
 	int text_x = UI_listTextX();
 	int label_pad = text_x - pill_x;
@@ -868,11 +869,12 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 		if (swatch_color >= 0)
 			val_reserve += SCALE1(FONT_TINY) + SCALE1(4);
 	}
-	// The label pill ends label_pad right of the text: it stays clear of the row's end, or a gap left of the
-	// value (which sits SETTINGS_ROW_PADDING in from the row's end).
-	int label_right = hw - SCALE1(PADDING);
-	if (value)
-		label_right -= SCALE1(SETTINGS_ROW_PADDING) + val_reserve;
+	// The row's pill ends as far in from the right as it starts from the left, its value ending on the side margin
+	// as the label starts on it. The label pill ends label_pad right of the text: clear of the row's end, or a gap
+	// left of the value.
+	int row_end = hw - UI_listEdgeInset();
+	int value_right = hw - text_x;
+	int label_right = value ? value_right - val_reserve : row_end;
 	int label_max_w = label_right - text_x - label_pad;
 	if (label_max_w < 0)
 		label_max_w = 0;
@@ -891,7 +893,7 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 		if (value) {
 			// 2-layer: full-width THEME_COLOR2 + label-width accent, both true capsules (GFX_blitPillColor: half-circle
 			// ends at the row's height, which the button art's corners only gave at whole scales)
-			int row_width = hw - SCALE1(PADDING) - pill_x;
+			int row_width = row_end - pill_x;
 			SDL_Rect row_rect = {pill_x, y, row_width, pill_h};
 			GFX_blitPillColor(ASSET_BUTTON, screen, &row_rect, THEME_COLOR2, RGB_WHITE);
 
@@ -906,7 +908,7 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 			}
 
 			// Value with arrows, right-aligned, white text
-			int value_x = hw - SCALE1(PADDING) - SCALE1(SETTINGS_ROW_PADDING);
+			int value_x = value_right;
 			int val_text_y = y + (pill_h - TTF_FontHeight(font.tiny)) / 2;
 
 			// Color swatch
@@ -953,7 +955,7 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 		}
 
 		if (value) {
-			int value_x = hw - SCALE1(PADDING) - SCALE1(SETTINGS_ROW_PADDING);
+			int value_x = value_right;
 			int val_text_y = y + (pill_h - TTF_FontHeight(font.tiny)) / 2;
 
 			// Color swatch
@@ -1269,8 +1271,8 @@ ListItemRichPos UI_renderListItemPillRich(SDL_Surface* screen, ListLayout* layou
 	int item_h = layout->item_h > SCALE1(PILL_SIZE) ? layout->item_h : SCALE1(PILL_SIZE) * 3 / 2;
 	int img_padding = SCALE1(4);
 
-	// With an image (LIST-LAYOUT §10.2 rich rows): the thumbnail's left edge on the list text start (14 dp, the
-	// title's x) and the capsule 4 dp left of it; without one the pill keeps the list's pill edge.
+	// With an image (LIST-LAYOUT §10.2 rich rows): the thumbnail's left edge on the side margin (nx_edge.h NX_EDGE_DP,
+	// the title's x) and the capsule 4 dp left of it; without one the pill keeps the list's pill edge.
 	int capsule_x = UI_listPillX();
 	int image_area_w;
 	if (has_image) {
@@ -1363,7 +1365,7 @@ RichRowPos UI_renderRichRow(SDL_Surface* screen, const ListLayout* layout, const
 	}
 
 	// the capsule hugs the longer line, its text ending half a row before the right end
-	int max_w = screen->w - SCALE1(PADDING) - pos.capsule_x;
+	int max_w = screen->w - UI_listEdgeInset() - pos.capsule_x;
 	pos.capsule_w = (pos.text_x - pos.capsule_x) + content_w + row_h / 2;
 	if (pos.capsule_w > max_w)
 		pos.capsule_w = max_w;

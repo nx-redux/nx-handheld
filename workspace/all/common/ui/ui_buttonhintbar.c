@@ -75,7 +75,9 @@ static int fitHints(char** pairs, int max, int max_own, int room, struct Hint* h
 int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, int left) {
 	struct Hint hints[HINT_CANDIDATES];
 	int total_w;
-	int count = fitHints(pairs, UI_HINTBAR_MAX, UI_HINTBAR_MAX, dst->w - 2 * SCALE1(PADDING), hints, &total_w);
+	// the hints between the side margins (fitHints' room counts a BUTTON_MARGIN before the first and after the last)
+	int room = dst->w - 2 * (left >= 0 ? left : UI_listTextX()) + 2 * SCALE1(BUTTON_MARGIN);
+	int count = fitHints(pairs, UI_HINTBAR_MAX, UI_HINTBAR_MAX, room, hints, &total_w);
 	if (count == 0)
 		return 0;
 
@@ -99,10 +101,10 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 	bar_alpha[slot] = scrim_alpha;
 	SDL_BlitSurface(button_bar, NULL, dst, &(SDL_Rect){0, oy});
 
-	// Render all buttons from the left; the first glyph is pulled left so its
-	// circle (inset 16/128 of the glyph) sits on `left`, else in line with the list rows' text (UI_listTextX)
+	// Render all buttons from the left, the first glyph's disc on `left`, else in line with the list rows' text
+	// (UI_listTextX): the baked glyph sheets (and the drawn fallback) fill their whole box, no inset to pull in
 	int by = oy + UI_hintBarIconOffset(bar_h, btn_sz);
-	int ox = (left >= 0 ? left : UI_listTextX()) - (btn_sz * 16 + 64) / 128;
+	int ox = left >= 0 ? left : UI_listTextX();
 	for (int i = 0; i < count; i++) {
 		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, by});
 		ox += hints[i].ow + SCALE1(BUTTON_MARGIN);
@@ -111,8 +113,7 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 	return total_w;
 }
 
-// The hints start their width left of `right`: a hint's width ends with its label's text, which has no inset to pull
-// in (unlike UI_renderButtonHintBarAt's first glyph, whose circle sits 16/128 inside it), so the text ends on `right`.
+// The hints start their width left of `right`: a hint's width ends with its label's text, so the text ends on `right`.
 int UI_renderButtonHintsEnd(SDL_Surface* dst, char** pairs, int right, int room, int max_hints) {
 	struct Hint hints[HINT_CANDIDATES];
 	int total_w;

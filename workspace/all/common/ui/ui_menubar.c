@@ -189,7 +189,7 @@ int UI_renderMenuBarAt(SDL_Surface* screen, const char* title, const char* suffi
 		if (x < 0)
 			x = UI_pageTitleX();
 		int max_w = screen->w * 8 / 10;
-		int room = screen->w - ow - SCALE1(PADDING * 2) - x;
+		int room = screen->w - ow - NX_DP(NX_EDGE_DP) - x; // the group ends on the side margin; its own lead clears it
 		if (room < max_w)
 			max_w = room;
 		if (max_w > 0)

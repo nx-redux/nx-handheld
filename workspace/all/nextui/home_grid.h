@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "home_layout.h" // HomeTile, HomeTileKind, HomeDir
+#include "../common/nx_edge.h"
 
 // Home's Grid: the unit grid every item sits on (Continue four units wide, the cards and games two (four on Landscape),
 // all two units tall), the bands under the top row (the name line, the gap that leaves the selection ring room), and
@@ -20,11 +21,11 @@
 #define HOMEGRID_NAME_PAD_DP 4.0f  // under the name line, inside it: the name sits nearer the top row than the grid
 #define HOMEGRID_NAME_GAP_DP 10.0f // the name line to the first row: the selection ring's reach and more
 #define HOMEGRID_FADE_DP 20.0f
-#define HOMEGRID_RING_OUT_DP 5.0f	 // how far the selected tile's ring reaches outside it
-#define HOMEGRID_EMPTY_EDGE_DP 12.0f // the view's end over a dropped bottom row
-#define HOMEGRID_WIDE_UNITS 4		 // a landscape tile, and Continue on both
-#define HOMEGRID_MIN_WIDE_ACROSS 2	 // landscape tiles across at least, so a narrow grid still pairs them
-#define HOMEGRID_MAX 32				 // Continue, two cards, 16 pins and three shelves of 4 fit
+#define HOMEGRID_RING_OUT_DP 5.0f					// how far the selected tile's ring reaches outside it
+#define HOMEGRID_EMPTY_EDGE_DP NX_EMPTY_ROW_EDGE_DP // the view's end over a dropped bottom row
+#define HOMEGRID_WIDE_UNITS 4						// a landscape tile, and Continue on both
+#define HOMEGRID_MIN_WIDE_ACROSS 2					// landscape tiles across at least, so a narrow grid still pairs them
+#define HOMEGRID_MAX 32								// Continue, two cards, 16 pins and three shelves of 4 fit
 
 typedef struct {
 	int screen_w, screen_h;

@@ -164,9 +164,9 @@ enum {
 // mobile sp -> text pixels (14 sp body text is the 12-unit text size)
 #define NX_SP(x) ((int)((x) * FIXED_SCALE * 12.0f / 14.0f + 0.5f))
 #define NX_RICH_LIST_GAP_DP 14 // a rich list's thumbnail to its text (LIST-LAYOUT §10.2)
-// The main menu's side margin (nx_edge.h NX_EDGE_DP, 16 dp): the tab row, Home, the Grid, the Carousel and Backdrop
+// The main menu's side margin (nx_edge.h NX_EDGE_DP, 20 dp): the tab row, Home, the Grid, the Carousel and Backdrop
 // captions, the Minimal's names, the game lists' page titles (a List's rows, title, hints and tab labels start at
-// UI_listTextX instead)
+// UI_listTextX, the same margin)
 #define NX_MENU_GUTTER_DP NX_EDGE_DP
 
 ///////////////////////////////

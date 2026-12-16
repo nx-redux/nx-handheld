@@ -364,7 +364,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 		if (row.annotation && row.annotation[0] && row_sel) {
 			int ann_w = 0;
 			GFX_measureText(font.tiny, row.annotation, &ann_w, NULL);
-			int ann_x = screen->w - ann_w - SCALE1(PADDING * 2);
+			int ann_x = screen->w - UI_listTextX() - ann_w; // on the side margin
 			if (text_x + text_w > ann_x - SCALE1(BUTTON_PADDING))
 				text_w = ann_x - SCALE1(BUTTON_PADDING) - text_x;
 		}
@@ -397,7 +397,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 			if (ann) {
 				SDL_BlitSurface(
 					ann, NULL, screen,
-					&(SDL_Rect){screen->w - ann->w - SCALE1(PADDING * 2),
+					&(SDL_Rect){screen->w - UI_listTextX() - ann->w,
 								y + (layout.item_h - ann->h) / 2, 0, 0});
 				SDL_FreeSurface(ann);
 			}

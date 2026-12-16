@@ -361,7 +361,7 @@ static void drawHeader(const char* rom_path, int status_w) {
 	char cut[MAX_PATH + 32];
 	TTF_Font* tf = UIFont_get(GS_TITLE_SP, false);
 	if (tf) {
-		int max_w = screen->w - status_w - SCALE1(PADDING * 2) - x;
+		int max_w = screen->w - status_w - NX_DP(NX_EDGE_DP) - x; // as a page title: the group ends on the margin
 		if (max_w > 0) {
 			GFX_truncateText(tf, selectedName(), cut, sizeof(cut), max_w, 0);
 			SDL_Surface* text = GFX_getCachedText(tf, cut, COLOR_WHITE);
@@ -376,7 +376,7 @@ static void drawHeader(const char* rom_path, int status_w) {
 	consoleName(rom_path, console, sizeof(console));
 	char line[MAX_PATH + 32];
 	snprintf(line, sizeof(line), "%s   %d / %d", console, switcher_selected + 1, gs_count);
-	GFX_truncateText(sf, line, cut, sizeof(cut), screen->w - x - SCALE1(PADDING), 0); // under the title's first letter
+	GFX_truncateText(sf, line, cut, sizeof(cut), screen->w - 2 * x, 0); // under the title's first letter, margin to margin
 	SDL_Surface* text = GFX_getCachedText(sf, cut, COLOR_GRAY);
 	if (text)
 		SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){x, BAR_HEIGHT});
@@ -416,7 +416,7 @@ static void drawInfo(const char* rom_path) {
 	SDL_Surface* fade = UI_easedFadeSurface(screen->w, fade_h, 0.9f, 2.0f, false);
 	if (fade) // cached: blit right away
 		SDL_BlitSurface(fade, NULL, screen, &(SDL_Rect){0, bar_top - fade_h});
-	int x = SCALE1(PADDING + BUTTON_MARGIN);
+	int x = UI_pageTitleX(); // the side margin, as the header
 	int y = in_bar ? bar_top + (BAR_HEIGHT - text_h) / 2 : bar_top - SCALE1(BUTTON_MARGIN) - text_h;
 	InfoBand_drawSegments(screen, segs, n, x, false, y, screen->w - 2 * x, font.small);
 }

@@ -10,7 +10,7 @@ typedef struct {
 	int text_h;		 // text line height
 	int band_bottom; // the band's bottom edge (fixed: inside the bar; InfoBand_layout: the hint bar's top)
 	int fill_bottom; // where the band's 90% fill stops: always the hint bar's top (screen_h - bar_h)
-	int text_x;		 // the info line's left limit: the rows' text start (0 = the 14 dp list inset)
+	int text_x;		 // the info line's left limit: the rows' text start (0 = the side margin, nx_edge.h)
 	int info_top;	 // y of the info text when not on the band's line (0 = text_top): the empty hint-bar row, hints hidden
 } InfoBandLayout;
 

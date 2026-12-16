@@ -3,14 +3,16 @@
 
 #include <stdbool.h>
 
+#include "../common/nx_edge.h"
+
 // The launcher's List body on the frame: rows at one pitch from the top row's foot to the bottom row's top, scrolled
 // in px. SDL-free, host-tested (common/tests/test_list_body.c).
 
 #define LISTBODY_PITCH_DP 36.0f
 #define LISTBODY_PILL_SHARE 0.84f // the pill; 8% of the pitch clear above and below
 #define LISTBODY_FADE_DP 20.0f
-#define LISTBODY_EMPTY_EDGE_DP 12.0f // the body's end over a dropped bottom row
-#define LISTBODY_MARGIN 1			 // rows kept in view past the selection
+#define LISTBODY_EMPTY_EDGE_DP NX_EMPTY_ROW_EDGE_DP // the body's end over a dropped bottom row
+#define LISTBODY_MARGIN 1							// rows kept in view past the selection
 
 typedef struct {
 	int top, bottom, view; // the top row's foot .. the bottom row's top; view = bottom - top
