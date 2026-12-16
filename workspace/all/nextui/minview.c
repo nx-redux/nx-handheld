@@ -1,13 +1,12 @@
-// The Minimal style over a root tab or a game list (minview.h): the names stacked down the body, the selection one
-// pitch under its top, solid in the accent, the others outlined and fading with their distance. A list can hold
-// thousands of names, so only those near the selection are composed (a few dozen kept, the farthest dropped first),
-// and a name's line count, which places every name after it, is measured once and remembered.
+// The Minimal style over a root tab or a game list (minview.h): one line a name at one pitch, the selection's line a
+// third of the way down the band, solid and grown in the accent, the others outlined in the ink on the distance ladder
+// (minimal_body.h). A list can hold thousands of names, so only those near the selection are composed (MinNames: a
+// few dozen kept, the farthest dropped first).
 
 #include "minview.h"
 
 #include <math.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "api.h"
 #include "config.h"
@@ -15,23 +14,23 @@
 #include "ui_accent.h"
 #include "ui_contextmenu.h"
 #include "ui_ease.h"
-#include "ui_fade.h"
+#include "ui_layout_profile.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
+#include "ui_scale.h"
 
 #include "gamelist.h"
 #include "home.h"
-#include "home_list_layout.h" // HomeMin_alpha
+#include "home_list_layout.h" // HomeMinGlide
 #include "imgloader.h"		  // screen
 #include "list_window.h"
-#include "scroll_fade.h"
 #include "menutabs.h"
+#include "minimal_body.h"
 #include "minimal_draw.h"
 #include "rowview.h" // RowView_beginSprites (the frame drew GPU sprites)
 #include "view_common.h"
 
 #define SLIDE_MS 300 // a one-name move's slide, UI_easeStandard (as Home's Minimal)
-#define SLOTS 32	 // names composed at once (a screen shows a dozen or so)
 // A list opening (A on a folder: the name becomes the next list's title) and closing (B: the title drops back into
 // its row): after the others fade out (MIN_LEAVE_MS), the name flies between its row and the title bar over MORPH_MS
 // while the new list's names rise into place, each RISE_STAGGER_MS after the one above (or, back, fade in).
@@ -41,20 +40,14 @@
 #define RISE_STAGGER_MS 30
 #define RISE_DP 24.0f
 
-typedef struct {
-	int index; // the entry's (-1: free)
-	SDL_Surface* solid;
-	SDL_Surface* outline;
-} Slot;
-static Slot slots[SLOTS];
-static int* line_counts = NULL; // per entry: its wrapped line count (0: not measured yet)
-static int line_cap = 0;
-
+static MinBody body;
+static MinNames names;
 static MinMetrics m;
 static bool have_m = false;
 static unsigned seen_top = 0; // the Directory serial (0: none)
 static unsigned seen_gen = 0;
 static int seen_n = -1, seen_w = 0, seen_scale = 0;
+static bool seen_bottom_bar = false;
 static Uint32 seen_accent = 0;
 
 static float pos_from = 0, pos_to = 0; // the shown position: the selection's index, tweened between
@@ -65,7 +58,6 @@ static HomeMinGlide glide;			 // a held UP/DOWN's glide (as Home's Minimal)
 static int last_sel = -1;
 static bool sprites = false; // this frame draws the names as GPU sprites (not under a context menu)
 static MinOpen open_band;
-static MinFade bottom_fade;
 
 static bool leaving = false; // A on a folder: the other names fading out before it opens
 static Uint32 leave_start = 0;
@@ -73,9 +65,9 @@ typedef struct {
 	bool active;
 	bool back; // B: from the title down into the row
 	Uint32 start;
-	SDL_Rect row;	   // the name's lines in the list (forward: where it was; back: where it lands, set on its frame)
+	SDL_Rect row;	   // the name's row in the list (forward: where it was; back: where it lands, set on its frame)
 	SDL_Rect title;	   // the title's text in the bar
-	SDL_Surface* name; // the name's lines, solid in the accent, as the list draws them
+	SDL_Surface* name; // the name, solid in the accent, as the list draws it (at the grow)
 	SDL_Surface* text; // the title as the bar draws it
 } Morph;
 static Morph morph;
@@ -97,25 +89,15 @@ static float currentPos(void) {
 	return pos_from + (pos_to - pos_from) * (slide_decel ? HomeMin_easeOut(t) : UI_easeStandard(t));
 }
 
-static int nameWidth(SDL_Surface* dst) {
-	return dst->w - 2 * NX_DP(NX_MENU_GUTTER_DP);
-}
-
-static void slotsClear(void) {
-	for (int i = 0; i < SLOTS; i++) {
-		GFX_freeSurfaceAndTexture(slots[i].solid);
-		GFX_freeSurfaceAndTexture(slots[i].outline);
-		slots[i] = (Slot){.index = -1};
-	}
-}
-
-// A list, tab, screen size, scale or accent change: drop what was composed and measured for the last one, and snap to
-// the selection.
+// A list, tab, screen size, scale, bottom row or accent change: drop what was composed for the last one, lay the body
+// out again and snap to the selection.
 static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	SDL_Color a = UI_accent();
 	Uint32 accent = (Uint32)a.r << 16 | (Uint32)a.g << 8 | a.b;
+	bool bottom_bar = MenuTabs_bottomBar();
 	bool changed = top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n || dst->w != seen_w ||
-				   scaleKey() != seen_scale || accent != seen_accent || lastScreen != SCREEN_GAMELIST;
+				   scaleKey() != seen_scale || bottom_bar != seen_bottom_bar || accent != seen_accent ||
+				   lastScreen != SCREEN_GAMELIST;
 	if (!changed)
 		return false;
 	seen_top = top->serial;
@@ -123,18 +105,12 @@ static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	seen_n = n;
 	seen_w = dst->w;
 	seen_scale = scaleKey();
+	seen_bottom_bar = bottom_bar;
 	seen_accent = accent;
-	slotsClear();
-	have_m = MinDraw_metrics(&m);
-	if (n > line_cap) {
-		int* grown = realloc(line_counts, n * sizeof(int));
-		if (!grown)
-			return true;
-		line_counts = grown;
-		line_cap = n;
-	}
-	if (line_counts)
-		memset(line_counts, 0, line_cap * sizeof(int));
+	MinBody_compute(dst->w, dst->h, pxPerDp(), UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp,
+					BAR_HEIGHT, bottom_bar ? BAR_HEIGHT : 0, &body);
+	have_m = MinDraw_metricsFor(&body, &m);
+	MinNames_clear(&names);
 	return true;
 }
 
@@ -142,68 +118,13 @@ static const char* nameOf(int i) {
 	return View_displayName((Entry*)top->entries->items[i]);
 }
 
-static int wrapName(int i, int max_w, char lines[][MIN_LINE_MAX]) {
-	int c = MinDraw_wrap(m.font, nameOf(i), max_w, MIN_MAX_LINES, lines);
-	if (c < 1) {
-		lines[0][0] = '\0';
-		c = 1;
-	}
-	return c;
+static MinName* nameFor(int i, int sel) {
+	return MinNames_get(&names, &m, i, sel, nameOf(i), MinBody_nameRoom(&body, 0));
 }
 
-// Name i's height: its lines and the gap to the next name.
-static int nameH(int i, int max_w) {
-	if (i < 0 || i >= line_cap || !line_counts)
-		return m.pitch + m.gap;
-	if (line_counts[i] == 0) {
-		char lines[MIN_MAX_LINES][MIN_LINE_MAX];
-		line_counts[i] = wrapName(i, max_w, lines);
-	}
-	return line_counts[i] * m.pitch + m.gap;
-}
-
-// Name i's surfaces, composed into a free slot or the one farthest from sel.
-static Slot* slotFor(int i, int sel, int max_w) {
-	int far = 0, far_d = -1;
-	for (int k = 0; k < SLOTS; k++) {
-		if (slots[k].index == i)
-			return &slots[k];
-		int d = slots[k].index < 0 ? 1 << 30 : abs(slots[k].index - sel);
-		if (d > far_d)
-			far = k, far_d = d;
-	}
-	Slot* s = &slots[far];
-	GFX_freeSurfaceAndTexture(s->solid);
-	GFX_freeSurfaceAndTexture(s->outline);
-	char lines[MIN_MAX_LINES][MIN_LINE_MAX];
-	int c = wrapName(i, max_w, lines);
-	SDL_Color acc = UI_accent();
-	acc.a = 255;
-	s->index = i;
-	s->solid = MinDraw_lines(&m, lines, c, max_w, acc, false);
-	s->outline = MinDraw_lines(&m, lines, c, max_w, acc, true);
-	return s;
-}
-
-// The body's top and bottom: under the tab row (or title), over the hint bar (to the screen's bottom with the hints
-// hidden, the names running on under a fade).
-static void bodyRange(SDL_Surface* dst, int* top_y, int* bottom_y) {
-	*top_y = barPx();
-	*bottom_y = MenuTabs_bottomBar() ? dst->h - barPx() : dst->h;
-}
-
-// Name i's top on the screen at the shown position p: the name at p one pitch under the body's top.
-static int nameY(int i, float p, int body_top, int max_w) {
-	int base = (int)floorf(p);
-	float y = body_top + m.pitch - (p - base) * nameH(base, max_w);
-	if (i >= base) {
-		for (int k = base; k < i; k++)
-			y += nameH(k, max_w);
-	} else {
-		for (int k = i; k < base; k++)
-			y -= nameH(k, max_w);
-	}
-	return (int)lroundf(y);
+// Name i's top on the screen at the shown position p.
+static int nameY(int i, float p) {
+	return (int)lroundf(MinBody_nameY(&body, i, p, true));
 }
 
 static float easeOut(float t) {
@@ -234,20 +155,23 @@ static float transitionAlpha(int i, int sel, int k, int* rise) {
 	return a;
 }
 
-static void drawName(SDL_Surface* dst, int i, int y, float p, int sel, int k, int max_w, const SDL_Rect* clip) {
+// Name i on its line: the outline on the ladder giving way to the solid as it fills, the solid grown from its top
+// left.
+static void drawName(SDL_Surface* dst, int i, float p, int sel, int k, const SDL_Rect* clip) {
 	int rise;
 	float ta = transitionAlpha(i, sel, k, &rise);
 	if (ta <= 0.0f)
 		return;
-	y += rise;
-	Slot* s = slotFor(i, sel, max_w);
-	float d = i - p;
-	float a = HomeMin_alpha(d) * ta;
-	float fill = clamp01(1.0f - fabsf(d));
-	int x = NX_DP(NX_MENU_GUTTER_DP) - m.outline;
-	MinDraw_blit(s->outline, (SDL_Rect){x, y - m.outline, 0, 0}, a * (1.0f - fill) * MIN_OUTLINE_ALPHA, clip, 255,
-				 sprites, dst);
-	MinDraw_blit(s->solid, (SDL_Rect){x, y - m.outline, 0, 0}, a * fill, clip, 255, sprites, dst);
+	MinName* s = nameFor(i, sel);
+	float a = MinBody_alpha(&body, i, p, true) * ta;
+	float fill = MinBody_fill(i, p, true);
+	float scale = MinBody_scale(i, p, true);
+	int x = body.x - m.outline, y = nameY(i, p) + rise - m.outline;
+	MinDraw_blit(s->outline, (SDL_Rect){x, y, 0, 0}, a * (1.0f - fill), clip, 255, sprites, dst);
+	if (s->solid)
+		MinDraw_blit(s->solid,
+					 (SDL_Rect){x, y, (int)lroundf(s->solid->w * scale), (int)lroundf(s->solid->h * scale)}, a * fill,
+					 clip, 255, sprites, dst);
 }
 
 static void morphFree(void) {
@@ -256,8 +180,8 @@ static void morphFree(void) {
 	morph = (Morph){0};
 }
 
-// The name between its row and the title: its lines scaled down to the title's height as they fly, crossfading into
-// the title as the bar draws it; forward, the bar's own title stays covered until the name has landed there.
+// The name between its row and the title: scaled from its grow down to the title's height as it flies, crossfading
+// into the title as the bar draws it; forward, the bar's own title stays covered until the name has landed there.
 static void drawMorph(SDL_Surface* dst) {
 	if (!morph.active)
 		return;
@@ -274,7 +198,7 @@ static void drawMorph(SDL_Surface* dst) {
 		SDL_Rect cover = {morph.title.x - pad, 0, morph.title.w + 2 * pad, barPx()};
 		MinDraw_blit(black_px, cover, 1.0f, &whole, 255, sprites, dst);
 	}
-	float s = m.pitch > 0 ? 1.0f + ((float)morph.title.h / m.pitch - 1.0f) * k : 1.0f;
+	float s = body.pitch > 0 ? MINBODY_GROW + ((float)morph.title.h / body.pitch - MINBODY_GROW) * k : 1.0f;
 	float x = morph.row.x + (morph.title.x - morph.row.x) * k;
 	float y = morph.row.y + (morph.title.y - morph.row.y) * k;
 	if (morph.name)
@@ -304,19 +228,17 @@ static SDL_Surface* titleSurface(SDL_Rect* r) {
 	return s;
 }
 
-// The selected name's lines as the list draws them, and their rect on the screen.
+// The selected name solid in the accent as the list draws it (before the grow), and its row on the screen.
 static SDL_Surface* rowSurface(SDL_Rect* r) {
 	int n = top ? top->entries->count : 0;
 	if (!have_m || !screen || n <= 0)
 		return NULL;
-	int sel = View_selectedIndex(n), body_top, body_bottom, max_w = nameWidth(screen);
-	bodyRange(screen, &body_top, &body_bottom);
-	char lines[MIN_MAX_LINES][MIN_LINE_MAX];
-	int c = wrapName(sel, max_w, lines);
+	int sel = View_selectedIndex(n);
+	MinName* s = nameFor(sel, sel);
 	SDL_Color acc = UI_accent();
 	acc.a = 255;
-	*r = (SDL_Rect){NX_DP(NX_MENU_GUTTER_DP), nameY(sel, currentPos(), body_top, max_w), max_w, c * m.pitch};
-	return MinDraw_lines(&m, lines, c, max_w, acc, false);
+	*r = (SDL_Rect){body.x, nameY(sel, currentPos()), s->text_w, body.pitch};
+	return MinDraw_name(&m, s->text, acc, false);
 }
 
 bool MinView_afterOpen(bool opened_list) {
@@ -350,7 +272,7 @@ bool MinView_afterBack(void) {
 		morphFree();
 		return false;
 	}
-	// the parent's names (its metrics and line counts) are this frame's: built now, before its first draw
+	// the parent's body and names are this frame's: built now, before its first draw
 	syncList(screen, top->entries->count, SCREEN_GAMELIST);
 	last_sel = -1;
 	pos_from = pos_to = (float)View_selectedIndex(top->entries->count);
@@ -375,10 +297,8 @@ void MinView_render(SDL_Surface* dst, int lastScreen) {
 		return;
 	int n = top->entries->count;
 	bool snap = syncList(dst, n, lastScreen);
-	int body_top, body_bottom;
-	bodyRange(dst, &body_top, &body_bottom);
-	SDL_FillRect(dst, &(SDL_Rect){0, body_top, dst->w, body_bottom - body_top}, SDL_MapRGBA(dst->format, 0, 0, 0, 255));
-	if (n <= 0 || !have_m || body_bottom <= body_top) {
+	SDL_FillRect(dst, &(SDL_Rect){0, body.top, dst->w, body.bottom - body.top}, SDL_MapRGBA(dst->format, 0, 0, 0, 255));
+	if (n <= 0 || !have_m || body.bottom <= body.top) {
 		last_sel = -1;
 		slide_tw.active = false;
 		if (n <= 0)
@@ -406,56 +326,22 @@ void MinView_render(SDL_Surface* dst, int lastScreen) {
 	last_sel = sel;
 	float p = currentPos();
 
-	int max_w = nameWidth(dst);
-	SDL_Rect clip = {0, body_top, dst->w, body_bottom - body_top};
+	SDL_Rect clip = {0, body.top, dst->w, body.bottom - body.top};
 	sprites = !ContextMenu_isOpen();
 	RowView_beginSprites(sprites); // marks the frame as a sprite frame (the host uploads only the bars)
 	SDL_Rect prev_clip;
 	SDL_GetClipRect(dst, &prev_clip);
 	SDL_SetClipRect(dst, &clip);
-
-	// from the shown position up while a name still reaches the body, then down while one starts inside it
-	int base = (int)floorf(p);
-	if (base < 0)
-		base = 0;
-	if (base > n - 1)
-		base = n - 1;
-	int y = nameY(base, p, body_top, max_w);
-	// the names fade out at the body's top and bottom edges while more lie past them (scroll_fade.h; with the hints
-	// hidden the bottom edge's own fade does, below)
-	int fade_h = NX_DP(MIN_EDGE_FADE_DP);
-	ScrollFade fade = {body_top, fade_h, body_bottom, MenuTabs_bottomBar() ? fade_h : 0, false, sprites};
-	ScrollFade_begin(dst, &fade);
-	int above = 0; // the names drawn above base: the top one rises first
-	for (int i = base, yi = y; i >= 0 && yi + nameH(i, max_w) > body_top; i--) {
-		above++;
-		if (i > 0)
-			yi -= nameH(i - 1, max_w);
-	}
-	for (int i = base, yi = y, k = above - 1; i >= 0 && k >= 0; i--, k--) {
-		drawName(dst, i, yi, p, sel, k, max_w, &clip);
-		if (i > 0)
-			yi -= nameH(i - 1, max_w);
-	}
-	int i = base + 1, yi = y + nameH(base, max_w);
-	for (int k = above; i < n && yi < body_bottom; i++, k++) {
-		drawName(dst, i, yi, p, sel, k, max_w, &clip);
-		yi += nameH(i, max_w);
-	}
-	// above: a name before the selection's place (it sits a pitch under the top); below: a name not reached, or the
-	// last one drawn running past the bottom (yi: its end and the gap after it)
-	ScrollFade_end(dst, p > 0.0f, i < n || yi - m.gap > body_bottom);
+	int first, end;
+	MinBody_window(&body, p, n, &first, &end);
+	for (int i = first; i < end; i++) // k: its place from the top, so the top one rises first
+		drawName(dst, i, p, sel, i - first, &clip);
 	if (morph.active && morph.back) // where the name lands: its row on this frame
-		morph.row.y = nameY(sel, p, body_top, max_w);
-	if (!MenuTabs_bottomBar()) { // the names fade out to the screen's bottom edge
-		int h = barPx() + NX_DP(24);
-		SDL_Surface* f = MinFade_get(&bottom_fade, false, dst->w, h);
-		if (sprites)
-			MinDraw_blit(f, (SDL_Rect){0, dst->h - h, 0, 0}, 1.0f, &clip, 255, true, dst);
-		else if (f)
-			UI_blitFade(f, NULL, dst, 0, dst->h - h);
-	}
+		morph.row.y = nameY(sel, p);
 	SDL_SetClipRect(dst, &prev_clip);
+	// unclipped: a dropped bottom row's dim lies below the band
+	GameList_bodyFades(dst, body.top, body.bottom, body.fade, MinBody_moreAbove(&body, p, true),
+					   MinBody_moreBelow(&body, n, p, true), sprites);
 	drawMorph(dst);
 	MinOpen_draw(&open_band, &m, sprites, dst); // over everything, the bars included
 	RowView_beginSprites(false);
@@ -468,7 +354,7 @@ static void selectName(int i, int n) {
 }
 
 // A on the selection: a folder's name gets ready to become the next list's title (the others fade out first); a
-// game's or a tool's band starts on its rows. False with Menu animations off (it opens straight away).
+// game's or a tool's band starts on its row. False with Menu animations off (it opens straight away).
 static bool openStart(int n) {
 	if (!have_m || !screen || !animationsOn())
 		return false;
@@ -480,13 +366,10 @@ static bool openStart(int n) {
 		leave_start = SDL_GetTicks();
 		return true;
 	}
-	int body_top, body_bottom;
-	bodyRange(screen, &body_top, &body_bottom);
-	int max_w = nameWidth(screen);
-	char lines[MIN_MAX_LINES][MIN_LINE_MAX];
-	int c = wrapName(sel, max_w, lines);
-	SDL_Rect from = {NX_DP(NX_MENU_GUTTER_DP), nameY(sel, currentPos(), body_top, max_w), max_w, c * m.pitch};
-	return MinOpen_start(&open_band, &m, lines, c, from);
+	float p = currentPos();
+	MinName* s = nameFor(sel, sel);
+	SDL_Rect from = {body.x, nameY(sel, p), s->text_w, body.pitch};
+	return MinOpen_startName(&open_band, &m, s->text, from, MinBody_scale(sel, p, true));
 }
 
 // Let go: the names ease out into the next name the glide was heading for, from its speed (as Home's Minimal).
@@ -601,13 +484,9 @@ bool MinView_animating(void) {
 }
 
 void MinView_quit(void) {
-	slotsClear();
-	free(line_counts);
-	line_counts = NULL;
-	line_cap = 0;
+	MinNames_clear(&names);
 	seen_top = 0;
 	MinOpen_free(&open_band);
-	MinFade_free(&bottom_fade);
 	morphFree();
 	GFX_freeSurfaceAndTexture(black_px);
 	black_px = NULL;

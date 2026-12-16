@@ -88,6 +88,12 @@ void GameList_invalidateBackground(void);
 // remembered for a row (Home's List art) is looked up again even though the row and its list stayed.
 unsigned GameList_listArtEpoch(void);
 
+// The frame's overlay fades over a page's body (the List's and every Minimal page's): `fade` px at its top while
+// something lies above it, at its bottom while something lies below, over the body's content (GPU sprites when
+// sprites, else blended into the screen); a body reaching into the bottom row's place (the row dropped) dims the
+// screen under it.
+void GameList_bodyFades(SDL_Surface* screen, int top, int bottom, int fade, bool above, bool below, bool sprites);
+
 // Run an options-menu action selected in the overlay (a MENU_ID_* of menu_items_model.h). Called by nextui.c when
 // ContextMenu returns SELECTED.
 void GameList_runContextAction(int id);

@@ -2813,18 +2813,17 @@ static void drawSearchTag(SDL_Surface* dst, const char* tag, TTF_Font* name_font
 	SDL_SetSurfaceAlphaMod(s, 255);
 }
 
-// The frame's List's edges: one 20 dp fade at 90% over the rows and the picture at each edge, only while rows lie
-// beyond it (sprites added after the rows; into the screen when they are). With no bottom row the
-// body ends over the screen's bottom with the 90% ground under it, inside the hint bar's rows (the body stays clear).
-static void renderBodyFades(SDL_Surface* screen, const ListBody* body, int total, int scroll, bool sprites) {
+// Each fade is 90% black at the edge, over whatever the body drew (rows, names, the List's picture); with the bottom
+// row dropped, the 90% ground lies under the body's end, in the hint bar's rows, and the body itself stays clear.
+void GameList_bodyFades(SDL_Surface* screen, int top, int bottom, int fade, bool above, bool below, bool sprites) {
 	for (int edge = 0; edge < 2; edge++) {
 		bool top_edge = edge == 0;
-		if (top_edge ? scroll <= 0 : !ListBody_moreBelow(body, total, scroll))
+		if (!(top_edge ? above : below))
 			continue;
-		SDL_Surface* f = UI_smoothFadeSurface(screen->w, body->fade, 0.9f, top_edge);
+		SDL_Surface* f = UI_smoothFadeSurface(screen->w, fade, 0.9f, top_edge);
 		if (!f)
 			continue;
-		SDL_Rect rect = {0, top_edge ? body->top : body->bottom - body->fade, screen->w, body->fade};
+		SDL_Rect rect = {0, top_edge ? top : bottom - fade, screen->w, fade};
 		SDL_Texture* tex = sprites ? PLAT_textureForSurface(f) : NULL;
 		if (tex) {
 			PLAT_spriteAdd(tex, NULL, &rect, 255, NULL);
@@ -2833,8 +2832,8 @@ static void renderBodyFades(SDL_Surface* screen, const ListBody* body, int total
 			list_body_clear = false; // the fade is in the screen's body: it has to go up with it
 		}
 	}
-	if (body->bottom > screen->h - BAR_HEIGHT) // the body reaches into the bottom row's place: the row dropped
-		UI_dimRect(screen, &(SDL_Rect){0, body->bottom, screen->w, screen->h - body->bottom}, 230);
+	if (bottom > screen->h - BAR_HEIGHT) // the body reaches into the bottom row's place: the row dropped
+		UI_dimRect(screen, &(SDL_Rect){0, bottom, screen->w, screen->h - bottom}, 230);
 }
 
 static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_setting, SDL_Surface* blackBG) {
@@ -3286,7 +3285,8 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		if (framed) {
 			if (!row_sprites)
 				SDL_SetClipRect(screen, &prev_rows_clip);
-			renderBodyFades(screen, &body, total, scroll, row_sprites);
+			GameList_bodyFades(screen, body.top, body.bottom, body.fade, scroll > 0, ListBody_moreBelow(&body, total, scroll),
+							   row_sprites);
 		} else {
 			ScrollFade_end(screen, list->start > 0, list->end < total);
 		}

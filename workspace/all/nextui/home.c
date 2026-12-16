@@ -3323,7 +3323,7 @@ static bool minOpenStart(SDL_Surface* dst) {
 	int gutter = NX_DP(NX_MENU_GUTTER_DP);
 	int c = MinDraw_wrap(min_m.font, minLabel(min_sel, &tag), dst->w - 2 * gutter, MIN_MAX_LINES, lines);
 	SDL_Rect from = {gutter, minRowY(min_sel, currentPos()), dst->w - 2 * gutter, min_rows[min_sel].h - min_m.gap};
-	return MinOpen_start(&min_open, &min_m, lines, c, from);
+	return MinOpen_start(&min_open, &min_m, lines, c, from, 1.0f);
 }
 
 // A new selection: the names slide there from wherever they are (a held D-pad retargets the slide).

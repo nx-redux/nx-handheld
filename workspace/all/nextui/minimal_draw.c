@@ -1,6 +1,8 @@
 #include "minimal_draw.h"
 
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "api.h"
@@ -30,6 +32,22 @@ bool MinDraw_metrics(MinMetrics* m) {
 	m->pitch = px + NX_DP(2);
 	m->outline = 1; // a hairline at every scale: NX_DP(1)'s 2 px read heavy on the 2.x-scale handhelds
 	m->gap = NX_DP(MIN_ITEM_GAP_DP);
+	m->grown = m->font;
+	m->ascent = TTF_FontAscent(m->font);
+	return true;
+}
+
+bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m) {
+	m->font = UIFont_getPx(b->name_px, true);
+	m->grown = UIFont_getPx(b->grown_px, true);
+	if (!m->font || !m->grown)
+		return false;
+	m->font_h = TTF_FontHeight(m->font);
+	m->ascent = TTF_FontAscent(m->font);
+	m->pitch = b->pitch;
+	// the ink's outline sits at half opacity at most: a hairline under that is lost on black
+	m->outline = NX_DP(1) < 1 ? 1 : NX_DP(1);
+	m->gap = 0;
 	return true;
 }
 
@@ -130,6 +148,64 @@ SDL_Surface* MinDraw_lines(const MinMetrics* m, char lines[][MIN_LINE_MAX], int 
 	return s;
 }
 
+SDL_Surface* MinDraw_name(const MinMetrics* m, const char* text, SDL_Color c, bool outlined) {
+	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, MinDraw_textW(m->font, text) + 2 * m->outline,
+													m->font_h + 2 * m->outline, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s)
+		return NULL;
+	SDL_FillRect(s, NULL, (Uint32)c.r << 16 | (Uint32)c.g << 8 | c.b);
+	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
+	if (outlined)
+		TTF_SetFontOutline(m->font, m->outline);
+	int in = outlined ? 0 : m->outline;
+	drawText(s, m->font, text, c, in, in);
+	if (outlined)
+		TTF_SetFontOutline(m->font, 0);
+	return s;
+}
+
+///////////////////////////////////////
+// The names near the selection
+
+static Uint32 rgbOf(SDL_Color c) {
+	return (Uint32)c.r << 16 | (Uint32)c.g << 8 | c.b;
+}
+
+void MinNames_clear(MinNames* c) {
+	for (int k = 0; k < MIN_NAME_SLOTS; k++) {
+		GFX_freeSurfaceAndTexture(c->slot[k].solid);
+		GFX_freeSurfaceAndTexture(c->slot[k].outline);
+		c->slot[k] = (MinName){0};
+	}
+}
+
+MinName* MinNames_get(MinNames* c, const MinMetrics* m, int i, int sel, const char* name, int room) {
+	SDL_Color acc = opaque(UI_accent()), ink = opaque(UI_getListTextColor(false));
+	// the accent and the ink folded into one key
+	Uint32 colors = rgbOf(acc) * 2654435761u ^ rgbOf(ink);
+	if (colors != c->colors) {
+		MinNames_clear(c);
+		c->colors = colors;
+	}
+	int far = 0, far_d = -1;
+	for (int k = 0; k < MIN_NAME_SLOTS; k++) {
+		if (c->slot[k].used && c->slot[k].index == i)
+			return &c->slot[k];
+		int d = c->slot[k].used ? abs(c->slot[k].index - sel) : 1 << 30;
+		if (d > far_d)
+			far = k, far_d = d;
+	}
+	MinName* s = &c->slot[far];
+	GFX_freeSurfaceAndTexture(s->solid);
+	GFX_freeSurfaceAndTexture(s->outline);
+	*s = (MinName){.used = true, .index = i};
+	MinDraw_ellipsize(m->font, name, s->text, room);
+	s->text_w = MinDraw_textW(m->font, s->text);
+	s->solid = MinDraw_name(m, s->text, acc, false);
+	s->outline = MinDraw_name(m, s->text, ink, true);
+	return s;
+}
+
 ///////////////////////////////////////
 // Drawing
 
@@ -185,14 +261,26 @@ void MinFade_free(MinFade* f) {
 ///////////////////////////////////////
 // The open band
 
-bool MinOpen_start(MinOpen* o, const MinMetrics* m, char lines[][MIN_LINE_MAX], int n, SDL_Rect from) {
-	if (!CFG_getMenuAnimations())
-		return false;
+static void openOn(MinOpen* o, SDL_Surface* name, SDL_Rect from, float scale) {
 	GFX_freeSurfaceAndTexture(o->name);
-	o->name = MinDraw_lines(m, lines, n > 0 ? n : 1, from.w, opaque(UI_accent()), false);
+	o->name = name;
 	o->from = from;
+	o->scale = scale;
 	o->start = SDL_GetTicks();
 	o->active = true;
+}
+
+bool MinOpen_start(MinOpen* o, const MinMetrics* m, char lines[][MIN_LINE_MAX], int n, SDL_Rect from, float scale) {
+	if (!CFG_getMenuAnimations())
+		return false;
+	openOn(o, MinDraw_lines(m, lines, n > 0 ? n : 1, from.w, opaque(UI_accent()), false), from, scale);
+	return true;
+}
+
+bool MinOpen_startName(MinOpen* o, const MinMetrics* m, const char* name, SDL_Rect from, float scale) {
+	if (!CFG_getMenuAnimations())
+		return false;
+	openOn(o, MinDraw_name(m, name, opaque(UI_accent()), false), from, scale);
 	return true;
 }
 
@@ -235,9 +323,12 @@ void MinOpen_draw(MinOpen* o, const MinMetrics* m, bool sprite, SDL_Surface* dst
 	SDL_Rect whole = {0, 0, dst->w, dst->h};
 	Uint8 shade = (Uint8)((1.0f - dark) * 255.0f + 0.5f);
 	MinDraw_blit(o->band, (SDL_Rect){0, (int)top, dst->w, (int)(bottom - top + 0.5f)}, 1.0f, &whole, shade, sprite, dst);
-	if (o->name) // where it was, going dark with the band
-		MinDraw_blit(o->name, (SDL_Rect){o->from.x - m->outline, o->from.y - m->outline, 0, 0}, 1.0f, &whole, shade,
-					 sprite, dst);
+	if (o->name) { // where it was and at the size it was drawn, going dark with the band
+		float s = o->scale > 0 ? o->scale : 1.0f;
+		SDL_Rect r = {o->from.x - m->outline, o->from.y - m->outline, (int)lroundf(o->name->w * s),
+					  (int)lroundf(o->name->h * s)};
+		MinDraw_blit(o->name, r, 1.0f, &whole, shade, sprite, dst);
+	}
 }
 
 void MinOpen_free(MinOpen* o) {

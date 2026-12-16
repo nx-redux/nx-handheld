@@ -68,8 +68,11 @@ float MinBody_scale(int i, float pos, bool lit) {
 
 float MinBody_nameY(const MinBody* b, int i, float pos, bool lit) {
 	float y = b->line - b->pitch / 2.0f + (i - pos) * b->pitch;
-	// only the names the position lies between fill, so only their grow pushes the names after them down
+	// only the names the position lies between fill, so only their grow pushes the names after them down; a position
+	// pulled past the first name has no row before it to grow
 	int lo = (int)floorf(pos), hi = (int)ceilf(pos);
+	if (lo < 0)
+		lo = 0;
 	for (int j = lo; j <= hi && j < i; j++)
 		y += b->pitch * (MINBODY_GROW - 1) * MinBody_fill(j, pos, lit);
 	return y;
