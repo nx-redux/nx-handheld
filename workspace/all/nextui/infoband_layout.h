@@ -19,7 +19,8 @@ typedef struct {
 // the text line (landscape rule): rows = (text_top - list_top) / row_h, floored, at least 1.
 InfoBandLayout InfoBand_layout(int screen_h, int bar_h, int list_top, int row_h, int text_h, int dp2, int dp12);
 
-// The Game Switcher's List geometry (LIST-LAYOUT §3.3): a fixed band just above the hints, whatever the list length. It
+// The Game Switcher's List geometry: a fixed band just above the hints, whatever the list length, so the rows never
+// move with it. It
 // is line_h + 2 * pad tall (18 dp line, 4 dp each side) with its bottom `overlap` inside the hint bar
 // (InfoBand_overlap), so it draws over the bar; its fill stops at the bar's top (fill_bottom). The rows fill the slot
 // from list_top down to the band's top in whole rows (InfoBand_listFit at the target `pitch`): rows and row_h, the
@@ -40,7 +41,8 @@ int InfoBand_listFit(int slot, int pitch, int* row_h);
 // are cropped to their discs and labels, with ink on their first row, and drawn BUTTON_SIZE tall (no centring offset).
 #define INFOBAND_HINT_GLYPH_INK_MARGIN 0
 
-// The hint bar's ink top (LIST-LAYOUT §3.3): from the bar's top edge (bar_h tall) to the top of its glyphs' drawn ink.
+// The hint bar's ink top, what the band may overlap without touching a hint: from the bar's top edge (bar_h tall) to
+// the top of its glyphs' drawn ink.
 // The bar centres its icon_h icons (UI_hintBarIconOffset, shared with UI_renderButtonHintBarEx and
 // UI_buttonHintIconTop: SCALE1(BUTTON_MARGIN) above them), plus the glyph art's own margin. 18 px at 3x, 12 px at 2x.
 int InfoBand_hintInkTop(int bar_h, int icon_h);

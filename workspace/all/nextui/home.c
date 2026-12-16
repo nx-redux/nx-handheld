@@ -119,6 +119,11 @@ static bool need_rebuild = true; // Home_reset: the pins or Continue may have ch
 // changed (home_stats.c compares its input key off the UI thread; a miss re-parses every cached RA game).
 static bool was_active = false; // Home_active()'s last answer: the false → true edge sets stats_due
 static bool stats_due = false;
+// A count due, asked for once Home shows a layout that draws one (the List shows neither the strip nor the cards: a
+// count meanwhile would be a worker pass for nothing; a switch to another layout asks then).
+static bool stats_wanted = false;
+// GameList_render's frame (Home_frameHold): Home brought up to date at its start, then left as built until it ends.
+static bool frame_held = false;
 static unsigned card_epoch = 0; // bumped when what the cards show may have changed (see stampEpoch)
 // The stats are asked for again when the local day changes while Home stays shown (a midnight rollover, a wake from
 // sleep the next day): checked once a wall-clock minute (ensureBuilt), the worker's key check keeps it cheap.
@@ -1274,7 +1279,7 @@ static void shelvesRequestIfDue(void) {
 }
 
 static void ensureBuilt(void) {
-	if (!screen || !Home_active())
+	if (!screen || frame_held || !Home_active())
 		return;
 	long long minute = (long long)time(NULL) / 60;
 	if (minute != stats_minute) { // the wall clock: it moves on across a sleep too
@@ -1285,9 +1290,13 @@ static void ensureBuilt(void) {
 	if (stats_due) {
 		stats_due = false;
 		stats_day = HomeStats_localDay(minute * 60);
+		stats_wanted = true;
+		shelves_due = true;
+	}
+	if (stats_wanted && !(CFG_getHomeStyle() == HOME_STYLE_LIST && cont)) {
+		stats_wanted = false;
 		if (CFG_getHomeStats()) // hidden, neither the strip nor the cards are drawn: nothing to count
 			HomeStats_request();
-		shelves_due = true;
 	}
 	shelvesRequestIfDue();
 	// Home's own inputs only: a reset, the root list (the pins are borrowed from it) and the screen. Not the tab
@@ -1336,6 +1345,13 @@ static void ensureBuilt(void) {
 
 void Home_reset(void) {
 	need_rebuild = true;
+}
+
+void Home_frameHold(bool hold) {
+	frame_held = false;
+	if (hold)
+		ensureBuilt(); // the frame's one update: new shelves land here, before anything reads the List
+	frame_held = hold;
 }
 
 void Home_quit(void) {

@@ -423,8 +423,16 @@ static void reloadDirectoryAt(int idx, int keep_selected) {
 	path[sizeof(path) - 1] = '\0';
 
 	Directory* fresh = Directory_new(path, 0);
-	fresh->selected = ListWindow_reload(fresh->entries->count, GameList_bodyRows(), keep_selected,
-										&fresh->start, &fresh->end);
+	int n = fresh->entries->count, rows = GameList_bodyRows();
+	fresh->selected = ListWindow_reload(n, rows, keep_selected, &fresh->start, &fresh->end);
+	// the old window, and with it its px scroll, while it still fits the list and holds the selection: the List stays
+	// where it was instead of jumping to the reload's window
+	int win = MIN(n, rows);
+	if (old->start + win <= n && fresh->selected >= old->start && fresh->selected < old->start + win) {
+		fresh->start = old->start;
+		fresh->end = old->start + win;
+		fresh->scroll = old->scroll;
+	}
 	// the same path keeps its name: a hidden tab's list pushed over a tab is named for the tab (pushTabOverTab)
 	char* name = fresh->name;
 	fresh->name = old->name;
@@ -2541,7 +2549,7 @@ static void renderInfoBand(void) {
 	// the Game Switcher's own band under its rows; every other List's line in its bottom row
 	bool sw_list = GameSwitcher_isList();
 	InfoBandLayout layout = sw_list ? switcherLayout() : InfoBand_rowLayout(screen->h, BAR_HEIGHT, NX_DP(18));
-	layout.text_x = GameList_textX(); // the info line's left limit: the rows' text start (§3.2)
+	layout.text_x = GameList_textX(); // the info line's left limit: in line with the rows' text
 	// On LAYER_OVERLAY, above the thumbnail layer (which would otherwise cover it on 4:3 screens), kept there while it
 	// is unchanged (overlay above). The band is always there, with or without text, so rows never move.
 	Entry* entry = total > 0 ? list->entries->items[list->selected] : NULL;
@@ -2749,17 +2757,18 @@ static void renderBodyFades(SDL_Surface* screen, const ListBody* body, int total
 			continue;
 		SDL_Rect rect = {0, top_edge ? body->top : body->bottom - body->fade, screen->w, body->fade};
 		SDL_Texture* tex = sprites ? PLAT_textureForSurface(f) : NULL;
-		if (tex)
+		if (tex) {
 			PLAT_spriteAdd(tex, NULL, &rect, 255, NULL);
-		else
+		} else {
 			UI_blitFade(f, NULL, screen, rect.x, rect.y);
+			list_body_clear = false; // the fade is in the screen's body: it has to go up with it
+		}
 	}
 	if (body->bottom > screen->h - BAR_HEIGHT) // the body reaches into the bottom row's place: the row dropped
 		UI_dimRect(screen, &(SDL_Rect){0, body->bottom, screen->w, screen->h - body->bottom}, 230);
 }
 
-void GameList_render(SDL_Surface* screen, int lastScreen,
-					 IndicatorType show_setting, SDL_Surface* blackBG) {
+static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_setting, SDL_Surface* blackBG) {
 	list_body_clear = false; // only a List render with all its rows on the GPU sets it
 	list_body_row = (SDL_Rect){0, 0, 0, 0};
 	list_hold_tex = NULL; // the frame's sprites start over (nextui.c's PLAT_spritesClear)
@@ -3038,7 +3047,9 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 			// slide over the top row, the bottom one or a short list's empty space under its last row; clipped, the
 			// incoming pill shows only through the first or last row.
 			int below = pill_h + pill_off - row_h; // the overhang under the last row, when the pill is taller
-			int rows_bottom = body.top + total * row_h - scroll + (below > 0 ? below : 0);
+			// the last row shown: the frame's in px, the Game Switcher's last whole row
+			int rows_h = framed ? total * row_h - scroll : (list->end - list->start) * row_h;
+			int rows_bottom = body.top + rows_h + (below > 0 ? below : 0);
 			SDL_Rect pill_clip = area;
 			if (rows_bottom < body.bottom)
 				pill_clip.h = rows_bottom - body.top;
@@ -3228,4 +3239,12 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 	if (lastScreen == SCREEN_OFF)
 		GFX_animateSurfaceOpacity(blackBG, 0, 0, screen->w, screen->h, 255, 0, CFG_getMenuTransitions() ? 200 : 20,
 								  LAYER_THUMBNAIL);
+}
+
+// Home's List is read once at the frame's start and walked in its row loop: Home is held as built in between (the
+// shelves' worker may publish at any moment, and a rebuild would free the rows' entries under the loop).
+void GameList_render(SDL_Surface* screen, int lastScreen, IndicatorType show_setting, SDL_Surface* blackBG) {
+	Home_frameHold(true);
+	renderFrame(screen, lastScreen, show_setting, blackBG);
+	Home_frameHold(false);
 }

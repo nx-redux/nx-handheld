@@ -33,6 +33,10 @@ void Home_holdFocus(void);
 // under the top row with no strip; without one (a fresh install) Home draws the Carousel's Pick a game itself and
 // Home_isList is false.
 bool Home_isList(void);
+// GameList_render's frame: Home brought up to date once at its start (hold true: new shelves from the worker, a
+// rebuild), then left as built until hold false, so the List the frame read (its rows, their entries) can't change
+// under its row loop. The shelves arrive on a worker thread at any moment.
+void Home_frameHold(bool hold);
 Directory* Home_listDir(void); // NULL unless Home_isList(); entries borrowed, valid until the next rebuild
 // The focused row's picture for the List (imgloader.c startLoadThumb) by Layouts > Home > List art, "" for none (the
 // bottom row's tools focused, a plain folder, None). True: a fitted box (THUMB_COMPOSE_FIT), as a game list's Mix / box
