@@ -21,17 +21,10 @@ static void test_menu_rows(void) {
 	assert(UILayout_profile(UI_DEVICE_SMARTPRO).menu_rows_one_column == 11);
 }
 
-static void test_home_grid_cols(void) {
-	assert(UILayout_profile(UI_DEVICE_BRICK).home_grid_cols == 4);
-	assert(UILayout_profile(UI_DEVICE_BRICKPRO).home_grid_cols == 0);
-	assert(UILayout_profile(UI_DEVICE_SMARTPRO).home_grid_cols == 0);
-}
-
 int main(void) {
 	test_small_screen();
 	test_panel_width();
 	test_menu_rows();
-	test_home_grid_cols();
 	printf("test_layout_profile: all passed\n");
 	return 0;
 }

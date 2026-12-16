@@ -10,9 +10,9 @@ static int near(float a, float b) {
 	return fabsf(a - b) < 0.01f;
 }
 
-static const HomeGridFrame BRICK = {1024, 768, 3.0f * 30 / 42, 34, 84, 84, true, false, 4};
-static const HomeGridFrame BRICK_PRO = {1024, 768, 2.5f * 30 / 42, 29, 70, 70, false, false, 0};
-static const HomeGridFrame SMART_PRO_S = {1280, 720, 2.25f * 30 / 42, 26, 63, 63, false, false, 0};
+static const HomeGridFrame BRICK = {1024, 768, 3.0f * 30 / 42, 3.0f * 12 / 14, 34, 84, 84, true, false};
+static const HomeGridFrame BRICK_PRO = {1024, 768, 2.5f * 30 / 42, 2.5f * 12 / 14, 29, 70, 70, false, false};
+static const HomeGridFrame SMART_PRO_S = {1280, 720, 2.25f * 30 / 42, 2.25f * 12 / 14, 26, 63, 63, false, false};
 
 // Continue, This month, Most played, two pins and a shelf game.
 static const HomeGridItem ITEMS6[] = {
@@ -35,35 +35,28 @@ static void rect_is(const HomeGrid* g, int k, float x, float y, float w, float h
 static void brick_units(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
-	assert(g.cols == 4 && near(g.unit, 219.714f) && near(g.gap, 25.714f));
-	assert(near(g.name_top, 84) && near(g.name_row, 42.857f) && near(g.reason_row, 34.286f));
-	assert(near(g.name_foot, 169.714f) && near(g.top, 191.143f));
-	assert(near(g.view_top, 169.714f) && near(g.view_bottom, 684));
-	assert(near(g.tile_h, 465.143f) && near(g.pitch, 490.857f));
+	// the most even columns whose unit is still 56 dp
+	assert(g.cols == 6 && near(g.unit, 137.905f) && near(g.gap, 25.714f));
+	assert(near(g.name_top, 84) && near(g.name_row, 51.429f) && near(g.reason_row, 41.143f)); // 20 and 16 sp
+	assert(near(g.name_foot, 185.143f) && near(g.top, 206.571f));
+	assert(near(g.view_top, 185.143f) && near(g.view_bottom, 684));
+	assert(near(g.tile_h, 301.524f) && near(g.pitch, 327.238f));
 	assert(near(g.fade, 42.857f) && near(g.ring_out, 10.714f));
-}
-
-// With no fixed count, the most even columns whose unit is still 56 dp: 6 on the Brick's width.
-static void rule_columns(void) {
-	HomeGridFrame f = BRICK;
-	f.cols = 0;
-	HomeGrid g;
-	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(g.cols == 6 && near(g.unit, 137.905f));
 }
 
 static void brick_pack(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
-	assert(g.n == 6 && g.rows == 4);
-	rect_is(&g, 0, 34, 191.143f, 956, 465.143f); // Continue alone, the full width
+	assert(g.n == 6 && g.rows == 3);
+	rect_is(&g, 0, 34, 206.571f, 628.762f, 301.524f); // Continue, two thirds of the width
 	assert(g.row[0] == 0 && g.units[0] == 4);
-	assert(g.row[1] == 1 && g.col[1] == 0);
-	rect_is(&g, 1, 34, 682.000f, 465.143f, 465.143f);
-	assert(g.row[2] == 1 && g.col[2] == 2 && near(g.tiles[2].r.x, 524.857f));
-	assert(g.row[3] == 2 && g.col[3] == 0 && g.row[4] == 2 && g.col[4] == 2);
-	assert(near(g.tiles[3].r.y, 1172.857f) && near(g.tiles[4].r.y, 1172.857f));
-	assert(g.row[5] == 3 && g.col[5] == 0 && near(g.tiles[5].r.y, 1663.714f));
+	assert(g.row[1] == 0 && g.col[1] == 4);
+	rect_is(&g, 1, 688.476f, 206.571f, 301.524f, 301.524f); // This month beside it
+	assert(g.row[2] == 1 && g.col[2] == 0);
+	rect_is(&g, 2, 34, 533.810f, 301.524f, 301.524f);
+	assert(g.row[3] == 1 && g.col[3] == 2 && g.row[4] == 1 && g.col[4] == 4);
+	assert(near(g.tiles[3].r.x, 361.238f) && near(g.tiles[4].r.x, 688.476f));
+	assert(g.row[5] == 2 && g.col[5] == 0 && near(g.tiles[5].r.y, 861.048f));
 	for (int k = 0; k < 6; k++)
 		assert(g.tiles[k].kind == ITEMS6[k].kind && g.tiles[k].ref == ITEMS6[k].ref);
 }
@@ -71,17 +64,16 @@ static void brick_pack(void) {
 static void brick_scroll(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
-	assert(near(g.scroll_end, 1498.429f));
-	assert(near(HomeGrid_scrollFor(&g, 0), 0));
-	assert(near(HomeGrid_scrollFor(&g, 1), 487.714f));
-	assert(near(HomeGrid_scrollFor(&g, 2), 487.714f));
-	assert(near(HomeGrid_scrollFor(&g, 3), 978.571f));
-	assert(near(HomeGrid_scrollFor(&g, 5), 1469.429f));
+	assert(near(g.scroll_end, 532.143f));
+	assert(near(HomeGrid_scrollFor(&g, 0), 0) && near(HomeGrid_scrollFor(&g, 1), 0));
+	assert(near(HomeGrid_scrollFor(&g, 2), 250.000f));
+	assert(near(HomeGrid_scrollFor(&g, 4), 250.000f));
+	assert(near(HomeGrid_scrollFor(&g, 5), 532.143f)); // the last row: clamped to the end
 	assert(HomeGrid_moreBelow(&g, 0));
-	assert(!HomeGrid_moreBelow(&g, 1498.429f));
-	// Continue alone: its foot reaches into the bottom fade
+	assert(!HomeGrid_moreBelow(&g, 532.143f));
+	// Continue alone: clear of the bottom fade, no scroll
 	HomeGrid_compute(&BRICK, ITEMS6, 1, &g);
-	assert(g.rows == 1 && near(g.scroll_end, 25.857f));
+	assert(g.rows == 1 && near(g.scroll_end, 0));
 }
 
 static void brick_dropped_row(void) {
@@ -89,13 +81,13 @@ static void brick_dropped_row(void) {
 	f.bottom_row = 0;
 	HomeGrid g;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(near(g.view_bottom, 742.286f) && near(g.scroll_end, 1440.143f));
+	assert(near(g.view_bottom, 742.286f) && near(g.scroll_end, 473.857f));
 }
 
 static void brickpro_smartpro(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK_PRO, ITEMS6, 6, &g);
-	assert(g.cols == 8 && near(g.unit, 102.000f) && near(g.top, 130.714f) && near(g.view_bottom, 698));
+	assert(g.cols == 8 && near(g.unit, 102.000f) && near(g.top, 137.857f) && near(g.view_bottom, 698));
 	assert(near(g.reason_row, 0)); // one line
 	assert(g.rows == 2);
 	assert(g.row[0] == 0 && g.col[0] == 0 && g.row[1] == 0 && g.col[1] == 4 && g.row[2] == 0 && g.col[2] == 6);
@@ -103,7 +95,7 @@ static void brickpro_smartpro(void) {
 	assert(near(g.scroll_end, 0));
 
 	HomeGrid_compute(&SMART_PRO_S, ITEMS6, 6, &g);
-	assert(g.cols == 10 && near(g.unit, 105.443f) && near(g.top, 117.643f) && near(g.name_foot, 101.571f));
+	assert(g.cols == 10 && near(g.unit, 105.443f) && near(g.top, 124.071f) && near(g.name_foot, 108.000f));
 	assert(g.rows == 2);
 	assert(g.row[3] == 0 && g.col[3] == 8);
 	assert(g.row[4] == 1 && g.row[5] == 1);
@@ -112,7 +104,7 @@ static void brickpro_smartpro(void) {
 
 static void brick_landscape(void) {
 	HomeGridFrame f = BRICK;
-	f.landscape = true; // 4 columns: two landscape tiles across
+	f.landscape = true; // 6 columns: two landscape tiles across
 	HomeGrid g;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
 	assert(g.cols == 8 && near(g.unit, 97.000f));
@@ -143,17 +135,18 @@ static void step_is(const HomeGrid* g, int from, HomeDir dir, bool tools, bool f
 static void step(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
-	// Continue's centre 512 is 245.43 from both cards: the tie goes left
-	step_is(&g, 0, HOME_DIR_DOWN, false, true, HOMEGRID_MOVED, 1);
-	step_is(&g, 1, HOME_DIR_DOWN, false, true, HOMEGRID_MOVED, 3);
-	step_is(&g, 2, HOME_DIR_DOWN, false, true, HOMEGRID_MOVED, 4);
-	step_is(&g, 1, HOME_DIR_UP, false, true, HOMEGRID_MOVED, 0);
+	// Continue's centre 348.38 is 163.62 from Most played's and the first pin's: the tie goes left
+	step_is(&g, 0, HOME_DIR_DOWN, false, true, HOMEGRID_MOVED, 2);
+	step_is(&g, 1, HOME_DIR_DOWN, false, true, HOMEGRID_MOVED, 4);
+	step_is(&g, 3, HOME_DIR_DOWN, false, true, HOMEGRID_MOVED, 5);
 	step_is(&g, 2, HOME_DIR_UP, false, true, HOMEGRID_MOVED, 0);
-	step_is(&g, 4, HOME_DIR_UP, false, true, HOMEGRID_MOVED, 2);
-	step_is(&g, 0, HOME_DIR_RIGHT, false, true, HOMEGRID_TAB_NEXT, 0);
+	step_is(&g, 3, HOME_DIR_UP, false, true, HOMEGRID_MOVED, 0);
+	step_is(&g, 4, HOME_DIR_UP, false, true, HOMEGRID_MOVED, 1);
+	step_is(&g, 0, HOME_DIR_RIGHT, false, true, HOMEGRID_MOVED, 1);
+	step_is(&g, 1, HOME_DIR_RIGHT, false, true, HOMEGRID_TAB_NEXT, 1);
 	step_is(&g, 0, HOME_DIR_LEFT, false, true, HOMEGRID_TAB_PREV, 0);
-	step_is(&g, 1, HOME_DIR_RIGHT, false, true, HOMEGRID_MOVED, 2);
-	step_is(&g, 2, HOME_DIR_RIGHT, false, true, HOMEGRID_TAB_NEXT, 2);
+	step_is(&g, 2, HOME_DIR_RIGHT, false, true, HOMEGRID_MOVED, 3);
+	step_is(&g, 4, HOME_DIR_RIGHT, false, true, HOMEGRID_TAB_NEXT, 4);
 	step_is(&g, 4, HOME_DIR_LEFT, false, true, HOMEGRID_MOVED, 3);
 	// no tools: the grid wraps on a fresh press
 	step_is(&g, 5, HOME_DIR_DOWN, false, true, HOMEGRID_MOVED, 0);
@@ -170,10 +163,10 @@ static void step(void) {
 static void nearest(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
-	assert(HomeGrid_nearestInRow(&g, 1, 0) == 1);
-	assert(HomeGrid_nearestInRow(&g, 1, 1000) == 2);
+	assert(HomeGrid_nearestInRow(&g, 1, 0) == 2);
+	assert(HomeGrid_nearestInRow(&g, 1, 1000) == 4);
 	assert(HomeGrid_nearestInRow(&g, 7, 0) == -1);
-	assert(near(HomeGrid_centreX(&g, 0), 512) && near(HomeGrid_centreX(&g, 1), 266.571f));
+	assert(near(HomeGrid_centreX(&g, 0), 348.381f) && near(HomeGrid_centreX(&g, 1), 839.238f));
 	assert(HomeGrid_find(&g, HOME_TILE_SHELF, 0) == 5);
 	assert(HomeGrid_find(&g, HOME_TILE_GAME, 1) == 4);
 	assert(HomeGrid_find(&g, HOME_TILE_MOST, 7) == 2); // any ref
@@ -206,12 +199,11 @@ static void empty_and_clamp(void) {
 	for (int k = 0; k < 40; k++)
 		many[k] = (HomeGridItem){HOME_TILE_GAME, k};
 	HomeGrid_compute(&BRICK, many, 40, &g);
-	assert(g.n == HOMEGRID_MAX && g.rows == 16);
+	assert(g.n == HOMEGRID_MAX && g.rows == 11); // three games a row
 }
 
 int main(void) {
 	brick_units();
-	rule_columns();
 	brick_pack();
 	brick_scroll();
 	brick_dropped_row();

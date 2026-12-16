@@ -9,12 +9,14 @@
 // all two units tall), the bands under the top row (the name line, the gap that leaves the selection ring room), and
 // the scroll that rests row 0 at the top and centres any later row in the view. Pure, host-tested
 // (common/tests/test_home_grid.c).
-// Units are screen px from dp.
+// Units are screen px from dp (the name line's rows from sp).
 
 #define HOMEGRID_GAP_DP 12.0f
 #define HOMEGRID_MIN_UNIT_DP 56.0f // under it the grid drops two columns
-#define HOMEGRID_NAME_ROW_DP 20.0f
-#define HOMEGRID_REASON_ROW_DP 16.0f
+// The name line's rows in sp, as its text (the name 16 sp on a 20 sp line, the reason 12 sp on 16): an sp is more px
+// than a dp here, so rows in dp would crowd the text
+#define HOMEGRID_NAME_ROW_SP 20.0f
+#define HOMEGRID_REASON_ROW_SP 16.0f
 #define HOMEGRID_NAME_PAD_DP 4.0f  // under the name line, inside it: the name sits nearer the top row than the grid
 #define HOMEGRID_NAME_GAP_DP 10.0f // the name line to the first row: the selection ring's reach and more
 #define HOMEGRID_FADE_DP 20.0f
@@ -26,13 +28,12 @@
 
 typedef struct {
 	int screen_w, screen_h;
-	float px_per_dp;
+	float px_per_dp, px_per_sp;
 	int edge;		// the side margin (Home_edgePx)
 	int top_row;	// the top row's foot (BAR_HEIGHT)
 	int bottom_row; // the bottom row's height; 0 when it is dropped
 	bool two_line;	// the name over its reason (UILayout_profile small_screen)
 	bool landscape; // Art type Landscape
-	int cols;		// fixed columns (UILayout_profile home_grid_cols); 0: the 56 dp rule
 } HomeGridFrame;
 
 typedef struct {
@@ -62,9 +63,9 @@ typedef enum { HOMEGRID_STAY,
 
 // Continue 4; the cards and games 2, or 4 when landscape.
 int HomeGrid_units(HomeTileKind kind, bool landscape);
-// Units (f->cols when set, else the most even columns, 4 at least, whose unit is >= 56 dp; landscape: max(2, ceil(cols
-// / 4)) * 4 columns over the same width), the frame's bands, items packed in order (an item that doesn't fit the row's
-// rest starts the next), scroll_end. n is clamped to HOMEGRID_MAX.
+// Units (the most even columns, 4 at least, whose unit is >= 56 dp; landscape: max(2, ceil(cols / 4)) * 4 columns
+// over the same width), the frame's bands, items packed in order (an item that doesn't fit the row's rest starts the
+// next), scroll_end. n is clamped to HOMEGRID_MAX.
 void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, HomeGrid* out);
 // The item of `row` whose centre x is nearest x (within 0.5 px a tie, to the left one); -1 for no such row.
 int HomeGrid_nearestInRow(const HomeGrid* g, int row, float x);

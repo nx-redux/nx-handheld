@@ -1018,8 +1018,8 @@ static void gridRelayout(void) {
 	built_art = CFG_getHomeGridArt();
 	built_cards = cards;
 	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
-	HomeGridFrame f = {screen->w, screen->h, pxPerDp(), Home_edgePx(), BAR_HEIGHT, bottomRow() ? BAR_HEIGHT : 0,
-					   prof.small_screen, built_art == HOME_GRID_ART_LANDSCAPE, prof.home_grid_cols};
+	HomeGridFrame f = {screen->w, screen->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
+					   bottomRow() ? BAR_HEIGHT : 0, prof.small_screen, built_art == HOME_GRID_ART_LANDSCAPE};
 	HomeGrid_compute(&f, grid_items, n, &grid);
 	int at = gridFind(kind, ref, path);
 	if (at >= 0)
@@ -1359,9 +1359,35 @@ static bool infoFor(const char* path, GameInfo* out) {
 ///////////////////////////////////////
 // Tiles (each composed at 0,0 into its cached surface)
 
-static void tileBorder(SDL_Surface* s, int w, int h) {
-	int t = px(HOME_EDGE_W) > 0 ? px(HOME_EDGE_W) : 1;
-	strokeRounded(s, 0, 0, w, h, radiusPx(), t, C_WHITE, BORDER_ALPHA);
+typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game (also the Carousel's), pins, shelf games and cards
+			   CARD_PICK,
+			   CARD_GAME,
+			   CARD_SHELF,
+			   CARD_MONTH,
+			   CARD_MOST,
+			   CARD_CAR_CONTINUE, // the Carousel's Continue and pinned games (composeCar)
+			   CARD_CAR_GAME } CardKind;
+
+#define GRID_RADIUS_DP 8.0f		  // the Grid's cards and games
+#define GRID_WIDE_RADIUS_DP 12.0f // the Grid's Continue (or Pick a game in its place): rounder than the tiles beside it
+#define GRID_EDGE_DP 1.0f
+
+// The Grid's cards (Pick a game too while the Grid is shown) take the Grid's corners and edge, in dp; the Carousel's
+// keep Home's.
+static bool gridCard(CardKind kind) {
+	return kind != CARD_CAR_CONTINUE && kind != CARD_CAR_GAME && (kind != CARD_PICK || gridMode());
+}
+
+static int cardRadius(CardKind kind) {
+	if (!gridCard(kind))
+		return radiusPx();
+	float dp = kind == CARD_CONTINUE || kind == CARD_PICK ? GRID_WIDE_RADIUS_DP : GRID_RADIUS_DP;
+	return (int)(dp * pxPerDp() + 0.5f);
+}
+
+static void tileBorder(SDL_Surface* s, int w, int h, CardKind kind) {
+	int t = gridCard(kind) ? (int)(GRID_EDGE_DP * pxPerDp() + 0.5f) : px(HOME_EDGE_W);
+	strokeRounded(s, 0, 0, w, h, cardRadius(kind), t > 0 ? t : 1, C_WHITE, BORDER_ALPHA);
 }
 
 // A plain (unselected) card's picture, already on s: grey at 25%, as over black (nx-mobile's DRAIN_PICTURE_ALPHA).
@@ -1509,7 +1535,6 @@ static void composePick(SDL_Surface* s, int w, int h, bool lit) {
 		small = UIFont_get(homeSp(14), false);
 		drawText(s, small, sub, lit ? C_GREY : C_WHITE, (w - textW(small, sub)) / 2, y, sub_a);
 	}
-	tileBorder(s, w, h);
 }
 
 // The Grid's picture kind for its tiles (Layouts > Home > Art type, as the Grid was built).
@@ -1555,7 +1580,6 @@ static void composeContinue(SDL_Surface* s, int w, int h, int level) {
 	} else if (st == HOMEART_NONE) {
 		drawTitleCard(s, w, h, cont);
 	}
-	tileBorder(s, w, h);
 }
 
 // A pinned or shelf game on the Grid: its picture alone (HomeArt_tile, the Art type's kind); none at all, the title
@@ -1570,7 +1594,6 @@ static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e) {
 	} else if (st == HOMEART_NONE && e) {
 		drawTitleCard(s, w, h, e);
 	}
-	tileBorder(s, w, h);
 }
 
 ///////////////////////////////////////
@@ -1680,7 +1703,6 @@ static void composeMonth(SDL_Surface* s, int w, int h, bool lit) {
 		cardText(s, 11, ach, C_GREY, x, bottom, room);
 	}
 	cardText(s, value_sp, value, played || !st.ready ? C_WHITE : C_GREY, x, bottom - spHeight(value_sp), room);
-	tileBorder(s, w, h);
 }
 
 // Most played this month: the title band, the game's picture from under it (greyed at the card's level, as any game
@@ -1728,7 +1750,6 @@ static void composeMost(SDL_Surface* s, int w, int h, int level) {
 		for (int i = 0; i < nl; i++) // the lines' boxes stacked up from the time, each line centred in its box
 			drawText(s, f, lines[i], C_WHITE, pad, bottom - (nl - i) * lh + (lh - fh) / 2, 255);
 	}
-	tileBorder(s, w, h);
 }
 
 // The tool's bundled icon (the one mapping, in tiles.c): by its shown name, else its pak's file name, else the
@@ -1840,7 +1861,6 @@ static void composeCar(SDL_Surface* s, int w, int h, bool lit, bool is_cont, int
 							 badge_bottom, h - badge_bottom);
 		}
 	}
-	tileBorder(s, w, h);
 }
 
 ///////////////////////////////////////
@@ -1959,15 +1979,6 @@ static void drawStrip(SDL_Surface* dst, const HomeStats* st) {
 
 ///////////////////////////////////////
 // Render
-
-typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game (also the Carousel's), pins, shelf games and cards
-			   CARD_PICK,
-			   CARD_GAME,
-			   CARD_SHELF,
-			   CARD_MONTH,
-			   CARD_MOST,
-			   CARD_CAR_CONTINUE, // the Carousel's Continue and pinned games (composeCar)
-			   CARD_CAR_GAME } CardKind;
 
 // How lit the Carousel's centre card is (0..1): it fades in with a new selection (its selection is its place in the
 // row, so the bar's focus leaves it lit).
@@ -2164,7 +2175,8 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int loo
 		composeCar(s, w, h, look != 0, kind == CARD_CAR_CONTINUE, ref);
 		break;
 	}
-	maskCorners(s, w, h, radiusPx());
+	tileBorder(s, w, h, kind);
+	maskCorners(s, w, h, cardRadius(kind));
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 }
 
@@ -2254,8 +2266,10 @@ static SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 // A cached card at (r.x, r.y): the four corner squares (the only pixels with alpha, see maskCorners) through SDL's
 // blend, the opaque rest through UI_blitOpaque. under (optional, see UI_blitOpaque): the card's other look, drawn in the
 // same pass with surf at alpha over it. dim: black at that alpha over the card (the Carousel's neighbours), the corners
-// through a colour mod so the clear around them stays clear.
-static void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, Uint8 dim) {
+// through a colour mod so the clear around them stays clear. radius: the corners the card was composed with
+// (cardRadius).
+static void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, Uint8 dim,
+						 int radius) {
 	if (!surf || alpha <= 0)
 		return;
 	if (under && (under->w != surf->w || under->h != surf->h))
@@ -2263,7 +2277,7 @@ static void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under
 	if (alpha > 255)
 		alpha = 255;
 	int w = surf->w, h = surf->h;
-	int rad = clampRadius(radiusPx(), w, h);
+	int rad = clampRadius(radius, w, h);
 	Uint8 cm = (Uint8)(255 - dim);
 	if (rad > 0) {
 		if (under) {
@@ -2295,8 +2309,8 @@ static void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under
 	}
 }
 
-static void blitCard(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha) {
-	blitCardOver(dst, surf, NULL, r, alpha, 0);
+static void blitCard(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha, int radius) {
+	blitCardOver(dst, surf, NULL, r, alpha, 0, radius);
 }
 // A Grid tile's card.
 static CardKind gridCardKind(const HomeTile* t) {
@@ -2328,11 +2342,11 @@ static int gridLook(int i, int sel, bool on_bar) {
 }
 
 // The selection ring outside the tile, as the bar's: black next to it, then the accent (HOMEGRID_RING_OUT_DP in all).
-static void gridRing(SDL_Surface* dst, SDL_Rect r, int alpha) {
+static void gridRing(SDL_Surface* dst, SDL_Rect r, int alpha, int radius) {
 	float dp = pxPerDp();
 	int g = (int)(3.0f * dp + 0.5f), w = (int)((HOMEGRID_RING_OUT_DP - 3.0f) * dp + 0.5f), o = g + w;
-	strokeRounded(dst, r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o, radiusPx() + o, w, cardBg(true), alpha);
-	strokeRounded(dst, r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g, radiusPx() + g, g, C_BLACK, alpha);
+	strokeRounded(dst, r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o, radius + o, w, cardBg(true), alpha);
+	strokeRounded(dst, r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g, radius + g, g, C_BLACK, alpha);
 }
 
 // Tile i at the page's scroll, inside dst's clip rect: its look, crossfading from the look it had before the last
@@ -2358,13 +2372,13 @@ static void drawGridTile(SDL_Surface* dst, int i, float scroll, bool ring_on) {
 										   : sel_was   ? 1.0f - p
 													   : 0.0f;
 	if (ring_on && ring_a > 0.0f)
-		gridRing(dst, r, (int)(ring_a * 255 + 0.5f));
+		gridRing(dst, r, (int)(ring_a * 255 + 0.5f), cardRadius(kind));
 	if (old != look) {
 		blitCardOver(dst, cachedCard(kind, ref, w, h, look), cachedCard(kind, ref, w, h, old), r, (int)(p * 255 + 0.5f),
-					 0);
+					 0, cardRadius(kind));
 		return;
 	}
-	blitCard(dst, cachedCard(kind, ref, w, h, look), r, 255);
+	blitCard(dst, cachedCard(kind, ref, w, h, look), r, 255, cardRadius(kind));
 }
 
 // Premultiplied src over dst at (dx, dy), the whole of dst (no clip): the screen holds premultiplied colour (what
@@ -2716,7 +2730,7 @@ static void drawCarItem(SDL_Surface* dst, int i, float pos, float row_lit) {
 		return;
 	}
 	if ((full || side) && rest) {
-		blitCardOver(dst, cachedCard(kind, ref, w, h, full && lit > 0.5f), NULL, r, 255, dim);
+		blitCardOver(dst, cachedCard(kind, ref, w, h, full && lit > 0.5f), NULL, r, 255, dim, cardRadius(kind));
 		return;
 	}
 	SDL_Surface* lit_s = lit > 0.004f ? cachedCard(kind, ref, car_full_w, car_full_h, true) : NULL;
@@ -2726,9 +2740,9 @@ static void drawCarItem(SDL_Surface* dst, int i, float pos, float row_lit) {
 		plain = plain ? stretched(1, plain, w, h) : NULL;
 	}
 	if (lit_s && plain)
-		blitCardOver(dst, lit_s, plain, r, (int)(lit * 255 + 0.5f), dim);
+		blitCardOver(dst, lit_s, plain, r, (int)(lit * 255 + 0.5f), dim, cardRadius(kind));
 	else
-		blitCardOver(dst, lit_s ? lit_s : plain, NULL, r, 255, dim);
+		blitCardOver(dst, lit_s ? lit_s : plain, NULL, r, 255, dim, cardRadius(kind));
 }
 
 // Sprite mode, the row at rest: the textures of the looks a slide shows next (each item within reach at a neighbour's

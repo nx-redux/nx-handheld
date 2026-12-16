@@ -27,8 +27,8 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // Home's Continue card: its "Continue" badge, a pill top-left (2026-10-08, from the mockup's 12 sp beside the title's 17,
 // about 0.7 of the title)
 #define TEXT_HOME_CONT_BADGE ((TextPx){23, 20, 18})
-// Home Grid's name line: the name, and the reason under it on the Brick (16 and 12 sp through NX_SP at each UI scale,
-// not tuned on a device)
+// Home Grid's name line: the name, and the reason under it on the Brick: 16 and 12 sp through NX_SP at each UI scale,
+// on rows of 20 and 16 sp (home_grid.h HOMEGRID_NAME_ROW_SP); not tuned on a device
 #define TEXT_HOME_NAME ((TextPx){41, 34, 31})
 #define TEXT_HOME_REASON ((TextPx){31, 26, 23})
 // The main menu's List layout (the Consoles, Collections and Tools tabs as a list): the rows' text, and their pitch (the

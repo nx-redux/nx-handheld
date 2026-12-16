@@ -21,13 +21,10 @@ void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, 
 	float w = (float)(f->screen_w - 2 * f->edge);
 	out->gap = HOMEGRID_GAP_DP * dp;
 
-	int cols = f->cols;
-	if (cols <= 0) {
-		cols = 4;
-		// a zero dp (a frame not set up) would never stop growing: the columns stay at the least then
-		while (dp > 0 && unitFor(w, out->gap, cols + 2) >= HOMEGRID_MIN_UNIT_DP * dp)
-			cols += 2;
-	}
+	int cols = 4;
+	// a zero dp (a frame not set up) would never stop growing: the columns stay at the least then
+	while (dp > 0 && unitFor(w, out->gap, cols + 2) >= HOMEGRID_MIN_UNIT_DP * dp)
+		cols += 2;
 	if (f->landscape) {
 		// whole landscape tiles across the same width, two at least, the unit shrinking to fit them
 		int across = (cols + HOMEGRID_WIDE_UNITS - 1) / HOMEGRID_WIDE_UNITS;
@@ -39,8 +36,8 @@ void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, 
 	out->unit = unitFor(w, out->gap, cols);
 
 	out->name_top = (float)f->top_row;
-	out->name_row = HOMEGRID_NAME_ROW_DP * dp;
-	out->reason_row = f->two_line ? HOMEGRID_REASON_ROW_DP * dp : 0;
+	out->name_row = HOMEGRID_NAME_ROW_SP * f->px_per_sp;
+	out->reason_row = f->two_line ? HOMEGRID_REASON_ROW_SP * f->px_per_sp : 0;
 	out->name_foot = out->name_top + out->name_row + out->reason_row + HOMEGRID_NAME_PAD_DP * dp;
 	out->top = out->name_foot + HOMEGRID_NAME_GAP_DP * dp;
 	out->view_top = out->name_foot;
