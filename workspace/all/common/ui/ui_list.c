@@ -117,7 +117,8 @@ void ScrollText_animateOnly(ScrollTextState* state) {
 		state->last_color,
 		1.0f,
 		state->rtl,
-		NULL);
+		NULL,
+		state->clip.w > 0 ? &state->clip : NULL);
 }
 
 void ScrollText_render(ScrollTextState* state, TTF_Font* font, SDL_Color color,
@@ -165,7 +166,8 @@ void ScrollText_render(ScrollTextState* state, TTF_Font* font, SDL_Color color,
 			color,
 			1.0f,
 			state->rtl,
-			NULL);
+			NULL,
+			state->clip.w > 0 ? &state->clip : NULL);
 	} else {
 		GFX_clearLayers(LAYER_SCROLLTEXT);
 

@@ -22,6 +22,9 @@ typedef struct {
 	SDL_Surface* cached_scroll_surface; // Cached surface for GPU scroll (no bg)
 	bool scroll_active;					// True once GPU scroll has actually started (after delay)
 	bool rtl;							// True if the text's base direction is RTL (Arabic) — reverses scroll
+	// The GPU scroll's strip (its opaque accent ground) kept inside this rect, set by the caller before an update:
+	// the selection pill when it is shorter than the font's line (w 0: none).
+	SDL_Rect clip;
 } ScrollTextState;
 
 void ScrollText_reset(ScrollTextState* state, const char* text,

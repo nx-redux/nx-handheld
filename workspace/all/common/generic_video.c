@@ -2544,8 +2544,9 @@ void PLAT_scrollTextTexture(
 	int w, int h, // Clipping width and height
 	SDL_Color color,
 	float transparency,
-	bool rtl,			 // true: scroll right-to-left (Arabic), right-aligned start
-	SDL_mutex* fontMutex // Mutex for thread-safe font access (can be NULL)
+	bool rtl,			  // true: scroll right-to-left (Arabic), right-aligned start
+	SDL_mutex* fontMutex, // Mutex for thread-safe font access (can be NULL)
+	const SDL_Rect* clip  // NULL: none
 ) {
 	int padding = 30;
 
@@ -2599,8 +2600,19 @@ void PLAT_scrollTextTexture(
 
 	SDL_Rect src_rect = {text_offset, 0, w, single_height};
 	SDL_Rect dst_rect = {x, y, w, single_height};
+	if (clip) { // the strip's ground is opaque: cut it to the clip, the source cut alike
+		SDL_Rect cut;
+		if (!SDL_IntersectRect(&dst_rect, clip, &cut))
+			cut.w = cut.h = 0;
+		src_rect.x += cut.x - dst_rect.x;
+		src_rect.y += cut.y - dst_rect.y;
+		src_rect.w = cut.w;
+		src_rect.h = cut.h;
+		dst_rect = cut;
+	}
 
-	SDL_RenderCopy(vid.renderer, full_text_texture, &src_rect, &dst_rect);
+	if (dst_rect.w > 0 && dst_rect.h > 0)
+		SDL_RenderCopy(vid.renderer, full_text_texture, &src_rect, &dst_rect);
 
 	SDL_SetRenderTarget(vid.renderer, NULL);
 	SDL_DestroyTexture(full_text_texture);

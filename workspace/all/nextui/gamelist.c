@@ -2971,6 +2971,10 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		int pill_y = -1;		  // current pill top-y; used by the row loop to tint the
 								  // row the pill is over (see color-tracking note below)
 		bool pill_sprite = false; // the pill went to the GPU (over the screen: it hides what the screen has under it)
+		// the pill centred on the row like the row's text: the frame's split down, the Game Switcher's rounded (its
+		// pill may overhang its row by a px or two)
+		int pill_h = body.pill_h;
+		int pill_off = framed ? (row_h - pill_h) / 2 : (int)floorf((row_h - pill_h) / 2.0f + 0.5f);
 		// the Game Switcher's pill and rows fade at an edge with more rows past it (ended before the marquee: its GPU
 		// scroll presents a frame itself)
 		if (!framed)
@@ -3031,10 +3035,7 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 			}
 			// Clipped to the rows: a wrap glide seeds the pill one row beyond the list's edge, and unclipped it would
 			// slide over the top row, the bottom one or a short list's empty space under its last row; clipped, the
-			// incoming pill shows only through the first or last row. Centred on the row like the row's text: the
-			// frame's split down, the Game Switcher's rounded (its pill may overhang its row by a px or two).
-			int pill_h = body.pill_h;
-			int pill_off = framed ? (row_h - pill_h) / 2 : (int)floorf((row_h - pill_h) / 2.0f + 0.5f);
+			// incoming pill shows only through the first or last row.
 			int below = pill_h + pill_off - row_h; // the overhang under the last row, when the pill is taller
 			int rows_bottom = body.top + total * row_h - scroll + (below > 0 ? below : 0);
 			SDL_Rect pill_clip = area;
@@ -3104,16 +3105,6 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 					display_text, truncated, y, false, row_tag_w);
 				pos.text_x = row_text_x; // the shared renderer's x is the 14 dp inset; the main menu sits on 24 dp
 				int text_width = pos.pill_width - SCALE1(BUTTON_PADDING * 2) - row_tag_w;
-				// the tag tints with the row (pill_over, below): drawn with it, a sprite when the rows are
-				bool tag_over = row_tag_w > 0 && pill_y >= 0 && abs(pill_y - y) * 2 < row_h;
-				if (row_tag_w > 0) { // after the name as drawn: its width, or its room's end when it is cut or scrolls
-					int name_w = 0;
-					TTF_SizeUTF8(list_font, display_text, &name_w, NULL);
-					if (name_w > text_width)
-						name_w = text_width;
-					Home_listDrawTag(screen, i, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font),
-									 tag_over, row_sprites, &area);
-				}
 				// This call site is the only place list_scroll resyncs (via
 				// ScrollText_update's strcmp), so while it's gated off below a
 				// context action that changes the selection (Delete / Rename,
@@ -3157,23 +3148,42 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 					if (list_scroll.text[0])
 						ScrollText_clear(&list_scroll);
 				}
+				// A row that doesn't scroll shows its name ellipsized to its room (the tag's kept: the name gives way
+				// first); the scrolling one its whole name, its strip kept inside the pill (shorter than the line).
+				const char* shown_text = use_marquee ? display_text : truncated;
+				if (use_marquee)
+					list_scroll.clip = (SDL_Rect){0, y + pill_off, screen->w, pill_h};
+				// the tag tints with the row (pill_over): drawn with it, a sprite when the rows are; after the name as
+				// drawn, or the room's end while it scrolls
+				if (row_tag_w > 0) {
+					int name_w = 0;
+					TTF_SizeUTF8(list_font, shown_text, &name_w, NULL);
+					if (name_w > text_width)
+						name_w = text_width;
+					Home_listDrawTag(screen, i, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font),
+									 pill_over, row_sprites, &area);
+				}
 				if (entry_unique && !use_marquee &&
 					strncmp(entry_unique, entry_name, strlen(entry_name)) == 0) {
 					// Duplicate-name row: name in the list colour, disambiguating
 					// suffix ("(EMU)" or the filename remainder) dimmed, as in
 					// upstream NextUI. The marquee row stays single-colour: the
-					// scroll texture is one surface.
+					// scroll texture is one surface. Ellipsized (the same text, its
+					// end swapped for "..."): cut in the suffix, the dots end the dim
+					// part; cut in the name, the name alone with its dots.
+					size_t name_len = strlen(entry_name);
+					bool name_whole = strncmp(truncated, entry_name, name_len) == 0;
+					const char* dim_name = name_whole ? entry_name : truncated;
+					const char* dim_suffix = name_whole ? truncated + name_len : "";
 					if (!row_sprites ||
-						!UI_listItemTextDimSuffixSprite(entry_name, entry_unique + strlen(entry_name), list_font,
-														pos.text_x, pos.text_y, text_width, pill_over)) {
+						!UI_listItemTextDimSuffixSprite(dim_name, dim_suffix, list_font, pos.text_x, pos.text_y,
+														text_width, pill_over)) {
 						list_body_clear = false; // this row is in the screen
-						UI_renderListItemTextDimSuffix(screen, entry_name,
-													   entry_unique + strlen(entry_name),
-													   list_font, pos.text_x, pos.text_y,
-													   text_width, pill_over);
+						UI_renderListItemTextDimSuffix(screen, dim_name, dim_suffix, list_font, pos.text_x,
+													   pos.text_y, text_width, pill_over);
 					}
 				} else if (use_marquee || !row_sprites ||
-						   !UI_listItemTextSprite(display_text, list_font, pos.text_x, pos.text_y, text_width,
+						   !UI_listItemTextSprite(shown_text, list_font, pos.text_x, pos.text_y, text_width,
 												  pill_over)) {
 					// this row is in the screen: the selected one's marquee is the one row the body may hold
 					if (use_marquee && row_sprites) {
@@ -3184,7 +3194,7 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 						list_body_clear = false;
 						UI_renderListItemText(screen,
 											  use_marquee ? &list_scroll : NULL,
-											  display_text, list_font,
+											  shown_text, list_font,
 											  pos.text_x, pos.text_y, text_width, pill_over);
 					}
 				}
