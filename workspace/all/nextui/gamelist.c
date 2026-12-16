@@ -3025,16 +3025,22 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 				list_pill_anim.current_w = sel_pill_w;
 				list_pill_anim.target_w = sel_pill_w;
 			}
-			// Clipped to the body: a wrap glide seeds the pill one row beyond the list's edge, and unclipped it would
-			// slide over the top row or the bottom one; clipped, the incoming pill shows only through the first or
-			// last row. Centred on the row like the row's text: the frame's split down, the Game Switcher's rounded.
+			// Clipped to the rows: a wrap glide seeds the pill one row beyond the list's edge, and unclipped it would
+			// slide over the top row, the bottom one or a short list's empty space under its last row; clipped, the
+			// incoming pill shows only through the first or last row. Centred on the row like the row's text: the
+			// frame's split down, the Game Switcher's rounded (its pill may overhang its row by a px or two).
 			int pill_h = body.pill_h;
 			int pill_off = framed ? (row_h - pill_h) / 2 : (int)floorf((row_h - pill_h) / 2.0f + 0.5f);
+			int below = pill_h + pill_off - row_h; // the overhang under the last row, when the pill is taller
+			int rows_bottom = body.top + total * row_h - scroll + (below > 0 ? below : 0);
+			SDL_Rect pill_clip = area;
+			if (rows_bottom < body.bottom)
+				pill_clip.h = rows_bottom - body.top;
 			SDL_Rect prev_clip;
 			SDL_GetClipRect(screen, &prev_clip);
-			SDL_SetClipRect(screen, &area);
+			SDL_SetClipRect(screen, &pill_clip);
 			SDL_Rect pill = {row_pill_x, pill_y + pill_off, list_pill_anim.current_w, pill_h};
-			pill_sprite = row_sprites && UI_listItemBgSprites(&pill, &area);
+			pill_sprite = row_sprites && UI_listItemBgSprites(&pill, &pill_clip);
 			if (!pill_sprite) {
 				UI_drawListItemBg(screen, &pill, true);
 				list_body_clear = false;
@@ -3101,7 +3107,7 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 					if (name_w > text_width)
 						name_w = text_width;
 					Home_listDrawTag(screen, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font), tag_over,
-									 row_sprites);
+									 row_sprites, &area);
 				}
 				// This call site is the only place list_scroll resyncs (via
 				// ScrollText_update's strcmp), so while it's gated off below a

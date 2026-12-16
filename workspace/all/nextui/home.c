@@ -3425,15 +3425,15 @@ int Home_listTagWidth(void) {
 	return s ? listTagGap() + s->w : 0;
 }
 
-void Home_listDrawTag(SDL_Surface* dst, int x, int text_y, int text_h, bool lit, bool sprite) {
+void Home_listDrawTag(SDL_Surface* dst, int x, int text_y, int text_h, bool lit, bool sprite, const SDL_Rect* clip) {
 	SDL_Surface* s = listTag(lit);
 	if (!s)
 		return;
 	SDL_Rect r = {x + listTagGap(), text_y + (text_h - s->h) / 2, s->w, s->h};
 	SDL_Texture* tex = sprite ? PLAT_textureForSurface(s) : NULL;
 	if (tex)
-		PLAT_spriteAdd(tex, NULL, &r, 255, NULL);
-	else
+		PLAT_spriteAdd(tex, NULL, &r, 255, clip);
+	else // dst's clip rect is the caller's (the rows' body)
 		SDL_BlitSurface(s, NULL, dst, &r);
 }
 

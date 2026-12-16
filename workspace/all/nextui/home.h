@@ -38,9 +38,9 @@ void Home_listArtPath(char* out, size_t size);
 void Home_renderListHints(SDL_Surface* dst); // Home's hint bar (as Grid's and the Carousel's)
 // The "Continue" tag after Continue's name: its width with the gap before it, and the tag drawn that gap after x (the
 // name's end), centred on the text line (text_y, text_h); lit under the selection pill; a sprite over the screen when
-// sprite (else into dst).
+// sprite, clipped to clip (the List's body: a row partly scrolled off; NULL: none), else into dst inside its clip rect.
 int Home_listTagWidth(void);
-void Home_listDrawTag(SDL_Surface* dst, int x, int text_y, int text_h, bool lit, bool sprite);
+void Home_listDrawTag(SDL_Surface* dst, int x, int text_y, int text_h, bool lit, bool sprite, const SDL_Rect* clip);
 void Home_quit(void); // free the drawing surfaces and Continue's entry
 
 // Home's bottom row shows: the button hints (Layouts > Button hints) or, with them hidden, the pinned tools that live on
