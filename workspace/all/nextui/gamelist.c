@@ -34,6 +34,7 @@
 #include "romkey.h"
 #include "line_rewrite.h"
 #include "content.h"
+#include "games_sort.h"
 #include "gameswitcher.h"
 #include "imgloader.h"
 #include "artbg.h"
@@ -90,8 +91,6 @@ static int list_pill_prev_sel = -1;
 static unsigned list_pill_prev_top = 0; // the Directory serial (0 = none)
 static unsigned list_pill_prev_gen = 0;
 
-static bool had_thumb = false;
-static int ox;
 // Set once a main-menu tab without game art has cleared the thumbnail
 static bool list_art_cleared = false;
 // the List's Consoles controller art (or logo) was still on the art loader's thread in the last render
@@ -194,20 +193,19 @@ static bool prefetchListArt(Uint32 deadline) {
 }
 
 static Directory* shownList(void);
-static InfoPage listInfoPage(void);
 static bool listInfoShown(void);
 static bool atRoot(void);
 
 // The shown List has a bottom row: the hint bar (Layouts > Button hints), or on Home's List its pinned tools with the
-// hints hidden (Home_bottomRow). A game's info line moves into the row only while it is empty.
+// hints hidden (Home_bottomRow). The Game Switcher's info line moves into the row only while it is empty.
 static bool bottomRowShown(void) {
 	return MenuTabs_bottomBar() || Home_bottomRow();
 }
 
-// A List that shows a game's info line (Layouts > Button hints: Hide, with its page's INFO shown): its neighbours' play
-// time and achievements looked up ahead, nearest first, one at a time (GameInfo keeps one prefetch slot). Without it a
-// step onto a game seen for the first time drew the band without the line, and the line's arrival rebuilt the band
-// mid-glide: a frame over its vsync. True while one is still on its way.
+// The Game Switcher's List showing a game's info line (Layouts > Button hints: Hide, with its INFO shown): its
+// neighbours' play time and achievements looked up ahead, nearest first, one at a time (GameInfo keeps one prefetch
+// slot). Without it a step onto a game seen for the first time drew the band without the line, and the line's arrival
+// rebuilt the band mid-glide: a frame over its vsync. True while one is still on its way.
 static bool prefetchListInfo(void) {
 	if (bottomRowShown() || !listInfoShown() || GameList_pillAnimating()) // not under a glide, as the pictures'
 		return false;
@@ -1303,7 +1301,7 @@ static int artFetchMeasure(void* ctx, const char* utf8) {
 }
 
 static void artFetchTitle(const char* name, char* out, size_t out_size) {
-	GameListText_fitTitle(name, out, out_size, screen->w - SCALE1(PADDING * 6), artFetchMeasure, NULL);
+	GameListText_fitTitle(name, out, out_size, screen->w - 2 * UI_listTextX(), artFetchMeasure, NULL); // margin to margin
 }
 
 typedef struct {
@@ -2341,12 +2339,11 @@ static bool atRoot(void) {
 
 // The frame's List body (list_body.h) for every List but the Game Switcher's: rows at one pitch from the top row's
 // foot down to the bottom row's top. The bottom row counts while it shows (Layouts > Button hints; home_row: Home's
-// own, its pinned tools keeping it with the hints hidden) or while a game's info line may move into it (the page's
-// INFO shown), so the rows don't jump between games with and without one; with neither, the body ends 12 dp over the
-// screen's bottom.
+// own, its pinned tools keeping it with the hints hidden); without it, the body ends 12 dp over the screen's bottom.
+// These Lists carry no game info line: the pill names the selection.
 static ListBody frameBody(bool home_row) {
 	int screen_h = screen ? screen->h : FIXED_HEIGHT;
-	bool bottom_row = (home_row ? bottomRowShown() : MenuTabs_bottomBar()) || listInfoShown();
+	bool bottom_row = home_row ? bottomRowShown() : MenuTabs_bottomBar();
 	ListBody b;
 	ListBody_compute(screen_h, FIXED_SCALE * 30.0f / 42.0f, BAR_HEIGHT, bottom_row ? BAR_HEIGHT : 0, &b);
 	return b;
@@ -2406,20 +2403,10 @@ static Directory* shownList(void) {
 	return home ? home : top;
 }
 
-// Whose INFO toggles (Layouts > ... > INFO) the shown List's info line follows: the Game Switcher's List, Home's,
-// else the game lists' (the Games tab and every game list; the other tabs' rows have no line: listInfoShown). Never
-// through the *_listDir accessors: they window their lists, which measures the List (frameBody), which asks this
-// again. (Home_active only notes a new show for Home's stats, no List work.)
-static InfoPage listInfoPage(void) {
-	if (GameSwitcher_isList())
-		return INFO_PAGE_SWITCHER;
-	return Home_active() ? INFO_PAGE_HOME : INFO_PAGE_GAMES;
-}
-
-// The shown List's page shows an INFO part and lists games (MenuTabs_pageListsGames): a Games-page toggle never moves
-// the Consoles, Collections or Tools Lists, whose rows carry no info line. Same rule for the accessors as listInfoPage.
+// Only the Game Switcher's List shows a game's info line (its own INFO toggles); every other List names the
+// selection with its pill alone.
 static bool listInfoShown(void) {
-	return MenuTabs_pageListsGames(GameSwitcher_isList(), GameList_lookTab()) && GameInfo_pageShows(listInfoPage());
+	return GameSwitcher_isList() && GameInfo_pageShows(INFO_PAGE_SWITCHER);
 }
 
 int GameList_bodyRows(void) {
@@ -2435,7 +2422,7 @@ int GameList_switcherRows(void) {
 }
 
 // The launcher's List rows (the main menu's, the game lists' and the Game Switcher's): the shared list's text start
-// (UI_listTextX: the pill's edge on the screen's left, or UI_listEdgeInset in, the text its padding in from there).
+// (UI_listTextX: the side margin, the pill's edge its padding outside it).
 int GameList_textX(void) {
 	return UI_listTextX();
 }
@@ -2518,9 +2505,9 @@ static struct {
 	int band_top;
 } overlay;
 
-// The selected game's play time and achievements show in the hint bar's row: Layouts > Button hints hidden, the
-// page's INFO shown, a game with a shown part to show (renderInfoBand draws the line). The bar's scrim goes under it
-// only then; without a line the List runs to the bottom edge.
+// The Game Switcher's selected game's play time and achievements show in the hint bar's row: Layouts > Button hints
+// hidden, its INFO shown, a game with a shown part to show (renderInfoBand draws the line). The bar's scrim goes under
+// it only then.
 static bool infoLineInBar(void) {
 	if (bottomRowShown() || !listInfoShown())
 		return false;
@@ -2528,12 +2515,10 @@ static bool infoLineInBar(void) {
 	if (!list || list->entries->count <= 0 || list->selected < 0 || list->selected >= list->entries->count)
 		return false;
 	Entry* entry = list->entries->items[list->selected];
-	// the main menu's rows, but Home's and the Games tab's (game rows)
-	bool at_root = stack->count == 1 && !GameSwitcher_isList() && !GameList_gamesRoot();
-	if ((at_root && MenuTabs_current() != MENU_TAB_HOME) || !selectedIsGame(entry))
+	if (!selectedIsGame(entry))
 		return false;
 	GameInfo info;
-	return GameInfo_get(entry->path, &info) && GameInfo_forPage(listInfoPage(), &info);
+	return GameInfo_get(entry->path, &info) && GameInfo_forPage(INFO_PAGE_SWITCHER, &info);
 }
 
 static void renderInfoBand(void) {
@@ -2546,38 +2531,34 @@ static void renderInfoBand(void) {
 	}
 	Directory* list = shownList(); // Home's List, or the top Directory
 	int total = list->entries->count;
-	// the Game Switcher's own band under its rows; every other List's line in its bottom row
+	// the Game Switcher's own band under its rows; every other List's (always empty) in its bottom row
 	bool sw_list = GameSwitcher_isList();
 	InfoBandLayout layout = sw_list ? switcherLayout() : InfoBand_rowLayout(screen->h, BAR_HEIGHT, NX_DP(18));
 	layout.text_x = GameList_textX(); // the info line's left limit: in line with the rows' text
 	// On LAYER_OVERLAY, above the thumbnail layer (which would otherwise cover it on 4:3 screens), kept there while it
 	// is unchanged (overlay above). The band is always there, with or without text, so rows never move.
 	Entry* entry = total > 0 ? list->entries->items[list->selected] : NULL;
-	MenuTabId tab = MenuTabs_current();
-	// the Game Switcher's List and the Games tab's root read as a game list
-	bool at_root = stack->count == 1 && !GameSwitcher_isList() && !GameList_gamesRoot();
 	unsigned gen;
-	// game rows: game lists and the Home tab (same rule as GameList_render's game_art). Their play time and
-	// achievements show only while the button hints are hidden (Layouts > Button hints), each part as its page's INFO
-	// toggle says (Home's, the game lists', the Game Switcher's); otherwise the band is empty.
-	if (entry && (!at_root || tab == MENU_TAB_HOME) && selectedIsGame(entry)) {
+	// the Game Switcher's games: their play time and achievements show only while the button hints are hidden
+	// (Layouts > Button hints), each part as its INFO toggle says; every other List has no line (its band is empty)
+	if (sw_list && entry && selectedIsGame(entry)) {
 		GameInfo info;
 		InfoSeg segs[3];
 		int n = 0;
-		InfoPage page = listInfoPage();
+		InfoPage page = INFO_PAGE_SWITCHER;
 		if (!bottomRowShown() && GameInfo_pageShows(page) && GameInfo_get(entry->path, &info) &&
 			GameInfo_forPage(page, &info))
 			n = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0,
 								  info.has_time ? info.seconds : -1, info.has_ra ? info.unlocked : 0,
 								  info.has_ra ? info.total : 0, info.has_ra ? info.next : NULL, true, segs);
-		// the hint bar's row is empty (only its scrim): the Game Switcher's info line moves down into it, centred
-		if (n > 0 && sw_list) {
+		// the hint bar's row is empty (only its scrim): the info line moves down into it, centred
+		if (n > 0) {
 			int bar_top = UI_buttonHintBarTop(screen->h);
 			layout.info_top = bar_top + (screen->h - bar_top - layout.text_h) / 2;
 		}
 		gen = InfoBand_prepare(&layout, segs, n);
 	} else {
-		// Collections, Consoles, Tools and folders: no line (no "N games" under a collection)
+		// every other List: no line, the pill names the selection
 		gen = InfoBand_prepare(&layout, NULL, 0);
 	}
 
@@ -2608,7 +2589,8 @@ void GameList_renderInfoLayer(void) {
 	renderInfoBand();
 }
 
-// Button hints hidden, on a game list's List: the hint bar's 90% scrim alone, no hints (a game's info line sits in it)
+// Button hints hidden, on the Game Switcher's List: the hint bar's 90% scrim alone, no hints (a game's info line sits
+// in it)
 static void renderHintScrim(SDL_Surface* screen) {
 	static SDL_Surface* scrim = NULL;
 	SDL_Surface* s = UI_getScrimAlpha(&scrim, screen->w, BAR_HEIGHT, UI_MENU_BAR_ALPHA);
@@ -2670,10 +2652,10 @@ static void renderHints(SDL_Surface* screen, IndicatorType show_setting) {
 	}
 
 	// past four (or the screen's width) the bar drops the least needed itself, B BACK first (UI_hintDropRank); over a
-	// List its first hint starts in line with the rows' text, over the Grid, Carousel and Minimal at the bar's padding
+	// List its first hint starts in line with the rows' text, over the Grid, Carousel and Minimal on the side margin
 	if (right_pairs[0])
 		UI_renderButtonHintBarAt(screen, right_pairs, UI_MENU_BAR_ALPHA,
-								 GameList_listShown() ? GameList_textX() : SCALE1(PADDING) + SCALE1(BUTTON_MARGIN));
+								 GameList_listShown() ? GameList_textX() : NX_DP(NX_MENU_GUTTER_DP));
 }
 
 // No background at all (no bg.png or folder background): drops whatever is loaded, and forgets the resolve so a
@@ -2698,8 +2680,6 @@ static void clearArtForGrid(SDL_Surface* screen, int lastScreen) {
 	} else {
 		clearBackground();
 	}
-	had_thumb = false;
-	ox = screen->w;
 	if (!list_art_cleared || lastScreen != SCREEN_GAMELIST) {
 		startLoadThumb("", THUMB_COMPOSE_BG);
 		list_art_cleared = true;
@@ -2723,6 +2703,30 @@ static bool listLogoSprite(SDL_Surface* screen, const char* file, int band_y, in
 	return pending;
 }
 
+// A List art that shows a picture in a box on the right (Mix, 3D box art, 2D box art, Wheel), not behind the rows
+static bool listArtBoxed(int art) {
+	return art != GAME_LIST_ART_SCREENSHOT && art != GAME_LIST_ART_NONE;
+}
+
+// The list holds games (a ROM, or a folder game), so a boxed List art can show: not a folder of plain subfolders or
+// an .m3u's discs. Kept per list (its serial): a folder game's check stats the disk, and the List redraws every frame.
+static bool listHoldsGames(const Directory* list) {
+	static unsigned last_serial;
+	static bool last_games;
+	if (list->serial == last_serial)
+		return last_games;
+	bool games = false;
+	if (!(list->path && suffixMatch(".m3u", list->path))) {
+		for (int i = 0; i < list->entries->count && !games; i++) {
+			Entry* e = list->entries->items[i];
+			games = e->type == ENTRY_ROM || (e->type == ENTRY_DIR && GameList_entryIsFolderGame(e));
+		}
+	}
+	last_serial = list->serial;
+	last_games = games;
+	return games;
+}
+
 // ROM_findListArt for the selected game of `list` (2-6 stats), remembered while the row, the list (its serial and the
 // tab generation), the List art setting and list_art_epoch stay: the List redraws every frame of a glide or marquee.
 static bool listArtFor(Directory* list, Entry* entry, char* out, size_t size) {
@@ -2744,8 +2748,73 @@ static bool listArtFor(Directory* list, Entry* entry, char* out, size_t size) {
 	return last_fit;
 }
 
+// The tag the ROM index gave the ROM's Roms folder (content.c indexRomDir): its emulator tag, else the folder's name.
+static void indexFolderTag(const char* path, char* out, size_t size) {
+	char emu[MAX_PATH];
+	getEmuName(path, emu);
+	char* tag = emu;
+	trimSortingMeta(&tag);
+	snprintf(out, size, "%s", tag);
+}
+
+// A List row's name and its console tag (Content_listRowName): the Games tab's and Search's rows are the ROM index's.
+static const char* listRowName(const Directory* list, const Entry* entry, char* name, char* unique, char* buf,
+							   size_t size, char* tag, size_t tag_size) {
+	GameRowsKind kind = GAME_ROWS_OTHER;
+	if (list && list->path && exactMatch(list->path, FAUX_GAMES_PATH))
+		kind = GAME_ROWS_GAMES;
+	else if (list && list->path && exactMatch(list->path, FAUX_SEARCH_PATH))
+		kind = GAME_ROWS_SEARCH;
+	char folder_tag[MAX_PATH] = "";
+	if (kind == GAME_ROWS_SEARCH && !unique)
+		indexFolderTag(entry->path, folder_tag, sizeof(folder_tag));
+	return Content_listRowName(kind, name, unique, folder_tag, buf, size, tag, tag_size);
+}
+
+// Search's console tag: the name's secondary text, a step (0.8) smaller, two of the name's spaces after it; unlit in the
+// hint grey, lit the on-accent ink at 55%.
+static TTF_Font* searchTagFont(void) {
+	float name_px = TextPx_for(TEXT_LIST_NAME, UIScale_deviceIndex(UI_DEVICE_NAME));
+	return UIFont_getPx((int)(name_px * 0.8f + 0.5f), false);
+}
+
+static int searchTagGap(TTF_Font* name_font) {
+	int w = 0;
+	TTF_SizeUTF8(name_font, "  ", &w, NULL);
+	return w;
+}
+
+// The room the tag takes after the name (its gap and its word), 0 with none.
+static int searchTagWidth(TTF_Font* name_font, const char* tag) {
+	TTF_Font* f = tag && tag[0] ? searchTagFont() : NULL;
+	int w = 0;
+	if (!f || TTF_SizeUTF8(f, tag, &w, NULL) != 0)
+		return 0;
+	return searchTagGap(name_font) + w;
+}
+
+// The tag after the name ending at x, on the name's baseline; a sprite when the rows are, else into dst (its clip the
+// rows' body).
+static void drawSearchTag(SDL_Surface* dst, const char* tag, TTF_Font* name_font, int x, int text_y, bool lit,
+						  bool sprite, const SDL_Rect* clip) {
+	TTF_Font* f = searchTagFont();
+	SDL_Surface* s = f ? GFX_getCachedText(f, tag, lit ? UI_onAccent() : COLOR_GRAY) : NULL;
+	if (!s)
+		return;
+	Uint8 alpha = lit ? 140 : 255;
+	SDL_Rect r = {x + searchTagGap(name_font), text_y + TTF_FontAscent(name_font) - TTF_FontAscent(f), s->w, s->h};
+	SDL_Texture* tex = sprite ? PLAT_textureForSurface(s) : NULL;
+	if (tex) {
+		PLAT_spriteAdd(tex, NULL, &r, alpha, clip);
+		return;
+	}
+	SDL_SetSurfaceAlphaMod(s, alpha); // the cached surface is shared: put back
+	SDL_BlitSurface(s, NULL, dst, &r);
+	SDL_SetSurfaceAlphaMod(s, 255);
+}
+
 // The frame's List's edges: one 20 dp fade at 90% over the rows and the picture at each edge, only while rows lie
-// beyond it (sprites added after the rows; into the screen when they are). With no bottom row and no info line the
+// beyond it (sprites added after the rows; into the screen when they are). With no bottom row the
 // body ends over the screen's bottom with the 90% ground under it, inside the hint bar's rows (the body stays clear).
 static void renderBodyFades(SDL_Surface* screen, const ListBody* body, int total, int scroll, bool sprites) {
 	for (int edge = 0; edge < 2; edge++) {
@@ -2776,8 +2845,6 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		// the global bg.png, as on every main-menu tab, and no thumbnail (Home draws its own pictures)
 		bool names = true;
 		resolveAndLoadBackground(NULL, NULL, NULL, &names);
-		had_thumb = false;
-		ox = screen->w;
 		if (!list_art_cleared || lastScreen != SCREEN_GAMELIST) {
 			startLoadThumb("", THUMB_COMPOSE_BG);
 			list_art_cleared = true;
@@ -2841,13 +2908,19 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 	// Home holds games; Consoles, Collections and Tools draw no game art (only a user's own
 	// .media background, below; plain lists for Collections and Tools)
 	bool game_art = (!at_root || tab == MENU_TAB_HOME) && !plain;
+	// A boxed List art (Mix, box art, Wheel) sits on black, its picture at full strength: no bg.png around it, for
+	// every game while the setting holds (one falling back to its screenshot too), so the page never flips between
+	// black and a background from one game to the next; on Home's List and a list of games only (a folder of folders
+	// or a game's discs never show a box). The Game Switcher's List shows the resume frame, never a box.
+	bool boxed = game_art && !sw_list && listArtBoxed(home_list ? CFG_getHomeListArt() : CFG_getGameListArt()) &&
+				 (home_list || listHoldsGames(list));
 
 	// load folder background. Every main-menu tab shows the global bg.png (no
 	// entry): pinned shortcuts and tools would otherwise clear it or show a
 	// tool's own background. Game lists keep the per-entry background. The
 	// Consoles and Collections tabs show the selected row's own .media
 	// background instead when the card has one (tabBackground).
-	if (plain)
+	if (plain || boxed)
 		clearBackground();
 	else
 		resolveAndLoadBackground(at_root ? NULL : entry, rompath, at_root ? tabBackground(tab, entry) : NULL,
@@ -2860,8 +2933,6 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		// background style's art) empties once the miss comes back. Once per
 		// switch to a tab without art (or return from another screen, which may
 		// have loaded art), not every frame: each clear re-uploads the layer.
-		had_thumb = false;
-		ox = screen->w;
 		if (!list_art_cleared || lastScreen != SCREEN_GAMELIST) {
 			startLoadThumb("", THUMB_COMPOSE_BG);
 			list_art_cleared = true;
@@ -2883,17 +2954,15 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			GameSwitcher_listArtPath(thumbpath, MAX_PATH); // the resume frame, as Home's List's Continue
 		else											   // else the screenshot: scraped, else the root .media picture
 			fit = listArtFor(list, entry, thumbpath, sizeof(thumbpath));
-		had_thumb = startLoadThumb(thumbpath, fit ? THUMB_COMPOSE_FIT : THUMB_COMPOSE_BG);
-		// The consumers add SCALE1(BUTTON_MARGIN) back to ox, so this yields the art-less full-width row's available
-		// width, or for the box, titles ending BUTTON_MARGIN before it as they end BUTTON_MARGIN before the
-		// screen's edge.
-		if (!had_thumb)
-			ox = screen->w;
-		else if (fit)
-			ox = ArtBg_fitOriginX(screen->w, screen->h, SCALE1(BUTTON_MARGIN)) - SCALE1(BUTTON_MARGIN * 2);
-		else
-			ox = screen->w - SCALE1(BUTTON_MARGIN * 2);
+		startLoadThumb(thumbpath, fit ? THUMB_COMPOSE_FIT : THUMB_COMPOSE_BG);
 	}
+
+	// The rows' pills end a highlight's room past the side margin, their names on it; with a boxed List art 8 dp short
+	// of the box instead, whether or not this game has the picture (a screenshot falling back), so the names never
+	// jump between games.
+	int rows_end = screen->w - UI_listEdgeInset();
+	if (boxed)
+		rows_end = thumbFitRect().x - NX_DP(8);
 
 	// the rows' body: the frame's (list_body.h) on every List but the Game Switcher's, which keeps its own geometry
 	bool framed = !sw_list;
@@ -2946,14 +3015,11 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 	if (sw_list && CFG_getButtonHints())
 		GameSwitcher_renderListHints(screen); // the switcher's own (B BACK, Y REMOVE, A RESUME), as on Full screen
 	else if (sw_list && infoLineInBar())
-		renderHintScrim(screen); // a game's info line sits in the bar's row, as a game list's
+		renderHintScrim(screen); // a game's info line sits in the bar's row
 	else if (home_list && Home_bottomRow())
 		Home_renderListHints(screen); // Home's own row (its tools, A RESUME / PLAY / the tool's name), as its Grid's
 	else if (CFG_getButtonHints())
 		renderHints(screen, show_setting);
-	else if ((stack->count > 1 || GameList_gamesRoot() || home_list) && infoLineInBar())
-		renderHintScrim(screen); // a game list, the Games tab and Home's List: a game's info line sits in the bar's row
-								 // (over its art); without one, and the other tabs: no shade
 
 	// The rows and the selection pill go to the GPU as sprites over the screen (their text from the text cache's
 	// surfaces, the pill from a tinted atlas), so a glide that only moves the pill leaves the screen as it was and
@@ -2969,8 +3035,8 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		// Home's bottom row holding the focus: no row is selected meanwhile (no pill, no lit text, no marquee)
 		bool no_sel = home_list && Home_barFocused();
 		int selected_row = no_sel ? -1 : list->selected;
-		// Row text start (GameList_textX): the pill's edge on the side margin, the text its 14 dp
-		// (SCALE1(BUTTON_PADDING)) in from there.
+		// Row text start (GameList_textX): the text on the side margin, the pill's edge its 14 dp
+		// (SCALE1(BUTTON_PADDING)) outside it.
 		int row_text_x = GameList_textX();
 		int row_pill_x = UI_listPillXFor(row_text_x);
 
@@ -2999,14 +3065,15 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			trimSortingMeta(&sel_name);
 			if (sel_unique)
 				trimSortingMeta(&sel_unique);
-			char* sel_text = sel_unique ? sel_unique : sel_name;
-			int sel_avail = MAX(0, (had_thumb ? ox + SCALE1(BUTTON_MARGIN)
-											  : screen->w - SCALE1(BUTTON_MARGIN)) -
-									   SCALE1(PADDING) - UI_listEdgeInset() - row_pill_x);
+			char sel_buf[sizeof(list_scroll.text)], sel_tag[64];
+			const char* sel_text =
+				listRowName(list, sel, sel_name, sel_unique, sel_buf, sizeof(sel_buf), sel_tag, sizeof(sel_tag));
+			int sel_avail = MAX(0, rows_end - row_pill_x);
 			char sel_trunc[256];
 			int sel_pill_w =
 				UI_calcListPillWidth(list_font, sel_text, sel_trunc, sel_avail,
-									 home_list ? Home_listTagWidth(list->selected) : 0); // the pill wraps name and tag
+									 home_list ? Home_listTagWidth(list->selected)
+											   : searchTagWidth(list_font, sel_tag)); // the pill wraps name and tag
 			int target_y = body.top + selected_row * row_h - scroll;
 			// A page/list change (folder enter/exit, a tab switch: the `top` Directory's serial
 			// changes) snaps the pill to the new selection instead of gliding in
@@ -3069,7 +3136,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		// itself (ScrollText -> PLAT_GPU_Flip), and by then every row's sprite must be in (no rows missing below it)
 		struct {
 			bool on;
-			char* text;
+			char text[sizeof(list_scroll.text)]; // a copy: the row's name may live in the loop's own buffer
 			int x, y, w;
 			bool over;
 		} marquee = {false};
@@ -3088,17 +3155,15 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			char* entry_unique = entry->unique;
 			bool row_is_selected = (i == selected_row);
 
-			// Calculate per-item available width (thumbnail-aware)
-			int available_width =
-				MAX(0, (had_thumb ? ox + SCALE1(BUTTON_MARGIN)
-								  : screen->w - SCALE1(BUTTON_MARGIN)) -
-						   SCALE1(PADDING) - UI_listEdgeInset() - row_pill_x);
+			int available_width = MAX(0, rows_end - row_pill_x); // the pill's room, its text 14 dp in at each end
 
 			// Prepare display text: prefer unique name, fall back to entry name
 			trimSortingMeta(&entry_name);
 			if (entry_unique)
 				trimSortingMeta(&entry_unique);
-			char* display_text = entry_unique ? entry_unique : entry_name;
+			char name_buf[sizeof(list_scroll.text)], row_tag[64];
+			const char* display_text =
+				listRowName(list, entry, entry_name, entry_unique, name_buf, sizeof(name_buf), row_tag, sizeof(row_tag));
 
 			int y = body.top + i * row_h - scroll;
 
@@ -3110,12 +3175,13 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 				};
 				// selected=false: the selection background is the moving pill drawn
 				// above, not a per-row static pill.
-				// Home's List: a row's reason tag after its name, the name's room short of it (it ellipsizes first)
-				int row_tag_w = home_list ? Home_listTagWidth(i) : 0;
+				// Home's List: a row's reason tag after its name, Search's the console's; the name's room short of it
+				// (it ellipsizes first)
+				int row_tag_w = home_list ? Home_listTagWidth(i) : searchTagWidth(list_font, row_tag);
 				ListItemPos pos = UI_renderListItemPill(
 					screen, &item_layout, list_font,
 					display_text, truncated, y, false, row_tag_w);
-				pos.text_x = row_text_x; // the shared renderer's x is the 14 dp inset; the main menu sits on 24 dp
+				pos.text_x = row_text_x; // the frame's own text start (GameList_textX)
 				int text_width = pos.pill_width - SCALE1(BUTTON_PADDING * 2) - row_tag_w;
 				// This call site is the only place list_scroll resyncs (via
 				// ScrollText_update's strcmp), so while it's gated off below a
@@ -3172,8 +3238,12 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 					TTF_SizeUTF8(list_font, shown_text, &name_w, NULL);
 					if (name_w > text_width)
 						name_w = text_width;
-					Home_listDrawTag(screen, i, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font),
-									 pill_over, row_sprites, &area);
+					if (home_list)
+						Home_listDrawTag(screen, i, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font),
+										 pill_over, row_sprites, &area);
+					else
+						drawSearchTag(screen, row_tag, list_font, pos.text_x + name_w, pos.text_y, pill_over,
+									  row_sprites, &area);
 				}
 				if (entry_unique && !use_marquee &&
 					strncmp(entry_unique, entry_name, strlen(entry_name)) == 0) {
@@ -3200,7 +3270,8 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 					// this row is in the screen: the selected one's marquee is the one row the body may hold
 					if (use_marquee && row_sprites) {
 						list_body_row = (SDL_Rect){0, pos.text_y, screen->w, TTF_FontHeight(list_font)};
-						marquee.on = true, marquee.text = display_text, marquee.x = pos.text_x;
+						marquee.on = true, marquee.x = pos.text_x;
+						snprintf(marquee.text, sizeof(marquee.text), "%s", display_text);
 						marquee.y = pos.text_y, marquee.w = text_width, marquee.over = pill_over;
 					} else {
 						list_body_clear = false;

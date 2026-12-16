@@ -44,3 +44,22 @@ void Content_splitGameLabel(const char* label, char* name, size_t name_size, cha
 	copyCut(name, name_size, label, (size_t)(open - 1 - label));
 	copyCut(tag, tag_size, open + 1, (size_t)(label + len - 1 - (open + 1)));
 }
+
+const char* Content_listRowName(GameRowsKind kind, const char* label, const char* unique, const char* folder_tag,
+								char* buf, size_t size, char* tag, size_t tag_size) {
+	copyCut(tag, tag_size, "", 0);
+	if (!label)
+		label = "";
+	if (unique)
+		return unique;
+	if (kind == GAME_ROWS_OTHER)
+		return label;
+	Content_splitGameLabel(label, buf, size, tag, tag_size);
+	if (kind == GAME_ROWS_GAMES)
+		copyCut(tag, tag_size, "", 0);
+	else if (tag && tag[0] && strcmp(tag, folder_tag ? folder_tag : "") != 0) {
+		copyCut(tag, tag_size, "", 0); // not the index's tag: the whole label is the name
+		return label;
+	}
+	return buf;
+}

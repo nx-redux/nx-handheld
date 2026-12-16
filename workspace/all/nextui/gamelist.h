@@ -46,14 +46,13 @@ int GameList_currentStyle(void);
 int GameList_currentOrientation(void);
 // A folder game: an ENTRY_DIR under Roms holding its folder-named .cue/.m3u (stats the disk: cache the answer).
 bool GameList_entryIsFolderGame(Entry* entry);
-// The List rows' text start: the 24 dp gutter on the main menu, the 14 dp list inset in game lists.
+// The List rows' text start: the screen's side margin (nx_edge.h NX_EDGE_DP).
 int GameList_textX(void);
 // The List style is on screen (Home's List, a tab's or a game list's; not the Game Switcher's): its rows' text start
 // (GameList_textX) is the hint bar's and the tab row's too.
 bool GameList_listShown(void);
 // Whole rows of the frame's List body (list_body.h), the same at every level: under the top row down to the bottom
-// row, the row counted while it shows (Layouts > Button hints) or holds a game list's info line (the page's INFO
-// shown).
+// row, the row counted while it shows (Layouts > Button hints).
 int GameList_bodyRows(void);
 // Home's List: its own bottom row (its pinned tools keep it with the hints hidden).
 int GameList_homeRows(void);

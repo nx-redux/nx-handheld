@@ -56,8 +56,8 @@
 #define ART_BG_OVERFLOW_NARROW 0.07f
 // Peak opacity reached to the right of the ramp.
 #define ART_BG_MAX_ALPHA 1.0f
-// The fitted box's size (ArtBg_composeFit) is ARTBG_FIT_BOX_W x ARTBG_FIT_BOX_H_FRAC in artbg.h, shared with the
-// tests; the scraper stores the mix, 2D box art and wheel at that display size.
+// The fitted box's size (ArtBg_composeFit) is a width share x ARTBG_FIT_BOX_H_FRAC of the screen (artbg_fit.h, shared
+// with the tests); the scraper stores the mix, 2D box art and wheel at that display size.
 
 static bool isWideScreen(int screen_w, int screen_h) {
 	return screen_h > 0 && (float)screen_w >= ART_BG_WIDE_ASPECT * (float)screen_h;
@@ -267,35 +267,23 @@ SDL_Surface* ArtBg_compose(SDL_Surface* art, int screen_w, int screen_h, Uint32 
 	return out;
 }
 
-SDL_Rect ArtBg_fitRect(int screen_w, int screen_h, int margin) {
-	if (margin < 0)
-		margin = 0;
-	int w = ARTBG_FIT_BOX_W;
-	if (w > screen_w - margin)
-		w = screen_w - margin;
-	if (w < 0)
-		w = 0;
-	int h = (int)floorf((float)screen_h * ARTBG_FIT_BOX_H_FRAC + 0.5f);
-	if (h > screen_h)
-		h = screen_h;
-	return (SDL_Rect){screen_w - margin - w, (screen_h - h) / 2, w, h};
+SDL_Rect ArtBg_fitRect(int screen_w, int screen_h, int margin, float w_share) {
+	ArtBgFitBox b = ArtBg_fitBox(screen_w, screen_h, margin, w_share);
+	return (SDL_Rect){b.x, b.y, b.w, b.h};
 }
 
-int ArtBg_fitOriginX(int screen_w, int screen_h, int margin) {
-	return ArtBg_fitRect(screen_w, screen_h, margin).x;
-}
-
-SDL_Surface* ArtBg_composeFit(SDL_Surface* art, int screen_w, int screen_h, int margin, Uint32 pixel_format) {
+SDL_Surface* ArtBg_composeFit(SDL_Surface* art, int screen_w, int screen_h, int margin, float w_share,
+							  Uint32 pixel_format) {
 	if (!art || art->w <= 0 || art->h <= 0 || screen_w <= 0 || screen_h <= 0)
 		return NULL;
 
-	const SDL_Rect box = ArtBg_fitRect(screen_w, screen_h, margin);
+	const SDL_Rect box = ArtBg_fitRect(screen_w, screen_h, margin, w_share);
 	const int out_w = box.w, out_h = box.h;
 	if (out_w <= 0 || out_h <= 0)
 		return NULL;
 
-	// Fit the whole art into the box, aspect kept, right-aligned (its right edge on the box's, so the art keeps the
-	// List's right margin whatever its shape) and vertically centred.
+	// Fit the whole art into the box, aspect kept, centred both ways: a picture of another shape than the box sits in
+	// its middle, the box's edges (the side margin, the names' end) the same for every game.
 	int draw_w, draw_h;
 	if ((double)art->w * (double)out_h >= (double)out_w * (double)art->h) {
 		draw_w = out_w;
@@ -312,7 +300,7 @@ SDL_Surface* ArtBg_composeFit(SDL_Surface* art, int screen_w, int screen_h, int 
 		draw_w = out_w;
 	if (draw_h > out_h)
 		draw_h = out_h;
-	const int dx = out_w - draw_w, dy = (out_h - draw_h) / 2;
+	const int dx = (out_w - draw_w) / 2, dy = (out_h - draw_h) / 2;
 
 	// The scalers work on ARGB8888 words with straight alpha: the art in that format (the worker's decode already is
 	// on the device), and the box built in it, converted to pixel_format at the end if that differs.

@@ -56,6 +56,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_menutabs_model
 /tmp/nx_test_menutabs_model
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_games_sort ../../nextui/games_sort.c test_games_sort.c
 /tmp/nx_test_games_sort
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_artbg_fit test_artbg_fit.c -lm
+/tmp/nx_test_artbg_fit
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_list_title ../../nextui/list_title.c test_list_title.c
 /tmp/nx_test_list_title
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_menu_items_model ../../nextui/menu_items_model.c test_menu_items_model.c
