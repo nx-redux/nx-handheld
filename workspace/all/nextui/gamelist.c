@@ -2819,9 +2819,10 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 	int look = sw_list ? -1 : GameList_lookTab();
 	bool at_root = look >= 0;
 	MenuTabId tab = at_root ? (MenuTabId)look : MenuTabs_current();
-	// None (a game list's Layouts > List art, or the Consoles tab's Layouts > Consoles background): a plain list on
-	// black, no game art, controller or background picture
-	bool plain = at_root ? tab == MENU_TAB_CONSOLES && CFG_getConsoleArt() == CONSOLE_ART_NONE
+	// None (a game list's Layouts > List art, Home's Layouts > Home > List art, or the Consoles tab's Layouts >
+	// Consoles background): a plain list on black, no game art, controller or background picture
+	bool plain = at_root ? (tab == MENU_TAB_CONSOLES && CFG_getConsoleArt() == CONSOLE_ART_NONE) ||
+							   (tab == MENU_TAB_HOME && CFG_getHomeListArt() == GAME_LIST_ART_NONE)
 						 : CFG_getGameListArt() == GAME_LIST_ART_NONE;
 	// Home holds games; Consoles, Collections and Tools draw no game art (only a user's own
 	// .media background, below; plain lists for Collections and Tools)
@@ -2858,12 +2859,12 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		// nothing. The screenshot paints behind the rows, so the title runs the full screen width (matching an
 		// art-less row) and a long title may reach over the image's bright side; the box is solid, so the titles
 		// stop short of it.
-		// Home's List: Continue's resume frame first, a game without a screenshot its abstract picture, none while the
-		// bottom row's tools hold the focus (always behind the rows)
+		// Home's List by its own List art: a box as above, else Continue's resume frame first, a game without a
+		// screenshot its abstract picture, none while the bottom row's tools hold the focus
 		char thumbpath[1024];
 		bool fit = false;
 		if (home_list)
-			Home_listArtPath(thumbpath, MAX_PATH); // a key too long for the loader's MAX_PATH falls back
+			fit = Home_listArtPath(thumbpath, MAX_PATH); // a key too long for the loader's MAX_PATH falls back
 		else if (sw_list)
 			GameSwitcher_listArtPath(thumbpath, MAX_PATH); // the resume frame, as Home's List's Continue
 		else											   // else the screenshot: scraped, else the root .media picture

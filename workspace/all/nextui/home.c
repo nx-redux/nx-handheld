@@ -3413,15 +3413,36 @@ Directory* Home_listDir(void) {
 	return Home_isList() ? &hl_dir : NULL;
 }
 
-void Home_listArtPath(char* out, size_t size) {
+bool Home_listArtPath(char* out, size_t size) {
 	out[0] = '\0';
 	if (!Home_isList())
-		return;
+		return false;
+	int art = CFG_getHomeListArt();
+	if (art == GAME_LIST_ART_NONE)
+		return false;
 	const HomeTile* t = focusedTile();
 	Entry* e = tileEntry(t);
 	if (!e || t->kind == HOME_TILE_TOOL || plainDir(t))
-		return;
-	HomeArt_listPath(e->path, t->kind == HOME_TILE_CONTINUE && cont_preview[0] ? cont_preview : NULL, out, size);
+		return false;
+	const char* preview = t->kind == HOME_TILE_CONTINUE ? cont_preview : "";
+	// Remembered while the row, the setting, the rows and Continue's preview stay: a box art lookup is 2-6 stats and
+	// the List redraws every frame of a glide or marquee
+	static char last_rom[MAX_PATH], last_preview[MAX_PATH], last_out[MAX_PATH];
+	static unsigned last_serial;
+	static int last_art = -1;
+	static bool last_fit;
+	if (last_art != art || last_serial != hl_dir.serial || strcmp(last_rom, e->path) != 0 ||
+		strcmp(last_preview, preview) != 0) {
+		last_fit = art != GAME_LIST_ART_SCREENSHOT && ROM_findListArt(e->path, art, last_out, sizeof(last_out));
+		if (!last_fit) // Continue's resume frame, the screenshot, else the abstract picture, behind the rows
+			HomeArt_listPath(e->path, preview[0] ? preview : NULL, last_out, sizeof(last_out));
+		last_art = art;
+		last_serial = hl_dir.serial;
+		snprintf(last_rom, sizeof(last_rom), "%s", e->path);
+		snprintf(last_preview, sizeof(last_preview), "%s", preview);
+	}
+	snprintf(out, size, "%s", last_out);
+	return last_fit && out[0];
 }
 
 int Home_edgePx(void) {

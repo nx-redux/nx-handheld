@@ -32,9 +32,11 @@ void Home_holdFocus(void);
 // no strip; without one (a fresh install) Home draws the Carousel's Pick a game itself and Home_isList is false.
 bool Home_isList(void);
 Directory* Home_listDir(void); // NULL unless Home_isList(); entries borrowed, valid until the next rebuild
-// The selected game's picture for the List's background (imgloader.c startLoadThumb; homeart.h HomeArt_listPath), ""
-// for a plain folder and while the bottom row's tools hold the focus (the List shows no selection then).
-void Home_listArtPath(char* out, size_t size);
+// The focused row's picture for the List (imgloader.c startLoadThumb) by Layouts > Home > List art, "" for none (a
+// tool, a plain folder, the bottom row's tools focused, None). True: a fitted box (THUMB_COMPOSE_FIT), as a game
+// list's Mix / box art / Wheel; false: behind the rows (Continue's resume frame, the screenshot, else the abstract
+// picture: homeart.h HomeArt_listPath), also a box art setting's fallback when the card has none for the game.
+bool Home_listArtPath(char* out, size_t size);
 void Home_renderListHints(SDL_Surface* dst); // Home's hint bar (as Grid's and the Carousel's)
 // Row `row`'s reason tag (Continue's, a shelf game's why; a pin has none): its gap and width (0: none), and the tag
 // drawn its gap after x (the name's visible end), centred on the name's line (text_y, text_h); lit under the selection
