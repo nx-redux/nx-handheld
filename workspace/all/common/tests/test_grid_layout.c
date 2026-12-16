@@ -241,7 +241,7 @@ static void collection_text(void) {
 	assert(GridLayout_collMaxLines(40, 39, 6, 24) == 1);
 }
 
-// A game list's Grid centres in the body under the game-list header (GameList listTopAt(false): the strip
+// A game list's Grid centres in the body under the game-list header (the strip
 // SCALE1(BUTTON_SIZE + 2 × BUTTON_MARGIN) = 28 logical px, in dp at each device scale), not only under BAR/BAR: the
 // rows' centre follows body_top + body_h / 2 for any body, symmetric or not.
 static void game_list_centring(void) {

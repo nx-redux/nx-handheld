@@ -797,7 +797,7 @@ static int stripBarBase0(void) {
 	return (int)(barPx() / 2.0f + 0.36f * statsPx() + 0.5f);
 }
 
-// The List's and the Minimal's strip and first row (home_list_layout.c): the strip's lines strip_gap under `bar` (the
+// The Minimal's strip and first row (home_list_layout.c): the strip's lines strip_gap under `bar` (the
 // top bar's bottom, or with the strip in the bar's row the height that puts its first baseline there).
 static HomeListOpts listOpts(TTF_Font* f) {
 	int asc = f ? TTF_FontAscent(f) : 0, gap = NX_DP(8);
@@ -841,15 +841,11 @@ static void carRelayout(int lines) {
 	scroll_tw.active = false;
 }
 
-// The List's strip and first row (home_list_layout.c): the strip's lines 8 dp under the tab row at its own size and
-// line step (36 Brick px at the strip's scale), the rows 12 dp under it; no strip, the main menu List's top.
-// The window kept on the selection for the rows that now fit.
-static void listRelayout(int lines) {
-	TTF_Font* f = UIFont_getPx(statsPx(), false);
-	HomeListOpts o = listOpts(f);
-	HomeList_compute(lines, &o, &hl_geom);
+// The List's rows on the frame's body under the top row (gamelist.c draws them; no strip): the window kept on the
+// selection for the rows that now fit.
+static void listRelayout(void) {
 	int n = hl_entries ? hl_entries->count : 0;
-	hl_dir.selected = ListWindow_reload(n, GameList_rowCountFrom(hl_geom.list_top), hl_dir.selected, &hl_dir.start,
+	hl_dir.selected = ListWindow_reload(n, GameList_homeRows(), hl_dir.selected, &hl_dir.start,
 										&hl_dir.end);
 	sel_tw.active = false;
 	scroll_from = scroll_to = 0;
@@ -1068,7 +1064,7 @@ static void relayout(int lines) {
 		bar_focus = false;
 	else if (bar_place > bar.n - 1)
 		bar_place = bar.n - 1;
-	if (minimalMode()) { // the List's strip; the names under it (built again on the next draw)
+	if (minimalMode()) { // the strip; the names under it (built again on the next draw)
 		TTF_Font* f = UIFont_getPx(statsPx(), false);
 		HomeListOpts o = listOpts(f);
 		HomeList_compute(lines, &o, &hl_geom);
@@ -1083,7 +1079,7 @@ static void relayout(int lines) {
 		return;
 	}
 	if (listMode()) {
-		listRelayout(lines);
+		listRelayout();
 		return;
 	}
 	if (carousel()) {
@@ -1177,7 +1173,7 @@ static void rebuild(void) {
 	} else if (hold && carousel()) {
 		car_focus.sel = held.kind == HOME_TILE_GAME ? held.ref + 1 : 0;
 	}
-	relayout(gridMode() ? 0 : stripLines());
+	relayout(gridMode() || listMode() ? 0 : stripLines());
 	if (held_tool >= 0 && bar.n > 0) {
 		bar_focus = true;
 		bar_place = HomeBar_placeOf(&bar, held_tool);
@@ -1271,6 +1267,8 @@ static void ensureBuilt(void) {
 		}
 		return;
 	}
+	if (listMode()) // no strip
+		return;
 	// the stats' first result (or a month with no play) changes the strip's line count, and with it the layout
 	int lines = stripLines();
 	if (lines != built_lines)
@@ -1902,17 +1900,17 @@ static void drawStripLine(SDL_Surface* s, TTF_Font* f, StripLine* l, int x, int 
 }
 
 // The strip under the tab row (not selectable), rendered whole into its own surface when its text changes. The
-// Carousel's: its own baselines (lower), each line centred. The List's: its own baselines, left-aligned at the rows'
-// text start (GameList_textX, as the tab row's labels); Minimal's at the names' gutter.
+// Carousel's: its own baselines (lower), each line centred. Minimal's: its own baselines, left-aligned at the names'
+// gutter. (The Grid's cards and the List's rows say it: no strip.)
 static void drawStrip(SDL_Surface* dst, const HomeStats* st) {
-	int mode = listMode() || minimalMode() ? 2 : 1;	 // the Grid has no strip (its cards say it)
+	int mode = minimalMode() ? 2 : 1;
 	bool centre = mode == 1 && stripBarBase0() == 0; // the Carousel's under the bar; in the bar's row, left-aligned
 	int lines, base[2], x, right;
 	if (mode == 2) {
 		lines = hl_geom.strip_lines;
 		base[0] = hl_geom.strip_base[0];
 		base[1] = hl_geom.strip_base[1];
-		x = listMode() ? GameList_textX() : NX_DP(NX_MENU_GUTTER_DP); // the List's rows' text, Minimal's names
+		x = NX_DP(NX_MENU_GUTTER_DP); // Minimal's names
 		right = dst->w - x;
 	} else { // the Carousel's own geometry (centred under the bar, left-aligned in it)
 		lines = car.strip_lines;
@@ -3351,10 +3349,6 @@ Directory* Home_listDir(void) {
 	return Home_isList() ? &hl_dir : NULL;
 }
 
-int Home_listTop(void) {
-	return hl_geom.list_top;
-}
-
 void Home_listArtPath(char* out, size_t size) {
 	out[0] = '\0';
 	if (!Home_isList())
@@ -3366,20 +3360,8 @@ void Home_listArtPath(char* out, size_t size) {
 	HomeArt_listPath(e->path, t->kind == HOME_TILE_CONTINUE && cont_preview[0] ? cont_preview : NULL, out, size);
 }
 
-void Home_renderListStrip(SDL_Surface* dst) {
-	if (!Home_isList())
-		return;
-	HomeStats st;
-	currentStats(&st);
-	drawStrip(dst, &st);
-}
-
 int Home_edgePx(void) {
 	return px(HOME_EDGE);
-}
-
-bool Home_listHasStrip(void) {
-	return Home_isList() && hl_geom.strip_lines > 0;
 }
 
 void Home_renderListHints(SDL_Surface* dst) {
@@ -3616,7 +3598,7 @@ static void barLeave(bool up) {
 	}
 	if (listMode()) {
 		int n = hl_entries ? hl_entries->count : 0;
-		hl_dir.selected = ListWindow_reload(n, GameList_rowCountFrom(hl_geom.list_top), up ? n - 1 : 0, &hl_dir.start,
+		hl_dir.selected = ListWindow_reload(n, GameList_homeRows(), up ? n - 1 : 0, &hl_dir.start,
 											&hl_dir.end);
 		readyFocus();
 		return;
@@ -3726,7 +3708,7 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 				*dirty = true;
 				return true;
 			}
-			if (n > 0 && ListWindow_step(n, GameList_rowCountFrom(hl_geom.list_top), dpad[i].dir == HOME_DIR_UP ? -1 : 1,
+			if (n > 0 && ListWindow_step(n, GameList_homeRows(), dpad[i].dir == HOME_DIR_UP ? -1 : 1,
 										 fresh, &sel, &hl_dir.start, &hl_dir.end)) {
 				hl_dir.selected = sel;
 				readyFocus();

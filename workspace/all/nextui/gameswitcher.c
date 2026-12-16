@@ -113,9 +113,9 @@ static void gs_listBuild(void) {
 	gs_dir.end = 0; // windowed on the List's row count when it is first shown (gs_listWindow)
 }
 
-// The List's window for the rows it has on this screen (GameList_rowCountAt: a game list's), kept on the selection
+// The List's window for the rows it has on this screen (GameList_switcherRows), kept on the selection
 static void gs_listWindow(void) {
-	int rows = GameList_rowCountAt(false);
+	int rows = GameList_switcherRows();
 	int n = gs_entries ? gs_entries->count : 0;
 	if (gs_dir.end - gs_dir.start != (n < rows ? n : rows) || gs_dir.end > n)
 		ListWindow_reload(n, rows, switcher_selected, &gs_dir.start, &gs_dir.end);
@@ -305,7 +305,7 @@ GameSwitcherResult GameSwitcher_handleInput(unsigned long now) {
 		result.dirty = true;
 	} else if (gs_count > 0 && GameSwitcher_isList()) {
 		// a game list's List: UP/DOWN one row, a fresh press wrapping past an end (a held one stops there)
-		int rows = GameList_rowCountAt(false);
+		int rows = GameList_switcherRows();
 		bool up = PAD_justRepeated(BTN_UP), down = !up && PAD_justRepeated(BTN_DOWN);
 		gs_listWindow();
 		if ((up || down) && ListWindow_step(gs_count, rows, up ? -1 : 1, PAD_justPressed(up ? BTN_UP : BTN_DOWN),

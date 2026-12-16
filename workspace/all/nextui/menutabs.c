@@ -230,7 +230,7 @@ MenuTabId MenuTabs_forPathVisible(const char* path) {
 static Directory* buildRoot(MenuTabId id, int selected, int start, int end) {
 	Directory* dir = Directory_new((char*)MenuTabs_path(id), 0);
 	root_gen = Content_libraryGen(); // after Directory_new: listing Consoles may have refilled the emulist
-	MenuTabs_clampWindow(dir->entries->count, GameList_rowCountAt(true), &selected, &start, &end);
+	MenuTabs_clampWindow(dir->entries->count, GameList_bodyRows(), &selected, &start, &end);
 	dir->selected = selected;
 	dir->start = start;
 	dir->end = end;
@@ -285,7 +285,7 @@ void MenuTabs_openRoot(MenuTabId id) {
 	}
 	if (dir) {
 		// the rows depend on the layout and scale, which may have changed while it was parked
-		MenuTabs_clampWindow(dir->entries->count, GameList_rowCountAt(true), &dir->selected, &dir->start, &dir->end);
+		MenuTabs_clampWindow(dir->entries->count, GameList_bodyRows(), &dir->selected, &dir->start, &dir->end);
 		if (libraryTab(id))
 			root_gen = parked_gen[id];
 	} else {
@@ -331,7 +331,7 @@ void MenuTabs_reload(int keep_selected, unsigned what) {
 					 (!libraryTab(old_tab) || root_gen == Content_libraryGen());
 	if (keep_root) {
 		old->selected =
-			ListWindow_reload(old->entries->count, GameList_rowCountAt(true), keep_selected, &old->start, &old->end);
+			ListWindow_reload(old->entries->count, GameList_bodyRows(), keep_selected, &old->start, &old->end);
 	} else {
 		dropSlot(next); // a parked copy would be a second root for this tab (its hint stays)
 		current = next; // before anything reads the row count (it depends on the tab's style)
@@ -339,7 +339,7 @@ void MenuTabs_reload(int keep_selected, unsigned what) {
 		if (next == old_tab) {
 			fresh = buildRoot(next, 0, 0, 0);
 			// buildRoot's window from the top, re-windowed so the kept selection shows (as reloadDirectoryAt)
-			fresh->selected = ListWindow_reload(fresh->entries->count, GameList_rowCountAt(true), keep_selected,
+			fresh->selected = ListWindow_reload(fresh->entries->count, GameList_bodyRows(), keep_selected,
 												&fresh->start, &fresh->end);
 		} else {
 			// the neighbour reopens where it was left (its hint's row and window), as a tab switch would

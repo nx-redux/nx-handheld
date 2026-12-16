@@ -30,7 +30,7 @@ bool Search_open(void) {
 	free(query);
 
 	Directory* results = Directory_new(FAUX_SEARCH_PATH, 0);
-	ListWindow_fromTop(results->entries->count, GameList_rowCountAt(false), &results->start, &results->end);
+	ListWindow_fromTop(results->entries->count, GameList_bodyRows(), &results->start, &results->end);
 	Array_push(stack, results);
 	top = results;
 	return true;

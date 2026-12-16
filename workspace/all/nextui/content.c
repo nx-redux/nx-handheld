@@ -345,6 +345,7 @@ Directory* Directory_new(char* path, int selected) {
 	if (++next_serial == 0)
 		next_serial = 1;
 	self->serial = next_serial;
+	self->scroll = 0;
 	self->path = strdup(path);
 	self->name = strdup(display_name);
 	if (exactMatch(path, SDCARD_PATH)) {

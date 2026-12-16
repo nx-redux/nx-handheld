@@ -27,17 +27,14 @@ void Home_reset(void);
 Entry* Home_focusedEntry(void);
 // Before Home's layout changes (the Layout panel): the new layout lands on the item focused now.
 void Home_holdFocus(void);
-// Layouts > Home layout: List (home_list_layout.h). With a Continue, Home is one pill list that gamelist.c draws as its
-// main-menu List over Home_listDir (Continue and the pinned games; Home owns the input); without one (a fresh install)
-// Home draws the Carousel's Pick a game itself and Home_isList is false.
+// Layouts > Home layout: List (home_list_layout.h). With a Continue, Home is one pill list that gamelist.c draws as the
+// frame's List over Home_listDir (Continue and the pinned games; Home owns the input), its rows under the top row with
+// no strip; without one (a fresh install) Home draws the Carousel's Pick a game itself and Home_isList is false.
 bool Home_isList(void);
 Directory* Home_listDir(void); // NULL unless Home_isList(); entries borrowed, valid until the next rebuild
-int Home_listTop(void);		   // the first row's top (px): under the strip
 // The selected game's picture for the List's background (imgloader.c startLoadThumb; homeart.h HomeArt_listPath), ""
 // for a plain folder and while the bottom row's tools hold the focus (the List shows no selection then).
 void Home_listArtPath(char* out, size_t size);
-void Home_renderListStrip(SDL_Surface* dst); // the stats strip, left-aligned over the rows
-bool Home_listHasStrip(void);
 void Home_renderListHints(SDL_Surface* dst); // Home's hint bar (as Grid's and the Carousel's)
 // The "Continue" tag after Continue's name: its width with the gap before it, and the tag drawn that gap after x (the
 // name's end), centred on the text line (text_y, text_h); lit under the selection pill; a sprite over the screen when

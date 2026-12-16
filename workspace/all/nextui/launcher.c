@@ -452,8 +452,7 @@ static bool isDirectSubdirectory(const Directory* parent, const char* child_path
 
 typedef struct {
 	Array* array;
-	int root_rows;
-	int list_rows;
+	int rows; // every level's List body
 } StackBuild;
 
 // One directory of pathToStack's walk: pushed, or (a PLATFORM segment) merged into the one before it.
@@ -468,15 +467,14 @@ static void pushStackDir(void* ctx, const char* dir_path, bool merge) {
 			Array_pop(array);
 			Directory_free(last); // assuming you have a Directory_free
 
-			// Replace with updated one using combined path (the root's rows when it replaces the root)
+			// Replace with updated one using combined path
 			Directory* merged = Directory_new((char*)dir_path, 0);
-			int rows = array->count == 0 ? build->root_rows : build->list_rows;
-			ListWindow_fromTop(merged->entries->count, rows, &merged->start, &merged->end);
+			ListWindow_fromTop(merged->entries->count, build->rows, &merged->start, &merged->end);
 			Array_push(array, merged);
 		}
 	} else {
 		Directory* dir = Directory_new((char*)dir_path, 0);
-		ListWindow_fromTop(dir->entries->count, build->list_rows, &dir->start, &dir->end);
+		ListWindow_fromTop(dir->entries->count, build->rows, &dir->start, &dir->end);
 		Array_push(array, dir);
 	}
 }
@@ -498,16 +496,15 @@ static Array* pathToStack(const char* path) {
 
 	// Always include the tab's root directory
 	Directory* root_dir = Directory_new((char*)MenuTabs_path(tab), 0);
-	int root_rows = GameList_rowCountAt(true);
-	int list_rows = GameList_rowCountAt(false); // a directory below the root is a game list (its own header)
-	ListWindow_fromTop(root_dir->entries->count, root_rows, &root_dir->start, &root_dir->end);
+	int rows = GameList_bodyRows();
+	ListWindow_fromTop(root_dir->entries->count, rows, &root_dir->start, &root_dir->end);
 	Array_push(array, root_dir);
 	MenuTabs_setCurrent(tab);
 
 	if (exactMatch(path, base))
 		return array;
 
-	StackBuild build = {array, root_rows, list_rows};
+	StackBuild build = {array, rows};
 	PathStack_walk(base, path, PLATFORM, pushStackDir, &build);
 
 	return array;
@@ -551,7 +548,7 @@ void openDirectory(char* path, int auto_launch) {
 		}
 
 		top = Directory_new(path, selected);
-		int rc = GameList_rowCountAt(!stack || stack->count == 0); // pushed next: a root when the stack is empty
+		int rc = GameList_bodyRows();
 		int count = top->entries->count;
 		if (selected >= count || end > count) {
 			// saved state can outlive the listing it described (entries
@@ -686,7 +683,7 @@ void pushTabOverTab(MenuTabId id, const char* select_path) {
 	}
 	list->selected = sel;
 	list->start = list->end = 0; // rebuilt around the selection, with a game list's rows (pushed over the tab)
-	MenuTabs_clampWindow(count, GameList_rowCountAt(false), &list->selected, &list->start, &list->end);
+	MenuTabs_clampWindow(count, GameList_bodyRows(), &list->selected, &list->start, &list->end);
 	Array_push(stack, list);
 	top = list;
 }

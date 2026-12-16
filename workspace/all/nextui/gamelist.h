@@ -51,17 +51,19 @@ int GameList_textX(void);
 // The List style is on screen (Home's List, a tab's or a game list's; not the Game Switcher's): its rows' text start
 // (GameList_textX) is the hint bar's and the tab row's too.
 bool GameList_listShown(void);
-// Rows on List screens for the current level (the stack's depth), down to the fixed band (InfoBand_fixedLayout):
-// main-menu tabs start 12 dp under the tab row, game lists right under their header. GameList_rowCountAt names the level, for a
-// Directory built before it reaches the stack (root = a tab's own list at stack[0]).
-int GameList_rowCount(void);
-int GameList_rowCountAt(bool root);
+// Whole rows of the frame's List body (list_body.h), the same at every level: under the top row down to the bottom
+// row, the row counted while it shows (Layouts > Button hints) or holds a game list's info line (the page's INFO
+// shown).
+int GameList_bodyRows(void);
+// Home's List: its own bottom row (its pinned tools keep it with the hints hidden).
+int GameList_homeRows(void);
+// The Game Switcher's List: its own geometry.
+int GameList_switcherRows(void);
+int GameList_rowCount(void); // the shown List's (the switcher's, Home's, else the body's)
 // The list on top is Search's results (Search_open).
 bool GameList_isSearch(void);
 // What an empty list says: "No results" for Search's, else "Empty folder".
 const char* GameList_emptyText(void);
-// The main menu's List rows with the first row's top at list_top (px): Home's List (under its stats strip).
-int GameList_rowCountFrom(int list_top);
 // Scroll-text (marquee) state, driven by the main loop's idle path.
 bool GameList_scrollBusy(void);	   // still needs animation/render ticks
 bool GameList_pillAnimating(void); // selection pill mid-glide, keep redrawing

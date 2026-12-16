@@ -127,6 +127,14 @@ bool UI_listItemTextDimSuffixSprite(const char* name, const char* suffix, TTF_Fo
 SDL_Texture* UI_listItemMarqueeHoldSprite(const ScrollTextState* state, TTF_Font* font, int text_x, int text_y,
 										  bool selected);
 
+#define UI_LIST_NAME_ALPHA 179 // the frame's List: an unselected name at 70%
+// The frame's List rows (gamelist.c), from Begin to End: every row's text sprite is clipped to `area` as well (a row
+// partly past the body), and a row's text not under the pill (selected false) is drawn at unlit_alpha, as a sprite
+// (PLAT_spriteAdd's alpha) or blitted (the surface's alpha mod, put back to 255 after). area NULL: no extra clip.
+// Every other list keeps full ink.
+void UI_listRowsBegin(const SDL_Rect* area, Uint8 unlit_alpha);
+void UI_listRowsEnd(void);
+
 // Render a list item's pill background and calculate text position
 // Combines: UI_calcListPillWidth + UI_drawListItemBg + text position calculation
 // prefix_width: extra width to account for (e.g., checkbox, indicator)

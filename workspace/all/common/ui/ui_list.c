@@ -295,17 +295,52 @@ bool UI_listItemBgSprites(const SDL_Rect* rect, const SDL_Rect* clip) {
 	return GFX_pillSprites(ASSET_WHITE_PILL, rect, accentPill(), clip);
 }
 
-// A cached text surface as a sprite at (x, y), cut at max_w px and clipped to clip (NULL: none). False when the text
-// isn't cacheable (the caller draws it the software way).
+// The frame's List rows (UI_listRowsBegin .. UI_listRowsEnd): the body's clip and the unlit names' ink.
+static struct {
+	bool on;
+	bool has_area;
+	SDL_Rect area;
+	Uint8 alpha;
+} rows_look;
+
+void UI_listRowsBegin(const SDL_Rect* area, Uint8 unlit_alpha) {
+	rows_look.on = true;
+	rows_look.has_area = area != NULL;
+	if (area)
+		rows_look.area = *area;
+	rows_look.alpha = unlit_alpha;
+}
+
+void UI_listRowsEnd(void) {
+	rows_look.on = false;
+}
+
+// A row's text alpha: full on the lit row and outside the rows' scope.
+static Uint8 rowsAlpha(bool selected) {
+	return rows_look.on && !selected ? rows_look.alpha : 255;
+}
+
+// clip narrowed to the rows' body (a row partly past it), into *out. False when nothing of it is left.
+static bool rowsClip(const SDL_Rect* clip, SDL_Rect* out) {
+	if (!rows_look.on || !rows_look.has_area) {
+		*out = *clip;
+		return true;
+	}
+	return SDL_IntersectRect(clip, &rows_look.area, out);
+}
+
+// A cached text surface as a sprite at (x, y), cut at max_w px and clipped to clip, in the rows' look (a lit row at
+// full ink). False when the text isn't cacheable (the caller draws it the software way).
 static bool textSprite(TTF_Font* font, const char* text, SDL_Color color, int x, int y, int max_w, const SDL_Rect* clip,
-					   int* drawn_w) {
+					   bool selected, int* drawn_w) {
 	SDL_Surface* surf = GFX_getCachedText(font, text, color);
 	SDL_Texture* tex = surf ? PLAT_textureForSurface(surf) : NULL;
 	if (!tex)
 		return false;
 	int w = surf->w > max_w ? max_w : surf->w;
-	if (w > 0)
-		PLAT_spriteAdd(tex, &(SDL_Rect){0, 0, w, surf->h}, &(SDL_Rect){x, y, w, surf->h}, 255, clip);
+	SDL_Rect cut;
+	if (w > 0 && rowsClip(clip, &cut))
+		PLAT_spriteAdd(tex, &(SDL_Rect){0, 0, w, surf->h}, &(SDL_Rect){x, y, w, surf->h}, rowsAlpha(selected), &cut);
 	if (drawn_w)
 		*drawn_w = surf->w;
 	return true;
@@ -316,7 +351,7 @@ bool UI_listItemTextSprite(const char* text, TTF_Font* font, int text_x, int tex
 	if (!text || !text[0])
 		return true;
 	SDL_Rect clip = {text_x, text_y, max_text_width, TTF_FontHeight(font)};
-	return textSprite(font, text, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, NULL);
+	return textSprite(font, text, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, selected, NULL);
 }
 
 bool UI_listItemTextFits(const char* text, TTF_Font* font, int max_text_width, bool selected) {
@@ -331,11 +366,12 @@ bool UI_listItemTextDimSuffixSprite(const char* name, const char* suffix, TTF_Fo
 	SDL_Rect clip = {text_x, text_y, max_text_width, TTF_FontHeight(font)};
 	int name_w = 0;
 	if (name && name[0] &&
-		!textSprite(font, name, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, &name_w))
+		!textSprite(font, name, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, selected,
+					&name_w))
 		return false;
 	if (suffix && suffix[0] && name_w < max_text_width)
 		return textSprite(font, suffix, COLOR_DARK_TEXT, text_x + name_w, text_y, max_text_width - name_w, &clip,
-						  NULL);
+						  selected, NULL);
 	return true;
 }
 
@@ -371,9 +407,9 @@ SDL_Texture* UI_listItemMarqueeHoldSprite(const ScrollTextState* state, TTF_Font
 	int w = surf->w > max_w ? max_w : surf->w;
 	// as ScrollText_render's hold: an overflowing RTL title shows its right edge (the start of the Arabic)
 	int src_x = (state->rtl && surf->w > max_w) ? surf->w - max_w : 0;
-	if (w > 0)
-		PLAT_spriteAdd(tex, &(SDL_Rect){src_x, 0, w, surf->h}, &(SDL_Rect){text_x, text_y, w, surf->h}, 255,
-					   &(SDL_Rect){text_x, text_y, max_w, TTF_FontHeight(font)});
+	SDL_Rect cut;
+	if (w > 0 && rowsClip(&(SDL_Rect){text_x, text_y, max_w, TTF_FontHeight(font)}, &cut))
+		PLAT_spriteAdd(tex, &(SDL_Rect){src_x, 0, w, surf->h}, &(SDL_Rect){text_x, text_y, w, surf->h}, 255, &cut);
 	return tex;
 }
 
@@ -455,7 +491,10 @@ void UI_renderListItemText(SDL_Surface* screen, ScrollTextState* scroll_state,
 		}
 		if (text_surf) {
 			SDL_Rect src = {0, 0, text_surf->w > max_text_width ? max_text_width : text_surf->w, text_surf->h};
+			// an unlit row of the frame's List: the cached surface is shared, so its alpha goes back after
+			SDL_SetSurfaceAlphaMod(text_surf, rowsAlpha(selected));
 			SDL_BlitSurface(text_surf, &src, screen, &(SDL_Rect){text_x, text_y, 0, 0});
+			SDL_SetSurfaceAlphaMod(text_surf, 255);
 			if (owned)
 				SDL_FreeSurface(text_surf);
 		}
@@ -482,9 +521,12 @@ void UI_renderListItemTextDimSuffix(SDL_Surface* screen,
 		name_surf = GFX_renderText(font, name, name_color);
 		name_owned = true;
 	}
+	Uint8 alpha = rowsAlpha(selected); // an unlit row of the frame's List; the cached surfaces are shared: put back
 	if (name_surf) {
 		SDL_Rect src = {0, 0, name_surf->w > max_text_width ? max_text_width : name_surf->w, name_surf->h};
+		SDL_SetSurfaceAlphaMod(name_surf, alpha);
 		SDL_BlitSurface(name_surf, &src, screen, &(SDL_Rect){text_x, text_y, 0, 0});
+		SDL_SetSurfaceAlphaMod(name_surf, 255);
 		name_w = name_surf->w;
 		if (name_owned)
 			SDL_FreeSurface(name_surf);
@@ -502,7 +544,9 @@ void UI_renderListItemTextDimSuffix(SDL_Surface* screen,
 		if (suffix_surf) {
 			int avail = max_text_width - name_w;
 			SDL_Rect src = {0, 0, suffix_surf->w > avail ? avail : suffix_surf->w, suffix_surf->h};
+			SDL_SetSurfaceAlphaMod(suffix_surf, alpha);
 			SDL_BlitSurface(suffix_surf, &src, screen, &(SDL_Rect){text_x + name_w, text_y, 0, 0});
+			SDL_SetSurfaceAlphaMod(suffix_surf, 255);
 			if (suffix_owned)
 				SDL_FreeSurface(suffix_surf);
 		}
