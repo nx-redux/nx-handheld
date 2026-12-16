@@ -351,10 +351,11 @@ static int sr_section_lead(int vis_idx) {
 	return vis_idx > 0 ? sr_base_h() / 2 : 0;
 }
 
+// A row's plate: a list pill's span, as far in from each side of the screen (an indented row starts further right)
 static void sr_span(int screen_w, const SettingItem* it, int* x, int* w) {
 	int x0 = UI_listPillX() + (it && it->indent ? NX_DP(SR_INDENT_DP) : 0);
 	*x = x0;
-	*w = screen_w - SCALE1(PADDING) - x0;
+	*w = screen_w - UI_listEdgeInset() - x0;
 }
 
 static bool sr_value_item(const SettingItem* it) {

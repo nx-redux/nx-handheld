@@ -24,6 +24,7 @@
 #include "api.h"
 #include "wifi.h"
 #include "ui_buttonhintbar.h"
+#include "ui_list.h"
 #include "ui_downloadprogress.h"
 #include "ui_menubar.h"
 #include "wget_fetch.h"
@@ -511,7 +512,7 @@ static int show_update_info(SDL_Surface* screen, ReleaseInfo* release) {
 		}
 
 		{
-			int max_w = screen->w - SCALE1(PADDING * 4);
+			int max_w = screen->w - 2 * UI_listTextX(); // margin to margin
 			char notes_copy[2048];
 			strncpy(notes_copy,
 					release->release_notes[0]

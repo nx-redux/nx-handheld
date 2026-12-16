@@ -30,6 +30,7 @@
 #include "ui_splash.h"
 #include "ui_pindialog.h"
 #include "ui_buttonhintbar.h"
+#include "ui_list.h"
 #include "display_helper.h"
 
 #include <dirent.h>
@@ -1553,8 +1554,7 @@ static void show_simple_mode_help(void) {
 		GFX_clear(g_screen);
 		UI_renderMenuBar(g_screen, "Settings | Simple Mode");
 		GFX_blitMessage(font.small, help_text, g_screen,
-						&(SDL_Rect){SCALE1(PADDING), 0,
-									g_screen->w - SCALE1(PADDING * 2), g_screen->h});
+						&(SDL_Rect){UI_listTextX(), 0, g_screen->w - 2 * UI_listTextX(), g_screen->h});
 		UI_renderButtonHintBar(g_screen, (char*[]){"B", "CLOSE", NULL});
 		GFX_flip(g_screen);
 	}
@@ -1691,8 +1691,7 @@ static void shortcut_capture(int id) {
 		GFX_clear(g_screen);
 		UI_renderMenuBar(g_screen, "Settings | Emulator Shortcuts");
 		GFX_blitMessage(font.small, text, g_screen,
-						&(SDL_Rect){SCALE1(PADDING), 0,
-									g_screen->w - SCALE1(PADDING * 2), g_screen->h});
+						&(SDL_Rect){UI_listTextX(), 0, g_screen->w - 2 * UI_listTextX(), g_screen->h});
 		UI_renderButtonHintBar(g_screen, (char*[]){"B", "CANCEL", NULL});
 		GFX_flip(g_screen);
 	}

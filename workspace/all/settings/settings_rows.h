@@ -13,9 +13,11 @@
 #include "settings_page.h"
 #include "settings_rows_model.h"
 
-// A row's label starts this far in from the row's start and its control ends this far in from its end. A custom-drawn
-// row (Wi-Fi networks, Bluetooth devices) uses it as well, so its text lines up with the others.
-#define SETTINGS_ROW_INSET_DP 10
+// A row's label starts this far in from the row's start and its control ends this far in from its end: the plate's
+// room round the text (a list pill's padding), so the labels and controls sit on the screen's side margin (nx_edge.h)
+// and only the plate reaches outside it. A custom-drawn row (Wi-Fi networks, Bluetooth devices) uses it as well, so
+// its text lines up with the others.
+#define SETTINGS_ROW_INSET_DP 14
 
 // The control the rows draw for item on screen: SR_controlFor with the segments' pixel check (the labels, their
 // padding and the row's label fit the row's width). screen NULL: the device's width.
