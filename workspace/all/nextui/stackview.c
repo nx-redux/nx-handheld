@@ -122,7 +122,7 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 	sg->kind = kind;
 	sg->body_top = bar;
 	sg->body_h = screen->h - 2 * bar;
-	sg->vis_top = CFG_getPageTitle() ? bar : 0;
+	sg->vis_top = MenuTabs_topRowKept() ? bar : 0;
 	sg->vis_h = (MenuTabs_bottomBar() ? screen->h - bar : screen->h) - sg->vis_top;
 	sg->body_h_dp = sg->body_h / pd;
 	memset(&sg->side, 0, sizeof(sg->side));

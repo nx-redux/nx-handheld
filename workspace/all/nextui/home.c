@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <msettings.h>
 
 #include "api.h"
 #include "config.h"
@@ -605,11 +606,12 @@ static bool currentStats(HomeStats* st) {
 	return st->ready;
 }
 
-// Home's top bar row is kept for the page: a page title shows there (Layouts > Top row > Page title) or the stats strip
-// does (Home > INFO Stats; its first line sits in the bar's row beside the status icons). Both hidden, Minimal's names
-// and Home's top fade reach up to the screen's top edge. The settings alone decide it, not whether stats are in yet.
+// Home's top bar row is kept for the page: the tab row or a title shows there (Layouts > Top row), or the stats strip
+// does (Home > INFO Stats; with nothing else in the row its first line sits there beside the status icons). All hidden,
+// Minimal's names and Home's top fade reach up to the screen's top edge. The settings alone decide it, not whether
+// stats are in yet.
 bool Home_topRowKept(void) {
-	return CFG_getPageTitle() || CFG_getHomeStats();
+	return CFG_getPageTitle() || CFG_getHomeStats() || MenuTabs_rowShown();
 }
 
 // None with Layouts > Home > INFO Stats hidden (homeStats): the page lays out as a fresh install's, without the strip.
@@ -647,11 +649,12 @@ static void stripInk(int* up, int* down) {
 		*down = -TTF_FontDescent(f);
 }
 
-// The stats strip in the top bar's row (Layouts > Home > INFO Stats shows or hides it), beside the status icons, its
-// first line centred on the bar (its cap height's middle on the bar's middle). Its first baseline in px, 0 with the
-// strip hidden.
+// The stats strip in the top bar's row (Layouts > Home > INFO Stats shows or hides it) when the row holds nothing else,
+// beside the status icons, its first line centred on the bar (its cap height's middle on the bar's middle). Its first
+// baseline in px; 0 with the strip hidden or under the bar.
 static int stripBarBase0(void) {
-	if (!CFG_getHomeStats())
+	// the tab row or the lone tab's name has the bar's row: the strip goes under it
+	if (!CFG_getHomeStats() || MenuTabs_rowShown() || CFG_getPageTitle())
 		return 0;
 	return (int)(barPx() / 2.0f + 0.36f * statsPx() + 0.5f);
 }
@@ -2046,15 +2049,18 @@ static void drawCarousel(SDL_Surface* dst) {
 }
 
 static void renderHints(SDL_Surface* dst) {
-	// Button hints hidden (Layouts > Button hints): no bar at all, a volume or brightness change included; the tab row
-	// holds the bottom bar (its own SELECT RECENT)
-	if (!CFG_getButtonHints() || MenuTabs_rowShown())
+	// Button hints hidden (Layouts > Button hints): no bar at all, a volume or brightness change included
+	if (!CFG_getButtonHints())
 		return;
-	char* pairs[12] = {NULL};
+	char* pairs[16] = {NULL};
 	int p = 0;
-	if (CFG_getShowRecentHint()) { // Appearance > Show recent hint (SELECT still opens the Game Switcher)
+	if (CFG_getShowRecentHint()) { // Layouts > Button hints > Recent hint (SELECT still opens the Game Switcher)
 		pairs[p++] = "SELECT";
 		pairs[p++] = "RECENT";
+	}
+	if (CFG_getShowSearchHint() && !GetHDMI()) { // Search hint (START still searches when it is hidden)
+		pairs[p++] = "START";
+		pairs[p++] = "SEARCH";
 	}
 	const HomeTile* t = focusedTile();
 	Entry* e = tileEntry(t);

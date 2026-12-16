@@ -2,7 +2,7 @@
 #define NX_EDGE_H
 
 // The screen's side margin, the one value for both sides of the main menu: Home's cards (the Continue card's left, the
-// tools column's right) and the tab row in the bottom bar (the first label's left, the hints' right). In dp; Home's
+// tools column's right), the tab row's first label and the hints' first button. In dp; Home's
 // layouts take it in their own units, rounded to a whole one (home_layout.h HOME_EDGE: 51), the same px: 34 on the
 // Brick, 29 on the Brick Pro, 26 on the Smart Pro S. SDL-free, for the host-tested models too.
 #define NX_EDGE_DP 16.0f

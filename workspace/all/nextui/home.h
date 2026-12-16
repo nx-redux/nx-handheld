@@ -48,7 +48,7 @@ void Home_listDrawTag(SDL_Surface* dst, int x, int text_y, int text_h, bool lit,
 void Home_quit(void); // free the drawing surfaces and Continue's entry
 
 // The shared side margin (nx_edge.h NX_EDGE_DP, Home's HOME_EDGE) in px as Home rounds it: the Continue card's left
-// edge, the tools column's right. The tab row in the bottom bar keeps the same margin on both sides.
+// edge, the tools column's right, the tab row's first label.
 int Home_edgePx(void);
 
 #endif // HOME_H

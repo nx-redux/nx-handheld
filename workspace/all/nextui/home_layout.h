@@ -77,8 +77,8 @@ void HomeLayout_computeStrip(float W, float H, float bar, int strip_lines, float
 // What HomeLayout_computeOpts takes beyond the screen: strip_k and text_k as HomeLayout_computeStripText's (0, or a
 // NULL opts, is 1). tool_rows: the top section's tool squares per column (0: 4). wide_pin_cols: the wide layout's pins
 // a row (0: 4).
-// strip_base0: the strip's first baseline (0: under the tab row, at the bar); with the tab row in the bottom bar the
-// strip moves up into the top bar's row, the top section HOME_BOTTOM-ish (30 × the strip's scale) under its last line.
+// strip_base0: the strip's first baseline (0: under the top bar, its tab row); with nothing else in the top bar's row
+// the strip moves up into it, the top section HOME_BOTTOM-ish (30 × the strip's scale) under its last line.
 typedef struct {
 	float strip_k, text_k;
 	int tool_rows, wide_pin_cols;

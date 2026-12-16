@@ -106,8 +106,8 @@ static float litAmount(int index) {
 
 static bool grid_sprites; // this frame draws GPU sprites (defined with the tile drawing, below)
 
-// The Consoles tab in Grid (Layouts > Top row > Page title shown): the selected console's name in the top bar's row,
-// where a page title sits, its "N games" under it; the tiles show the logo alone (TileSpec.no_count).
+// The Consoles tab in Grid (Layouts > Top row > Page title shown): the selected console's name on a line under the top
+// bar (its tab row), its "N games" after it; the tiles show the logo alone (TileSpec.no_count).
 static bool consoleHeader(void) {
 	return stack && stack->count == 1 && GameList_lookTab() == MENU_TAB_CONSOLES && CFG_getPageTitle();
 }
@@ -161,6 +161,8 @@ static int headerLayout(int* name_y, int* count_y) {
 	TTF_Font* fc = headerCountFont();
 	int ch = fc ? TTF_FontHeight(fc) : 0;
 	int ny = (bar - fh) / 2, cy = ny + fh;
+	if (consoleHeader())
+		ny = cy = bar; // one line under the tab row: the name, then its count
 	if (name_y)
 		*name_y = ny;
 	if (count_y)
@@ -239,31 +241,34 @@ static void drawGameHeader(SDL_Surface* screen, int sel) {
 	}
 }
 
-// The selection's name and its "N games" (grey; nothing while unknown), from the side margin, clear of the status
-// icons.
+// The selection's name and, after a dot, its "N games" (grey; nothing while unknown), from the side margin.
 static void drawHeader(SDL_Surface* screen, int sel) {
 	if (!consoleHeader() || sel < 0 || sel >= top->entries->count)
 		return;
 	Entry* e = top->entries->items[sel];
 	int name_y, count_y;
 	headerLayout(&name_y, &count_y);
-	int x = NX_DP(NX_MENU_GUTTER_DP), max_w = screen->w - x - UI_statusWidth() - NX_DP(NX_MENU_GUTTER_DP);
+	int x = NX_DP(NX_MENU_GUTTER_DP), max_w = screen->w - 2 * x;
 	SDL_Rect clip;
 	SDL_GetClipRect(screen, &clip);
 	SDL_SetClipRect(screen, NULL);
 	TTF_Font* f = UI_pageTitleFont();
 	SDL_Surface* name = f ? GFX_getCachedText(f, (char*)View_displayName(e), COLOR_WHITE) : NULL;
-	char count[32];
-	GameInfo_gamesLabel(Content_consoleGameCount(e), count, sizeof(count));
+	char games[32], count[48] = "";
+	GameInfo_gamesLabel(Content_consoleGameCount(e), games, sizeof(games));
+	if (games[0])
+		snprintf(count, sizeof(count), "\xc2\xb7 %s", games);
 	TTF_Font* fc = count[0] ? headerCountFont() : NULL;
 	SDL_Surface* c = fc ? GFX_getCachedText(fc, count, COLOR_GRAY) : NULL;
 	SDL_Surface* lines[2] = {name, c};
 	int ys[2] = {name_y, count_y};
+	int xs[2] = {x, x + (name ? name->w : 0) + NX_DP(6)};
 	for (int i = 0; i < 2; i++) {
-		if (!lines[i])
+		int room = x + max_w - xs[i];
+		if (!lines[i] || room <= 0)
 			continue;
-		SDL_Rect src = {0, 0, lines[i]->w < max_w ? lines[i]->w : max_w, lines[i]->h};
-		SDL_Rect dst = {x, ys[i], src.w, src.h};
+		SDL_Rect src = {0, 0, lines[i]->w < room ? lines[i]->w : room, lines[i]->h};
+		SDL_Rect dst = {xs[i], ys[i], src.w, src.h};
 		if (grid_sprites) // a sprite frame uploads only the bars: the count's line reaches under the top one
 			PLAT_spriteAdd(PLAT_textureForSurface(lines[i]), &src, &dst, 255, NULL);
 		else

@@ -22,6 +22,7 @@
 #include "menulogo.h"
 #include "recents.h"
 #include "shortcuts.h"
+#include "ui_accent.h"
 #include "ui_draw.h"
 #include "ui_fade.h"
 #include "ui_list.h"
@@ -495,11 +496,10 @@ MenuTabId MenuTabs_initialTab(const char* last_path) {
 }
 
 // ---- Tab row ----
-// Drawn in the bottom bar at the root (nx-mobile's tabs at the bottom), over the hint bar's scrim: the labels,
-// left-aligned on the title's edge, the current one white and the others dimmed (no underline), and on the right
-// SELECT RECENT and START SEARCH (each by its toggle; only the first where both don't fit); no other hints at the root.
-// When the labels don't fit they scroll (current tab kept 16 dp clear of the edges), with a 16 dp fade on each side
-// that has more to scroll.
+// Drawn in the top bar at the root, on the status icons' line: the labels from the title's left edge, the current one
+// in the accent and the others dimmed (no underline). They end short of the status icons and scroll when they don't
+// fit (current tab kept 16 dp clear of the edges), with a 16 dp fade on each side that has more to scroll. The bottom
+// bar is the hint bar's alone.
 
 // The tab row keeps the page title's size: its font is the page title's (UI_pageTitleFont) and its measures dp
 #define TAB_LABEL_GAP NX_DP(20) // pixels between labels
@@ -529,6 +529,7 @@ static struct {
 	int off, cur, count, w, h;
 	MenuTabId ids[MENU_TAB_COUNT];
 	float scale;
+	Uint32 accent;
 } strip;
 
 // The last layoutLabels result, so a dirty frame doesn't re-measure the labels: keyed on the font, the visible tabs
@@ -584,9 +585,14 @@ static void fadeColumns(SDL_Surface* s, int x0, int n, bool rising) {
 	SDL_UnlockSurface(s);
 }
 
+static Uint32 accentKey(void) {
+	SDL_Color c = UI_accent();
+	return (Uint32)c.r << 16 | (Uint32)c.g << 8 | c.b;
+}
+
 static bool stripMatches(TTF_Font* f, int off, int cur, int w, int h) {
 	if (!strip.surf || strip.font != f || strip.off != off || strip.cur != cur || strip.count != tab_count ||
-		strip.w != w || strip.h != h || strip.scale != FIXED_SCALE)
+		strip.w != w || strip.h != h || strip.scale != FIXED_SCALE || strip.accent != accentKey())
 		return false;
 	return memcmp(strip.ids, tabs, sizeof(MenuTabId) * tab_count) == 0;
 }
@@ -607,12 +613,18 @@ static SDL_Surface* labelStrip(TTF_Font* f, const int* xs, int labels_w, int off
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 255, 255, 255, 0));
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 	for (int i = 0; i < tab_count; i++) {
-		SDL_Surface* text = GFX_getCachedText(f, rowLabel(tabs[i]), COLOR_WHITE);
+		SDL_Surface* text = GFX_getCachedText(f, rowLabel(tabs[i]), i == cur ? UI_accent() : COLOR_WHITE);
 		if (!text)
 			continue;
 		SDL_Rect dst = {xs[i] - off, (band_h - text->h) / 2};
 		if (i == cur) {
+			// copied, not blended: blended onto the transparent white its anti-aliased edges would pale (labels never
+			// overlap, so the copy's clear pixels take nothing from a neighbour)
+			SDL_BlendMode mode;
+			SDL_GetSurfaceBlendMode(text, &mode);
+			SDL_SetSurfaceBlendMode(text, SDL_BLENDMODE_NONE);
 			SDL_BlitSurface(text, NULL, s, &dst);
+			SDL_SetSurfaceBlendMode(text, mode);
 		} else {
 			// The text cache is shared: dim for this blit only.
 			SDL_SetSurfaceAlphaMod(text, TAB_DIM_ALPHA);
@@ -634,53 +646,36 @@ static SDL_Surface* labelStrip(TTF_Font* f, const int* xs, int labels_w, int off
 	strip.w = band_w;
 	strip.h = bar_h;
 	strip.scale = FIXED_SCALE;
+	strip.accent = accentKey();
 	memcpy(strip.ids, tabs, sizeof(MenuTabId) * tab_count);
 	return s;
-}
-
-// A glyph's height above the baseline (px) in f: its maxy, or `fallback` when the font can't tell.
-static int glyphTop(TTF_Font* f, Uint16 ch, int fallback) {
-	int minx, maxx, miny, maxy, adv;
-	return f && TTF_GlyphMetrics(f, ch, &minx, &maxx, &miny, &maxy, &adv) == 0 && maxy > 0 ? maxy : fallback;
 }
 
 bool MenuTabs_rowShown(void) {
 	return tab_count > 1 && CFG_getTabsShow(); // Layouts > Top row > Tabs (tabsShow); L1/R1 switch tabs either way
 }
 
-int MenuTabs_rowInkTop(int screen_h) {
-	if (!MenuTabs_rowShown())
-		return -1;
-	TTF_Font* f = UI_pageTitleFont(); // as MenuTabs_renderRow: each label centred in the bar by its whole height
-	if (!f)
-		f = font.medium;
-	int asc = TTF_FontAscent(f);
-	return screen_h - BAR_HEIGHT + (BAR_HEIGHT - TTF_FontHeight(f)) / 2 + asc - glyphTop(f, 'H', asc * 7 / 10);
+bool MenuTabs_bottomBar(void) {
+	// the setting alone, not the tab count or the page: every list keeps its room going in and out
+	return CFG_getButtonHints();
 }
 
-bool MenuTabs_bottomBar(void) {
-	// the settings alone (Layouts > Button hints, Top row > Tabs), not the tab count: a tab emptying or hidden down to
-	// one leaves every layout where it was (the row then draws nothing)
-	return CFG_getButtonHints() || CFG_getTabsShow();
+bool MenuTabs_topRowKept(void) {
+	return CFG_getPageTitle() || (stack && stack->count == 1 && MenuTabs_rowShown());
 }
 
 void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
-	(void)ow; // the status group stays in the top bar
-	// one tab left (the others hidden or empty): no row, a lone label has nothing to switch to; Layouts > Top row >
-	// Tabs hidden: none either (L1/R1 still switch tabs)
+	// one tab left (the others hidden or empty): no row, a lone label has nothing to switch to (the bar shows its name
+	// as a title); Layouts > Top row > Tabs hidden: none either (L1/R1 still switch tabs)
 	if (!MenuTabs_rowShown())
 		return;
 
-	// the row fills the bottom bar, over the hint bar's scrim
+	// on the top bar's line, over its eased fade, as a page title
 	int bar_h = BAR_HEIGHT;
+	int row_y = 0;
 	int row_h = bar_h;
-	int row_y = screen->h - bar_h;
 	int band_h = row_h;
-	static SDL_Surface* scrim = NULL;
-	SDL_Surface* sc = UI_getScrimAlpha(&scrim, screen->w, bar_h, 204);
-	if (sc)
-		UI_blitFade(sc, NULL, screen, 0, row_y);
-	int margin = Home_edgePx();									 // NX_EDGE_DP, as Home rounds it: in line with the Continue card's left, the tools' right
+	int margin = Home_edgePx();									 // NX_EDGE_DP, as Home rounds it: in line with the Continue card's left
 	int left = GameList_listShown() ? GameList_textX() : margin; // over a List: in line with its rows' text
 
 	int xs[MENU_TAB_COUNT], ws[MENU_TAB_COUNT];
@@ -690,35 +685,9 @@ void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 		f = font.medium;
 	int labels_w = layoutLabels(f, xs, ws);
 
-	// the hints on the right, each as its toggle allows: SELECT RECENT and START SEARCH while the labels still fit
-	// beside both (the Smart Pro S), else the first alone (the Bricks)
-	const char* hb[2] = {NULL, NULL};
-	const char* hl[2] = {NULL, NULL};
-	int nh = 0;
-	if (CFG_getShowRecentHint())
-		hb[nh] = "SELECT", hl[nh++] = "RECENT";
-	if (CFG_getShowSearchHint())
-		hb[nh] = "START", hl[nh++] = "SEARCH";
-	// the glyphs as tall as the labels' capitals (their visible text), not the hint bar's buttons
-	int glyph_h = glyphTop(font.tiny, 'H', TTF_FontAscent(font.tiny) * 7 / 10);
-	int hw[2] = {0, 0}, hints_w = 0;
-	for (int i = 0; i < nh; i++) {
-		hw[i] = GFX_blitButtonScaled((char*)hl[i], (char*)hb[i], NULL, 0, 0, glyph_h);
-		hints_w += hw[i] + SCALE1(BUTTON_MARGIN);
-	}
-	if (nh == 2 && screen->w - margin - hints_w - TAB_LABEL_GAP - left < labels_w) {
-		hints_w -= hw[1] + SCALE1(BUTTON_MARGIN); // no room: the first alone
-		nh = 1;
-	}
-	int right_limit = screen->w - margin - (nh ? hints_w + TAB_LABEL_GAP : 0);
+	// short of the status icons (ow: their group's width, wider while a volume or brightness change shows)
+	int right_limit = screen->w - ow - TAB_LABEL_GAP;
 	int band_w = right_limit - left;
-	if (nh) {
-		int hx = screen->w - margin - hints_w + SCALE1(BUTTON_MARGIN);
-		for (int i = 0; i < nh; i++) {
-			GFX_blitButtonScaled((char*)hl[i], (char*)hb[i], screen, hx, row_y + bar_h / 2, glyph_h);
-			hx += hw[i] + SCALE1(BUTTON_MARGIN);
-		}
-	}
 	if (band_w <= 0)
 		return;
 

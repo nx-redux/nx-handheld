@@ -540,10 +540,10 @@ int main(int argc, char* argv[]) {
 			else if (stack->count > 1)
 				// its name and place, made again every frame (the place follows the selection)
 				menu_title = listTitle(list_title, sizeof(list_title), list_count, sizeof(list_count));
-			else if (MenuTabs_count() <= 1)
-				menu_title = "NX Redux"; // a lone tab draws no row (MenuTabs_renderRow): the bar shows the name instead
+			else if (!MenuTabs_rowShown())
+				menu_title = MenuTabs_label(MenuTabs_current()); // one tab, or Tabs hidden: its name in the row's place
 			else
-				menu_title = NULL; // the root: the tab row is in the bottom bar, the top keeps the status icons
+				menu_title = NULL; // the root: the tab row takes the title's place
 			int ow;
 			if (currentScreen == SCREEN_GAMELIST || currentScreen == SCREEN_GAMESWITCHER) {
 				// an eased fade from the top edge replaces the bar's flat scrim: over the art, under the text
@@ -572,6 +572,8 @@ int main(int argc, char* argv[]) {
 							  : GameList_listShown()		   ? GameList_textX()
 															   : NX_DP(NX_MENU_GUTTER_DP);
 				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_x, false, over_art);
+				if (currentScreen == SCREEN_GAMELIST && stack->count == 1)
+					MenuTabs_renderRow(screen, ow); // before the capture below: a slide back to a root keeps the tabs
 			} else {
 				ow = UI_renderMenuBar(screen, menu_title);
 			}
@@ -595,9 +597,7 @@ int main(int argc, char* argv[]) {
 			} else {
 				GameSwitcher_readyList(); // the switcher's List: its selection's resume state (a no-op otherwise)
 				GameList_render(screen, lastScreen, show_setting, blackBG);
-				if (stack->count == 1)
-					MenuTabs_renderRow(screen, ow); // the root's tab row in the bottom bar (Layouts > Top row > Tabs)
-				RowView_renderExit(screen);			// B's fade out of a Backdrop game list: the whole frame toward black
+				RowView_renderExit(screen); // B's fade out of a Backdrop game list: the whole frame toward black
 				lastScreen = SCREEN_GAMELIST;
 			}
 

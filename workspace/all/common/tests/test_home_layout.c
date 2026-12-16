@@ -89,7 +89,7 @@ static void top_moves(void) {
 	// back LEFT to Continue, then RIGHT returns to the square left
 	assert(HomeLayout_move(&l, &f, HOME_DIR_LEFT) == HOME_MOVE_MOVED && f.top == 0);
 	assert(HomeLayout_move(&l, &f, HOME_DIR_RIGHT) == HOME_MOVE_MOVED && f.top == 2);
-	// past the right edge: the next tab; UP from the top square: nothing (the tab row is in the bottom bar)
+	// past the right edge: the next tab; UP from the top square: nothing (the tab row takes no focus)
 	assert(HomeLayout_move(&l, &f, HOME_DIR_RIGHT) == HOME_MOVE_EDGE_NEXT);
 	f.top = 1;
 	assert(HomeLayout_move(&l, &f, HOME_DIR_UP) == HOME_MOVE_STAY);
@@ -108,7 +108,7 @@ static void top_moves(void) {
 	assert(HomeLayout_move(&l, &f, HOME_DIR_DOWN) == HOME_MOVE_STAY && f.sec == HOME_SEC_TOP && f.top == 0);
 }
 
-// The tab row in the bottom bar: the strip in the top bar's row (its first baseline given), the top section under it.
+// Nothing else in the top bar's row: the strip there (its first baseline given), the top section under it.
 static void strip_in_bar(void) {
 	HomeLayout a, b;
 	HomeLayoutOpts o = {0};

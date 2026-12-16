@@ -3003,8 +3003,8 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 
 	SDL_Rect prev_clip;
 	SDL_GetClipRect(screen, &prev_clip);
-	// a hidden page title's row and hint bar stay open: what reaches into them still shows
-	int vis_top = CFG_getPageTitle() ? bar : 0, vis_bottom = MenuTabs_bottomBar() ? screen->h - bar : screen->h;
+	// an empty top row (no title, no tabs) and a hidden hint bar stay open: what reaches into them still shows
+	int vis_top = MenuTabs_topRowKept() ? bar : 0, vis_bottom = MenuTabs_bottomBar() ? screen->h - bar : screen->h;
 	SDL_SetClipRect(screen, &(SDL_Rect){0, vis_top, screen->w, vis_bottom - vis_top});
 	PadSize pad_box = Pad_rowBox((float)g.full_h); // 3.0 x 1.95 the logo slot's height
 	int pad_w = (int)(pad_box.w + 0.5f), pad_h = (int)(pad_box.h + 0.5f);

@@ -52,8 +52,8 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 		return 0;
 	total_w += SCALE1(BUTTON_MARGIN);
 
-	// Over UI_HINTBAR_MAX, or wider than the screen: the least needed go first (UI_hintDropRank: B, A, START,
-	// SELECT, MENU, Y, X, ...), never a hardware hint
+	// Over UI_HINTBAR_MAX, or wider than the screen: the least needed go first (UI_hintDropRank: B, A, MENU, Y,
+	// X, START, SELECT, ...), never a hardware hint
 	int room = dst->w - 2 * SCALE1(PADDING);
 	while (count > UI_HINTBAR_MAX || total_w > room) {
 		int d = UI_hintDropPick(buttons, keep, count);

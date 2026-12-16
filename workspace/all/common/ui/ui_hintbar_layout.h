@@ -15,10 +15,10 @@ static inline int UI_hintBarIconOffset(int bar_h, int icon_h) {
 #define UI_HINTBAR_MAX 4
 
 // A hint's place in the drop order when the bar is over UI_HINTBAR_MAX or wider than the screen: the lowest goes
-// first. B and A first (back and confirm, known without a label), then the shortcuts (START, SELECT), the menu and
-// the other face actions; -1 for none.
+// first. B and A first (back and confirm, known without a label), then the menu and the other face actions, the
+// main menu's SELECT RECENT and START SEARCH last (the hint bar is the only place they are named); -1 for none.
 static inline int UI_hintDropRank(const char* button) {
-	static const char* order[] = {"B", "A", "START", "SELECT", "MENU", "Y", "X"};
+	static const char* order[] = {"B", "A", "MENU", "Y", "X", "START", "SELECT"};
 	if (!button)
 		return -1;
 	for (int i = 0; i < (int)(sizeof(order) / sizeof(order[0])); i++)

@@ -2302,9 +2302,9 @@ static bool atRoot(void) {
 }
 
 // Top of the first row (no arrow gutter: the rows fade at an edge instead, LIST_FADE_DIV): game lists right under
-// their header; the main menu 12 dp below the tab row.
+// their header; the main menu 12 dp below the top bar (its tab row).
 static int listTopAt(bool root) {
-	int strip = BAR_HEIGHT; // the header / tab row (MenuTabs_renderRow's bar_h)
+	int strip = BAR_HEIGHT; // the header, or the tab row at a root
 	return root ? strip + NX_DP(12) : strip;
 }
 
@@ -2385,9 +2385,9 @@ static bool listInfoShown(void) {
 
 // How far a List's rows move down so they sit centred between what is over the first row and the bar's ink: the slot
 // runs to the info band's top, but a band with no line in it leaves the gap under the last row the larger. Over a
-// main-menu List (a tab's, or Home's under its strip) the 12 dp under the tab row or strip; over a game list its
-// title's baseline. Under, the tab labels' cap top at the root, else the hints' ink top (not the bar's edge: its own
-// padding would read as more gap). Half of the difference; the row count and pitch stay the slot's.
+// main-menu List (a tab's, or Home's under its strip) the 12 dp under the top bar or strip; over a game list its
+// title's baseline. Under, the hints' ink top (not the bar's edge: its own padding would read as more gap), or the
+// screen's bottom without a hint bar. Half of the difference; the row count and pitch stay the slot's.
 static int listShift(int list_top, bool root) {
 	// a game's info line may sit in the band (the hints hidden, the page's INFO shown): the rows stay clear of it;
 	// the tabs' rows never carry one
@@ -2397,9 +2397,7 @@ static int listShift(int list_top, bool root) {
 	InfoBandLayout l = listLayoutFrom(list_top, root, brickHomeList());
 	int screen_h = screen ? screen->h : FIXED_HEIGHT;
 	bool no_bar = !MenuTabs_bottomBar() && !info; // as listLayoutFrom: the rows run to the bottom edge
-	int bar_ink = root ? MenuTabs_rowInkTop(screen_h) : -1;
-	if (bar_ink < 0)
-		bar_ink = no_bar ? screen_h : screen_h - BAR_HEIGHT + InfoBand_hintInkTop(BAR_HEIGHT, SCALE1(BUTTON_SIZE));
+	int bar_ink = no_bar ? screen_h : screen_h - BAR_HEIGHT + InfoBand_hintInkTop(BAR_HEIGHT, SCALE1(BUTTON_SIZE));
 	int above = root ? NX_DP(12) : list_top - UI_pageTitleBaseline();
 	int below = bar_ink - (list_top + l.rows * l.row_h);
 	int shift = (below - above) / 2;
@@ -2523,8 +2521,8 @@ static struct {
 // page's INFO shown, a game with a shown part to show (renderInfoBand draws the line). The bar's scrim goes under it
 // only then; without a line the List runs to the bottom edge.
 static bool infoLineInBar(void) {
-	if (CFG_getButtonHints() || !listInfoShown() || (stack->count == 1 && MenuTabs_rowShown()))
-		return false; // at the root the tab row holds the bar
+	if (CFG_getButtonHints() || !listInfoShown())
+		return false;
 	Directory* list = shownList();
 	if (!list || list->entries->count <= 0 || list->selected < 0 || list->selected >= list->entries->count)
 		return false;
@@ -2619,9 +2617,8 @@ static void renderHintScrim(SDL_Surface* screen) {
 // The hint bar of a List or Grid screen (main-menu tabs and game lists): one copy of the pairs, the four-pair cap
 // and the START drop rule.
 static void renderHints(SDL_Surface* screen, IndicatorType show_setting) {
-	// Button hints hidden (Layouts > Button hints): no bar at all, a volume or brightness change included; at the
-	// root the tab row holds the bottom bar (its own SELECT RECENT)
-	if (!CFG_getButtonHints() || (stack->count == 1 && MenuTabs_rowShown()))
+	// Button hints hidden (Layouts > Button hints): no bar at all, a volume or brightness change included
+	if (!CFG_getButtonHints())
 		return;
 	int total = top->entries->count;
 	Entry* entry = total > 0 ? top->entries->items[top->selected] : NULL;
@@ -2913,11 +2910,11 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		GameSwitcher_renderListHints(screen); // the switcher's own (B BACK, Y REMOVE, A RESUME), as on Full screen
 	else if (sw_list && infoLineInBar())
 		renderHintScrim(screen); // a game's info line sits in the bar's row, as a game list's
-	else if (CFG_getButtonHints() && home_list && !MenuTabs_rowShown())
+	else if (CFG_getButtonHints() && home_list)
 		Home_renderListHints(screen); // Home's own (A RESUME / PLAY / the tool's name), as its Grid's and Carousel's
 	else if (CFG_getButtonHints())
 		renderHints(screen, show_setting);
-	else if ((stack->count > 1 || GameList_gamesRoot() || (home_list && !MenuTabs_rowShown())) && infoLineInBar())
+	else if ((stack->count > 1 || GameList_gamesRoot() || home_list) && infoLineInBar())
 		renderHintScrim(screen); // a game list, the Games tab and Home's List: a game's info line sits in the bar's row
 								 // (over its art); without one, and the other tabs: no shade
 
