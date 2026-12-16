@@ -1,5 +1,4 @@
-// The options menu's rows (nextui/menu_items_model.c): nx-mobile's groups PLAY, ORGANISE, SET UP, THIS PAGE in
-// sentence case (spec 2026-12-15-redesign-p1-options-lists-design.md §5).
+// The options menu's rows (nextui/menu_items_model.c): the groups PLAY, ORGANISE, SET UP, THIS PAGE in sentence case.
 #include "../../nextui/menu_items_model.h"
 #include <assert.h>
 #include <stdio.h>
@@ -117,16 +116,21 @@ static void empty_play_group_has_no_header(void) {
 	assert(rows[0].header && strcmp(rows[0].label, "Organise") == 0);
 }
 
-static void simple_mode_keeps_play_only(void) {
+static void simple_mode_keeps_play_and_refresh(void) {
 	MenuItemsInput in = game();
 	in.simple = true;
 	in.at_root = true;
 	in.hidden_tools = true;
 	build(&in);
-	const char* want[] = {"#Play", "Play from start", "Netplay"};
-	rows_are(want, 3, "simple");
+	const char* want[] = {"#Play", "Play from start", "Netplay", "#This page", "Refresh games"};
+	rows_are(want, 5, "simple at root");
 	in.can_resume = false;
 	in.netplay = false;
+	build(&in);
+	const char* refresh[] = {"#This page", "Refresh games"};
+	rows_are(refresh, 2, "simple at root, nothing to play");
+	in.at_root = false;
+	in.in_list = true;
 	build(&in);
 	assert(count == 0);
 }
@@ -276,7 +280,7 @@ int main(void) {
 	a_starts_fresh_offers_resume();
 	no_save_offers_neither();
 	empty_play_group_has_no_header();
-	simple_mode_keeps_play_only();
+	simple_mode_keeps_play_and_refresh();
 	home_hidden_drops_pin_rows();
 	pinned_game_unpins();
 	root_this_page_with_hidden_consoles();

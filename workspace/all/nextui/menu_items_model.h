@@ -1,10 +1,9 @@
 #ifndef MENU_ITEMS_MODEL_H
 #define MENU_ITEMS_MODEL_H
 
-// The main menu's options menu (MENU on a row, Home's focus or an empty page): nx-mobile's grouped, sentence-case
-// rows (spec 2026-12-15-redesign-p1-options-lists-design.md §5). The caller probes the entry (resume state, pins, the
-// emu pak's capability markers, the tabs) and this lays out the groups. Pure, host-tested
-// (common/tests/test_menu_items_model.c).
+// The main menu's options menu (MENU on a row, Home's focus or an empty page): grouped, sentence-case rows. The caller
+// probes the entry (resume state, pins, the emu pak's capability markers, the tabs) and this lays out the groups. Pure,
+// host-tested (common/tests/test_menu_items_model.c).
 
 #include <stdbool.h>
 
@@ -38,7 +37,7 @@ typedef struct {
 	bool can_resume;	 // the game has a save state (auto-resume slot)
 	bool a_resumes;		 // Settings > System > A resumes
 	bool netplay;		 // the game's emu pak ships the netplay marker
-	bool simple;		 // simple mode: only the PLAY group
+	bool simple;		 // simple mode: the PLAY group, and Refresh games on a tab's own page
 	bool home_visible;	 // the Home tab shows: pin rows are offered only then
 	bool pinned;		 // the row is pinned to Home
 	bool can_pin;		 // the row could be pinned (a game or a tool, and Home has room)
@@ -49,7 +48,7 @@ typedef struct {
 	bool at_root;		 // a tab's own page: THIS PAGE holds Layout, Refresh games and the hidden tabs
 	// a hidden tab whose list can be pushed (at_root only)
 	bool hidden_games, hidden_consoles, hidden_collections, hidden_tools;
-	// Beyond the brief's fields:
+
 	bool is_tool;		// a tool pak: its pin rows use the tool ids (20 / 21)
 	bool is_collection; // a Collections-tab row: Rename and Delete under ORGANISE
 	bool in_list;		// a pushed list (a console's games, Search, a collection): THIS PAGE holds Layout alone
