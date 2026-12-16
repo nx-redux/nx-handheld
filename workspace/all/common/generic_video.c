@@ -118,6 +118,7 @@ static struct VID_Context {
 	SDL_Texture* overlay;
 	SDL_Surface* screen;
 	SDL_GLContext gl_context;
+	bool software; // the software renderer (the desktop build's, offscreen): spriteCopy
 
 	GFX_Renderer* blit; // yeesh
 	int width;
@@ -1100,6 +1101,7 @@ SDL_Surface* PLAT_initVideo(void) {
 	SDL_SetRenderDrawBlendMode(vid.renderer, SDL_BLENDMODE_BLEND);
 	SDL_RendererInfo info;
 	SDL_GetRendererInfo(vid.renderer, &info);
+	vid.software = (info.flags & SDL_RENDERER_SOFTWARE) != 0;
 	LOG_info("Current render driver: %s\n", info.name);
 	// print texture formats
 	LOG_info("Supported texture formats:\n");
@@ -1965,6 +1967,31 @@ void PLAT_textureRefresh(SDL_Surface* s) {
 		SDL_UpdateTexture((SDL_Texture*)s->userdata, NULL, s->pixels, s->pitch);
 }
 
+// One axis of cutting a copy to its visible span [v, v + vl): the source's offset *so and length *sl from the
+// destination's dd and dl (exact on an axis the copy doesn't scale).
+static void cutAxis(int* so, int* sl, int dd, int dl, int v, int vl) {
+	int a = (v - dd) * *sl / dl, b = ((v + vl - dd) * *sl + dl - 1) / dl;
+	*so += a, *sl = b - a;
+}
+
+// A sprite's copy to d, clipped to clip (output px). The software renderer loses a texture for good once it scales a
+// copy its clip cuts (SDL3's SDL_BlitSurfaceClippedScaled offsets the pixels of the texture's surface, which its first
+// blit RLE-encoded: none, and none after), so there a scaled copy is cut to the clip here instead.
+static void spriteCopy(SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect* d, const SDL_Rect* clip) {
+	SDL_Rect s = {0, 0, 0, 0}, v;
+	if (src)
+		s = *src;
+	else
+		SDL_QueryTexture(tex, NULL, NULL, &s.w, &s.h);
+	if (vid.software && (s.w != d->w || s.h != d->h) && SDL_IntersectRect(d, clip, &v) && !SDL_RectEquals(&v, d)) {
+		cutAxis(&s.x, &s.w, d->x, d->w, v.x, v.w);
+		cutAxis(&s.y, &s.h, d->y, d->h, v.y, v.h);
+		SDL_RenderCopy(vid.renderer, tex, &s, &v);
+		return;
+	}
+	SDL_RenderCopy(vid.renderer, tex, src, d);
+}
+
 // One sprite's copy under the scroll fade: its rows (inside clip c, output px) in runs of one alpha, each run's rows
 // clipped out and drawn at the sprite's alpha times what the fade keeps of them (UI_scrollFadeKeep, its band's rows in
 // screen px scaled by sy); a run kept at 0 is skipped. Only the few sprites reaching into a band (an edge row's text,
@@ -1992,7 +2019,7 @@ static void drawSpriteFaded(const Sprite* s, const SDL_Rect* d, const SDL_Rect* 
 			SDL_Rect r = {c->x, y, c->w, run_end - y};
 			SDL_RenderSetClipRect(vid.renderer, &r);
 			SDL_SetTextureAlphaMod(s->tex, a);
-			SDL_RenderCopy(vid.renderer, s->tex, s->has_src ? &s->src : NULL, d);
+			spriteCopy(s->tex, s->has_src ? &s->src : NULL, d, &r);
 		}
 		y = run_end;
 	}
@@ -2039,7 +2066,7 @@ static void drawSpriteList(const Sprite* list, int count, bool faded) {
 			spriteInFade(&d, s->has_clip ? &c : &whole, sy))
 			drawSpriteFaded(s, &d, s->has_clip ? &c : &whole, sy);
 		else
-			SDL_RenderCopy(vid.renderer, s->tex, s->has_src ? &s->src : NULL, &d);
+			spriteCopy(s->tex, s->has_src ? &s->src : NULL, &d, s->has_clip ? &c : &whole);
 		if (tinted)
 			SDL_SetTextureColorMod(s->tex, 255, 255, 255);
 		if (s->opaque)
