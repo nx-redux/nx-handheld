@@ -50,6 +50,11 @@ float UI_easedFadeAlpha(float edge, float t, float power) {
 	return edge * k * k * k;
 }
 
+float UI_smoothFadeAlpha(float edge, float t) {
+	t = clamp01(t);
+	return edge * t * t * (3 - 2 * t);
+}
+
 float UI_linearHoldFadeAlpha(float edge, float y_from_bottom, float band_h, float hold) {
 	if (y_from_bottom <= hold)
 		return edge;

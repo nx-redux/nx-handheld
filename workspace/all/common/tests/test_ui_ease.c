@@ -46,11 +46,21 @@ static void linear_hold_fade(void) {
 	assert(near(UI_linearHoldFadeAlpha(0.8f, 25, 20, 2), 0.0f, 1e-5f));
 }
 
+static void smooth_fade(void) {
+	assert(near(UI_smoothFadeAlpha(0.9f, 0), 0, 1e-5f));
+	assert(near(UI_smoothFadeAlpha(0.9f, 1), 0.9f, 1e-5f));
+	assert(near(UI_smoothFadeAlpha(0.9f, 0.5f), 0.45f, 1e-5f));
+	assert(near(UI_smoothFadeAlpha(0.9f, 0.25f), 0.140625f, 1e-5f));
+	assert(near(UI_smoothFadeAlpha(0.9f, -1), 0, 1e-5f)); // clamped
+	assert(near(UI_smoothFadeAlpha(0.9f, 2), 0.9f, 1e-5f));
+}
+
 int main(void) {
 	bezier_endpoints_and_monotone();
 	bezier_known_points();
 	eased_fade();
 	linear_hold_fade();
+	smooth_fade();
 	printf("test_ui_ease: ok\n");
 	return 0;
 }

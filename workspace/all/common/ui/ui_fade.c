@@ -9,13 +9,14 @@
 #define FADE_SLOTS 6
 
 typedef enum { FADE_EASED = 1,
-			   FADE_BAND } FadeKind;
+			   FADE_BAND,
+			   FADE_SMOOTH } FadeKind;
 
 typedef struct {
 	FadeKind kind; // 0 = empty slot
 	int w, h;
 	float edge;
-	float param; // eased: power, band: hold
+	float param; // eased: power, band: hold, smooth: 0
 	bool dark_at_top;
 	SDL_Surface* surface;
 	unsigned last_use;
@@ -86,6 +87,24 @@ SDL_Surface* UI_easedFadeSurface(int w, int h, float edge, float power, bool dar
 		fillRow(s, row, UI_easedFadeAlpha(edge, (float)dist / span, power));
 	}
 	storeSlot(FADE_EASED, w, h, edge, power, dark_at_top, s);
+	return s;
+}
+
+SDL_Surface* UI_smoothFadeSurface(int w, int h, float edge, bool dark_at_top) {
+	if (w <= 0 || h <= 0)
+		return NULL;
+	SDL_Surface* s = findSlot(FADE_SMOOTH, w, h, edge, 0, dark_at_top);
+	if (s)
+		return s;
+	s = createFade(w, h);
+	if (!s)
+		return NULL;
+	float span = (float)(h > 1 ? h - 1 : 1);
+	for (int row = 0; row < h; row++) {
+		int dist = dark_at_top ? h - 1 - row : row;
+		fillRow(s, row, UI_smoothFadeAlpha(edge, (float)dist / span));
+	}
+	storeSlot(FADE_SMOOTH, w, h, edge, 0, dark_at_top, s);
 	return s;
 }
 

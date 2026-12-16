@@ -15,4 +15,7 @@ float UI_easedFadeAlpha(float edge, float t, float power);
 // edge while y_from_bottom <= hold, then linear down to 0 at band_h.
 float UI_linearHoldFadeAlpha(float edge, float y_from_bottom, float band_h, float hold);
 
+// edge x smoothstep(t) (3t^2 - 2t^3), t clamped to [0, 1], 0 at the clear end: no visible edge at either end.
+float UI_smoothFadeAlpha(float edge, float t);
+
 #endif // UI_EASE_H

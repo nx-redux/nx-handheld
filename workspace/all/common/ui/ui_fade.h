@@ -5,10 +5,13 @@
 #include "sdl.h"
 
 // Cached black ARGB8888 gradient surfaces (blend mode BLEND) for scrims and fades.
-// The cache owns every surface: callers never free them. 6 LRU slots shared by both kinds.
+// The cache owns every surface: callers never free them. 6 LRU slots shared by every kind.
 
 // Per-row alpha UI_easedFadeAlpha(edge, dist / (h - 1), power), dist = rows from the dark edge.
 SDL_Surface* UI_easedFadeSurface(int w, int h, float edge, float power, bool dark_at_top);
+
+// Per-row alpha UI_smoothFadeAlpha(edge, dist / (h - 1)), dist = rows from the clear edge.
+SDL_Surface* UI_smoothFadeSurface(int w, int h, float edge, bool dark_at_top);
 
 // Info band: dark at the bottom, per-row alpha UI_linearHoldFadeAlpha(edge, h - 1 - row, h - 1, hold).
 SDL_Surface* UI_bandFadeSurface(int w, int h, float edge, int hold);
