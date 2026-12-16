@@ -29,7 +29,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define GS_SCRIM_ALPHA 230 // the switcher's hint bar: 90%
+#define GS_SCRIM_ALPHA UI_MENU_BAR_ALPHA // the switcher's hint bar: 90%
 
 // Full screen's header (2026-10-12, as nx-mobile draws it: the title well over its console line): the game's name
 // in white, the console and "i / n" under it in grey, smaller

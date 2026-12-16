@@ -11,6 +11,7 @@
 #include "defines.h"
 #include "imgloader.h" // screen
 #include "menuart.h"
+#include "ui_buttonhintbar.h" // UI_MENU_BAR_ALPHA
 #include "ui_fade.h"
 #include "ui_font.h"
 #include "ui_list.h"
@@ -248,12 +249,12 @@ static SDL_Surface* buildBlock(bool tall, int w, int h, int fill_h, int text_off
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 0, 0, 0, 0));
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 
-	// the fade: ground at 80% across the 2 dp above the hint bar's top, linear to 0 at the band's top; below the
-	// bar's top (the band reaches into it) nothing, the bar's own 80% shows. A fill that reaches the band's
-	// bottom (no bar under it) holds the 80% from the text line down instead, or light art would show through under
-	// the text; not while an info line sits below the band (tall: the block then reached the screen's bottom).
+	// the fade: ground at the bottom row's 90% across the 2 dp above the hint bar's top, linear to 0 at the band's
+	// top; below the bar's top (the band reaches into it) nothing, the bar's own 90% shows. A fill that reaches the
+	// band's bottom (no bar under it) holds the 90% from the text line down instead, or light art would show through
+	// under the text; not while an info line sits below the band (tall: the block then reached the screen's bottom).
 	int hold = fill_h >= h && !tall ? h - text_off : NX_DP(2);
-	SDL_Surface* fade = fill_h > 0 ? UI_bandFadeSurface(w, fill_h, 0.8f, hold) : NULL;
+	SDL_Surface* fade = fill_h > 0 ? UI_bandFadeSurface(w, fill_h, UI_MENU_BAR_ALPHA / 255.0f, hold) : NULL;
 	if (fade) // onto the clear block: its own pixels, copied (no blend)
 		UI_fillFade(fade, NULL, s, 0, 0);
 	unpremultiply(s); // once per content change (the block is cached)

@@ -2627,10 +2627,10 @@ void GameList_renderInfoLayer(void) {
 	renderInfoBand();
 }
 
-// Button hints hidden, on a game list's List: the hint bar's 80% scrim alone, no hints (a game's info line sits in it)
+// Button hints hidden, on a game list's List: the hint bar's 90% scrim alone, no hints (a game's info line sits in it)
 static void renderHintScrim(SDL_Surface* screen) {
 	static SDL_Surface* scrim = NULL;
-	SDL_Surface* s = UI_getScrimAlpha(&scrim, screen->w, BAR_HEIGHT, 204);
+	SDL_Surface* s = UI_getScrimAlpha(&scrim, screen->w, BAR_HEIGHT, UI_MENU_BAR_ALPHA);
 	if (s) // black at one alpha: the row darkening, not SDL's per-pixel blend (~2 ms a frame on the Brick)
 		UI_blitFade(s, NULL, screen, 0, UI_buttonHintBarTop(screen->h));
 }
@@ -2691,7 +2691,7 @@ static void renderHints(SDL_Surface* screen, IndicatorType show_setting) {
 	// past four (or the screen's width) the bar drops the least needed itself, B BACK first (UI_hintDropRank); over a
 	// List its first hint starts in line with the rows' text, over the Grid, Carousel and Minimal at the bar's padding
 	if (right_pairs[0])
-		UI_renderButtonHintBarAt(screen, right_pairs, 204,
+		UI_renderButtonHintBarAt(screen, right_pairs, UI_MENU_BAR_ALPHA,
 								 GameList_listShown() ? GameList_textX() : SCALE1(PADDING) + SCALE1(BUTTON_MARGIN));
 }
 
@@ -2922,8 +2922,8 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		list_art_waiting = false;
 	}
 
-	// after the controller art: its bottom reaches into the hint bar, and blitted over the bar's 80% scrim it showed
-	// undimmed there, a hard edge under the band's fade (which ends at the bar's 80%)
+	// after the controller art: its bottom reaches into the hint bar, and blitted over the bar's 90% scrim it showed
+	// undimmed there, a hard edge under the band's fade (which ends at the bar's 90%)
 	if (sw_list && CFG_getButtonHints())
 		GameSwitcher_renderListHints(screen); // the switcher's own (B BACK, Y REMOVE, A RESUME), as on Full screen
 	else if (sw_list && infoLineInBar())
