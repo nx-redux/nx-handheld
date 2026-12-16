@@ -45,8 +45,10 @@ bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m) {
 	m->font_h = TTF_FontHeight(m->font);
 	m->ascent = TTF_FontAscent(m->font);
 	m->pitch = b->pitch;
-	// the ink's outline sits at half opacity at most: a hairline under that is lost on black
-	m->outline = NX_DP(1) < 1 ? 1 : NX_DP(1);
+	// a 1 dp stroke: the font's outline is a radius, so half a dp each side of the glyph's edge
+	m->outline = (int)lroundf(NX_DP(1) / 2.0f);
+	if (m->outline < 1)
+		m->outline = 1;
 	m->gap = 0;
 	return true;
 }

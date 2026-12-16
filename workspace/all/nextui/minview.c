@@ -155,8 +155,7 @@ static float transitionAlpha(int i, int sel, int k, int* rise) {
 	return a;
 }
 
-// Name i on its line: the outline on the ladder giving way to the solid as it fills, the solid grown from its top
-// left.
+// Name i on its line: the outline on the ladder giving way to the solid as it fills, grown from its top left.
 static void drawName(SDL_Surface* dst, int i, float p, int sel, int k, const SDL_Rect* clip) {
 	int rise;
 	float ta = transitionAlpha(i, sel, k, &rise);
@@ -167,11 +166,14 @@ static void drawName(SDL_Surface* dst, int i, float p, int sel, int k, const SDL
 	float fill = MinBody_fill(i, p, true);
 	float scale = MinBody_scale(i, p, true);
 	int x = body.x - m.outline, y = nameY(i, p) + rise - m.outline;
-	MinDraw_blit(s->outline, (SDL_Rect){x, y, 0, 0}, a * (1.0f - fill), clip, 255, sprites, dst);
-	if (s->solid)
-		MinDraw_blit(s->solid,
-					 (SDL_Rect){x, y, (int)lroundf(s->solid->w * scale), (int)lroundf(s->solid->h * scale)}, a * fill,
-					 clip, 255, sprites, dst);
+	// both copies at the grow: mid-move they show together, and an unscaled outline would double the name's end
+	SDL_Surface* copies[2] = {s->outline, s->solid};
+	float alphas[2] = {a * (1.0f - fill), a * fill};
+	for (int c = 0; c < 2; c++)
+		if (copies[c])
+			MinDraw_blit(copies[c],
+						 (SDL_Rect){x, y, (int)lroundf(copies[c]->w * scale), (int)lroundf(copies[c]->h * scale)},
+						 alphas[c], clip, 255, sprites, dst);
 }
 
 static void morphFree(void) {

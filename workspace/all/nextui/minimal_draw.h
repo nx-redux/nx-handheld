@@ -36,7 +36,8 @@ typedef struct {
 // False when the font isn't there.
 bool MinDraw_metrics(MinMetrics* m);
 // From the body: font UIFont_getPx(name_px, true), grown UIFont_getPx(grown_px, true), pitch b->pitch, outline
-// NX_DP(1) (at least 1), gap 0. False when a font isn't there.
+// NX_DP(1) / 2 rounded (at least 1: the font's outline radius for a 1 dp stroke), gap 0. False when a font isn't
+// there.
 bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m);
 
 int MinDraw_textW(TTF_Font* f, const char* text);
