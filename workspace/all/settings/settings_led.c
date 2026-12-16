@@ -304,29 +304,29 @@ static void led_build_zone_page(int zone_idx, const char* title) {
 	int idx = 0;
 
 	zone_items[zone_idx][idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Effect", "LED light effect",
+		"Effect", "",
 		effect_names, LED_EFFECT_MAX, effect_values,
 		zone_get_effect[zone_idx], zone_set_effect[zone_idx], NULL);
 
 	zone_items[zone_idx][idx++] = (SettingItem)ITEM_COLOR_INIT(
-		"Color", "LED color",
+		"Color", "",
 		color_labels, COLOR_COUNT, (int*)color_values,
 		zone_get_color[zone_idx], zone_set_color[zone_idx], NULL);
 
 	zone_items[zone_idx][idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Speed", "Animation speed",
+		"Speed", "How fast the effect moves.",
 		speed_labels, SPEED_LABEL_COUNT, speed_values,
 		zone_get_speed[zone_idx], zone_set_speed[zone_idx], NULL);
 
-	const char* brightness_name = led_per_zone_brightness ? "Brightness" : "Brightness (All LEDs)";
+	const char* brightness_name = led_per_zone_brightness ? "Brightness" : "Brightness (all LEDs)";
 	zone_items[zone_idx][idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		brightness_name, "LED brightness level",
+		brightness_name, "",
 		led_brightness_labels, LED_BRIGHTNESS_LABEL_COUNT, led_brightness_values,
 		zone_get_brightness[zone_idx], zone_set_brightness[zone_idx], NULL);
 
-	const char* inbrightness_name = led_per_zone_brightness ? "Info Brightness" : "Info Brightness (All LEDs)";
+	const char* inbrightness_name = led_per_zone_brightness ? "Info brightness" : "Info brightness (all LEDs)";
 	zone_items[zone_idx][idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		inbrightness_name, "LED brightness during charging/low battery",
+		inbrightness_name, "While charging or on low battery.",
 		led_brightness_labels, LED_BRIGHTNESS_LABEL_COUNT, led_brightness_values,
 		zone_get_inbrightness[zone_idx], zone_set_inbrightness[zone_idx], NULL);
 

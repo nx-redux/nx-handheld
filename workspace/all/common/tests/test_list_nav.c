@@ -63,6 +63,30 @@ static void test_window(void) {
 	assert(ListNav_window(5, 2, 0, 20, 40, 32, is_header, g, &visible) == 2 && visible == 0);
 }
 
+// The window with the selection kept one row clear of an edge with rows beyond it (the scroll fades), from 3 rows a
+// band; at the list's ends the row may sit on the edge.
+static void test_window_keep_clear(void) {
+	void* none = (void*)NONE;
+	int visible = -1;
+	// 20 rows of 40 in 280 px: 7 a page
+	assert(ListNav_windowKeepClear(20, 0, 0, 280, 40, 32, is_header, none, &visible) == 0 && visible == 7);
+	assert(ListNav_windowKeepClear(20, 6, 0, 280, 40, 32, is_header, none, &visible) == 1); // one clear below
+	assert(ListNav_windowKeepClear(20, 5, 0, 280, 40, 32, is_header, none, &visible) == 0); // already clear
+	assert(ListNav_windowKeepClear(20, 19, 0, 280, 40, 32, is_header, none, &visible) == 13 && visible == 7);
+	assert(ListNav_windowKeepClear(20, 5, 5, 280, 40, 32, is_header, none, &visible) == 4); // one clear above
+	assert(ListNav_windowKeepClear(20, 1, 5, 280, 40, 32, is_header, none, &visible) == 0);
+	// two rows a page: plain keep-in-view
+	assert(ListNav_windowKeepClear(20, 3, 0, 80, 40, 32, is_header, none, &visible) == 2 && visible == 2);
+	// headers: rows header(30), a, b, header(40), c in 120 px
+	void* g = (void*)GROUPED;
+	// b with the header below it kept in view: a, b, header
+	assert(ListNav_windowKeepClear(5, 2, 0, 120, 40, 32, is_header, g, &visible) == 1 && visible == 3);
+	// the last row may sit on the edge
+	assert(ListNav_windowKeepClear(5, 4, 1, 120, 40, 32, is_header, g, &visible) == 2 && visible == 3);
+	// up onto a group's first row: its header comes along
+	assert(ListNav_windowKeepClear(5, 1, 2, 120, 40, 32, is_header, g, &visible) == 0 && visible == 3);
+}
+
 static void test_clamp(void) {
 	int sel = 5, scroll = 4;
 	ListNav_clampSelection(3, &sel, &scroll); // the list shrank below the selection
@@ -78,6 +102,7 @@ static void test_clamp(void) {
 int main(void) {
 	test_steps();
 	test_window();
+	test_window_keep_clear();
 	test_clamp();
 	printf("test_list_nav: OK\n");
 	return 0;

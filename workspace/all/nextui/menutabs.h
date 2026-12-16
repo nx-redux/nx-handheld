@@ -22,13 +22,21 @@ void MenuTabs_dropCached(MenuTabId id);
 // Menu_quit: free the parked roots.
 void MenuTabs_quit(void);
 bool MenuTabs_isVisible(MenuTabId id);
-// The root context menu offers `id` (Consoles, Collections or Tools) as a list pushed over the current tab: the tab is
-// hidden, has something to list, and simple mode is off.
+// The root context menu offers `id` (Games, Consoles, Collections or Tools) as a list pushed over the current tab: the
+// tab is hidden, has something to list, and simple mode is off.
 bool MenuTabs_pushable(MenuTabId id);
 const char* MenuTabs_path(MenuTabId id);			 // the stack[0] path for a tab
 MenuTabId MenuTabs_forPathVisible(const char* path); // MenuTabs_forPath, then Home
-// The tab's main menu style category (MENU_CAT_* in config.h), or -1 for Home.
+// MenuTabs_styleCategory for the tabs without a main menu style of their own: Home draws itself; the Games tab is a game
+// list, drawn in Layouts > Game list layout with the game lists' art, buttons and MENU (it stays a tab root for the
+// tab row, L1/R1 and LEFT/RIGHT).
+#define MENU_TAB_CAT_HOME (-1)
+#define MENU_TAB_CAT_GAME_LISTS (-2)
+// The tab's main menu style category (MENU_CAT_* in config.h), else MENU_TAB_CAT_HOME or MENU_TAB_CAT_GAME_LISTS: test
+// for those by name, never by < 0.
 int MenuTabs_styleCategory(MenuTabId id);
+// The tab's root is a game list (MENU_TAB_CAT_GAME_LISTS: the Games tab).
+bool MenuTabs_listsGames(MenuTabId id);
 // Make `id` current with its root at stack[0], replacing the whole stack and setting `top`. The outgoing root is
 // parked and id's parked root reused (re-windowed for today's row count); with none parked a fresh Directory is
 // built on the tab's remembered selection.
@@ -48,6 +56,9 @@ void MenuTabs_reload(int keep_selected, unsigned what);
 // to tell a tab change from a push/pop; per-list caches key on Directory.serial (which also changes on a
 // push, pop or openDirectory stack rebuild) alongside it.
 unsigned MenuTabs_generation(void);
+// A layout changed under the current page (the Layout panel): a new generation, so every view's state resets as for a
+// fresh root, the stack and the selection kept.
+void MenuTabs_layoutChanged(void);
 // The next MenuTabs_saveState records that the launch came from Home itself (Continue or a pin):
 // boot then reopens Home even when the ROM belongs to another tab. Call only right before Entry_open:
 // Entry_open clears the mark when it returns, whether or not anything launched.
@@ -55,8 +66,8 @@ void MenuTabs_markHomeLaunch(void);
 // Drop a pending mark (Entry_open calls this last, so a mark never outlives its own open).
 void MenuTabs_clearHomeLaunch(void);
 // saveLast() hook: write the current tab key to MENU_TAB_PATH ("home\nlaunch\n" after
-// MenuTabs_markHomeLaunch while on Home; "<tab>\n<pushed>\n" from a hidden tab's list (consoles, collections
-// or tools) pushed over <tab>).
+// MenuTabs_markHomeLaunch while on Home; "<tab>\n<pushed>\n" from a hidden tab's list (games, consoles,
+// collections or tools) pushed over <tab>).
 // Clears the mark.
 void MenuTabs_saveState(void);
 // MENU_TAB_PATH carries a launch from Home itself (the "launch" line): loadLast then only reselects Home's row.
@@ -70,11 +81,13 @@ MenuTabId MenuTabs_initialTab(const char* last_path);
 // SEARCH hints. It takes no focus: the tabs switch by L1/R1, and by LEFT/RIGHT where the layout passes them on (the
 // List root, Minimal, a vertical stack, the edges of Home and the Carousel).
 void MenuTabs_renderRow(SDL_Surface* screen, int ow);
-// The root shows the tab row (more than one tab, Layouts > Bottom bar on): it holds the bottom bar, so the root's
-// content keeps clear of it and draws no hint bar of its own.
+// The root shows the tab row (more than one tab, Layouts > Top row > Tabs shown): it holds the bottom bar, so the
+// root's content keeps clear of it and draws no hint bar of its own.
 bool MenuTabs_rowShown(void);
-// The bottom bar is taken (Layouts > Bottom bar): by the tab row at the root, the hint bar elsewhere. Content that runs
-// to the bottom edge without a bar stops above it.
+// The bottom bar's row is kept: Layouts > Top row > Tabs or Button hints shows. The settings alone decide it (not the
+// tab count), one rule for every page, so a list keeps its room going in and out and when tabs come and go (with the
+// tabs alone shown, a game list's row stays, holding its info line). Content that runs to the bottom edge without a
+// bar stops above it.
 bool MenuTabs_bottomBar(void);
 // The tab labels' cap top (px) on a screen_h tall screen: where the row's visible text starts; -1 with no row shown.
 int MenuTabs_rowInkTop(int screen_h);

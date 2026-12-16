@@ -106,8 +106,8 @@ static float litAmount(int index) {
 
 static bool grid_sprites; // this frame draws GPU sprites (defined with the tile drawing, below)
 
-// The Consoles tab in Grid (Layouts > Top bar shown): the selected console's name in the top bar's row, where a
-// page title sits, its "N games" under it; the tiles show the logo alone (TileSpec.no_count).
+// The Consoles tab in Grid (Layouts > Top row > Page title shown): the selected console's name in the top bar's row,
+// where a page title sits, its "N games" under it; the tiles show the logo alone (TileSpec.no_count).
 static bool consoleHeader(void) {
 	return stack && stack->count == 1 && GameList_lookTab() == MENU_TAB_CONSOLES && CFG_getPageTitle();
 }
@@ -119,12 +119,13 @@ static TTF_Font* headerCountFont(void) {
 
 // The header's lines (px): the name's top (centred on the top bar, as a page title), the count's top under it, and the
 // body's top under the count (never above the bar's bottom). Without the header: the bar's bottom.
-// A game list's Grid (Layouts > Top bar and Extra info shown): the selected game's play time and achievements move
-// off its tile into the top bar's rows, two lines at most (kept whether or not the game fills them, so the tiles don't
-// move): with achievements, "Today - 1h 27m · 0 of 92" then "Next: …" in place of the page title (the console's
-// name); without, the title then the time.
+// A game list's Grid (Layouts > Top row > Page title shown, and Games > INFO Achievements or Play time): the selected
+// game's play time and achievements move off its tile into the top bar's rows, two lines at most (kept whether or not
+// the game fills them, so the tiles don't move): with achievements, "Today - 1h 27m · 0 of 92" then "Next: …" in place
+// of the page title (the console's name); without, the title then the time. Each part follows its own INFO toggle.
 static bool gameHeader(void) {
-	return stack && stack->count > 1 && GameList_lookTab() < 0 && CFG_getPageTitle() && CFG_getExtraInfo();
+	return stack && stack->count > 1 && GameList_lookTab() < 0 && CFG_getPageTitle() &&
+		   GameInfo_pageShows(INFO_PAGE_GAMES);
 }
 
 // The selected game's segments for the header (time, "n of m", "Next: …"; 0 without any), *ra when it has
@@ -135,7 +136,8 @@ static int headerSegments(int sel, InfoSeg segs[3], bool* ra) {
 		return 0;
 	Entry* e = top->entries->items[sel];
 	GameInfo info;
-	if (RowView_kindFor(sel, e) != TILE_GAME || !GameInfo_get(e->path, &info) || !(info.has_time || info.has_ra))
+	if (RowView_kindFor(sel, e) != TILE_GAME || !GameInfo_get(e->path, &info) ||
+		!GameInfo_forPage(INFO_PAGE_GAMES, &info))
 		return 0;
 	*ra = info.has_ra && info.total > 0;
 	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
@@ -179,8 +181,9 @@ static void drawGameHeader(SDL_Surface* screen, int sel) {
 	bool ra;
 	int n = headerSegments(sel, segs, &ra);
 	if (n <= 0)
-		return;								   // the title alone (nextui.c draws it)
-	if (ra && segs[0].kind != INFO_SEG_TIME) { // no play time yet: the console's name leads the first line
+		return; // the title alone (nextui.c draws it)
+	// no play time yet: the console's name leads the first line (Layouts > Games > PAGE TITLE: Name shown)
+	if (ra && segs[0].kind != INFO_SEG_TIME && CFG_getTitleName()) {
 		char* name = top->name;
 		trimSortingMeta(&name);
 		memmove(segs + 1, segs, n * sizeof(InfoSeg));
@@ -285,8 +288,8 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 	int fit_cols = root && tab == MENU_TAB_TOOLS ? 0 : panel_cols;
 	float size = root && !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
 	float top_dp = headerLayout(NULL, NULL) / pd; // under the Consoles header, else the bar
-	// Layouts > Bottom bar hidden: the rows run down to the side margin's distance from the edge (the layout keeps its
-	// own NX_BOTTOM_GAP_DP under them: 16 dp in all)
+	// No bottom bar (MenuTabs_bottomBar): the rows run down to the side margin's distance from the edge (the layout
+	// keeps its own NX_BOTTOM_GAP_DP under them: 16 dp in all)
 	float bottom_dp = MenuTabs_bottomBar() ? BAR_DP : NX_EDGE_DP - NX_BOTTOM_GAP_DP;
 	GridLayout_computeFit(sw, top_dp, sh - top_dp - bottom_dp, n, mul, 1.0f, size, fit_cols, g);
 }
@@ -295,10 +298,12 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 // Tiles (their kinds: rowview.c's per-list cache, RowView_syncKinds / RowView_kindFor)
 
 // The count-only info (time, "n of m") of a game tile. Requests it when it isn't ready (latest request wins: call
-// it for the tile that matters most last). None with Layouts > Extra info hidden: the name alone.
+// it for the tile that matters most last). Each part follows Layouts > Games > INFO (Play time, Achievements); both
+// hidden: the name alone.
 static int gameInfo(Entry* e, InfoSeg segs[3]) {
 	GameInfo info;
-	if (!CFG_getExtraInfo() || !GameInfo_get(e->path, &info) || !(info.has_time || info.has_ra))
+	if (!GameInfo_pageShows(INFO_PAGE_GAMES) || !GameInfo_get(e->path, &info) ||
+		!GameInfo_forPage(INFO_PAGE_GAMES, &info))
 		return 0;
 	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
 							 info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
@@ -626,7 +631,7 @@ static void tileSpec(int i, int tw, int th, float scale, TileSpec* t, char logo[
 	} else if (kind == TILE_GAME) {
 		SDL_Surface* pic = NULL;
 		HomeArtState st = HomeArt_pin(e->path, tw, th, 0, &pic); // valid until the next HomeArt_* call
-		unsigned gen = HomeArt_lastGen();						 // read at once: changes after HomeArt_forget (Fetch artwork)
+		unsigned gen = HomeArt_lastGen();						 // read at once: changes after HomeArt_forget (Fetch art)
 		if (st == HOMEART_READY && pic) {
 			t->picture = pic; // its screenshot, or its abstract picture (HomeArt_pin's fallback)
 			t->picture_gen = gen;
@@ -940,8 +945,10 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 	}
 	// A main-menu tab (a short list): every tile's plain look, then its lit one (with its count), nearest first, while
 	// the grid is still, so a move only ever reuses composed tiles (a compose costs about a frame). A game list is too
-	// long for that: its neighbours only.
-	if (!more && stack->count == 1 && n <= MAIN_MENU_PRECOMPOSE && !slide_tw.active && !lit_tw.active) {
+	// long for that: its neighbours only. The Games tab's root is a game list (lookTab -1): pinning every game's picture
+	// here would evict the shown tiles' pictures from HomeArt's pool each pass, leaving them loading for good.
+	if (!more && stack->count == 1 && GameList_lookTab() >= 0 && n <= MAIN_MENU_PRECOMPOSE && !slide_tw.active &&
+		!lit_tw.active) {
 		for (int lit = 0; lit <= 1 && !more; lit++) {
 			for (int d = 0; d < n && !more; d++) {
 				for (int side = -1; side <= 1 && !more; side += 2) {

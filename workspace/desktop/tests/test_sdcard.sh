@@ -209,9 +209,11 @@ run_suite() {
 	mkdir -p "$fake/.cache/misans"
 	ln -s "$REPO/skeleton" "$fake/skeleton"
 	echo F1 > "$fake/.cache/misans/font1.ttf"
+	echo FR > "$fake/.cache/misans/font1-regular.ttf"
 	echo FA > "$fake/.cache/misans/font1-arabic.ttf"
 	"$SDCARD" "$w/pf" tg5040 "$fake" >/dev/null 2>&1 && ok "prepare with fonts exits 0" || fail "prepare with fonts exits 0"
 	check "font1.ttf copied" cmp -s "$fake/.cache/misans/font1.ttf" "$w/pf/.system/res/font1.ttf"
+	check "font1-regular.ttf copied" cmp -s "$fake/.cache/misans/font1-regular.ttf" "$w/pf/.system/res/font1-regular.ttf"
 	check "font1-arabic.ttf copied" cmp -s "$fake/.cache/misans/font1-arabic.ttf" "$w/pf/.system/res/font1-arabic.ttf"
 
 	# fonts missing and the fetch fails: warn, still succeed (fake fetch script exits 1)

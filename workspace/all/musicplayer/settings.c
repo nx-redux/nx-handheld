@@ -430,3 +430,56 @@ const char* Settings_getBufferFramesDisplayStr(void) {
 		return "2048";
 	}
 }
+
+// Direct setters (the Settings rows): only a value the setting offers, saved when it changes
+
+void Settings_setScreenOffTimeout(int seconds) {
+	for (int i = 0; i < SCREEN_OFF_VALUE_COUNT; i++)
+		if (screen_off_values[i] == seconds && current_settings.screen_off_timeout != seconds) {
+			current_settings.screen_off_timeout = seconds;
+			Settings_save();
+		}
+}
+
+void Settings_setBassFilterHz(int hz) {
+	for (int i = 0; i < BASS_FILTER_VALUE_COUNT; i++)
+		if (bass_filter_values[i] == hz && current_settings.bass_filter_hz != hz) {
+			current_settings.bass_filter_hz = hz;
+			Settings_save();
+		}
+}
+
+int Settings_getSoftLimiterIndex(void) {
+	int i = current_settings.soft_limiter_index;
+	return i >= 0 && i < SOFT_LIMITER_VALUE_COUNT ? i : DEFAULT_SOFT_LIMITER_INDEX;
+}
+
+void Settings_setSoftLimiterIndex(int index) {
+	if (index >= 0 && index < SOFT_LIMITER_VALUE_COUNT && current_settings.soft_limiter_index != index) {
+		current_settings.soft_limiter_index = index;
+		Settings_save();
+	}
+}
+
+void Settings_setRateModeFollowSource(int follow) {
+	follow = follow ? 1 : 0;
+	if (current_settings.rate_mode_follow != follow) {
+		current_settings.rate_mode_follow = follow;
+		Settings_save();
+	}
+}
+
+void Settings_setResamplerQuality(int quality) {
+	if (quality >= 0 && quality < RESAMPLER_QUALITY_COUNT && current_settings.resampler_quality != quality) {
+		current_settings.resampler_quality = quality;
+		Settings_save();
+	}
+}
+
+void Settings_setBufferFrames(int frames) {
+	for (int i = 0; i < BUFFER_FRAMES_VALUE_COUNT; i++)
+		if (buffer_frames_values[i] == frames && current_settings.buffer_frames != frames) {
+			current_settings.buffer_frames = frames;
+			Settings_save();
+		}
+}

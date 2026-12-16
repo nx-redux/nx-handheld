@@ -80,6 +80,33 @@ int main(void) {
 	check(Settings_getResamplerQuality() == 0, "default resampler quality is Fast");
 	check(Settings_getBufferFrames() == 2048, "default buffer frames is 2048");
 
+	// --- The Settings rows' direct setters: listed values only, saved --------
+	Settings_setOwnerMode(false);
+	Settings_setScreenOffTimeout(0);
+	check(Settings_getScreenOffTimeout() == 0, "screen-off set to Off");
+	Settings_setScreenOffTimeout(75); // not a listed value
+	check(Settings_getScreenOffTimeout() == 0, "an unlisted screen-off value is ignored");
+	Settings_setBassFilterHz(80);
+	check(Settings_getBassFilterHz() == 80, "bass filter set");
+	Settings_setBassFilterHz(81);
+	check(Settings_getBassFilterHz() == 80, "an unlisted bass filter value is ignored");
+	Settings_setSoftLimiterIndex(3);
+	check(Settings_getSoftLimiterIndex() == 3 && near(Settings_getSoftLimiterThreshold(), 0.5f), "limiter set to Strong");
+	Settings_setSoftLimiterIndex(9);
+	check(Settings_getSoftLimiterIndex() == 3, "an out-of-range limiter index is ignored");
+	Settings_setRateModeFollowSource(5);
+	check(Settings_getRateModeFollowSource() == 1, "rate-follow set (any non-zero is on)");
+	Settings_setResamplerQuality(1);
+	check(Settings_getResamplerQuality() == 1, "resampler set");
+	Settings_setResamplerQuality(-1);
+	check(Settings_getResamplerQuality() == 1, "an out-of-range resampler value is ignored");
+	Settings_setBufferFrames(1024);
+	check(Settings_getBufferFrames() == 1024, "buffer frames set");
+	Settings_setBufferFrames(3000);
+	check(Settings_getBufferFrames() == 1024, "an unlisted buffer size is ignored");
+	Settings_init(); // the UI owner saved its own line: the screen-off value survives a reload
+	check(Settings_getScreenOffTimeout() == 0, "a set screen-off value is saved");
+
 	unlink(SETTINGS_FILE);
 	unlink(SETTINGS_LOCK);
 	rmdir(MUSIC_SETTINGS_TEST_DIR);

@@ -9,9 +9,10 @@
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "ui_list.h"
-#include "ui_listview.h"
+#include "ui_list_layout.h"
 #include "ui_loadingoverlay.h"
 #include "display_helper.h"
+#include "settings_rows.h"
 
 // ============================================
 // Page Stack
@@ -21,6 +22,43 @@
 static SettingsPage* page_stack[MAX_PAGE_DEPTH];
 static int stack_depth = 0;
 
+// The row being edited (A on segments or a stepped value: LEFT/RIGHT step it until A or B). Keyed by its page, its
+// visible index and the item itself (pointer, name, labels): a scanner page rewrites items[] under its lock, and the
+// selection may move under it, so editing ends whenever any of them differs (edit_active), and on page push/pop.
+static struct {
+	SettingsPage* page;
+	int vis;
+	const SettingItem* item;
+	const char* name;
+	const char** labels;
+} edit = {NULL, -1, NULL, NULL, NULL};
+
+static void edit_end(void) {
+	edit.page = NULL;
+	edit.vis = -1;
+	edit.item = NULL;
+}
+
+static void edit_begin(SettingsPage* page, int vis, const SettingItem* item) {
+	edit.page = page;
+	edit.vis = vis;
+	edit.item = item;
+	edit.name = item->name;
+	edit.labels = item->labels;
+}
+
+// Whether sel (the page's selected row) is the row being edited; ends editing when it no longer is
+static bool edit_active(SettingsPage* page, const SettingItem* sel) {
+	if (edit.vis < 0)
+		return false;
+	if (page != edit.page || page->selected != edit.vis || !sel || sel != edit.item || sel->name != edit.name ||
+		sel->labels != edit.labels || (sel->type != ITEM_CYCLE && sel->type != ITEM_COLOR)) {
+		edit_end();
+		return false;
+	}
+	return true;
+}
+
 void settings_menu_init(void) {
 	stack_depth = 0;
 	memset(page_stack, 0, sizeof(page_stack));
@@ -29,18 +67,27 @@ void settings_menu_init(void) {
 void settings_menu_push(SettingsPage* page) {
 	if (stack_depth >= MAX_PAGE_DEPTH)
 		return;
-	// Page transition: the category marquee paints GPU LAYER_SCROLLTEXT,
-	// which persists over the incoming page unless cleared. It re-primes on
-	// the next list render (ScrollText repaints the layer every render).
+	edit_end();
+	// Page transition: a host's own list (RA tools' main screen) may have left a marquee on GPU LAYER_SCROLLTEXT,
+	// which persists over the incoming page unless cleared (the Settings rows draw none).
 	GFX_clearLayers(LAYER_SCROLLTEXT);
 	if (page->on_show)
 		page->on_show(page);
+	// opens on a selectable row, never on a group label (a scanner page's rows under its lock: on_show may have
+	// started the scanner)
+	int has_lock = (page->dynamic_start >= 0);
+	if (has_lock)
+		pthread_rwlock_rdlock(&page->lock);
+	settings_page_settle(page);
+	if (has_lock)
+		pthread_rwlock_unlock(&page->lock);
 	page_stack[stack_depth++] = page;
 }
 
 void settings_menu_pop(void) {
 	if (stack_depth <= 0)
 		return;
+	edit_end();
 	// Same layer hygiene as settings_menu_push, for the pop direction.
 	GFX_clearLayers(LAYER_SCROLLTEXT);
 	SettingsPage* page = page_stack[stack_depth - 1];
@@ -56,66 +103,10 @@ SettingsPage* settings_menu_current(void) {
 }
 
 // ============================================
-// Visible Item Helpers
-// ============================================
-
-int settings_page_visible_count(SettingsPage* page) {
-	int count = 0;
-	for (int i = 0; i < page->item_count; i++) {
-		if (page->items[i].visible)
-			count++;
-	}
-	return count;
-}
-
-SettingItem* settings_page_visible_item(SettingsPage* page, int visible_idx) {
-	int count = 0;
-	for (int i = 0; i < page->item_count; i++) {
-		if (!page->items[i].visible)
-			continue;
-		if (count == visible_idx)
-			return &page->items[i];
-		count++;
-	}
-	return NULL;
-}
-
-int settings_page_actual_to_visible(SettingsPage* page, int actual_idx) {
-	int count = 0;
-	for (int i = 0; i < page->item_count; i++) {
-		if (!page->items[i].visible)
-			continue;
-		if (i == actual_idx)
-			return count;
-		count++;
-	}
-	return -1;
-}
-
-// ============================================
 // Item Sync & Reset
 // ============================================
 
-void settings_item_sync(SettingItem* item) {
-	if ((item->type != ITEM_CYCLE && item->type != ITEM_COLOR) || !item->get_value)
-		return;
-
-	int val = item->get_value();
-
-	if (item->values) {
-		// Find matching value in values array
-		for (int i = 0; i < item->label_count; i++) {
-			if (item->values[i] == val) {
-				item->current_idx = i;
-				return;
-			}
-		}
-	} else {
-		// Direct mapping: idx = value
-		if (val >= 0 && val < item->label_count)
-			item->current_idx = val;
-	}
-}
+// settings_item_sync: settings_page.c (beside settings_item_set_index / settings_item_step)
 
 void settings_page_reset_all(SettingsPage* page) {
 	for (int i = 0; i < page->item_count; i++) {
@@ -177,63 +168,73 @@ void settings_scanner_sleep(int seconds, volatile int* running, volatile int* wa
 }
 
 // ============================================
-// Cycle item value change
-// ============================================
-
-static void cycle_item_next(SettingItem* item, int step) {
-	if ((item->type != ITEM_CYCLE && item->type != ITEM_COLOR) || item->label_count <= 0)
-		return;
-
-	item->current_idx = (item->current_idx + step) % item->label_count;
-
-	int val = item->values ? item->values[item->current_idx] : item->current_idx;
-	if (item->set_value)
-		item->set_value(val);
-	settings_item_sync(item); // setter may refuse (e.g. cancelled PIN setup)
-}
-
-static void cycle_item_prev(SettingItem* item, int step) {
-	if ((item->type != ITEM_CYCLE && item->type != ITEM_COLOR) || item->label_count <= 0)
-		return;
-
-	item->current_idx = ((item->current_idx - step) % item->label_count + item->label_count) % item->label_count;
-
-	int val = item->values ? item->values[item->current_idx] : item->current_idx;
-	if (item->set_value)
-		item->set_value(val);
-	settings_item_sync(item); // setter may refuse (e.g. cancelled PIN setup)
-}
-
-// ============================================
 // Input Handling
 // ============================================
 
-// The screen the menu last drew on: the full description opens on it (settings_menu_render keeps it).
+// The screen the menu last drew on: the picker and the help card open on it (settings_menu_render keeps it).
 static SDL_Surface* menu_screen = NULL;
 
-// A row's description in full, on its own page (the description area cuts it at two lines): B or Y closes.
-static void show_full_desc(const char* title, const char* desc) {
-	SDL_Surface* screen = menu_screen;
-	if (!screen || !desc)
-		return;
+// What the last frame's rows reported: the selected row's plate on the screen and whether its description is cut
+// (the "?" and X INFO; the help card opens over the plate)
+static SDL_Rect last_sel_rect;
+static bool last_info_cut = false;
+static const char* root_back_label = "EXIT"; // B on the first page: the Settings app exits; a tool's page goes back
+
+void settings_menu_set_root_back(const char* label) {
+	root_back_label = label && label[0] ? label : "EXIT";
+}
+
+static void render_page(SDL_Surface* screen, SettingsPage* page, bool hints);
+
+// A modal's page under it: the page without its hint bar (SRDrawUnder)
+static void draw_under(SDL_Surface* screen, void* ctx) {
+	render_page(screen, (SettingsPage*)ctx, false);
+}
+
+// The help card's text: the row's name and its whole description, copied while the page's lock is held (on the
+// Wi-Fi/BT pages they point into the scanner's pools, rewritten in place under the write lock)
+typedef struct {
+	char name[256];
 	char text[1024];
-	snprintf(text, sizeof(text), "%s", desc);
-	int w = screen->w - SCALE1(PADDING * 2);
-	GFX_wrapText(font.small, text, w, 0);
-	PAD_reset();
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_B) || PAD_justPressed(BTN_Y))
-			break;
-		GFX_clear(screen);
-		UI_renderMenuBar(screen, (char*)title);
-		GFX_blitMessage(font.small, text, screen, &(SDL_Rect){SCALE1(PADDING), 0, w, screen->h});
-		UI_renderButtonHintBar(screen, (char*[]){"B", "CLOSE", NULL});
-		GFX_flip(screen);
-	}
-	PAD_poll();
-	PAD_reset(); // the close press stays here
+} HelpText;
+
+// Call with the page's lock held (scanner pages). False when the row has no description.
+static bool help_copy(const SettingItem* item, HelpText* h) {
+	if (!item || !item->desc || !item->desc[0])
+		return false;
+	snprintf(h->name, sizeof(h->name), "%s", item->name ? item->name : "");
+	snprintf(h->text, sizeof(h->text), "%s", item->desc);
+	return true;
+}
+
+// X on a row whose description is cut: the help card over its plate, with its name and the whole description
+// (flowed: a break inside a sentence joins). Runs unlocked, on the copies.
+static void show_help(SettingsPage* page, HelpText* h) {
+	if (!menu_screen)
+		return;
+	SR_helpFlow(h->text);
+	SettingsRows_help(menu_screen, draw_under, page, &last_sel_rect, h->name, h->text);
+}
+
+// A on a picker row: the picker over the page (drawn without its hint bar, draw_under), then the chosen value set
+// through settings_item_set_index when the row is still the selected one (a scanner page may have rewritten its rows
+// while the picker was up). Runs unlocked; snap is the row as it was.
+static void pick_value(SettingsPage* page, SettingItem* sel, const SettingItem* snap) {
+	SDL_Surface* screen = menu_screen;
+	if (!screen || !snap->labels || snap->label_count <= 0)
+		return;
+	int idx = SettingsRows_pick(screen, draw_under, page, snap->name, (const char* const*)snap->labels,
+								snap->label_count, snap->current_idx);
+	if (idx < 0 || idx == snap->current_idx)
+		return;
+	int has_lock = (page->dynamic_start >= 0);
+	if (has_lock)
+		pthread_rwlock_rdlock(&page->lock);
+	SettingItem* now = settings_page_settle(page) >= 0 ? settings_page_visible_item(page, page->selected) : NULL;
+	if (now && now == sel && now->name == snap->name && now->labels == snap->labels)
+		settings_item_set_index(now, idx);
+	if (has_lock)
+		pthread_rwlock_unlock(&page->lock);
 }
 
 void settings_menu_handle_input(bool* quit, bool* dirty) {
@@ -258,6 +259,7 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 		page->on_tick(page);
 
 	if (vis_count == 0) {
+		edit_end();
 		if (has_lock)
 			pthread_rwlock_unlock(&page->lock);
 
@@ -271,53 +273,81 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 		return;
 	}
 
-	// Clamp selection
-	if (page->selected >= vis_count)
-		page->selected = vis_count - 1;
-	if (page->selected < 0)
-		page->selected = 0;
-
-	SettingItem* sel = settings_page_visible_item(page, page->selected);
+	// Clamp selection, off any group label (rows may have come and gone under it); a page of labels alone has no
+	// selected row
+	SettingItem* sel = NULL;
+	if (settings_page_settle(page) >= 0)
+		sel = settings_page_visible_item(page, page->selected);
+	int sel_vis = page->selected;
 	int changed = 0;
 
-	// Navigation
-	if (PAD_justRepeated(BTN_UP)) {
-		page->selected--;
-		if (page->selected < 0)
-			page->selected = vis_count - 1;
-		changed = 1;
+	// Editing a row: LEFT/RIGHT step it (L1/R1 by 10) and apply at once; A or B ends; UP/DOWN do nothing
+	if (edit_active(page, sel)) {
+		if (!page->input_blocked) {
+			int r1 = PAD_justRepeated(BTN_R1);
+			int l1 = PAD_justRepeated(BTN_L1);
+			// stops at the first and last value (segments and stepped values don't wrap)
+			if (PAD_justRepeated(BTN_RIGHT) || r1)
+				changed |= settings_item_step_clamped(sel, r1 ? 10 : 1);
+			if (PAD_justRepeated(BTN_LEFT) || l1)
+				changed |= settings_item_step_clamped(sel, l1 ? -10 : -1);
+		}
+		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B)) {
+			edit_end();
+			changed = 1;
+		}
+		// X still opens the help card while editing; the edit goes on after it closes
+		HelpText help;
+		bool want_help = PAD_justPressed(BTN_X) && last_info_cut && !sel->on_clear && edit.vis >= 0 &&
+						 help_copy(sel, &help);
+		if (has_lock)
+			pthread_rwlock_unlock(&page->lock);
+		if (want_help) {
+			show_help(page, &help);
+			changed = 1;
+		}
+		if (changed)
+			*dirty = true;
+		return;
 	}
-	if (PAD_justRepeated(BTN_DOWN)) {
-		page->selected++;
-		if (page->selected >= vis_count)
-			page->selected = 0;
+
+	// Navigation (skips group labels, wraps); UP and DOWN together cancel out
+	bool up = PAD_justRepeated(BTN_UP) != 0, down = PAD_justRepeated(BTN_DOWN) != 0;
+	if (up != down) {
+		int next = settings_page_step(page, page->selected, up ? -1 : +1);
+		if (next >= 0)
+			page->selected = next;
 		changed = 1;
 	}
 
-	// Value cycling (disabled when input_blocked)
-	if (!page->input_blocked && sel && (sel->type == ITEM_CYCLE || sel->type == ITEM_COLOR)) {
-		int r1 = PAD_justRepeated(BTN_R1);
-		int l1 = PAD_justRepeated(BTN_L1);
-		int step = (r1 || l1) ? 10 : 1;
-
-		if (PAD_justRepeated(BTN_RIGHT) || r1) {
-			cycle_item_next(sel, step);
+	// A value row changes only through A (LEFT/RIGHT do nothing until editing): a switch flips,
+	// segments / a stepped value start editing, a picker row opens the picker. Blocked while input_blocked.
+	bool a_used = false, want_pick = false;
+	if (sel && (sel->type == ITEM_CYCLE || sel->type == ITEM_COLOR)) {
+		SRPadA pa = SR_padA(sel, SettingsRows_control(menu_screen, sel));
+		if (PAD_justPressed(BTN_A) && !page->input_blocked && pa != SR_A_OWN) {
+			a_used = true;
+			if (pa == SR_A_FLIP) {
+				settings_item_step(sel, 1);
+			} else if (pa == SR_A_EDIT) {
+				edit_begin(page, sel_vis, sel);
+			} else if (pa == SR_A_PICK) {
+				want_pick = true;
+			}
 			changed = 1;
 		}
-		if (PAD_justRepeated(BTN_LEFT) || l1) {
-			cycle_item_prev(sel, step);
-			changed = 1;
-		}
-		if (sel->a_cycles && PAD_justPressed(BTN_A)) {
-			cycle_item_next(sel, 1);
-			changed = 1;
-		}
-		if (sel->on_clear && PAD_justPressed(BTN_X)) {
+		// a capture row: X clears it
+		if (!page->input_blocked && sel->on_clear && PAD_justPressed(BTN_X)) {
 			sel->on_clear();
 			settings_item_sync(sel);
 			changed = 1;
 		}
 	}
+
+	// X on a row whose description is cut (the "?"; never a capture row, whose X clears it): the help card
+	HelpText help;
+	bool want_help =
+		sel && up == down && PAD_justPressed(BTN_X) && last_info_cut && !sel->on_clear && help_copy(sel, &help);
 
 	// Snapshot the selected item before releasing the lock: on scanner
 	// pages the scanner thread may rewrite page->items[] the moment the
@@ -329,12 +359,19 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 	if (has_lock)
 		pthread_rwlock_unlock(&page->lock);
 
-	// Confirm (A button)
-	if (sel && PAD_justPressed(BTN_A)) {
+	if (want_pick)
+		pick_value(page, sel, &sel_snap);
+	if (want_help) {
+		show_help(page, &help);
+		changed = 1;
+	}
+
+	// Confirm (A button): the item's own A
+	if (sel && !a_used && PAD_justPressed(BTN_A)) {
 		switch (sel_snap.type) {
 		case ITEM_CYCLE:
-			// static rows only: scanner pages never set on_press on a CYCLE item
-			if (sel_snap.on_press && !sel_snap.a_cycles) {
+			// a capture row (static rows only: scanner pages never set on_press on a CYCLE item)
+			if (sel_snap.on_press) {
 				sel_snap.on_press();
 				settings_item_sync(sel);
 				changed = 1;
@@ -382,12 +419,6 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 		}
 	}
 
-	// Y: the description in full, when the area cuts it
-	if (sel && PAD_justPressed(BTN_Y) && UI_settingsDescCut(menu_screen, sel_snap.desc)) {
-		show_full_desc(sel_snap.name, sel_snap.desc);
-		changed = 1;
-	}
-
 	// Back (B button)
 	if (PAD_justPressed(BTN_B)) {
 		settings_menu_pop();
@@ -401,195 +432,42 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 }
 
 // ============================================
-// Rendering: Category List Mode
+// Rendering
 // ============================================
 
-static ListView category_view;
-
-bool settings_menu_glide_active(void) {
-	// settings.c / ratools.c call this unconditionally every loop iteration
-	// (the loop only tracks glide_active -> dirty; it has no separate idle
-	// branch). That makes this the one safe site to advance the marquee's
-	// idle animation: without it, once a long category name starts scrolling
-	// Busy goes false (isScrolling, not needsRender) and the marquee would
-	// freeze mid-scroll. Ticking here keeps it animating during idle frames.
-	//
-	// Gated to list pages only: category_view belongs to the category list,
-	// and ticking it over a value/settings page would keep repainting the
-	// category marquee onto LAYER_SCROLLTEXT underneath that page (undoing
-	// the push/pop clears above).
-	SettingsPage* page = settings_menu_current();
-	if (!page || !page->is_list)
-		return false;
-	UI_listViewTickIdle(&category_view);
-	return UI_listViewBusy(&category_view);
-}
-
-static void category_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
-	SettingsPage* page = ctx;
-	SettingItem* item = settings_page_visible_item(page, i);
-	const char* text = item ? item->name : "";
-	if (item && item->type == ITEM_STATIC && item->get_display)
-		text = item->get_display();
-	out->label = text;
-	(void)selected;
-}
-
-static void render_list_mode(SDL_Surface* screen, SettingsPage* page,
-							 ListLayout* layout) {
-	(void)layout;
-	int vis_count = settings_page_visible_count(page);
-	ListView* v = &category_view;
-	v->title = NULL; // framework draws menu bar + hints
-	v->hint_pairs = NULL;
-	v->font = font.large;
-	v->count = vis_count;
-	v->get_row = category_get_row;
-	v->ctx = page;
-	v->list_id = (const void*)page; // page identity: push/pop snaps the glide
-	// hosted mode: the framework owns selection/scroll; sync before render
-	v->selected = page->selected;
-	v->scroll = page->scroll;
-	UI_listViewRender(v, screen);
-	page->scroll = v->scroll; // widget may have advanced the window
-}
-
-// ============================================
-// Rendering: Settings Page Mode (2-layer pills)
-// ============================================
-
-static void settings_custom_draw_wrapper(SDL_Surface* screen, void* ctx,
-										 int x, int y, int w, int h, int selected) {
-	SettingItem* item = (SettingItem*)ctx;
-	item->custom_draw(screen, item, x, y, w, h, selected);
-}
-
-static void render_settings_mode(SDL_Surface* screen, SettingsPage* page, ListLayout* layout) {
-	int vis_count = settings_page_visible_count(page);
-	if (vis_count == 0)
-		return;
-
-	// Build UISettingsItem array from visible SettingItems
-	UISettingsItem ui_items[vis_count];
-	for (int i = 0; i < vis_count; i++) {
-		SettingItem* item = settings_page_visible_item(page, i);
-		ui_items[i] = (UISettingsItem){
-			.label = item->name,
-			.value = NULL,
-			.swatch = -1,
-			.cycleable = 0,
-			.desc = item->desc,
-			.custom_draw = NULL,
-			.custom_draw_ctx = NULL,
-		};
-
-		if (item->custom_draw) {
-			ui_items[i].custom_draw = settings_custom_draw_wrapper;
-			ui_items[i].custom_draw_ctx = item;
-		} else {
-			// Build value string
-			if ((item->type == ITEM_CYCLE || item->type == ITEM_COLOR) &&
-				item->labels && item->current_idx >= 0 &&
-				item->current_idx < item->label_count) {
-				ui_items[i].value = item->labels[item->current_idx];
-				ui_items[i].cycleable = 1;
-			} else if (item->type == ITEM_STATIC) {
-				if (item->get_display)
-					ui_items[i].value = item->get_display();
-				else if (item->display_text[0])
-					ui_items[i].value = item->display_text;
-			} else if (item->type == ITEM_TEXT_INPUT) {
-				if (item->get_text)
-					ui_items[i].value = item->get_text();
-				else if (item->text_value[0])
-					ui_items[i].value = item->text_value;
-			}
-
-			// Color swatch
-			if (item->type == ITEM_COLOR && item->values &&
-				item->current_idx >= 0 && item->current_idx < item->label_count) {
-				ui_items[i].swatch = (int)(uint32_t)item->values[item->current_idx];
-			}
-		}
-	}
-
-	UI_renderSettingsPage(screen, layout, ui_items, vis_count,
-						  page->selected, &page->scroll, page->status_msg);
-}
-
-// ============================================
-// Button Hint Bar helpers
-// ============================================
-
-static void render_hints_for_page(SDL_Surface* screen, SettingsPage* page) {
+static void render_hints_for_page(SDL_Surface* screen, SettingsPage* page, bool editing) {
 	SettingItem* sel = settings_page_visible_item(page, page->selected);
-	int is_root = (stack_depth <= 1);
+	if (sel && sel->type == ITEM_SECTION)
+		sel = NULL; // a page of labels alone: only back
+	const char* back = stack_depth <= 1 ? root_back_label : "BACK";
+	const char* hints[12];
+	SR_hints(sel, sel ? SettingsRows_control(screen, sel) : SR_NONE, editing, last_info_cut, page->is_list != 0, back,
+			 hints, (int)(sizeof(hints) / sizeof(hints[0])));
+	UI_renderButtonHintBar(screen, (char**)hints);
+}
 
-	char* back_label = is_root ? "EXIT" : "BACK";
-	char* hints[10] = {NULL};
+// The page: its title, its rows (the Settings rows, from under the title to the hint bar's top) and, with hints, the
+// hint bar.
+static void render_page(SDL_Surface* screen, SettingsPage* page, bool hints) {
+	GFX_clear(screen);
+	UI_renderMenuBar(screen, page->title);
 
-	if (!sel) {
-		char* h[] = {"B", back_label, NULL};
-		memcpy(hints, h, sizeof(h));
-	} else if (page->is_list) {
-		char* h[] = {"B", back_label, "A", "OPEN", NULL};
-		memcpy(hints, h, sizeof(h));
-	} else {
-		switch (sel->type) {
-		case ITEM_CYCLE:
-		case ITEM_COLOR: {
-			if (sel->on_press && sel->on_clear) {
-				// a binding row: A captures a button, X clears it
-				char* h[] = {"LEFT/RIGHT", "CHANGE", "B", back_label, "X", "CLEAR", "A", "SET", NULL};
-				memcpy(hints, h, sizeof(h));
-				break;
-			}
-			if (sel->a_cycles) {
-				// a two-value flip row: A steps the value too
-				char* h[] = {"LEFT/RIGHT", "CHANGE", "B", back_label, "A", "CHANGE", NULL};
-				memcpy(hints, h, sizeof(h));
-				break;
-			}
-			char* h[] = {"LEFT/RIGHT", "CHANGE", "B", back_label, NULL};
-			memcpy(hints, h, sizeof(h));
-			break;
-		}
-		case ITEM_BUTTON: {
-			char* h[] = {"B", back_label, "A", "SELECT", NULL};
-			memcpy(hints, h, sizeof(h));
-			break;
-		}
-		case ITEM_SUBMENU: {
-			char* h[] = {"B", back_label, "A", "OPEN", NULL};
-			memcpy(hints, h, sizeof(h));
-			break;
-		}
-		case ITEM_TEXT_INPUT: {
-			char* h[] = {"B", back_label, "A", "EDIT", NULL};
-			memcpy(hints, h, sizeof(h));
-			break;
-		}
-		default: {
-			char* h[] = {"B", back_label, NULL};
-			memcpy(hints, h, sizeof(h));
-			break;
-		}
-		}
-	}
+	int top = SettingsRows_listTop(screen, page->title && page->title[0]);
+	int bottom = UI_buttonHintBarTop(screen->h);
 
-	// a description the area cuts: Y opens it in full, before A (the bar keeps A rightmost)
-	if (sel && !page->is_list && UI_settingsDescCut(screen, sel->desc)) {
-		int n = 0;
-		while (hints[n])
-			n += 2;
-		if (n + 2 < (int)(sizeof(hints) / sizeof(hints[0]))) {
-			int at = n >= 2 && strcmp(hints[n - 2], "A") == 0 ? n - 2 : n;
-			for (int k = n + 1; k >= at; k--)
-				hints[k + 2] = hints[k];
-			hints[at] = "Y", hints[at + 1] = "MORE";
-		}
-	}
-	UI_renderButtonHintBar(screen, hints);
+	int has_lock = (page->dynamic_start >= 0);
+	if (has_lock)
+		pthread_rwlock_rdlock(&page->lock);
+
+	// a setter this frame may have hidden or shown rows: keep the selection off a group label
+	SettingItem* sel = settings_page_settle(page) >= 0 ? settings_page_visible_item(page, page->selected) : NULL;
+	bool editing = edit_active(page, sel);
+	SettingsRows_render(screen, page, top, bottom, editing ? page->selected : -1, &last_sel_rect, &last_info_cut);
+	if (hints)
+		render_hints_for_page(screen, page, editing);
+
+	if (has_lock)
+		pthread_rwlock_unlock(&page->lock);
 }
 
 // ============================================
@@ -597,32 +475,10 @@ static void render_hints_for_page(SDL_Surface* screen, SettingsPage* page) {
 // ============================================
 
 void settings_menu_render(SDL_Surface* screen, IndicatorType show_setting) {
+	(void)show_setting;
 	SettingsPage* page = settings_menu_current();
 	if (!page)
 		return;
 	menu_screen = screen;
-
-	GFX_clear(screen);
-
-	UI_renderMenuBar(screen, page->title);
-
-	// Calculate list layout (an untitled options page keeps the pill list's top gutter)
-	ListLayout layout = UI_calcListLayout(screen);
-	layout.titled = page->title && page->title[0];
-
-	int has_lock = (page->dynamic_start >= 0);
-	if (has_lock)
-		pthread_rwlock_rdlock(&page->lock);
-
-	// Render items
-	if (page->is_list)
-		render_list_mode(screen, page, &layout);
-	else
-		render_settings_mode(screen, page, &layout);
-
-	if (has_lock)
-		pthread_rwlock_unlock(&page->lock);
-
-	// Button hints at bottom
-	render_hints_for_page(screen, page);
+	render_page(screen, page, true);
 }

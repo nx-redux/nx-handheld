@@ -31,7 +31,7 @@ static void addRows(HomeLayout* l, float y, float pw, int first, int ngames) {
 }
 
 // The tool squares, sq a side: `rows` tall from y0 (vgap apart down, HOME_GAP across), the block's left edge at bx, in
-// cols columns, filled a column at a time (col_first) or in reading order. Tools past the slots are left off: Pin Tool
+// cols columns, filled a column at a time (col_first) or in reading order. Tools past the slots are left off: Pin to Home
 // keeps within them (shortcuts.h, MAX_PINNED_TOOLS). Into out[] (n of them).
 static void placeTools(HomeLayout* l, HomeTile* out, int* n, float bx, float y0, float sq, float vgap, int rows, int cols,
 					   bool col_first, int ntools) {

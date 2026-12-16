@@ -1,6 +1,7 @@
 #include "defines.h"
 #include "api.h"
 #include "flip_schedule.h"
+#include "pad_tap.h"
 #include "ui_pill_cap.h"
 
 #include <errno.h>
@@ -3971,13 +3972,17 @@ static int PAD_tappedBtn(int btn, uint32_t now, uint32_t* press_start, int* igno
 	if (PAD_justPressed(btn)) {
 		*ignore = 0;
 		*press_start = now;
-	} else if (PAD_isPressed(btn) && (btn == BTN_MOD_BRIGHTNESS || btn == BTN_MOD_COLORTEMP) && (PAD_justPressed(BTN_MOD_PLUS) || PAD_justPressed(BTN_MOD_MINUS))) {
-		// A volume press while the brightness/colortemp modifier is held makes this
-		// an adjustment combo, so the eventual release is not a "tap". (Disabled
-		// modifiers are BTN_NONE == 0, which never equals a real button bit.)
-		*ignore = 1;
 	}
-	return (!*ignore && PAD_justReleased(btn) && now - *press_start < MENU_DELAY);
+	// A press of another key while this one is held (its press frame too) makes it a combo, so the eventual release is
+	// not a "tap": a volume press under the brightness/colortemp modifier is an adjustment (disabled modifiers are
+	// BTN_NONE == 0, which never equals a real button bit); LEFT / RIGHT under SELECT steps nextui's page layout, which
+	// must not also open the Game Switcher.
+	if (PAD_isPressed(btn) &&
+		(((btn == BTN_MOD_BRIGHTNESS || btn == BTN_MOD_COLORTEMP) &&
+		  (PAD_justPressed(BTN_MOD_PLUS) || PAD_justPressed(BTN_MOD_MINUS))) ||
+		 (btn == BTN_SELECT && (PAD_justPressed(BTN_LEFT) || PAD_justPressed(BTN_RIGHT)))))
+		*ignore = 1;
+	return PAD_justReleased(btn) && PadTap_isTap(*press_start, now, *ignore, MENU_DELAY);
 }
 
 int PAD_tappedMenu(uint32_t now) {

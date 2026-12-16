@@ -51,7 +51,7 @@ enum {
 	SCREEN_OFF
 };
 
-// The List game list's picture (Layouts > List art): the screenshot, 3D box art, or one of the scraper's
+// The List game list's picture (Layouts > Games > List art): the screenshot, 3D box art, or one of the scraper's
 // optional mix composite, 2D box art or wheel (Artwork Manager > Settings); None, a plain list with no picture
 // and no background. Stored as gamelistart=; never renumber (3D box art and None came later, so they are last;
 // the settings row shows 3D box art after Mix).
@@ -62,13 +62,13 @@ enum { GAME_LIST_ART_SCREENSHOT = 0,
 	   GAME_LIST_ART_BOXART3D = 4,
 	   GAME_LIST_ART_NONE = 5,
 	   GAME_LIST_ART_COUNT };
-// The Game Switcher's layout (Layouts > Game Switcher layout): one resume frame at a time, or a game list's List of
+// The Game Switcher's layout (Layouts > Game Switcher > Layout): one resume frame at a time, or a game list's List of
 // the recent games with the selected one's resume frame behind the rows
 enum { SWITCHER_LAYOUT_FULL = 0,
 	   SWITCHER_LAYOUT_LIST = 1,
 	   SWITCHER_LAYOUT_COUNT };
 
-// What the Consoles tab's List and Carousel draw (Layouts > Consoles background): Background = no controller, the
+// What the Consoles tab's List and Carousel draw (Layouts > Consoles > Background): Background = no controller, the
 // user's own .media/bg.png or the global bg.png behind the rows; Controller = each console's controller (or logo);
 // None = nothing, plain black. Stored as menucontrollerart= (0/1 were the old Hide/Show); never renumber.
 enum { CONSOLE_ART_BACKGROUND = 0,
@@ -76,7 +76,7 @@ enum { CONSOLE_ART_BACKGROUND = 0,
 	   CONSOLE_ART_NONE = 2,
 	   CONSOLE_ART_COUNT };
 
-// The Backdrop game list's row item pictures (Layouts > Backdrop art): 3D box art, or the scraper's
+// The Backdrop game list's row item pictures (Layouts > Games > Backdrop art): 3D box art, or the scraper's
 // optional 2D box art or wheel (Artwork Manager > Settings). Stored as backdropart=; never renumber.
 enum { BACKDROP_ART_BOXART3D = 0,
 	   BACKDROP_ART_BOXART2D = 1,
@@ -85,7 +85,8 @@ enum { BACKDROP_ART_BOXART3D = 0,
 
 // Main menu tab and game list layout styles (MENU_STYLE_*), their defaults and the stored-value mapping.
 #include "menustyle_model.h"
-// Main menu style categories; MenuTabs_styleCategory (menutabs.h) maps a tab to one (Home has none).
+// Main menu style categories; MenuTabs_styleCategory (menutabs.h) maps a tab to one (Home and Games have none: Games
+// takes the game lists' layout).
 enum { MENU_CAT_CONSOLES = 0,
 	   MENU_CAT_COLLECTIONS,
 	   MENU_CAT_TOOLS,
@@ -124,6 +125,13 @@ enum {
 	BUTTON_LAYOUT_XBOX = 1,
 };
 
+// The pages with their own INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Achievements, Play time).
+// Each page's pair has its own keys in minuisettings.txt (CFG_getInfoAch / CFG_getInfoTime).
+typedef enum { INFO_PAGE_HOME,
+			   INFO_PAGE_GAMES, // the Games tab and every game list
+			   INFO_PAGE_SWITCHER,
+			   INFO_PAGE_COUNT } InfoPage;
+
 typedef struct
 {
 	// Theme
@@ -160,20 +168,31 @@ typedef struct
 	bool showMenuTransitions;
 	bool showRecents;
 	bool showTools;
-	bool showHome;		// the Home tab (Layouts > Home tab)
-	int consoleArt;		// CONSOLE_ART_*: what the Consoles tab's List and Carousel draw (Layouts > Consoles background)
-	int gameListArt;	// GAME_LIST_ART_*: the List game list's picture (Layouts > List art)
-	int backdropArt;	// BACKDROP_ART_*: the Backdrop game list's item pictures (Layouts > Backdrop art)
-	bool buttonHints;	// the launcher lists' bottom button hint bar (Layouts > Bottom bar)
-	bool pageTitle;		// the main menu's tab row and a game list's title (Layouts > Top bar)
-	bool extraInfo;		// play time, achievements and Home's monthly stats in the menus (Layouts > Extra info)
-	bool gridRing;		// the Grid's selected item ringed in the Main color (Layouts > Grid selection ring)
-	int switcherLayout; // SWITCHER_LAYOUT_*: how the Game Switcher draws (Layouts > Game Switcher layout)
+	bool showHome;		// the Home tab (Layouts > Home > Visible)
+	int consoleArt;		// CONSOLE_ART_*: what the Consoles tab's List and Carousel draw (Layouts > Consoles > Background)
+	int gameListArt;	// GAME_LIST_ART_*: the List game list's picture (Layouts > Games > List art)
+	int backdropArt;	// BACKDROP_ART_*: the Backdrop game list's item pictures (Layouts > Games > Backdrop art)
+	bool buttonHints;	// the launcher's button hint bars (Layouts > Button hints)
+	bool pageTitle;		// the page titles (Layouts > Top row > Page title)
+	bool extraInfo;		// the old single switch for play time and achievements (extraInfo=): read only to carry it over
+	bool gridRing;		// the Grid's selected item ringed in the Main color (Appearance > Grid selection ring)
+	int switcherLayout; // SWITCHER_LAYOUT_*: how the Game Switcher draws (Layouts > Game Switcher > Layout)
 	bool showCollections;
 	bool showEmulators;
 	bool showFolderNamesAtRoot;
 	int defaultView;
 	bool gameSwitcherResumableOnly;
+
+	// Layouts: a file without one of these keys carries it over from extraInfo / pagetitle /
+	// buttonhints while it is read (CFG_init)
+	bool showGames;					// the Games tab (Layouts > Games > Visible)
+	bool tabsShow;					// the tab words (Layouts > Top row > Tabs)
+	bool titleName;					// a game list's title, its name part (Layouts > Games > PAGE TITLE: Name)
+	bool titleCount;				// a game list's title, its place part (Layouts > Games > PAGE TITLE: Count)
+	bool homeStats;					// Home's stats strip (Layouts > Home > INFO: Stats)
+	bool infoAch[INFO_PAGE_COUNT];	// per page (InfoPage), the achievements info (INFO: Achievements)
+	bool infoTime[INFO_PAGE_COUNT]; // per page (InfoPage), the play time info (INFO: Play time)
+	bool aResumes;					// A on a game with a save state resumes it (System > A resumes)
 
 	// F1/F2 tool shortcuts (Brick family): SD-relative path of the tool pak
 	// the key launches from the menus ("" = disabled), e.g. "/Tools/Files.pak"
@@ -294,6 +313,16 @@ typedef struct
 #define CFG_DEFAULT_PAGETITLE true
 #define CFG_DEFAULT_EXTRAINFO true
 #define CFG_DEFAULT_GRIDRING false
+// These Layouts keys all start on. A file without one carries it over from the key it replaces
+// (extraInfo / pagetitle / buttonhints) while it is read (CFG_init).
+#define CFG_DEFAULT_SHOWGAMES true
+#define CFG_DEFAULT_TABSSHOW true
+#define CFG_DEFAULT_TITLENAME true
+#define CFG_DEFAULT_TITLECOUNT true
+#define CFG_DEFAULT_HOMESTATS true
+#define CFG_DEFAULT_INFOACH true
+#define CFG_DEFAULT_INFOTIME true
+#define CFG_DEFAULT_ARESUMES true
 #define CFG_DEFAULT_SWITCHERLAYOUT SWITCHER_LAYOUT_FULL
 #define CFG_DEFAULT_FN1_TOOL ""
 #define CFG_DEFAULT_FN2_TOOL ""
@@ -388,39 +417,65 @@ void CFG_setShowRecents(bool show);
 // Show/hide tools folder in the main menu.
 bool CFG_getShowTools(void);
 void CFG_setShowTools(bool show);
-// Show/hide the Home tab (Layouts > Home tab); it still shows when no other tab does.
+// Show/hide the Home tab (Layouts > Home > Visible); it still shows when no other tab does.
 bool CFG_getShowHome(void);
 void CFG_setShowHome(bool show);
-// What the Consoles tab's List and Carousel draw, CONSOLE_ART_* (Layouts > Consoles background); the setter stores an
+// What the Consoles tab's List and Carousel draw, CONSOLE_ART_* (Layouts > Consoles > Background); the setter stores an
 // out-of-range value as the default (Controller).
 int CFG_getConsoleArt(void);
 void CFG_setConsoleArt(int art);
 // Whether the Consoles tab shows each console's controller art (CFG_getConsoleArt() is Controller).
 bool CFG_getMenuControllerArt(void);
-// The List game list's picture, GAME_LIST_ART_* (Layouts > List art); the setter stores an out-of-range
+// The List game list's picture, GAME_LIST_ART_* (Layouts > Games > List art); the setter stores an out-of-range
 // value as the default.
 int CFG_getGameListArt(void);
 void CFG_setGameListArt(int art);
-// The Backdrop game list's item pictures, BACKDROP_ART_* (Layouts > Backdrop art); the setter stores an
+// The Backdrop game list's item pictures, BACKDROP_ART_* (Layouts > Games > Backdrop art); the setter stores an
 // out-of-range value as the default.
 int CFG_getBackdropArt(void);
 void CFG_setBackdropArt(int art);
-// Show/hide the bottom button hint bar on the launcher's Home, tab and game list screens (Layouts > Bottom bar).
+// Show/hide the button hint bars on the launcher's Home, tab and game list screens (Layouts > Button hints). The tab
+// row has its own switch (CFG_getTabsShow).
 bool CFG_getButtonHints(void);
 void CFG_setButtonHints(bool show);
-// Show/hide the games' extra info in the launcher's menus (Layouts > Extra info): play time, achievements and Next on
-// Home, in the game lists and in the Game Switcher, and Home's monthly stats strip.
+// The old single switch for the games' play time and achievements (extraInfo=). No menu reads it: a file without the
+// per-page INFO keys carries it over to them (CFG_getInfoAch / CFG_getInfoTime); kept so the key round-trips.
 bool CFG_getExtraInfo(void);
 void CFG_setExtraInfo(bool show);
-// Ring the selected item in the Grid layouts (Home's Grid, the tabs' and the game lists') in the Main color (Layouts >
-// Grid selection ring); off, the colour alone marks it.
+// The Games tab (Layouts > Games > Visible; key games=).
+bool CFG_getShowGames(void);
+void CFG_setShowGames(bool show);
+// The tab words in the top row (Layouts > Top row > Tabs; key tabsShow=). Hidden, L1/R1 still switch tabs. A file
+// without the key takes buttonhints= (one switch hid both before).
+bool CFG_getTabsShow(void);
+void CFG_setTabsShow(bool show);
+// A game list's title parts (Layouts > Games > PAGE TITLE: Name, Count; keys titleName=, titleCount=). A file without
+// them takes pagetitle=.
+bool CFG_getTitleName(void);
+void CFG_setTitleName(bool show);
+bool CFG_getTitleCount(void);
+void CFG_setTitleCount(bool show);
+// Home's stats strip (Layouts > Home > INFO: Stats; key homeStats=). A file without it takes pagetitle=.
+bool CFG_getHomeStats(void);
+void CFG_setHomeStats(bool show);
+// A page's INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Achievements, Play time; keys homeInfoAch=,
+// homeInfoTime=, gamesInfoAch=, ...). A file without one takes extraInfo=.
+bool CFG_getInfoAch(InfoPage page);
+void CFG_setInfoAch(InfoPage page, bool show);
+bool CFG_getInfoTime(InfoPage page);
+void CFG_setInfoTime(InfoPage page, bool show);
+// A on a game with a save state resumes it; off, A starts fresh (System > A resumes; key aResumes=).
+bool CFG_getAResumes(void);
+void CFG_setAResumes(bool on);
+// Ring the selected item in the Grid layouts (Home's Grid, the tabs' and the game lists') in the Main color
+// (Appearance > Grid selection ring); off, the colour alone marks it.
 bool CFG_getGridRing(void);
 void CFG_setGridRing(bool show);
 // The Game Switcher's layout (SWITCHER_LAYOUT_*). An out-of-range value reads as Full screen.
 int CFG_getSwitcherLayout(void);
 void CFG_setSwitcherLayout(int layout);
-// Show/hide the page title: the main menu's tab row (or a lone tab's "NX Redux") and a game list's title (Layouts >
-// Page title). Hidden, the bar keeps its room and the status icons; L1/R1 still switch tabs.
+// Show/hide the page titles: a lone tab's "NX Redux" and a game list's title (Layouts > Top row > Page title; key
+// pagetitle=). Hidden, the bar keeps its room and the status icons.
 bool CFG_getPageTitle(void);
 void CFG_setPageTitle(bool show);
 // Show/hide collections in the main menu.
@@ -469,11 +524,14 @@ int CFG_getMenuOrient(int category);
 void CFG_setMenuOrient(int category, int orient);
 int CFG_getGameListOrient(void);
 void CFG_setGameListOrient(int orient);
-// The game lists' Vertical alignment (MENU_VALIGN_*), the Layouts page's "Game lists alignment"; it applies only while
-// they draw Vertical (CFG_getGameListOrientEffective). An out-of-range value reads as Left.
+// The game lists' Vertical alignment (MENU_VALIGN_*), Layouts > Games > Orientation (Vertical left or right); it
+// applies only while they draw Vertical (CFG_getGameListOrientEffective). An out-of-range value reads as Left.
 int CFG_getGameListVAlign(void);
 void CFG_setGameListVAlign(int valign);
-// The Home tab's layout (HOME_STYLE_*), the Layouts page's "Home layout". An out-of-range value reads as Grid.
+// The game lists' three-value Orientation (MENU_ORIENT3_*, MenuStyle_fromOrient3): Horizontal keeps the stored side for
+// when the row stands on end again.
+void CFG_setGameListOrient3(int v);
+// The Home tab's layout (HOME_STYLE_*), Layouts > Home > Layout. An out-of-range value reads as Grid.
 int CFG_getHomeStyle(void);
 void CFG_setHomeStyle(int style);
 // Effective orientation: Vertical only while the tab is Carousel, or the game lists are Carousel or Backdrop;

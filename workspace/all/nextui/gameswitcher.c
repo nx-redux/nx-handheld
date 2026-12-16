@@ -176,11 +176,30 @@ void GameSwitcher_readyList(void) {
 	last_count = readyResumeCount();
 }
 
+// The hint pairs for the selected recent (`resume` probed): A resumes a game with a save state while Settings > System >
+// A resumes is on; off, A starts it and X resumes it, as in a game list.
+static char** gs_hintPairs(void) {
+	static char* pairs[9];
+	int p = 0;
+	bool a_resumes = CFG_getAResumes();
+	pairs[p++] = "B";
+	pairs[p++] = "BACK";
+	pairs[p++] = "Y";
+	pairs[p++] = "REMOVE";
+	if (resume.can_resume && !a_resumes) {
+		pairs[p++] = "X";
+		pairs[p++] = "RESUME";
+	}
+	pairs[p++] = "A";
+	pairs[p++] = resume.can_resume && a_resumes ? "RESUME" : "START";
+	pairs[p] = NULL;
+	return pairs;
+}
+
 void GameSwitcher_renderListHints(SDL_Surface* dst) {
 	if (!GameSwitcher_isList())
 		return;
-	UI_renderButtonHintBarEx(dst, (char*[]){"B", "BACK", "Y", "REMOVE", "A", resume.can_resume ? "RESUME" : "START", NULL},
-							 GS_SCRIM_ALPHA);
+	UI_renderButtonHintBarEx(dst, gs_hintPairs(), GS_SCRIM_ALPHA);
 }
 
 // Single-entry cache of the decoded+converted preview/boxart for the selected
@@ -258,7 +277,10 @@ GameSwitcherResult GameSwitcher_handleInput(unsigned long now) {
 		switcher_selected = 0;
 		result.dirty = true;
 		result.folderbgchanged = true;
-	} else if (gs_count > 0 && PAD_justReleased(BTN_A)) {
+	} else if (gs_count > 0 &&
+			   (PAD_justReleased(BTN_A) || (resume.can_resume && !CFG_getAResumes() && PAD_justReleased(BTN_RESUME)))) {
+		// A resumes a save state while Settings > System > A resumes is on, else starts fresh; X then resumes
+		bool resume_key = !PAD_justReleased(BTN_A);
 		Entry* selectedEntry =
 			Recents_entryFromRecent(Recents_at(gs_indices[switcher_selected]));
 		// NULL when the recent's emulator is no longer available
@@ -266,7 +288,7 @@ GameSwitcherResult GameSwitcher_handleInput(unsigned long now) {
 			// this will drop us back into game switcher after leaving the game
 			putFile(GAME_SWITCHER_PERSIST_PATH, "unused");
 			result.startgame = true;
-			resume.should_resume = resume.can_resume;
+			resume.should_resume = resume.can_resume && (resume_key || CFG_getAResumes());
 			Entry_open(selectedEntry);
 			result.dirty = true;
 			Entry_free(selectedEntry);
@@ -360,7 +382,7 @@ static void drawHeader(const char* rom_path, int status_w) {
 		SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){x, BAR_HEIGHT});
 }
 
-// Layouts > Bottom bar: Hide: the bar's row gets its 90% scrim only under the info line (drawInfo); with
+// Layouts > Button hints: Hide: the bar's row gets its 90% scrim only under the info line (drawInfo); with
 // nothing in it the preview runs to the bottom edge
 static void drawHintScrim(void) {
 	static SDL_Surface* scrim = NULL;
@@ -370,12 +392,14 @@ static void drawHintScrim(void) {
 }
 
 // The selected game's one-line info (time, achievements, Next), bottom-left over an eased fade that rises from the
-// hint bar, across the screen. Layouts > Extra info: Hide drops it; Layouts > Bottom bar: Hide leaves the bar's row
-// to it (the bar's 90% scrim without hints, the line centred in it, as a List game list's). The recent's own path, so
-// a game whose emulator is gone still shows its history.
+// hint bar, across the screen. Layouts > Game Switcher > INFO: each part follows its toggle (Play time, Achievements
+// with Next), both hidden drop the line; Layouts > Button hints: Hide leaves the bar's row to it (the bar's 90% scrim
+// without hints, the line centred in it, as a List game list's). The recent's own path, so a game whose emulator is
+// gone still shows its history.
 static void drawInfo(const char* rom_path) {
 	GameInfo info;
-	if (!font.small || !CFG_getExtraInfo() || !GameInfo_get(rom_path, &info) || !(info.has_time || info.has_ra))
+	if (!font.small || !GameInfo_pageShows(INFO_PAGE_SWITCHER) || !GameInfo_get(rom_path, &info) ||
+		!GameInfo_forPage(INFO_PAGE_SWITCHER, &info))
 		return;
 	InfoSeg segs[3];
 	int n = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
@@ -459,9 +483,7 @@ static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsani
 
 	// on `screen` with the hint bar; the preview/box art goes to LAYER_BACKGROUND underneath
 	if (CFG_getButtonHints())
-		UI_renderButtonHintBarEx(screen,
-								 (char*[]){"B", "BACK", "Y", "REMOVE", "A", resume.can_resume ? "RESUME" : "START", NULL},
-								 GS_SCRIM_ALPHA);
+		UI_renderButtonHintBarEx(screen, gs_hintPairs(), GS_SCRIM_ALPHA);
 	Recent* recent = Recents_at(gs_indices[switcher_selected]);
 	if (recent) {
 		char rom_path[MAX_PATH];

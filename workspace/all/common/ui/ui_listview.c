@@ -187,7 +187,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 	}
 	v->input_pending = false;
 
-	// list_y_override: the band starts under the caller's own header (its up arrow strip included)
+	// list_y_override: the band starts under the caller's own header (its top margin strip included)
 	ListLayout layout = v->list_y_override > 0
 							? UI_calcListLayoutEx(screen, v->list_y_override, -1, SCALE1(PILL_SIZE), 0)
 							: UI_calcListLayout(screen);
@@ -202,8 +202,6 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 		int shift = layout.list_y - layout.strip - v->list_y_override;
 		if (shift > 0) {
 			layout.list_y -= shift;
-			layout.up_y -= shift;
-			layout.down_y -= shift;
 		}
 	}
 
@@ -248,11 +246,11 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 	bool sel_is_header = row_is_header(v, v->selected); // all-header list
 
 	// 2. Pixel-based scroll windowing: walk heights from scroll until the
-	// band is filled; advance scroll until selected is fully visible.
-	// Uniform rows degenerate to UI_adjustListScroll behavior.
+	// band is filled; advance scroll until selected is fully visible, a row
+	// clear of the scroll fades. Uniform rows degenerate to UI_scrollKeepClear.
 	int visible = 0;
-	int first = ListNav_window(v->count, v->selected, v->scroll, layout.list_h, layout.item_h, LISTVIEW_MAX_VISIBLE,
-							   row_is_header_cb, v, &visible);
+	int first = ListNav_windowKeepClear(v->count, v->selected, v->scroll, layout.list_h, layout.item_h,
+										LISTVIEW_MAX_VISIBLE, row_is_header_cb, v, &visible);
 	v->scroll = first;
 	v->last_visible = visible;
 
@@ -414,8 +412,10 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 		}
 	}
 
-	// 5. Chrome.
-	UI_renderScrollIndicatorsAt(screen, &layout, first, visible, v->count);
+	// 5. Chrome. Scroll fades over the rows drawn (yy: the walk's end), as wide as the rows' band (a list beside a
+	// preview pane, max_width_override, keeps the fade off the pane).
+	int fade_w = v->max_width_override > 0 ? UI_listPillX() + layout.max_width : screen->w;
+	UI_renderScrollFades(screen, 0, layout.list_y, fade_w, yy - layout.list_y, first > 0, first + visible < v->count);
 	if (v->hint_pairs)
 		UI_renderButtonHintBar(screen, v->hint_pairs);
 }

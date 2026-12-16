@@ -382,7 +382,7 @@ static int header_line(SDL_Surface* screen, TTF_Font* f, const char* text, SDL_C
 // Non-selectable status header below the menu bar (LIST-LAYOUT §10.3): the headline (username) bold at
 // 1.15 x the list label, then the grey detail lines at 0.8 x (secondary), 2 dp apart, starting 8 dp under the
 // title strip. Recomputed every call so it always reflects the latest auth/sync/pending state. Returns the y
-// (screen px) where the list's area starts; the list's block (rows + arrow strips) centres itself below it.
+// (screen px) where the list's area starts; the list's block (rows + margin strips) centres itself below it.
 static int render_main_header(SDL_Surface* screen) {
 	int x = UI_listTextX(); // under the page title and the rows' text (the 14 dp inset)
 	int y = UI_menuBarHeight() + NX_DP(8);
@@ -462,9 +462,6 @@ static void run_settings_menu(SDL_Surface** screen_ptr) {
 
 		settings_menu_handle_input(&sub_quit, &dirty);
 
-		if (settings_menu_glide_active())
-			dirty = true;
-
 		// TG5050: keyboard may have triggered display recovery
 		{
 			SDL_Surface* ns = DisplayHelper_getReinitScreen();
@@ -510,6 +507,7 @@ int main(int argc, char* argv[]) {
 
 	build_menu_tree();
 	settings_menu_init();
+	settings_menu_set_root_back("BACK"); // B returns to the RetroAchievements screen
 
 	bool quit = false;
 	bool dirty = true;

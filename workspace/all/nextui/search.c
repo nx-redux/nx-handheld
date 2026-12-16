@@ -14,8 +14,8 @@
 #include <string.h>
 
 bool Search_open(void) {
-	// START opened us, so a START tap on the keyboard closes us again (#112)
-	char* query = UIKeyboard_openEx("Search", KB_START_CANCELS);
+	// START confirms on the keyboard, so a START tap on an empty query still closes us again
+	char* query = UIKeyboard_openEx("Search", NULL, "Search");
 	// the keyboard cleared every GPU layer; if we end up staying on the game
 	// list (cancel / empty query) nothing else re-uploads its background
 	requestBackgroundReupload();

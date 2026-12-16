@@ -163,6 +163,48 @@ static void home_style_store_and_out_of_range(void) {
 		assert(MenuStyle_storeHome(bad[i]) == HOME_STYLE_MINIMAL);
 }
 
+// Settings > Layouts > Games > Orientation: three values over the stored gameListOrient + gameListVerticalAlign.
+static void orient3_maps_the_stored_pair(void) {
+	assert(MENU_ORIENT3_HORIZONTAL == 0 && MENU_ORIENT3_VLEFT == 1 && MENU_ORIENT3_VRIGHT == 2 &&
+		   MENU_ORIENT3_COUNT == 3);
+	assert(MenuStyle_orient3(MENU_ORIENT_VERTICAL, MENU_VALIGN_RIGHT) == MENU_ORIENT3_VRIGHT);
+	assert(MenuStyle_orient3(MENU_ORIENT_VERTICAL, MENU_VALIGN_LEFT) == MENU_ORIENT3_VLEFT);
+	assert(MenuStyle_orient3(MENU_ORIENT_HORIZONTAL, MENU_VALIGN_RIGHT) == MENU_ORIENT3_HORIZONTAL);
+	assert(MenuStyle_orient3(MENU_ORIENT_HORIZONTAL, MENU_VALIGN_LEFT) == MENU_ORIENT3_HORIZONTAL);
+	// out-of-range stored values read as the stored setters do (Horizontal, Left)
+	assert(MenuStyle_orient3(99, MENU_VALIGN_RIGHT) == MENU_ORIENT3_HORIZONTAL);
+	assert(MenuStyle_orient3(MENU_ORIENT_VERTICAL, 99) == MENU_ORIENT3_VLEFT);
+}
+
+static void orient3_round_trips(void) {
+	for (int v = 0; v < MENU_ORIENT3_COUNT; v++) {
+		for (int start = 0; start < MENU_VALIGN_COUNT; start++) {
+			int orient = -1, valign = start;
+			MenuStyle_fromOrient3(v, &orient, &valign);
+			assert(MenuStyle_orient3(orient, valign) == v);
+		}
+	}
+	int orient = -1, valign = -1;
+	MenuStyle_fromOrient3(MENU_ORIENT3_VLEFT, &orient, &valign);
+	assert(orient == MENU_ORIENT_VERTICAL && valign == MENU_VALIGN_LEFT);
+	MenuStyle_fromOrient3(MENU_ORIENT3_VRIGHT, &orient, &valign);
+	assert(orient == MENU_ORIENT_VERTICAL && valign == MENU_VALIGN_RIGHT);
+}
+
+// Horizontal keeps the stored alignment, so a later Vertical comes back on the same side.
+static void orient3_horizontal_keeps_valign(void) {
+	int orient = MENU_ORIENT_VERTICAL, valign = MENU_VALIGN_RIGHT;
+	MenuStyle_fromOrient3(MENU_ORIENT3_HORIZONTAL, &orient, &valign);
+	assert(orient == MENU_ORIENT_HORIZONTAL && valign == MENU_VALIGN_RIGHT);
+	valign = MENU_VALIGN_LEFT;
+	MenuStyle_fromOrient3(MENU_ORIENT3_HORIZONTAL, &orient, &valign);
+	assert(orient == MENU_ORIENT_HORIZONTAL && valign == MENU_VALIGN_LEFT);
+	// out of range reads as Horizontal, the alignment again untouched
+	orient = MENU_ORIENT_VERTICAL;
+	MenuStyle_fromOrient3(99, &orient, &valign);
+	assert(orient == MENU_ORIENT_HORIZONTAL && valign == MENU_VALIGN_LEFT);
+}
+
 int main(void) {
 	unset_main_menu_defaults();
 	unset_game_list_is_carousel();
@@ -178,6 +220,9 @@ int main(void) {
 	main_menu_orientation_by_style();
 	game_list_orientation_by_style();
 	orientation_kept_across_style_changes();
+	orient3_maps_the_stored_pair();
+	orient3_round_trips();
+	orient3_horizontal_keeps_valign();
 	printf("test_menustyle: all passed\n");
 	return 0;
 }

@@ -34,6 +34,7 @@
 #include "scraper_optimize.h"
 #include "scraper_prefs.h"
 #include "scrape_queue.h"
+#include "settings_menu.h" // the Settings page: the Settings app's rows (../settings)
 
 // ============================================
 // Constants
@@ -100,7 +101,6 @@ typedef enum {
 	SCREEN_SYSTEMS,
 	SCREEN_ROMS,
 	SCREEN_PROGRESS,
-	SCREEN_SETTINGS,
 } ScreenState;
 
 // ============================================
@@ -137,8 +137,6 @@ static int rom_scroll = 0;
 static int progress_selected = 0;
 static int progress_scroll = 0;
 
-static int settings_selected = 0;
-static int settings_scroll = 0;
 
 // Settings screen user info cache
 static ScraperUserInfo cached_user_info = {0};
@@ -146,7 +144,6 @@ static bool user_info_fetched = false;
 
 // Download preferences (Settings rows); also decide when a game counts as scraped.
 static ScraperPrefs scraper_prefs;
-static bool settings_mix_on_entry = false; // Generate mix when Settings opened
 
 // ============================================
 // System Scanner
@@ -183,7 +180,7 @@ static GameCounts countGames(const char* dirpath) {
 
 // Folders that hold standalone games rather than one console's ROMs: there is
 // no ScreenScraper system to query, so they are left out of the Library rather
-// than listed as unsupported. nextui's "Fetch Artwork" excludes the same tags.
+// than listed as unsupported. nextui's "Fetch art" excludes the same tags.
 static bool isLibraryExcludedTag(const char* tag) {
 	static const char* excluded[] = {"PORTS", "CUSTOM", "EXTRAS", NULL};
 	for (int i = 0; excluded[i]; i++)
@@ -244,7 +241,7 @@ static int romCompare(const void* a, const void* b) {
 	return strcasecmp(((const ROMEntry*)a)->label, ((const ROMEntry*)b)->label);
 }
 
-// ---- map.txt display aliases (nextui "Rename Rom") ----------------------
+// ---- map.txt display aliases (nextui "Rename") ---------------------------
 // nextui shows a game's map.txt alias in place of its filename. The alias
 // lives in <entry's parent dir>/map.txt keyed by the basename nextui lists:
 // the filename (with extension) for a flat game, the folder name for a
@@ -337,7 +334,7 @@ static bool scan_rom_cb(const ScanGame* g, void* ud) {
 	ROMEntry* rom = &roms[rom_count++];
 	snprintf(rom->filename, sizeof(rom->filename), "%s", g->filename);
 	snprintf(rom->path, sizeof(rom->path), "%s", g->path);
-	// Show the map.txt alias (nextui "Rename Rom") when the game has one,
+	// Show the map.txt alias (nextui "Rename") when the game has one,
 	// otherwise the filename-derived label — matching the main game list.
 	char map_dir[SCAN_PATH_MAX], map_key[SCAN_NAME_MAX];
 	Scraper_mapKeyForGame(g, map_dir, sizeof(map_dir), map_key, sizeof(map_key));
@@ -856,81 +853,6 @@ static void renderProgress(void) {
 }
 
 // ============================================
-// SCREEN_SETTINGS
-// ============================================
-
-// The download preference rows ahead of Reset artwork.
-#define PREF_ROWS 4
-
-static void renderSettings(void) {
-	GFX_clear(screen);
-
-	UI_renderMenuBar(screen, "Artwork Manager | Settings");
-
-	ListLayout layout = UI_calcListLayout(screen);
-
-	bool logged_in = cred_username[0] && cred_password[0];
-
-	const char* user_display = cred_username[0] ? cred_username : "Not set";
-	const char* pass_display = cred_password[0] ? "********" : "Not set";
-
-	// The download preference rows come first, then reset; the account rows
-	// below it only appear once logged in.
-	UISettingsItem pref_items[PREF_ROWS] = {
-		{.label = "3D box art", .value = "Always", .swatch = -1, .cycleable = 0, .desc = "Always downloaded"},
-		{.label = "2D box art", .value = scraper_prefs.box2d ? "On" : "Off", .swatch = -1, .cycleable = 1, .desc = "Also download the flat 2D box art"},
-		{.label = "Wheel", .value = ScraperPrefs_wantWheel(&scraper_prefs) ? "On" : "Off", .swatch = -1, .cycleable = !scraper_prefs.mix, .desc = scraper_prefs.mix ? "Needed by Generate mix" : "Also download the game's logo (wheel)"},
-		{.label = "Generate mix", .value = scraper_prefs.mix ? "On" : "Off", .swatch = -1, .cycleable = 1, .desc = "Build a screenshot + box art + wheel picture on the device for the List layout. Scraping takes longer and uses more storage"},
-	};
-	UISettingsItem reset_item = {.label = "Reset artwork", .value = NULL, .swatch = -1, .cycleable = 0, .desc = "Delete every image the scraper downloaded (your own .media pictures are kept)"};
-	UISettingsItem user_item = {.label = "Username", .value = user_display, .swatch = -1, .cycleable = 0, .desc = "ScreenScraper username"};
-	UISettingsItem pass_item = {.label = "Password", .value = pass_display, .swatch = -1, .cycleable = 0, .desc = "ScreenScraper password"};
-
-	if (logged_in) {
-		char quota_str[32] = "—";
-		char max_str[32] = "—";
-		if (user_info_fetched && cached_user_info.valid) {
-			snprintf(quota_str, sizeof(quota_str), "%d", cached_user_info.requests_today);
-			snprintf(max_str, sizeof(max_str), "%d", cached_user_info.max_requests_per_day);
-		}
-
-		UISettingsItem items[] = {
-			pref_items[0],
-			pref_items[1],
-			pref_items[2],
-			pref_items[3],
-			reset_item,
-			user_item,
-			pass_item,
-			{.label = "Requests Today", .value = quota_str, .swatch = -1, .cycleable = 0, .desc = "API requests used today"},
-			{.label = "Max Requests", .value = max_str, .swatch = -1, .cycleable = 0, .desc = "Daily request limit"},
-			{.label = "Logout", .value = NULL, .swatch = -1, .cycleable = 0, .desc = "Clear saved credentials"},
-		};
-
-		int count = sizeof(items) / sizeof(items[0]);
-		UI_renderSettingsPage(screen, &layout, items, count,
-							  settings_selected, &settings_scroll, NULL);
-	} else {
-		UISettingsItem items[] = {
-			pref_items[0],
-			pref_items[1],
-			pref_items[2],
-			pref_items[3],
-			reset_item,
-			user_item,
-			pass_item,
-		};
-
-		int count = sizeof(items) / sizeof(items[0]);
-		UI_renderSettingsPage(screen, &layout, items, count,
-							  settings_selected, &settings_scroll, NULL);
-	}
-
-	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "SELECT", NULL});
-	GFX_flip(screen);
-}
-
-// ============================================
 // Action Helpers
 // ============================================
 
@@ -941,24 +863,6 @@ static void fetchUserInfoIfOnline(void) {
 		GFX_flip(screen);
 		cached_user_info = ScraperAPI_fetchUserInfo();
 		user_info_fetched = true;
-	}
-}
-
-// Prompt for a credential field via the on-screen keyboard, persist it,
-// and refresh account info if both credentials are now set.
-static void editCredentialField(const char* prompt, char* field, size_t field_size) {
-	char* input = UIKeyboard_open(prompt);
-	PAD_poll();
-	PAD_reset();
-	if (input) {
-		snprintf(field, field_size, "%s", input);
-		free(input);
-		saveCredentials();
-		user_info_fetched = false;
-	}
-	// Auto-fetch user info if both credentials are now set
-	if (cred_username[0] && cred_password[0] && !user_info_fetched) {
-		fetchUserInfoIfOnline();
 	}
 }
 
@@ -1206,6 +1110,206 @@ static int run_headless_scan(void) {
 	return 0;
 }
 
+// ============================================
+// Settings: the Settings app's rows and page engine (settings_menu), as the RetroAchievements tool's Settings
+// ============================================
+
+static SettingsPage am_settings_page;
+static SettingItem am_settings_items[16];
+static SettingItem* am_wheel_item;
+static SettingItem* am_account_items[3]; // Requests today, Max requests, Logout: while logged in
+static const char* am_on_off_labels[] = {"Off", "On"};
+static int am_on_off_values[] = {0, 1};
+
+#define AM_WHEEL_DESC "Also download the game's logo (wheel)"
+#define AM_WHEEL_MIX_DESC "Needed by Generate mix"
+
+static bool am_logged_in(void) {
+	return cred_username[0] && cred_password[0];
+}
+
+// The rows that follow the state: Wheel stays on (a value, not a switch) while Generate mix needs it; the account's
+// numbers and Logout only while logged in.
+static void am_sync_rows(void) {
+	if (am_wheel_item) {
+		bool locked = scraper_prefs.mix;
+		am_wheel_item->type = locked ? ITEM_STATIC : ITEM_CYCLE;
+		am_wheel_item->desc = locked ? AM_WHEEL_MIX_DESC : AM_WHEEL_DESC;
+	}
+	for (int i = 0; i < 3; i++)
+		if (am_account_items[i])
+			am_account_items[i]->visible = am_logged_in() ? 1 : 0;
+	for (int i = 0; i < am_settings_page.item_count; i++)
+		settings_item_sync(&am_settings_page.items[i]);
+	settings_page_settle(&am_settings_page);
+}
+
+static int am_get_box2d(void) {
+	return scraper_prefs.box2d ? 1 : 0;
+}
+static void am_set_box2d(int v) {
+	scraper_prefs.box2d = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+}
+static int am_get_wheel(void) {
+	return ScraperPrefs_wantWheel(&scraper_prefs) ? 1 : 0;
+}
+static void am_set_wheel(int v) {
+	scraper_prefs.wheel = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+}
+static const char* am_wheel_locked_display(void) {
+	return "On";
+}
+static int am_get_mix(void) {
+	return scraper_prefs.mix ? 1 : 0;
+}
+static void am_set_mix(int v) {
+	scraper_prefs.mix = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+	am_sync_rows();
+}
+static const char* am_always_display(void) {
+	return "Always";
+}
+
+// A credential from the keyboard: saved, the account's numbers fetched again once both are set
+static void am_credential_set(char* field, size_t size, const char* text) {
+	snprintf(field, size, "%s", text ? text : "");
+	saveCredentials();
+	user_info_fetched = false;
+	if (am_logged_in())
+		fetchUserInfoIfOnline();
+	am_sync_rows();
+}
+static const char* am_username_display(void) {
+	return cred_username[0] ? cred_username : "Not set";
+}
+static void am_username_set(const char* text) {
+	am_credential_set(cred_username, sizeof(cred_username), text);
+}
+static const char* am_password_display(void) {
+	return cred_password[0] ? "********" : "Not set";
+}
+static void am_password_set(const char* text) {
+	am_credential_set(cred_password, sizeof(cred_password), text);
+}
+static const char* am_requests_display(void) {
+	static char buf[32];
+	if (user_info_fetched && cached_user_info.valid)
+		snprintf(buf, sizeof(buf), "%d", cached_user_info.requests_today);
+	else
+		snprintf(buf, sizeof(buf), "—");
+	return buf;
+}
+static const char* am_max_requests_display(void) {
+	static char buf[32];
+	if (user_info_fetched && cached_user_info.valid)
+		snprintf(buf, sizeof(buf), "%d", cached_user_info.max_requests_per_day);
+	else
+		snprintf(buf, sizeof(buf), "—");
+	return buf;
+}
+static void am_reset_artwork(void) {
+	resetArtworkFlow();
+}
+static void am_logout(void) {
+	cred_username[0] = '\0';
+	cred_password[0] = '\0';
+	saveCredentials();
+	user_info_fetched = false;
+	cached_user_info = (ScraperUserInfo){0};
+	am_sync_rows(); // the account's rows go; the cursor settles on a row still shown
+}
+
+static void am_build_settings_page(void) {
+	int idx = 0;
+	SettingItem* it = am_settings_items;
+	it[idx++] = (SettingItem)ITEM_SECTION_INIT("Downloads");
+	it[idx++] = (SettingItem)ITEM_STATIC_INIT("3D box art", "Always downloaded", am_always_display);
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT("2D box art", "Also download the flat 2D box art", am_on_off_labels, 2,
+											 am_on_off_values, am_get_box2d, am_set_box2d, NULL);
+	am_wheel_item = &it[idx];
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT("Wheel", AM_WHEEL_DESC, am_on_off_labels, 2, am_on_off_values,
+											 am_get_wheel, am_set_wheel, NULL);
+	am_wheel_item->get_display = am_wheel_locked_display; // its value while locked on (ITEM_STATIC)
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Generate mix",
+		"Build a screenshot + box art + wheel picture on the device for the List layout. Scraping takes longer and uses "
+		"more storage",
+		am_on_off_labels, 2, am_on_off_values, am_get_mix, am_set_mix, NULL);
+	it[idx - 1].desc_short = "One combined picture for the List layout.";
+	it[idx++] = (SettingItem)ITEM_BUTTON_INIT(
+		"Reset artwork", "Delete every image the scraper downloaded (your own .media pictures are kept)",
+		am_reset_artwork);
+	it[idx++] = (SettingItem)ITEM_SECTION_INIT("ScreenScraper account");
+	it[idx++] = (SettingItem)ITEM_TEXT_INPUT_INIT("Username", "ScreenScraper username", am_username_display,
+												  am_username_set);
+	it[idx++] = (SettingItem)ITEM_TEXT_INPUT_INIT("Password", "ScreenScraper password", am_password_display,
+												  am_password_set);
+	am_account_items[0] = &it[idx];
+	it[idx++] = (SettingItem)ITEM_STATIC_INIT("Requests today", "API requests used today", am_requests_display);
+	am_account_items[1] = &it[idx];
+	it[idx++] = (SettingItem)ITEM_STATIC_INIT("Max requests", "Daily request limit", am_max_requests_display);
+	am_account_items[2] = &it[idx];
+	it[idx++] = (SettingItem)ITEM_BUTTON_INIT("Logout", "Clear saved credentials", am_logout);
+
+	memset(&am_settings_page, 0, sizeof(am_settings_page));
+	am_settings_page.title = "Artwork Manager | Settings";
+	am_settings_page.items = am_settings_items;
+	am_settings_page.item_count = idx;
+	am_settings_page.dynamic_start = -1;
+	am_settings_page.max_items = idx;
+}
+
+// The Settings page until B: the account's numbers fetched first when logged in; Generate mix changed on the way
+// changes which games count as scraped, so the counts are taken again (as resetArtworkFlow does).
+static void runSettingsPage(void) {
+	static bool built = false;
+	if (!built) {
+		settings_menu_init();
+		settings_menu_set_root_back("BACK"); // B returns to Artwork Manager's menu
+		am_build_settings_page();
+		built = true;
+	}
+	bool mix_on_entry = scraper_prefs.mix;
+	if (ScraperAPI_hasUserCredentials() && !user_info_fetched)
+		fetchUserInfoIfOnline();
+	am_settings_page.selected = 0;
+	am_settings_page.scroll = 0;
+	am_sync_rows();
+	settings_menu_push(&am_settings_page);
+
+	bool done = false, dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
+	while (!done && !app_quit) {
+		GFX_startFrame();
+		PAD_poll();
+		settings_menu_handle_input(&done, &dirty);		   // B at the page pops it: done
+		SDL_Surface* ns = DisplayHelper_getReinitScreen(); // tg5050: the keyboard may have re-created the display
+		if (ns) {
+			screen = ns;
+			dirty = true;
+		}
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+		if (dirty) {
+			GFX_clear(screen);
+			settings_menu_render(screen, show_setting);
+			GFX_flip(screen);
+			dirty = false;
+		} else
+			GFX_sync();
+	}
+
+	if (scraper_prefs.mix != mix_on_entry) {
+		scanSystems();
+		if (rom_count > 0 && systems_view.selected < system_count)
+			scanROMs(&systems[systems_view.selected]);
+	}
+}
+
 int main(int argc, char* argv[]) {
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--fetch") == 0)
@@ -1276,14 +1380,7 @@ int main(int argc, char* argv[]) {
 					dirty = true;
 					break;
 				case 3: // Settings
-					current_screen = SCREEN_SETTINGS;
-					settings_selected = 0;
-					settings_scroll = 0;
-					settings_mix_on_entry = scraper_prefs.mix;
-					// Fetch user info if credentials are set
-					if (ScraperAPI_hasUserCredentials() && !user_info_fetched) {
-						fetchUserInfoIfOnline();
-					}
+					runSettingsPage();
 					dirty = true;
 					break;
 				}
@@ -1397,81 +1494,6 @@ int main(int argc, char* argv[]) {
 
 			break;
 		}
-		case SCREEN_SETTINGS: {
-			bool logged_in = cred_username[0] && cred_password[0];
-			int settings_count = PREF_ROWS + (logged_in ? 6 : 3);
-
-			if (PAD_justPressed(BTN_B)) {
-				// Generate mix changes which games count as scraped:
-				// refresh the counts the same way resetArtworkFlow does.
-				if (scraper_prefs.mix != settings_mix_on_entry) {
-					scanSystems();
-					if (rom_count > 0 && systems_view.selected < system_count)
-						scanROMs(&systems[systems_view.selected]);
-				}
-				current_screen = SCREEN_MAIN_MENU;
-				dirty = true;
-				break;
-			}
-
-			if (PAD_navigateMenu(&settings_selected, settings_count))
-				dirty = true;
-
-			// Rows 1-3 toggle on left, right or A; Wheel is locked on while
-			// Generate mix needs it.
-			if (settings_selected >= 1 && settings_selected < PREF_ROWS &&
-				(PAD_justPressed(BTN_LEFT) || PAD_justPressed(BTN_RIGHT) ||
-				 PAD_justPressed(BTN_A))) {
-				if (settings_selected == 2 && scraper_prefs.mix)
-					break;
-				if (settings_selected == 1)
-					scraper_prefs.box2d = !scraper_prefs.box2d;
-				else if (settings_selected == 2)
-					scraper_prefs.wheel = !scraper_prefs.wheel;
-				else
-					scraper_prefs.mix = !scraper_prefs.mix;
-				ScraperPrefs_save(&scraper_prefs);
-				dirty = true;
-				break;
-			}
-
-			if (PAD_justPressed(BTN_A)) {
-				switch (settings_selected) {
-				case PREF_ROWS + 0: { // Reset artwork
-					resetArtworkFlow();
-					dirty = true;
-					break;
-				}
-				case PREF_ROWS + 1: { // Username
-					editCredentialField("ScreenScraper Username",
-										cred_username, sizeof(cred_username));
-					dirty = true;
-					break;
-				}
-				case PREF_ROWS + 2: { // Password
-					editCredentialField("ScreenScraper Password",
-										cred_password, sizeof(cred_password));
-					dirty = true;
-					break;
-				}
-				case PREF_ROWS + 5: { // Logout (only reachable when logged in)
-					cred_username[0] = '\0';
-					cred_password[0] = '\0';
-					saveCredentials();
-					user_info_fetched = false;
-					cached_user_info = (ScraperUserInfo){0};
-					// land on Reset artwork (the Logout row is gone); the renderer keeps it in view
-					settings_selected = PREF_ROWS;
-					settings_scroll = 0;
-					dirty = true;
-					break;
-				}
-				}
-				break;
-			}
-
-			break;
-		}
 		}
 
 		PWR_update(&dirty, &show_setting, NULL, NULL);
@@ -1498,9 +1520,6 @@ int main(int argc, char* argv[]) {
 				break;
 			case SCREEN_PROGRESS:
 				renderProgress();
-				break;
-			case SCREEN_SETTINGS:
-				renderSettings();
 				break;
 			}
 			dirty = false;

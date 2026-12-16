@@ -27,6 +27,19 @@ static const char* menu_style_keys[MENU_CAT_COUNT] = {
 static const char* menu_orient_keys[MENU_CAT_COUNT] = {
 	"menuOrientConsoles", "menuOrientCollections", "menuOrientTools"};
 
+// minuisettings.txt keys for the per-page INFO toggles, indexed by INFO_PAGE_*.
+static const char* info_ach_keys[INFO_PAGE_COUNT] = {"homeInfoAch", "gamesInfoAch", "switcherInfoAch"};
+static const char* info_time_keys[INFO_PAGE_COUNT] = {"homeInfoTime", "gamesInfoTime", "switcherInfoTime"};
+
+// The settings file: $SHARED_USERDATA_PATH (what launch.sh exports), else the compile-time path. Read and written
+// at the same place.
+static void CFG_settingsPath(char* out, size_t cap) {
+	const char* shared_userdata = getenv("SHARED_USERDATA_PATH");
+	if (!shared_userdata || !shared_userdata[0])
+		shared_userdata = SHARED_USERDATA_PATH;
+	snprintf(out, cap, "%s/minuisettings.txt", shared_userdata);
+}
+
 // deprecated
 uint32_t THEME_COLOR1_255;
 uint32_t THEME_COLOR2_255;
@@ -81,6 +94,14 @@ void CFG_defaults(NextUISettings* cfg) {
 		.showEmulators = CFG_DEFAULT_SHOWEMULATORS,
 		.gameSwitcherScaling = CFG_DEFAULT_GAMESWITCHERSCALING,
 		.gameSwitcherResumableOnly = CFG_DEFAULT_GAMESWITCHERRESUMABLEONLY,
+		.showGames = CFG_DEFAULT_SHOWGAMES,
+		.tabsShow = CFG_DEFAULT_TABSSHOW,
+		.titleName = CFG_DEFAULT_TITLENAME,
+		.titleCount = CFG_DEFAULT_TITLECOUNT,
+		.homeStats = CFG_DEFAULT_HOMESTATS,
+		.infoAch = {CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH},
+		.infoTime = {CFG_DEFAULT_INFOTIME, CFG_DEFAULT_INFOTIME, CFG_DEFAULT_INFOTIME},
+		.aResumes = CFG_DEFAULT_ARESUMES,
 		.defaultView = CFG_DEFAULT_VIEW,
 		.fn1Tool = CFG_DEFAULT_FN1_TOOL,
 		.fn2Tool = CFG_DEFAULT_FN2_TOOL,
@@ -141,11 +162,14 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 	cfg_loading = true; // loading must never write the file it is reading
 
 	char settingsPath[MAX_PATH];
-	sprintf(settingsPath, "%s/minuisettings.txt", SHARED_USERDATA_PATH);
+	CFG_settingsPath(settingsPath, sizeof(settingsPath));
 	FILE* file = fopen(settingsPath, "r");
 	if (file == NULL) {
 		printf("[CFG] Unable to open settings file, loading defaults\n");
 	} else {
+		// The Layouts keys that carry over from an old key when the file lacks them (see after the loop).
+		bool seenTabsShow = false, seenTitleName = false, seenTitleCount = false, seenHomeStats = false;
+		bool seenInfoAch[INFO_PAGE_COUNT] = {false}, seenInfoTime[INFO_PAGE_COUNT] = {false};
 		char line[256];
 		while (fgets(line, sizeof(line), file)) {
 			int temp_value;
@@ -335,6 +359,54 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 				CFG_setExtraInfo((bool)temp_value);
 				continue;
 			}
+			if (sscanf(line, "games=%i", &temp_value) == 1) {
+				CFG_setShowGames((bool)temp_value);
+				continue;
+			}
+			if (sscanf(line, "tabsShow=%i", &temp_value) == 1) {
+				CFG_setTabsShow((bool)temp_value);
+				seenTabsShow = true;
+				continue;
+			}
+			if (sscanf(line, "titleName=%i", &temp_value) == 1) {
+				CFG_setTitleName((bool)temp_value);
+				seenTitleName = true;
+				continue;
+			}
+			if (sscanf(line, "titleCount=%i", &temp_value) == 1) {
+				CFG_setTitleCount((bool)temp_value);
+				seenTitleCount = true;
+				continue;
+			}
+			if (sscanf(line, "homeStats=%i", &temp_value) == 1) {
+				CFG_setHomeStats((bool)temp_value);
+				seenHomeStats = true;
+				continue;
+			}
+			{
+				bool matched = false;
+				for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+					char fmt[48];
+					snprintf(fmt, sizeof(fmt), "%s=%%i", info_ach_keys[p]);
+					if (sscanf(line, fmt, &temp_value) == 1) {
+						CFG_setInfoAch((InfoPage)p, (bool)temp_value);
+						seenInfoAch[p] = matched = true;
+						break;
+					}
+					snprintf(fmt, sizeof(fmt), "%s=%%i", info_time_keys[p]);
+					if (sscanf(line, fmt, &temp_value) == 1) {
+						CFG_setInfoTime((InfoPage)p, (bool)temp_value);
+						seenInfoTime[p] = matched = true;
+						break;
+					}
+				}
+				if (matched)
+					continue;
+			}
+			if (sscanf(line, "aResumes=%i", &temp_value) == 1) {
+				CFG_setAResumes((bool)temp_value);
+				continue;
+			}
 			if (sscanf(line, "gridRing=%i", &temp_value) == 1) {
 				CFG_setGridRing((bool)temp_value);
 				continue;
@@ -471,6 +543,24 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			}
 		}
 		fclose(file);
+
+		// Carry-over: a file without the per-page Layouts keys takes each from the single switch that covered it (a
+		// missing switch reads on). Once a per-page key is written it wins, and the switch no longer touches it.
+		// extraInfo and pagetitle keep their own meaning.
+		for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+			if (!seenInfoAch[p])
+				settings.infoAch[p] = settings.extraInfo;
+			if (!seenInfoTime[p])
+				settings.infoTime[p] = settings.extraInfo;
+		}
+		if (!seenTitleName)
+			settings.titleName = settings.pageTitle;
+		if (!seenTitleCount)
+			settings.titleCount = settings.pageTitle;
+		if (!seenHomeStats)
+			settings.homeStats = settings.pageTitle;
+		if (!seenTabsShow) // the bottom bar switch hid the tab row too
+			settings.tabsShow = settings.buttonHints;
 	}
 
 	// load gfx related stuff until we drop the indirection
@@ -759,6 +849,82 @@ void CFG_setExtraInfo(bool show) {
 	CFG_sync();
 }
 
+bool CFG_getShowGames(void) {
+	return settings.showGames;
+}
+
+void CFG_setShowGames(bool show) {
+	settings.showGames = show;
+	CFG_sync();
+}
+
+bool CFG_getTabsShow(void) {
+	return settings.tabsShow;
+}
+
+void CFG_setTabsShow(bool show) {
+	settings.tabsShow = show;
+	CFG_sync();
+}
+
+bool CFG_getTitleName(void) {
+	return settings.titleName;
+}
+
+void CFG_setTitleName(bool show) {
+	settings.titleName = show;
+	CFG_sync();
+}
+
+bool CFG_getTitleCount(void) {
+	return settings.titleCount;
+}
+
+void CFG_setTitleCount(bool show) {
+	settings.titleCount = show;
+	CFG_sync();
+}
+
+bool CFG_getHomeStats(void) {
+	return settings.homeStats;
+}
+
+void CFG_setHomeStats(bool show) {
+	settings.homeStats = show;
+	CFG_sync();
+}
+
+bool CFG_getInfoAch(InfoPage page) {
+	return (unsigned)page < INFO_PAGE_COUNT ? settings.infoAch[page] : CFG_DEFAULT_INFOACH;
+}
+
+void CFG_setInfoAch(InfoPage page, bool show) {
+	if ((unsigned)page >= INFO_PAGE_COUNT)
+		return;
+	settings.infoAch[page] = show;
+	CFG_sync();
+}
+
+bool CFG_getInfoTime(InfoPage page) {
+	return (unsigned)page < INFO_PAGE_COUNT ? settings.infoTime[page] : CFG_DEFAULT_INFOTIME;
+}
+
+void CFG_setInfoTime(InfoPage page, bool show) {
+	if ((unsigned)page >= INFO_PAGE_COUNT)
+		return;
+	settings.infoTime[page] = show;
+	CFG_sync();
+}
+
+bool CFG_getAResumes(void) {
+	return settings.aResumes;
+}
+
+void CFG_setAResumes(bool on) {
+	settings.aResumes = on;
+	CFG_sync();
+}
+
 bool CFG_getGridRing(void) {
 	return settings.gridRing;
 }
@@ -950,6 +1116,14 @@ int CFG_getGameListVAlign(void) {
 void CFG_setGameListVAlign(int valign) {
 	settings.gameListVAlign = MenuStyle_storeVAlign(valign);
 	CFG_sync();
+}
+
+void CFG_setGameListOrient3(int v) {
+	int orient = settings.gameListOrient, valign = settings.gameListVAlign;
+	MenuStyle_fromOrient3(v, &orient, &valign);
+	CFG_setGameListOrient(orient);
+	if (orient == MENU_ORIENT_VERTICAL)
+		CFG_setGameListVAlign(valign);
 }
 
 int CFG_getHomeStyle(void) {
@@ -1275,6 +1449,16 @@ void CFG_get(const char* key, char* value) {
 			return;
 		}
 	}
+	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		if (strcmp(key, info_ach_keys[p]) == 0) {
+			sprintf(value, "%i", CFG_getInfoAch((InfoPage)p));
+			return;
+		}
+		if (strcmp(key, info_time_keys[p]) == 0) {
+			sprintf(value, "%i", CFG_getInfoTime((InfoPage)p));
+			return;
+		}
+	}
 
 	if (strcmp(key, "font") == 0) {
 		sprintf(value, "%i", CFG_getFontId());
@@ -1358,6 +1542,18 @@ void CFG_get(const char* key, char* value) {
 		sprintf(value, "%i", CFG_getHomeStyle());
 	} else if (strcmp(key, "extraInfo") == 0) {
 		sprintf(value, "%i", CFG_getExtraInfo());
+	} else if (strcmp(key, "games") == 0) {
+		sprintf(value, "%i", CFG_getShowGames());
+	} else if (strcmp(key, "tabsShow") == 0) {
+		sprintf(value, "%i", CFG_getTabsShow());
+	} else if (strcmp(key, "titleName") == 0) {
+		sprintf(value, "%i", CFG_getTitleName());
+	} else if (strcmp(key, "titleCount") == 0) {
+		sprintf(value, "%i", CFG_getTitleCount());
+	} else if (strcmp(key, "homeStats") == 0) {
+		sprintf(value, "%i", CFG_getHomeStats());
+	} else if (strcmp(key, "aResumes") == 0) {
+		sprintf(value, "%i", CFG_getAResumes());
 	} else if (strcmp(key, "gridRing") == 0) {
 		sprintf(value, "%i", CFG_getGridRing());
 	} else if (strcmp(key, "switcherLayout") == 0) {
@@ -1463,6 +1659,16 @@ static int CFG_serialize(char* buf, size_t cap) {
 	EMIT("gameListVerticalAlign=%i\n", settings.gameListVAlign);
 	EMIT("homeStyle=%i\n", settings.homeStyle);
 	EMIT("extraInfo=%i\n", settings.extraInfo);
+	EMIT("games=%i\n", settings.showGames);
+	EMIT("tabsShow=%i\n", settings.tabsShow);
+	EMIT("titleName=%i\n", settings.titleName);
+	EMIT("titleCount=%i\n", settings.titleCount);
+	EMIT("homeStats=%i\n", settings.homeStats);
+	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		EMIT("%s=%i\n", info_ach_keys[p], settings.infoAch[p]);
+		EMIT("%s=%i\n", info_time_keys[p], settings.infoTime[p]);
+	}
+	EMIT("aResumes=%i\n", settings.aResumes);
 	EMIT("gridRing=%i\n", settings.gridRing);
 	EMIT("switcherLayout=%i\n", settings.switcherLayout);
 	EMIT("wifi=%i\n", settings.wifi);
@@ -1534,14 +1740,10 @@ void CFG_sync(void) {
 	if (cfg_loading)
 		return;
 
+	// The env var unset, CFG_settingsPath falls back to the compile-time path, otherwise every sync would silently
+	// discard changes.
 	char settingsPath[MAX_PATH];
-	const char* shared_userdata = getenv("SHARED_USERDATA_PATH");
-	if (!shared_userdata || !shared_userdata[0]) {
-		// Env var unset — fall back to the same compile-time path CFG_init
-		// reads from, otherwise every sync would silently discard changes.
-		shared_userdata = SHARED_USERDATA_PATH;
-	}
-	snprintf(settingsPath, sizeof(settingsPath), "%s/minuisettings.txt", shared_userdata);
+	CFG_settingsPath(settingsPath, sizeof(settingsPath));
 
 	// Read what's on disk: needed for the merge, for no-op detection, and as
 	// the authority for the radio keys below.
@@ -1722,6 +1924,16 @@ void CFG_print(void) {
 	printf("\t\"gameListVerticalAlign\": %i,\n", settings.gameListVAlign);
 	printf("\t\"homeStyle\": %i,\n", settings.homeStyle);
 	printf("\t\"extraInfo\": %i,\n", settings.extraInfo);
+	printf("\t\"games\": %i,\n", settings.showGames);
+	printf("\t\"tabsShow\": %i,\n", settings.tabsShow);
+	printf("\t\"titleName\": %i,\n", settings.titleName);
+	printf("\t\"titleCount\": %i,\n", settings.titleCount);
+	printf("\t\"homeStats\": %i,\n", settings.homeStats);
+	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		printf("\t\"%s\": %i,\n", info_ach_keys[p], settings.infoAch[p]);
+		printf("\t\"%s\": %i,\n", info_time_keys[p], settings.infoTime[p]);
+	}
+	printf("\t\"aResumes\": %i,\n", settings.aResumes);
 	printf("\t\"gridRing\": %i,\n", settings.gridRing);
 	printf("\t\"switcherLayout\": %i,\n", settings.switcherLayout);
 	printf("\t\"wifi\": %i,\n", settings.wifi);

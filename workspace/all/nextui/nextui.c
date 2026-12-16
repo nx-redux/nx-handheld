@@ -17,8 +17,10 @@
 #include "display_helper.h"
 #include "collcount.h"
 #include "gameinfo.h"
+#include "list_title.h"
 #include "home_stats.h"
 #include "gamelist.h"
+#include "layoutpanel.h"
 #include "gridview.h"
 #include "minview.h"
 #include "home.h"
@@ -185,12 +187,19 @@ static SDL_Surface* cropBelowMenuBar(SDL_Surface* src, int bar_h) {
 	return out;
 }
 
-// A game list's title (LIST-LAYOUT §10.1): its own name alone (2026-10-06: no "Consoles |", "Collections |" or
-// "<console> |" before it), less the sorting prefix.
-static const char* listTitle(char* out, size_t size) {
+// A game list's title (LIST-LAYOUT §10.1): its own name, with no tab or console prefix, less the sorting prefix, into
+// out, and the selection's place ("  3 / 15") into count, drawn as the title's suffix, which the bar never cuts (a long
+// name is cut instead). Layouts > Games > PAGE TITLE: Name, Count (GameList_titleParts): the count alone is the title
+// itself; both hidden leave "" (no title).
+static const char* listTitle(char* out, size_t size, char* count, size_t count_size) {
 	char* name = top->name;
 	trimSortingMeta(&name);
-	snprintf(out, size, "%s", name);
+	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count,
+						CFG_getTitleName(), CFG_getTitleCount());
+	if (!out[0] && count[0]) {
+		snprintf(out, size, "%s", count);
+		count[0] = '\0';
+	}
 	return out;
 }
 
@@ -351,12 +360,11 @@ int main(int argc, char* argv[]) {
 			} else if (cmr.action != CONTEXTMENU_NONE) {
 				GameList_contextMenuClosed(); // drop Home's entry copy
 				dirty = true;				  // redraw underlying screen after close
-			} else if (PAD_anyJustPressed() || PAD_justRepeated(BTN_UP) ||
-					   PAD_justRepeated(BTN_DOWN)) {
-				// Redraw overlay only when navigating (selection changed).
-				// ContextMenu_handleInput moves cm_selected via PAD_navigateMenu,
-				// which fires on PAD_justRepeated — a held direction changed the
-				// selection with no redraw until the next unrelated dirty event.
+			} else if (PAD_anyJustPressed() || PAD_justRepeated(BTN_UP) || PAD_justRepeated(BTN_DOWN) ||
+					   PAD_justRepeated(BTN_LEFT) || PAD_justRepeated(BTN_RIGHT)) {
+				// Redraw the overlay only when navigating (the selection changed). ContextMenu_handleInput moves its
+				// selection on PAD_justRepeated (UP / DOWN in a column, LEFT / RIGHT across its two columns): a held
+				// direction would change it with no redraw until the next unrelated dirty event.
 				dirty = true;
 			}
 		}
@@ -444,6 +452,9 @@ int main(int argc, char* argv[]) {
 		bool sw_list = currentScreen == SCREEN_GAMESWITCHER && GameSwitcher_isList();
 		int drawScreen = sw_list ? SCREEN_GAMELIST : currentScreen;
 
+		// SELECT + LEFT / RIGHT's notice: off the screen once its time is up
+		LayoutPanel_tickNotice(now, &dirty);
+
 		// Keep redrawing while the selection pill glides to its new row, a Grid
 		// slides or crossfades its lit tile, or a Carousel/Backdrop row slides or
 		// crossfades its picture. Settled, nothing redraws.
@@ -513,21 +524,22 @@ int main(int argc, char* argv[]) {
 			}
 
 			// A Backdrop game list's picture: the bottom-most layer, under the band and the bar. With it on screen
-			// the eased top band is skipped and the bar's text gets the dark "over art" shadows. (Never at the root:
-			// a main-menu tab has no picture.)
+			// the eased top band is skipped and the bar's text gets the dark "over art" shadows. (At the root only on
+			// the Games tab: the other main-menu tabs have no picture.)
 			bool over_art = drawScreen == SCREEN_GAMELIST && !startgame && RowView_renderPicture(screen);
 
 			// render top menu bar
-			char list_title[MAX_PATH * 2];
+			char list_title[MAX_PATH * 2], list_count[32] = "";
 			const char* menu_title;
 			if (currentScreen == SCREEN_GAMESWITCHER)
 				menu_title = sw_list ? "Recent" : NULL; // Full screen draws the game's name itself, larger
 			else if (!CFG_getPageTitle())
-				menu_title = NULL; // Layouts > Top bar: Hide (no title, stats or header); the status icons stay
+				menu_title = NULL; // Layouts > Top row > Page title: Hide (no title or header); the status icons stay
 			else if (stack->count > 1 && drawScreen == SCREEN_GAMELIST && GridView_headerHidesTitle())
 				menu_title = NULL; // the Grid's header has the selected game's info on the title's line
 			else if (stack->count > 1)
-				menu_title = listTitle(list_title, sizeof(list_title));
+				// its name and place, made again every frame (the place follows the selection)
+				menu_title = listTitle(list_title, sizeof(list_title), list_count, sizeof(list_count));
 			else if (MenuTabs_count() <= 1)
 				menu_title = "NX Redux"; // a lone tab draws no row (MenuTabs_renderRow): the bar shows the name instead
 			else
@@ -541,7 +553,7 @@ int main(int argc, char* argv[]) {
 								 : bar_h + NX_DP(48);
 				// Home shows it only while its page is scrolled, under a page title (its List: always, as every List)
 				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList();
-				SDL_Surface* fade = !over_art && (!home || (Home_scrolled() && CFG_getPageTitle()))
+				SDL_Surface* fade = !over_art && (!home || (Home_scrolled() && Home_topRowKept()))
 										? UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true)
 										: NULL;
 				// cached: blit right away. Home draws the part below the strip itself, over its page; a Grid screen
@@ -559,7 +571,7 @@ int main(int argc, char* argv[]) {
 				int title_x = currentScreen != SCREEN_GAMELIST ? -1
 							  : GameList_listShown()		   ? GameList_textX()
 															   : NX_DP(NX_MENU_GUTTER_DP);
-				ow = UI_renderMenuBarAt(screen, menu_title, NULL, title_x, false, over_art);
+				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_x, false, over_art);
 			} else {
 				ow = UI_renderMenuBar(screen, menu_title);
 			}
@@ -584,7 +596,7 @@ int main(int argc, char* argv[]) {
 				GameSwitcher_readyList(); // the switcher's List: its selection's resume state (a no-op otherwise)
 				GameList_render(screen, lastScreen, show_setting, blackBG);
 				if (stack->count == 1)
-					MenuTabs_renderRow(screen, ow); // the root's tab row in the bottom bar (Layouts > Bottom bar)
+					MenuTabs_renderRow(screen, ow); // the root's tab row in the bottom bar (Layouts > Top row > Tabs)
 				RowView_renderExit(screen);			// B's fade out of a Backdrop game list: the whole frame toward black
 				lastScreen = SCREEN_GAMELIST;
 			}
@@ -694,6 +706,13 @@ int main(int argc, char* argv[]) {
 				GFX_clearLayers(LAYER_SCROLLTEXT);
 				ContextMenu_render(screen);
 			}
+			// the Layout panel over the page (which re-lays out under it as its values change), under any toast
+			if (LayoutPanel_isOpen() && lastScreen == SCREEN_GAMELIST)
+				LayoutPanel_render(screen);
+			// SELECT + LEFT / RIGHT's notice over all of it (the page, the options menu, the panel): never hidden. The
+			// screen shown, not lastScreen (the Game Switcher's List draws as a game list and sets that too)
+			if (!startgame && currentScreen == SCREEN_GAMELIST)
+				LayoutPanel_renderNotice(screen);
 			if (!startgame) {								  // dont flip if game gonna start
 				unsigned long work_ms = SDL_GetTicks() - now; // this frame's input and render
 				// The Consoles carousel, a game list's Grid, Carousel or Backdrop drew its pictures as GPU sprites and

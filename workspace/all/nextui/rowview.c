@@ -140,7 +140,7 @@ static unsigned pic_top = 0;
 static bool pic_on = false;
 // Sprite mode's picture (RowView_gameSprites): textures of its own under the screen (PLAT_spriteAddUnder), never a CPU
 // pass. The target's is made once per resolved picture (PLAT_textureFromSurface, a full-screen upload), keyed by
-// HomeArt's surface and its slot generation (a re-decode after Fetch artwork is another); owned, as HomeArt's small
+// HomeArt's surface and its slot generation (a re-decode after Fetch art is another); owned, as HomeArt's small
 // Backdrop pool evicts a picture a few selections later while it may still be showing under a newer one.
 static SDL_Texture* to_tex = NULL;
 static const SDL_Surface* to_tex_src = NULL;
@@ -303,7 +303,8 @@ static int captionNameLines(const SDL_Surface* screen, RowKind k) {
 static float carouselSp(TextPx t, bool vertical, float fallback_sp);
 
 // The caption's reserved height (px): the Carousel's name lines + the info line; the Backdrop's name's one line +
-// two info rows. With Layouts > Extra info hidden, the name's lines alone (no info is drawn: no room kept for it).
+// two info rows. With both of Layouts > Games > INFO hidden, the name's lines alone (no info is drawn: no room kept
+// for it); either shown keeps the room, so the caption doesn't move between games with and without that part.
 // Measured in the sizes the caption is drawn in (a game list's: TEXT_CAROUSEL_GAME_*, as capNameSp / capInfoSp), so the
 // block centres as drawn.
 static int captionReserve(const SDL_Surface* screen, RowKind k, CapKind c) {
@@ -315,7 +316,7 @@ static int captionReserve(const SDL_Surface* screen, RowKind k, CapKind c) {
 	int ih = fi ? TTF_FontHeight(fi) : 0;
 	// a Carousel's info lines per device (ui_text_sizes.h CAROUSEL_CAPTION_INFO_LINES)
 	int info_lines = (int)TextPx_for(CAROUSEL_CAPTION_INFO_LINES, UIScale_deviceIndex(UI_DEVICE_NAME));
-	if (!CFG_getExtraInfo())
+	if (!GameInfo_pageShows(INFO_PAGE_GAMES))
 		ih = 0;
 	return k == ROW_CAROUSEL ? captionNameLines(screen, k) * nh + (info_lines > 1 ? info_lines : 1) * ih : nh + 2 * ih;
 }
@@ -747,7 +748,7 @@ static SDL_Surface* carouselTile(const RowGeo* g, Entry* e, TileKind kind, int w
 	unsigned gen = 0;
 	if (kind == TILE_GAME) {
 		HomeArtState st = HomeArt_pin(e->path, g->full_w, g->full_h, 0, &pic); // valid until the next HomeArt_*
-		gen = HomeArt_lastGen();											   // changes after HomeArt_forget (Fetch artwork), so a re-decoded art misses the cache
+		gen = HomeArt_lastGen();											   // changes after HomeArt_forget (Fetch art), so a re-decoded art misses the cache
 		state = st == HOMEART_READY && pic ? 2 : (st == HOMEART_LOADING ? 1 : 0);
 	}
 	char key[ITEM_KEY];
@@ -1577,7 +1578,8 @@ static int gameSegments(Entry* e, InfoSeg segs[3]) {
 	GameInfo info;
 	int n = top->entries->count;
 	bool sel = n > 0 && top->entries->items[View_selectedIndex(n)] == e;
-	if (!(sel ? GameInfo_get(e->path, &info) : GameInfo_prefetch(e->path, &info)) || !(info.has_time || info.has_ra))
+	if (!(sel ? GameInfo_get(e->path, &info) : GameInfo_prefetch(e->path, &info)) ||
+		!GameInfo_forPage(INFO_PAGE_GAMES, &info))
 		return 0;
 	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
 							 info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
@@ -1791,11 +1793,11 @@ static SDL_Surface* captionSurface(const CapStyle* cs, const char* path, const c
 }
 
 // A game's info rows: the Carousel's one full line (time · n of m · Next), or Backdrop's two, the time then "n of m ·
-// Next: …" (beside a stack too, §8f.4). None for a folder or a tool, nor with Layouts > Extra info hidden: the name
-// alone.
+// Next: …" (beside a stack too, §8f.4), each part as Layouts > Games > INFO shows it. None for a folder or a tool, nor
+// with both INFO toggles hidden: the name alone.
 static int captionRows(Entry* e, TileKind kind, bool one_line, SegRow rows[2]) {
 	memset(rows, 0, sizeof(SegRow) * 2);
-	if (kind != TILE_GAME || !CFG_getExtraInfo())
+	if (kind != TILE_GAME || !GameInfo_pageShows(INFO_PAGE_GAMES))
 		return 0;
 	InfoSeg segs[3];
 	int n = gameSegments(e, segs);
@@ -1853,13 +1855,18 @@ static void drawCaptionAt(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKi
 #define CAP_H_SLOTS 16
 static struct {
 	char path[MAX_PATH];
-	int kind, scale, extra; // the look it was measured in: the row's kind, FIXED_SCALE × 100, Layouts > Extra info
+	int kind, scale, extra; // the look it was measured in: the row's kind, FIXED_SCALE × 100, infoLook()
 	int h;
 } cap_h_memo[CAP_H_SLOTS]; // the selections' caption heights, by path and look, for when they are a neighbour again
 static int cap_h_next = 0;
 
+// Which info parts a caption shows (Layouts > Games > INFO): bit 0 the achievements, bit 1 the play time.
+static int infoLook(void) {
+	return (CFG_getInfoAch(INFO_PAGE_GAMES) ? 1 : 0) | (CFG_getInfoTime(INFO_PAGE_GAMES) ? 2 : 0);
+}
+
 static int capHMemoFind(const RowGeo* g, const char* path) {
-	int scale = (int)lroundf(FIXED_SCALE * 100), extra = CFG_getExtraInfo();
+	int scale = (int)lroundf(FIXED_SCALE * 100), extra = infoLook();
 	for (int k = 0; k < CAP_H_SLOTS; k++)
 		if (cap_h_memo[k].kind == (int)g->kind && cap_h_memo[k].scale == scale && cap_h_memo[k].extra == extra &&
 			strcmp(cap_h_memo[k].path, path) == 0)
@@ -1888,7 +1895,7 @@ static int captionContentH(const RowGeo* g, int i, int sel) {
 		snprintf(cap_h_memo[k].path, sizeof(cap_h_memo[k].path), "%s", e->path);
 		cap_h_memo[k].kind = (int)g->kind;
 		cap_h_memo[k].scale = (int)lroundf(FIXED_SCALE * 100);
-		cap_h_memo[k].extra = CFG_getExtraInfo();
+		cap_h_memo[k].extra = infoLook();
 	}
 	cap_h_memo[k].h = h;
 	return h;
@@ -2488,13 +2495,18 @@ static void settlePictureSprites(SDL_Surface* screen) {
 	to_flattened = false;
 }
 
-// The picture is a game list's (Backdrop box row) only: a main-menu tab never has one.
+// A game list on screen: one pushed over a tab, or the Games tab's root (a main-menu tab's rows are the others' kinds).
+static bool gameListShown(void) {
+	return top && stack && (stack->count > 1 || GameList_gamesRoot());
+}
+
+// The picture is a game list's (Backdrop box row) only: a main-menu tab (but Games) never has one.
 static bool pictureRow(void) {
-	return top && stack->count > 1 && RowView_active() && currentKind() == ROW_BACKDROP_BOX;
+	return gameListShown() && RowView_active() && currentKind() == ROW_BACKDROP_BOX;
 }
 
 bool RowView_gameSprites(void) {
-	if (!top || !stack || stack->count <= 1 || !RowView_active() || ContextMenu_isOpen() || top->entries->count <= 0)
+	if (!gameListShown() || !RowView_active() || ContextMenu_isOpen() || top->entries->count <= 0)
 		return false;
 	RowKind k = currentKind(); // a game list's (a main-menu tab's kinds are the Consoles, Collections and Tools ones)
 	return k == ROW_CAROUSEL || k == ROW_BACKDROP_BOX;
@@ -2557,7 +2569,7 @@ static bool drawPictureSprites(SDL_Surface* screen, HomeArtState st, float p) {
 	Uint8 a = (Uint8)(p * 255.0f + 0.5f);
 	// a finished crossfade: the target becomes the stack, alone (one opaque layer from then on), once it is known: its
 	// texture whole, or no picture (black). A texture made again under a finished fade (back from a context menu, a
-	// re-decode after Fetch artwork) uploads over a few frames meanwhile, the stack as it was showing until then.
+	// re-decode after Fetch art) uploads over a few frames meanwhile, the stack as it was showing until then.
 	bool resolved = to_ready || st == HOMEART_NONE || (st == HOMEART_READY && !to_tex);
 	if (a == 255 && !to_flattened && resolved) {
 		picLayersClear();

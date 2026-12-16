@@ -34,6 +34,7 @@ struct MenuItem {
 	MenuList* submenu;
 	MenuList_callback_t on_confirm;
 	MenuList_callback_t on_change;
+	char* full; // optional: the whole description (the help card's); desc is then the short one under the row
 };
 
 enum {

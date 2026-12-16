@@ -5,13 +5,15 @@
 
 #include <string.h>
 
-static const char* tab_labels[MENU_TAB_COUNT] = {"Home", "Consoles", "Collections", "Tools"};
-static const char* tab_keys[MENU_TAB_COUNT] = {"home", "consoles", "collections", "tools"};
+static const char* tab_labels[MENU_TAB_COUNT] = {"Home", "Games", "Consoles", "Collections", "Tools"};
+static const char* tab_keys[MENU_TAB_COUNT] = {"home", "games", "consoles", "collections", "tools"};
 
 int MenuTabs_visible(const MenuTabInputs* in, MenuTabId out[MENU_TAB_COUNT]) {
 	int n = 0;
 	if (!in->hide_home)
 		out[n++] = MENU_TAB_HOME;
+	if (in->show_games && in->has_consoles) // every console's games: there are some exactly when Consoles has rows
+		out[n++] = MENU_TAB_GAMES;
 	if (in->show_consoles && in->has_consoles)
 		out[n++] = MENU_TAB_CONSOLES;
 	if (in->show_collections && in->has_collections)
@@ -76,6 +78,8 @@ int MenuTabs_collectionRow(const char* const* paths, int count, const char* name
 MenuTabId MenuTabs_forPath(const char* path, const MenuTabPaths* paths) {
 	if (!path)
 		return MENU_TAB_HOME;
+	if (MenuTabs_underPath(path, paths->games))
+		return MENU_TAB_GAMES;
 	if (MenuTabs_underPath(path, paths->roms))
 		return MENU_TAB_CONSOLES;
 	if (MenuTabs_underPath(path, paths->collections))
@@ -203,11 +207,21 @@ MenuReloadPlan MenuTabs_reloadPlan(unsigned what) {
 	plan.check_all = (what & MENU_RELOAD_ALL) == MENU_RELOAD_ALL;
 	if (what & MENU_RELOAD_PINS)
 		plan.stale_tabs |= 1u << MENU_TAB_HOME;
-	if (what & MENU_RELOAD_ROMS)
-		plan.stale_tabs |= 1u << MENU_TAB_CONSOLES;
+	if (what & MENU_RELOAD_ROMS) // the Games tab lists the ROM index: a ROM change is one for it too
+		plan.stale_tabs |= (1u << MENU_TAB_GAMES) | (1u << MENU_TAB_CONSOLES);
 	if (what & MENU_RELOAD_COLLECTIONS)
 		plan.stale_tabs |= 1u << MENU_TAB_COLLECTIONS;
 	if (what & MENU_RELOAD_TOOLS)
 		plan.stale_tabs |= 1u << MENU_TAB_TOOLS;
 	return plan;
+}
+
+bool MenuTabs_pageListsGames(bool switcher_list, int look_tab) {
+	return switcher_list || look_tab < 0 || look_tab == MENU_TAB_HOME || look_tab == MENU_TAB_GAMES;
+}
+
+MenuTabId MenuTabs_pickGameTab(bool consoles_visible, bool games_visible) {
+	if (consoles_visible)
+		return MENU_TAB_CONSOLES;
+	return games_visible ? MENU_TAB_GAMES : MENU_TAB_COUNT;
 }

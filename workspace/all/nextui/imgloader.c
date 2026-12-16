@@ -301,7 +301,7 @@ void thumbCacheInvalidate(const char* path) {
 	SDL_UnlockMutex(thumbMutex);
 }
 
-// Refresh Roms: art may have been copied onto the card since, so every remembered miss is read again. Decoded
+// Refresh games: art may have been copied onto the card since, so every remembered miss is read again. Decoded
 // pictures stay (an art change that replaces a file goes through thumbCacheInvalidate).
 void thumbCacheForgetMisses(void) {
 	SDL_LockMutex(thumbMutex);

@@ -31,8 +31,12 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 void GameList_renderInfoLayer(void);
 // The main-menu tab whose look the current list takes (MenuTabId), or -1 for a game list (or folder): the current tab
 // at the root, or the hidden tab whose list the context menu pushed over it (launcher.c pushTabOverTab), which keeps
-// its own tab's layout, slots and tiles.
+// its own tab's layout, slots and tiles. The Games tab (MenuTabs_listsGames) is a game list's look: -1, at the root
+// and pushed.
 int GameList_lookTab(void);
+// The root on screen is the Games tab's: a game list for its look, rows, art, buttons and MENU, a tab root for its
+// navigation (the tab row, L1/R1, LEFT/RIGHT) and geometry (the main menu's rows under the tab-less top bar).
+bool GameList_gamesRoot(void);
 // The current screen's main menu style (MENU_STYLE_*): a root tab's Layouts row, or the game lists' row. Home →
 // MENU_STYLE_LIST (Home draws itself).
 int GameList_currentStyle(void);
@@ -80,16 +84,17 @@ bool GameList_prefetchIdle(Uint32 deadline);
 // Call when another screen clears the shared background surface.
 void GameList_invalidateBackground(void);
 
-// Run a context-menu action selected in the overlay (the id built in
-// GameList_handleInput). Called by nextui.c when ContextMenu returns SELECTED.
+// Run an options-menu action selected in the overlay (a MENU_ID_* of menu_items_model.h). Called by nextui.c when
+// ContextMenu returns SELECTED.
 void GameList_runContextAction(int id);
 
 // Netplay-capable = the entry's owning emu pak ships a "netplay" marker file.
 bool GameList_entryNetplayCapable(Entry* entry);
 
-// Home's context menu: the item set `entry` gets in a list (a game's ROM-listing items, a tool's Pin/Unpin Tool),
-// plus the root's own items. The menu then acts on a copy of `entry`, not on the pins list's row.
-void GameList_openContextMenuFor(Entry* entry, bool is_pin, bool is_continue);
+// Home's options menu: the rows `entry` gets in a list (a game's PLAY / ORGANISE / SET UP, a tool's Pin to Home /
+// Unpin from Home) plus the page's THIS PAGE. The menu then acts on a copy of `entry`, not on the pins list's row.
+// NULL (nothing focused, "Pick a game"): THIS PAGE only.
+void GameList_openContextMenuFor(Entry* entry);
 // The context menu closed without an action (nextui.c); drops Home's entry copy.
 void GameList_contextMenuClosed(void);
 // The root's tab switch (L1/R1 and LEFT/RIGHT), for Home's edge moves; GameList_handleInput raises
@@ -99,5 +104,8 @@ void GameList_switchTab(int delta, bool* dirty);
 void GameList_openTab(MenuTabId id, bool* dirty);
 // Simple mode: launching Settings asks for the parent PIN (true = go ahead).
 bool GameList_settingsPinAllows(Entry* entry);
+// A layout setting of the current page changed while it is shown (the Layout panel): the page is laid out again as
+// after a Settings change (every view's state reset, the lists re-windowed), the selection kept.
+void GameList_layoutChanged(void);
 
 #endif // GAMELIST_H

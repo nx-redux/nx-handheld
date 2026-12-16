@@ -9,7 +9,7 @@
 #   - syncs skeleton/SYSTEM/res and shared into <folder>/.system/res and .system/shared,
 #     and the contents of skeleton/SYSTEM/<plat> into <folder>/.system/ (the layout the
 #     release package uses: .system/paks, .system/bin, ...), without .keep files,
-#   - copies the MiSans fonts (font1.ttf, font1-arabic.ttf) from <repo_root>/.cache/misans
+#   - copies the MiSans fonts (font1.ttf, font1-regular.ttf, font1-arabic.ttf) from <repo_root>/.cache/misans
 #     into .system/res, running scripts/fetch-misans.py first if they are missing
 #     (network; on failure it warns and goes on). NXDESKTOP_SKIP_FONTS=1 skips this step.
 #   - creates .userdata/<plat> and .userdata/shared.
@@ -131,13 +131,13 @@ if [ "${NXDESKTOP_SKIP_FONTS:-0}" = 1 ]; then
 	echo "sdcard.sh: NXDESKTOP_SKIP_FONTS=1, skipping fonts"
 else
 	MISANS="$REPO/.cache/misans"
-	if [ ! -f "$MISANS/font1.ttf" ] || [ ! -f "$MISANS/font1-arabic.ttf" ]; then
+	if [ ! -f "$MISANS/font1.ttf" ] || [ ! -f "$MISANS/font1-regular.ttf" ] || [ ! -f "$MISANS/font1-arabic.ttf" ]; then
 		echo "sdcard.sh: fetching MiSans fonts into $MISANS"
 		if ! python3 "$REPO/scripts/fetch-misans.py" "$MISANS" >&2; then
 			echo "sdcard.sh: warning: could not fetch the MiSans fonts; nextui needs .system/res/font1.ttf (run python3 scripts/fetch-misans.py .cache/misans and Prepare again)" >&2
 		fi
 	fi
-	for f in font1.ttf font1-arabic.ttf; do
+	for f in font1.ttf font1-regular.ttf font1-arabic.ttf; do
 		if [ -f "$MISANS/$f" ]; then
 			cp "$MISANS/$f" "$FOLDER/.system/res/$f"
 		else

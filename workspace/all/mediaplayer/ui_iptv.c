@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "ui_list.h"
+#include "ui_list_layout.h"
 #include "api.h"
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
@@ -129,7 +130,8 @@ void render_iptv_curated_channels(SDL_Surface* screen, IndicatorType show_settin
 	const CuratedTVChannel* channels = IPTV_curated_get_channels(country_code, &channel_count);
 
 	ListLayout layout = UI_calcListLayout(screen);
-	UI_adjustListScroll(selected, scroll_offset, layout.items_per_page);
+	// in view, a row clear of the scroll fades
+	*scroll_offset = UI_scrollKeepClear(selected, *scroll_offset, layout.items_per_page, sorted_count);
 
 	// Determine if the currently selected channel is already added
 	bool selected_exists = false;

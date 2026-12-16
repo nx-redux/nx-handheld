@@ -53,7 +53,7 @@ bool thumbPrefetch(const char* thumbpath, int compose);
 // Drop any cached thumbnail (or cached miss) for `path`, in both compose modes, so the next
 // startLoadThumb reads it fresh from disk. Safe if not present.
 void thumbCacheInvalidate(const char* path);
-// Drop every cached miss (Refresh Roms: art added on the card since must show); decoded pictures stay.
+// Drop every cached miss (Refresh games: art added on the card since must show); decoded pictures stay.
 void thumbCacheForgetMisses(void);
 int thumbCheckAsyncLoaded(void);
 

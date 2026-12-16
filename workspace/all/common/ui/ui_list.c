@@ -12,6 +12,7 @@
 #include "../ui_text_sizes.h"
 #include "ui_font.h"
 #include "ui_accent.h"
+#include "ui_fade.h"
 
 // Scroll gap for software scrolling
 #define SCROLL_GAP 30
@@ -242,8 +243,6 @@ void UI_listLayoutSetRowHeight(ListLayout* layout, int row_h, int rows_wanted) {
 	layout->list_y = b.top;
 	layout->list_h = b.rows * row_h;
 	layout->strip = b.strip;
-	layout->up_y = b.up_y;
-	layout->down_y = b.down_y;
 }
 
 // The pill's end off the screen's sides: none on the Bricks (the pill's edge on the screen's), 6 dp on the Smart Pros,
@@ -586,6 +585,39 @@ ListItemBadgedPos UI_renderListItemPillBadged(
 // Settings Page Component
 // ============================================
 
+static void group_label_upper(const char* label, char* upper, int size) {
+	int n = 0;
+	for (; label[n] && n < size - 1; n++)
+		upper[n] = (label[n] >= 'a' && label[n] <= 'z') ? (char)(label[n] - 'a' + 'A') : label[n];
+	upper[n] = '\0';
+}
+
+void UI_renderGroupLabel(SDL_Surface* dst, const char* label, int x, int y, int row_h, int max_w) {
+	if (!dst || !label || !label[0])
+		return;
+	char upper[256];
+	group_label_upper(label, upper, sizeof(upper));
+	char fitted[256];
+	GFX_truncateText(font.tiny, upper, fitted, sizeof(fitted), max_w, 0);
+	SDL_Color c = UI_getListTextColor(0);
+	c.a = 0x80;
+	SDL_Surface* surf = GFX_renderText(font.tiny, fitted, c);
+	if (surf) {
+		SDL_BlitSurface(surf, NULL, dst, &(SDL_Rect){x, y + (row_h - TTF_FontHeight(font.tiny)) / 2, 0, 0});
+		SDL_FreeSurface(surf);
+	}
+}
+
+int UI_groupLabelWidth(const char* label) {
+	if (!label || !label[0])
+		return 0;
+	char upper[256];
+	group_label_upper(label, upper, sizeof(upper));
+	int w = 0;
+	GFX_measureText(font.tiny, upper, &w, NULL);
+	return w;
+}
+
 void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 							 UISettingsItem* items, int count,
 							 int selected, int* scroll,
@@ -602,21 +634,22 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	if (desc_rows > 3)
 		desc_rows = 3;
 	// Options pages (LIST-LAYOUT §10.2): rows at 0.75 x the pill list pitch.
-	// Titled: a list that fits takes only its rows' height, centred between
-	// the title's letters and the hint icons (no strips); one that scrolls gets
-	// arrow strips of the arrow's height plus 2 dp air each side. Untitled: the
-	// first row stays on the pill list's first row (its top gutter). The
-	// description area sits under the block. A status message takes a row.
+	// Titled: the first row a title gap (UI_optionsTitleGap) under
+	// the title's letters, fits or scrolls; the rows run down to the hint
+	// icons. No bottom strip: a page that scrolls shows scroll fades over its
+	// first and last rows instead. Untitled: the first row stays on the pill
+	// list's first row (its top gutter). The description area sits under the
+	// block. A status message takes a row.
 	int row_h = UI_optionsRowHeight(SCALE1(PILL_SIZE));
 	int desc_h = UI_settingsDescHeight(row_h, desc_rows);
-	int strip = UI_optionsArrowStrip(SCALE1(6), NX_DP(2));
+	int title_gap = UI_optionsTitleGap(SCALE1(6), NX_DP(2));
 	int untitled_top = layout->titled ? -1 : UI_calcListLayout(screen).list_y;
 	int rows_needed = count + (status_msg && status_msg[0] ? 1 : 0);
 	UIListBlock block = UI_optionsBlock(layout->avail_top, layout->avail_bottom - desc_h, row_h, rows_needed,
-										strip, untitled_top);
+										title_gap, untitled_top);
 	if (layout->titled && desc_h > 0 && block.rows < rows_needed) {
 		// Rather than scroll a page that only misses the full description area, let the area shrink to the
-		// lines its descriptions really take (minarch's Options: 8 rows and a one-line version note).
+		// lines its descriptions really take.
 		int lines = 0, desc_max_w = hw - SCALE1(PADDING * 2);
 		for (int i = 0; i < count && lines < 2; i++) {
 			const char* d = items[i].desc;
@@ -633,7 +666,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 		if (bottom > layout->avail_bottom)
 			bottom = layout->avail_bottom;
 		if (bottom > layout->avail_bottom - desc_h) {
-			UIListBlock fit = UI_optionsBlock(layout->avail_top, bottom, row_h, rows_needed, strip, -1);
+			UIListBlock fit = UI_optionsBlock(layout->avail_top, bottom, row_h, rows_needed, title_gap, -1);
 			if (fit.rows >= rows_needed)
 				block = fit;
 		}
@@ -643,10 +676,11 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	layout->list_y = block.top;
 	layout->list_h = block.rows * row_h;
 	layout->strip = block.strip;
-	layout->up_y = block.up_y;
-	layout->down_y = block.down_y;
 
-	UI_adjustListScroll(selected, scroll, layout->items_per_page);
+	if (selected >= 0) // in view, a row clear of the scroll fades
+		*scroll = UI_scrollKeepClear(selected, *scroll, layout->items_per_page, count);
+	if (*scroll < 0)
+		*scroll = 0;
 
 	int start = *scroll;
 	int end = start + layout->items_per_page;
@@ -662,8 +696,9 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 		if (item->custom_draw) {
 			// x is the pill edge (the text sits SCALE1(BUTTON_PADDING) in); the row still ends PADDING short of
 			// the right edge
-			item->custom_draw(screen, item->custom_draw_ctx, UI_listPillX(), item_y,
-							  hw - SCALE1(PADDING) - UI_listPillX(), layout->item_h, sel);
+			int x = UI_listPillX();
+			item->custom_draw(screen, item->custom_draw_ctx, x, item_y, hw - SCALE1(PADDING) - x, layout->item_h,
+							  sel);
 			continue;
 		}
 
@@ -678,11 +713,10 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 			display_ptr = display_val;
 		}
 
-		UI_renderSettingsRow(screen, layout, item->label, display_ptr,
-							 item_y, sel, item->swatch);
+		UI_renderSettingsRow(screen, layout, item->label, display_ptr, item_y, sel, item->swatch);
 	}
 
-	// Scroll indicators
+	// Scroll fades over the first and last rows
 	UI_renderScrollIndicatorsAt(screen, layout, *scroll, layout->items_per_page, count);
 
 	// Status message centered below items (e.g. "Scanning for networks...")
@@ -699,9 +733,8 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	}
 
 	// Description text below the list — up to two centered lines
-	if (selected >= 0 && selected < count &&
-		items[selected].desc && items[selected].desc[0]) {
-		// under the block (and its down strip), down to the hint bar's top; a short block's in the area the page keeps
+	if (selected >= 0 && selected < count && items[selected].desc && items[selected].desc[0]) {
+		// under the block, down to the hint bar's top; a short block's in the area the page keeps
 		// for it over the hint bar (the rows are at the top)
 		int area_y = layout->list_y + layout->list_h + layout->strip;
 		if (area_y < layout->avail_bottom - desc_h)
@@ -747,30 +780,6 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 			}
 		}
 	}
-}
-
-bool UI_settingsDescCut(SDL_Surface* screen, const char* desc) {
-	if (!screen || !desc || !desc[0])
-		return false;
-	int max_w = screen->w - SCALE1(PADDING * 2); // as the area draws it
-	char wrapped[256];
-	snprintf(wrapped, sizeof(wrapped), "%s", desc);
-	if (strlen(desc) >= sizeof(wrapped))
-		return true; // the area's own copy is cut there too
-	if (!strchr(wrapped, '\n'))
-		GFX_wrapText(font.tiny, wrapped, max_w, 0); // unlimited: every line it would take
-	int lines = 0;
-	for (char* line = wrapped; line; lines++) {
-		char* nl = strchr(line, '\n');
-		if (nl)
-			*nl = '\0';
-		int w = 0;
-		GFX_measureText(font.tiny, line, &w, NULL);
-		if (w > max_w || lines >= 2)
-			return true; // a line the area truncates, or one past its two
-		line = nl ? nl + 1 : NULL;
-	}
-	return false;
 }
 
 // Default: reserve two rows for the (up to two-line) description area.
@@ -1028,24 +1037,34 @@ SDL_Surface* UI_scrollArrow(bool up) {
 	return s;
 }
 
-void UI_renderScrollArrows(SDL_Surface* screen, int up_y, int down_y, bool show_up, bool show_down) {
-	// the arrow assets are 24 x 6 logical
-	int ox = (screen->w - SCALE1(24)) / 2;
-	int half = SCALE1(6) / 2;
-	SDL_Surface* up = show_up ? UI_scrollArrow(true) : NULL;
-	SDL_Surface* down = show_down ? UI_scrollArrow(false) : NULL;
-	if (up)
-		SDL_BlitSurface(up, NULL, screen, &(SDL_Rect){ox, up_y - half});
-	if (down)
-		SDL_BlitSurface(down, NULL, screen, &(SDL_Rect){ox, down_y - half});
+// Scroll fades: black from alpha 0 on the inner side to UI_SCROLL_FADE_ALPHA at the list's
+// edge. UI_easedFadeAlpha's curve, edge · (1 − t^p)³, is flat at both ends for p > 1; p = 2.3 is the closest it comes
+// to a smoothstep (within 0.042 of 3s² − 2s³ over the whole fade, about 10 of the 230 alpha levels).
+#define UI_SCROLL_FADE_DP 20
+#define UI_SCROLL_FADE_ALPHA 230
+#define UI_SCROLL_FADE_POWER 2.3f
+
+void UI_renderScrollFades(SDL_Surface* screen, int x, int y, int w, int h, bool top, bool bottom) {
+	if (!screen || w <= 0 || h <= 0 || (!top && !bottom))
+		return;
+	int fh = NX_DP(UI_SCROLL_FADE_DP);
+	if (fh > h / 2)
+		fh = h / 2;
+	if (fh <= 0)
+		return;
+	float edge = UI_SCROLL_FADE_ALPHA / 255.0f;
+	if (top)
+		UI_blitFade(UI_easedFadeSurface(w, fh, edge, UI_SCROLL_FADE_POWER, true), NULL, screen, x, y);
+	if (bottom)
+		UI_blitFade(UI_easedFadeSurface(w, fh, edge, UI_SCROLL_FADE_POWER, false), NULL, screen, x, y + h - fh);
 }
 
-void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, int scroll,
-								 int items_per_page, int total_count) {
-	if (total_count <= items_per_page)
+void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, int scroll, int items_per_page,
+								 int total_count) {
+	if (!screen || !layout || total_count <= items_per_page)
 		return;
-	UI_renderScrollArrows(screen, layout->up_y, layout->down_y, scroll > 0,
-						  scroll + items_per_page < total_count);
+	UI_renderScrollFades(screen, 0, layout->list_y, screen->w, items_per_page * layout->item_h, scroll > 0,
+						 scroll + items_per_page < total_count);
 }
 
 // ============================================

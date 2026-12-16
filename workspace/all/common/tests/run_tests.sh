@@ -40,6 +40,10 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_gpu_governor_h
 /tmp/nx_test_gpu_governor_hold
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_ui_scale test_ui_scale.c -lm
 /tmp/nx_test_ui_scale
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_layout_profile test_layout_profile.c -lm
+/tmp/nx_test_layout_profile
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_contextmenu_layout ../ui/contextmenu_layout.c test_contextmenu_layout.c
+/tmp/nx_test_contextmenu_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_pill_cap test_pill_cap.c -lm
 /tmp/nx_test_pill_cap
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I../../cores/gba_wifi_link -o /tmp/nx_test_wiz_caps ../../netplay-wizard/wiz_caps.c ../../cores/gba_wifi_link/gwl_mode.c test_wiz_caps.c
@@ -50,10 +54,20 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_core_netplay .
 /tmp/nx_test_core_netplay
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_menutabs_model ../../nextui/menutabs_model.c test_menutabs_model.c
 /tmp/nx_test_menutabs_model
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_games_sort ../../nextui/games_sort.c test_games_sort.c
+/tmp/nx_test_games_sort
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_list_title ../../nextui/list_title.c test_list_title.c
+/tmp/nx_test_list_title
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_menu_items_model ../../nextui/menu_items_model.c test_menu_items_model.c
+/tmp/nx_test_menu_items_model
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_layoutpanel_model ../../nextui/layoutpanel_model.c test_layoutpanel_model.c
+/tmp/nx_test_layoutpanel_model
 cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_nextui_types ../../nextui/types.c ../utils.c test_nextui_types.c
 /tmp/nx_test_nextui_types
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_window ../../nextui/list_window.c test_list_window.c
 /tmp/nx_test_list_window
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_trigger_jump test_trigger_jump.c
+/tmp/nx_test_trigger_jump
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_scroll_fade test_scroll_fade.c
 /tmp/nx_test_scroll_fade
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_emulist_model ../../nextui/emulist_model.c test_emulist_model.c
@@ -163,6 +177,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_ra_auth_
 /tmp/nx_test_ra_auth_parse
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_kb_utf8 test_kb_utf8.c
 /tmp/nx_test_kb_utf8
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_kb_keys test_kb_keys.c
+/tmp/nx_test_kb_keys
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_nav test_list_nav.c
 /tmp/nx_test_list_nav
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_confirm_wrap test_confirm_wrap.c
@@ -187,12 +203,18 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_dir_list 
 /tmp/nx_test_dir_list
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_toast_tick test_toast_tick.c
 /tmp/nx_test_toast_tick
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_select_combo test_select_combo.c
+/tmp/nx_test_select_combo
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_indicator_autohide test_indicator_autohide.c
 /tmp/nx_test_indicator_autohide
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_proc_spawn ../proc_spawn.c test_proc_spawn.c
 /tmp/nx_test_proc_spawn
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_settings_kv test_settings_kv.c
 /tmp/nx_test_settings_kv
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../../settings -o /tmp/nx_test_settings_nav ../../settings/settings_page.c ../../settings/tests/test_settings_nav.c
+/tmp/nx_test_settings_nav
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../../settings -o /tmp/nx_test_settings_rows ../../settings/settings_rows_model.c ../../settings/tests/test_settings_rows.c
+/tmp/nx_test_settings_rows
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_proc_util test_proc_util.c
 /tmp/nx_test_proc_util
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_wget_format test_wget_format.c

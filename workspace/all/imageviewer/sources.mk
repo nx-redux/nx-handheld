@@ -6,5 +6,5 @@ SOURCE = $(TARGET).c iv_browser.c ../common/dir_list.c iv_probe.c ../common/imag
          ../common/utils.c ../common/api.c ../common/text_shape.c ../common/audio_manager.c \
          ../common/config.c ../common/scaler.c \
          $(UI_COMPONENT_SRCS) $(UI_DIR)/ui_toast.c $(UI_DIR)/ui_list.c $(UI_LISTVIEW_SRCS) \
-         $(UI_DIR)/ui_keyboard.c $(UI_DIR)/ui_contextmenu.c \
+         $(UI_DIR)/ui_keyboard.c $(UI_DIR)/ui_contextmenu.c $(UI_DIR)/contextmenu_layout.c \
          ../../$(PLATFORM)/platform/platform.c

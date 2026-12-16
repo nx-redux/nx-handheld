@@ -33,9 +33,9 @@ int isConsoleDir(char* path);
 void Content_invalidateEmulist(void);
 // Call after any in-app write to a rom cache source outside this file (a Roms/map.txt or Roms/<Console>/map.txt
 // edit, a rom or console folder added or removed): the source fingerprint is taken once per process and kept
-// until this (or Content_invalidateEmulist / Content_forgetRom), so Search and Delete Rom would trust stale caches.
+// until this (or Content_invalidateEmulist / Content_forgetRom), so Search and Delete would trust stale caches.
 void Content_sourcesChanged(void);
-// Delete Rom bookkeeping (UI thread). Content_romCachesFresh, called just before the delete, says whether
+// Delete's bookkeeping (the options menu; UI thread). Content_romCachesFresh, called just before the delete, says whether
 // the rom caches match the card; Content_forgetRom, called after the delete and its map.txt clean-up, then
 // drops the removed rows (removed_path itself or anything below it) from the rom index and restamps both
 // caches, so console counts and Search follow at once without a full rescan. When the caches were not
@@ -61,6 +61,9 @@ int Content_forEachCollectionGame(const char* path, bool (*cb)(const char* sd_pa
 
 // Search
 Array* Content_searchRoms(const char* query);
+// The Games tab (FAUX_GAMES_PATH): every row of the ROM index (Content_searchRoms("")), each named "<name> (<TAG>)",
+// sorted by name (case-insensitive), the console tag breaking a tie (Content_compareGames, games_sort.h).
+Array* Content_allGames(void);
 // The query a FAUX_SEARCH_PATH Directory lists ("Search: <query>").
 void Content_setSearchQuery(const char* query);
 

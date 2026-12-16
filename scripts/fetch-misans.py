@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # fetch-misans.py <out dir>: downloads the MiSans UI fonts from Xiaomi and
-# writes font1.ttf (MiSans Semibold) and font1-arabic.ttf (MiSans Arabic
-# Semibold) into <out dir>.
+# writes font1.ttf (MiSans Semibold), font1-regular.ttf (MiSans Regular:
+# setting descriptions and the keyboard's keys) and font1-arabic.ttf (MiSans
+# Arabic Semibold) into <out dir>.
 #
 # MiSans may ship inside the release (Xiaomi's FAQ: embedding is allowed when
 # the software credits MiSans) but isn't committed to the repo, where each TTF
 # would be a stand-alone copy. Xiaomi only publishes whole-family zips
 # (MiSans.zip is ~228 MB), so the zips are read over HTTP Range requests and
-# only the two entries are downloaded. Each file is checked against a pinned
+# only the needed entries are downloaded. Each file is checked against a pinned
 # sha256; a font already in <out dir> with the right hash is kept (cache).
 # Standard library only, so it runs on the host and on CI.
 import hashlib
@@ -24,6 +25,10 @@ FONTS = [
      "https://hyperos.mi.com/font-download/MiSans.zip",
      "MiSans/ttf/MiSans-Semibold.ttf",
      "77c23f31ae124867778344970155a0c8d34a89897dedaab81aeee82ff00a4ce6"),
+    ("font1-regular.ttf",
+     "https://hyperos.mi.com/font-download/MiSans.zip",
+     "MiSans/ttf/MiSans-Regular.ttf",
+     "9c120f0a849bc0aa5048daae2a3c0f6eecd828b5b33fce682a9622833f5feea6"),
     ("font1-arabic.ttf",
      "https://hyperos.mi.com/font-download/MiSans_Arabic.zip",
      "MiSans Arabic/MiSans Arabic/ttf/MiSansArabic-Semibold.ttf",

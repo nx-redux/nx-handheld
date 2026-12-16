@@ -9,8 +9,8 @@
 // band and the hint bar stay theirs.
 
 bool GridView_active(void); // GameList_currentStyle() == MENU_STYLE_GRID && !Home_active()
-// A game list's Grid header (Layouts > Top bar and Extra info shown) takes the title's line: the selected game has
-// achievements, its info fills both header lines. The top bar then draws no title.
+// A game list's Grid header (Layouts > Top row > Page title and a Games > INFO part shown) takes the title's line: the
+// selected game has achievements, its info fills both header lines. The top bar then draws no title.
 bool GridView_headerHidesTitle(void);
 // The body: plain black, the visible tiles, the cut-column shade and the edge fades (no hints).
 void GridView_render(SDL_Surface* screen, int lastScreen);

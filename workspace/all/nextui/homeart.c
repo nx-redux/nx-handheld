@@ -652,7 +652,7 @@ void HomeArt_dropPlaceholders(const char* rom_path) {
 	unlink(path);
 }
 
-// Refresh Roms: art may have been copied onto the card since, and a game without any was cached as its abstract
+// Refresh games: art may have been copied onto the card since, and a game without any was cached as its abstract
 // picture (or a miss), so every picture is built again on its next view.
 void HomeArt_forgetAll(void) {
 	if (!mutex)

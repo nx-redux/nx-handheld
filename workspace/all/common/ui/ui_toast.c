@@ -6,18 +6,8 @@
 // Toast is rendered to GPU layer 5 (highest) to appear above all content
 #define LAYER_TOAST 5
 
-void UI_renderToast(SDL_Surface* screen, const char* message, uint32_t toast_time) {
-	if (!message || message[0] == '\0') {
-		PLAT_clearLayers(LAYER_TOAST);
-		return;
-	}
-
-	uint32_t now = SDL_GetTicks();
-	if (now - toast_time >= TOAST_DURATION) {
-		PLAT_clearLayers(LAYER_TOAST);
-		return;
-	}
-
+// The toast box for `message` on LAYER_TOAST, the layer cleared first or drawn over as it is.
+static void drawToast(SDL_Surface* screen, const char* message, bool clear_first) {
 	int hw = screen->w;
 	int hh = screen->h;
 
@@ -54,7 +44,8 @@ void UI_renderToast(SDL_Surface* screen, const char* message, uint32_t toast_tim
 			SDL_BlitSurface(toast_text, NULL, toast_surface, &(SDL_Rect){text_x, text_y});
 
 			// Render to GPU layer at the correct screen position
-			PLAT_clearLayers(LAYER_TOAST);
+			if (clear_first)
+				PLAT_clearLayers(LAYER_TOAST);
 			PLAT_drawOnLayer(toast_surface, toast_x - border, toast_y - border,
 							 surface_w, surface_h, 1.0f, false, LAYER_TOAST);
 
@@ -62,6 +53,26 @@ void UI_renderToast(SDL_Surface* screen, const char* message, uint32_t toast_tim
 		}
 		SDL_FreeSurface(toast_text);
 	}
+}
+
+void UI_renderToast(SDL_Surface* screen, const char* message, uint32_t toast_time) {
+	if (!message || message[0] == '\0') {
+		PLAT_clearLayers(LAYER_TOAST);
+		return;
+	}
+
+	uint32_t now = SDL_GetTicks();
+	if (now - toast_time >= TOAST_DURATION) {
+		PLAT_clearLayers(LAYER_TOAST);
+		return;
+	}
+
+	drawToast(screen, message, true);
+}
+
+void UI_drawToastOver(SDL_Surface* screen, const char* message) {
+	if (message && message[0] != '\0')
+		drawToast(screen, message, false);
 }
 
 void UI_tickToast(char* message, uint32_t toast_time, bool* dirty) {

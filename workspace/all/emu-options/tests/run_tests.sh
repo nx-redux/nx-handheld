@@ -20,6 +20,8 @@ cc $CF -DEMU_OVL_MAX_SECTIONS=32 -DEMU_OVL_MAX_ITEMS=64 -DEMU_OVL_MAX_DESC=512 \
 ./build/test_opts_minarch
 cc $CF -o build/test_opts_override test_opts_override.c ../opts_override.c $OVL
 ./build/test_opts_override
+cc $CF -o build/test_opts_rows test_opts_rows.c ../opts_rows.c $OVL
+./build/test_opts_rows
 # libretro-common is cloned by minarch's build and is not tracked; without it, use the stub
 # that carries only the option structs ma_opts_schema.c reads.
 LR=../../minarch/libretro-common/include

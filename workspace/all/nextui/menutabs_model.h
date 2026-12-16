@@ -4,15 +4,18 @@
 #include <stdbool.h>
 
 // Fixed tab order. Home (the SDCARD_PATH listing: pins) is first; it can be hidden (Layouts > Home tab), but stays
-// when no other tab shows.
+// when no other tab shows. Games (every game of every console, FAUX_GAMES_PATH) follows it. Tabs are saved by key
+// (MenuTabs_key), never by number, so an id may be inserted; the order is also MenuTabs_resolve's.
 typedef enum { MENU_TAB_HOME = 0,
+			   MENU_TAB_GAMES,
 			   MENU_TAB_CONSOLES,
 			   MENU_TAB_COLLECTIONS,
 			   MENU_TAB_TOOLS,
 			   MENU_TAB_COUNT } MenuTabId;
 
 typedef struct {
-	bool hide_home; // Layouts > Home tab hidden (false keeps it, so a zeroed struct still shows Home)
+	bool hide_home;	 // Layouts > Home tab hidden (false keeps it, so a zeroed struct still shows Home)
+	bool show_games; // Layouts > Games > Visible; Games lists what Consoles does, so it shows only with has_consoles
 	bool show_consoles, has_consoles;
 	bool show_collections, has_collections;
 	bool show_tools, has_tools;
@@ -24,6 +27,7 @@ typedef struct {
 	const char* collections; // COLLECTIONS_PATH
 	const char* tools;		 // TOOLS_PATH
 	const char* sys_tools;	 // PAKS_PATH "/Tools"
+	const char* games;		 // FAUX_GAMES_PATH (last, so the positional initializers before it leave it NULL)
 } MenuTabPaths;
 
 // Visible tabs in fixed order into out; returns the count (>= 1: Home when nothing else shows).
@@ -45,8 +49,8 @@ bool MenuTabs_underPath(const char* path, const char* base);
 int MenuTabs_collectionRow(const char* const* paths, int count, const char* name, const char* rom);
 // The tab a saved/launched path belongs to (Home when nothing else claims it).
 MenuTabId MenuTabs_forPath(const char* path, const MenuTabPaths* paths);
-const char* MenuTabs_label(MenuTabId id); // "Home", "Consoles", "Collections", "Tools"
-const char* MenuTabs_key(MenuTabId id);	  // "home", "consoles", "collections", "tools"
+const char* MenuTabs_label(MenuTabId id); // "Home", "Games", "Consoles", "Collections", "Tools"
+const char* MenuTabs_key(MenuTabId id);	  // "home", "games", "consoles", "collections", "tools"
 // Also accepts the legacy "pinned" and "recent" keys, both as Home.
 bool MenuTabs_parseKey(const char* key, MenuTabId* out);
 // Horizontal scroll for a tab strip wider than its view: 0 when it fits, else centres the current
@@ -98,13 +102,22 @@ enum {
 typedef struct {
 	bool validate_pins;		// PINS: re-check the pinned entries
 	bool load_recents;		// RECENTS: re-read the recents list
-	bool check_consoles;	// ROMS: re-check whether the Consoles tab has content
+	bool check_consoles;	// ROMS: re-check whether the Consoles (and so the Games) tab has content
 	bool check_collections; // COLLECTIONS: re-check whether the Collections tab has content
 	bool check_all;			// ALL: the full visibility pass
 	unsigned stale_tabs;	// bitmask of (1u << MenuTabId) whose parked roots are out of date
 } MenuReloadPlan;
-// The reload plan for a mask of MENU_RELOAD_* bits. Tabs: PINS->Home, ROMS->Consoles, COLLECTIONS->Collections,
-// TOOLS->Tools; RECENTS marks no tab. Pure.
+// The reload plan for a mask of MENU_RELOAD_* bits. Tabs: PINS->Home, ROMS->Games and Consoles,
+// COLLECTIONS->Collections, TOOLS->Tools; RECENTS marks no tab. Pure.
 MenuReloadPlan MenuTabs_reloadPlan(unsigned what);
+
+// Whether the page shown lists games, so its INFO toggles (Layouts > ... > INFO) count: the Game Switcher's List
+// (switcher_list), Home, the Games tab and every game list. look_tab is GameList_lookTab()'s: -1 for a game list (the
+// Games tab included), else the tab whose page it is. The Consoles, Collections and Tools pages (a root, or the list
+// pushed over a tab while that tab is hidden) never: their rows carry no info line. Pure.
+bool MenuTabs_pageListsGames(bool switcher_list, int look_tab);
+// The tab Home's "Pick a game" opens: Consoles while it shows, else Games while that shows, else MENU_TAB_COUNT (none:
+// no A there). Pure.
+MenuTabId MenuTabs_pickGameTab(bool consoles_visible, bool games_visible);
 
 #endif

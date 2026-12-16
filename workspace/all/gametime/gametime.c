@@ -34,8 +34,6 @@ struct ListLayout {
 
 	int items_per_page;
 	int num_pages;
-
-	int up_y, down_y; // arrow strip centres (UI_listBlock)
 } layout = {0};
 
 
@@ -371,8 +369,10 @@ void renderList(int count, int start, int end, int selected) {
 		}
 	}
 
+	// scroll fades over the first and last rows
 	if (count > layout.items_per_page)
-		UI_renderScrollArrows(screen, layout.up_y, layout.down_y, start > 0, end < count);
+		UI_renderScrollFades(screen, 0, layout.list_display_start_y, screen->w, layout.list_display_size_y, start > 0,
+							 end < count);
 }
 
 void initLayout() {
@@ -386,7 +386,7 @@ void initLayout() {
 
 	// the main list (LIST-LAYOUT §10.1/§10.2): a rich list, so the thumbnail's left edge sits on the list text
 	// start (14 dp, the title's x) with the capsule its image margin left of that; the row ends PADDING short
-	// of the right edge. Rows sit in the standard block: equal half-row arrow strips above and below, centred
+	// of the right edge. Rows sit in the standard block: equal half-row margins above and below, centred
 	// between the title's letters and the hint icons.
 	int row_h = SCALE1(BIG_PILL_SIZE);
 	UIListBlock block = UI_listBlock(UI_pageTitleBandTop(), UI_buttonHintIconTop(hh), row_h, 0);
@@ -396,8 +396,6 @@ void initLayout() {
 	layout.list_display_start_y = block.top;
 	layout.list_display_size_x = hw - SCALE1(PADDING) - layout.list_display_start_x;
 	layout.list_display_size_y = block.rows * row_h;
-	layout.up_y = block.up_y;
-	layout.down_y = block.down_y;
 
 	layout.list_display_rect.x = layout.list_display_start_x,
 	layout.list_display_rect.y = layout.list_display_start_y,
@@ -457,9 +455,7 @@ int main(int argc, char* argv[]) {
 
 				if (selected >= count)
 					selected = MAX(0, count - 1);
-				start = MIN(start, MAX(0, count - layout.items_per_page));
-				if (selected < start)
-					start = selected;
+				start = UI_scrollKeepClear(selected, start, layout.items_per_page, count);
 				end = MIN(count, start + layout.items_per_page);
 
 				confirm_delete = false;
@@ -469,27 +465,15 @@ int main(int argc, char* argv[]) {
 				dirty = true;
 			}
 		} else if (count > 0) {
-			if (PAD_justRepeated(BTN_UP)) {
-				selected -= 1;
-				if (selected < 0) {
+			if (PAD_justRepeated(BTN_UP) || PAD_justRepeated(BTN_DOWN)) {
+				// wrapping at either end; in view, a row clear of the scroll fades
+				selected += PAD_justRepeated(BTN_UP) ? -1 : 1;
+				if (selected < 0)
 					selected = count - 1;
-					start = MAX(0, count - layout.items_per_page);
-					end = count;
-				} else if (selected < start) {
-					start -= 1;
-					end -= 1;
-				}
-				dirty = true;
-			} else if (PAD_justRepeated(BTN_DOWN)) {
-				selected += 1;
-				if (selected >= count) {
+				else if (selected >= count)
 					selected = 0;
-					start = 0;
-					end = MIN(count, layout.items_per_page);
-				} else if (selected >= end) {
-					start += 1;
-					end += 1;
-				}
+				start = UI_scrollKeepClear(selected, start, layout.items_per_page, count);
+				end = MIN(count, start + layout.items_per_page);
 				dirty = true;
 			} else if (PAD_justPressed(BTN_X)) {
 				confirm_delete = true;

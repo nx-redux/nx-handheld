@@ -7,8 +7,8 @@
 #include "settings_wifi.h"
 #include "defines.h"
 #include "api.h"
-#include "ui_accent.h"
 #include "ui_list.h"
+#include "settings_rows.h"
 #include "ui_keyboard.h"
 #include "ui_confirmdialog.h"
 #include "display_helper.h"
@@ -247,7 +247,7 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 	if (info->connected) {
 		opts->items[idx] = (SettingItem){
 			.name = "Disconnect",
-			.desc = "Disconnect from this network",
+			.desc = "",
 			.type = ITEM_BUTTON,
 			.visible = 1,
 			.on_press = wifi_action_disconnect,
@@ -256,7 +256,7 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 
 		opts->items[idx] = (SettingItem){
 			.name = "Forget",
-			.desc = "Remove saved network credentials",
+			.desc = "Forget its saved password.",
 			.type = ITEM_BUTTON,
 			.visible = 1,
 			.on_press = wifi_action_forget,
@@ -265,7 +265,7 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 	} else if (info->known) {
 		opts->items[idx] = (SettingItem){
 			.name = "Connect",
-			.desc = "Connect using saved credentials",
+			.desc = "",
 			.type = ITEM_BUTTON,
 			.visible = 1,
 			.on_press = wifi_action_connect,
@@ -274,7 +274,7 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 
 		opts->items[idx] = (SettingItem){
 			.name = "Forget",
-			.desc = "Remove saved network credentials",
+			.desc = "Forget its saved password.",
 			.type = ITEM_BUTTON,
 			.visible = 1,
 			.on_press = wifi_action_forget,
@@ -283,7 +283,7 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 	} else {
 		opts->items[idx] = (SettingItem){
 			.name = "Connect",
-			.desc = info->security != SECURITY_NONE ? "Enter password and connect" : "Connect to open network",
+			.desc = info->security != SECURITY_NONE ? "Asks for its password." : "",
 			.type = ITEM_BUTTON,
 			.visible = 1,
 			.on_press = wifi_action_connect,
@@ -347,28 +347,17 @@ static void wifi_network_draw(SDL_Surface* screen, SettingItem* item,
 		return;
 
 	TTF_Font* f = font.small;
-	SDL_Color text_color = UI_getListTextColor(selected);
+	SDL_Color text_color = UI_getListTextColor(0); // the list text on the plate too
 
-	// SSID text (truncate first so we know the label width for pills)
+	// SSID text (fitted before the icons on the right)
 	char truncated[128];
-	int max_text_w = w - SCALE1(BUTTON_PADDING * 2) - SCALE1(48); // room for icons
+	int max_text_w = w - NX_DP(SETTINGS_ROW_INSET_DP) * 2 - SCALE1(48); // room for icons
 	GFX_truncateText(f, info->ssid, truncated, sizeof(truncated), max_text_w, 0);
 
-	// Draw 2-layer selection pill
-	if (selected) {
-		// Layer 1: full-width background
-		SDL_Rect row_rect = {x, y, w, h};
-		GFX_blitPillColor(ASSET_BUTTON, screen, &row_rect, THEME_COLOR2, RGB_WHITE);
+	// No pill: the Settings rows draw the selected row's plate behind this (settings_rows.c)
+	(void)selected;
 
-		// Layer 2: label-width pill on top
-		int text_w_px, text_h_px;
-		GFX_measureText(f, truncated, &text_w_px, &text_h_px);
-		int label_pill_w = text_w_px + SCALE1(BUTTON_PADDING * 2);
-		SDL_Rect label_rect = {x, y, label_pill_w, h};
-		GFX_blitPillColor(ASSET_BUTTON, screen, &label_rect, UI_accentMapped(screen->format), RGB_WHITE);
-	}
-
-	int text_x = x + SCALE1(BUTTON_PADDING);
+	int text_x = x + NX_DP(SETTINGS_ROW_INSET_DP);
 	int text_y = y + (h - TTF_FontHeight(f)) / 2;
 
 	SDL_Surface* text_surf = GFX_renderText(f, truncated, text_color);
@@ -378,7 +367,7 @@ static void wifi_network_draw(SDL_Surface* screen, SettingItem* item,
 	}
 
 	// Right-side icons
-	int icon_x = x + w - SCALE1(BUTTON_PADDING);
+	int icon_x = x + w - NX_DP(SETTINGS_ROW_INSET_DP);
 
 	// Connected checkmark or lock icon
 	if (info->connected) {
@@ -624,8 +613,8 @@ SettingsPage* wifi_page_create(void) {
 
 	// WiFi toggle
 	page->items[WIFI_IDX_TOGGLE] = (SettingItem){
-		.name = "WiFi",
-		.desc = "Enable or disable WiFi",
+		.name = "Wi-Fi",
+		.desc = "",
 		.type = ITEM_CYCLE,
 		.visible = 1,
 		.labels = on_off_labels,
@@ -636,8 +625,8 @@ SettingsPage* wifi_page_create(void) {
 
 	// WiFi diagnostics
 	page->items[WIFI_IDX_DIAG] = (SettingItem){
-		.name = "WiFi diagnostics",
-		.desc = "Enable WiFi diagnostic logging",
+		.name = "Wi-Fi diagnostics",
+		.desc = "Log Wi-Fi activity for troubleshooting.",
 		.type = ITEM_CYCLE,
 		.visible = 1,
 		.labels = on_off_labels,

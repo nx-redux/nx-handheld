@@ -48,6 +48,9 @@
 #include "infoband.h"
 #include "launcher.h"
 #include "list_window.h"
+#include "menu_items_model.h"
+#include "layoutpanel.h"
+#include "trigger_jump.h"
 #include "scroll_fade.h"
 #include "menuart.h"
 #include "controller_art.h"
@@ -118,7 +121,7 @@ static bool bgResolveValid = false;
 static bool bgResolveForcedNames = false;
 
 // The List's art for its selected game (ROM_findListArt's 2-6 stats), kept while the row, the list and the List art
-// setting stay; bumped where a game's art changes on the card (a fetch, a delete, a rename, Refresh Roms).
+// setting stay; bumped where a game's art changes on the card (a fetch, a delete, a rename, Refresh games).
 static unsigned list_art_epoch = 0;
 
 static void listArtForget(void) {
@@ -186,14 +189,16 @@ static bool prefetchListArt(Uint32 deadline) {
 }
 
 static Directory* shownList(void);
+static InfoPage listInfoPage(void);
+static bool listInfoShown(void);
 static bool atRoot(void);
 
-// A List that shows a game's info line (Layouts > Bottom bar: Hide, with Extra info shown): its neighbours' play time
-// and achievements looked up ahead, nearest first, one at a time (GameInfo keeps one prefetch slot). Without it a step
-// onto a game seen for the first time drew the band without the line, and the line's arrival rebuilt the band mid-glide:
-// a frame over its vsync. True while one is still on its way.
+// A List that shows a game's info line (Layouts > Button hints: Hide, with its page's INFO shown): its neighbours' play
+// time and achievements looked up ahead, nearest first, one at a time (GameInfo keeps one prefetch slot). Without it a
+// step onto a game seen for the first time drew the band without the line, and the line's arrival rebuilt the band
+// mid-glide: a frame over its vsync. True while one is still on its way.
 static bool prefetchListInfo(void) {
-	if (CFG_getButtonHints() || !CFG_getExtraInfo() || GameList_pillAnimating()) // not under a glide, as the pictures'
+	if (CFG_getButtonHints() || !listInfoShown() || GameList_pillAnimating()) // not under a glide, as the pictures'
 		return false;
 	Directory* list = shownList();
 	if (!list || list->entries->count < 2)
@@ -222,7 +227,8 @@ static bool prefetchListPictures(void) {
 		return false;
 	bool sw = GameSwitcher_isList();
 	Directory* list = shownList();
-	if (!list || list->entries->count < 2 || (!sw && (Home_isList() || atRoot() || GameList_currentStyle() != MENU_STYLE_LIST)))
+	if (!list || list->entries->count < 2 ||
+		(!sw && (Home_isList() || (atRoot() && !GameList_gamesRoot()) || GameList_currentStyle() != MENU_STYLE_LIST)))
 		return false;
 	int art = CFG_getGameListArt();
 	if (art == GAME_LIST_ART_NONE)
@@ -689,10 +695,10 @@ static void copyRowText(char* dst, size_t size, const char* src) {
 }
 
 // Full-screen blocking collection picker. Returns the chosen collection index
-// (0..count-1), COLLECTION_PICK_NEW for "New Collection…", or -1 on cancel.
+// (0..count-1), COLLECTION_PICK_NEW for "New collection…", or -1 on cancel.
 #define COLLECTION_PICK_NEW (-2)
 static int pickCollectionModal(Array* collections) {
-	// every collection, then "New Collection..." (on the heap: the dialog takes any number of rows)
+	// every collection, then "New collection..." (on the heap: the dialog takes any number of rows)
 	int n = collections->count;
 	ListDialogItem* items = calloc((size_t)n + 1, sizeof(ListDialogItem));
 	if (!items)
@@ -703,12 +709,12 @@ static int pickCollectionModal(Array* collections) {
 		items[i].prepend_icons[0] = -1;
 		items[i].append_icons[0] = -1;
 	}
-	copyRowText(items[n].text, LISTDIALOG_MAX_TEXT, "New Collection...");
+	copyRowText(items[n].text, LISTDIALOG_MAX_TEXT, "New collection...");
 	items[n].prepend_icons[0] = -1;
 	items[n].append_icons[0] = -1;
 	int count = n + 1;
 
-	ListDialog_init("Add to Collection");
+	ListDialog_init("Add to collection");
 	ListDialog_setItems(items, count);
 	free(items); // the dialog keeps its own copy
 
@@ -783,7 +789,7 @@ static bool doRename(Entry* entry, int sel) {
 	// start from the name the row shows (e.g. "Alien vs. Predator (Japan)"
 	// for an arcade clone), so a small edit doesn't mean retyping it all
 	const char* current = entry->unique ? entry->unique : entry->name;
-	char* newname = UIKeyboard_openWith(prompt, current, 0);
+	char* newname = UIKeyboard_openWith(prompt, current);
 	requestBackgroundReupload(); // keyboard cleared the layers, same row stays
 	// confirming the untouched name is a cancel: writing it as an alias would
 	// pin today's label into map.txt for nothing
@@ -937,7 +943,7 @@ static bool doRenameCollection(Entry* entry, int root_sel) {
 	char* newname = NULL;
 	CollNameResult r = COLLNAME_SAME;
 	while (attempt) {
-		newname = UIKeyboard_openWith("Rename collection", attempt, 0);
+		newname = UIKeyboard_openWith("Rename collection", attempt);
 		requestBackgroundReupload(); // the keyboard cleared the layers
 		free(attempt);
 		attempt = NULL;
@@ -1013,7 +1019,7 @@ static void doDeleteCollection(Entry* entry, int root_sel) {
 	reloadCollections(root_sel, sel); // entry is freed from here on
 }
 
-// Add to Collection: the picker, or "New Collection..." and its name on the keyboard (a rejected name says why and
+// Add to collection: the picker, or "New collection..." and its name on the keyboard (a rejected name says why and
 // reopens the keyboard with it, as Rename does). A new collection rebuilds the tabs: the Collections tab (or the
 // root menu's Collections item) may appear with it.
 static void doAddToCollection(const char* rom_path, int root_sel, int sel) {
@@ -1027,7 +1033,7 @@ static void doAddToCollection(const char* rom_path, int root_sel, int sel) {
 		char* attempt = NULL; // the keyboard opens empty
 		char* name = NULL;
 		for (;;) {
-			name = UIKeyboard_openWith("New collection name", attempt, 0);
+			name = UIKeyboard_openWith("New collection name", attempt);
 			requestBackgroundReupload(); // keyboard cleared the layers, same row stays
 			free(attempt);
 			attempt = NULL;
@@ -1124,7 +1130,7 @@ static bool entryEmuOptionsCapable(Entry* entry) {
 	return entryEmuMarker(entry, "options.sh", emuopts_cap_path, &emuopts_cap);
 }
 
-// A pak opts into Launch Options (per-game cores / CPU / GPU, then launch) by
+// A pak opts into Launch options (per-game cores / CPU / GPU, then launch) by
 // shipping launch_options.sh beside its launch.sh.
 static char launchopts_cap_path[MAX_PATH] = {0};
 static bool launchopts_cap = false;
@@ -1183,7 +1189,7 @@ static void artFetchLanded(const char* rom, const char* out_png) {
 	listArtForget();
 }
 
-// Delete Rom: remove the deleted game's art, every picture the scraper writes and the lists read
+// Delete: remove the deleted game's art, every picture the scraper writes and the lists read
 // (<dir>/.media/<variant>/<stem>.png and the root <dir>/.media/<stem>.png, and a .jpg/.jpeg of each). art_rom is the ROM file, or a folder game's
 // folder (its art is named after the folder, beside it). Exact paths only: another game whose name starts the same keeps
 // its art, and the console's own background and logo (.media/bg.png, logo.png) are never a game's. Saves and states
@@ -1434,7 +1440,7 @@ void GameList_contextMenuClosed(void) {
 	ctx_target = NULL;
 }
 
-// Refresh Roms: rescan the emulator list and rebuild every tab
+// Refresh games: rescan the emulator list and rebuild every tab
 static void ctxRefresh(int root_sel) {
 	Content_invalidateEmulist();
 	// the marker probes and the List's art are per path: a pak or art added on the card since must show
@@ -1445,12 +1451,12 @@ static void ctxRefresh(int root_sel) {
 	thumbCacheForgetMisses();
 	HomeArt_forgetAll();
 	MenuTabs_reload(root_sel, MENU_RELOAD_ALL);
-	// a hidden tab's list pushed over the root (its menu offers Refresh Roms too)
+	// a hidden tab's list pushed over the root (its menu offers Refresh games too)
 	for (int i = 1; i < stack->count; i++)
 		reloadDirectoryAt(i, ((Directory*)stack->items[i])->selected);
 }
 
-// Pin Tool / Pin Item: add a shortcut and refresh the pins
+// Pin to Home (a game or a tool): add a shortcut and refresh the pins
 static void ctxPin(Entry* entry, int root_sel, int sel) {
 	if (entry) {
 		Shortcuts_add(entry);
@@ -1461,7 +1467,7 @@ static void ctxPin(Entry* entry, int root_sel, int sel) {
 	}
 }
 
-// Unpin (root row, Tool or Item): drop the shortcut and refresh the pins
+// Unpin from Home (a game, a tool or another pinned row): drop the shortcut and refresh the pins
 static void ctxUnpin(Entry* entry, int root_sel, int sel) {
 	if (entry) {
 		Shortcuts_remove(entry);
@@ -1472,7 +1478,7 @@ static void ctxUnpin(Entry* entry, int root_sel, int sel) {
 	}
 }
 
-// Delete Rom: confirm, remove the file/folder, prune collections, aliases and the rom index
+// Delete: confirm, remove the file/folder, prune collections, aliases and the rom index
 static void ctxDeleteRom(Entry* entry, int root_sel, int sel) {
 	if (entry) {
 		char game_file[MAX_PATH];
@@ -1544,18 +1550,19 @@ static void ctxDeleteRom(Entry* entry, int root_sel, int sel) {
 	}
 }
 
-// Rename Rom: rename a rom or folder game, then refresh pins and recents
+// Rename: rename a rom or folder game, then refresh pins and recents
 static void ctxRenameRom(Entry* entry, int root_sel, int sel) {
 	if (entry) {
 		char game_file[MAX_PATH];
 		if (entry->type == ENTRY_ROM || entryFolderGame(entry, game_file))
 			if (doRename(entry, sel))
-				// root too: refresh any pinned copy (mirrors pin/unpin); the recents carry the new alias
-				MenuTabs_reload(root_sel, MENU_RELOAD_PINS | MENU_RELOAD_RECENTS);
+				// root too: refresh any pinned copy (mirrors pin/unpin); the recents carry the new alias; the Games tab
+				// lists the ROM index, which names the game too (ROMS)
+				MenuTabs_reload(root_sel, MENU_RELOAD_PINS | MENU_RELOAD_RECENTS | MENU_RELOAD_ROMS);
 	}
 }
 
-// Add to Collection: add the rom (or a folder game's resolved cue/m3u)
+// Add to collection: add the rom (or a folder game's resolved cue/m3u)
 static void ctxAddToCollection(Entry* entry, int root_sel, int sel) {
 	if (entry) {
 		char game_file[MAX_PATH];
@@ -1582,7 +1589,7 @@ static void ctxNetplay(Entry* entry, bool from_home) {
 	}
 }
 
-// Emulator Options: run the pak's pre-launch options.sh for this rom
+// Emulator options: run the pak's pre-launch options.sh for this rom
 static void ctxEmuOptions(Entry* entry, bool from_home) {
 	if (entry && entryEmuOptionsCapable(entry)) {
 		// folder games: hand options.sh the resolved cue/m3u, not the
@@ -1606,11 +1613,11 @@ static void ctxEmuOptions(Entry* entry, bool from_home) {
 	}
 }
 
-// Launch Options: run the pak's launch_options.sh for this rom. Its Launch row leaves
+// Launch options: run the pak's launch_options.sh for this rom. Its Launch row leaves
 // PENDING_LAUNCH_PATH, and the restarted nextui launches the rom (pendingLaunch).
 static void ctxLaunchOptions(Entry* entry, bool from_home) {
 	if (entry && entryLaunchOptionsCapable(entry)) {
-		// folder games: the resolved cue/m3u, as for Emulator Options
+		// folder games: the resolved cue/m3u, as for Emulator options
 		char game_file[MAX_PATH];
 		char* rom_arg = entry->path;
 		if (entry->type == ENTRY_DIR && entryFolderGame(entry, game_file))
@@ -1626,7 +1633,7 @@ static void ctxLaunchOptions(Entry* entry, bool from_home) {
 	}
 }
 
-// Fetch Artwork: spawn the scraper for this rom behind a blocking progress modal
+// Fetch art: spawn the scraper for this rom behind a blocking progress modal
 static void ctxFetchArt(Entry* entry) {
 	if (entry) {
 		char af_rom[MAX_PATH], af_out[MAX_PATH], af_tag[MAX_PATH];
@@ -1644,7 +1651,42 @@ static void ctxFetchArt(Entry* entry) {
 	}
 }
 
-// Dispatch a selected context-menu item (ids assigned in GameList_handleInput).
+static int lookCategory(void);
+
+// The Layout panel's page for the screen shown: Home, a main-menu tab's root (or that tab's list pushed over another),
+// else a game list (the Games tab, a console's or a collection's games and its plain folders, Search, Recents).
+static LPPage layoutPanelPage(void) {
+	switch (lookCategory()) {
+	case MENU_TAB_CAT_HOME:
+		return LP_PAGE_HOME;
+	case MENU_CAT_CONSOLES:
+		return LP_PAGE_CONSOLES;
+	case MENU_CAT_COLLECTIONS:
+		return LP_PAGE_COLLECTIONS;
+	case MENU_CAT_TOOLS:
+		return LP_PAGE_TOOLS;
+	default:
+		return LP_PAGE_GAMELISTS;
+	}
+}
+
+void GameList_layoutChanged(void) {
+	// what a fresh start in the new layout has (nextui reads the settings anew after Settings): every view's state
+	// starts over (the tab generation), no marquee or list art of the old one, each list's window rebuilt around its
+	// selection (MenuTabs_clampWindow keeps the row); Home rebuilds itself on its style's change (home.c ensureBuilt)
+	MenuTabs_layoutChanged();
+	GFX_clearLayers(LAYER_SCROLLTEXT);
+	ScrollText_clear(&list_scroll);
+	for (int i = 0; stack && i < stack->count; i++) {
+		Directory* d = stack->items[i];
+		MenuTabs_clampWindow(d->entries->count, GameList_rowCountAt(i == 0), &d->selected, &d->start, &d->end);
+	}
+	requestBackgroundReupload();
+	bool has_row = top && top->entries->count > 0 && top->selected >= 0 && top->selected < top->entries->count;
+	readyResume(has_row ? top->entries->items[top->selected] : NULL);
+}
+
+// Dispatch a selected context-menu item (ids: menu_items_model.h; the rows: optionsMenuItems).
 // Runs in nextui.c's main loop; blocking modals here are safe (the flip is
 // synchronous, and UIKeyboard_open already blocks mid-loop from Search).
 void GameList_runContextAction(int id) {
@@ -1657,67 +1699,84 @@ void GameList_runContextAction(int id) {
 	int root_sel = ((Directory*)stack->items[0])->selected;
 
 	switch (id) {
-	case 1: // Refresh Roms (root)
+	case MENU_ID_REFRESH: // THIS PAGE (a root)
 		ctxRefresh(root_sel);
 		break;
-	case 2: // Tools (root, offered while the Tools tab is hidden)
-	case 4: // Consoles (same, Consoles tab)
-	case 5: // Collections (same, Collections tab)
+	case MENU_ID_TOOLS:		  // THIS PAGE (a root), offered while the Tools tab is hidden
+	case MENU_ID_CONSOLES:	  // same, Consoles tab
+	case MENU_ID_COLLECTIONS: // same, Collections tab
+	case MENU_ID_GAMES:		  // same, Games tab
 		// Push the tab's list over the current tab so B comes back to it.
 		// It is a direct child of the Home tab only; from any other tab
 		// openDirectory would rebuild the stack on Home.
 		{
 			MenuTabId pushed = MENU_TAB_TOOLS;
-			if (id == 4)
+			if (id == MENU_ID_CONSOLES)
 				pushed = MENU_TAB_CONSOLES;
-			else if (id == 5)
+			else if (id == MENU_ID_COLLECTIONS)
 				pushed = MENU_TAB_COLLECTIONS;
+			else if (id == MENU_ID_GAMES)
+				pushed = MENU_TAB_GAMES;
 			pushTabOverTab(pushed, NULL);
 		}
 		break;
-	case 20: // Pin Tool
-	case 30: // Pin Item
+	case MENU_ID_LAYOUT: // THIS PAGE > Layout: the Layout panel for the page shown
+		LayoutPanel_open(layoutPanelPage());
+		break;
+	case MENU_ID_PIN_TOOL:
+	case MENU_ID_PIN:
 		ctxPin(entry, root_sel, sel);
 		break;
-	case 3:	 // Unpin (root pinned row)
-	case 21: // Unpin Tool
-	case 31: // Unpin Item
+	case MENU_ID_UNPIN_ROW: // a pinned row that is neither a game nor a tool
+	case MENU_ID_UNPIN_TOOL:
+	case MENU_ID_UNPIN:
 		ctxUnpin(entry, root_sel, sel);
 		break;
-	case 32: // Delete Rom
+	case MENU_ID_DELETE:
 		ctxDeleteRom(entry, root_sel, sel);
 		break;
-	case 33: // Rename Rom
+	case MENU_ID_RENAME:
 		ctxRenameRom(entry, root_sel, sel);
 		break;
-	case 40: // Rename (a Collections-tab row)
+	case MENU_ID_RENAME_COLLECTION: // a Collections-tab row
 		if (isCollectionRow(entry))
 			doRenameCollection(entry, root_sel);
 		break;
-	case 41: // Delete (a Collections-tab row)
+	case MENU_ID_DELETE_COLLECTION: // a Collections-tab row
 		if (isCollectionRow(entry))
 			doDeleteCollection(entry, root_sel);
 		break;
-	case 34: // Add to Collection
+	case MENU_ID_ADD_TO_COLLECTION:
 		ctxAddToCollection(entry, root_sel, sel);
 		break;
-	case 39: // Resume (offered while button hints are hidden), as X
+	case MENU_ID_RESUME: // offered while A starts fresh: the save state, as X
 		readyResume(entry);
 		if (entry && resume.can_resume) {
 			resume.should_resume = true;
+			if (from_home)
+				MenuTabs_markHomeLaunch(); // Entry_open clears it
+			Entry_open(entry);
+			resume.should_resume = false; // as the list's A: never left set when nothing launched
+		}
+		break;
+	case MENU_ID_PLAY_FROM_START: // offered while A resumes: a fresh start, the save state left as it is
+		if (entry) {
+			resume.should_resume = false; // openRom then hands minarch the default slot, never the auto-resume one
+			if (from_home)
+				MenuTabs_markHomeLaunch();
 			Entry_open(entry);
 		}
 		break;
-	case 35: // Launch with Netplay
+	case MENU_ID_NETPLAY:
 		ctxNetplay(entry, from_home);
 		break;
-	case 36: // Emulator Options (pre-launch editor)
+	case MENU_ID_EMU_OPTIONS: // the pre-launch editor
 		ctxEmuOptions(entry, from_home);
 		break;
-	case 38: // Launch Options (per-game cores / CPU / GPU, then launch)
+	case MENU_ID_LAUNCH_OPTIONS: // per-game cores / CPU / GPU, then launch
 		ctxLaunchOptions(entry, from_home);
 		break;
-	case 37: // Fetch Artwork
+	case MENU_ID_FETCH_ART:
 		ctxFetchArt(entry);
 		break;
 	default:
@@ -1727,7 +1786,8 @@ void GameList_runContextAction(int id) {
 	// Home rebuilds its Continue card and pins (pin, unpin, delete and rename all change them)
 	if (from_home) {
 		GameList_contextMenuClosed();
-		Home_reset();
+		if (id != MENU_ID_LAYOUT) // the Layout panel changes no pin: Home keeps its focus
+			Home_reset();
 	}
 
 	// Actions can swap `top` or its selection (a reload clamps the row, an
@@ -1793,98 +1853,77 @@ void GameList_openTab(MenuTabId id, bool* dirty) {
 }
 
 ///////////////////////////////////////
-// Context-menu items
+// Context-menu items (the options menu: menu_items_model.c lays out the groups)
 
-static void addItem(ContextMenuItem* items, int* idx, const char* label, int id) {
-	ContextMenu_addItemCapped(items, idx, CONTEXTMENU_MAX_ITEMS, label, id);
-}
-
-// A game's items, as in a ROM listing.
-static void romItems(Entry* entry, ContextMenuItem* items, int* idx) {
-	char label[CONTEXTMENU_MAX_TEXT];
-	// Button hints hidden (Layouts > Bottom bar): the bar's game actions move here, with their button. Not A/B, and
-	// not Resume on Home (its A already resumes). Netplay regardless of Appearance > Show netplay hint.
-	if (!CFG_getButtonHints()) {
-		if (!Home_active() && resume.can_resume) { // the selected row's, as the X handler reads it
-			snprintf(label, sizeof(label), "Resume (%s)", PAD_buttonLabel("X"));
-			addItem(items, idx, label, 39);
-		}
-		if (entryNetplayCapable(entry)) {
-			snprintf(label, sizeof(label), "Netplay (%s)", PAD_buttonLabel("Y"));
-			addItem(items, idx, label, 35);
-		}
+// What the options menu needs to know about `entry` (NULL: an empty page) on the current page: its save state, pins,
+// the emu pak's markers and the hidden tabs. The capability probes read the entry's own path (a ROM under Roms/), so a
+// game in Search, the Games tab, a collection, Recents or on Home answers as in its console's list.
+static void optionsMenuInput(Entry* entry, MenuItemsInput* in) {
+	memset(in, 0, sizeof(*in));
+	in->a_resumes = CFG_getAResumes();
+	in->simple = gl_simple_mode;
+	in->home_visible = MenuTabs_isVisible(MENU_TAB_HOME);
+	// a tab's own page (Home too): THIS PAGE holds Layout, Refresh games and the hidden tabs; a pushed list (a console's
+	// games, Search, a collection, a hidden tab's list) has a layout only. A hidden tab's list is pushed only over a
+	// tab, never over a list already pushed.
+	in->at_root = stack && stack->count == 1;
+	in->in_list = !in->at_root;
+	if (in->at_root) {
+		in->hidden_games = MenuTabs_pushable(MENU_TAB_GAMES);
+		in->hidden_consoles = MenuTabs_pushable(MENU_TAB_CONSOLES);
+		in->hidden_collections = MenuTabs_pushable(MENU_TAB_COLLECTIONS);
+		// Tools must stay reachable: Settings.pak lives inside it, so hiding Tools would otherwise lock the user out
+		in->hidden_tools = MenuTabs_pushable(MENU_TAB_TOOLS);
 	}
-	// simple mode: kids can't pin, delete, rename, collect or change a game's options (issue #265)
-	if (gl_simple_mode)
-		return;
-	if (canPinEntry(entry)) {
-		if (Shortcuts_exists(entry->path + strlen(SDCARD_PATH)))
-			addItem(items, idx, "Unpin Item", 31);
-		else if (Shortcuts_canAdd(entry))
-			addItem(items, idx, "Pin Item", 30);
-	}
-	char game_file[MAX_PATH];
-	if (entry->type == ENTRY_ROM || entryFolderGame(entry, game_file)) {
-		addItem(items, idx, "Delete Rom", 32);
-		addItem(items, idx, "Rename Rom", 33);
-		addItem(items, idx, "Add to Collection", 34);
-		if (entryEmuOptionsCapable(entry))
-			addItem(items, idx, "Emulator Options", 36);
-		if (entryLaunchOptionsCapable(entry))
-			addItem(items, idx, "Launch Options", 38);
-		// offered (in any style, never on Home) while the game has neither a screenshot nor a box art: the scraper
-		// saves the screenshot and box art, plus the 2D box art, wheel and mix when Artwork Manager's settings ask for them
-		char af_rom[MAX_PATH], af_out[MAX_PATH], af_tag[MAX_PATH];
-		if (!Home_active() && entryArtInfo(entry, af_rom, af_out, af_tag) && !entryHasArt(entry->path))
-			addItem(items, idx, "Fetch Artwork", 37);
-	}
-}
-
-// A tool's item (Tools tab, Tools listing, a pinned tool on Home).
-static void toolItems(Entry* entry, ContextMenuItem* items, int* idx) {
-	if (Shortcuts_exists(entry->path + strlen(SDCARD_PATH)))
-		addItem(items, idx, "Unpin Tool", 21);
-	else if (Shortcuts_canAdd(entry)) // full (MAX_SHORTCUTS, or the tool cap): unpin something first
-		addItem(items, idx, "Pin Tool", 20);
-}
-
-// The main menu's own items.
-static void rootItems(ContextMenuItem* items, int* idx) {
-	addItem(items, idx, "Refresh Roms", 1);
-	// A hidden tab's list stays reachable here (Layouts > Consoles, Collections and Tools tab). Tools must:
-	// Settings.pak lives inside Tools, so hiding Tools would otherwise lock the user out of re-enabling it.
-	// A visible tab is one R1 away, so its item is left out. Pushed only over a tab (the root), never over a
-	// hidden tab's list already pushed.
-	if (stack && stack->count > 1)
-		return;
-	if (MenuTabs_pushable(MENU_TAB_CONSOLES))
-		addItem(items, idx, "Consoles", 4);
-	if (MenuTabs_pushable(MENU_TAB_COLLECTIONS))
-		addItem(items, idx, "Collections", 5);
-	if (MenuTabs_pushable(MENU_TAB_TOOLS))
-		addItem(items, idx, "Tools", 2);
-}
-
-void GameList_openContextMenuFor(Entry* entry, bool is_pin, bool is_continue) {
-	(void)is_continue; // Continue gets the same items as the game in a list
 	if (!entry)
 		return;
-	ContextMenuItem items[CONTEXTMENU_MAX_ITEMS];
-	int idx = 0;
 	char game_file[MAX_PATH];
-	if (entry->type == ENTRY_PAK) {
-		// simple mode: kids can't unpin the curated shortcuts (as on the Tools tab)
-		if (!gl_simple_mode)
-			toolItems(entry, items, &idx);
-	} else if (entry->type == ENTRY_ROM || entryFolderGame(entry, game_file)) {
-		romItems(entry, items, &idx);
-	} else if (is_pin && !gl_simple_mode && Shortcuts_exists(entry->path + strlen(SDCARD_PATH))) {
-		addItem(items, &idx, "Unpin", 3); // a legacy pinned folder
+	in->is_game = entry->type == ENTRY_ROM || entryFolderGame(entry, game_file);
+	in->is_tool = entry->type == ENTRY_PAK;
+	in->is_collection = isCollectionRow(entry);
+	in->pinned = strlen(entry->path) >= strlen(SDCARD_PATH) && Shortcuts_exists(entry->path + strlen(SDCARD_PATH));
+	// full (MAX_SHORTCUTS, or the tool cap): unpin something first
+	in->can_pin = (in->is_game || in->is_tool) && canPinEntry(entry) && Shortcuts_canAdd(entry);
+	if (!in->is_game)
+		return;
+	ResumeState r; // this entry's own probe: the shared `resume` belongs to the list's selected row
+	readyResumeInto(entry, &r);
+	in->can_resume = r.can_resume;
+	in->netplay = entryNetplayCapable(entry);
+	in->emu_options = entryEmuOptionsCapable(entry);
+	in->launch_options = entryLaunchOptionsCapable(entry);
+	// offered (in any style, never on Home) while the game has neither a screenshot nor a box art: the scraper saves the
+	// screenshot and box art, plus the 2D box art, wheel and mix when Artwork Manager's settings ask for them
+	char af_rom[MAX_PATH], af_out[MAX_PATH], af_tag[MAX_PATH];
+	in->fetch_art = !Home_active() && entryArtInfo(entry, af_rom, af_out, af_tag) && !entryHasArt(entry->path);
+}
+
+// The options menu's rows for `entry` on the current page into items; returns the count (0: no menu).
+static int optionsMenuItems(Entry* entry, ContextMenuItem (*items)[CONTEXTMENU_MAX_ITEMS]) {
+	MenuItemsInput in;
+	optionsMenuInput(entry, &in);
+	MenuItemSpec spec[CONTEXTMENU_MAX_ITEMS];
+	int n = MenuItems_build(&in, spec, CONTEXTMENU_MAX_ITEMS);
+	int idx = 0;
+	for (int i = 0; i < n; i++) {
+		if (spec[i].header)
+			ContextMenu_addHeaderTo(*items, &idx, spec[i].label);
+		else
+			ContextMenu_addItem(*items, &idx, spec[i].label, spec[i].id);
 	}
-	rootItems(items, &idx);
+	return idx;
+}
+
+void GameList_openContextMenuFor(Entry* entry) {
+	ContextMenuItem items[CONTEXTMENU_MAX_ITEMS];
+	int idx = optionsMenuItems(entry, &items);
 	if (idx == 0)
 		return;
 	GameList_contextMenuClosed();
+	if (!entry) { // nothing focused ("Pick a game"): THIS PAGE only, as an empty list's menu
+		ContextMenu_open(items, idx);
+		return;
+	}
 	ctx_target = Entry_newNamed(entry->path, entry->type, entry->name);
 	if (!ctx_target)
 		return; // out of memory: no menu
@@ -1893,14 +1932,18 @@ void GameList_openContextMenuFor(Entry* entry, bool is_pin, bool is_continue) {
 	ContextMenu_open(items, idx);
 }
 
-// A on the selection: opens it (a folder slides in, a game starts).
+// A on the selection: opens it (a folder slides in, a game starts). A game with a save state resumes it while
+// Settings > System > A resumes is on (as Home's A), else starts fresh (the save left as it is; X still resumes).
 static void openSelected(GameListResult* result, bool* dirty) {
 	Entry* entry = top->entries->items[top->selected];
 	if (settingsPinAllows(entry)) {
 		// snapshot before Entry_open: its directory fall-through can rebuild
 		// the stack and free entry (same defect the Y / case-35 sites guard)
 		bool was_dir = entry->type == ENTRY_DIR;
+		readyResume(entry); // this row's own probe (a plain folder or a tool never can_resume)
+		resume.should_resume = CFG_getAResumes() && resume.can_resume;
 		Entry_open(entry);
+		resume.should_resume = false; // openRom consumed it; nothing launched (a folder opened) must not leave it set
 		if (was_dir && !startgame) {
 			result->animdir = SLIDE_LEFT;
 		}
@@ -1922,6 +1965,22 @@ static int shoulderTabDelta(IndicatorType show_setting) {
 	return l1 ? -1 : 1;
 }
 
+// L1/R1's letter jump in a pushed list, pressed or repeating: -1 / +1, else 0. Not while the other shoulder is held
+// (both together are a combo) or while the press belongs to a setting indicator (PWR_ignoreSettingInput).
+static int shoulderLetterDelta(IndicatorType show_setting) {
+	if (PAD_justRepeated(BTN_L1) && !PAD_isPressed(BTN_R1) && !PWR_ignoreSettingInput(BTN_L1, show_setting))
+		return -1;
+	if (PAD_justRepeated(BTN_R1) && !PAD_isPressed(BTN_L1) && !PWR_ignoreSettingInput(BTN_R1, show_setting))
+		return 1;
+	return 0;
+}
+
+// L2/R2's letter jump, stepped once a frame at the top of GameList_handleInput (whatever returns early below, as the
+// tap trackers): a tap jumps on its release, a hold on the pad's repeat timing, and never once the other trigger
+// joins in (L2 + R2 is the screenshot combo; trigger_jump.h).
+static TriggerJump trigger_jump;
+static int trigger_letter; // this frame's L2/R2 jump: -1 / +1, else 0
+
 // This frame's MENU, SELECT and START taps, read once at the top of GameList_handleInput: a tap tracker sees the press
 // only on its justPressed frame, so one skipped by a view that returns early (Home, Grid, a row) would lose the tap.
 static bool tap_menu, tap_select, tap_start;
@@ -1936,6 +1995,30 @@ static void leaveList(GameListResult* result, bool* dirty) {
 		readyResume(top->entries->items[top->selected]);
 }
 
+// SELECT + LEFT / RIGHT: the page's layout one step back or
+// on, wrapping, with its name in a short notice (LayoutPanel_stepLayout: Home's layouts on Home, the game lists' on
+// the Games tab and every game list, Consoles / Collections / Tools their own). While SELECT is held LEFT / RIGHT are
+// the combo's alone: a key pressed into it stays the combo's, its repeats swallowed, until it is let go, so it moves no
+// selection and switches no tab. The SELECT is then no tap (PAD_tappedSelect), so it opens no Game Switcher. Not in
+// Simple mode, whose options menu offers no Layout either. True when it took this frame.
+static int combo_keys; // BTN_LEFT / BTN_RIGHT pressed into a SELECT hold and not let go since
+
+static bool selectLayoutCombo(bool* dirty) {
+	combo_keys &= PAD_isPressed(BTN_LEFT | BTN_RIGHT); // a key let go is the page's again
+	if (gl_simple_mode)
+		return false;
+	int dir = PAD_justPressed(BTN_LEFT) ? -1 : PAD_justPressed(BTN_RIGHT) ? 1
+																		  : 0;
+	if (dir && PAD_isPressed(BTN_SELECT)) {
+		combo_keys |= dir < 0 ? BTN_LEFT : BTN_RIGHT;
+		LayoutPanel_stepLayout(layoutPanelPage(), dir);
+		*dirty = true;
+		return true;
+	}
+	return ((combo_keys & BTN_LEFT) && PAD_justRepeated(BTN_LEFT)) ||
+		   ((combo_keys & BTN_RIGHT) && PAD_justRepeated(BTN_RIGHT));
+}
+
 GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 									IndicatorType show_setting, bool* dirty) {
 	GameListResult result = {
@@ -1948,7 +2031,19 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 	tap_menu = PAD_tappedMenu(now);
 	tap_select = PAD_tappedSelect(now);
 	tap_start = PAD_tappedStart(now);
+	// pressed, or pressed since the last poll: a press and release inside one (idle, 100 ms) frame still counts as a
+	// hold this step, its tap jumping on the next
+	trigger_letter =
+		TriggerJump_step(&trigger_jump, PAD_isPressed(BTN_L2) || PAD_justPressed(BTN_L2),
+						 PAD_isPressed(BTN_R2) || PAD_justPressed(BTN_R2), now, PAD_REPEAT_DELAY, PAD_REPEAT_INTERVAL);
 	artFetchPoll(now, dirty); // a cancelled fetch's art may have landed since
+
+	// the Layout panel takes every key while it is open (the tap trackers ticked above, so a tap it took is spent)
+	if (LayoutPanel_isOpen()) {
+		PAD_longPressedMenu(now);
+		LayoutPanel_handleInput(dirty);
+		return result;
+	}
 
 	// B's fade out of a Backdrop game list (RowView_beginExit) takes no input while it runs. When its time is up the
 	// list closes; a key pressed during it closes the list at once and is then handled below, on the screen B
@@ -1963,7 +2058,11 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 		leaveList(&result, dirty);
 	}
 
-	// Home owns the D-pad, A and MENU (Y is its netplay launch, below); SELECT, START, the F keys and L1/R1 fall
+	// SELECT + LEFT / RIGHT before any view takes the D-pad (Home, Grid, Carousel / Backdrop, Minimal, the List)
+	if (selectLayoutCombo(dirty))
+		return result;
+
+	// Home owns the D-pad, A, X and MENU (Y is its netplay launch, below); SELECT, START, the F keys and L1/R1 fall
 	// through to the root's handlers below, and the list's own row actions (X, Y, A, the row moves) stay off.
 	bool home = Home_active();
 	if (home) {
@@ -2033,33 +2132,10 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 	int row_count = GameList_rowCount();
 
 	if (!home && tap_menu && !ContextMenu_isOpen()) {
-		// Open contextual menu based on current page
+		// the options menu for the selected row (none on an empty page: the page's own rows)
 		Entry* entry = (total > 0) ? top->entries->items[selected] : NULL;
-		int idx = 0;
 		ContextMenuItem items[CONTEXTMENU_MAX_ITEMS];
-
-		if (Shortcuts_isInToolsFolder(top->path)) {
-			// Tools tab or Tools listing. Simple mode's Tools tab (Settings
-			// only) gets no menu: kids can't unpin the curated shortcuts.
-			if (entry && !gl_simple_mode)
-				toolItems(entry, items, &idx);
-		} else if (GameList_lookTab() >= 0) {
-			// Root menu (Consoles or Collections tab, or its list pushed over a tab
-			// while the tab is hidden; Home handles its own MENU)
-			// A collection renames or deletes. Pinned rows unpin in place; hidden
-			// in simple mode so kids can't remove the curated shortcuts.
-			if (isCollectionRow(entry)) {
-				addItem(items, &idx, "Rename", 40);
-				addItem(items, &idx, "Delete", 41);
-			}
-			if (!gl_simple_mode && entry &&
-				Shortcuts_exists(entry->path + strlen(SDCARD_PATH)))
-				addItem(items, &idx, "Unpin", 3);
-			rootItems(items, &idx);
-		} else if (entry) {
-			// ROM listing (console directory or subfolder)
-			romItems(entry, items, &idx);
-		}
+		int idx = optionsMenuItems(entry, &items);
 
 		if (idx > 0) {
 			GameList_contextMenuClosed(); // a list menu never acts on a stale Home target
@@ -2117,22 +2193,15 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 		return result;
 	}
 
-	if (stack->count > 1 && total > 0 && PAD_justRepeated(BTN_L1) &&
-		!PAD_isPressed(BTN_R1) &&
-		!PWR_ignoreSettingInput(BTN_L1, show_setting)) { // previous alpha
-		Entry* entry = top->entries->items[selected];
-		int i = entry->alpha - 1;
-		if (i >= 0) {
-			selected = top->alphas.items[i];
-			if (total > row_count)
-				ListWindow_selectAtTop(total, row_count, selected, &top->start, &top->end);
-		}
-	} else if (stack->count > 1 && total > 0 && PAD_justRepeated(BTN_R1) &&
-			   !PAD_isPressed(BTN_L1) &&
-			   !PWR_ignoreSettingInput(BTN_R1, show_setting)) { // next alpha
-		Entry* entry = top->entries->items[selected];
-		int i = entry->alpha + 1;
-		if (i < top->alphas.count) {
+	// L2/R2 jump by letter in every list, the main menu's roots too; L1/R1 as well in a pushed list
+	int letter = trigger_letter;
+	if (!letter && stack->count > 1)
+		letter = shoulderLetterDelta(show_setting);
+	if (letter && total > 0) {
+		// the previous or next letter's first row (a list built without groups, a collection's games in file order or
+		// Recents, has none: no jump)
+		int i = ((Entry*)top->entries->items[selected])->alpha + letter;
+		if (i >= 0 && i < top->alphas.count) {
 			selected = top->alphas.items[i];
 			if (total > row_count)
 				ListWindow_selectAtTop(total, row_count, selected, &top->start, &top->end);
@@ -2264,10 +2333,10 @@ static bool brickHomeList(void) {
 
 static InfoBandLayout listLayoutFrom(int list_top, bool root, bool home) {
 	int screen_h = screen ? screen->h : FIXED_HEIGHT;
-	// the hint bar (UI_buttonHintBarTop). Layouts > Bottom bar and Extra info both hidden: nothing ever sits in its
-	// row, so the List runs to the bottom edge. With Extra info shown the row stays, a game's info line moving into it,
-	// so the rows don't jump between games with and without one
-	bool no_bar = !MenuTabs_bottomBar() && !CFG_getExtraInfo();
+	// the hint bar (UI_buttonHintBarTop). No bottom bar (Layouts > Button hints and Top row > Tabs hidden) and the
+	// page's INFO all hidden: nothing ever sits in its row, so the List runs to the bottom edge. With either INFO part
+	// shown the row stays, a game's info line moving into it, so the rows don't jump between games with and without one
+	bool no_bar = !MenuTabs_bottomBar() && !listInfoShown();
 	int bar_h = no_bar ? 0 : BAR_HEIGHT;
 	// the bar's ink top: the padding over its centred BUTTON_SIZE icons, plus the glyphs' margin (host-tested)
 	int overlap = no_bar ? 0 : InfoBand_overlap(NX_DP(12), InfoBand_hintInkTop(bar_h, SCALE1(BUTTON_SIZE)));
@@ -2278,7 +2347,7 @@ static InfoBandLayout listLayoutFrom(int list_top, bool root, bool home) {
 		l.rows = InfoBand_listFit(l.band_top - list_top, listPitch(root), &l.row_h);
 	}
 	// The band paints no fade of its own, only its text: with the hints shown the bar's scrim is under it
-	// and a game's info is off; hidden (Layouts > Bottom bar), the same rows and band, a game list keeping the bar's
+	// and a game's info is off; hidden (Layouts > Button hints), the same rows and band, a game list keeping the bar's
 	// scrim alone (renderHintScrim) with the info line moved into its row
 	l.fill_bottom = l.band_top;
 	return l;
@@ -2298,19 +2367,36 @@ static Directory* shownList(void) {
 	return home ? home : top;
 }
 
+// Whose INFO toggles (Layouts > ... > INFO) the shown List's info line follows: the Game Switcher's List, Home's,
+// else the game lists' (the Games tab and every game list; the other tabs' rows have no line: listInfoShown). Never
+// through the *_listDir accessors: they window their lists, which measures the List (listLayoutFrom), which asks this
+// again. (Home_active only notes a new show for Home's stats, no List work.)
+static InfoPage listInfoPage(void) {
+	if (GameSwitcher_isList())
+		return INFO_PAGE_SWITCHER;
+	return Home_active() ? INFO_PAGE_HOME : INFO_PAGE_GAMES;
+}
+
+// The shown List's page shows an INFO part and lists games (MenuTabs_pageListsGames): a Games-page toggle never moves
+// the Consoles, Collections or Tools Lists, whose rows carry no info line. Same rule for the accessors as listInfoPage.
+static bool listInfoShown(void) {
+	return MenuTabs_pageListsGames(GameSwitcher_isList(), GameList_lookTab()) && GameInfo_pageShows(listInfoPage());
+}
+
 // How far a List's rows move down so they sit centred between what is over the first row and the bar's ink: the slot
 // runs to the info band's top, but a band with no line in it leaves the gap under the last row the larger. Over a
 // main-menu List (a tab's, or Home's under its strip) the 12 dp under the tab row or strip; over a game list its
 // title's baseline. Under, the tab labels' cap top at the root, else the hints' ink top (not the bar's edge: its own
 // padding would read as more gap). Half of the difference; the row count and pitch stay the slot's.
 static int listShift(int list_top, bool root) {
-	// a game's info line may sit in the band (the hints hidden, the extra info shown): the rows stay clear of it;
+	// a game's info line may sit in the band (the hints hidden, the page's INFO shown): the rows stay clear of it;
 	// the tabs' rows never carry one
-	if ((!root || Home_isList()) && !CFG_getButtonHints() && CFG_getExtraInfo())
+	bool info = listInfoShown();
+	if (info && !CFG_getButtonHints())
 		return 0;
 	InfoBandLayout l = listLayoutFrom(list_top, root, brickHomeList());
 	int screen_h = screen ? screen->h : FIXED_HEIGHT;
-	bool no_bar = !MenuTabs_bottomBar() && !CFG_getExtraInfo(); // as listLayoutFrom: the rows run to the bottom edge
+	bool no_bar = !MenuTabs_bottomBar() && !info; // as listLayoutFrom: the rows run to the bottom edge
 	int bar_ink = root ? MenuTabs_rowInkTop(screen_h) : -1;
 	if (bar_ink < 0)
 		bar_ink = no_bar ? screen_h : screen_h - BAR_HEIGHT + InfoBand_hintInkTop(BAR_HEIGHT, SCALE1(BUTTON_SIZE));
@@ -2368,39 +2454,43 @@ int GameList_rowCountAt(bool root) {
 int GameList_lookTab(void) {
 	if (!stack || !top)
 		return -1;
+	int tab = -1;
 	if (stack->count == 1)
-		return MenuTabs_current();
-	if (stack->count == 2) // a hidden tab's list pushed over a tab
-		for (int id = MENU_TAB_CONSOLES; id < MENU_TAB_COUNT; id++)
+		tab = MenuTabs_current();
+	else if (stack->count == 2) // a hidden tab's list pushed over a tab
+		for (int id = MENU_TAB_HOME + 1; id < MENU_TAB_COUNT && tab < 0; id++)
 			if (exactMatch(top->path, (char*)MenuTabs_path((MenuTabId)id)))
-				return id;
-	return -1;
+				tab = id;
+	return tab >= 0 && MenuTabs_listsGames((MenuTabId)tab) ? -1 : tab; // the Games tab looks as a game list
+}
+
+bool GameList_gamesRoot(void) {
+	return stack && stack->count == 1 && MenuTabs_listsGames(MenuTabs_current());
+}
+
+// The style category the current screen takes (MENU_CAT_*, MENU_TAB_CAT_HOME or MENU_TAB_CAT_GAME_LISTS).
+static int lookCategory(void) {
+	int tab = GameList_lookTab();
+	return tab >= 0 ? MenuTabs_styleCategory((MenuTabId)tab) : MENU_TAB_CAT_GAME_LISTS;
 }
 
 int GameList_currentOrientation(void) {
-	int tab = GameList_lookTab();
-	if (tab >= 0) {
-		int cat = MenuTabs_styleCategory((MenuTabId)tab);
-		if (cat < 0)
-			return MENU_ORIENT_HORIZONTAL; // Home draws itself
-		return CFG_getMenuOrientEffective(cat);
-	}
-	return CFG_getGameListOrientEffective();
+	int cat = lookCategory();
+	if (cat == MENU_TAB_CAT_HOME)
+		return MENU_ORIENT_HORIZONTAL; // Home draws itself
+	if (cat == MENU_TAB_CAT_GAME_LISTS)
+		return CFG_getGameListOrientEffective();
+	return CFG_getMenuOrientEffective(cat);
 }
 
 int GameList_currentStyle(void) {
 	if (GameSwitcher_isList())
 		return MENU_STYLE_LIST; // the Game Switcher's List over whatever the tab or game list draws
-	int style;
-	int tab = GameList_lookTab();
-	if (tab >= 0) {
-		int cat = MenuTabs_styleCategory((MenuTabId)tab);
-		if (cat < 0)
-			return MENU_STYLE_LIST;	   // Home draws itself
-		style = CFG_getMenuStyle(cat); // List, Grid or Carousel (a stored Backdrop reads as Carousel)
-	} else {
-		style = CFG_getGameListStyle();
-	}
+	int cat = lookCategory();
+	if (cat == MENU_TAB_CAT_HOME)
+		return MENU_STYLE_LIST; // Home draws itself
+	// a main-menu tab's List, Grid or Carousel (a stored Backdrop reads as Carousel), or the game lists' layout
+	int style = cat == MENU_TAB_CAT_GAME_LISTS ? CFG_getGameListStyle() : CFG_getMenuStyle(cat);
 	switch (style) {
 	case MENU_STYLE_GRID:
 	case MENU_STYLE_CAROUSEL:
@@ -2429,21 +2519,22 @@ static struct {
 	int band_top;
 } overlay;
 
-// The selected game's play time and achievements show in the hint bar's row: Layouts > Bottom bar hidden, Extra
-// info shown, a game with either to show (renderInfoBand draws the line). The bar's scrim goes under it only then;
-// without a line the List runs to the bottom edge.
+// The selected game's play time and achievements show in the hint bar's row: Layouts > Button hints hidden, the
+// page's INFO shown, a game with a shown part to show (renderInfoBand draws the line). The bar's scrim goes under it
+// only then; without a line the List runs to the bottom edge.
 static bool infoLineInBar(void) {
-	if (CFG_getButtonHints() || !CFG_getExtraInfo() || (stack->count == 1 && MenuTabs_rowShown()))
+	if (CFG_getButtonHints() || !listInfoShown() || (stack->count == 1 && MenuTabs_rowShown()))
 		return false; // at the root the tab row holds the bar
 	Directory* list = shownList();
 	if (!list || list->entries->count <= 0 || list->selected < 0 || list->selected >= list->entries->count)
 		return false;
 	Entry* entry = list->entries->items[list->selected];
-	bool at_root = stack->count == 1 && !GameSwitcher_isList();
+	// the main menu's rows, but Home's and the Games tab's (game rows)
+	bool at_root = stack->count == 1 && !GameSwitcher_isList() && !GameList_gamesRoot();
 	if ((at_root && MenuTabs_current() != MENU_TAB_HOME) || !selectedIsGame(entry))
 		return false;
 	GameInfo info;
-	return GameInfo_get(entry->path, &info) && (info.has_time || info.has_ra);
+	return GameInfo_get(entry->path, &info) && GameInfo_forPage(listInfoPage(), &info);
 }
 
 static void renderInfoBand(void) {
@@ -2463,16 +2554,19 @@ static void renderInfoBand(void) {
 	// The band is always there, with or without text, so rows never move.
 	Entry* entry = total > 0 ? list->entries->items[list->selected] : NULL;
 	MenuTabId tab = MenuTabs_current();
-	bool at_root = stack->count == 1 && !GameSwitcher_isList(); // the Game Switcher's List reads as a game list
+	// the Game Switcher's List and the Games tab's root read as a game list
+	bool at_root = stack->count == 1 && !GameSwitcher_isList() && !GameList_gamesRoot();
 	unsigned gen;
 	// game rows: game lists and the Home tab (same rule as GameList_render's game_art). Their play time and
-	// achievements show only while the button hints are hidden (Layouts > Bottom bar) and the extra info is shown
-	// (Layouts > Extra info); otherwise the band is empty.
+	// achievements show only while the button hints are hidden (Layouts > Button hints), each part as its page's INFO
+	// toggle says (Home's, the game lists', the Game Switcher's); otherwise the band is empty.
 	if (entry && (!at_root || tab == MENU_TAB_HOME) && selectedIsGame(entry)) {
 		GameInfo info;
 		InfoSeg segs[3];
 		int n = 0;
-		if (!CFG_getButtonHints() && CFG_getExtraInfo() && GameInfo_get(entry->path, &info) && (info.has_time || info.has_ra))
+		InfoPage page = listInfoPage();
+		if (!CFG_getButtonHints() && GameInfo_pageShows(page) && GameInfo_get(entry->path, &info) &&
+			GameInfo_forPage(page, &info))
 			n = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0,
 								  info.has_time ? info.seconds : -1, info.has_ra ? info.unlocked : 0,
 								  info.has_ra ? info.total : 0, info.has_ra ? info.next : NULL, true, segs);
@@ -2505,8 +2599,8 @@ bool GameList_listBodyClear(SDL_Rect* row) {
 }
 
 bool GameList_keepsOverlay(void) {
-	return !ContextMenu_isOpen() && (!Home_active() || Home_isList()) && !GridView_active() && !RowView_active() &&
-		   !MinView_active();
+	return !ContextMenu_isOpen() && !LayoutPanel_isOpen() && (!Home_active() || Home_isList()) && !GridView_active() &&
+		   !RowView_active() && !MinView_active();
 }
 
 // nextui.c's re-add after a slide, outside GameList_render.
@@ -2525,7 +2619,7 @@ static void renderHintScrim(SDL_Surface* screen) {
 // The hint bar of a List or Grid screen (main-menu tabs and game lists): one copy of the pairs, the four-pair cap
 // and the START drop rule.
 static void renderHints(SDL_Surface* screen, IndicatorType show_setting) {
-	// Button hints hidden (Layouts > Bottom bar): no bar at all, a volume or brightness change included; at the
+	// Button hints hidden (Layouts > Button hints): no bar at all, a volume or brightness change included; at the
 	// root the tab row holds the bottom bar (its own SELECT RECENT)
 	if (!CFG_getButtonHints() || (stack->count == 1 && MenuTabs_rowShown()))
 		return;
@@ -2823,8 +2917,9 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 		Home_renderListHints(screen); // Home's own (A RESUME / PLAY / the tool's name), as its Grid's and Carousel's
 	else if (CFG_getButtonHints())
 		renderHints(screen, show_setting);
-	else if ((stack->count > 1 || (home_list && !MenuTabs_rowShown())) && infoLineInBar()) // a game list and Home's List: a game's info line
-		renderHintScrim(screen);														   // sits in the bar's row (over its art); without one, and the other tabs: no shade
+	else if ((stack->count > 1 || GameList_gamesRoot() || (home_list && !MenuTabs_rowShown())) && infoLineInBar())
+		renderHintScrim(screen); // a game list, the Games tab and Home's List: a game's info line sits in the bar's row
+								 // (over its art); without one, and the other tabs: no shade
 
 	// The rows and the selection pill go to the GPU as sprites over the screen (their text from the text cache's
 	// surfaces, the pill from a tinted atlas), so a glide that only moves the pill leaves the screen as it was and
@@ -2995,7 +3090,7 @@ void GameList_render(SDL_Surface* screen, int lastScreen,
 				}
 				// This call site is the only place list_scroll resyncs (via
 				// ScrollText_update's strcmp), so while it's gated off below a
-				// context action that changes the selection (Delete/Rename Rom,
+				// context action that changes the selection (Delete / Rename,
 				// Remove Game, Pin, Tools, Refresh) would leave the state
 				// describing the *old* title at the *old* row — and the guard
 				// frames after close would then animate that stale band over the

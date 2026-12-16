@@ -369,7 +369,7 @@ int main(int argc, char* argv[]) {
 					if (act.index >= 0 && act.index < browser.entry_count &&
 						strcmp(browser.entries[act.index].name, "..") != 0) {
 						ctx_target_index = act.index;
-						ContextMenuItem items[2];
+						ContextMenuItem items[2] = {0}; // header false
 						snprintf(items[0].label, sizeof(items[0].label), "Rename");
 						items[0].id = IV_CTX_RENAME;
 						snprintf(items[1].label, sizeof(items[1].label), "Delete");

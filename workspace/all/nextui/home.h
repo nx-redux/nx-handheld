@@ -18,10 +18,15 @@ void Home_render(SDL_Surface* screen, int lastScreen);
 bool Home_handleInput(unsigned long now, bool* dirty);
 bool Home_animating(void); // scroll tween, selection crossfade, card flip (one settled frame after each)
 bool Home_scrolled(void);  // offset > 0: nextui.c draws the top band fade (never on the Carousel, which doesn't scroll)
+// The top bar row is kept for the page (Layouts > Top row > Page title or Home > INFO Stats shown): content stays
+// under it.
+bool Home_topRowKept(void);
 // Data changed (pins, rescan, menu show): rebuild the layout on the next use, clamp the focus, request stats.
 void Home_reset(void);
 // Continue's or the focused pin's entry (borrowed), NULL for the stats card and the Pick-a-game card.
 Entry* Home_focusedEntry(void);
+// Before Home's layout changes (the Layout panel): the new layout lands on the item focused now.
+void Home_holdFocus(void);
 // Layouts > Home layout: List (home_list_layout.h). With a Continue, Home is one pill list that gamelist.c draws as its
 // main-menu List over Home_listDir (Continue, the pinned games, the pinned tools; Home owns the input); without one (a
 // fresh install) Home draws the Carousel's Pick a game itself and Home_isList is false.

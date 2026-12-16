@@ -21,7 +21,7 @@ SDL?=SDL
 ###########################################################
 
 TARGET = scraper
-INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
+INCDIR = -I. -I../common/ -I../settings/ -I../../$(PLATFORM)/platform/
 
 COMMON_PATH = ../common
 PLATFORM_PATH = ../../$(PLATFORM)

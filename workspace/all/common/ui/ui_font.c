@@ -126,6 +126,33 @@ TTF_Font* UIFont_getPx(int px, bool bold) {
 	return f;
 }
 
+#define UIFONT_REGULAR_FILE "font1-regular.ttf"
+#define UIFONT_REGULAR_MAX 4 // the sizes asked for: the descriptions' and the keyboard's
+
+TTF_Font* UIFont_regular(int px, TTF_Font* fallback) {
+	static struct {
+		int px;
+		TTF_Font* f;
+	} opened[UIFONT_REGULAR_MAX];
+	static int n;
+	for (int i = 0; i < n; i++)
+		if (opened[i].px == px)
+			return opened[i].f ? opened[i].f : fallback;
+	if (n == UIFONT_REGULAR_MAX)
+		return fallback;
+	if (!TTF_WasInit())
+		TTF_Init();
+	char path[512];
+	snprintf(path, sizeof(path), "%s/%s", RES_PATH, UIFONT_REGULAR_FILE);
+	TTF_Font* f = TTF_OpenFont(path, px);
+	countOpen(px);
+	if (!f)
+		LOG_info("UIFont: %s not opened at %dpx (%s), the UI font stands in\n", path, px, TTF_GetError());
+	opened[n].px = px;
+	opened[n++].f = f; // a failed open is kept too: not tried again every frame
+	return f ? f : fallback;
+}
+
 // ---- Text roles (LIST-LAYOUT §10.6) ----
 
 float UI_textRoleLogical(UITextRole role) {

@@ -1,0 +1,55 @@
+#ifndef LAYOUTPANEL_MODEL_H
+#define LAYOUTPANEL_MODEL_H
+
+// The in-menu Layout panel's content: which layout cells a page offers and, for the chosen layout, which value rows
+// follow, each row's values in the Settings > Layouts order with the same words. Pure (config.h's enums only, no SDL,
+// no settings file): host-tested by common/tests/test_layoutpanel_model.c. layoutpanel.c reads and writes the settings.
+
+#include "config.h" // MENU_STYLE_*, HOME_STYLE_*, GAME_LIST_ART_*, BACKDROP_ART_* (menustyle_model.h)
+
+// The page the panel was opened on: Home, a game list (the Games tab, a console's or a collection's games, Search,
+// Recents, a plain folder), or a main-menu tab's root (or that tab's list pushed over another tab).
+typedef enum { LP_PAGE_HOME,
+			   LP_PAGE_GAMELISTS,
+			   LP_PAGE_CONSOLES,
+			   LP_PAGE_COLLECTIONS,
+			   LP_PAGE_TOOLS } LPPage;
+
+// The panel's rows: the layout cells, then the chosen layout's value rows.
+typedef enum { LP_ROW_LAYOUT,
+			   LP_ROW_ORIENT,
+			   LP_ROW_LIST_ART,
+			   LP_ROW_BACKDROP_ART } LPRow;
+
+#define LP_MAX_CELLS 5
+#define LP_MAX_ROWS 4
+#define LP_MAX_VALUES 6
+
+// The page's layout cells, in order, as the page's stored style values (Home: HOME_STYLE_*, else MENU_STYLE_*): Home
+// List, Grid, Carousel, Minimal; game lists List, Grid, Carousel, Backdrop, Minimal; the other tabs List, Grid,
+// Carousel, Minimal. styles_out holds LP_MAX_CELLS. Returns the count.
+int LayoutPanel_layouts(LPPage page, int* styles_out);
+
+// The rows for the page in `style` (a value LayoutPanel_layouts gives), LAYOUT first: ORIENT under Carousel, and under
+// Backdrop on game lists; LIST_ART under List on game lists; BACKDROP_ART under Backdrop. rows_out holds LP_MAX_ROWS.
+// Returns the count.
+int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out);
+
+// `value` stepped by dir (-1 / +1) among count values, wrapping both ways. A value out of range starts from 0.
+int LayoutPanel_step(int value, int count, int dir);
+
+// The row's values (the stored values: LAYOUT the page's styles, ORIENT on game lists the three MENU_ORIENT3_*, on
+// the tabs MENU_ORIENT_*, the arts GAME_LIST_ART_* / BACKDROP_ART_*) and their words, in the Settings order, into
+// values_out / labels_out (LP_MAX_VALUES each; either may be NULL). Returns the count.
+int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** labels_out);
+
+// The index of `value` among the row's values; 0 when it is not one (it reads as the first).
+int LayoutPanel_indexOf(LPPage page, LPRow row, int value);
+
+// The row's label: "Layout", "Orientation", "List art", "Backdrop art".
+const char* LayoutPanel_rowLabel(LPRow row);
+
+// The glyph to draw for a page's style value: its MENU_STYLE_* (Home's HOME_STYLE_* mapped).
+int LayoutPanel_glyphStyle(LPPage page, int style);
+
+#endif

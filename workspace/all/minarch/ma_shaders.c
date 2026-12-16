@@ -3,7 +3,16 @@
 #include "ma_shaders.h"
 #include "ma_config.h"
 
+// Preset i (0 None: the shaders off) into the options; initShaders applies them
 void readShadersPreset(int i) {
+	if (i == 0) {
+		if (config.shaders_preset) {
+			free(config.shaders_preset);
+			config.shaders_preset = NULL;
+		}
+		config.shaders.options[SH_NROFSHADERS].value = 0;
+		return;
+	}
 	char shaderspath[MAX_PATH] = {0};
 	sprintf(shaderspath, "%s/Shaders/%s", SDCARD_PATH, config.shaders.options[SH_SHADERS_PRESET].values[i]);
 	// free the previous preset buffer before replacing it

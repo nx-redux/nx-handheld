@@ -576,7 +576,7 @@ static inline int PAD_navigateMenu(int* selected, int count) {
 }
 
 int PAD_tappedMenu(uint32_t now);	   // special case, returns 1 on release of BTN_MENU within 250ms if BTN_PLUS/BTN_MINUS haven't been pressed
-int PAD_tappedSelect(uint32_t now);	   // special case, returns 1 on release of BTN_SELECT within 250ms if BTN_PLUS/BTN_MINUS haven't been pressed
+int PAD_tappedSelect(uint32_t now);	   // special case, returns 1 on release of BTN_SELECT within 250ms if BTN_PLUS/BTN_MINUS (when SELECT is the brightness modifier) and BTN_LEFT/BTN_RIGHT haven't been pressed
 int PAD_tappedStart(uint32_t now);	   // special case, returns 1 on release of BTN_START within 250ms if BTN_PLUS/BTN_MINUS haven't been pressed
 int PAD_longPressedMenu(uint32_t now); // returns 1 once when BTN_MENU held >= 500ms without BTN_PLUS/BTN_MINUS
 
@@ -753,6 +753,8 @@ SDL_Surface* PLAT_captureRendererToSurface();
 // Notification overlay for GL rendering (rendered on top of game during PLAT_GL_Swap)
 void PLAT_setNotificationSurface(SDL_Surface* surface, int x, int y);
 void PLAT_clearNotificationSurface(void);
+// The surface set now (NULL none) and its place (x, y may be NULL)
+SDL_Surface* PLAT_getNotificationSurface(int* x, int* y);
 
 void PLAT_animateSurface(
 	SDL_Surface* inputSurface,
