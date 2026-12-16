@@ -42,7 +42,6 @@ typedef struct SettingItem {
 	int (*get_value)(void);		// returns current value
 	void (*set_value)(int val); // sets value
 	int* values;				// maps idx -> actual value (NULL means idx=value)
-	int a_cycles;				// 1 = not a capture row though on_press is set (A acts by the control: SR_padA)
 	int segments;				// 1 = side by side up to 5 choices when they fit the row (SR_segmentsAllowed)
 	int desc_in_help;			// 1 = the description only in the X help card (a "?" by the name), none under the row
 	void (*on_clear)(void);		// X clears the value (e.g. unbind); NULL = X does nothing
@@ -141,8 +140,7 @@ void settings_item_set_index(SettingItem* item, int idx);
 void settings_item_step(SettingItem* item, int delta);
 
 // The index delta labels from cur among count, stopping at the first and the last (no wrap): an edited stepped value or
-// segments (LEFT/RIGHT +-1, L1/R1 +-10) stop at their ends, as the phone's do. cur out of range is clamped first;
-// count < 1 gives 0.
+// segments (LEFT/RIGHT +-1, L1/R1 +-10) stop at their ends. cur out of range is clamped first; count < 1 gives 0.
 int settings_index_step_clamped(int cur, int delta, int count);
 
 // Step a CYCLE/COLOR item by delta labels, stopping at the ends (settings_index_step_clamped), through

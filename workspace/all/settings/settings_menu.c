@@ -311,7 +311,7 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 		return;
 	}
 
-	// Navigation (skips group labels, wraps); UP and DOWN together cancel out, as they always did
+	// Navigation (skips group labels, wraps); UP and DOWN together cancel out
 	bool up = PAD_justRepeated(BTN_UP) != 0, down = PAD_justRepeated(BTN_DOWN) != 0;
 	if (up != down) {
 		int next = settings_page_step(page, page->selected, up ? -1 : +1);
@@ -320,7 +320,7 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 		changed = 1;
 	}
 
-	// A value row changes only through A (LEFT/RIGHT do nothing until editing): a switch flips (a_cycles or not),
+	// A value row changes only through A (LEFT/RIGHT do nothing until editing): a switch flips,
 	// segments / a stepped value start editing, a picker row opens the picker. Blocked while input_blocked.
 	bool a_used = false, want_pick = false;
 	if (sel && (sel->type == ITEM_CYCLE || sel->type == ITEM_COLOR)) {
@@ -371,7 +371,7 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 		switch (sel_snap.type) {
 		case ITEM_CYCLE:
 			// a capture row (static rows only: scanner pages never set on_press on a CYCLE item)
-			if (sel_snap.on_press && !sel_snap.a_cycles) {
+			if (sel_snap.on_press) {
 				sel_snap.on_press();
 				settings_item_sync(sel);
 				changed = 1;
@@ -435,12 +435,6 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 // Rendering
 // ============================================
 
-bool settings_menu_glide_active(void) {
-	// The category list draws the Settings rows now: no glide, no marquee to tick. settings.c and ratools.c still
-	// call this every loop iteration.
-	return false;
-}
-
 static void render_hints_for_page(SDL_Surface* screen, SettingsPage* page, bool editing) {
 	SettingItem* sel = settings_page_visible_item(page, page->selected);
 	if (sel && sel->type == ITEM_SECTION)
@@ -458,11 +452,7 @@ static void render_page(SDL_Surface* screen, SettingsPage* page, bool hints) {
 	GFX_clear(screen);
 	UI_renderMenuBar(screen, page->title);
 
-	// The list's top as the options pages': a title gap under a titled page's title, the pill list's first row
-	// on an untitled one
-	ListLayout layout = UI_calcListLayout(screen);
-	bool titled = page->title && page->title[0];
-	int top = titled ? layout.avail_top + UI_optionsTitleGap(SCALE1(6), NX_DP(2)) : layout.list_y;
+	int top = SettingsRows_listTop(screen, page->title && page->title[0]);
 	int bottom = UI_buttonHintBarTop(screen->h);
 
 	int has_lock = (page->dynamic_start >= 0);

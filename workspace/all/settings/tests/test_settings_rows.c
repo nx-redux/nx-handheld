@@ -1,6 +1,6 @@
-// Host-compiled unit test for settings_rows_model.c: the Settings rows' pure rules (spec 2026-12-15 p1b §2-3):
-// which control a row draws, what A does, the hint bar, the pixel scroll and the help card's place and text.
-// Built by workspace/all/common/tests/run_tests.sh (and settings/tests/run_tests.sh).
+// Host-compiled unit test for settings_rows_model.c: the Settings rows' pure rules: which control a row draws, what A
+// does, the hint bar, the pixel scroll and the help card's place and text. Built by
+// workspace/all/common/tests/run_tests.sh (and settings/tests/run_tests.sh).
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -179,8 +179,6 @@ static void test_pad_a(void) {
 	const char* words[] = {"Nintendo", "Xbox", "PlayStation", "Other", "More"};
 	SettingItem sw = ITEM_CYCLE_INIT("S", NULL, off_on, 2, NULL, get0, set0, NULL);
 	SettingItem seg = ITEM_CYCLE_INIT("G", NULL, styles, 3, NULL, get0, set0, NULL);
-	SettingItem seg_ac = ITEM_CYCLE_INIT("G", NULL, styles, 3, NULL, get0, set0, NULL);
-	seg_ac.a_cycles = 1;
 	SettingItem step = ITEM_CYCLE_INIT("N", NULL, nums, 3, NULL, get0, set0, NULL);
 	SettingItem pick = ITEM_CYCLE_INIT("P", NULL, words, 5, NULL, get0, set0, NULL);
 	SettingItem cap = ITEM_CYCLE_INIT("Capture", NULL, words, 5, NULL, get0, set0, NULL);
@@ -190,12 +188,6 @@ static void test_pad_a(void) {
 	SettingItem sub = ITEM_SUBMENU_INIT("Sub", NULL, NULL);
 
 	assert(SR_padA(&sw, SR_controlFor(&sw, true)) == SR_A_FLIP);
-	// a_cycles, not a switch: by its control, as any row (Layouts' rows of many values)
-	assert(SR_padA(&seg_ac, SR_controlFor(&seg_ac, true)) == SR_A_EDIT);
-	assert(SR_padA(&seg_ac, SR_PICKER) == SR_A_PICK);
-	SettingItem sw_ac = sw;
-	sw_ac.a_cycles = 1;
-	assert(SR_padA(&sw_ac, SR_controlFor(&sw_ac, true)) == SR_A_FLIP); // a_cycles switch: still a flip
 	assert(SR_padA(&seg, SR_controlFor(&seg, true)) == SR_A_EDIT);
 	assert(SR_padA(&step, SR_controlFor(&step, true)) == SR_A_EDIT);
 	assert(SR_padA(&pick, SR_controlFor(&pick, true)) == SR_A_PICK);
@@ -236,11 +228,6 @@ static void test_hints(void) {
 	expect_hints(out, n, (const char*[]){"B", "EXIT", "A", "CHOOSE", NULL});
 	n = HINTS(&step, SR_STEPPED, false, false, false, "BACK");
 	expect_hints(out, n, (const char*[]){"B", "BACK", "A", "CHANGE", NULL});
-	// an a_cycles row of many values (Layouts' Layout): by its control, not TOGGLE
-	SettingItem pick_ac = pick;
-	pick_ac.a_cycles = 1;
-	n = HINTS(&pick_ac, SR_controlFor(&pick_ac, true), false, false, false, "BACK");
-	expect_hints(out, n, (const char*[]){"B", "BACK", "A", "CHOOSE", NULL});
 	n = HINTS(&seg, SR_SEGMENTS, false, false, false, "BACK");
 	expect_hints(out, n, (const char*[]){"B", "BACK", "A", "CHANGE", NULL});
 	// while editing: LEFT/RIGHT change it, B ends it
@@ -466,7 +453,7 @@ static void test_help_flow(void) {
 	char j4[] = "Quoted 'why?' \nNext";
 	SR_helpFlow(j4);
 	assert(strcmp(j4, "Quoted 'why?' \nNext") == 0);
-	// a bracket without a stop inside joins as before
+	// a bracket without a stop inside joins
 	char j5[] = "An aside (see\nbelow)\nand more";
 	SR_helpFlow(j5);
 	assert(strcmp(j5, "An aside (see below) and more") == 0);

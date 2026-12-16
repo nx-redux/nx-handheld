@@ -121,7 +121,7 @@ SRControl SR_controlFor(const SettingItem* item, bool segments_fit_px) {
 	case ITEM_CYCLE: {
 		const char* const* labels = (const char* const*)item->labels;
 		int n = item->label_count;
-		if (item->on_press && !item->a_cycles)
+		if (item->on_press)
 			return SR_VALUE; // a capture row: A captures, the value is only shown
 		if (!labels || n < 1)
 			return SR_VALUE;
@@ -148,9 +148,9 @@ SRControl SR_controlFor(const SettingItem* item, bool segments_fit_px) {
 SRPadA SR_padA(const SettingItem* item, SRControl c) {
 	if (!item || (item->type != ITEM_CYCLE && item->type != ITEM_COLOR))
 		return SR_A_OWN;
-	if (item->on_press && !item->a_cycles)
+	if (item->on_press)
 		return SR_A_OWN; // a capture row: A captures
-	// by the control alone (a_cycles no longer makes a row flip: only a switch does)
+	// by the control alone
 	switch (c) {
 	case SR_SWITCH:
 		return SR_A_FLIP;

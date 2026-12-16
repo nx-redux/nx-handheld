@@ -13,16 +13,16 @@
 #include "../common/ui_layout_profile.h"
 #include <stdio.h>
 
-// Sizes in dp (nx-mobile's LayoutPanel): the panel's padding and corners, the cells' gap and corners, the 6 dp from
-// the cells to the value rows, the rows 28 dp tall and 2 dp apart, their text 14 dp in from the row's ends.
+// Sizes in dp: the panel's padding and corners, the cells' gap and corners, the 6 dp from the cells to the value rows,
+// the rows 28 dp tall and 2 dp apart, their text 14 dp in from the row's ends.
 #define LP_PAD_X_DP 18
 #define LP_PAD_TOP_DP 16
 #define LP_PAD_BOTTOM_DP 14
 #define LP_RADIUS_DP 16
 #define LP_CELL_GAP_DP 8
 #define LP_CELL_RADIUS_DP 12
-// A cell (nx-mobile's LayoutPanelCell): the glyph (37 x 24 dp at 0.8) over the layout's name (11 sp, 14 sp line), 6 dp
-// over and 5 dp under them, 3 dp between, 3 dp at the sides
+// A cell: the glyph (37 x 24 dp at 0.8) over the layout's name (11 sp, 14 sp line), 6 dp over and 5 dp under them, 3 dp
+// between, 3 dp at the sides
 #define LP_GLYPH_W_DP 29.6f
 #define LP_GLYPH_H_DP 19.2f
 #define LP_CELL_PAD_TOP_DP 6
@@ -90,13 +90,9 @@ static void setValue(LPPage page, LPRow row, int v) {
 			CFG_setMenuStyle(pageCategory(page), v);
 		break;
 	case LP_ROW_ORIENT:
-		if (games) {
-			int orient = CFG_getGameListOrient(), valign = CFG_getGameListVAlign();
-			MenuStyle_fromOrient3(v, &orient, &valign);
-			CFG_setGameListOrient(orient);
-			if (orient == MENU_ORIENT_VERTICAL)
-				CFG_setGameListVAlign(valign);
-		} else
+		if (games)
+			CFG_setGameListOrient3(v);
+		else
 			CFG_setMenuOrient(pageCategory(page), v);
 		break;
 	case LP_ROW_LIST_ART:
@@ -202,7 +198,7 @@ void LayoutPanel_tickNotice(uint32_t now, bool* dirty) {
 ///////////////////////////////////////
 // Drawing
 
-// The glyphs' drawing box (nx-mobile's LayoutGlyph): every bar is placed on it, the box fitted whole in the cell.
+// The glyphs' drawing box: every bar is placed on it, the box fitted whole in the cell.
 #define GLYPH_W 46.0f
 #define GLYPH_H 30.0f
 
@@ -345,7 +341,7 @@ void LayoutPanel_render(SDL_Surface* screen) {
 	int orient = lp.page == LP_PAGE_HOME ? MENU_ORIENT_HORIZONTAL : getValue(lp.page, LP_ROW_ORIENT);
 
 	// 300 dp (the device profile's), within the screen less its side margins; the Brick's small screen takes the whole
-	// screen width less the margins (spec §7); under the top bar at the right
+	// screen width less the margins; under the top bar at the right
 	int edge = NX_DP(NX_EDGE_DP);
 	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
 	int w = prof.small_screen ? sw - 2 * edge : NX_DP(prof.layout_panel_w_dp);
@@ -389,9 +385,9 @@ void LayoutPanel_render(SDL_Surface* screen) {
 	SDL_Color on_accent = UI_onAccent();
 	SDL_Color hint = COLOR_GRAY;
 
-	// the cells (nx-mobile's): a glyph over the layout's name. The cell with the pad on it (the layout in use, while the
-	// pad is on the cell row) filled with the accent, its glyph and name dark on it; else no ground, the layout in use
-	// in the list text, the rest faint (the glyph at 40 %, the name grey)
+	// the cells: a glyph over the layout's name. The cell with the pad on it (the layout in use, while the pad is on
+	// the cell row) filled with the accent, its glyph and name dark on it; else no ground, the layout in use in the
+	// list text, the rest faint (the glyph at 40 %, the name grey)
 	int cx = x + pad_x, cy = y + NX_DP(LP_PAD_TOP_DP), radius = NX_DP(LP_CELL_RADIUS_DP);
 	for (int i = 0; i < ncells; i++) {
 		int px = cx + i * (cell + gap);

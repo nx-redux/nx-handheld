@@ -1,22 +1,7 @@
 #include "layoutpanel_model.h"
 #include <stddef.h>
 
-// The words are Settings > Layouts' (settings.c), in its order.
-static const int home_styles[] = {HOME_STYLE_LIST, HOME_STYLE_GRID, HOME_STYLE_CAROUSEL, HOME_STYLE_MINIMAL};
-static const int tab_styles[] = {MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_MINIMAL};
-static const char* const four_labels[] = {"List", "Grid", "Carousel", "Minimal"};
-static const int game_styles[] = {MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_BACKDROP,
-								  MENU_STYLE_MINIMAL};
-static const char* const game_style_labels[] = {"List", "Grid", "Carousel", "Backdrop", "Minimal"};
-static const int orient_values[] = {MENU_ORIENT_HORIZONTAL, MENU_ORIENT_VERTICAL};
-static const char* const orient_labels[] = {"Horizontal", "Vertical"};
-static const int orient3_values[] = {MENU_ORIENT3_HORIZONTAL, MENU_ORIENT3_VLEFT, MENU_ORIENT3_VRIGHT};
-static const char* const orient3_labels[] = {"Horizontal", "Vertical left", "Vertical right"};
-static const int list_art_values[] = {GAME_LIST_ART_SCREENSHOT, GAME_LIST_ART_MIX, GAME_LIST_ART_BOXART3D,
-									  GAME_LIST_ART_BOXART2D, GAME_LIST_ART_WHEEL, GAME_LIST_ART_NONE};
-static const char* const list_art_labels[] = {"Screenshot", "Mix", "3D box art", "2D box art", "Wheel", "None"};
-static const int backdrop_art_values[] = {BACKDROP_ART_BOXART3D, BACKDROP_ART_BOXART2D, BACKDROP_ART_WHEEL};
-static const char* const backdrop_art_labels[] = {"3D box art", "2D box art", "Wheel"};
+#include "layouts_words.h" // Settings > Layouts' values and words, in its order
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
@@ -35,10 +20,10 @@ int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** lab
 	switch (row) {
 	case LP_ROW_LAYOUT:
 		if (page == LP_PAGE_HOME)
-			return copyOut(home_styles, four_labels, COUNT(home_styles), values_out, labels_out);
+			return copyOut(home_style_values, home_style_labels, COUNT(home_style_values), values_out, labels_out);
 		if (games)
-			return copyOut(game_styles, game_style_labels, COUNT(game_styles), values_out, labels_out);
-		return copyOut(tab_styles, four_labels, COUNT(tab_styles), values_out, labels_out);
+			return copyOut(game_list_style_values, game_list_style_labels, COUNT(game_list_style_values), values_out, labels_out);
+		return copyOut(menu_style_values, menu_style_labels, COUNT(menu_style_values), values_out, labels_out);
 	case LP_ROW_ORIENT:
 		if (games)
 			return copyOut(orient3_values, orient3_labels, COUNT(orient3_values), values_out, labels_out);

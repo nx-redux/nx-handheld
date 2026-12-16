@@ -20,6 +20,11 @@ TTF_Font* UIFont_getPx(int px, bool bold);
 // Close every cached font.
 void UIFont_quit(void);
 
+// MiSans Regular (RES_PATH/font1-regular.ttf, the setting descriptions' and the keyboard's keys' face) at px, opened
+// on first use and kept for the process (never closed, not part of the cache above); fallback when the file can't
+// be opened.
+TTF_Font* UIFont_regular(int px, TTF_Font* fallback);
+
 // Text roles (LIST-LAYOUT §10.6): four steps around the list label, font.large (16 logical, SCALE1 px), so
 // they follow the UI scale. headline 1.15 x (detail/progress headline, achievement name, empty-page title),
 // label 1.0 x (list rows, loading text), secondary 0.8 x (a row's secondary span, detail lines, achievement

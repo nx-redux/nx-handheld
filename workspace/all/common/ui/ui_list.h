@@ -48,11 +48,10 @@ void ScrollText_renderGPU_NoBg(ScrollTextState* state, TTF_Font* font,
 
 // ---- List Layout ----
 
-// LIST-LAYOUT §10.2: a list is a block of whole rows with a margin strip of equal height (half a row) directly
-// above the first row and below the last (they held the scroll arrows; a list that scrolls now shows scroll fades
-// over its first and last rows, UI_renderScrollFades), and the block is centred between the page title's letters
-// (UI_pageTitleBandTop) and the hint bar's icons (UI_buttonHintIconTop). The math is the pure UI_listBlock
-// (common/ui_list_layout.h).
+// LIST-LAYOUT §10.2: a list is a block of whole rows with a margin strip of equal height (half a row) directly above
+// the first row and below the last (a list that scrolls shows scroll fades over its first and last rows,
+// UI_renderScrollFades), and the block is centred between the page title's letters (UI_pageTitleBandTop) and the hint
+// bar's icons (UI_buttonHintIconTop). The math is the pure UI_listBlock (common/ui_list_layout.h).
 typedef struct {
 	int list_y;			// Y of the first row
 	int list_h;			// Height of the rows (items_per_page * item_h)
@@ -190,8 +189,6 @@ typedef struct {
 	void (*custom_draw)(SDL_Surface* screen, void* ctx,
 						int x, int y, int w, int h, int selected);
 	void* custom_draw_ctx;
-	int section; // 1 = a group label row: font.tiny upper case, 50% white, no pill; never pass it as selected
-	int indent;	 // 1 = a sub-row: label and pill start 16 dp further right
 } UISettingsItem;
 
 // Render a compact settings (options) page. Handles layout calculation, scrolling, item
@@ -200,8 +197,7 @@ typedef struct {
 // top-anchored, its first row UI_optionsTitleGap under the title's letters whether it fits or scrolls, the rows down
 // to the hint icons with no strips (a page that scrolls shows scroll fades, its selection a row clear of them); an
 // untitled page (layout->titled = false) keeps the pill list's first-row y. Reserves 1.5 rows below the list for the selected
-// item's description (two lines). Group labels (section) take a row each; the window keeps the labels right above
-// the selected row in view. selected -1 draws no selection.
+// item's description (two lines). selected -1 draws no selection.
 void UI_renderSettingsPage(SDL_Surface* screen, ListLayout* layout,
 						   UISettingsItem* items, int count,
 						   int selected, int* scroll,
@@ -227,7 +223,7 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 						 const char* label, const char* value,
 						 int y, bool selected, int swatch_color);
 
-// A group label (an options page's section row, an options menu's header): the label upper case in font.tiny, the
+// A group label (an options menu's header): the label upper case in font.tiny, the
 // list text colour at 50% (white by default), drawn at x, centred in the row_h row at y, cut to max_w; no pill.
 void UI_renderGroupLabel(SDL_Surface* dst, const char* label, int x, int y, int row_h, int max_w);
 // Its drawn width (upper case, font.tiny), uncut.
@@ -236,7 +232,7 @@ int UI_groupLabelWidth(const char* label);
 // ---- Scroll Helpers ----
 
 void UI_adjustListScroll(int selected, int* scroll, int items_per_page);
-// Scroll fades (they replaced the arrows): black, 20 dp tall, from alpha 0 on the inner side to 230 (90%) at the edge
+// Scroll fades: black, 20 dp tall, from alpha 0 on the inner side to 230 (90%) at the edge
 // on a smoothstep-like curve, over the top (top) and bottom (bottom) of the rect (x, y, w, h); each only while content
 // lies beyond that edge. A list that draws them keeps its selection a row clear of them (UI_scrollKeepClear,
 // ListNav_windowKeepClear).

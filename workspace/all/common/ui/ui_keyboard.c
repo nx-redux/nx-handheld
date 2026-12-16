@@ -1,9 +1,9 @@
-// In-process on-screen keyboard, drawn and driven like nx-mobile's NX keyboard (NxKeyboard.kt, TextEntry.kt): the
-// prompt's box (its title over an outlined field) above a docked panel of rounded keys, Space in the middle of the
-// bottom row and the prompt's confirm key at its right end on the accent. The keys and the highlight's moves are
-// kb_keys.h; the caret helpers kb_utf8.h.
+// In-process on-screen keyboard: the prompt's box (its title over an outlined field) above a docked panel of rounded
+// keys, Space in the middle of the bottom row and the prompt's confirm key at its right end on the accent. The keys and
+// the highlight's moves are kb_keys.h; the caret helpers kb_utf8.h.
 #include "ui_keyboard.h"
 #include "ui_draw.h"
+#include "ui_font.h"
 #include "ui_buttonhintbar.h"
 #include "kb_keys.h"
 #include "kb_utf8.h"
@@ -19,17 +19,16 @@
 #include <string.h>
 
 #define KB_MAX_INPUT 128
-// the caret's blink half-period (NxEntryField's 530 ms)
+// the caret's blink half-period
 #define KB_BLINK_MS 530
 
-// nx-mobile's fixed greys (NxTheme.kt): the panels, the modal's card, a field's and a key's ground
+// Fixed greys: the panels, the modal's card, a field's and a key's ground
 #define KB_RGB_PANEL 0x12, 0x12, 0x12
 #define KB_RGB_CARD 0x1E, 0x1E, 0x1E
 #define KB_RGB_GROUND 0x2A, 0x2A, 0x2A
 
-// Metrics in UI units (SCALE1): nx-mobile's dp tightened, as the handheld's UI units are large for its screen. A key
-// 40 tall where there is room and never under 16, 4 apart, the keys 6 in from the screen's sides and the panel 6
-// over them.
+// Metrics in UI units (SCALE1), kept tight: the handheld's UI units are large for its screen. A key 40 tall where there
+// is room and never under 16, 4 apart, the keys 6 in from the screen's sides and the panel 6 over them.
 #define KB_KEY_H 40
 #define KB_KEY_MIN_H 16
 #define KB_GAP 4
@@ -166,10 +165,10 @@ static int kb_glyph_top(TTF_Font* f, char c) {
 	return TTF_GlyphMetrics(f, (Uint16)(unsigned char)c, &minx, &maxx, &miny, &maxy, &adv) == 0 ? maxy : 0;
 }
 
-// `text` centred on (cx, cy) in `f`, or in a smaller font when it is wider than `max_w`. Centred on its letters, not
-// on the font's line box (whose descender room would sit them low): an all-lowercase label ("q", "space", "abc") by
-// the x-height, anything else ("1", "Search", "#+=") by the cap height, so every key in a row shares one baseline
-// per kind and descenders ("g", "_") hang below as on a phone's keyboard.
+// `text` centred on (cx, cy) in `f`, or in a smaller font when it is wider than `max_w`. Centred on its letters, not on
+// the font's line box (whose descender room would sit them low): an all-lowercase label ("q", "space", "abc") by the
+// x-height, anything else ("1", "Search", "#+=") by the cap height, so every key in a row shares one baseline per kind
+// and descenders ("g", "_") hang below the baseline.
 static void kb_text_centred(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int cy, int max_w, SDL_Color c) {
 	TTF_Font* fonts[] = {f, font.medium, font.small, font.tiny};
 	TTF_Font* used = NULL;
@@ -197,22 +196,10 @@ static void kb_text_centred(SDL_Surface* dst, TTF_Font* f, const char* text, int
 // ---------------------------------------------------------------------------------------------------------------
 // The screen
 
-// The keys' and the field's font: MiSans Regular (RES_PATH/font1-regular.ttf) at font.large's size, opened on first
-// use and kept for the process; font.large (the Semibold UI font) when the file can't be opened. The lit key, the
-// confirm key and the title use font.large itself, the Semibold of nx-mobile's keyboard.
-#define KB_REGULAR_FONT_FILE "font1-regular.ttf"
+// The keys' and the field's font: MiSans Regular at font.large's size; font.large (the UI font) when it can't be
+// opened. The lit key, the confirm key and the title use font.large itself.
 static TTF_Font* kb_regular_font(void) {
-	static TTF_Font* f;
-	static bool tried;
-	if (!tried) {
-		tried = true;
-		char path[512];
-		snprintf(path, sizeof(path), "%s/%s", RES_PATH, KB_REGULAR_FONT_FILE);
-		f = TTF_OpenFont(path, SCALE1(FONT_LARGE));
-		if (!f)
-			LOG_info("ui_keyboard: %s not opened (%s), the keys use the UI font\n", path, TTF_GetError());
-	}
-	return f ? f : font.large;
+	return UIFont_regular(SCALE1(FONT_LARGE), font.large);
 }
 
 // The prompt's box height: its panel and card padding round the title and the field.
@@ -296,7 +283,7 @@ static void kb_draw_key(SDL_Surface* screen, const KbState* st, const KbKey* key
 	SDL_Color ink = lit ? uintToColour(THEME_COLOR5_255) : action ? (SDL_Color){255, 255, 255, 255}
 																  : uintToColour(THEME_COLOR4_255);
 	int cx = x + w / 2, cy = y + h / 2;
-	// the lit key and the confirm key in Semibold, the rest in Regular, as nx-mobile's
+	// the lit key and the confirm key in Semibold, the rest in Regular
 	TTF_Font* f = (lit || action) ? font.large : kb_regular_font();
 	int icon = TTF_FontHeight(font.large) * 9 / 20;
 	float thick = SCALE1(1) * 0.9f > 1.5f ? SCALE1(1) * 0.9f : 1.5f;
@@ -374,7 +361,7 @@ static void kb_draw(SDL_Surface* screen, const KbState* st) {
 		y += key_h + gap;
 	}
 
-	// What the buttons do here (nx-mobile's keyboardHints minus B, which the bar's four-hint cap drops first anyway)
+	// What the buttons do here (no B: the bar's four-hint cap would drop it first)
 	char confirm_hint[32];
 	snprintf(confirm_hint, sizeof(confirm_hint), "%s", st->confirm);
 	for (char* p = confirm_hint; *p; p++)

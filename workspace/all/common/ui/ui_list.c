@@ -585,11 +585,6 @@ ListItemBadgedPos UI_renderListItemPillBadged(
 // Settings Page Component
 // ============================================
 
-#define SETTINGS_INDENT_DP 16 // a sub-row's label and pill start this far right of the list text
-
-static int settings_row(SDL_Surface* screen, ListLayout* layout, const char* label, const char* value, int y,
-						bool selected, int swatch_color, int indent);
-
 static void group_label_upper(const char* label, char* upper, int size) {
 	int n = 0;
 	for (; label[n] && n < size - 1; n++)
@@ -623,13 +618,6 @@ int UI_groupLabelWidth(const char* label) {
 	return w;
 }
 
-// A group label row (UISettingsItem.section): its name in font.tiny, upper case, in the list text colour at 50%
-// (white by default), on the list text x, centred in its row; no pill.
-static void settings_section_row(SDL_Surface* screen, ListLayout* layout, const char* label, int y, int indent) {
-	int x = UI_listTextX() + (indent ? NX_DP(SETTINGS_INDENT_DP) : 0);
-	UI_renderGroupLabel(screen, label, x, y, layout->item_h, screen->w - SCALE1(PADDING) - x);
-}
-
 void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 							 UISettingsItem* items, int count,
 							 int selected, int* scroll,
@@ -646,7 +634,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	if (desc_rows > 3)
 		desc_rows = 3;
 	// Options pages (LIST-LAYOUT §10.2): rows at 0.75 x the pill list pitch.
-	// Titled: the first row a title gap (the old arrow strip's height) under
+	// Titled: the first row a title gap (UI_optionsTitleGap) under
 	// the title's letters, fits or scrolls; the rows run down to the hint
 	// icons. No bottom strip: a page that scrolls shows scroll fades over its
 	// first and last rows instead. Untitled: the first row stays on the pill
@@ -661,10 +649,10 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 										title_gap, untitled_top);
 	if (layout->titled && desc_h > 0 && block.rows < rows_needed) {
 		// Rather than scroll a page that only misses the full description area, let the area shrink to the
-		// lines its descriptions really take (minarch's Options: 8 rows and a one-line version note).
+		// lines its descriptions really take.
 		int lines = 0, desc_max_w = hw - SCALE1(PADDING * 2);
 		for (int i = 0; i < count && lines < 2; i++) {
-			const char* d = items[i].section ? NULL : items[i].desc; // a label is never selected
+			const char* d = items[i].desc;
 			if (!d || !d[0])
 				continue;
 			int w = 0;
@@ -689,13 +677,8 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	layout->list_h = block.rows * row_h;
 	layout->strip = block.strip;
 
-	if (selected >= 0) {
-		// in view, a row clear of the scroll fades, with the group labels right over it (UI_optionsScroll)
-		int labels_above = 0;
-		for (int i = selected - 1; i >= 0 && i < count && items[i].section; i--)
-			labels_above++;
-		*scroll = UI_optionsScroll(selected, *scroll, layout->items_per_page, count, labels_above);
-	}
+	if (selected >= 0) // in view, a row clear of the scroll fades
+		*scroll = UI_scrollKeepClear(selected, *scroll, layout->items_per_page, count);
 	if (*scroll < 0)
 		*scroll = 0;
 
@@ -708,18 +691,12 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 		UISettingsItem* item = &items[vi];
 		int sel = (vi == selected);
 		int item_y = layout->list_y + (vi - start) * layout->item_h;
-		int indent_px = item->indent ? NX_DP(SETTINGS_INDENT_DP) : 0;
-
-		if (item->section) {
-			settings_section_row(screen, layout, item->label, item_y, item->indent);
-			continue;
-		}
 
 		// Custom draw override
 		if (item->custom_draw) {
 			// x is the pill edge (the text sits SCALE1(BUTTON_PADDING) in); the row still ends PADDING short of
 			// the right edge
-			int x = UI_listPillX() + indent_px;
+			int x = UI_listPillX();
 			item->custom_draw(screen, item->custom_draw_ctx, x, item_y, hw - SCALE1(PADDING) - x, layout->item_h,
 							  sel);
 			continue;
@@ -736,7 +713,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 			display_ptr = display_val;
 		}
 
-		settings_row(screen, layout, item->label, display_ptr, item_y, sel, item->swatch, item->indent);
+		UI_renderSettingsRow(screen, layout, item->label, display_ptr, item_y, sel, item->swatch);
 	}
 
 	// Scroll fades over the first and last rows
@@ -756,8 +733,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	}
 
 	// Description text below the list — up to two centered lines
-	if (selected >= 0 && selected < count && !items[selected].section &&
-		items[selected].desc && items[selected].desc[0]) {
+	if (selected >= 0 && selected < count && items[selected].desc && items[selected].desc[0]) {
 		// under the block, down to the hint bar's top; a short block's in the area the page keeps
 		// for it over the hint bar (the rows are at the top)
 		int area_y = layout->list_y + layout->list_h + layout->strip;
@@ -824,20 +800,13 @@ void UI_renderSettingsPage(SDL_Surface* screen, ListLayout* layout,
 int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 						 const char* label, const char* value,
 						 int y, bool selected, int swatch_color) {
-	return settings_row(screen, layout, label, value, y, selected, swatch_color, 0);
-}
-
-// indent 1: a sub-row, its label and pill SETTINGS_INDENT_DP further right (the value stays right-aligned)
-static int settings_row(SDL_Surface* screen, ListLayout* layout, const char* label, const char* value, int y,
-						bool selected, int swatch_color, int indent) {
 	int hw = screen->w;
 	TTF_Font* f = font.small;
 
 	int pill_h = layout->item_h;
 	// The label starts on the list inset (14 dp), the pill edge 14 dp left of it, like every other list row
-	int indent_px = indent ? NX_DP(SETTINGS_INDENT_DP) : 0;
-	int pill_x = UI_listPillX() + indent_px;
-	int text_x = UI_listTextX() + indent_px;
+	int pill_x = UI_listPillX();
+	int text_x = UI_listTextX();
 	int label_pad = text_x - pill_x;
 	int text_y = y + (pill_h - TTF_FontHeight(f)) / 2;
 
@@ -1068,7 +1037,7 @@ SDL_Surface* UI_scrollArrow(bool up) {
 	return s;
 }
 
-// Scroll fades (nx-mobile ScrollFade): black from alpha 0 on the inner side to UI_SCROLL_FADE_ALPHA at the list's
+// Scroll fades: black from alpha 0 on the inner side to UI_SCROLL_FADE_ALPHA at the list's
 // edge. UI_easedFadeAlpha's curve, edge · (1 − t^p)³, is flat at both ends for p > 1; p = 2.3 is the closest it comes
 // to a smoothstep (within 0.042 of 3s² − 2s³ over the whole fade, about 10 of the 230 alpha levels).
 #define UI_SCROLL_FADE_DP 20

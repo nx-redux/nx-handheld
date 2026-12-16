@@ -2,7 +2,7 @@
 // tests/test_list_layout.c.
 //
 // A list is a block of whole rows with a margin strip of equal height directly above the first row and below the
-// last one (half a row on pill and rich lists; they held the scroll arrows until the scroll fades replaced them,
+// last one (half a row on pill and rich lists; a list that scrolls shows scroll fades over its first and last rows,
 // UI_renderScrollFades). The block (strips included) is centred between avail_top (under the page title's letters:
 // UI_pageTitleBandTop) and avail_bottom (the hint bar's icons' top), not between the boxes, which would read
 // bottom-heavy.
@@ -10,23 +10,19 @@
 #define UI_LIST_LAYOUT_H
 
 typedef struct {
-	int top;	// y of the first row
-	int rows;	// whole rows in the block (>= 0)
-	int strip;	// height of each margin strip (0: none)
-	int up_y;	// centre y of the strip above the first row
-	int down_y; // centre y of the strip below the last row
+	int top;   // y of the first row
+	int rows;  // whole rows in the block (>= 0)
+	int strip; // height of each margin strip (0: none)
 } UIListBlock;
 
 // The block for rows of row_h with strips of `strip` px, centred in [avail_top, avail_bottom). rows_wanted > 0
 // caps the row count (a page that reserves space for something else); <= 0 means as many as fit.
 static inline UIListBlock UI_listBlockStrip(int avail_top, int avail_bottom, int row_h, int rows_wanted,
 											int strip) {
-	UIListBlock b = {avail_top, 0, strip > 0 ? strip : 0, avail_top, avail_top};
+	UIListBlock b = {avail_top, 0, strip > 0 ? strip : 0};
 	int avail = avail_bottom - avail_top;
-	if (row_h <= 0 || avail <= 0) {
-		b.up_y = b.down_y = avail_top + (avail > 0 ? avail / 2 : 0);
+	if (row_h <= 0 || avail <= 0)
 		return b;
-	}
 	int rows = (avail - 2 * b.strip) / row_h;
 	if (rows < 0)
 		rows = 0;
@@ -36,9 +32,6 @@ static inline UIListBlock UI_listBlockStrip(int avail_top, int avail_bottom, int
 	int block_top = avail_top + (avail - block_h) / 2;
 	b.rows = rows;
 	b.top = block_top + b.strip;
-	// both arrows strip / 2 from their row, so an odd strip still keeps them symmetric
-	b.up_y = b.top - b.strip / 2;
-	b.down_y = b.top + rows * row_h + b.strip / 2;
 	return b;
 }
 
@@ -74,20 +67,19 @@ static inline int UI_optionsRowHeight(int list_pitch) {
 	return list_pitch * 3 / 4;
 }
 
-// The gap between a titled options page's title and its first row: unit (SCALE1(6), the old scroll arrow's height)
-// plus air above and below it (2 dp each), the height of the arrow strip that used to sit there.
+// The gap between a titled options page's title and its first row: unit (SCALE1(6)) plus 2 dp of air above and below
+// it.
 static inline int UI_optionsTitleGap(int unit, int air) {
 	return unit + 2 * air;
 }
 
-// An options page's block for `count` rows, aligned to the top (centred in [avail_top, avail_bottom) until
-// 2026-10-24). Titled (untitled_top < 0): the first row title_gap under avail_top, whether the page fits or scrolls.
-// Untitled: the first row stays on untitled_top (the pill list's first row, its top gutter). The rows run down to
-// avail_bottom: no strips (a page that scrolls shows scroll fades over its first and last rows), so strip is 0 and
-// up_y / down_y are the block's top and bottom.
+// An options page's block for `count` rows, aligned to the top. Titled (untitled_top < 0): the first row title_gap
+// under avail_top, whether the page fits or scrolls. Untitled: the first row stays on untitled_top (the pill list's
+// first row, its top gutter). The rows run down to avail_bottom: no strips (a page that scrolls shows scroll fades
+// over its first and last rows), so strip is 0.
 static inline UIListBlock UI_optionsBlock(int avail_top, int avail_bottom, int row_h, int count, int title_gap,
 										  int untitled_top) {
-	UIListBlock b = {avail_top, 0, 0, avail_top, avail_top};
+	UIListBlock b = {avail_top, 0, 0};
 	if (row_h <= 0 || count < 0)
 		return b;
 	if (title_gap < 0)
@@ -100,8 +92,6 @@ static inline UIListBlock UI_optionsBlock(int avail_top, int avail_bottom, int r
 	if (b.rows > count)
 		b.rows = count;
 	b.top = top;
-	b.up_y = top;
-	b.down_y = top + b.rows * row_h;
 	return b;
 }
 
@@ -130,21 +120,6 @@ static inline int UI_scrollKeepClear(int selected, int scroll, int per_page, int
 		scroll = max;
 	if (scroll < 0)
 		scroll = 0;
-	return scroll;
-}
-
-// An options page's scroll: UI_scrollKeepClear, then the group labels right over the selected row (labels_above:
-// how many label rows lie directly above it) come into view with it, as far as the row stays a row clear of the
-// bottom fade (rows below it, from 3 rows a page) or in view (the list's last row, or 1-2 rows a page). Wrapping up
-// to a page's first row shows the label above it.
-static inline int UI_optionsScroll(int selected, int scroll, int per_page, int count, int labels_above) {
-	scroll = UI_scrollKeepClear(selected, scroll, per_page, count);
-	int room = per_page - (per_page >= 3 && selected < count - 1 ? 1 : 0);
-	int top = selected;
-	while (labels_above-- > 0 && top > 0 && selected - (top - 1) < room)
-		top--;
-	if (scroll > top)
-		scroll = top;
 	return scroll;
 }
 

@@ -11,6 +11,7 @@
 #include "defines.h"
 #include "api.h"
 #include "config.h"
+#include "layouts_words.h"
 #include "rgba.h"
 #include "utils.h"
 #include "settings_menu.h"
@@ -273,30 +274,8 @@ static int exposure_values[] = {-4, -3, -2, -1, 0, 1, 2, 3, 4, 5};
 static int on_off_values[] = {0, 1};
 
 
-/* Main menu tab and game list styles for the Layouts pages: the main-menu tabs offer List, Grid, Carousel and
-   Minimal (MENUSTYLE_MAIN_COUNT), game lists those and Backdrop (MENUSTYLE_GAMELIST_COUNT) */
-static const char* menu_style_labels[] = {"List", "Grid", "Carousel", "Minimal"};
-static int menu_style_values[] = {MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_MINIMAL};
-static const char* game_list_style_labels[] = {"List", "Grid", "Carousel", "Backdrop", "Minimal"};
-static int game_list_style_values[] = {MENU_STYLE_LIST, MENU_STYLE_GRID, MENU_STYLE_CAROUSEL, MENU_STYLE_BACKDROP,
-									   MENU_STYLE_MINIMAL};
-/* A tab's Carousel orientation */
-static const char* orient_labels[] = {"Horizontal", "Vertical"};
-static int orient_values[] = {MENU_ORIENT_HORIZONTAL, MENU_ORIENT_VERTICAL};
-/* The game lists' Carousel / Backdrop orientation: three values over the stored orientation and vertical alignment
-   (MenuStyle_orient3) */
-static const char* orient3_labels[] = {"Horizontal", "Vertical left", "Vertical right"};
-static int orient3_values[] = {MENU_ORIENT3_HORIZONTAL, MENU_ORIENT3_VLEFT, MENU_ORIENT3_VRIGHT};
-static const char* list_art_labels[] = {"Screenshot", "Mix", "3D box art", "2D box art", "Wheel", "None"};
-static int list_art_values[] = {GAME_LIST_ART_SCREENSHOT, GAME_LIST_ART_MIX, GAME_LIST_ART_BOXART3D,
-								GAME_LIST_ART_BOXART2D, GAME_LIST_ART_WHEEL, GAME_LIST_ART_NONE};
-static const char* backdrop_art_labels[] = {"3D box art", "2D box art", "Wheel"};
-static int backdrop_art_values[] = {BACKDROP_ART_BOXART3D, BACKDROP_ART_BOXART2D, BACKDROP_ART_WHEEL};
+/* The Layouts pages' styles, orientations and art: layouts_words.h, shared with the in-menu Layout panel */
 static const char* hide_show_labels[] = {"Hide", "Show"};
-/* The Home tab's layout, in the display order of the other tabs' rows (List, Grid, Carousel), then Home's own
-   Minimal; the stored values stay as they are */
-static const char* home_style_labels[] = {"List", "Grid", "Carousel", "Minimal"};
-static int home_style_values[] = {HOME_STYLE_LIST, HOME_STYLE_GRID, HOME_STYLE_CAROUSEL, HOME_STYLE_MINIMAL};
 /* Game Switcher layout */
 static const char* switcher_layout_labels[] = {"Full screen", "List"};
 static int switcher_layout_values[] = {SWITCHER_LAYOUT_FULL, SWITCHER_LAYOUT_LIST};
@@ -805,11 +784,7 @@ static int get_game_list_orient3(void) {
 	return MenuStyle_orient3(CFG_getGameListOrient(), CFG_getGameListVAlign());
 }
 static void set_game_list_orient3(int v) {
-	int orient, valign;
-	MenuStyle_fromOrient3(v, &orient, &valign);
-	CFG_setGameListOrient(orient);
-	if (orient == MENU_ORIENT_VERTICAL) // Horizontal keeps the stored side for when it stands on end again
-		CFG_setGameListVAlign(valign);
+	CFG_setGameListOrient3(v);
 }
 static void reset_game_list_orient3(void) {
 	CFG_setGameListOrient(CFG_DEFAULT_GAMELISTORIENT);
@@ -1532,9 +1507,8 @@ static void shortcuts_save(void) {
 	if (!EmuShortcuts_write(shortcuts_path, shortcut_labels))
 		LOG_error("Failed to write %s\n", shortcuts_path);
 }
-// A change through the setter only marks the file dirty; it is written when the
-// page closes or Settings exits. A capture, a clear or a reset writes right away
-// (capture rows no longer step with LEFT/RIGHT, so those are the only changes).
+// Capture, clear and reset write right away. A change through the setter only marks the file dirty; it is written
+// when the page closes or Settings exits.
 static void shortcuts_flush(void) {
 	if (shortcuts_dirty)
 		shortcuts_save();
@@ -1990,12 +1964,8 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// One page per tab, then the pages for every page (Top row, Button hints, Game Switcher). A changes a row by
 	// its control (a switch flips, others edit or pick: SR_padA). A page's rows show and hide with the settings
 	// (sync_layouts_rows, run once the pages are built).
-#define LAYOUTS_ROW(_items, _label, _desc, _labels, _count, _values, _get, _set, _reset)                \
-	do {                                                                                                \
-		_items[idx] = (SettingItem)ITEM_CYCLE_INIT(_label, _desc, _labels, _count, _values, _get, _set, \
-												   _reset);                                             \
-		_items[idx++].a_cycles = 1; /* was: A steps it; the Settings rows now act by the control */     \
-	} while (0)
+#define LAYOUTS_ROW(_items, _label, _desc, _labels, _count, _values, _get, _set, _reset) \
+	_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(_label, _desc, _labels, _count, _values, _get, _set, _reset)
 #define LAYOUTS_SHOW_ROW(_items, _label, _desc, _name) \
 	LAYOUTS_ROW(_items, _label, _desc, hide_show_labels, 2, on_off_values, get_##_name, set_##_name, reset_##_name)
 #define LAYOUTS_LABEL(_items, _label) (_items[idx++] = (SettingItem)ITEM_SECTION_INIT(_label))
@@ -2232,10 +2202,9 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show 24h time format", "Show clock in the 24hrs time format",
 		on_off_labels, 2, on_off_values, get_clock24h, set_clock24h, reset_clock24h);
-	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
+	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Grid selection ring", "A ring in the Main color around the selected item in every Grid layout.",
 		on_off_labels, 2, on_off_values, get_grid_ring, set_grid_ring, reset_grid_ring);
-	appearance_items[idx++].a_cycles = 1; // was: A flips it; the Settings rows now act by the control (a switch flips)
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show menu animations", "Enable or disable menu animations",
 		on_off_labels, 2, on_off_values, get_menu_animations, set_menu_animations, reset_menu_animations);
@@ -2517,8 +2486,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	about_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"Updater", "",
 		updater_check_for_updates);
-	// Licenses: what NX Redux ships and under which licenses (the mobile app's System > Licenses, for the handheld),
-	// then where the full texts are
+	// Licenses: what NX Redux ships and under which licenses, then where the full texts are
 	about_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Licenses");
 	about_items[idx++] = (SettingItem)ITEM_PARAGRAPH_INIT(
 		"NX Redux is free software under the GNU General Public License v3.0. It does not host or distribute "
@@ -2701,9 +2669,6 @@ int main(int argc, char* argv[]) {
 		UI_handleQuitRequest(screen, &quit, &dirty, "Exit Settings?",
 							 "Your settings are automatically saved");
 		settings_menu_handle_input(&quit, &dirty);
-
-		if (settings_menu_glide_active())
-			dirty = true;
 
 		// TG5050: keyboard may have triggered display recovery
 		{

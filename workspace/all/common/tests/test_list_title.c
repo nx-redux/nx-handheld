@@ -5,10 +5,20 @@
 #include <stdio.h>
 #include <string.h>
 
+// The whole title (n bytes, always terminated when n > 0): the parts joined, as the list draws them
+static void title_text(char* out, size_t n, const char* name, int place, int total, bool show_name,
+					   bool show_count) {
+	if (!out || n == 0)
+		return;
+	char head[512], count[32];
+	GameList_titleParts(head, sizeof(head), count, sizeof(count), name, place, total, show_name, show_count);
+	snprintf(out, n, "%s%s", head, count);
+}
+
 static void text_is(const char* name, int place, int total, bool show_name, bool show_count, const char* want) {
 	char out[64];
 	memset(out, 'x', sizeof(out));
-	GameList_titleText(out, sizeof(out), name, place, total, show_name, show_count);
+	title_text(out, sizeof(out), name, place, total, show_name, show_count);
 	if (strcmp(out, want) != 0) {
 		printf("titleText(\"%s\", %d, %d, %d, %d) = \"%s\", want \"%s\"\n", name ? name : "(null)", place, total,
 			   show_name, show_count, out, want);
@@ -59,9 +69,9 @@ static void null_name(void) {
 
 static void small_buffer(void) {
 	char out[6];
-	GameList_titleText(out, sizeof(out), "Game Boy Advance", 3, 15, true, true);
-	assert(strcmp(out, "Game ") == 0);				   // cut to fit, terminated
-	GameList_titleText(out, 0, "x", 1, 1, true, true); // a zero size writes nothing
+	title_text(out, sizeof(out), "Game Boy Advance", 3, 15, true, true);
+	assert(strcmp(out, "Game ") == 0);		   // cut to fit, terminated
+	title_text(out, 0, "x", 1, 1, true, true); // a zero size writes nothing
 }
 
 // The drawn split: the name (truncatable) and the count (never cut), the count carrying its two leading spaces only

@@ -19,11 +19,3 @@ void GameList_titleParts(char* name_out, size_t name_n, char* count_out, size_t 
 			count_out[0] = '\0';
 	}
 }
-
-void GameList_titleText(char* out, size_t n, const char* name, int place, int total, bool show_name, bool show_count) {
-	if (!out || n == 0)
-		return;
-	char head[512], count[32];
-	GameList_titleParts(head, sizeof(head), count, sizeof(count), name, place, total, show_name, show_count);
-	snprintf(out, n, "%s%s", head, count);
-}

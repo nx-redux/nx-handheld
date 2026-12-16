@@ -54,9 +54,6 @@
 #include "settings_menu.h"		 // the Settings app's rows and page engine (../settings)
 #include "settings_rows_model.h" // the description rules (SR_descRedundant, SR_descFirstSentence)
 #include "display_helper.h"
-#include "ui_buttonhintbar.h"
-#include "ui_list.h"
-#include "ui_list_layout.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"

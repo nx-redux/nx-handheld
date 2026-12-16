@@ -183,7 +183,7 @@ typedef struct
 	int defaultView;
 	bool gameSwitcherResumableOnly;
 
-	// Layouts (the redesign): a file without one of these keys carries it over from extraInfo / pagetitle /
+	// Layouts: a file without one of these keys carries it over from extraInfo / pagetitle /
 	// buttonhints while it is read (CFG_init)
 	bool showGames;					// the Games tab (Layouts > Games > Visible)
 	bool tabsShow;					// the tab words (Layouts > Top row > Tabs)
@@ -313,7 +313,7 @@ typedef struct
 #define CFG_DEFAULT_PAGETITLE true
 #define CFG_DEFAULT_EXTRAINFO true
 #define CFG_DEFAULT_GRIDRING false
-// The redesign's Layouts keys all start on. A file without one carries it over from the old key it replaces
+// These Layouts keys all start on. A file without one carries it over from the key it replaces
 // (extraInfo / pagetitle / buttonhints) while it is read (CFG_init).
 #define CFG_DEFAULT_SHOWGAMES true
 #define CFG_DEFAULT_TABSSHOW true
@@ -528,6 +528,9 @@ void CFG_setGameListOrient(int orient);
 // applies only while they draw Vertical (CFG_getGameListOrientEffective). An out-of-range value reads as Left.
 int CFG_getGameListVAlign(void);
 void CFG_setGameListVAlign(int valign);
+// The game lists' three-value Orientation (MENU_ORIENT3_*, MenuStyle_fromOrient3): Horizontal keeps the stored side for
+// when the row stands on end again.
+void CFG_setGameListOrient3(int v);
 // The Home tab's layout (HOME_STYLE_*), Layouts > Home > Layout. An out-of-range value reads as Grid.
 int CFG_getHomeStyle(void);
 void CFG_setHomeStyle(int style);

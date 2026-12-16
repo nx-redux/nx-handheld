@@ -544,9 +544,9 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 		}
 		fclose(file);
 
-		// Carry-over: a file from before the redesign has none of the new Layouts keys, so each takes its value
-		// from the old switch that covered it (a missing old key is on, so the new one starts on). Once a new key
-		// is written, it wins and the old key no longer touches it. extraInfo and pagetitle keep their own meaning.
+		// Carry-over: a file without the per-page Layouts keys takes each from the single switch that covered it (a
+		// missing switch reads on). Once a per-page key is written it wins, and the switch no longer touches it.
+		// extraInfo and pagetitle keep their own meaning.
 		for (int p = 0; p < INFO_PAGE_COUNT; p++) {
 			if (!seenInfoAch[p])
 				settings.infoAch[p] = settings.extraInfo;
@@ -1116,6 +1116,14 @@ int CFG_getGameListVAlign(void) {
 void CFG_setGameListVAlign(int valign) {
 	settings.gameListVAlign = MenuStyle_storeVAlign(valign);
 	CFG_sync();
+}
+
+void CFG_setGameListOrient3(int v) {
+	int orient = settings.gameListOrient, valign = settings.gameListVAlign;
+	MenuStyle_fromOrient3(v, &orient, &valign);
+	CFG_setGameListOrient(orient);
+	if (orient == MENU_ORIENT_VERTICAL)
+		CFG_setGameListVAlign(valign);
 }
 
 int CFG_getHomeStyle(void) {

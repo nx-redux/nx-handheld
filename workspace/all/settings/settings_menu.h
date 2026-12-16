@@ -32,10 +32,6 @@ void settings_menu_handle_input(bool* quit, bool* dirty);
 // B's hint on the first page: "EXIT" (the Settings app) unless a tool hosting a page sets "BACK" (B returns to it)
 void settings_menu_set_root_back(const char* label);
 
-// True while the page animates and the host loop must keep the screen dirty. Always false since the category list
-// draws the Settings rows (no glide, no marquee); the hosts still call it.
-bool settings_menu_glide_active(void);
-
 
 // Render the current page
 void settings_menu_render(SDL_Surface* screen, IndicatorType show_setting);

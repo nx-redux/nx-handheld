@@ -462,9 +462,6 @@ static void run_settings_menu(SDL_Surface** screen_ptr) {
 
 		settings_menu_handle_input(&sub_quit, &dirty);
 
-		if (settings_menu_glide_active())
-			dirty = true;
-
 		// TG5050: keyboard may have triggered display recovery
 		{
 			SDL_Surface* ns = DisplayHelper_getReinitScreen();

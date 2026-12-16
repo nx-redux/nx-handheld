@@ -1,28 +1,28 @@
 #ifndef SETTINGS_ROWS_MODEL_H
 #define SETTINGS_ROWS_MODEL_H
 
-// The Settings rows' pure rules (redesign p1b spec §2-3): which control a row draws, what A does, the hint bar, the
-// pixel scroll and the help card's place and text. No SDL here, so the host tests build settings_rows_model.c alone;
-// settings_rows.c draws with them.
+// The Settings rows' pure rules: which control a row draws, what A does, the hint bar, the pixel scroll and the help
+// card's place and text. No SDL here, so the host tests build settings_rows_model.c alone; settings_rows.c draws with
+// them.
 
 #include <stdbool.h>
 
 #include "settings_page.h"
 
-// The control on a row's right (spec §2 Controls)
+// The control on a row's right
 typedef enum {
 	SR_NONE,	 // nothing (BUTTON, group label, no item)
 	SR_SWITCH,	 // a CYCLE of an on/off pair: a 44 x 24 dp switch
-	SR_SEGMENTS, // a CYCLE of 2-4 short labels that fit beside the label
+	SR_SEGMENTS, // a CYCLE of 2-4 short labels (SR_SEGMENTS_MARKED_MAX marked segments) beside the label
 	SR_STEPPED,	 // a CYCLE of numbers, and every COLOR: the value (a COLOR's swatch before it)
 	SR_PICKER,	 // any other CYCLE: the value then " ›", A opens the picker
 	SR_OPENS,	 // SUBMENU (its summary) and TEXT_INPUT (its text), then "›"
 	SR_VALUE,	 // STATIC, and a capture row (CYCLE with on_press): the value text only
 } SRControl;
 
-// What A does on a row (spec §2 Pad)
+// What A does on a row
 typedef enum {
-	SR_A_OWN,  // the item's own A as before: on_press (BUTTON, capture rows), SUBMENU, TEXT_INPUT; nothing on STATIC
+	SR_A_OWN,  // the item's own A: on_press (BUTTON, capture rows), SUBMENU, TEXT_INPUT; nothing on STATIC
 	SR_A_FLIP, // steps to the next value (a switch)
 	SR_A_EDIT, // starts editing: LEFT/RIGHT step it, L1/R1 by 10, A or B ends
 	SR_A_PICK, // opens the picker
@@ -48,16 +48,15 @@ bool SR_segmentsAllowed(const SettingItem* item);
 // not numeric. False for no labels.
 bool SR_numericLabels(const char* const* labels, int count);
 
-// The control for an item (spec §2 table). In order: a CYCLE with on_press (a capture row, A captures) shows its
+// The control for an item. In order: a CYCLE with on_press (a capture row, A captures) shows its
 // value (SR_VALUE); an on/off pair is a switch; numbers step (before segments: "0"/"1"/"2" would fit as segments);
 // labels passing SR_segmentsAllowed with segments_fit_px (the renderer's width check) are segments; else the picker.
 // A CYCLE without labels shows its value. COLOR steps. SUBMENU/TEXT_INPUT open, STATIC shows its value, the rest
 // has nothing.
 SRControl SR_controlFor(const SettingItem* item, bool segments_fit_px);
 
-// What A does: OWN for every non-CYCLE/COLOR item; on a CYCLE/COLOR, a capture row (on_press without a_cycles) is
-// OWN, then by control alone: SWITCH flips, SEGMENTS/STEPPED edit, PICKER picks, anything else (SR_VALUE, SR_NONE) is
-// OWN. a_cycles does not make a row flip (a Layouts row of many values opens its picker or edits like any other).
+// What A does: OWN for every non-CYCLE/COLOR item; on a CYCLE/COLOR, a capture row (on_press) is OWN, then by
+// control alone: SWITCH flips, SEGMENTS/STEPPED edit, PICKER picks, anything else (SR_VALUE, SR_NONE) is OWN.
 SRPadA SR_padA(const SettingItem* item, SRControl c);
 
 // The hint bar's pairs (button, LABEL) into out[], NULL-terminated; returns the count of strings written (2 per
@@ -72,7 +71,7 @@ SRPadA SR_padA(const SettingItem* item, SRControl c);
 int SR_hints(const SettingItem* item, SRControl c, bool editing, bool info, bool is_list, const char* back,
 			 const char** out, int max);
 
-// The pixel scroll that keeps the selected row in view (spec §2 Scrolling, §1's keep-clear rule in pixels).
+// The pixel scroll that keeps the selected row in view (UI_scrollKeepClear's keep-clear rule, in pixels).
 // row_y/row_h: each visible row's top and height in content pixels (row_y ascending, the first usually 0);
 // section: which rows are group labels; the content is row_y[count-1] + row_h[count-1] tall; view_h: the list
 // area's height; fade_h: the edge fades' height. Returns the scroll in [0, max(0, content - view_h)]:
@@ -93,7 +92,7 @@ int SR_hints(const SettingItem* item, SRControl c, bool editing, bool info, bool
 int SR_keepInView(const int* row_y, const int* row_h, const bool* section, int count, int selected, int scroll,
 				  int view_h, int fade_h);
 
-// The help card (spec §3)
+// The help card
 typedef struct {
 	int x, y;	// the note's top-left
 	int max_h;	// the height the note gets: its own height, or the room it is capped to (the card then scrolls)
@@ -119,7 +118,7 @@ SRHelpPlace SR_helpPlace(int screen_w, int screen_h, int row_x, int row_y, int r
 // that already fits (max_h == note_h) comes back as it was, however short the note.
 SRHelpPlace SR_helpClamp(SRHelpPlace p, int screen_h, int note_h, int min_h, int margin);
 
-// In place: a line break inside a sentence becomes a space (spec §3). Kept: a break after . : ! ? (spaces before the
+// In place: a line break inside a sentence becomes a space. Kept: a break after . : ! ? (spaces before the
 // break, and closing brackets / quotes after the stop, skipped when looking: ".)", ".\"", "!”"), before or after a blank
 // line (a line of nothing but spaces is blank), at the text's start or end. A joined break next to a
 // space is dropped rather than doubling the space. NULL is ignored.
