@@ -17,14 +17,19 @@ typedef struct {
 	// The Layout panel's width in dp (the caller keeps it within the screen less the margins); unused on a small screen,
 	// where the panel is the screen width less the margins.
 	int layout_panel_w_dp;
+	// The Minimal's name size in dp: 38 on the Brick Pro and the Smart Pro family; 30 on the Brick, whose band is shorter
+	// than 8 pitches of the regular size, so a short band still shows enough names.
+	float minimal_name_dp;
 } UILayoutProfile;
 
 static inline UILayoutProfile UILayout_profile(UIDevice d) {
-	UILayoutProfile p = {.small_screen = false, .menu_rows_one_column = 11, .layout_panel_w_dp = 300};
+	UILayoutProfile p = {
+		.small_screen = false, .menu_rows_one_column = 11, .layout_panel_w_dp = 300, .minimal_name_dp = 38};
 	switch (d) {
 	case UI_DEVICE_BRICK:
 		p.small_screen = true;
 		p.menu_rows_one_column = 9;
+		p.minimal_name_dp = 30;
 		break;
 	case UI_DEVICE_BRICKPRO:
 		break;
