@@ -162,22 +162,6 @@ void OptionList_v2_init(const struct retro_core_options_v2* opt_defs) {
 	}
 }
 
-// Wrapping every option's info text measures it glyph by glyph (~100-160 ms
-// for gambatte or mGBA at launch), so OptionList_init/OptionList_v2_init keep
-// it raw and the Core Options menu wraps it the first time it opens.
-void OptionList_wrapTexts(OptionList* list) {
-	for (int i = 0; i < list->count; i++) {
-		Option* item = &list->options[i];
-		if (item->wrapped)
-			continue;
-		item->wrapped = 1;
-		if (item->desc)
-			GFX_wrapText(font.tiny, item->desc, DEVICE_WIDTH - SCALE1(2 * PADDING), 2);
-		if (item->full)
-			GFX_wrapText(font.medium, item->full, DEVICE_WIDTH - SCALE1(2 * PADDING), 16);
-	}
-}
-
 void OptionList_vars(const struct retro_variable* vars) {
 	int count;
 	for (count = 0; vars[count].key; count++)

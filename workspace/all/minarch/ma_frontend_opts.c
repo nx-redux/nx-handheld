@@ -163,10 +163,12 @@ static int OptionEmulator_optionDetail(MenuList* list, int i) {
 		return MENU_CALLBACK_NOP;
 	} else {
 		Option* option = OptionList_getOption(&config.core, item->key);
-		if (option->full)
-			return Menu_messageWithFont(option->full, (char*[]){"B", "BACK", NULL}, font.medium);
-		else
+		if (!option->full)
 			return MENU_CALLBACK_NOP;
+		char text[1024]; // the full text wrapped to the screen (a copy: the rows show it unwrapped)
+		snprintf(text, sizeof(text), "%s", option->full);
+		GFX_wrapText(font.medium, text, DEVICE_WIDTH - SCALE1(2 * PADDING), 16);
+		return Menu_messageWithFont(text, (char*[]){"B", "BACK", NULL}, font.medium);
 	}
 }
 
@@ -181,7 +183,6 @@ int OptionEmulator_openMenu(MenuList* list, int index) {
 		}
 	}
 
-	OptionList_wrapTexts(&config.core); // before the restart filter reads desc/full
 	int enabled_count = 0;
 	config.core.enabled_options = calloc(config.core.count + 1, sizeof(Option*));
 	if (!config.core.enabled_options) {
@@ -580,17 +581,13 @@ int OptionCheats_openMenu(MenuList* list, int i) {
 			struct Cheat* cheat = &cheatcodes.cheats[i];
 			MenuItem* item = &OptionCheats_menu.items[i];
 
-			// the menu wraps desc in place, so both are copies; a failed
-			// copy of a name ends the list there
+			// a failed copy of a name ends the list there
 			item->name = strdup(cheat->name);
 			if (!item->name)
 				break;
 
-			if (cheat->info) {
+			if (cheat->info)
 				item->desc = strdup(cheat->info);
-				if (item->desc)
-					GFX_wrapText(font.tiny, item->desc, DEVICE_WIDTH - SCALE1(2 * PADDING), 2);
-			}
 
 			item->value = cheat->enabled;
 			item->values = onoff_labels;
@@ -831,6 +828,9 @@ static int OptionShaders_previewPreset(MenuList* list, int i) {
 	if (!strip)
 		return MENU_CALLBACK_NOP;
 
+	// a toast's surface (notification.c) comes back afterwards: it sets it again only when its toasts change
+	int notif_x = 0, notif_y = 0;
+	SDL_Surface* notif = PLAT_getNotificationSurface(&notif_x, &notif_y);
 	Present_stop();
 	IndicatorType show_setting = INDICATOR_NONE;
 	bool dirty = true, done = false;
@@ -868,7 +868,10 @@ static int OptionShaders_previewPreset(MenuList* list, int i) {
 		hdmimon();
 	}
 
-	PLAT_clearNotificationSurface();
+	if (notif)
+		PLAT_setNotificationSurface(notif, notif_x, notif_y);
+	else
+		PLAT_clearNotificationSurface();
 	GFX_clearShaders(); // back to the menu's own drawing
 	SDL_FreeSurface(strip);
 	PAD_reset();

@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,7 @@
 #include "display_helper.h"
 
 // ============================================
-// Sizes (spec §2; dp through NX_DP)
+// Sizes (dp, through NX_DP)
 // ============================================
 
 #define SR_GAP_DP 12				// between the label column and the control
@@ -67,7 +68,7 @@
 #define SR_PICK_PANEL_RGB 0x12, 0x12, 0x12
 #define SR_PICK_CARD_RGB 0x1E, 0x1E, 0x1E
 
-// The help card (spec §3)
+// The help card
 #define SR_HELP_SCRIM_ALPHA 204 // 80 %
 #define SR_HELP_MIN_W_DP 280
 #define SR_HELP_MAX_W_DP 480
@@ -272,21 +273,9 @@ static void sr_ellipsize(TTF_Font* f, char* s, size_t size, int w) {
 	snprintf(s, size, "%s", buf);
 }
 
-// The descriptions' font: MiSans Regular (RES_PATH/font1-regular.ttf) at font.tiny's size, opened on first use and
-// kept for the process; font.tiny (the Semibold UI font) when the file can't be opened.
-#define SR_DESC_FONT_FILE "font1-regular.ttf"
+// The descriptions' font: MiSans Regular at font.tiny's size; font.tiny (the UI font) when it can't be opened
 static TTF_Font* sr_desc_font(void) {
-	static TTF_Font* f;
-	static bool tried;
-	if (!tried) {
-		tried = true;
-		char path[512];
-		snprintf(path, sizeof(path), "%s/%s", RES_PATH, SR_DESC_FONT_FILE);
-		f = TTF_OpenFont(path, SCALE1(FONT_TINY));
-		if (!f)
-			LOG_info("settings_rows: %s not opened (%s), descriptions use the UI font\n", path, TTF_GetError());
-	}
-	return f ? f : font.tiny;
+	return UIFont_regular(SCALE1(FONT_TINY), font.tiny);
 }
 
 // The description's lines at width w (sr_desc_font): its own line breaks kept (blank lines dropped), each paragraph
@@ -357,7 +346,7 @@ static int sr_section_h(void) {
 	return sr_base_h() / 2 + NX_DP(SR_SECTION_GAP_DP);
 }
 
-// the room over a group label that follows other rows: half a bare row, the phone's spacer between groups
+// the room over a group label that follows other rows: half a bare row, a spacer between groups
 static int sr_section_lead(int vis_idx) {
 	return vis_idx > 0 ? sr_base_h() / 2 : 0;
 }
@@ -374,7 +363,7 @@ static bool sr_value_item(const SettingItem* it) {
 
 // A capture row (a binding): A captures (on_press), X clears (on_clear)
 static bool sr_capture(const SettingItem* it) {
-	return sr_value_item(it) && it->on_press && !it->a_cycles;
+	return sr_value_item(it) && it->on_press;
 }
 
 static const char* sr_value_text(const SettingItem* it) {
@@ -453,10 +442,61 @@ typedef struct {
 	char lines[SR_ROW_LINES][SR_LINE_MAX]; // its description's (SR_DESC_LINES at most), or a paragraph's
 } SRRow;
 
+// A row's description as last laid out: measuring it word by word is a page's main drawing cost (an in-game Core
+// Options page has 100+ long ones), so a row whose text, width, rule and font are unchanged reuses its lines.
+typedef struct {
+	Uint32 key; // sr_desc_key of what the lines hold (0: none yet)
+	int nlines;
+	bool info;
+	char lines[SR_DESC_LINES][SR_LINE_MAX];
+} SRDescCache;
+
+static Uint32 sr_hash(Uint32 h, const char* s) {
+	for (; s && *s; s++)
+		h = (h ^ (unsigned char)*s) * 16777619u;
+	return (h ^ 0xFF) * 16777619u; // a separator: "ab" + "" differs from "a" + "b"
+}
+
+static Uint32 sr_desc_key(const SettingItem* it, bool has_card, int col_w) {
+	Uint32 h = sr_hash(2166136261u, it->desc);
+	h = sr_hash(h, it->desc_short);
+	h = (h ^ (Uint32)col_w) * 16777619u;
+	h = (h ^ (Uint32)((it->desc_in_help ? 1 : 0) | (has_card ? 2 : 0))) * 16777619u;
+	h = (h ^ (Uint32)(uintptr_t)sr_desc_font()) * 16777619u; // the UI font stands in when MiSans is missing
+	return h ? h : 1;
+}
+
 static int sr_wrap(TTF_Font* f, const char* text, int w, char (*lines)[SR_LINE_MAX], int max, bool* more);
 
-// Every row shows its description (at most SR_DESC_LINES lines) under its label, selected or not.
-static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r) {
+// The description under the row when it fits there whole. Else the full one is the X card's ("?" by the name) and the
+// row shows its short description when that fits, or none. A row whose X does something else (a capture row, a
+// binding X clears) has no card: no "?", only the short description or none.
+static void sr_layout_desc(const SettingItem* it, SRRow* r) {
+	bool has_card = !sr_capture(it) && !it->on_clear;
+	bool cut = false;
+	if (it->desc && it->desc[0]) {
+		if (it->desc_in_help)
+			cut = true;
+		else {
+			r->nlines = sr_desc_lines(it->desc, r->col_w, r->lines, &cut);
+			if (cut)
+				r->nlines = 0;
+		}
+	}
+	if (!cut)
+		return;
+	r->info = has_card;
+	if (it->desc_short && it->desc_short[0]) {
+		bool short_cut = false;
+		r->nlines = sr_desc_lines(it->desc_short, r->col_w, r->lines, &short_cut);
+		if (short_cut)
+			r->nlines = 0; // a short description that doesn't fit either: none
+	}
+}
+
+// Every row shows its description (at most SR_DESC_LINES lines) under its label, selected or not. dc (may be NULL):
+// the row's description as last laid out, reused when unchanged and updated when not.
+static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDescCache* dc) {
 	memset(r, 0, sizeof(*r));
 	sr_span(screen->w, it, &r->x, &r->w);
 	int inset = NX_DP(SETTINGS_ROW_INSET_DP);
@@ -530,25 +570,18 @@ static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r) {
 		if (r->col_w < 0)
 			r->col_w = 0;
 	}
-	// the description under the row when it fits there whole; else the full one is the X card's ("?" by the name) and
-	// the row shows its short description, if it has one, or none. A capture row's X clears it: no card, the
-	// description cut to fit.
-	bool capture = sr_capture(it);
-	bool cut = false;
-	if (it->desc && it->desc[0] && it->desc_in_help && !capture)
-		cut = true;
-	else if (it->desc && it->desc[0]) {
-		r->nlines = sr_desc_lines(it->desc, r->col_w, r->lines, &cut);
-		if (cut && !capture)
-			r->nlines = 0;
-	}
-	if (cut && !capture) {
-		r->info = true;
-		if (it->desc_short && it->desc_short[0]) {
-			bool short_cut = false;
-			r->nlines = sr_desc_lines(it->desc_short, r->col_w, r->lines, &short_cut);
-			if (short_cut)
-				r->nlines = 0; // a short description that doesn't fit either: none (the card has it all)
+	Uint32 key = dc ? sr_desc_key(it, !sr_capture(it) && !it->on_clear, r->col_w) : 0;
+	if (dc && dc->key == key) {
+		r->nlines = dc->nlines;
+		r->info = dc->info;
+		memcpy(r->lines, dc->lines, sizeof(dc->lines));
+	} else {
+		sr_layout_desc(it, r);
+		if (dc) {
+			dc->key = key;
+			dc->nlines = r->nlines;
+			dc->info = r->info;
+			memcpy(dc->lines, r->lines, sizeof(dc->lines));
 		}
 	}
 	r->h += r->nlines * TTF_FontHeight(sr_desc_font());
@@ -684,7 +717,7 @@ static void sr_draw_row(SDL_Surface* dst, SettingItem* it, const SRRow* r, int y
 		int lw = sr_text(dst, font.small, label, text, r->label_x, y + air);
 		if (r->info)
 			sr_draw_info(dst, r->label_x + lw + NX_DP(SR_INFO_GAP_DP), label_cy);
-		// the control centred on the row (the label and its description), as the phone's
+		// the control centred on the row (the label and its description)
 		sr_draw_control(dst, it, r, r->x + r->w - NX_DP(SETTINGS_ROW_INSET_DP), y + r->h / 2, editing);
 	}
 
@@ -692,6 +725,11 @@ static void sr_draw_row(SDL_Surface* dst, SettingItem* it, const SRRow* r, int y
 	int line_h = TTF_FontHeight(df);
 	for (int l = 0; l < r->nlines; l++)
 		sr_text(dst, df, r->lines[l], COLOR_GRAY, r->label_x, y + air + small_h + l * line_h);
+}
+
+int SettingsRows_listTop(SDL_Surface* screen, bool titled) {
+	ListLayout layout = UI_calcListLayout(screen);
+	return titled ? layout.avail_top + UI_optionsTitleGap(SCALE1(6), NX_DP(2)) : layout.list_y;
 }
 
 void SettingsRows_render(SDL_Surface* screen, SettingsPage* page, int top, int bottom, int editing_vis_idx,
@@ -731,12 +769,18 @@ void SettingsRows_render(SDL_Surface* screen, SettingsPage* page, int top, int b
 
 	// every row laid out once (its height grows by its description), kept for drawing
 	static SRRow* rows;
+	static SRDescCache* descs; // by visible index, across draws
 	static int rows_cap;
 	if (n > rows_cap) {
 		SRRow* grown = realloc(rows, (size_t)n * sizeof(*rows));
 		if (!grown)
 			return;
 		rows = grown;
+		SRDescCache* dgrown = realloc(descs, (size_t)n * sizeof(*descs));
+		if (!dgrown)
+			return;
+		memset(dgrown + rows_cap, 0, (size_t)(n - rows_cap) * sizeof(*descs));
+		descs = dgrown;
 		rows_cap = n;
 	}
 	int m = n + hn;
@@ -750,7 +794,7 @@ void SettingsRows_render(SDL_Surface* screen, SettingsPage* page, int top, int b
 	for (int i = 0; i < n; i++) {
 		SettingItem* it = settings_page_visible_item(page, i);
 		if (it)
-			sr_layout(screen, it, &rows[i]);
+			sr_layout(screen, it, &rows[i], &descs[i]);
 		else
 			memset(&rows[i], 0, sizeof(rows[i])), rows[i].h = sr_base_h();
 		bool sec = it && it->type == ITEM_SECTION;
@@ -822,9 +866,17 @@ static SDL_Surface* sr_snapshot(SDL_Surface* screen, SRDrawUnder draw_under, voi
 	return s;
 }
 
-// A modal frame's housekeeping, as the Settings main loop's: the display re-init (tg5050: the screen may be a new
-// surface), sleep / power off / battery (PWR_update), the status bar. True when the page under the modal should be
-// drawn again (the clock, the battery, a wake).
+static void (*sr_before_sleep)(void);
+static void (*sr_after_sleep)(void);
+
+void SettingsRows_setSleepHooks(void (*before_sleep)(void), void (*after_sleep)(void)) {
+	sr_before_sleep = before_sleep;
+	sr_after_sleep = after_sleep;
+}
+
+// A modal frame's housekeeping, as the caller's own loop does it: the display re-init (tg5050: the screen may be a new
+// surface), sleep / power off / battery (PWR_update with the caller's sleep hooks), the status bar. True when the page
+// under the modal should be drawn again (the clock, the battery, a wake).
 static bool sr_modal_tick(SDL_Surface** screen) {
 	bool dirty = false;
 	SDL_Surface* ns = DisplayHelper_getReinitScreen();
@@ -833,7 +885,7 @@ static bool sr_modal_tick(SDL_Surface** screen) {
 		dirty = true;
 	}
 	IndicatorType show_setting = INDICATOR_NONE;
-	PWR_update(&dirty, &show_setting, NULL, NULL);
+	PWR_update(&dirty, &show_setting, sr_before_sleep, sr_after_sleep);
 	if (UI_statusBarChanged())
 		dirty = true;
 	return dirty;
@@ -993,8 +1045,9 @@ static size_t sr_fit_prefix(TTF_Font* f, const char* s, int w) {
 	return best > 0 ? best : 1;
 }
 
-// text wrapped to w in f into lines (at most max): its own line breaks kept, a blank line kept blank, a word
-// wider than the line broken across lines (sr_fit_prefix). Returns the count; *more: text was left over (the last line is then cut with "…").
+// text wrapped to w in f into lines (at most max): its own line breaks kept, a blank line kept blank, a word wider than
+// the line broken across lines (sr_fit_prefix). Returns the count; *more: text was left over (the last line is then cut
+// with "…").
 static int sr_wrap(TTF_Font* f, const char* text, int w, char (*lines)[SR_LINE_MAX], int max, bool* more) {
 	*more = false;
 	int n = 0;

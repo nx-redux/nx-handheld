@@ -1046,7 +1046,8 @@ typedef struct {
 	SettingsPage page;
 	SettingItem* rows;
 	int cap;
-	char (*shorts)[256]; // a core description's first sentence
+	char (*descs)[1024]; // a row's description, its line breaks inside a sentence joined (SR_helpFlow)
+	char (*shorts)[256]; // its first sentence
 	int editing;		 // the row being edited (-1 none)
 	SDL_Rect sel_rect;	 // the selected row's plate, for the help card
 	bool info_cut;		 // its description doesn't fit under it
@@ -1067,6 +1068,10 @@ static bool menu_rows_grow(MenuRows* m, int count) {
 	if (!rows)
 		return false;
 	m->rows = rows;
+	char (*descs)[1024] = realloc(m->descs, (size_t)cap * sizeof(*descs));
+	if (!descs)
+		return false;
+	m->descs = descs;
 	char (*shorts)[256] = realloc(m->shorts, (size_t)cap * sizeof(*shorts));
 	if (!shorts)
 		return false;
@@ -1075,9 +1080,12 @@ static bool menu_rows_grow(MenuRows* m, int count) {
 	return true;
 }
 
+// Marks a binding page's rows: X clears them (Menu_options does it), so a description that doesn't fit gets no card
+static void menu_x_clears(void) {}
+
 // Row i from MenuItem i: a value row (CYCLE over its values), a binding (its button as a value), a row that opens a
-// page (›), an action, or a plain row. A core option's description: the short one under the row, the whole one in
-// the card; one that only repeats the name, none.
+// page (›), an action, or a plain row. Its description: the whole one under the row when it fits there, else in the X
+// card with its first sentence under the row; one that only repeats the name, none.
 static void menu_row(MenuRows* m, int i, bool waiting) {
 	MenuList* list = m->list;
 	MenuItem* mi = &list->items[i];
@@ -1086,14 +1094,16 @@ static void menu_row(MenuRows* m, int i, bool waiting) {
 	r->name = mi->name;
 	r->visible = 1;
 	const char* desc = mi->full && mi->full[0] ? mi->full : mi->desc;
-	if (desc && SR_descRedundant(mi->name, desc))
-		desc = NULL;
-	r->desc = desc;
-	if (mi->full && mi->full[0] && mi->desc && mi->desc[0] && strcmp(mi->desc, mi->full) != 0 &&
-		!SR_descRedundant(mi->name, mi->desc))
-		r->desc_short = mi->desc;
-	else if (desc && SR_descFirstSentence(desc, m->shorts[i], sizeof(m->shorts[i])))
-		r->desc_short = m->shorts[i];
+	if (desc && desc[0] && !SR_descRedundant(mi->name, desc)) {
+		// the texts carry hard line breaks for a full-width layout: a sentence reflows to the row's width
+		snprintf(m->descs[i], sizeof(m->descs[i]), "%s", desc);
+		SR_helpFlow(m->descs[i]);
+		r->desc = m->descs[i];
+		if (SR_descFirstSentence(r->desc, m->shorts[i], sizeof(m->shorts[i])))
+			r->desc_short = m->shorts[i];
+	}
+	if (list->type == MENU_INPUT)
+		r->on_clear = menu_x_clears;
 
 	if (waiting) {
 		r->type = ITEM_STATIC;
@@ -1116,6 +1126,7 @@ static void menu_row(MenuRows* m, int i, bool waiting) {
 		r->type = ITEM_STATIC;
 }
 
+// Every row and the page: before a draw. Between draws the input only asks about the selected row (menu_row).
 static void menu_rows_build(MenuRows* m, int count, int selected, bool await_input) {
 	for (int i = 0; i < count; i++)
 		menu_row(m, i, await_input && i == selected);
@@ -1143,9 +1154,8 @@ static void menu_draw_page(SDL_Surface* dst, void* ctx) {
 		UI_renderMenuBarPage(dst, "Options", list->title);
 	else
 		UI_renderMenuBar(dst, list->title ? list->title : (list->desc ? list->desc : ""));
-	ListLayout layout = UI_calcListLayout(dst);
 	bool titled = (list->title && list->title[0]) || (list->desc && list->desc[0]);
-	int top = titled ? layout.avail_top + UI_optionsTitleGap(SCALE1(6), NX_DP(2)) : layout.list_y;
+	int top = SettingsRows_listTop(dst, titled);
 	SettingsRows_render(dst, &m->page, top, UI_buttonHintBarTop(dst->h), m->editing, &m->sel_rect, &m->info_cut);
 }
 
@@ -1159,6 +1169,19 @@ static void menu_set_value(MenuList* list, int i, int idx) {
 		item->on_change(list, i);
 	else if (list->on_change)
 		list->on_change(list, i);
+}
+
+// The X help card: the selected row's whole description
+static void menu_help(MenuRows* m, const SettingItem* row) {
+	SettingsRows_help(screen, menu_draw_page, m, &m->sel_rect, row->name, row->desc);
+}
+
+// The index of the row whose MenuItem has key (-1 none)
+static int menu_find_key(MenuItem* items, int count, const char* key) {
+	for (int i = 0; key && i < count; i++)
+		if (items[i].key && strcmp(items[i].key, key) == 0)
+			return i;
+	return -1;
 }
 
 int Menu_options(MenuList* list) {
@@ -1178,6 +1201,12 @@ int Menu_options(MenuList* list) {
 
 	OptionSaveChanges_updateDesc();
 	OptionAchievements_updateDesc();
+	// a sleep or power-off from the picker or the help card saves the game as this loop's own does
+	SettingsRows_setSleepHooks(Menu_beforeSleep, Menu_afterSleep);
+	if (menu_rows_grow(&m, count))
+		menu_rows_build(&m, count, selected, false);
+	else
+		show_options = 0;
 
 	int defer_menu = false;
 	while (show_options) {
@@ -1195,14 +1224,17 @@ int Menu_options(MenuList* list) {
 		GFX_startFrame();
 		PAD_poll();
 
-		// the rows as they stand, for the controls their input asks about
-		if (!menu_rows_grow(&m, count))
-			break;
-		menu_rows_build(&m, count, selected, false);
+		// the selected row as it stands, for the control its input asks about
 		MenuItem* item = count > 0 ? &items[selected] : NULL;
 		SettingItem* row = count > 0 ? &m.rows[selected] : NULL;
+		if (row)
+			menu_row(&m, selected, false);
 		bool value_row = item && item->values && item->values != button_labels;
 		int n_values = value_row ? menu_value_count(item->values) : 0;
+		// a change handler may rebuild the rows (the Shaders page shows Shader settings and the slots by the count):
+		// the selection and the edit follow the row's key
+		int sel_before = selected;
+		const char* sel_key = item ? item->key : NULL;
 
 		if (m.editing >= 0) {
 			// editing: LEFT / RIGHT step (L1 / R1 by 10) and apply at once, stopping at the ends; A or B ends; X still
@@ -1213,22 +1245,14 @@ int Menu_options(MenuList* list) {
 			else if (PAD_justRepeated(BTN_LEFT) || PAD_justRepeated(BTN_L1))
 				step = PAD_justRepeated(BTN_L1) ? -10 : -1;
 			if (step && value_row) {
-				int to = item->value + step;
-				if (to < 0)
-					to = 0;
-				if (to > n_values - 1)
-					to = n_values - 1;
-				menu_set_value(list, selected, to);
+				menu_set_value(list, selected, settings_index_step_clamped(item->value, step, n_values));
 				dirty = true;
 			}
 			if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B)) {
 				m.editing = -1;
 				dirty = true;
 			} else if (PAD_justPressed(BTN_X) && m.info_cut && row && row->desc) {
-				char text[1024];
-				snprintf(text, sizeof(text), "%s", row->desc);
-				SR_helpFlow(text);
-				SettingsRows_help(screen, menu_draw_page, &m, &m.sel_rect, row->name, text);
+				menu_help(&m, row);
 				dirty = true;
 			}
 		} else if (PAD_justRepeated(BTN_UP) || PAD_justRepeated(BTN_DOWN)) {
@@ -1241,7 +1265,7 @@ int Menu_options(MenuList* list) {
 					selected = 0;
 				dirty = true;
 			}
-		} else if (PAD_justPressed(BTN_B)) { // || PAD_tappedMenu(now)
+		} else if (PAD_justPressed(BTN_B)) {
 			show_options = 0;
 		} else if (PAD_justPressed(BTN_A) && item) {
 			int result = MENU_CALLBACK_NOP;
@@ -1289,10 +1313,7 @@ int Menu_options(MenuList* list) {
 					selected = 0;
 				dirty = true;
 			} else if (m.info_cut && row && row->desc) { // the "?": the whole description
-				char text[1024];
-				snprintf(text, sizeof(text), "%s", row->desc);
-				SR_helpFlow(text);
-				SettingsRows_help(screen, menu_draw_page, &m, &m.sel_rect, row->name, text);
+				menu_help(&m, row);
 				dirty = true;
 			}
 		}
@@ -1308,22 +1329,30 @@ int Menu_options(MenuList* list) {
 		if (defer_menu && !PAD_anyPressed())
 			defer_menu = false;
 
-		// an on_change handler may rebuild the rows (the Shaders page hides
-		// unused shader slots), so recount them after input and before this
-		// frame renders: a row past the new end has a NULL name
+		// recount after a handler rebuilt the rows (a row past the new end has a NULL name), then put the selection
+		// (and the edit) back on the row it was on
 		items = list->items;
 		for (count = 0; items[count].name; count++)
 			;
+		bool same_row = sel_key && selected < count && items[selected].key && strcmp(items[selected].key, sel_key) == 0;
+		if (sel_key && selected == sel_before && !same_row) {
+			int moved = menu_find_key(items, count, sel_key);
+			if (moved >= 0) {
+				if (m.editing == selected)
+					m.editing = moved;
+				selected = moved;
+			}
+		}
 		if (selected >= count)
 			selected = count - 1;
 		if (selected < 0)
 			selected = 0;
 		if (m.editing >= count)
 			m.editing = -1;
+		if (!menu_rows_grow(&m, count))
+			break;
 
 		if (dirty) {
-			if (!menu_rows_grow(&m, count))
-				break;
 			menu_rows_build(&m, count, selected, await_input);
 			menu_draw_page(screen, &m);
 
@@ -1348,6 +1377,7 @@ int Menu_options(MenuList* list) {
 	}
 
 	free(m.rows);
+	free(m.descs);
 	free(m.shorts);
 	return 0;
 }

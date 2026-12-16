@@ -753,6 +753,8 @@ SDL_Surface* PLAT_captureRendererToSurface();
 // Notification overlay for GL rendering (rendered on top of game during PLAT_GL_Swap)
 void PLAT_setNotificationSurface(SDL_Surface* surface, int x, int y);
 void PLAT_clearNotificationSurface(void);
+// The surface set now (NULL none) and its place (x, y may be NULL)
+SDL_Surface* PLAT_getNotificationSurface(int* x, int* y);
 
 void PLAT_animateSurface(
 	SDL_Surface* inputSurface,

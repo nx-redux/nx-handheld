@@ -587,6 +587,14 @@ void PLAT_setNotificationSurface(SDL_Surface* surface, int x, int y) {
 	notif.dirty = 1;
 }
 
+SDL_Surface* PLAT_getNotificationSurface(int* x, int* y) {
+	if (x)
+		*x = notif.x;
+	if (y)
+		*y = notif.y;
+	return notif.surface;
+}
+
 void PLAT_clearNotificationSurface(void) {
 	notif.surface = NULL;
 	notif.dirty = 0;		// Nothing to update since surface is NULL
