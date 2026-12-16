@@ -3,25 +3,35 @@
 
 #include <stdbool.h>
 
-// Home's List layout (Layouts > Home layout: List; the mockup's buildHomeList, nx-showcase.html): the stats strip on
-// left-aligned lines under the tab row, then one pill list in the main menu's List style: Continue and the pinned
-// games in pin order. What the rows are and where the strip and the list start; the rows themselves are
-// gamelist.c's List. Pure, host-tested (common/tests/test_home_list_layout.c). Units are screen px.
+// Home's List and Minimal rows: Continue (or the Carousel's Pick a game page), the pinned games in pin order, and on
+// List the shown shelves' games after the pins; where Minimal's stats strip and its rows start; the List's reason tag.
+// What the rows are, not how they draw (gamelist.c's List, home.c's Minimal). Pure, host-tested
+// (common/tests/test_home_list_layout.c). Units are screen px.
 
 typedef enum { HOMELIST_CONTINUE,
-			   HOMELIST_GAME } HomeListKind;
+			   HOMELIST_GAME,
+			   HOMELIST_SHELF } HomeListKind;
 
 typedef struct {
 	HomeListKind kind;
-	int ref; // the game's index (0 for Continue)
+	int ref; // 0 for Continue, the pinned game's index, the shelf game's index (home.c's shelf_games)
 } HomeListItem;
 
-// The rows: Continue, then ngames pinned games (Continue's own excluded by the caller).
-int HomeList_count(int ngames);
+// The rows: Continue (or Pick a game), ngames pins (Continue's own excluded by the caller), nshelf shelf games
+// (negative counts read as 0).
+int HomeList_count(int ngames, int nshelf);
 // Row i (clamped into the list) as its kind and index.
-HomeListItem HomeList_item(int i, int ngames);
+HomeListItem HomeList_item(int i, int ngames, int nshelf);
 // A selection kept on a row after a rebuild: the last row when the list got shorter, never below 0.
-int HomeList_clampSel(int sel, int ngames);
+int HomeList_clampSel(int sel, int ngames, int nshelf);
+
+// The reason tag after a name: its word text_w wide on a th tall line, padded 8 dp across and 1 dp down inside a
+// fully round 1 dp outline (line >= 1 px), 12 dp after the name's visible end; each (int)(dp * px_per_dp + 0.5).
+typedef struct {
+	int pad_x, pad_y, line, gap;
+	int w, h; // text_w + 2 pad_x, th + 2 pad_y
+} HomeListOutlineTag;
+HomeListOutlineTag HomeList_outlineTag(float px_per_dp, int th, int text_w);
 
 // What HomeList_compute takes beyond the strip's line count.
 typedef struct {

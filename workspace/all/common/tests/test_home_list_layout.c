@@ -1,31 +1,74 @@
-// Home's List rows and geometry (nextui/home_list_layout.h): the row order, the selection clamp, the strip and the
-// list's top, the Continue tag.
+// Home's List rows and geometry (nextui/home_list_layout.h): the row order with the shelves, the selection clamp, the
+// strip and the list's top, the Continue tag and the outlined reason tag.
 #include "../../nextui/home_list_layout.h"
 #include <assert.h>
 #include <stdio.h>
 
 // Continue, then the games in pin order.
 static void row_order(void) {
-	assert(HomeList_count(0) == 1);
-	assert(HomeList_count(3) == 4);
-	HomeListItem it = HomeList_item(0, 3);
+	assert(HomeList_count(0, 0) == 1);
+	assert(HomeList_count(3, 0) == 4);
+	HomeListItem it = HomeList_item(0, 3, 0);
 	assert(it.kind == HOMELIST_CONTINUE && it.ref == 0);
-	it = HomeList_item(1, 3);
+	it = HomeList_item(1, 3, 0);
 	assert(it.kind == HOMELIST_GAME && it.ref == 0);
-	it = HomeList_item(3, 3);
+	it = HomeList_item(3, 3, 0);
 	assert(it.kind == HOMELIST_GAME && it.ref == 2);
 	// out of range reads as the nearest row
-	it = HomeList_item(9, 1);
+	it = HomeList_item(9, 1, 0);
 	assert(it.kind == HOMELIST_GAME && it.ref == 0);
-	it = HomeList_item(-1, 1);
+	it = HomeList_item(-1, 1, 0);
 	assert(it.kind == HOMELIST_CONTINUE);
 }
 
 static void clamp(void) {
-	assert(HomeList_clampSel(4, 2) == 2);
-	assert(HomeList_clampSel(-3, 2) == 0);
-	assert(HomeList_clampSel(1, 2) == 1);
-	assert(HomeList_clampSel(5, 0) == 0);
+	assert(HomeList_clampSel(4, 2, 0) == 2);
+	assert(HomeList_clampSel(-3, 2, 0) == 0);
+	assert(HomeList_clampSel(1, 2, 0) == 1);
+	assert(HomeList_clampSel(5, 0, 0) == 0);
+}
+
+// The shelves' games after the pins.
+static void rows_with_shelves(void) {
+	assert(HomeList_count(3, 5) == 9);
+	assert(HomeList_count(0, 0) == 1);
+	assert(HomeList_count(-1, -1) == 1);
+	HomeListItem it = HomeList_item(0, 3, 5);
+	assert(it.kind == HOMELIST_CONTINUE && it.ref == 0);
+	it = HomeList_item(1, 3, 5);
+	assert(it.kind == HOMELIST_GAME && it.ref == 0);
+	it = HomeList_item(3, 3, 5);
+	assert(it.kind == HOMELIST_GAME && it.ref == 2);
+	it = HomeList_item(4, 3, 5);
+	assert(it.kind == HOMELIST_SHELF && it.ref == 0);
+	it = HomeList_item(8, 3, 5);
+	assert(it.kind == HOMELIST_SHELF && it.ref == 4);
+	it = HomeList_item(99, 3, 5);
+	assert(it.kind == HOMELIST_SHELF && it.ref == 4);
+	it = HomeList_item(-1, 3, 5);
+	assert(it.kind == HOMELIST_CONTINUE && it.ref == 0);
+	it = HomeList_item(1, 0, 2);
+	assert(it.kind == HOMELIST_SHELF && it.ref == 0);
+	assert(HomeList_clampSel(12, 3, 5) == 8);
+	assert(HomeList_clampSel(-2, 3, 5) == 0);
+}
+
+// The outlined tag on each device: Brick, Brick Pro, Smart Pro S.
+static void outline_tag_is(float ppd, int th, int text_w, int pad_x, int pad_y, int line, int gap, int w, int h) {
+	HomeListOutlineTag t = HomeList_outlineTag(ppd, th, text_w);
+	if (t.pad_x != pad_x || t.pad_y != pad_y || t.line != line || t.gap != gap || t.w != w || t.h != h) {
+		printf("outlineTag(%f, %d, %d): %d %d %d %d %d %d\n", ppd, th, text_w, t.pad_x, t.pad_y, t.line, t.gap, t.w,
+			   t.h);
+		assert(0);
+	}
+}
+
+static void outline_tag(void) {
+	outline_tag_is(3.0f * 30 / 42, 48, 100, 17, 2, 2, 26, 134, 52);
+	outline_tag_is(2.5f * 30 / 42, 41, 90, 14, 2, 2, 21, 118, 45);
+	outline_tag_is(2.25f * 30 / 42, 36, 80, 13, 2, 2, 19, 106, 40);
+	HomeListOutlineTag t = HomeList_outlineTag(3.0f * 30 / 42, 48, 0);
+	assert(t.w == 2 * t.pad_x);
 }
 
 // The Brick: bar 66, 8 dp = 11, 12 dp = 17, a 33 px strip font (ascent 31, descent 8), lines 36 apart.
@@ -101,6 +144,8 @@ static void minimal_glide(void) {
 int main(void) {
 	row_order();
 	clamp();
+	rows_with_shelves();
+	outline_tag();
 	geometry();
 	tag();
 	minimal_fade();

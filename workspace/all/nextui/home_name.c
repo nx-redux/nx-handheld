@@ -61,6 +61,33 @@ void HomeName_reason(const HomeNameIn* in, long long now, char* out, size_t size
 	}
 }
 
+void HomeName_tag(const HomeNameIn* in, long long now, char* out, size_t size) {
+	clear(out, size);
+	switch (in->kind) {
+	case HOMENAME_CONTINUE:
+		snprintf(out, size, "Continue");
+		break;
+	case HOMENAME_NOT_STARTED:
+		snprintf(out, size, "Not started");
+		break;
+	// the time says why on its own; hidden, the shelf's name still does
+	case HOMENAME_MOST_PLAYED:
+		if (in->time_shown && in->seconds > 0)
+			GameInfo_durationText(in->seconds, out, size);
+		else
+			snprintf(out, size, "Most played");
+		break;
+	case HOMENAME_PICK_UP:
+		if (in->time_shown && in->last > 0)
+			GameInfo_whenText((time_t)now, (time_t)in->last, out, size);
+		else
+			snprintf(out, size, "Pick up again");
+		break;
+	default:
+		break;
+	}
+}
+
 static void trimRight(char* s) {
 	size_t n = strlen(s);
 	while (n > 0 && s[n - 1] == ' ')

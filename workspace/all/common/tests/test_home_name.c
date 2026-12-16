@@ -1,5 +1,5 @@
-// The name line under Home's top row (nextui/home_name.h): why the selection is on Home, its console, and how the name
-// and its facts share one line.
+// The name line under Home's top row (nextui/home_name.h): why the selection is on Home, the List's reason
+// tags, its console, and how the name and its facts share one line.
 #include "../../nextui/home_name.h"
 #include <assert.h>
 #include <stdio.h>
@@ -41,6 +41,34 @@ static void reasons(void) {
 	reason_is((HomeNameIn){.kind = HOMENAME_PICK, .count = -1}, NOW, "");
 }
 
+static void tag_is(HomeNameIn in, const char* want) {
+	char out[96];
+	HomeName_tag(&in, NOW, out, sizeof(out));
+	if (strcmp(out, want) != 0) {
+		printf("tag kind %d: got \"%s\", want \"%s\"\n", in.kind, out, want);
+		assert(0);
+	}
+}
+
+// The List's reason tags: the time when shown, else the shelf's words.
+static void tags(void) {
+	tag_is((HomeNameIn){.kind = HOMENAME_CONTINUE}, "Continue");
+	tag_is((HomeNameIn){.kind = HOMENAME_PIN}, "");
+	tag_is((HomeNameIn){.kind = HOMENAME_PICK, .count = 76}, "");
+	tag_is((HomeNameIn){.kind = HOMENAME_NOT_STARTED}, "Not started");
+	tag_is((HomeNameIn){.kind = HOMENAME_MOST_PLAYED, .seconds = 12720, .time_shown = true}, "3h 32m");
+	tag_is((HomeNameIn){.kind = HOMENAME_MOST_PLAYED, .seconds = 12720}, "Most played");
+	tag_is((HomeNameIn){.kind = HOMENAME_MOST_PLAYED, .seconds = 0, .time_shown = true}, "Most played");
+	tag_is((HomeNameIn){.kind = HOMENAME_PICK_UP, .last = NOW - 21 * D, .time_shown = true}, "3 weeks ago");
+	tag_is((HomeNameIn){.kind = HOMENAME_PICK_UP, .last = NOW - 45 * D, .time_shown = true}, "Last month");
+	tag_is((HomeNameIn){.kind = HOMENAME_PICK_UP, .last = 0, .time_shown = true}, "Pick up again");
+	tag_is((HomeNameIn){.kind = HOMENAME_PICK_UP, .last = NOW - 21 * D}, "Pick up again");
+	tag_is((HomeNameIn){.kind = HOMENAME_MONTH, .days_played = 2, .days_so_far = 9}, "");
+	tag_is((HomeNameIn){.kind = HOMENAME_MOST_CARD}, "");
+	tag_is((HomeNameIn){.kind = HOMENAME_TOOL}, "");
+	tag_is((HomeNameIn){.kind = HOMENAME_MORE_TOOLS, .count = 3}, "");
+}
+
 static void console_is(const char* path, const char* root, bool ok, const char* want) {
 	char out[64] = "junk";
 	bool got = HomeName_console(path, root, out, sizeof(out));
@@ -78,6 +106,7 @@ static void fit(void) {
 
 int main(void) {
 	reasons();
+	tags();
 	console();
 	fit();
 	printf("test_home_name: ok\n");

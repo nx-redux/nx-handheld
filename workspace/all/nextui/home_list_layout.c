@@ -1,21 +1,45 @@
 #include "home_list_layout.h"
 
-int HomeList_count(int ngames) {
-	return 1 + (ngames > 0 ? ngames : 0);
+static int atLeast0(int n) {
+	return n > 0 ? n : 0;
 }
 
-HomeListItem HomeList_item(int i, int ngames) {
-	i = HomeList_clampSel(i, ngames);
+int HomeList_count(int ngames, int nshelf) {
+	return 1 + atLeast0(ngames) + atLeast0(nshelf);
+}
+
+HomeListItem HomeList_item(int i, int ngames, int nshelf) {
+	i = HomeList_clampSel(i, ngames, nshelf);
+	ngames = atLeast0(ngames);
 	if (i == 0)
 		return (HomeListItem){HOMELIST_CONTINUE, 0};
-	return (HomeListItem){HOMELIST_GAME, i - 1};
+	if (i <= ngames)
+		return (HomeListItem){HOMELIST_GAME, i - 1};
+	return (HomeListItem){HOMELIST_SHELF, i - 1 - ngames};
 }
 
-int HomeList_clampSel(int sel, int ngames) {
-	int n = HomeList_count(ngames);
+int HomeList_clampSel(int sel, int ngames, int nshelf) {
+	int n = HomeList_count(ngames, nshelf);
 	if (sel >= n)
 		sel = n - 1;
 	return sel < 0 ? 0 : sel;
+}
+
+static int dpPx(float dp, float px_per_dp) {
+	return (int)(dp * px_per_dp + 0.5f);
+}
+
+HomeListOutlineTag HomeList_outlineTag(float px_per_dp, int th, int text_w) {
+	HomeListOutlineTag t;
+	t.pad_x = dpPx(8, px_per_dp);
+	t.pad_y = dpPx(1, px_per_dp);
+	t.line = dpPx(1, px_per_dp);
+	if (t.line < 1)
+		t.line = 1;
+	t.gap = dpPx(12, px_per_dp);
+	t.w = text_w + 2 * t.pad_x;
+	t.h = th + 2 * t.pad_y;
+	return t;
 }
 
 void HomeList_compute(int strip_lines, const HomeListOpts* o, HomeListGeom* out) {

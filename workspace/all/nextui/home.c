@@ -164,7 +164,8 @@ static char most_path[MAX_PATH]; // the stats' top path the card was built from 
 static int built_art = -1, built_cards = -1;
 static unsigned built_stats = 0; // HomeStats_gen() the cards were last stamped against
 // The shelves are asked for with the stats' edge (a show, a day change), and only while Home is on Grid with a shelf
-// shown or no Continue (shelvesRequestIfDue): held until then, so a switch to Grid within the same show still asks.
+// shown or no Continue, or on List with a shelf shown (shelvesRequestIfDue): held until then, so a switch to either
+// within the same show still asks.
 static bool shelves_due = false;
 // Game Tracker (This month's A, and the Most played card's whose game is gone): the Tools list's pak, looked up once
 // when such a card first takes the focus, kept until Home_reset. 0 not looked up, 1 found, -1 none.
@@ -194,8 +195,8 @@ static HomeMinGlide min_glide;		 // the Minimal's held glide (minGlideStep)
 static bool focus_can_resume = false;
 
 // The List (Layouts > Home layout: List, with a Continue): its rows as a Directory of Home's own for gamelist.c's List
-// (the entries borrowed: Continue's and stack[0]'s), its serial apart from every Directory_new's (they count up from
-// 1), so the pill snaps on a rebuild as on a new list
+// (the entries borrowed: Continue's, stack[0]'s and the shelves' picks), its serial apart from every Directory_new's
+// (they count up from 1), so the pill snaps on a rebuild as on a new list
 static Directory hl_dir;
 static Array* hl_entries = NULL;
 static unsigned hl_gen = 0;
@@ -551,9 +552,12 @@ static const HomeTile* focusedTile(void) {
 		bar_tile = (HomeTile){HOME_TILE_TOOL, t, {0, 0, 0, 0}};
 		return &bar_tile;
 	}
-	if (listMode() || minimalMode()) { // the selected row: Continue (or Pick a game) or a game
-		HomeListItem it = HomeList_item(minimalMode() ? min_sel : hl_dir.selected, ngames);
-		HomeTileKind kind = it.kind == HOMELIST_GAME ? HOME_TILE_GAME : HOME_TILE_CONTINUE;
+	if (listMode() || minimalMode()) { // the selected row: Continue (or Pick a game), a pin or (List) a shelf game
+		HomeListItem it = minimalMode() ? HomeList_item(min_sel, ngames, 0)
+										: HomeList_item(hl_dir.selected, ngames, nshelf);
+		HomeTileKind kind = it.kind == HOMELIST_GAME	? HOME_TILE_GAME
+							: it.kind == HOMELIST_SHELF ? HOME_TILE_SHELF
+														: HOME_TILE_CONTINUE;
 		hl_tile = (HomeTile){kind, it.ref, {0, 0, 0, 0}};
 		return &hl_tile;
 	}
@@ -625,15 +629,22 @@ static int gridFind(HomeTileKind kind, int ref, const char* path) {
 	return -1;
 }
 
-// The List's and the Minimal's row of a tile: Continue (or Pick a game) 0, else the pinned game's row.
-static int listRowOf(HomeTileKind kind, int ref) {
-	int n = HomeList_count(ngames);
-	for (int i = 0; i < n; i++) {
-		HomeListItem it = HomeList_item(i, ngames);
+// The List's and the Minimal's row of a tile: Continue (or Pick a game) 0, the pinned game's row, on List a shelf
+// game's by its path (as gridFind); -1 when it isn't on the rows.
+static int listRowOf(HomeTileKind kind, int ref, const char* path) {
+	if (kind == HOME_TILE_CONTINUE)
+		return 0;
+	int ns = minimalMode() ? 0 : nshelf;
+	int n = HomeList_count(ngames, ns);
+	for (int i = 1; i < n; i++) {
+		HomeListItem it = HomeList_item(i, ngames, ns);
 		if (kind == HOME_TILE_GAME && it.kind == HOMELIST_GAME && it.ref == ref)
 			return i;
+		if (kind == HOME_TILE_SHELF && it.kind == HOMELIST_SHELF && path && path[0] && shelf_games[it.ref] &&
+			exactMatch(shelf_games[it.ref]->path, path))
+			return i;
 	}
-	return 0;
+	return -1;
 }
 
 Entry* Home_focusedEntry(void) {
@@ -852,27 +863,6 @@ static void listRelayout(void) {
 	scroll_tw.active = false;
 }
 
-// The List's rows: Continue and the pinned games (home_list_layout.c's order; the tools are on the bottom row).
-// Home_reset puts the selection back on Continue; any other rebuild keeps it on its row (clamped).
-static void listBuild(bool to_continue) {
-	if (!hl_entries)
-		hl_entries = Array_new();
-	if (!hl_entries)
-		return;
-	hl_entries->count = 0;
-	int n = HomeList_count(ngames);
-	for (int i = 0; i < n; i++) {
-		HomeListItem it = HomeList_item(i, ngames);
-		Array_push(hl_entries, it.kind == HOMELIST_CONTINUE ? cont : games[it.ref]);
-	}
-	Directory* root = stack->items[0];
-	hl_dir.path = root->path;
-	hl_dir.name = root->name;
-	hl_dir.entries = hl_entries;
-	hl_dir.serial = 0x80000000u | (++hl_gen & 0x7FFFFFFFu);
-	hl_dir.selected = to_continue ? 0 : HomeList_clampSel(hl_dir.selected, ngames);
-}
-
 // The shelves' games for this build: each shown shelf's picks (Continue, the pins and, for Not started, the recents
 // left out; a folder game also by the file the ROM index lists for it, game_file / cont_file), as entries of their
 // own. A game whose file is gone (a cached result while the ROM index is rebuilt) is
@@ -924,6 +914,41 @@ static void shelvesFree(void) {
 	for (int i = 0; i < nshelf; i++)
 		Entry_free(shelf_games[i]);
 	nshelf = 0;
+}
+
+// The worker's latest shelves, copied once per result (the Grid and the List pick from the copy).
+static void shelvesSync(void) {
+	if (HomeShelves_gen() != shelf_gen) {
+		shelf_gen = HomeShelves_gen();
+		HomeShelves_get(&shelf_cands);
+	}
+}
+
+// The List's rows: Continue, the pinned games, then the shown shelves' games (home_list_layout.c's order; the tools
+// are on the bottom row). Home_reset puts the selection back on Continue; any other rebuild keeps it on its row
+// (clamped).
+static void listBuild(bool to_continue) {
+	if (!hl_entries)
+		hl_entries = Array_new();
+	if (!hl_entries)
+		return;
+	// the shelf entries are made again: the rows refilled right after, never read between
+	hl_entries->count = 0;
+	shelvesSync();
+	shelvesPick();
+	int n = HomeList_count(ngames, nshelf);
+	for (int i = 0; i < n; i++) {
+		HomeListItem it = HomeList_item(i, ngames, nshelf);
+		Array_push(hl_entries, it.kind == HOMELIST_CONTINUE ? cont
+							   : it.kind == HOMELIST_GAME	? games[it.ref]
+															: shelf_games[it.ref]);
+	}
+	Directory* root = stack->items[0];
+	hl_dir.path = root->path;
+	hl_dir.name = root->name;
+	hl_dir.entries = hl_entries;
+	hl_dir.serial = 0x80000000u | (++hl_gen & 0x7FFFFFFFu);
+	hl_dir.selected = to_continue ? 0 : HomeList_clampSel(hl_dir.selected, ngames, nshelf);
 }
 
 // The cards the Grid shows (bit 0 This month, bit 1 Most played): with Continue and Layouts > Home > Stats on; Most
@@ -993,10 +1018,7 @@ static void gridRelayout(void) {
 		if (kind == HOME_TILE_SHELF && ref >= 0 && ref < nshelf)
 			snprintf(path, sizeof(path), "%s", shelf_games[ref]->path);
 	}
-	if (HomeShelves_gen() != shelf_gen) { // the worker published: its result copied once
-		shelf_gen = HomeShelves_gen();
-		HomeShelves_get(&shelf_cands);
-	}
+	shelvesSync();
 	HomeStats st;
 	currentStats(&st);
 	shelvesPick();
@@ -1069,7 +1091,7 @@ static void relayout(int lines) {
 		HomeListOpts o = listOpts(f);
 		HomeList_compute(lines, &o, &hl_geom);
 		min_area_top = hl_geom.list_top;
-		min_sel = HomeList_clampSel(min_sel, ngames);
+		min_sel = HomeList_clampSel(min_sel, ngames, 0);
 		pos_from = pos_to = (float)min_sel;
 		min_glide.dir = 0;
 		slide_tw.active = false;
@@ -1153,7 +1175,7 @@ static void rebuild(void) {
 	if (listMode())
 		listBuild(reset);
 	if (minimalMode()) // Home_reset puts the selection back on Continue; any other rebuild keeps it on its row
-		min_sel = reset ? 0 : HomeList_clampSel(min_sel, ngames);
+		min_sel = reset ? 0 : HomeList_clampSel(min_sel, ngames, 0);
 	// a layout change (the Layout panel) lands on the item the old layout had focused: the rows and the row's item
 	// before their geometry (which clamps them), the Grid's tile once its tiles are placed; a tool on the bar, on its
 	// place once the bar is placed (a tool behind "+N" lands there)
@@ -1165,7 +1187,9 @@ static void rebuild(void) {
 		hold = false;
 	}
 	if (hold && (listMode() || minimalMode())) {
-		int row = listRowOf(held.kind, held.ref);
+		int row = listRowOf(held.kind, held.ref, held_path);
+		if (row < 0)
+			row = 0;
 		if (listMode())
 			hl_dir.selected = row;
 		else
@@ -1200,6 +1224,27 @@ static Uint32 focusIdent(void) {
 	return View_fnvStr(View_fnv(2166136261u, v, sizeof(v)), e && e->path ? e->path : "");
 }
 
+// New shelves on List: the rows again, the focus kept on its item (a shelf game by its path, else its row clamped).
+// The shelves only ever append after the pins, so Continue and the pins never move.
+static void listDataRelayout(void) {
+	held_valid = false; // spent, as the Grid's: a later rebuild doesn't land on it
+	Uint32 was = focusIdent();
+	HomeListItem it = HomeList_item(hl_dir.selected, ngames, nshelf);
+	HomeTileKind kind = it.kind == HOMELIST_GAME	? HOME_TILE_GAME
+						: it.kind == HOMELIST_SHELF ? HOME_TILE_SHELF
+													: HOME_TILE_CONTINUE;
+	char path[MAX_PATH] = "";
+	if (it.kind == HOMELIST_SHELF && it.ref < nshelf && shelf_games[it.ref])
+		snprintf(path, sizeof(path), "%s", shelf_games[it.ref]->path);
+	int old = hl_dir.selected;
+	listBuild(false);
+	int row = listRowOf(kind, it.ref, path);
+	hl_dir.selected = row >= 0 ? row : HomeList_clampSel(old, ngames, nshelf);
+	listRelayout();
+	if (focusIdent() != was) // the resume state is read again only for another item
+		readyFocus();
+}
+
 static bool anyShelfShown(void) {
 	for (int s = 0; s < HOME_SHELF_COUNT; s++)
 		if (CFG_getHomeShelf(s))
@@ -1207,11 +1252,14 @@ static bool anyShelfShown(void) {
 	return false;
 }
 
-// The shelves asked for once due, on Grid, with a shelf shown or no Continue: Pick a game's "N games ready" counts the
-// library from their result (the pick then takes nothing from a hidden shelf). Before a rebuild (Continue as last
-// built: the result's cached copy is there for the build) and after it (Continue as built now).
+// The shelves asked for once due, on Grid with a shelf shown or no Continue (Pick a game's "N games ready" counts the
+// library from their result; the pick then takes nothing from a hidden shelf), or on List with a shelf shown. Before
+// a rebuild (Continue as last built: the result's cached copy is there for the build) and after it (Continue as built
+// now).
 static void shelvesRequestIfDue(void) {
-	if (shelves_due && CFG_getHomeStyle() == HOME_STYLE_GRID && (anyShelfShown() || !cont)) {
+	int style = CFG_getHomeStyle();
+	bool wanted = style == HOME_STYLE_GRID ? anyShelfShown() || !cont : style == HOME_STYLE_LIST && anyShelfShown();
+	if (shelves_due && wanted) {
 		shelves_due = false;
 		HomeShelves_request();
 	}
@@ -1267,8 +1315,11 @@ static void ensureBuilt(void) {
 		}
 		return;
 	}
-	if (listMode()) // no strip
+	if (listMode()) { // no strip; new shelves append their rows
+		if (HomeShelves_gen() != shelf_gen)
+			listDataRelayout();
 		return;
+	}
 	// the stats' first result (or a month with no play) changes the strip's line count, and with it the layout
 	int lines = stripLines();
 	if (lines != built_lines)
@@ -2429,6 +2480,17 @@ static void topRowSave(SDL_Surface* dst, int h) {
 		memcpy((Uint8*)top_row->pixels + y * top_row->pitch, (Uint8*)dst->pixels + y * dst->pitch, dst->w * 4);
 }
 
+// Shelf game ref's reason as home_name reads it: its shelf, its play time and when it was last played.
+static void shelfNameIn(int ref, HomeNameIn* in) {
+	const HomeShelfGame* g = HomeShelves_game(&shelf_cands, shelf_items[ref]);
+	int shelf = shelf_items[ref].shelf;
+	in->kind = shelf == HOME_SHELF_MOST_PLAYED ? HOMENAME_MOST_PLAYED
+			   : shelf == HOME_SHELF_PICK_UP   ? HOMENAME_PICK_UP
+											   : HOMENAME_NOT_STARTED;
+	in->seconds = g ? g->seconds : 0;
+	in->last = g ? g->last : 0;
+}
+
 // The name line's text, from the focused item (or the bar's tool, or "+N"): the name, the reason and, for a game, its
 // console.
 static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize) {
@@ -2472,20 +2534,13 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 		in.kind = HOMENAME_PIN;
 		path = games[t->ref]->path;
 		break;
-	case HOME_TILE_SHELF: {
+	case HOME_TILE_SHELF:
 		if (t->ref < 0 || t->ref >= nshelf)
 			return;
-		const HomeShelfGame* g = HomeShelves_game(&shelf_cands, shelf_items[t->ref]);
-		int shelf = shelf_items[t->ref].shelf;
 		snprintf(name, nsize, "%s", View_displayName(shelf_games[t->ref]));
-		in.kind = shelf == HOME_SHELF_MOST_PLAYED ? HOMENAME_MOST_PLAYED
-				  : shelf == HOME_SHELF_PICK_UP	  ? HOMENAME_PICK_UP
-												  : HOMENAME_NOT_STARTED;
-		in.seconds = g ? g->seconds : 0;
-		in.last = g ? g->last : 0;
+		shelfNameIn(t->ref, &in);
 		path = shelf_games[t->ref]->path;
 		break;
-	}
 	case HOME_TILE_MONTH:
 		currentStats(&st);
 		snprintf(name, nsize, "This month");
@@ -3028,7 +3083,7 @@ static void minFree(void) {
 
 // Row i's name and tag kind (1: Continue's game, else 0): Continue's game (Pick a game with none), or a pinned game.
 static const char* minLabel(int i, int* tag) {
-	HomeListItem it = HomeList_item(i, ngames);
+	HomeListItem it = HomeList_item(i, ngames, 0);
 	*tag = 0;
 	if (it.kind == HOMELIST_GAME)
 		return games[it.ref] ? View_displayName(games[it.ref]) : "";
@@ -3048,7 +3103,7 @@ static void minBuild(SDL_Surface* dst) {
 	int gutter = NX_DP(NX_MENU_GUTTER_DP), max_w = dst->w - 2 * gutter;
 	int space = textW(f, "a a") - textW(f, "aa");
 	SDL_Color acc = opaque(UI_accent());
-	int n = HomeList_count(ngames);
+	int n = HomeList_count(ngames, 0);
 	if (n > MIN_ROWS)
 		n = MIN_ROWS;
 	for (int i = 0; i < n; i++) {
@@ -3269,7 +3324,7 @@ static void minGlideStart(int dir) {
 // Let go: the names ease out into the next name the glide was heading for, from its speed.
 static void minGlideRelease(void) {
 	pos_from = min_glide.pos;
-	pos_to = (float)HomeMin_glideSettle(&min_glide, HomeList_count(ngames), &slide_ms);
+	pos_to = (float)HomeMin_glideSettle(&min_glide, HomeList_count(ngames, 0), &slide_ms);
 	slide_decel = true;
 	tweenStart(&slide_tw);
 	if (!slide_tw.active || pos_from == pos_to)
@@ -3289,7 +3344,7 @@ static void minGlideStep(bool* dirty) {
 		*dirty = true;
 		return;
 	}
-	HomeMin_glideStep(&min_glide, SDL_GetTicks(), HomeList_count(ngames));
+	HomeMin_glideStep(&min_glide, SDL_GetTicks(), HomeList_count(ngames, 0));
 	int sel = (int)roundf(min_glide.pos);
 	if (sel != min_sel) {
 		min_sel = sel;
@@ -3411,6 +3466,18 @@ static SDL_Surface* listTag(bool lit) {
 	tag_surf[i] = s;
 	tag_key[i] = key;
 	return s;
+}
+
+// Row's reason tag on the List ("" none): Continue's, none for a pin, a shelf game's why (its play time or when last
+// played while Layouts > Home > Info > Play time shows them).
+static __attribute__((unused)) void listTagText(int row, char* out, size_t size) {
+	HomeListItem it = HomeList_item(row, ngames, nshelf);
+	HomeNameIn in = {0};
+	in.kind = it.kind == HOMELIST_CONTINUE ? HOMENAME_CONTINUE : HOMENAME_PIN;
+	if (it.kind == HOMELIST_SHELF && it.ref < nshelf)
+		shelfNameIn(it.ref, &in);
+	in.time_shown = CFG_getInfoTime(INFO_PAGE_HOME);
+	HomeName_tag(&in, time(NULL), out, size);
 }
 
 // The gap between the name and the tag (px), 0 with no tag font.
@@ -3592,7 +3659,7 @@ static void barLeave(bool up) {
 	int x = bar.x[bar_place] + bar.sq / 2;
 	bar_focus = false;
 	if (minimalMode()) {
-		int n = HomeList_count(ngames);
+		int n = HomeList_count(ngames, 0);
 		minSetSel(up ? n - 1 : 0);
 		return;
 	}
@@ -3670,7 +3737,7 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 		if (minimalMode()) { // UP/DOWN one name, a fresh press at either end wrapping to the other (as the List);
 			// LEFT/RIGHT tab
 			bool fresh = PAD_justPressed(dpad[i].btn);
-			int n = HomeList_count(ngames);
+			int n = HomeList_count(ngames, 0);
 			if (dpad[i].dir == HOME_DIR_LEFT || dpad[i].dir == HOME_DIR_RIGHT) {
 				if (fresh)
 					GameList_switchTab(dpad[i].dir == HOME_DIR_LEFT ? -1 : 1, dirty);

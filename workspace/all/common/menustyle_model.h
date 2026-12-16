@@ -104,8 +104,8 @@ static inline void MenuStyle_fromOrient3(int v, int* orient, int* valign) {
 
 // The Home tab's layout (Layouts > Home layout): Grid, Continue beside the tool squares with the pinned games below;
 // Carousel, Continue first in a row of the pinned games, the tools in a dock under it; List, one pill list of
-// Continue, the pinned games and the pinned tools; or Minimal, the List's items as big names, the selected one solid
-// in the accent and the rest outlined. Stored values (minuisettings.txt): never renumber.
+// Continue, the pinned games and the shown shelves' games; or Minimal, Continue and the pinned games as big names, the
+// selected one solid in the accent and the rest outlined. Stored values (minuisettings.txt): never renumber.
 enum { HOME_STYLE_GRID = 0,
 	   HOME_STYLE_CAROUSEL,
 	   HOME_STYLE_LIST,

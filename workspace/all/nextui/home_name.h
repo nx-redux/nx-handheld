@@ -32,6 +32,10 @@ typedef struct {
 
 // Why the item is on Home ("" when there is nothing to say).
 void HomeName_reason(const HomeNameIn* in, long long now, char* out, size_t size);
+// The List's reason tag for a row ("" none): CONTINUE "Continue", NOT_STARTED "Not started", MOST_PLAYED its play
+// time ("3h 32m"), PICK_UP when last played ("3 weeks ago"); with time_shown false or no time, "Most played" /
+// "Pick up again". Every other kind "".
+void HomeName_tag(const HomeNameIn* in, long long now, char* out, size_t size);
 // The console of an SD path: its first folder under roms_root, a "NN) " sort prefix and trailing (…)/[…] groups
 // dropped. False ("" out) when the path is not under roms_root.
 bool HomeName_console(const char* rom_path, const char* roms_root, char* out, size_t size);
