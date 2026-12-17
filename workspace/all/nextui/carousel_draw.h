@@ -30,6 +30,10 @@ typedef struct {
 // The caption as one cached surface (a few kept, keyed by every field and the accent), lines CAR_ROW_GAP dp apart;
 // *content_h its laid-out height (px). Owned by the cache: valid until a later call evicts it.
 SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h);
+// The kept caption for c, made nothing: true with it when it is c's own; else false with a kept one of the same game
+// and look whose rows differ (*out NULL: none), to stand in while c's own is made between frames. *look: a hash of c
+// but its rows, so the caller can tell one game's wait from the next.
+bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look);
 // The caption's height (dp) for a spec, as laid out (no surface): the reserve and the glide's target.
 float CarDraw_captionH(const CarCaptionSpec* c);
 

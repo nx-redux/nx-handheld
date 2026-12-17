@@ -19,12 +19,13 @@
 #include <stdio.h>
 #include <string.h>
 
-#define TROPHY_FILE "menu_icon_achievements.png"
-#define TROPHY_DP 12.0f	   // an achievements row's trophy: this, or the line's height if that is less
-#define TROPHY_GAP_DP 6.0f // between the trophy and its text
-#define SHADOW_ALPHA 153   // a text shadow: the ground's black at 60 %
-#define LINE_MAX 1024	   // a row's text: its lines joined
-#define CAPTION_SLOTS 4	   // the selection's and its two neighbours' (made ahead), and one going out
+#define GLYPH_ACH "menu_icon_achievements.png" // before the achievement count
+#define GLYPH_TIME "menu_icon_gametime.png"	   // before the play time
+#define GLYPH_DP 12.0f						   // a row's glyph: this, or the line's height if that is less
+#define GLYPH_GAP_DP 6.0f					   // between the glyph and its text
+#define SHADOW_ALPHA 153					   // a text shadow: the ground's black at 60 %
+#define LINE_MAX 1024						   // a row's text: its lines joined
+#define CAPTION_SLOTS 4						   // the selection's and its two neighbours' (made ahead), and one going out
 #define CAPTION_KEY 2048
 
 static int dpPx(float dp) {
@@ -47,9 +48,13 @@ static int rowCount(const CarCaptionSpec* c) {
 	return c->rows ? c->rows->n : 0;
 }
 
-// A row starting with the achievement count takes the trophy before it.
-static bool rowTrophy(const CarRow* r) {
-	return r->n > 0 && r->line[0].kind == CARLINE_ACH;
+// The glyph before a row (its first line's: the trophy before the achievement count, the clock before the play
+// time), or NULL.
+static const char* rowGlyph(const CarRow* r) {
+	if (r->n <= 0)
+		return NULL;
+	return r->line[0].kind == CARLINE_ACH ? GLYPH_ACH : r->line[0].kind == CARLINE_TIME ? GLYPH_TIME
+																						: NULL;
 }
 
 static int nameAnchor(const CarCaptionSpec* c) {
@@ -114,20 +119,20 @@ static void blitTinted(SDL_Surface* s, SDL_Surface* dst, int x, int y, SDL_Color
 	SDL_SetSurfaceColorMod(s, r, g, b);
 }
 
-// One line of text in c, ellipsized to the column, its top at y and aligned as the caption; the trophy before it
+// One line of text in c, ellipsized to the column, its top at y and aligned as the caption; the glyph before it
 // when asked.
-static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, const char* text, bool trophy,
+static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, const char* text, const char* glyph,
 					 SDL_Color col, int y) {
 	if (!f || !hasText(text))
 		return;
 	int lh = TTF_FontHeight(f);
 	SDL_Surface* icon = NULL;
 	int icon_room = 0;
-	if (trophy) {
-		int size = dpPx(TROPHY_DP) < lh ? dpPx(TROPHY_DP) : lh;
-		icon = MenuArt_get(TROPHY_FILE, size, size);
+	if (glyph) {
+		int size = dpPx(GLYPH_DP) < lh ? dpPx(GLYPH_DP) : lh;
+		icon = MenuArt_get(glyph, size, size);
 		if (icon)
-			icon_room = icon->w + dpPx(TROPHY_GAP_DP);
+			icon_room = icon->w + dpPx(GLYPH_GAP_DP);
 	}
 	char cut[LINE_MAX];
 	ellipsize(f, text, cut, sizeof(cut), c->w - icon_room);
@@ -151,7 +156,8 @@ static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, con
 
 typedef struct {
 	char key[CAPTION_KEY];
-	Uint32 hash;
+	Uint32 hash;	// of the key
+	Uint32 look;	// of the key up to its rows: the same game in the same look
 	SDL_Surface* s; // NULL: a remembered empty or failed one
 	int content_h;
 	unsigned stamp;
@@ -160,16 +166,30 @@ typedef struct {
 static CaptionSlot slots[CAPTION_SLOTS];
 static unsigned slot_clock = 0;
 
-static void keyOf(const CarCaptionSpec* c, char* key, size_t size) {
+// c's key, and its look's: every field but the rows (the play time or trophies that land later), and the accent.
+static void keyOf(const CarCaptionSpec* c, char* key, size_t size, Uint32* look) {
 	SDL_Color ac = UI_accent();
 	int n = snprintf(key, size, "%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%s\x1f%s\x1f", c->w, c->name_lines,
 					 (int)c->align, c->shadow, c->name_dp, c->info_dp, pxPerDp(), ac.r, ac.g, ac.b,
 					 c->over ? c->over : "", c->name ? c->name : "");
+	*look = View_fnvStr(2166136261u, key);
 	for (int r = 0; r < rowCount(c) && n > 0 && (size_t)n < size; r++) {
 		char text[LINE_MAX];
 		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
-		n += snprintf(key + n, size - n, "%d:%s\x1f", rowTrophy(&c->rows->row[r]), text);
+		const char* glyph = rowGlyph(&c->rows->row[r]);
+		n += snprintf(key + n, size - n, "%s:%s\x1f", glyph ? glyph : "", text);
 	}
+}
+
+static CaptionSlot* findSlot(const char* key, Uint32 hash) {
+	for (int i = 0; i < CAPTION_SLOTS; i++) {
+		CaptionSlot* sl = &slots[i];
+		if (sl->used && sl->hash == hash && strcmp(sl->key, key) == 0) {
+			sl->stamp = ++slot_clock;
+			return sl;
+		}
+	}
+	return NULL;
 }
 
 static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
@@ -193,7 +213,7 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	*content_h = h;
 	int y = 0;
 	if (over) { // its room is an info row's: the bold face keeps the regular one's height
-		drawLine(s, c, UIFont_getPx(dpPx(c->info_dp), true), c->over, false, COLOR_GRAY, y);
+		drawLine(s, c, UIFont_getPx(dpPx(c->info_dp), true), c->over, NULL, COLOR_GRAY, y);
 		y += row_h + gap;
 	}
 	if (lines > 0) {
@@ -206,7 +226,7 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	for (int r = 0; r < rowCount(c); r++) {
 		char text[LINE_MAX];
 		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
-		drawLine(s, c, fi, text, rowTrophy(&c->rows->row[r]), COLOR_GRAY, y);
+		drawLine(s, c, fi, text, rowGlyph(&c->rows->row[r]), COLOR_GRAY, y);
 		y += row_h + gap;
 	}
 	return s;
@@ -214,16 +234,17 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 
 SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h) {
 	char key[CAPTION_KEY];
-	keyOf(c, key, sizeof(key));
+	Uint32 look;
+	keyOf(c, key, sizeof(key), &look);
 	Uint32 hash = View_fnvStr(2166136261u, key);
+	CaptionSlot* hit = findSlot(key, hash);
+	if (hit) {
+		*content_h = hit->content_h;
+		return hit->s;
+	}
 	CaptionSlot* victim = &slots[0];
 	for (int i = 0; i < CAPTION_SLOTS; i++) {
 		CaptionSlot* sl = &slots[i];
-		if (sl->used && sl->hash == hash && strcmp(sl->key, key) == 0) {
-			sl->stamp = ++slot_clock;
-			*content_h = sl->content_h;
-			return sl->s;
-		}
 		if (!victim->used)
 			continue; // an empty slot found first stays the pick
 		if (!sl->used || sl->stamp < victim->stamp)
@@ -232,11 +253,35 @@ SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h) {
 	GFX_freeSurfaceAndTexture(victim->s);
 	snprintf(victim->key, sizeof(victim->key), "%s", key);
 	victim->hash = hash;
+	victim->look = look;
 	victim->used = true;
 	victim->stamp = ++slot_clock;
 	victim->s = compose(c, &victim->content_h);
 	*content_h = victim->content_h;
 	return victim->s;
+}
+
+bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look) {
+	char key[CAPTION_KEY];
+	keyOf(c, key, sizeof(key), look);
+	*out = NULL;
+	*content_h = 0;
+	CaptionSlot* hit = findSlot(key, View_fnvStr(2166136261u, key));
+	if (hit) {
+		*out = hit->s;
+		*content_h = hit->content_h;
+		return true;
+	}
+	for (int i = 0; i < CAPTION_SLOTS; i++) {
+		CaptionSlot* sl = &slots[i];
+		if (sl->used && sl->s && sl->look == *look) {
+			sl->stamp = ++slot_clock;
+			*out = sl->s;
+			*content_h = sl->content_h;
+			return false;
+		}
+	}
+	return false;
 }
 
 ///////////////////////////////////////

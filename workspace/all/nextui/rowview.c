@@ -3129,11 +3129,20 @@ static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit,
 	return itemStore(key, s);
 }
 
+// Whether a card's lit look differs from its unlit one: a game's picture only when it greys unlit, a title (a game's
+// without a picture too) and every other card's content always, its ink lighting up.
+static bool cardTwoLooks(const RowGeo* g, Entry* e, TileKind kind, bool greys) {
+	if (kind != TILE_GAME || greys)
+		return true;
+	SDL_Surface* pic = NULL;
+	return !(HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, &pic) == HOMEART_READY && pic);
+}
+
 // A card from its composed looks into r: a game's single look unless it greys unlit, else the plain one with the lit
 // one fading in over it.
 static void cardComposed(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit,
 						 bool greys) {
-	bool two = kind != TILE_GAME || greys;
+	bool two = cardTwoLooks(g, e, kind, greys);
 	SDL_Surface* plain = !two ? cardTile(g, e, kind, true, greys) : lit < 1.0f ? cardTile(g, e, kind, false, greys)
 																			   : NULL;
 	SDL_Surface* lit_s = two && lit > 0.0f ? cardTile(g, e, kind, true, greys) : NULL;
@@ -3221,9 +3230,31 @@ static void cardFades(SDL_Surface* screen, const RowGeo* g, int n, float pos, fl
 	CarDraw_edgeFades(screen, top, bottom - top, true, true, sprite_mode);
 }
 
+// The selection's caption, made, or kept. In sprite mode a kept caption of the same game and look whose rows are older
+// (its play time or trophies landed after the selection did) stands in for up to CAP_STALE_MS while the frames
+// between make its own (cap_refresh, prefetchCards): made in the frame, it was a late frame on the Brick.
+static SDL_Surface* cardCaptionSurface(const CardCaption* cc, int* h) {
+	SDL_Surface* s = NULL;
+	Uint32 look;
+	if (!sprite_mode || CarDraw_captionKept(&cc->spec, &s, h, &look))
+		return sprite_mode ? s : CarDraw_caption(&cc->spec, h);
+	// another game (or look) since the older one first stood in starts its own wait
+	bool waited = cap_refresh && cap_refresh_look == look && SDL_GetTicks() - cap_refresh_at > CAP_STALE_MS;
+	if (s && !waited) {
+		if (!cap_refresh || cap_refresh_look != look) {
+			cap_refresh_at = SDL_GetTicks();
+			cap_refresh_look = look;
+		}
+		cap_refresh = true; // the selection's own is made next, between frames
+		return s;
+	}
+	cap_refresh = false; // made in this frame (none to stand in, or it waited past CAP_STALE_MS)
+	return CarDraw_caption(&cc->spec, h);
+}
+
 static void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCaption* cc, float shift) {
 	int h = 0;
-	SDL_Surface* s = CarDraw_caption(&cc->spec, &h);
+	SDL_Surface* s = cardCaptionSurface(cc, &h);
 	if (!s)
 		return;
 	const CarRowGeo* c = &g->car;
@@ -3264,7 +3295,7 @@ static void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, floa
 
 	int first, last;
 	Car_window(pos, n, c->reach, &first, &last);
-	int order[2 * CAR_REACH_MAX + 1], count = 0;
+	int order[2 * (CAR_REACH_MAX + 1)], count = 0; // a reach is at most CAR_REACH_MAX + 1
 	for (int i = first; i <= last && count < (int)(sizeof(order) / sizeof(order[0])); i++)
 		order[count++] = i;
 	for (int a = 0; a < count; a++) {
@@ -3311,16 +3342,32 @@ static void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 		if (st != HOMEART_NONE)
 			return; // else its composed title
 	}
-	bool two = k != TILE_GAME || greys;
+	bool two = cardTwoLooks(g, e, k, greys);
 	prefetchTexture(cardTile(g, e, k, !two, greys), sprites);
 	if (two)
 		prefetchTexture(cardTile(g, e, k, true, greys), sprites);
 }
 
-// What the next step in either direction shows first: the neighbours' captions, the neighbours, and the cards coming
-// into view past the window's ends. Builds until done or the deadline; true when it stopped with more to build.
+// What the next step in either direction shows first: the selection's own caption when an older one stood in, the
+// neighbours' captions, the neighbours, and the cards coming into view past the window's ends. Builds until done or
+// the deadline; true when it stopped with more to build.
 static bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 	bool skipped = false;
+	// the selection's own caption first when the frame showed an older one of it (cap_refresh)
+	if (cap_refresh && screen && sel >= 0 && sel < n) {
+		if (!RowView_jobFits(deadline, PF_JOB_CAPTION))
+			return true;
+		Uint32 t0 = SDL_GetTicks();
+		Entry* e = top->entries->items[sel];
+		CardCaption cc;
+		cardCaption(g, e, kindFor(sel, e), false, &cc);
+		int h;
+		SDL_Surface* c = CarDraw_caption(&cc.spec, &h);
+		RowView_jobDone(PF_JOB_CAPTION, t0);
+		RowView_captionRefreshed();
+		if (!captionTexture(c, deadline))
+			return true;
+	}
 	for (int di = 1; screen && di >= -1; di -= 2) {
 		int i = sel + di;
 		if (i < 0 || i >= n)

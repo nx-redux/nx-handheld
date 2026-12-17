@@ -839,9 +839,9 @@ static float layoutH(void) {
 	return (screen->h + bottom) / unitPx();
 }
 
-// The Carousel's geometry: its centre tile capped at, and its gap the same as, the game lists' Carousel on this screen
-// (rowview.c computeGeo: Row_sizes at the UI scale, the selection CAROUSEL_GAME_SEL_K bigger), in Home's units. The row
-// snaps to its selection (no slide across a rebuild).
+// The Carousel's geometry: its centre tile capped at the 340:240 tile row's size on this screen (Row_sizes at the UI
+// scale, the selection CAROUSEL_GAME_SEL_K bigger) and its gap the same as that row's, in Home's units. The row snaps
+// to its selection (no slide across a rebuild).
 static void carRelayout(int lines) {
 	float u = unitPx(), pd = pxPerDp();
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
