@@ -5,9 +5,10 @@
 #include <stdbool.h>
 
 // The Carousel and Backdrop styles over the current Directory `top`, one row with the selection in the middle,
-// driven by one eased position (row_model.c):
-// - the main-menu Carousel (Consoles, Collections, Tools): the frameless row on plain black, no picture, no caption
-//   (Consoles' and Collections' "N games" in the accent sit with the selected item);
+// driven by one eased position:
+// - the main-menu Carousel (Consoles, Collections, Tools): the frameless row on its tab's slot (Cut_menuRow), no
+//   caption, every console and collection with its own "N games" in the ink, riding and dimming with its item; the
+//   Consoles row over the selected console's controller, or its background (Layouts > Consoles background);
 // - a game list's Carousel: its cards, or its cut-outs (drawn as the Backdrop style), the caption under or beside
 //   them, with Layouts > Backdrop on over the selected game's picture (carousel_picture.c).
 // GameList_render/GameList_handleInput delegate here; the tab row, the title and the hint bar stay theirs. No info

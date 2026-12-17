@@ -1,12 +1,13 @@
 // The Carousel and Backdrop styles: render and D-pad input over the current Directory `top`. A main-menu tab
-// (Consoles, Collections, Tools) in Carousel draws the frameless row on plain black, every item with its own count:
-// Consoles' logo slot with its "N games" under the logo as drawn, Collections' names over theirs, Tools' slots. A
-// game list draws the Carousel's card row (a card Art type), or its cut-out row (a cut-out Art type: box art, wheels,
-// Mix pictures fitted whole), with Layouts > Backdrop on over the selected game's picture (carousel_picture.c). The
-// card row is placed by carousel_place.c, the cut-out row by cutout_place.c (each centred, or left-anchored on a
-// profile that asks for it), with their caption from carousel_caption.c and carousel_draw.c; the other rows' geometry
-// and curves come from row_model.c (dp, host-tested), the tiles from tiles.c, the pictures from homeart.c. Everything
-// else (A, B, X, Y, L1/R1, MENU, SELECT, START, the F keys) stays on GameList_handleInput's own paths, as on Grid.
+// (Consoles, Collections, Tools) in Carousel draws the frameless row on its slot, every console and collection with its
+// own count: Consoles' logos with their "N games" under the logo as drawn (over the selected console's controller, or
+// its background), Collections' names over theirs, Tools' icons and names. A game list draws the Carousel's card row
+// (a card Art type), or its cut-out row (a cut-out Art type: box art, wheels, Mix pictures fitted whole), with
+// Layouts > Backdrop on over the selected game's picture (carousel_picture.c). The card row is placed by
+// carousel_place.c, the cut-out row and the main-menu rows by cutout_place.c (dp, host-tested; a game list's row
+// centred, or left-anchored on a profile that asks for it), with the caption from carousel_caption.c and
+// carousel_draw.c; the tiles come from tiles.c, the pictures from homeart.c. Everything else (A, B, X, Y, L1/R1, MENU,
+// SELECT, START, the F keys) stays on GameList_handleInput's own paths, as on Grid.
 //
 // Items are painted once per size into cached surfaces (a main-menu slot at two fixed sizes, the centre's and a
 // neighbour's at rest; a game card or cut-out at its selected size) and blitted: 1:1 at rest, scaled only while an item
@@ -226,8 +227,7 @@ static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	g->kind = kind;
 	g->vertical = false;
 	g->cap = CAP_NONE;
-	g->menu = r.g;
-	g->sz = (RowSizes){r.g.w, r.g.h, r.g.scale, r.g.gap, 1.0f};
+	g->sz = r.g;
 	g->cx = screen->w / 2;
 	g->cy = dpToPx(BAR_DP + r.centre);
 	g->full_w = dpToPx(r.g.w);
@@ -239,7 +239,7 @@ static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 
 // A console's controller box under its logo (px), from the slot in dp so it rounds once.
 static void rowPadBox(const RowGeo* g, int* w, int* h) {
-	CutPadBox b = Cut_padBox(g->menu.h);
+	CutPadBox b = Cut_padBox(g->sz.h);
 	*w = dpToPx(b.w);
 	*h = dpToPx(b.h);
 }
@@ -1166,15 +1166,16 @@ static void logoFit(const LogoMip* m, int slot_w, int slot_h, int* w, int* h) {
 	*h = (int)(sh * s);
 }
 
-// Consoles: the height (px) its logo draws at in the slot, -1 for no logo (a logo-less console: its name). Never
-// decoded here: while it is on the art loader's thread, *pending, and the caller leaves that console's count out.
+// Consoles: the height (px) its logo draws at in the slot, -1 for no logo (a logo-less console: its name). A logo that
+// fails to decode has its shape unknown: half the slot (Cut_logoDrawnH), its count kept under that. Never decoded here:
+// while it is on the art loader's thread, *pending, and the caller leaves that console's count out.
 static int logoHeight(const RowGeo* g, Entry* e, TileKind kind, bool* pending) {
 	char logo[MAX_PATH];
 	const char* file = kind == TILE_LOGO ? entryLogoFile(e, logo, sizeof(logo)) : NULL;
 	*pending = false;
 	LogoMip* m = file ? logoMip(file, pending) : NULL;
 	if (!m)
-		return -1;
+		return file && !*pending ? g->full_h / 2 : -1;
 	int w, h;
 	logoFit(m, g->full_w, g->full_h, &w, &h);
 	return h;
@@ -1187,8 +1188,8 @@ float RowView_logoAspect(Entry* e, TileKind kind) {
 		return -1.0f;
 	bool pending;
 	LogoMip* m = logoMip(file, &pending);
-	if (!m)
-		return pending ? 0.0f : -1.0f;
+	if (!m) // decoding, or a failed decode: a shape unknown
+		return 0.0f;
 	return m->level->h > 0 ? (float)m->level->w / m->level->h : 0.0f;
 }
 
@@ -1632,7 +1633,7 @@ static void computeCardGeo(SDL_Surface* screen, RowGeo* g) {
 		c->reach = Car_reach(&c->place.g, body_w / 2);
 		w = c->place.g.w, h = c->place.g.h, side = c->place.g.scale, gap = c->place.g.gap;
 	}
-	g->sz = (RowSizes){w, h, side, gap, 1.0f};
+	g->sz = (CarGeom){w, h, side, gap, 1.0f};
 	g->full_w = dpToPx(w);
 	g->full_h = dpToPx(h);
 	g->side_w = dpToPx(w * side);
@@ -2240,7 +2241,7 @@ static void computeCutGeo(SDL_Surface* screen, RowGeo* g) {
 							   Car_captionH(head, c->row_h, 1));
 		w = c->slot.g.w, h = c->slot.g.h;
 	}
-	g->sz = (RowSizes){w, h, c->left ? c->lp.side : c->slot.g.scale, c->left ? CAR_LEFT_FIRST_GAP : c->slot.g.gap, 1.0f};
+	g->sz = (CarGeom){w, h, c->left ? c->lp.side : c->slot.g.scale, c->left ? CAR_LEFT_FIRST_GAP : c->slot.g.gap, 1.0f};
 	g->full_w = dpToPx(w);
 	g->full_h = dpToPx(h);
 	g->side_w = dpToPx(w * g->sz.scale);
@@ -2475,7 +2476,7 @@ void RowView_gameStackGeo(bool cut, float w, float h, float scale, float gap, Ro
 	g->cap = CAP_GAME;
 	g->vertical = true;
 	g->k = 1.0f;
-	g->sz = (RowSizes){w, h, scale, gap, 1.0f};
+	g->sz = (CarGeom){w, h, scale, gap, 1.0f};
 	g->full_w = dpToPx(w);
 	g->full_h = dpToPx(h);
 	g->side_w = dpToPx(w * scale);
@@ -2497,8 +2498,8 @@ void RowView_drawStackCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileK
 // Item i's drawn size at full size (dp): its picture (or its kind's usual shape until it loads) fitted whole in the slot.
 static void stackCutSize(const RowGeo* g, int i, float* w, float* h) {
 	float a = cutAspect(g, i);
-	*w = Cut_drawnW(g->sz.item_w, g->sz.item_h, a);
-	*h = a > 0 ? *w / a : g->sz.item_h;
+	*w = Cut_drawnW(g->sz.w, g->sz.h, a);
+	*h = a > 0 ? *w / a : g->sz.h;
 }
 
 const float* RowView_stackCutHeights(const RowGeo* g, int n, int ask_first, int ask_last) {
@@ -2747,9 +2748,9 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 // collection by the content widths (widths NULL: the slot's step too); its opacity the tab's side fade.
 static CarItem menuItem(const RowGeo* g, int i, float pos, int n, const float* widths) {
 	float d = (float)i - pos;
-	CarItem it = Car_item(&g->menu, d, CUT_MENU_REACH);
+	CarItem it = Car_item(&g->sz, d, CUT_MENU_REACH);
 	if (g->kind != ROW_BACKDROP_LOGO && widths)
-		it.dx = Cut_dx(&g->menu, i, pos, widths, n);
+		it.dx = Cut_dx(&g->sz, i, pos, widths, n);
 	it.alpha = Cut_menuItemAlpha(menuSlot(g->kind), d);
 	return it;
 }
@@ -2949,8 +2950,10 @@ void RowView_setMarkLit(TileKind kind, float d) {
 	mark_tint = (SDL_Color){ch[0], ch[1], ch[2], 255};
 }
 
-void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a) {
+void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, bool selected) {
+	draw_selected = selected;
 	blitCentred(dst, s, cx, cy, factor, a, 255);
+	draw_selected = false;
 }
 
 void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {

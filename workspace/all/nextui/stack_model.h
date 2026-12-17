@@ -8,11 +8,11 @@
 #include "carousel_place.h"		  // the cards' shapes
 #include "cutout_place.h"		  // the box art's and wheels' shapes
 
-// stack_model.h — the Vertical orientation's stack: the horizontal row (row_model.h) stood on end,
-// the same continuous position with offsets on Y. Geometry in dp, the d-pad's rules, and nothing else. SDL-free.
+// stack_model.h — the Vertical orientation's stack: the Carousel row stood on end, the same continuous position with
+// offsets on Y. Geometry in dp, the d-pad's rules, and nothing else. SDL-free.
 //
-// The Consoles Carousel-Vertical centres its slots; the game lists' stacks put the stack at one side and
-// the caption beside it (Stack_carouselGeom, Stack_boxGeom, Stack_wheelGeom).
+// The Consoles Carousel-Vertical centres its items, each placed by what it draws (Stack_reachDy); the game lists'
+// stacks put the stack at one side and the caption beside it (Stack_carouselGeom, Stack_boxGeom, Stack_wheelGeom).
 
 typedef enum { STACK_MAIN_CONSOLES,				// the logo slot (the only main-menu tab that stands on end)
 			   STACK_GAME_BACKDROP,				// a game list's cut-outs (box art, wheels, Mix pictures)
@@ -108,22 +108,14 @@ float Stack_cardAlpha(float d, float reach);
 float Stack_selectionY(float body_h, float cap);
 
 // An item at `index` with the stack at `pos`: its centre's offset from the selection's centre (dy, down positive), its
-// size (1 → scale over the first step), its alpha (Row_slotAlpha: the frameless fade) and whether it shows (d < 4).
-// The step to neighbour 1 is h/2 + g + h·s/2, then h·s + g per further step; items below the selection sit a further
-// cap · min(1, index − pos) lower.
+// size (1 → scale over the first step), its distance d and whether it shows (d < 4). The step to neighbour 1 is
+// h/2 + g + h·s/2, then h·s + g per further step; items below the selection sit a further cap · min(1, index − pos)
+// lower.
 typedef struct {
-	float dy, scale, alpha, d;
+	float dy, scale, d;
 	bool visible;
 } StackItem;
 StackItem Stack_item(const StackSizes* s, float index, float pos);
-
-// The items to draw: d < 4 and some of the item (at its size) inside the body [0, body_h], with the selection at
-// Stack_selectionY. last < first when none (n == 0).
-void Stack_visibleRange(const StackSizes* s, int n, float pos, float body_h, int* first, int* last);
-// The same over the body grown by `above` and `below` (dp): the room of a hidden page title or hint bar, which the
-// items run into.
-void Stack_visibleRangeIn(const StackSizes* s, int n, float pos, float body_h, float above, float below, int* first,
-						  int* last);
 
 // The edge fade's opacity at y (from the body's top): 0 at the top and bottom edges, rising to 1 over `fade` on a
 // smoothstep (3t² − 2t³).

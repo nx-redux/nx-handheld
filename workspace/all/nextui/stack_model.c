@@ -1,6 +1,5 @@
 // stack_model.c — the Vertical orientation's stack geometry (dp) and d-pad rules. SDL-free.
 #include "stack_model.h"
-#include "row_model.h"
 #include <math.h>
 
 static float minf(float a, float b) {
@@ -112,7 +111,6 @@ StackItem Stack_item(const StackSizes* s, float index, float pos) {
 	float off = t * first + maxf(0.0f, d - 1) * (s->item_h * s->scale + s->gap);
 	it.dy = diff < 0 ? -off : off + s->cap * t; // below the selection: the cap's room too, eased in over a step
 	it.scale = 1 + (s->scale - 1) * t;
-	it.alpha = Row_slotAlpha(d);
 	it.d = d;
 	it.visible = d < STACK_HIDE_D;
 	return it;
@@ -185,37 +183,6 @@ float Stack_reachDy(int i, float pos, int n, const StackSizes* s, StackReachFn r
 	float a = Stack_centreAt(i, k, s->scale, s->gap, reach, ctx);
 	float b = Stack_centreAt(i, k + 1, s->scale, s->gap, reach, ctx);
 	return base + a + (b - a) * f;
-}
-
-static bool inBody(const StackSizes* s, float index, float pos, float body_h, float above, float below) {
-	StackItem it = Stack_item(s, index, pos);
-	if (!it.visible)
-		return false;
-	float cy = Stack_selectionY(body_h, s->cap) + it.dy, half = s->item_h * it.scale / 2;
-	return cy + half > -above && cy - half < body_h + below;
-}
-
-void Stack_visibleRange(const StackSizes* s, int n, float pos, float body_h, int* first, int* last) {
-	Stack_visibleRangeIn(s, n, pos, body_h, 0, 0, first, last);
-}
-
-void Stack_visibleRangeIn(const StackSizes* s, int n, float pos, float body_h, float above, float below, int* first,
-						  int* last) {
-	*first = 0;
-	*last = -1;
-	if (n <= 0)
-		return;
-	// the candidates (d < 4), then trimmed from both ends to what reaches the body (offsets grow with the distance)
-	int f, l;
-	Row_visibleRange(n, pos, &f, &l);
-	while (f <= l && !inBody(s, (float)f, pos, body_h, above, below))
-		f++;
-	while (l >= f && !inBody(s, (float)l, pos, body_h, above, below))
-		l--;
-	if (f > l)
-		return;
-	*first = f;
-	*last = l;
 }
 
 float Stack_edgeAlpha(float y, float body_h, float fade) {

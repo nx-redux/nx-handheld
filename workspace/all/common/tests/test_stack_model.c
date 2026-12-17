@@ -111,7 +111,7 @@ static void offsets_on_y(void) {
 	StackSizes c = OLD_CONSOLES;				// h 100, s 0.5, g 16, cap 26
 	float first = 50 + 16 + 25, step = 50 + 16; // 91, then 66
 	StackItem a = Stack_item(&c, 5, 5);
-	assert(near(a.dy, 0, 1e-4f) && near(a.scale, 1, 1e-6f) && near(a.alpha, 1, 1e-6f) && a.visible);
+	assert(near(a.dy, 0, 1e-4f) && near(a.scale, 1, 1e-6f) && a.visible);
 	StackItem up1 = Stack_item(&c, 4, 5), up2 = Stack_item(&c, 3, 5);
 	assert(near(up1.dy, -first, 1e-3f) && near(up2.dy, -(first + step), 1e-3f)); // above: no cap
 	StackItem dn1 = Stack_item(&c, 6, 5), dn2 = Stack_item(&c, 7, 5);
@@ -131,19 +131,13 @@ static void offsets_on_y(void) {
 	assert(near(Stack_item(&l, 3, 1).dy, 89 + 64, 1e-3f) && near(Stack_item(&l, 0, 1).dy, -89, 1e-3f));
 }
 
-static void fades(void) {
+static void visibility(void) {
 	StackSizes c = OLD_CONSOLES;
-	assert(near(Stack_item(&c, 1, 0).alpha, 0.5f, 1e-5f));			 // neighbour 1 at 50%
-	assert(near(Stack_item(&c, 2, 0).alpha, 0.38f, 1e-5f));			 // then 0.12 less per step
-	assert(near(Stack_item(&c, 3, 0).alpha, 0.26f, 1e-5f));			 //
-	assert(near(Stack_item(&c, 0.5f, 0).alpha, 0.75f, 1e-5f));		 // 1 → 0.5 over the first step
-	assert(near(Stack_item(&c, 3.5f, 0).alpha, 0.2f * 0.5f, 1e-5f)); // fading out over 3..4 (floor 0.2, halfway)
-	assert(near(Stack_item(&c, 3.25f, 0).alpha, 0.23f * 0.75f, 1e-5f));
 	assert(!Stack_item(&c, 4, 0).visible && !Stack_item(&c, -4, 0).visible); // hidden from 4 on
 	assert(Stack_item(&c, 3.99f, 0).visible);
-	assert(near(Stack_item(&c, 0, 2).alpha, Stack_item(&c, 4, 2).alpha, 1e-6f)); // the same both ways
+	assert(near(Stack_item(&c, 3.5f, 0).d, 3.5f, 1e-6f) && near(Stack_item(&c, 0, 2).d, 2, 1e-6f));
 	StackSizes t = TALL;
-	assert(near(Stack_item(&t, 6, 0).alpha, 0, 1e-6f) && !Stack_item(&t, 6, 0).visible); // d 6: hidden, alpha 0
+	assert(!Stack_item(&t, 6, 0).visible); // d 6: hidden
 }
 
 static void selection_centre(void) {
@@ -158,34 +152,6 @@ static void selection_centre(void) {
 	assert(56 + px(Stack_selectionY(SPS_BODY, t.cap), SPS_PD) == 360);
 	// Consoles, Brick: the neighbour under the selection at 127 + 91 + 26 = 244 dp → 84 + 523 px
 	assert(84 + px(Stack_selectionY(BRICK_BODY, c.cap) + Stack_item(&c, 1, 0).dy, BRICK_PD) == 84 + 523);
-}
-
-static void visible_range(void) {
-	int f, l;
-	StackSizes c = OLD_CONSOLES;
-	Stack_visibleRange(&c, 0, 0, BRICK_BODY, &f, &l);
-	assert(l < f);
-	Stack_visibleRange(&c, 1, 0, BRICK_BODY, &f, &l);
-	assert(f == 0 && l == 0);
-	// Brick (280 dp), Consoles at 5: 4 (centre 36) and 6 (244) show; 3 (−30) and 7 (310) fall outside the body
-	Stack_visibleRange(&c, 10, 5, BRICK_BODY, &f, &l);
-	assert(f == 4 && l == 6);
-	// SPS (425.6 dp, selection at 199.8): 2 (−23.2, its lower edge 1.8 inside) to 8 (448.8, its top 423.8 inside)
-	StackSizes cs = OLD_CONSOLES;
-	Stack_visibleRange(&cs, 10, 5, SPS_BODY, &f, &l);
-	assert(f == 2 && l == 8);
-	// at the ends: clamped to the list
-	Stack_visibleRange(&cs, 10, 0, SPS_BODY, &f, &l);
-	assert(f == 0 && l == 3);
-	Stack_visibleRange(&cs, 10, 9, SPS_BODY, &f, &l);
-	assert(f == 6 && l == 9);
-	// Tall, Brick: centre 140, neighbours at 18 and 262 (half 42: both reach in), 2 steps (−76, 356) don't
-	StackSizes t = TALL;
-	Stack_visibleRange(&t, 10, 5, BRICK_BODY, &f, &l);
-	assert(f == 4 && l == 6);
-	// mid-slide the range follows pos
-	Stack_visibleRange(&t, 10, 5.5f, BRICK_BODY, &f, &l);
-	assert(f == 4 && l == 7);
 }
 
 static void edge_fade(void) {
@@ -335,9 +301,8 @@ int main(void) {
 	reach();
 	reach_dy();
 	offsets_on_y();
-	fades();
+	visibility();
 	selection_centre();
-	visible_range();
 	edge_fade();
 	rounding();
 	navigation();

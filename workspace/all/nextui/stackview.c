@@ -2,7 +2,7 @@
 // list's Carousel stood on end: its cards, or its cut-outs (box art, wheels, Mix pictures), at one side with the game
 // caption beside them (Vertical alignment Left: the stack at the left; Right: mirrored, the caption's text against
 // the stack). Geometry and the d-pad's rules come from stack_model.c (dp, host-tested); the items are rowview.c's
-// (rowview_shared.h): the frameless slots and the "N games" line, the game cards and cut-outs as the Carousel row
+// (rowview_shared.h): the frameless slots and each one's "N games", the game cards and cut-outs as the Carousel row
 // draws them, and the game caption, all cached there, so nothing is rendered per frame but blits (an item changing size
 // is its selected-size surface scaled, as on the row). The Backdrop picture (carousel_picture.c) is the row's own,
 // drawn under the body before RowView_render (RowView_renderPicture).
@@ -155,7 +155,7 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 	g->kind = ROW_BACKDROP_LOGO;
 	g->cap = CAP_NONE;
 	g->vertical = true;
-	g->sz = (RowSizes){sg->ss.item_w, sg->ss.item_h, sg->ss.scale, sg->ss.gap, 1.0f};
+	g->sz = (CarGeom){sg->ss.item_w, sg->ss.item_h, sg->ss.scale, sg->ss.gap, 1.0f};
 	g->cx = screen->w / 2;
 	g->cy = sg->body_top + Stack_round(sg->sel_y_dp * pd);
 	g->full_w = Stack_round(sg->ss.item_w * pd);
@@ -271,8 +271,8 @@ static void consoleAtInit(ConsoleAt* at, const StackGeo* sg, int n, float pos) {
 	at->lo = (int)floorf(pos) - (STACK_MAX_STEPS + 2);
 }
 
-// Console i's reach: its logo's height as drawn from its decoded shape (half the slot while it decodes), a logo-less
-// console's slot, then its pad as drawn in the pad box when it has one.
+// Console i's reach: its logo's height as drawn from its decoded shape (half the slot while that is unknown), a
+// logo-less console's slot, then its pad as drawn in the pad box when it has one.
 static StackReach consoleReachOf(const StackGeo* sg, int i) {
 	Entry* e = top->entries->items[i];
 	TileKind k = RowView_kindFor(i, e);
@@ -307,11 +307,10 @@ static float consoleDy(int i, void* ctx) {
 	return Stack_item(&at->sg->ss, (float)i, at->pos).dy;
 }
 
-// Console i: its centre, its size (Stack_item's), its opacity the main menu's side fade.
+// Console i: its centre and its size (Stack_item's).
 static StackItem consoleItem(ConsoleAt* at, int i) {
 	StackItem it = Stack_item(&at->sg->ss, (float)i, at->pos);
 	it.dy = consoleDy(i, at);
-	it.alpha = Cut_menuAlpha((float)i - at->pos);
 	return it;
 }
 
@@ -346,21 +345,21 @@ static int itemCy(const StackGeo* sg, const StackItem* it) {
 // Drawing
 
 // A frameless slot from its two rest-size surfaces: the neighbour's 1:1 at that size, else the selected one's scaled,
-// fading.
-static void drawItem(SDL_Surface* screen, const StackGeo* sg, Entry* e, TileKind kind, const StackItem* it,
+// at alpha. The selection's (selected) is given its texture whatever the frame's upload cap.
+static void drawItem(SDL_Surface* screen, const StackGeo* sg, Entry* e, TileKind kind, const StackItem* it, float alpha,
 					 bool selected) {
 	int cy = itemCy(sg, it);
-	Uint8 a = (Uint8)(it->alpha * 255.0f + 0.5f);
+	Uint8 a = (Uint8)(alpha * 255.0f + 0.5f);
 	if (a == 0)
 		return;
 	RowView_setMarkLit(kind, it->d);															   // the mark in the Main color as it reaches the selection
 	if (!RowView_drawConsoleLogo(screen, &sg->g, e, kind, sg->g.cx, cy, it->scale, a, selected)) { // else a GPU sprite
 		if (!ContextMenu_isOpen())																   // GPU sprites (every frameless stack): the full surface, scaled by the GPU
-			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, false), sg->g.cx, cy, it->scale, a);
+			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, false), sg->g.cx, cy, it->scale, a, selected);
 		else if (fabsf(it->scale - sg->ss.scale) < SCALE_EPS)
-			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, true), sg->g.cx, cy, 1.0f, a);
+			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, true), sg->g.cx, cy, 1.0f, a, selected);
 		else
-			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, false), sg->g.cx, cy, it->scale, a);
+			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, false), sg->g.cx, cy, it->scale, a, selected);
 	}
 	RowView_setMarkLit(kind, -1.0f);
 }
@@ -600,6 +599,8 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 		int di;
 		bool side;
 	} jobs[] = {{1, false}, {-1, false}, {2, true}, {-2, true}, {3, true}, {-3, true}, {4, true}, {-4, true}};
+	if (RowView_pastDeadline(deadline)) // the ranges below ask for logos' shapes, which can take a decoded logo
+		return true;
 	int f[2], l[2]; // the items in view a step up (0) and a step down (1)
 	for (int dir = 0; dir < 2; dir++) {
 		ConsoleAt at;
@@ -699,7 +700,8 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
 		StackItem it = consoleItem(&at, i);
-		if (!it.visible || !(it.alpha > 0))
+		float alpha = Cut_menuAlpha((float)i - pos); // the main menu's side fade
+		if (!it.visible || !(alpha > 0))
 			continue;
 		Entry* e = top->entries->items[i];
 		TileKind k = RowView_kindFor(i, e);
@@ -709,8 +711,8 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 			RowView_drawPad(screen, e, k, pad_w, pad_h, sg->g.cx, cy + Stack_round(Stack_padDy(&r) * it.scale * pd),
 							it.scale, it.d);
 		}
-		drawItem(screen, sg, e, k, &it, i == sel);
-		RowView_drawItemCount(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, it.alpha, i == sel);
+		drawItem(screen, sg, e, k, &it, alpha, i == sel);
+		RowView_drawItemCount(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, alpha, i == sel);
 	}
 	edgeFade(screen, sg, sprites);
 }

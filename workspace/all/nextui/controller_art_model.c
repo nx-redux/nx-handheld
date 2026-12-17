@@ -23,7 +23,7 @@ static const struct {
 	{"amiga", "c64"},
 	{"fbn", "c64"}, // Arcade: the Competition Pro is an arcade stick
 	{"dcx", "dc"},	// Dreamcast Lite
-	// the computers and the keyboard-played systems: the VIC-20's keyboard (as nx-mobile)
+	// the computers and the keyboard-played systems: the VIC-20's keyboard
 	{"pet", "vic20"},
 	{"cpc", "vic20"},
 	{"msx", "vic20"},
