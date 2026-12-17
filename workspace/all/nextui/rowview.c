@@ -76,11 +76,9 @@
 #include <time.h>
 
 #define SLIDE_MS 300	 // the row's slide
-#define ROOM_DP 4.0f	 // ring/shadow room above and below the row: the 3 dp ring + 1
 #define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
 #define TILE_W_SPEC 140.0f // the Grid tile's width: tiles.c's insets scale by tile_w / 140 (never above 1)
-#define LOGO_SLOT_W_SPEC ROWVIEW_LOGO_SLOT_W_SPEC
 
 #define SLOT_PAD_DP 8.0f		// tool and collection names in a Backdrop slot
 #define SLOT_TEXT_PAD_DP 12.0f	// a logo-less console's name in the logo slot
@@ -239,36 +237,39 @@ bool RowView_toolSlotList(void) {
 	return top && GameList_lookTab() < 0 && GameList_currentStyle() == MENU_STYLE_BACKDROP && toolsListing();
 }
 
+// A main-menu row's slot: the Tools listing takes the Tools tab's.
+static CutMenuSlot menuSlot(RowKind kind) {
+	if (kind == ROW_BACKDROP_LOGO)
+		return CUT_MENU_LOGO;
+	return kind == ROW_BACKDROP_COLL ? CUT_MENU_COLLECTION : CUT_MENU_TOOL;
+}
+
 // A main-menu row (Consoles, Collections, Tools) or the Tools listing: the frameless row, no caption (each item names
 // itself). A game list's cards and cut-outs place themselves (computeCardGeo, computeCutGeo).
 static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	float pd = pxPerDp();
-	float sw = screen->w / pd, sh = screen->h / pd;
-	float body_h = sh - 2 * BAR_DP;
+	float sw = screen->w / pd, box = screen->h / pd - 2 * BAR_DP;
+	bool small = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).small_screen;
+	CutMenuRow r = Cut_menuRow(menuSlot(kind), box, sw, small);
 	g->kind = kind;
 	g->vertical = false;
 	g->cap = CAP_NONE;
-	g->sz = Row_sizes(kind, sw, body_h);
-	// the Collections' and Tools' slots per device (ui_text_sizes.h), for their names
-	if (kind == ROW_BACKDROP_COLL)
-		g->sz.item_w *= TextPx_for(CAROUSEL_COLL_W_K, UIScale_deviceIndex(UI_DEVICE_NAME));
-	else if (kind == ROW_BACKDROP_TOOL)
-		g->sz.item_w *= TextPx_for(CAROUSEL_TOOL_W_K, UIScale_deviceIndex(UI_DEVICE_NAME));
-	// a main-menu row: alone, centred between the tab row and the hint bar
-	float row_h = g->sz.item_h;
-	float top = Row_top(BAR_DP, body_h, row_h, ROOM_DP);
+	g->menu = r.g;
+	g->sz = (RowSizes){r.g.w, r.g.h, r.g.scale, r.g.gap, 1.0f};
 	g->cx = screen->w / 2;
-	g->cy = dpToPx(top + row_h / 2);
-	g->full_w = dpToPx(g->sz.item_w);
-	g->full_h = dpToPx(g->sz.item_h);
-	g->side_w = dpToPx(g->sz.item_w * g->sz.scale);
-	g->side_h = dpToPx(g->sz.item_h * g->sz.scale);
-	float spec_w = kind == ROW_BACKDROP_LOGO   ? LOGO_SLOT_W_SPEC
-				   : kind == ROW_BACKDROP_COLL ? ROWVIEW_COLL_SLOT_W_SPEC
-											   : ROWVIEW_TOOLROW_SLOT_W_SPEC;
-	g->k = fminf(1.0f, g->sz.item_w / spec_w);
-	if (kind == ROW_BACKDROP_TOOL) // the bigger slot's icon and name
-		g->k *= ROWVIEW_TOOLROW_CONTENT;
+	g->cy = dpToPx(BAR_DP + r.centre);
+	g->full_w = dpToPx(r.g.w);
+	g->full_h = dpToPx(r.g.h);
+	g->side_w = dpToPx(r.g.w * r.g.scale);
+	g->side_h = dpToPx(r.g.h * r.g.scale);
+	g->k = r.k;
+}
+
+// A console's controller box under its logo (px), from the slot in dp so it rounds once.
+static void rowPadBox(const RowGeo* g, int* w, int* h) {
+	CutPadBox b = Cut_padBox(g->menu.h);
+	*w = dpToPx(b.w);
+	*h = dpToPx(b.h);
 }
 
 ///////////////////////////////////////
@@ -754,7 +755,7 @@ static int logoNameHeight(const char* name, int w, int h, float k) {
 // A Horizontal Tools or Collections slot's content width at full size (px): the wider of the icon and the name for a
 // tool, of the name's lines and the count line ("999 games", reserved so nothing moves when a count arrives) for a
 // collection, plus the slot's padding each side; at most the slot. The row places its items by these
-// (Row_itemDxVar): one gap between neighbours whatever their names. Other kinds keep the full slot.
+// (Cut_dx): one gap between neighbours whatever their names. Other kinds keep the full slot.
 #define CONTENT_W_SLOTS 32
 static struct {
 	char path[MAX_PATH], name[256]; // the name too: a rename (or a map.txt alias) keeps the path
@@ -809,8 +810,8 @@ static int slotContentPx(const RowGeo* g, Entry* e, TileKind tk) {
 	return px;
 }
 
-// The slots' widths (dp) per index of the current list, worked out on first sight: Row_itemDxVar asks for every slot up
-// to an item's, for every item a frame, and slotContentPx's lookup is a scan of its slots. Keyed as the kinds (the
+// The slots' widths (dp) per index of the current list, worked out on first sight: Cut_dx reads every slot up to an
+// item's, for every item a frame, and slotContentPx's lookup is a scan of its slots. Keyed as the kinds (the
 // Directory serial, the tab generation, the count) and on the slot's size and scale.
 static float* slot_dp = NULL;
 static int slot_dp_cap = 0, slot_dp_n = -1, slot_dp_w = 0, slot_dp_h = 0;
@@ -847,25 +848,19 @@ static void slotDpFree(void) {
 	slot_dp_top = 0;
 }
 
-static float slotWidthDp(int i, void* ctx) {
-	const RowGeo* g = ctx;
-	if (slot_dp && i < slot_dp_cap && slot_dp[i] >= 0)
-		return slot_dp[i];
-	Entry* e = top->entries->items[i];
-	float dp = slotContentPx(g, e, kindFor(i, e)) / pxPerDp();
-	if (slot_dp && i < slot_dp_cap)
-		slot_dp[i] = dp;
-	return dp;
-}
-
-// An item's centre offset (dp): content-sized for Horizontal Tools and Collections, else Row_item's.
-static float itemDx(const RowGeo* g, RowKind kind, const RowItem* it, int i, float pos, int n) {
-	if (g->vertical || (kind != ROW_BACKDROP_TOOL && kind != ROW_BACKDROP_COLL))
-		return it->dx;
-	RowSizes sz = g->sz; // the gap between neighbours per device (ui_text_sizes.h)
-	sz.gap *= TextPx_for(CAROUSEL_ITEM_GAP_K, UIScale_deviceIndex(UI_DEVICE_NAME));
+// The content widths (dp) of items lo .. hi filled in (clamped to the list), so Cut_dx can read every width between
+// an item and the rests around pos; NULL when they can't be kept (out of memory).
+static const float* slotWidths(const RowGeo* g, int n, int lo, int hi) {
 	slotDpSync(g, n);
-	return Row_itemDxVar(&sz, (float)i, pos, n, slotWidthDp, (void*)g);
+	if (!slot_dp || n > slot_dp_cap)
+		return NULL;
+	for (int i = lo < 0 ? 0 : lo; i <= hi && i < n; i++) {
+		if (slot_dp[i] < 0) {
+			Entry* e = top->entries->items[i];
+			slot_dp[i] = slotContentPx(g, e, kindFor(i, e)) / pxPerDp();
+		}
+	}
+	return slot_dp;
 }
 
 static SDL_Surface* buildSlot(Entry* e, TileKind kind, int w, int h, float k, float lvl, bool fit) {
@@ -2964,10 +2959,11 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	// an empty top row (no title, no tabs) and a hidden hint bar stay open: what reaches into them still shows
 	int vis_top = MenuTabs_topRowKept() ? bar : 0, vis_bottom = MenuTabs_bottomBar() ? screen->h - bar : screen->h;
 	SDL_SetClipRect(screen, &(SDL_Rect){0, vis_top, screen->w, vis_bottom - vis_top});
-	PadSize pad_box = Pad_rowBox((float)g.full_h); // 3.0 x 1.95 the logo slot's height
-	int pad_w = (int)(pad_box.w + 0.5f), pad_h = (int)(pad_box.h + 0.5f);
-	if (kind == ROW_BACKDROP_LOGO)
+	int pad_w = 0, pad_h = 0;
+	if (kind == ROW_BACKDROP_LOGO) {
+		rowPadBox(&g, &pad_w, &pad_h);
 		RowView_warmConsoleArt(g.full_w, g.full_h, pad_w, pad_h, sel);
+	}
 
 	// Consoles, Collections, Tools and a game list's Carousel and Backdrop: the pictures, captions and counts go to the
 	// GPU (RowView_beginSprites), the screen's body stays as bodyFill left it (not under a context menu: it draws over
@@ -2990,6 +2986,17 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	pf.sel = sel;
 }
 
+// An item of a main-menu row d (i - pos) steps out, placed on its slot: a logo at the slot's step, a tool or a
+// collection by the content widths (widths NULL: the slot's step too); its opacity the tab's side fade.
+static CarItem menuItem(const RowGeo* g, int i, float pos, int n, const float* widths) {
+	float d = (float)i - pos;
+	CarItem it = Car_item(&g->menu, d, CUT_MENU_REACH);
+	if (g->kind != ROW_BACKDROP_LOGO && widths)
+		it.dx = Cut_dx(&g->menu, i, pos, widths, n);
+	it.alpha = Cut_menuItemAlpha(menuSlot(g->kind), d);
+	return it;
+}
+
 // A main-menu tab's row (or the Tools listing's): the items far to near, the selection's count line.
 static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, bool snap, int pad_w,
 					int pad_h) {
@@ -2998,18 +3005,26 @@ static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float
 
 	// far to near (the largest d first), so the centre lands on top
 	int first, last;
-	Row_visibleRange(n, pos, &first, &last);
+	Car_window(pos, n, CUT_MENU_REACH, &first, &last);
+	const float* widths = NULL;
+	if (kind != ROW_BACKDROP_LOGO) {
+		// Cut_dx reads the widths from each item to the two rests around pos (the end pair's past either end)
+		int k0 = (int)floorf(pos);
+		k0 = k0 > n - 2 ? n - 2 : k0;
+		k0 = k0 < 0 ? 0 : k0;
+		widths = slotWidths(&g, n, first < k0 ? first : k0, last > k0 + 1 ? last : k0 + 1);
+	}
 	int order[16];
 	int count = Car_farToNear(pos, first, last, order, 16);
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
-		RowItem it = Row_item(&g.sz, kind, (float)i, pos);
+		CarItem it = menuItem(&g, i, pos, n, widths);
 		if (!it.visible)
 			continue;
 		Entry* e = top->entries->items[i];
 		TileKind k = kindFor(i, e);
 		float d = fabsf((float)i - pos);
-		int cx = g.cx + dpToPx(itemDx(&g, kind, &it, i, pos, n));
+		int cx = g.cx + dpToPx(it.dx);
 		if (kind == ROW_BACKDROP_LOGO) // the focused console's controller, under its logo
 			RowView_drawPad(screen, e, k, pad_w, pad_h, cx, g.cy, it.scale, d);
 		draw_selected = i == sel;
@@ -3020,8 +3035,8 @@ static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float
 	}
 
 	Entry* e = top->entries->items[sel];
-	RowItem sel_it = Row_item(&g.sz, kind, (float)sel, pos);
-	RowPlace at = {dpToPx(itemDx(&g, kind, &sel_it, sel, pos, n)), 0, sel_it.scale, sel_it.alpha, sel_it.visible};
+	CarItem sel_it = menuItem(&g, sel, pos, n, widths);
+	RowPlace at = {dpToPx(sel_it.dx), 0, sel_it.scale, sel_it.alpha, sel_it.visible};
 	drawCount(screen, &g, e, kindFor(sel, e), sel, &at, snap);
 }
 
@@ -3045,7 +3060,8 @@ static bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		RowView_jobDone(PF_JOB_ITEM, t0);
 	}
 	if (g->kind == ROW_BACKDROP_LOGO) { // the neighbours' controllers, which show as soon as a step starts
-		PadSize box = Pad_rowBox((float)g->full_h);
+		int pad_w, pad_h;
+		rowPadBox(g, &pad_w, &pad_h);
 		for (int di = -1; di <= 1; di += 2) {
 			int i = sel + di;
 			if (i < 0 || i >= n)
@@ -3053,7 +3069,7 @@ static bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 			if (RowView_pastDeadline(deadline))
 				return true;
 			Entry* e = top->entries->items[i];
-			RowView_prefetchPad(e, kindFor(i, e), (int)(box.w + 0.5f), (int)(box.h + 0.5f));
+			RowView_prefetchPad(e, kindFor(i, e), pad_w, pad_h);
 		}
 	}
 	return false;

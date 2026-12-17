@@ -56,18 +56,9 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // still shrinks until its longest word fits). 0 keeps the UI scale's (Row_countSp, ROW_COLL_NAME_SP at the slot scale).
 #define TEXT_CAROUSEL_COUNT ((TextPx){33, 28, 26})
 #define TEXT_CAROUSEL_COLL_NAME ((TextPx){48, 41, 0}) // 33, 42, then 48 (2026-10-07: above the count's 33)
-// The Horizontal Collections slot's widest, times the spec's (300 dp; height unchanged): each collection takes its
-// content's width up to it, one gap between neighbours (2026-10-07: 1.5x on the Brick).
-#define CAROUSEL_COLL_W_K ((TextPx){1.5f, 1.5f, 1})
 // The Horizontal Tools row's tool names, px at the selected slot (neighbours scaled from it; still shrunk until the
 // longest word fits): 2026-10-07, the Grid's 33 on the Brick. 0 keeps the UI scale's (17 sp at the slot scale).
 #define TEXT_CAROUSEL_TOOL ((TextPx){36, 31, 0}) // 33, then 36 (a test)
-// The Horizontal Tools slot's widest, times the spec's (height and icon unchanged): each tool takes its content's width
-// up to it, one gap between neighbours (rowview.c slotContentPx; 2026-10-07: 1.5x on the Brick, as Collections).
-#define CAROUSEL_TOOL_W_K ((TextPx){1.5f, 1.5f, 1})
-// The gap between neighbouring Horizontal Tools and Collections items (content-sized), times Row_sizes' (2026-10-07: 2x
-// on the Brick).
-#define CAROUSEL_ITEM_GAP_K ((TextPx){2, 2, 1})
 
 // Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
 // width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer

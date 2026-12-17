@@ -49,7 +49,7 @@ int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out);
 int LayoutPanel_step(int value, int count, int dir);
 
 // The row's values (the stored values: LAYOUT the page's styles, ORIENT on game lists and Home the three
-// MENU_ORIENT3_*, on the tabs MENU_ORIENT_*, the arts GAME_LIST_ART_* / CAROUSEL_ART_* / HOME_GRID_ART_*, the
+// MENU_ORIENT3_*, on Consoles MENU_ORIENT_*, the arts GAME_LIST_ART_* / CAROUSEL_ART_* / HOME_GRID_ART_*, the
 // Backdrops 0 Off and 1 On) and their words, in the Settings order, into values_out / labels_out (LP_MAX_VALUES each;
 // either may be NULL). Returns the count.
 int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** labels_out);

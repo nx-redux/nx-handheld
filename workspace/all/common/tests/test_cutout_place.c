@@ -304,6 +304,11 @@ static void balanced(void) {
 	eAcutes(text + 300, 150);
 	assert(Cut_balancedLines(text, 3000, tenPerByte, NULL, lines) == 2);
 	assert(strlen(lines[0]) == 255 && !strcmp(lines[1], eAcutes(want, 105)));
+	// a stray continuation byte after a space at the cut: the word before it stays whole (299 "a", 210 "b")
+	memset(text + 300, 'b', 210);
+	memcpy(text + 510, " \xA9", 3);
+	assert(Cut_balancedLines(text, 3000, tenPerByte, NULL, lines) == 2);
+	assert(strlen(lines[1]) == 210 && lines[1][209] == 'b');
 }
 
 int main(void) {

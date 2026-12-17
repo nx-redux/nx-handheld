@@ -315,7 +315,9 @@ static void squeeze(const char* s, size_t n, char* out) {
 			continue;
 		}
 		if (o + (gap ? 2 : 1) >= CUT_TEXT_MAX) {
-			if (isContinuation(s[i])) { // the last character is cut short: drop what of it was copied
+			// the last character is cut short: drop what of it was copied (after a space nothing of it was: a stray
+			// continuation byte there is malformed input, and the word before it stays whole)
+			if (!gap && isContinuation(s[i])) {
 				while (o > 0 && isContinuation(out[o - 1]))
 					o--;
 				if (o > 0)

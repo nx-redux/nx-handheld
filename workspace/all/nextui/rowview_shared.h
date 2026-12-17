@@ -49,6 +49,7 @@ typedef struct {
 	int full_w, full_h; // the centre item at rest (px)
 	int side_w, side_h; // a neighbour at rest (px)
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
+	CarGeom menu;		// a main-menu row's slot (dp, Cut_menuRow's: taper 1; Tools and Collections the content gap)
 	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys, and a logo-less console's
 						// count under at least a half-slot "logo"
 	CarRowGeo car;		// a game list's Carousel (kind ROW_CAROUSEL, or ROW_BACKDROP_BOX): its Art type and caption
@@ -64,11 +65,8 @@ typedef struct {
 	bool visible;
 } RowPlace;
 
-// The spec slot widths a slot's content scale k divides by (min(1, slot_w / spec)).
+// The logo slot's spec width a Vertical stack's content scale k divides by (min(1, slot_w / spec)).
 #define ROWVIEW_LOGO_SLOT_W_SPEC 330.0f
-#define ROWVIEW_COLL_SLOT_W_SPEC 300.0f	   // Horizontal Collections: twice the 150 dp tool slot, the text scale unchanged
-#define ROWVIEW_TOOLROW_SLOT_W_SPEC 240.0f // Horizontal Tools: the wider slot, its content scaled by the factor below
-#define ROWVIEW_TOOLROW_CONTENT 1.3f
 
 // Tile kinds per index of the current list (worked out on first sight, kept per list and tab generation).
 void RowView_syncKinds(int n);
