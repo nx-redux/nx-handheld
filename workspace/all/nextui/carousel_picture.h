@@ -28,9 +28,10 @@ Uint8 CarPicture_rowAlpha(void);
 // Between frames: the last render crossfaded or settled, or the rows' ground is still easing (keep redrawing).
 bool CarPicture_animating(void);
 // The ground at the screen's two side edges as the last render left it (the picture over black): the left edge's
-// CarDraw_edgeFadeW columns then the right edge's, the screen's height, opaque. NULL while it is all black. *gen
-// changes whenever its pixels do.
-SDL_Surface* CarPicture_edges(unsigned* gen);
+// CarDraw_edgeFadeW columns then the right edge's, the screen's height, opaque; only rows [top, top + h) are sure to
+// hold it (a sprite frame mixes the rows the fades cover as they ask). NULL while it is all black. *gen changes
+// whenever its pixels do.
+SDL_Surface* CarPicture_edges(int top, int h, unsigned* gen);
 void CarPicture_quit(void);
 
 #endif // CAROUSEL_PICTURE_H

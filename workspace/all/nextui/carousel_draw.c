@@ -289,6 +289,48 @@ bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* conten
 	return false;
 }
 
+SDL_Surface* CarDraw_captionOrStandIn(const CarCaptionSpec* c, int* content_h, bool sprites, CarCaptionWait* w) {
+	SDL_Surface* s = NULL;
+	Uint32 look;
+	if (!sprites)
+		return CarDraw_caption(c, content_h);
+	if (CarDraw_captionKept(c, &s, content_h, &look))
+		return s;
+	// another game (or look) since the older one first stood in starts its own wait
+	bool waited = w->refresh && w->look == look && SDL_GetTicks() - w->at > CAR_CAPTION_STALE_MS;
+	if (s && !waited) {
+		if (!w->refresh || w->look != look) {
+			w->at = SDL_GetTicks();
+			w->look = look;
+		}
+		w->refresh = true;
+		return s;
+	}
+	w->refresh = false; // made in this frame (none to stand in, or it waited past CAR_CAPTION_STALE_MS)
+	return CarDraw_caption(c, content_h);
+}
+
+void CarDraw_captionRefreshed(CarCaptionWait* w) {
+	w->refresh = false;
+	w->redraw = true;
+}
+
+bool CarDraw_captionOwed(CarCaptionWait* w) {
+	bool r = w->redraw;
+	w->redraw = false;
+	return w->refresh || r;
+}
+
+bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads) {
+	if (!s || s->userdata)
+		return true;
+	if (selected || *uploads == 0) {
+		(*uploads)++;
+		return true;
+	}
+	return false;
+}
+
 ///////////////////////////////////////
 // The edge fades
 //
@@ -301,14 +343,15 @@ static struct {
 	SDL_Surface *left, *right; // w x 1, black at those alphas (right: mirrored), stretched down by the GPU
 } fade;
 
-// The picture's edges at the gradient's alpha, per side, for one band of rows: made again when the picture's pixels
-// or the band change.
-static struct {
-	SDL_Surface* s[2]; // left, right: w x h
+// The picture's edges at the gradient's alpha, per side (left, right), for one band of rows: made again when the
+// picture's pixels or the band change, and only for a side a fade is drawn on.
+typedef struct {
+	SDL_Surface* s; // w x h
 	unsigned gen;
 	int top, h;
 	bool valid;
-} ground_fade;
+} GroundFade;
+static GroundFade ground_fade[2];
 
 static void fadeFree(void) {
 	GFX_freeSurfaceAndTexture(fade.left);
@@ -316,8 +359,8 @@ static void fadeFree(void) {
 	fade.left = fade.right = NULL;
 	fade.w = 0;
 	for (int i = 0; i < 2; i++)
-		GFX_freeSurfaceAndTexture(ground_fade.s[i]);
-	memset(&ground_fade, 0, sizeof(ground_fade));
+		GFX_freeSurfaceAndTexture(ground_fade[i].s);
+	memset(ground_fade, 0, sizeof(ground_fade));
 }
 
 int CarDraw_edgeFadeW(int screen_w) {
@@ -356,37 +399,35 @@ static bool fadeFor(int w) {
 	return true;
 }
 
-// The picture's edge columns (edges: CarPicture_edges's, the screen's height) for rows [top, top + h) at the
+// One side's picture edge columns (edges: CarPicture_edges's, the screen's height) for rows [top, top + h) at the
 // gradient's alpha; false when they can't be made. A surface with a texture gets it refreshed.
-static bool groundFadeFor(SDL_Surface* edges, unsigned gen, int top, int h) {
+static bool groundFadeFor(SDL_Surface* edges, unsigned gen, int top, int h, int side) {
 	int w = fade.w;
 	if (edges->w != 2 * w || top < 0 || top + h > edges->h)
 		return false;
-	if (ground_fade.valid && ground_fade.gen == gen && ground_fade.top == top && ground_fade.h == h)
+	GroundFade* g = &ground_fade[side];
+	if (g->valid && g->gen == gen && g->top == top && g->h == h)
 		return true;
-	for (int side = 0; side < 2; side++) {
-		SDL_Surface* s = ground_fade.s[side];
-		if (!s || s->w != w || s->h != h) {
-			GFX_freeSurfaceAndTexture(s);
-			s = ground_fade.s[side] = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-			if (!s) {
-				ground_fade.valid = false;
-				return false;
-			}
-			SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-		}
-		for (int y = 0; y < h; y++) {
-			const Uint32* src = (const Uint32*)((const Uint8*)edges->pixels + (top + y) * edges->pitch) + side * w;
-			Uint32* dst = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
-			for (int i = 0; i < w; i++)
-				dst[i] = (src[i] & 0x00FFFFFFu) | (Uint32)fade.alpha[side == 0 ? i : w - 1 - i] << 24;
-		}
-		PLAT_textureRefresh(s);
+	g->valid = false;
+	SDL_Surface* s = g->s;
+	if (!s || s->w != w || s->h != h) {
+		GFX_freeSurfaceAndTexture(s);
+		s = g->s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+		if (!s)
+			return false;
+		SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 	}
-	ground_fade.gen = gen;
-	ground_fade.top = top;
-	ground_fade.h = h;
-	ground_fade.valid = true;
+	for (int y = 0; y < h; y++) {
+		const Uint32* src = (const Uint32*)((const Uint8*)edges->pixels + (top + y) * edges->pitch) + side * w;
+		Uint32* dst = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
+		for (int i = 0; i < w; i++)
+			dst[i] = (src[i] & 0x00FFFFFFu) | (Uint32)fade.alpha[side == 0 ? i : w - 1 - i] << 24;
+	}
+	PLAT_textureRefresh(s);
+	g->gen = gen;
+	g->top = top;
+	g->h = h;
+	g->valid = true;
 	return true;
 }
 
@@ -404,14 +445,13 @@ void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool righ
 	if (!fadeFor(w))
 		return;
 	unsigned gen = 0;
-	SDL_Surface* edges = CarPicture_edges(&gen);
-	bool ground = edges && groundFadeFor(edges, gen, top, h);
+	SDL_Surface* edges = CarPicture_edges(top, h, &gen);
 	for (int side = 0; side < 2; side++) {
 		if (!(side == 0 ? left : right))
 			continue;
 		SDL_Rect r = {side == 0 ? 0 : screen->w - w, top, w, h};
-		if (ground) {
-			SDL_Surface* s = ground_fade.s[side];
+		if (edges && groundFadeFor(edges, gen, top, h, side)) {
+			SDL_Surface* s = ground_fade[side].s;
 			SDL_Texture* t = sprites ? PLAT_textureForSurface(s) : NULL;
 			if (t) {
 				PLAT_spriteAdd(t, NULL, &r, 255, &screen->clip_rect);

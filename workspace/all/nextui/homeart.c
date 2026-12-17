@@ -26,7 +26,7 @@
 // The slots are split into pools that evict independently, so a burst of one kind never pushes out another: 24 for
 // Continue, pin and card pictures, 24 for box arts, 3 for the full-screen Backdrop pictures (~3.6 MB each at 1280x720).
 
-#define POOL_PICTURE_SIZE 24
+#define POOL_PICTURE_SIZE HOMEART_PICTURE_POOL
 #define POOL_BOXART_SIZE 24
 #define POOL_BACKDROP_SIZE 3
 #define HOMEART_CACHE_SIZE (POOL_PICTURE_SIZE + POOL_BOXART_SIZE + POOL_BACKDROP_SIZE)

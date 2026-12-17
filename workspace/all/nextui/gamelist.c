@@ -273,11 +273,10 @@ static bool prefetchListPictures(void) {
 }
 
 bool GameList_prefetchIdle(Uint32 deadline) {
-	// Home builds nothing ahead; the Grid, Carousel and Backdrop (either orientation) compose the items their next
-	// move draws first; the List looks up its neighbours' info and decodes their pictures (the Consoles tab: their
-	// controller art)
+	// Home's Carousel, the Grid, Carousel and Backdrop (either orientation) compose the items their next move draws
+	// first; the List looks up its neighbours' info and decodes their pictures (the Consoles tab: their controller art)
 	if (Home_active())
-		return false;
+		return Home_prefetchStep(deadline);
 	if (GridView_active())
 		return GridView_prefetchStep(deadline);
 	if (RowView_active())
@@ -2494,6 +2493,12 @@ int GameList_lookTab(void) {
 
 bool GameList_gamesRoot(void) {
 	return stack && stack->count == 1 && MenuTabs_listsGames(MenuTabs_current());
+}
+
+bool GameList_allGamesList(void) {
+	if (GameList_gamesRoot())
+		return true;
+	return stack && top && stack->count == 2 && exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_GAMES));
 }
 
 // The style category the current screen takes (MENU_CAT_*, MENU_TAB_CAT_HOME or MENU_TAB_CAT_GAME_LISTS).

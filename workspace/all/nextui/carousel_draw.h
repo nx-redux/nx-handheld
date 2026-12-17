@@ -39,6 +39,32 @@ bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* conten
 // The caption's height (dp) for a spec, as laid out (no surface): the reserve and the glide's target.
 float CarDraw_captionH(const CarCaptionSpec* c);
 
+// The selection's caption in a sprite frame. A kept caption of the same game and look whose rows are older (its play
+// time or trophies landed after the selection did) stands in for up to CAR_CAPTION_STALE_MS while the frames between
+// make its own (refresh, then CarDraw_captionRefreshed): made in the frame, it was a late frame on the Brick. One per
+// row that draws a caption.
+typedef struct {
+	bool refresh; // the frame showed an older one: the selection's own is made next, between frames
+	bool redraw;  // made between frames: one more frame shows it
+	Uint32 at;	  // when the older one first stood in: past CAR_CAPTION_STALE_MS the frame makes it after all
+	Uint32 look;  // whose (CarDraw_captionKept's look) at is
+} CarCaptionWait;
+#define CAR_CAPTION_STALE_MS 250
+// c's caption for this frame: in sprite mode its kept one, else a stand-in as above, else made now; out of sprite
+// mode made now (CarDraw_caption).
+SDL_Surface* CarDraw_captionOrStandIn(const CarCaptionSpec* c, int* content_h, bool sprites, CarCaptionWait* w);
+// The selection's own caption was made between frames: one more frame shows it.
+void CarDraw_captionRefreshed(CarCaptionWait* w);
+// A frame is owed to the caption: its own is still to be made between frames, or was made and not yet shown (that
+// one is counted as it is asked).
+bool CarDraw_captionOwed(CarCaptionWait* w);
+
+// Whether s may get its texture in this sprite frame: it has one, it is the selection's, or none other has been made
+// this frame (*uploads counts them, reset by the caller each frame). A picture landing from the art thread while on
+// screen was uploaded in the frame that drew it (~3-5 ms each on the Brick), several at once on a held D-pad; the
+// others now show a frame or two later (the caller keeps the redraws coming while one waits).
+bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads);
+
 // The edge fades: CAR_EDGE_FADE_DP (CarDraw_edgeFadeW px) at the left and / or right screen edge over rows
 // [top, top + h) px, fading what is drawn there into the ground under it: a black gradient (transparent inside), or
 // while the Backdrop picture shows its own pixels (CarPicture_edges) at that gradient's alpha. GPU sprites in sprite

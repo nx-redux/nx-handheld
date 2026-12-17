@@ -3,13 +3,15 @@
 
 #include <stdbool.h>
 
-#include "home_layout.h" // HomeDir
+#include "home_layout.h"		// HomeDir, HOME_MAX_PINS
+#include "home_shelves_model.h" // HOMESHELF_ITEMS
 
 // Home's Carousel (Layouts > Home layout: Carousel): which items its row holds, in order, and its D-pad over the row
 // and the bottom row's tools. Pure, host-tested (common/tests/test_home_carousel_layout.c); the row itself is placed
 // by carousel_place.h / cutout_place.h as a game list's Carousel is.
 
-#define HOMECAR_MAX 32 // All games, the two stat cards, Continue, 16 pins and 12 shelf games
+// All games, the two stat cards, Continue (or Pick a game), the pins and the shelves' games
+#define HOMECAR_MAX (4 + HOME_MAX_PINS + HOMESHELF_ITEMS)
 
 typedef enum { HOMECAR_ALL,					// All games: the library's count over a mosaic of the recent games
 			   HOMECAR_MOST,				// the Most played card

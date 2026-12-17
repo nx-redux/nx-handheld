@@ -125,6 +125,9 @@ int Car_captionRowCount(float box, float body_w, float aspect, float name_h, flo
 float Car_reach(const CarGeom* g, float half_w);
 // The indices within reach of pos, clamped to the count; last < first when count <= 0.
 void Car_window(float pos, int count, float reach, int* first, int* last);
+// The window first .. last trimmed to at most max items, the ones nearest pos kept: a frame asks for no more pictures
+// than the pool that holds them.
+void Car_windowCap(float pos, int max, int* first, int* last);
 // Items first .. last (at most max of them, from first) into order in drawing order, far to near from pos: the nearer
 // lands on top where items overlap, the selection last. Returns the count.
 int Car_farToNear(float pos, int first, int last, int* order, int max);

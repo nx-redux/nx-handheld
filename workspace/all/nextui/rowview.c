@@ -79,7 +79,6 @@
 #define ROOM_DP 4.0f	 // ring/shadow room above and below the row: the 3 dp ring + 1
 #define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
-
 #define TILE_W_SPEC 140.0f // the Grid tile's width: tiles.c's insets scale by tile_w / 140 (never above 1)
 #define LOGO_SLOT_W_SPEC ROWVIEW_LOGO_SLOT_W_SPEC
 
@@ -169,16 +168,12 @@ static struct {
 	Tween glide, fade;
 } cnt = {.sel = -1};
 
-// A frame's caption may be a kept one of the same game and look whose info rows are older (sprite mode: the play time
-// or trophies landing after the selection did would otherwise make the caption in that frame, a late one): it shows
-// for a frame or two while the new one is made between frames (cap_refresh), then a redraw shows it (cap_redraw).
-static bool cap_refresh = false, cap_redraw = false;
-static Uint32 cap_refresh_at = 0;	// when the older one first stood in: past CAP_STALE_MS the frame makes it after all
-static Uint32 cap_refresh_look = 0; // whose (the hash of its key up to the name: the game and look) cap_refresh_at is
-#define CAP_STALE_MS 250
+// The selection's caption in sprite mode: a kept one of the same game and look whose info rows are older stands in
+// while its own is made between frames (CarDraw_captionOrStandIn).
+static CarCaptionWait cap_wait;
 
 static void captionsClear(void) { // the captions themselves are carousel_draw.c's
-	cap_refresh = cap_redraw = false;
+	cap_wait = (CarCaptionWait){0};
 }
 
 ///////////////////////////////////////
@@ -209,7 +204,7 @@ static int textW(TTF_Font* f, const char* t) {
 
 static RowKind currentKind(void) {
 	// A main-menu tab is only ever Carousel here (CFG_getMenuStyle reads a stored Backdrop as Carousel; Home draws
-	// itself): the frameless row on black, never the tile row.
+	// itself): the frameless row on black, never the card row.
 	int tab = GameList_lookTab(); // the root tab, or a hidden tab's list pushed over it
 	if (tab >= 0) {
 		switch (tab) {
@@ -222,7 +217,7 @@ static RowKind currentKind(void) {
 		}
 	}
 	if (GameList_currentStyle() == MENU_STYLE_CAROUSEL)
-		return ROW_CAROUSEL; // a game list's tile row
+		return ROW_CAROUSEL; // a game list's card row
 	// whether the list is the Tools listing, once per list (a string test on its path, asked several times a frame)
 	static unsigned tools_top = 0;
 	static bool tools_list = false;
@@ -440,12 +435,8 @@ void RowView_beginSprites(bool on) {
 }
 
 static bool uploadAllowed(SDL_Surface* s, bool selected) {
-	if (!s || s->userdata)
+	if (CarDraw_uploadAllowed(s, selected, &frame_uploads))
 		return true;
-	if (selected || frame_uploads == 0) {
-		frame_uploads++;
-		return true;
-	}
 	art_waiting = true;
 	return false;
 }
@@ -1717,19 +1708,11 @@ static bool captionTexture(SDL_Surface* c, Uint32 deadline) {
 }
 
 bool RowView_captionStale(void) {
-	return cap_refresh;
+	return cap_wait.refresh;
 }
 
 void RowView_captionRefreshed(void) {
-	cap_refresh = false;
-	cap_redraw = true;
-}
-
-// One more frame once the selection's caption was made between frames (it shows on the next)
-static bool takeCaptionRedraw(void) {
-	bool r = cap_redraw;
-	cap_redraw = false;
-	return r;
+	CarDraw_captionRefreshed(&cap_wait);
 }
 
 bool RowView_exitStep(bool key_pressed) {
@@ -1875,9 +1858,10 @@ void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, in
 static CarLit car_lit;	   // which card is lit, easing as the selection moves
 static CarGlide car_glide; // the caption height the centred row is placed by
 
-// The Games tab's line over the name: the game's console, while its Page title shows the console.
+// The all-games list's line over the name (the Games tab's, or its list pushed over Home): the game's console, while
+// its Page title shows the console.
 static bool overLineShown(void) {
-	return GameList_gamesRoot() && CFG_getTitleConsole();
+	return GameList_allGamesList() && CFG_getTitleConsole();
 }
 
 // A game list's Carousel row's box and caption, cards and cut-outs alike: left-anchored or centred by the profile,
@@ -2009,7 +1993,8 @@ static bool cardPlace(const RowGeo* g, float d, float shift, SDL_Rect* r, float*
 		*dim = it.dim;
 	}
 	*r = (SDL_Rect){(int)floorf(x + 0.5f), (int)floorf(y + 0.5f), (int)(w + 0.5f), (int)(h + 0.5f)};
-	return r->w > 0 && r->h > 0;
+	// on screen only: a card past the body's edge asks for no picture
+	return r->w > 0 && r->h > 0 && r->x + r->w > 0 && r->x < 2 * g->cx;
 }
 
 // The overlays a game card's picture takes as sprites, made at the selected card's size: the GPU scales them with
@@ -2234,26 +2219,10 @@ static void cardFades(SDL_Surface* screen, const RowGeo* g, int n, float pos, fl
 	CarDraw_edgeFades(screen, top, bottom - top, true, true, sprite_mode);
 }
 
-// The selection's caption, made, or kept. In sprite mode a kept caption of the same game and look whose rows are older
-// (its play time or trophies landed after the selection did) stands in for up to CAP_STALE_MS while the frames
-// between make its own (cap_refresh, prefetchCards): made in the frame, it was a late frame on the Brick.
+// The selection's caption, made, or kept; in sprite mode an older one of it may stand in while prefetchCards makes
+// its own (CarDraw_captionOrStandIn).
 static SDL_Surface* cardCaptionSurface(const CardCaption* cc, int* h) {
-	SDL_Surface* s = NULL;
-	Uint32 look;
-	if (!sprite_mode || CarDraw_captionKept(&cc->spec, &s, h, &look))
-		return sprite_mode ? s : CarDraw_caption(&cc->spec, h);
-	// another game (or look) since the older one first stood in starts its own wait
-	bool waited = cap_refresh && cap_refresh_look == look && SDL_GetTicks() - cap_refresh_at > CAP_STALE_MS;
-	if (s && !waited) {
-		if (!cap_refresh || cap_refresh_look != look) {
-			cap_refresh_at = SDL_GetTicks();
-			cap_refresh_look = look;
-		}
-		cap_refresh = true; // the selection's own is made next, between frames
-		return s;
-	}
-	cap_refresh = false; // made in this frame (none to stand in, or it waited past CAP_STALE_MS)
-	return CarDraw_caption(&cc->spec, h);
+	return CarDraw_captionOrStandIn(&cc->spec, h, sprite_mode, &cap_wait);
 }
 
 // The caption at its place: centred from top (dp in the box), left-anchored under the row or beside the selection
@@ -2282,10 +2251,12 @@ static void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCapt
 
 #define CAR_ORDER_MAX (2 * (CAR_REACH_MAX + 1)) // a reach is at most CAR_REACH_MAX + 1
 
-// The items within reach of pos into order, far to near (the selection lands on top); their count.
-static int farToNear(float pos, int n, float reach, int order[CAR_ORDER_MAX]) {
+// The items within reach of pos (at most max, the nearest) into order, far to near (the selection lands on top);
+// their count.
+static int farToNear(float pos, int n, float reach, int max, int order[CAR_ORDER_MAX]) {
 	int first, last;
 	Car_window(pos, n, reach, &first, &last);
+	Car_windowCap(pos, max, &first, &last);
 	return Car_farToNear(pos, first, last, order, CAR_ORDER_MAX);
 }
 
@@ -2309,7 +2280,7 @@ static void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, floa
 	}
 
 	int order[CAR_ORDER_MAX];
-	int count = farToNear(pos, n, c->reach, order);
+	int count = farToNear(pos, n, c->reach, HOMEART_CARD_ROW_MAX, order); // no more pictures than the pool holds
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
 		SDL_Rect r;
@@ -2361,8 +2332,8 @@ static void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 // Builds until done or the deadline; true when it stopped with more to build.
 static bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 	bool skipped = false;
-	// the selection's own caption first when the frame showed an older one of it (cap_refresh)
-	if (cap_refresh && screen && sel >= 0 && sel < n) {
+	// the selection's own caption first when the frame showed an older one of it
+	if (cap_wait.refresh && screen && sel >= 0 && sel < n) {
 		if (!RowView_jobFits(deadline, PF_JOB_CAPTION))
 			return true;
 		Uint32 t0 = SDL_GetTicks();
@@ -2406,6 +2377,7 @@ static bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 	} else {
 		int first, last;
 		Car_window((float)sel, n, g->car.reach, &first, &last);
+		Car_windowCap((float)sel, HOMEART_CARD_ROW_MAX, &first, &last);
 		ahead = last + 1, behind = first - 1;
 	}
 	const int jobs[] = {sel + 1, sel - 1, ahead, behind};
@@ -2703,7 +2675,7 @@ static void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, 
 	TileKind sk = kindFor(sel, se);
 	cutLayout(g, n);
 	int order[CAR_ORDER_MAX];
-	int count = farToNear(pos, n, c->reach, order);
+	int count = farToNear(pos, n, c->reach, CAR_ORDER_MAX, order); // the pictures asked for: those in view
 	for (int j = 0; j < count; j++) {
 		int i = order[j], ox, oy, drawn;
 		unsigned gen;
@@ -2714,7 +2686,7 @@ static void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, 
 		cutPicture(g, i, e, kindFor(i, e), &gen, &ox, &oy, &drawn, &loading);
 	}
 	cutLayout(g, n);
-	count = farToNear(pos, n, c->reach, order);
+	count = farToNear(pos, n, c->reach, CAR_ORDER_MAX, order);
 
 	// the selection's caption first (its game info asked for before the neighbours' made ahead): its glide places the
 	// centred row
@@ -3164,7 +3136,7 @@ bool RowView_animating(void) {
 		bool c = tweenTick(&cnt.glide, ROW_COUNT_GLIDE_MS);
 		bool d = tweenTick(&cnt.fade, ROW_COUNT_FADE_MS);
 		bool s = StackView_animating();
-		bool cap = cap_refresh || takeCaptionRedraw(); // the selection's caption being made between frames
+		bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
 		return b || c || d || s || cap || art_waiting || RowView_exiting();
 	}
 	bool a = tweenTick(&slide_tw, SLIDE_MS);
@@ -3175,7 +3147,7 @@ bool RowView_animating(void) {
 	bool glide = tweenTick(&car_glide.tw, CAR_GLIDE_MS); // the card row following its caption's new height
 	if (a && !slide_tw.active)
 		pos_from = pos_to;
-	bool cap = cap_refresh || takeCaptionRedraw(); // the selection's caption being made between frames
+	bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
 	return a || b || c || d || lit || glide || cap || art_waiting || RowView_exiting();
 }
 

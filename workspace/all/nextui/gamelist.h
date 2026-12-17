@@ -37,6 +37,9 @@ int GameList_lookTab(void);
 // The root on screen is the Games tab's: a game list for its look, rows, art, buttons and MENU, a tab root for its
 // navigation (the tab row, L1/R1, LEFT/RIGHT) and geometry (the main menu's rows under the tab-less top bar).
 bool GameList_gamesRoot(void);
+// The all-games list (every console's games, mixed) is on screen however it was reached: the Games tab's root, or its
+// list pushed over a tab while the tab is hidden (Home's All games).
+bool GameList_allGamesList(void);
 // The current screen's main menu style (MENU_STYLE_*): a root tab's Layouts row, or the game lists' row as it draws
 // (MenuStyle_drawnGameList: their Carousel with a cut-out Art type is MENU_STYLE_BACKDROP). Home → MENU_STYLE_LIST
 // (Home draws itself).
@@ -83,9 +86,9 @@ void GameList_clearScroll(void);	   // drop cached scroll state (screen switch/e
 // false while it holds still (the caller's own sprite of the name shows; `hold`, its texture, is taken down when the
 // scroll starts between frames), true once it scrolls (the name's sprite taken down, the strip drawn).
 bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w, SDL_Color c, SDL_Texture* hold);
-// Build ahead what the current view's next move draws first (Grid, Carousel, Backdrop), until `deadline` (SDL ticks),
-// with no redraw: the next real frame picks the items up. True while more remains. The main loop runs it in a dirty
-// frame's leftover time and in the idle slot.
+// Build ahead what the current view's next move draws first (Grid, Carousel, Backdrop, Home's Carousel), until
+// `deadline` (SDL ticks), with no redraw: the next real frame picks the items up. True while more remains. The main
+// loop runs it in a dirty frame's leftover time and in the idle slot.
 bool GameList_prefetchIdle(Uint32 deadline);
 
 // Invalidate the folder-background cache so the next render reloads it.

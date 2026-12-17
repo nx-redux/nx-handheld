@@ -142,6 +142,16 @@ static void window(void) {
 		   order[5] == 2);
 	assert(Car_farToNear(3, 0, 9, order, 4) == 4); // at most max, from first on
 	assert(Car_farToNear(3, 5, 4, order, 8) == 0); // none
+	// capped to the pool: the items nearest pos kept, the far end trimmed first
+	first = 0, last = 20;
+	Car_windowCap(4, 6, &first, &last);
+	assert(first == 1 && last == 6);
+	first = 0, last = 5;
+	Car_windowCap(2, 16, &first, &last);
+	assert(first == 0 && last == 5); // within the cap: as it was
+	first = 0, last = -1;
+	Car_windowCap(0, 16, &first, &last);
+	assert(last < first); // none stays none
 }
 
 static CarLeft brick_left(float aspect, float share, float side_min, float over_h) {

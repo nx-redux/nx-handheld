@@ -152,6 +152,17 @@ void Car_window(float pos, int count, float reach, int* first, int* last) {
 	*last = (int)clampf((int)ceilf(pos + reach) - 1, 0, count - 1);
 }
 
+void Car_windowCap(float pos, int max, int* first, int* last) {
+	if (max < 1)
+		max = 1;
+	while (*last - *first + 1 > max) {
+		if (pos - *first > *last - pos)
+			(*first)++;
+		else
+			(*last)--;
+	}
+}
+
 int Car_farToNear(float pos, int first, int last, int* order, int max) {
 	int count = 0;
 	for (int i = first; i <= last && count < max; i++)

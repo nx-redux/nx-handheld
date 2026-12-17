@@ -11,6 +11,12 @@
 // A miss is cached as HOMEART_NONE so a missing picture is not retried every frame. Returned surfaces are ARGB8888,
 // owned by the cache, and stay valid until a later HomeArt_* call evicts them: use them within the frame.
 
+#define HOMEART_PICTURE_POOL 24 // Continue, pin and card pictures held at once
+// The most card pictures a Carousel's card row asks for in a frame (the items nearest the selection, Car_windowCap):
+// the same pool also holds Home's own cards' pictures (All games' four, Most played's one) and the two a step's
+// prefetch asks for past the row's ends, so a frame never evicts a picture it is about to draw.
+#define HOMEART_CARD_ROW_MAX (HOMEART_PICTURE_POOL - 8)
+
 typedef enum { HOMEART_NONE,
 			   HOMEART_LOADING,
 			   HOMEART_READY } HomeArtState;

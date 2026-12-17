@@ -81,6 +81,12 @@ static struct {
 	Uint8 a;
 	bool to_ready;
 } ground_of;
+// Sprite mode mixes ground only over the rows the fades ask for (CarPicture_edges), not the screen's height on every
+// crossfade frame: rows [top, bottom) are mixed for this ground_gen. lazy false: ground is whole (the CPU's copy).
+static struct {
+	bool lazy;
+	int top, bottom;
+} ground_rows;
 
 static void edgesFree(Edges* e) {
 	SDL_FreeSurface(e->s);
@@ -116,6 +122,28 @@ static void edgesCopy(Edges* e, const SDL_Surface* screen, SDL_Surface* full) {
 	e->pic = true;
 }
 
+static Uint32* edgesRow(const Edges* e, int y) {
+	return (Uint32*)((Uint8*)e->s->pixels + y * e->s->pitch);
+}
+
+// One row of w pixels: d (black when !d_pic) with s (NULL: black) over it at alpha a, opaque, as the GPU layers them
+static void mixRow(Uint32* d, bool d_pic, const Uint32* s, int w, Uint8 a) {
+	Uint32 k = a, keep = 255 - a;
+	for (int x = 0; x < w; x++) {
+		Uint32 dp = d_pic ? d[x] : 0, sp = s ? s[x] : 0, out = 0xFF000000u;
+		for (int sh = 0; sh < 24; sh += 8) {
+			Uint32 c = (((dp >> sh) & 0xFF) * keep + ((sp >> sh) & 0xFF) * k + 127) / 255;
+			out |= c << sh;
+		}
+		d[x] = out;
+	}
+}
+
+// Whether src's pixels can be read into dst's (both made, the same size)
+static bool edgesMatch(const Edges* src, const Edges* dst) {
+	return src && src->pic && src->s && dst->s && src->s->w == dst->s->w && src->s->h == dst->s->h;
+}
+
 // dst over black with src (NULL or not pic: black) over it at alpha a, as the GPU layers them
 static void edgesMix(Edges* dst, const Edges* src, Uint8 a, const SDL_Surface* screen) {
 	bool src_pic = src && src->pic && src->s;
@@ -127,21 +155,9 @@ static void edgesMix(Edges* dst, const Edges* src, Uint8 a, const SDL_Surface* s
 		dst->pic = false;
 		return;
 	}
-	if (src_pic && (src->s->w != dst->s->w || src->s->h != dst->s->h))
-		src_pic = false;
-	Uint32 k = a, keep = 255 - a;
-	for (int y = 0; y < dst->s->h; y++) {
-		Uint32* d = (Uint32*)((Uint8*)dst->s->pixels + y * dst->s->pitch);
-		const Uint32* s = src_pic ? (const Uint32*)((const Uint8*)src->s->pixels + y * src->s->pitch) : NULL;
-		for (int x = 0; x < dst->s->w; x++) {
-			Uint32 dp = dst->pic ? d[x] : 0, sp = s ? s[x] : 0, out = 0xFF000000u;
-			for (int sh = 0; sh < 24; sh += 8) {
-				Uint32 c = (((dp >> sh) & 0xFF) * keep + ((sp >> sh) & 0xFF) * k + 127) / 255;
-				out |= c << sh;
-			}
-			d[x] = out;
-		}
-	}
+	src_pic = edgesMatch(src, dst);
+	for (int y = 0; y < dst->s->h; y++)
+		mixRow(edgesRow(dst, y), dst->pic, src_pic ? edgesRow(src, y) : NULL, dst->s->w, a);
 	dst->pic = src_pic || (a < 255 && dst->pic);
 }
 
@@ -241,6 +257,7 @@ static void resetPicture(void) {
 	}
 	ground.pic = false;
 	ground_of.valid = false;
+	ground_rows.lazy = false;
 	ground_gen++;
 }
 
@@ -367,7 +384,8 @@ static bool pictureUploadStep(SDL_Surface* screen, HomeArtState st, SDL_Surface*
 }
 
 // The edge ground as this sprite frame composites it: the stack (or black), the target over it at alpha a (black when
-// it has none yet). Mixed again only when one of them changed.
+// it has none yet). Mixed again only when one of them changed, and then only over the rows the fades ask for
+// (groundRowsMixed).
 static void groundSprites(SDL_Surface* screen, bool to_ready, Uint8 a) {
 	if (ground_of.valid && ground_of.ver == edge_ver && ground_of.a == a && ground_of.to_ready == to_ready)
 		return;
@@ -375,18 +393,50 @@ static void groundSprites(SDL_Surface* screen, bool to_ready, Uint8 a) {
 	ground_of.ver = edge_ver;
 	ground_of.a = a;
 	ground_of.to_ready = to_ready;
-	ground.pic = false;
-	if (edge_stack.pic && edgesFor(&ground, screen)) {
-		SDL_BlendMode bm;
-		SDL_GetSurfaceBlendMode(edge_stack.s, &bm);
-		SDL_SetSurfaceBlendMode(edge_stack.s, SDL_BLENDMODE_NONE);
-		SDL_BlitSurface(edge_stack.s, NULL, ground.s, NULL);
-		SDL_SetSurfaceBlendMode(edge_stack.s, bm);
-		ground.pic = true;
-	}
-	if (a > 0 && a < 255)
-		edgesMix(&ground, to_ready ? &edge_to : NULL, a, screen);
+	bool mix = a > 0 && a < 255;
+	bool to_pic = mix && to_ready && edge_to.pic && edge_to.s;
+	ground.pic = (edge_stack.pic || to_pic) && edgesFor(&ground, screen);
+	ground_rows.lazy = true;
+	ground_rows.top = ground_rows.bottom = 0;
 	ground_gen++;
+}
+
+// Ground rows [y0, y1) as groundSprites keyed them: the stack's (or black), the target's (or black) over them at its
+// alpha while it crossfades.
+static void groundMixRows(int y0, int y1) {
+	Uint8 a = ground_of.a;
+	bool base = edgesMatch(&edge_stack, &ground), mix = a > 0 && a < 255;
+	bool to_pic = mix && ground_of.to_ready && edgesMatch(&edge_to, &ground);
+	int w = ground.s->w;
+	for (int y = y0; y < y1; y++) {
+		Uint32* d = edgesRow(&ground, y);
+		if (base)
+			memcpy(d, edgesRow(&edge_stack, y), w * 4);
+		if (mix)
+			mixRow(d, base, to_pic ? edgesRow(&edge_to, y) : NULL, w, a);
+	}
+}
+
+// Sprite mode: ground's rows [y0, y1) mixed for this ground_gen, those already mixed left as they are.
+static void groundRowsMixed(int y0, int y1) {
+	if (y0 < 0)
+		y0 = 0;
+	if (y1 > ground.s->h)
+		y1 = ground.s->h;
+	if (y0 >= y1)
+		return;
+	int t = ground_rows.top, b = ground_rows.bottom;
+	if (t >= b || y1 < t || y0 > b) { // none mixed yet, or apart from those: these alone
+		groundMixRows(y0, y1);
+		ground_rows.top = y0, ground_rows.bottom = y1;
+		return;
+	}
+	if (y0 < t)
+		groundMixRows(y0, t);
+	if (y1 > b)
+		groundMixRows(b, y1);
+	ground_rows.top = y0 < t ? y0 : t;
+	ground_rows.bottom = y1 > b ? y1 : b;
 }
 
 // st: the target's picture (its texture: pictureUploadStep). Returns whether a picture shows.
@@ -481,6 +531,7 @@ static bool drawPicture(SDL_Surface* screen, HomeArtState st, SDL_Surface* to, f
 		ground.pic = false;
 	ground_gen++;
 	ground_of.valid = false;
+	ground_rows.lazy = false;
 	return shown;
 }
 
@@ -569,10 +620,14 @@ bool CarPicture_animating(void) {
 	return busy || rows;
 }
 
-SDL_Surface* CarPicture_edges(unsigned* gen) {
+SDL_Surface* CarPicture_edges(int top, int h, unsigned* gen) {
 	if (gen)
 		*gen = ground_gen;
-	return owner && pic_on && ground.pic ? ground.s : NULL;
+	if (!(owner && pic_on && ground.pic && ground.s))
+		return NULL;
+	if (ground_rows.lazy)
+		groundRowsMixed(top, top + h);
+	return ground.s;
 }
 
 void CarPicture_quit(void) {

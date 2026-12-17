@@ -2359,10 +2359,10 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	idx++;
 	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
 		"Unselected art",
-		"How every Grid and Carousel draws the game pictures that are not selected. Row focus: the row you are on in colour, the others in grey. Full colour: every picture in colour. Greyscale: every picture but the selected one in grey. Tools, stats and text always stay in colour.",
+		"How Home's Grid and every Carousel draw the game pictures that are not selected. Row focus: the row you are on in colour, the others in grey. Full colour: every picture in colour. Greyscale: every picture but the selected one in grey. Tools, stats and text always stay in colour.",
 		unselected_art_labels, UNSELECTED_ART_COUNT, unselected_art_values, get_unselected_art, set_unselected_art,
 		reset_unselected_art);
-	appearance_items[idx].desc_short = "How Grids and Carousels draw the pictures not selected.";
+	appearance_items[idx].desc_short = "How Home's Grid and Carousels draw the pictures not selected.";
 	idx++;
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show menu animations", "Enable or disable menu animations",

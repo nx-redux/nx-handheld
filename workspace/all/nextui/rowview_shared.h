@@ -12,25 +12,11 @@
 #include "defines.h"
 #include "sdl.h"
 #include "row_model.h"
+#include "rowview.h" // the prefetch budget
 #include "tiles.h"
 #include "types.h"
 #include "view_common.h" // the timing and units both views use
 #include <stdbool.h>
-
-// Prefetch (built between frames, never forcing one): it may run through a single step's slide once the slide is this
-// far through, and stops at the caller's deadline (SDL ticks, wrap-safe).
-#define PREFETCH_SLIDE_SHARE 0.6f
-static inline bool RowView_pastDeadline(Uint32 deadline) {
-	return (Sint32)(SDL_GetTicks() - deadline) >= 0;
-}
-// A job ahead is only started when what it usually costs still fits before the deadline: a caption (its text, ~5-8 ms
-// on the Brick) or a texture upload begun with 2 ms left ran past the next frame's start, a late frame. Costs are
-// learned per kind (RowView_jobDone with the job's start ticks; a cache hit, under a ms, teaches nothing).
-typedef enum { PF_JOB_CAPTION,
-			   PF_JOB_ITEM,
-			   PF_JOB_COUNT } PrefetchJob;
-bool RowView_jobFits(Uint32 deadline, PrefetchJob job);
-void RowView_jobDone(PrefetchJob job, Uint32 t0);
 
 typedef enum { CAP_NONE,
 			   CAP_GAME } CapKind;
@@ -130,8 +116,8 @@ void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, i
 						  float sat, bool selected);
 // Item i's look made ahead (and its textures in sprite mode): a card's, or a cut-out's picture or placeholder case.
 void RowView_prefetchStackItem(const RowGeo* g, int i);
-// The game caption beside a stack: the console line over the name (the Games tab's, as the row's), the name in the
-// accent in up to 3 lines, then each info row on a line of its own, from x in a column w px wide (right: its text
+// The game caption beside a stack: the console line over the name (the all-games list's, as the row's), the name in
+// the accent in up to 3 lines, then each info row on a line of its own, from x in a column w px wide (right: its text
 // against the column's end), centred on cy and kept inside the body (body_top, body_h). One cached surface.
 void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
 							 int body_top, int body_h, bool right);

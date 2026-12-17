@@ -21,6 +21,10 @@ void Home_render(SDL_Surface* screen, int lastScreen);
 // GameList_switchTab. SELECT, START, L1/R1 and the rest return false for the root's own handlers.
 bool Home_handleInput(unsigned long now, bool* dirty);
 bool Home_animating(void); // the Grid's scroll and crossfade, the Carousel's slide (one settled frame after each)
+// Between frames (GameList_prefetchIdle): the Carousel's next step either way made ahead until `deadline` (SDL ticks):
+// the selection's caption when an older one stood in, the neighbours' captions, the items' looks and their textures,
+// nearest first. True while more remains; false once done, or off the Carousel (the next render starts it again).
+bool Home_prefetchStep(Uint32 deadline);
 // Data changed (pins, rescan, menu show): rebuild the layout on the next use, the focus back on the first item.
 void Home_reset(void);
 // The focused game's or tool's entry (borrowed): Continue, a pin, a shelf game, the Most played card's game, a bar

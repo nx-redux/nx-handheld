@@ -42,5 +42,4 @@ typedef enum { HOME_DIR_UP,
 			   HOME_DIR_LEFT,
 			   HOME_DIR_RIGHT } HomeDir;
 
-
 #endif
