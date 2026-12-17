@@ -1122,31 +1122,28 @@ static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surf
 	return s;
 }
 
-// The placeholder box: composed once at the selected size, no title (the caption names the game); a neighbour is that
-// scaled.
-// The case with the game's abstract plate once HomeArt has it ("PA" key); blank (NULL) while it's being made, so
-// nothing flashes in; the plain dark case ("P") when it can't be made.
-static SDL_Surface* placeholderItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
-	(void)kind;
+// The placeholder case of a game without a picture, fitted in a cut-out's place w x h px (its slot's width at its drawn
+// height, or a left-anchored place), no title (the caption names the game): with the game's abstract plate once
+// HomeArt has it ("PA" key); blank (NULL) while it's being made, so nothing flashes in; the plain dark case ("P") when
+// it can't be made.
+static SDL_Surface* placeholderCase(Entry* e, int w, int h) {
 	char key[ITEM_KEY];
 	SDL_Surface* full;
-	snprintf(key, sizeof(key), "PA|%d|%d|%s", g->full_w, g->full_h, e->path);
+	snprintf(key, sizeof(key), "PA|%d|%d|%s", w, h, e->path);
 	if (itemFind(key, &full))
-		return side ? sideCopy(key, full, g->sz.scale) : full;
+		return full;
 	int bw, bh;
-	placeholderBox(g->full_w, g->full_h, &bw, &bh);
+	placeholderBox(w, h, &bw, &bh);
 	SDL_Surface* plate = NULL;
 	HomeArtState st = bw > 0 && bh > 0 ? HomeArt_boxPlaceholder(e->path, bw, bh, &plate) : HOMEART_NONE;
 	if (st == HOMEART_LOADING)
 		return NULL;
-	if (st == HOMEART_READY && plate) {
-		full = itemStore(key, buildPlaceholder(g->full_w, g->full_h, 1.0f, plate));
-		return side ? sideCopy(key, full, g->sz.scale) : full;
-	}
-	snprintf(key, sizeof(key), "P|%d|%d|%s", g->full_w, g->full_h, e->path);
+	if (st == HOMEART_READY && plate)
+		return itemStore(key, buildPlaceholder(w, h, 1.0f, plate));
+	snprintf(key, sizeof(key), "P|%d|%d|%s", w, h, e->path);
 	if (!itemFind(key, &full))
-		full = itemStore(key, buildPlaceholder(g->full_w, g->full_h, 1.0f, NULL));
-	return side ? sideCopy(key, full, g->sz.scale) : full;
+		full = itemStore(key, buildPlaceholder(w, h, 1.0f, NULL));
+	return full;
 }
 
 ///////////////////////////////////////
@@ -1198,11 +1195,6 @@ static void drawBackdropItem(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 
 ///////////////////////////////////////
 // The caption
-
-typedef struct {
-	InfoSeg segs[3];
-	int n;
-} SegRow;
 
 // A neighbour's (its caption made ahead) asks behind the selection's request (GameInfo_prefetch), never displacing it.
 static int gameSegments(Entry* e, InfoSeg segs[3]) {
@@ -2295,20 +2287,9 @@ static void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCapt
 
 // The items within reach of pos into order, far to near (the selection lands on top); their count.
 static int farToNear(float pos, int n, float reach, int order[CAR_ORDER_MAX]) {
-	int first, last, count = 0;
+	int first, last;
 	Car_window(pos, n, reach, &first, &last);
-	for (int i = first; i <= last && count < CAR_ORDER_MAX; i++)
-		order[count++] = i;
-	for (int a = 0; a < count; a++) {
-		for (int b = a + 1; b < count; b++) {
-			if (fabsf(order[b] - pos) > fabsf(order[a] - pos)) {
-				int t = order[a];
-				order[a] = order[b];
-				order[b] = t;
-			}
-		}
-	}
-	return count;
+	return Car_farToNear(pos, first, last, order, CAR_ORDER_MAX);
 }
 
 // The card row at pos, the selection sel: the cards far to near (the selection lands on top), the edge fades, the
@@ -2460,7 +2441,8 @@ static bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 
 static struct {
 	float* aspect; // per index: its picture's width over its height; 0 until known (its kind's usual one)
-	float* w;	   // per index: its drawn width at full size this frame (dp)
+	float* extent; // per index: its drawn size along the row this frame at full size (dp): a row's width, a vertical
+				   // stack's height
 	int cap, n, art;
 	unsigned top, gen;
 } cut;
@@ -2477,7 +2459,7 @@ static Uint32 cutMemoKey(int art, const char* path) {
 
 static void cutFree(void) {
 	free(cut.aspect);
-	free(cut.w);
+	free(cut.extent);
 	memset(&cut, 0, sizeof(cut));
 }
 
@@ -2489,9 +2471,9 @@ static bool cutSync(int n, int art) {
 		float* a = realloc(cut.aspect, sizeof(float) * n);
 		if (a)
 			cut.aspect = a;
-		float* w = a ? realloc(cut.w, sizeof(float) * n) : NULL;
+		float* w = a ? realloc(cut.extent, sizeof(float) * n) : NULL;
 		if (w)
-			cut.w = w;
+			cut.extent = w;
 		if (!a || !w) {
 			cutFree();
 			return false;
@@ -2574,10 +2556,10 @@ static void cutLayout(RowGeo* g, int n) {
 	float narrowest = c->lp.sel_w;
 	for (int i = 0; i < n; i++) {
 		float h;
-		cutSize(g, i, &cut.w[i], &h);
-		narrowest = fminf(narrowest, cut.w[i]);
+		cutSize(g, i, &cut.extent[i], &h);
+		narrowest = fminf(narrowest, cut.extent[i]);
 	}
-	c->reach = c->left ? CarLeft_cutOutReach(&c->lp, narrowest) : Cut_reach(&c->slot.g, cut.w, n, g->cx / pxPerDp());
+	c->reach = c->left ? CarLeft_cutOutReach(&c->lp, narrowest) : Cut_reach(&c->slot.g, cut.extent, n, g->cx / pxPerDp());
 }
 
 // Whether item i lies in view with the row at pos (any of its place inside the body's width, by the shapes laid out
@@ -2585,16 +2567,16 @@ static void cutLayout(RowGeo* g, int n) {
 // past what the box-art pool holds, doesn't evict the ones on screen.
 static bool cutInView(const RowGeo* g, int i, float pos, int n) {
 	const CarRowGeo* c = &g->car;
-	if (!cut.w || i < 0 || i >= n || n > cut.n)
+	if (!cut.extent || i < 0 || i >= n || n > cut.n)
 		return false;
 	if (c->left)
-		return CarLeft_cutOutVisible(&c->lp, i, pos, cut.w, n);
+		return CarLeft_cutOutVisible(&c->lp, i, pos, cut.extent, n);
 	float d = (float)i - pos;
 	if (!(Cut_alpha(d, c->reach) > 0.0f))
 		return false;
 	float pd = pxPerDp(), body_w = 2 * g->cx / pd;
-	float half = cut.w[i] * Car_sideScale(&c->slot.g, fabsf(d)) / 2;
-	float cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.w, n);
+	float half = cut.extent[i] * Car_sideScale(&c->slot.g, fabsf(d)) / 2;
+	float cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.extent, n);
 	return cx + half > 0 && cx - half < body_w;
 }
 
@@ -2669,12 +2651,12 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 	if (c->left) {
 		scale = CarLeft_scale(&c->lp, d);
 		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
-		cx = CarLeft_cutOutLeft(&c->lp, i, pos, cut.w, n) + w * scale / 2;
+		cx = CarLeft_cutOutLeft(&c->lp, i, pos, cut.extent, n) + w * scale / 2;
 		cy = BAR_DP + CarLeft_cutOutTop(&c->lp, d, h) + h * scale / 2;
 	} else {
 		alpha = Cut_alpha(d, c->reach);
 		scale = Car_sideScale(&c->slot.g, fabsf(d));
-		cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.w, n);
+		cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.extent, n);
 		// every item stepped down from the selection as the cards are, from the slot's centre
 		cy = BAR_DP + Car_sideTop(sel_top, c->slot.row_h, scale) + c->slot.row_h / 2;
 	}
@@ -2687,10 +2669,7 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 		float k = aw > 0 ? scale * w * pd / aw : scale; // drawn at its place's width
 		cutPictureAt(screen, s, gen, (int)(cx * pd + 0.5f), (int)((cy + floor_dy * scale) * pd + 0.5f), k, alpha, sat);
 	} else if (!loading) { // the case of the placeholder's shape, fitted in the item's place
-		RowGeo pg = *g;
-		pg.full_w = dpToPx(c->left ? w : c->slot.g.w);
-		pg.full_h = dpToPx(h);
-		SDL_Surface* ph = placeholderItem(&pg, e, kind, false);
+		SDL_Surface* ph = placeholderCase(e, dpToPx(c->left ? w : c->slot.g.w), dpToPx(h));
 		if (ph)
 			blitCentred(screen, ph, (int)(cx * pd + 0.5f), (int)(cy * pd + 0.5f), scale,
 						(Uint8)(alpha * 255.0f + 0.5f), 255);
@@ -2704,8 +2683,8 @@ static void cutFades(SDL_Surface* screen, const RowGeo* g, int n, float pos, flo
 	const CarRowGeo* c = &g->car;
 	if (c->left) {
 		int t = dpToPx(BAR_DP + CarLeft_rowTop(&c->lp)), b = dpToPx(BAR_DP + CarLeft_selBottom(&c->lp));
-		CarDraw_edgeFades(screen, t, b - t, CarLeft_cutOutMoreBefore(&c->lp, pos, cut.w, n),
-						  CarLeft_cutOutMoreAfter(&c->lp, pos, cut.w, n), sprite_mode);
+		CarDraw_edgeFades(screen, t, b - t, CarLeft_cutOutMoreBefore(&c->lp, pos, cut.extent, n),
+						  CarLeft_cutOutMoreAfter(&c->lp, pos, cut.extent, n), sprite_mode);
 		return;
 	}
 	const CutRow* r = &c->slot;
@@ -2779,10 +2758,7 @@ static void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
 	} else if (!loading) {
 		float w, h;
 		cutSize(g, i, &w, &h);
-		RowGeo pg = *g;
-		pg.full_w = dpToPx(g->car.left ? w : g->car.slot.g.w);
-		pg.full_h = dpToPx(h);
-		prefetchTexture(placeholderItem(&pg, e, k, false), sprites);
+		prefetchTexture(placeholderCase(e, dpToPx(g->car.left ? w : g->car.slot.g.w), dpToPx(h)), sprites);
 	}
 }
 
@@ -2836,9 +2812,9 @@ const float* RowView_stackCutHeights(const RowGeo* g, int n, int ask_first, int 
 	}
 	for (int i = 0; i < n; i++) {
 		float w;
-		stackCutSize(g, i, &w, &cut.w[i]);
+		stackCutSize(g, i, &w, &cut.extent[i]);
 	}
-	return cut.w;
+	return cut.extent;
 }
 
 void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, int cy, float scale, float alpha,
@@ -2858,9 +2834,7 @@ void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, i
 		float aw = (float)(s->w - 2 * ox);
 		cutPictureAt(screen, s, gen, cx, cy, aw > 0 ? scale * w * pxPerDp() / aw : scale, alpha, sat);
 	} else if (!loading) { // the case of the placeholder's shape, fitted in the slot's width at its drawn height
-		RowGeo pg = *g;
-		pg.full_h = dpToPx(h);
-		SDL_Surface* ph = placeholderItem(&pg, e, kind, false);
+		SDL_Surface* ph = placeholderCase(e, g->full_w, dpToPx(h));
 		if (ph)
 			blitCentred(screen, ph, cx, cy, scale, (Uint8)(alpha * 255.0f + 0.5f), 255);
 	}
@@ -2888,9 +2862,7 @@ void RowView_prefetchStackItem(const RowGeo* g, int i) {
 	} else if (!loading) {
 		float w, h;
 		stackCutSize(g, i, &w, &h);
-		RowGeo pg = *g;
-		pg.full_h = dpToPx(h);
-		prefetchTexture(placeholderItem(&pg, e, k, false), sprites);
+		prefetchTexture(placeholderCase(e, g->full_w, dpToPx(h)), sprites);
 	}
 }
 
@@ -3074,18 +3046,8 @@ static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float
 	// far to near (the largest d first), so the centre lands on top
 	int first, last;
 	Row_visibleRange(n, pos, &first, &last);
-	int order[16], count = 0;
-	for (int i = first; i <= last && count < 16; i++)
-		order[count++] = i;
-	for (int a = 0; a < count; a++) {
-		for (int b = a + 1; b < count; b++) {
-			if (fabsf(order[b] - pos) > fabsf(order[a] - pos)) {
-				int t = order[a];
-				order[a] = order[b];
-				order[b] = t;
-			}
-		}
-	}
+	int order[16];
+	int count = Car_farToNear(pos, first, last, order, 16);
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
 		RowItem it = Row_item(&g.sz, kind, (float)i, pos);

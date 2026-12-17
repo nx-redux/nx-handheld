@@ -79,12 +79,6 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // The gap between neighbouring Horizontal Tools and Collections items (content-sized), times Row_sizes' (2026-10-07: 2x
 // on the Brick).
 #define CAROUSEL_ITEM_GAP_K ((TextPx){2, 2, 1})
-// A game list's Carousel: the game's name and its info rows in the caption under the row (2026-10-07: the name 46,
-// then 43, then 40; the info Home's stats' 33, was 36). 0 keeps the UI scale's (CAPTION_NAME_SP 18 sp,
-// CAPTION_INFO_SP 14 sp; beside a Vertical stack CAPTION_SIDE_NAME_SP 16 sp). The Vertical Carousel's caption beside
-// its stack and Backdrop's captions take them too (2026-10-07).
-#define TEXT_CAROUSEL_GAME_NAME ((TextPx){40, 34, 0})
-#define TEXT_CAROUSEL_GAME_INFO ((TextPx){33, 28, 26})
 // A game list's Carousel: the selected game's picture times Row_sizes', its neighbours kept at their size
 // (2026-10-07: 1.4x on the Brick).
 #define CAROUSEL_GAME_SEL_K ((TextPx){1.4f, 1.4f, 1}) // 1.1, 1.2, then 1.4

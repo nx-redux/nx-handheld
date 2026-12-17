@@ -7,7 +7,7 @@
 
 #include "gameinfo_text.h"
 
-#define ELLIPSIS "..." // as Home's cut text (GFX_truncateText) and the game lists' (InfoBand, caption_fit)
+#define ELLIPSIS "..." // as Home's cut text (GFX_truncateText) and the game lists' (InfoBand)
 #define ENSP_EM 0.5f   // the en space after "This month" (a pad: the UI font has no U+2002)
 
 int HomeStrip_lineCount(const StripInput* in) {

@@ -135,6 +135,13 @@ static void window(void) {
 	assert(last < first);
 	Car_window(9, 10, 6, &first, &last);
 	assert(first == 4 && last == 9);
+	// drawn far to near: the farthest from pos first, the nearest (the selection) last
+	int order[8];
+	int n = Car_farToNear(2.25f, 0, 5, order, 8);
+	assert(n == 6 && order[0] == 5 && order[1] == 0 && order[2] == 4 && order[3] == 1 && order[4] == 3 &&
+		   order[5] == 2);
+	assert(Car_farToNear(3, 0, 9, order, 4) == 4); // at most max, from first on
+	assert(Car_farToNear(3, 5, 4, order, 8) == 0); // none
 }
 
 static CarLeft brick_left(float aspect, float share, float side_min, float over_h) {

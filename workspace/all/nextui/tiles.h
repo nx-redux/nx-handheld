@@ -123,12 +123,6 @@ int Tiles_textBlock(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int
 // (Collections' 1.15). Returns lines × line_h.
 int Tiles_textBlockStep(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int y, int max_w, int max_lines,
 						bool camel_split, Uint8 grey, Uint8 alpha, bool shadow, int line_h);
-// Tiles_textBlock left-aligned: every line's left edge at x (the game lists' side caption, §8f.4), opaque.
-int Tiles_textBlockLeft(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
-						Uint8 grey, bool shadow);
-// ...and right-aligned: every line's right edge at x (the side caption with Vertical alignment Right).
-int Tiles_textBlockRight(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
-						 Uint8 grey, bool shadow);
 // Tiles_textBlock in colour c (opaque), aligned by align: -1 every line's left edge at x, 0 centred on x, 1 its right
 // edge at x (a Carousel caption's name in the accent).
 int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,

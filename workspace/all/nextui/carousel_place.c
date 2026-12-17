@@ -152,6 +152,22 @@ void Car_window(float pos, int count, float reach, int* first, int* last) {
 	*last = (int)clampf((int)ceilf(pos + reach) - 1, 0, count - 1);
 }
 
+int Car_farToNear(float pos, int first, int last, int* order, int max) {
+	int count = 0;
+	for (int i = first; i <= last && count < max; i++)
+		order[count++] = i;
+	for (int a = 0; a < count; a++) {
+		for (int b = a + 1; b < count; b++) {
+			if (fabsf(order[b] - pos) > fabsf(order[a] - pos)) {
+				int t = order[a];
+				order[a] = order[b];
+				order[b] = t;
+			}
+		}
+	}
+	return count;
+}
+
 float Car_leftPeekScale(float cap, float sel_w, float room, float min) {
 	// the fade then lies over part of a card that reads as the next game, never over a gap or a sliver
 	for (float s = cap; s >= min - 1e-4f; s -= 0.005f) {

@@ -1105,16 +1105,6 @@ int Tiles_textBlock(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int
 	return Tiles_textBlockStep(dst, f, text, cx, y, max_w, max_lines, camel_split, grey, alpha, shadow, 0);
 }
 
-int Tiles_textBlockLeft(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
-						Uint8 grey, bool shadow) {
-	return textBlockAligned(dst, f, text, x, -1, y, max_w, max_lines, false, greyColor(grey), 255, shadow, 0);
-}
-
-int Tiles_textBlockRight(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
-						 Uint8 grey, bool shadow) {
-	return textBlockAligned(dst, f, text, x, 1, y, max_w, max_lines, false, greyColor(grey), 255, shadow, 0);
-}
-
 int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,
 						 int max_lines, SDL_Color c, bool shadow) {
 	c.a = 255;

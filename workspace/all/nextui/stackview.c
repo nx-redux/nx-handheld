@@ -591,18 +591,8 @@ static void drawGameStack(SDL_Surface* screen, StackGeo* sg, int n, int sel, flo
 	gameLayout(sg, n, pos, &first, &last);
 	CarLit_select(&lit, sel, snap);
 	pictureFadeBegin(screen, sg, sprites);
-	int order[GAME_ORDER_MAX], count = 0;
-	for (int i = first; i <= last && count < GAME_ORDER_MAX; i++)
-		order[count++] = i;
-	for (int a = 0; a < count; a++) {
-		for (int b = a + 1; b < count; b++) {
-			if (fabsf(order[b] - pos) > fabsf(order[a] - pos)) {
-				int t = order[a];
-				order[a] = order[b];
-				order[b] = t;
-			}
-		}
-	}
+	int order[GAME_ORDER_MAX];
+	int count = Car_farToNear(pos, first, last, order, GAME_ORDER_MAX);
 	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true); // a game list's stack always holds the selection
 	float pd = pxPerDp();
 	GameAt at = {sg, n, pos};
@@ -650,18 +640,8 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 	// far to near (the largest d first), so the nearer item lands on top where a grown name reaches a neighbour
 	int first, last;
 	visibleRange(sg, n, pos, &first, &last);
-	int order[16], count = 0;
-	for (int i = first; i <= last && count < 16; i++)
-		order[count++] = i;
-	for (int a = 0; a < count; a++) {
-		for (int b = a + 1; b < count; b++) {
-			if (fabsf(order[b] - pos) > fabsf(order[a] - pos)) {
-				int t = order[a];
-				order[a] = order[b];
-				order[b] = t;
-			}
-		}
-	}
+	int order[16];
+	int count = Car_farToNear(pos, first, last, order, 16);
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
 		StackItem it = Stack_item(&sg->ss, (float)i, pos);
