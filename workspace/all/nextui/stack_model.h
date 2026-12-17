@@ -4,21 +4,23 @@
 #include <stdbool.h>
 
 #include "../common/nx_edge.h"
+#include "carousel_place.h" // the cards' shapes
+#include "cutout_place.h"	// the box art's and wheels' shapes
 
 // stack_model.h — the Vertical orientation's stack (LIST-LAYOUT §8f.2): the horizontal row (row_model.h) stood on end,
 // the same continuous position with offsets on Y. Geometry in dp, the d-pad's rules, and nothing else. SDL-free.
 //
-// The main-menu Carousel-Vertical (§8f.3) centres its slots; the game lists' stacks (§8f.4–6) use the side
-// arrangement: the stack left of centre, the caption to its right (landscape family only: our two screens).
+// The main-menu Carousel-Vertical (§8f.3) centres its slots; the game lists' stacks put the stack at one side and
+// the caption beside it (Stack_carouselGeom, Stack_boxGeom, Stack_wheelGeom).
 
 typedef enum { STACK_MAIN_CONSOLES, // the logo slot
 			   STACK_MAIN_COLLECTIONS,
 			   STACK_MAIN_TOOLS,				// also a Tools listing's slots in a game-list Backdrop
-			   STACK_GAME_BACKDROP,				// box art over the picture (§8f.5)
-			   STACK_GAME_CAROUSEL } StackKind; // the game tiles on black (§8f.6)
+			   STACK_GAME_BACKDROP,				// a game list's cut-outs (box art, wheels, Mix pictures)
+			   STACK_GAME_CAROUSEL } StackKind; // a game list's cards
 
 #define STACK_GUTTER_DP NX_EDGE_DP // a slot's width is held to body width − 2 · this (the side margin, 20 dp)
-#define STACK_EDGE_FADE_DP 20.0f   // to transparent at the body's top and bottom (plain-black stacks)
+#define STACK_EDGE_FADE_DP 20.0f   // to transparent at the body's top and bottom
 #define STACK_SLIDE_MS 300		   // the position's tween (UI_easeStandard), as the row's
 #define STACK_HIDE_D 4.0f		   // items fade out over 3..4 steps and are hidden from 4 on
 
@@ -38,47 +40,47 @@ typedef struct {
 // Collections min(400, ·) × 100, s 0.5, gap 14; Tools 150 × 140, s 0.6, gap 10 (dp, unscaled).
 StackSizes Stack_mainSizes(StackKind k, float body_w);
 
-// The game-list stacks' side arrangement (§8f.4, landscape family): h = round(want), w = round(h · ar), the stack's
-// centre x = round(0.32 · width), the caption's left edge cap_x = x + w/2 + 32, its right margin the 20 dp side margin.
-// The guard keeps the caption at least 40% of the width: with R = width − 20 − 32 − 0.4 · width, a w > R − gutter
-// becomes floor(R − gutter) and h = round(w / ar); x is clamped to [gutter + w/2, R − w/2]. All dp; ar = ar_w : ar_h
-// (worked in double, as the mockup's JavaScript: 234 · 340/240 = 331.5 rounds up).
-// Stack_gameSizes then gives both stacks equal side margins M = STACK_CAROUSEL_MARGIN_DP (48), held to what keeps the
-// caption at 40% of the width and never under the 20 dp side margin: the stack's left edge at M (x = M + w/2), the
-// caption's right margin M.
-#define STACK_SIDE_X_SHARE 0.32f
-#define STACK_SIDE_CAP_GAP_DP 32.0f
-#define STACK_SIDE_CAP_MARGIN_DP NX_EDGE_DP
-#define STACK_SIDE_CAP_MIN_SHARE 0.4f
-#define STACK_CAROUSEL_MARGIN_DP 48.0f // a game-list stack's left margin = its caption's right margin, at most
-#define STACK_CAPTION_LINE_GAP_DP 3.0f // between the side caption's rows
+// The game lists' stacks (landscape family only: our screens), in dp on a body body_w wide and box tall: the selected
+// item w x h, its centre cx from the body's left, the caption column from cap_x to body_w - cap_right, the neighbours'
+// scale and the gap. One margin max(gutter, round(STACK_SIDE_MARGIN_SHARE · body_w)) left of the stack and right of the
+// caption, the caption STACK_SIDE_CAP_GAP_DP past the stack and never under STACK_CAPTION_MIN_DP (the item gives way:
+// w = floor(the rest), h = round(w / its shape)); round is floor(v + 0.5). right (Vertical alignment Right): mirrored
+// about the body's middle, cx = body_w - cx and the caption's two insets swapped (its text then ends the caption gap
+// before the stack). The selection sits on the body's middle.
+#define STACK_SIDE_MARGIN_SHARE 0.1f // margin = max(gutter, round(0.1 W))
+#define STACK_SIDE_CAP_GAP_DP 32.0f	 // the stack's edge to the caption's
+#define STACK_CAPTION_MIN_DP 96.0f	 // the caption column's least width
+#define STACK_TILE_SHARE 0.55f		 // card want = clamp(0.55 box, 100, 240)
+#define STACK_TILE_MIN 100.0f
+#define STACK_BOX_SHARE 0.58f // box want = clamp(0.58 box, 110, 320), held to 0.3 W / 0.75
+#define STACK_BOX_MIN 110.0f
+#define STACK_BOX_MAX 320.0f
+#define STACK_BOX_AR 0.75f
 typedef struct {
-	float item_w, item_h; // the selected item
-	float x;			  // the stack's centre, from the screen's left
-	float cap_x, cap_w;	  // the caption's left edge and width (to the right margin)
-	bool guarded;		  // the 40% guard took the width
-	float margin;		  // the caption's right margin (dp): the 20 dp side margin, a game list's its stack's left margin
-} StackSide;
-StackSide Stack_sideGeom(float want, int ar_w, int ar_h, float width);
-// The caption's left edge on screen (px), from the drawn stack: the stack's centre cx_px + its selected item's half
-// width item_w_px / 2 + 32 dp (at pd px a dp), rounded once (Stack_round).
-int Stack_capXPx(int cx_px, int item_w_px, float pd);
-// Vertical alignment Right: the stack's centre and the caption's column mirrored about the screen's centre (px), the
-// column ending the same 32 dp short of the stack as it starts past it on the left (its text right-aligned against
-// it). start_px > 0 (Backdrop: where Left's selected box is drawn) moves the column's left edge there, so the outer
-// margin matches Left's, unless that leaves under 40% of the mirrored column's width.
-void Stack_mirrorSide(int screen_w, int* cx_px, int* cap_x_px, int* cap_w_px, int start_px);
+	float w, h, cx, cap_x, cap_right, scale, gap;
+} StackGeom;
+// Cards (scale 0.62, gap 16): the wide 340:240 card's room for want = clamp(STACK_TILE_SHARE · box, STACK_TILE_MIN,
+// 240), the card of aspect (w / h) inside it, laid out again for its own shape.
+StackGeom Stack_carouselGeom(float body_w, float box, float gutter, float aspect, bool right);
+// Box art (scale 0.5, gap 16): a STACK_BOX_AR slot for want = clamp(STACK_BOX_SHARE · box, STACK_BOX_MIN, STACK_BOX_MAX),
+// no wider than CUT_BOX_MAX_SHARE of the body; wide (a Mix picture): the cards' column wide at that height. Right: the
+// caption starts where Left's placeholder case is drawn (min(w, 0.72 h) wide, centred: real box art varies per game, the
+// case stands for it), unless that leaves the column under 40% of its mirrored width; a Mix fills its slot, so it keeps
+// the mirror.
+StackGeom Stack_boxGeom(float body_w, float box, float gutter, bool wide, bool right);
+// Wheels (scale 0.5, gap 16): a CUT_WHEEL_ASPECT slot as wide as the Landscape card's, so the logo outweighs its caption.
+StackGeom Stack_wheelGeom(float body_w, float box, float gutter, bool right);
 
-// Equal side margins M (the game lists' Carousel and Backdrop): the stack's left edge at M (x = M + w/2), the
-// caption's right margin M; M = STACK_CAROUSEL_MARGIN_DP, held to what keeps the caption at 40% of the width and
-// never under the 20 dp side margin.
-void Stack_equalMargins(StackSide* sd, float width);
-
-// A game-list stack's wanted height (dp): Backdrop clamp(0.58 · body, 110, 320), Carousel clamp(0.55 · body, 100, 240).
-float Stack_gameWant(StackKind k, float body_h);
-// A game-list stack's sizes (cap 0: the selection centred in the body) and its side geometry: Backdrop ar 3:4,
-// neighbours 0.5, gap 16; Carousel ar 340:240, neighbours 0.62, gap 16.
-StackSizes Stack_gameSizes(StackKind k, float body_h, float width, StackSide* side);
+// How far a game stack lays out at pos, in steps: one past the first neighbour each way (from the item round(pos)) whose
+// near edge is past the area's edge [top, bottom] (dp from the body's top, the selection's centre at sel_y), so the
+// stack runs into both fades and an item only appears or fades out of view; never under STACK_HIDE_D, at most
+// STACK_MAX_STEPS + 1. dy(i, ctx): item i's centre from the selection's, any index (NULL: Stack_item's); a neighbour's
+// half height is item_h × its scale / 2.
+#define STACK_MAX_STEPS 24
+float Stack_steps(const StackSizes* s, int count, float pos, float sel_y, float top, float bottom,
+				  float (*dy)(int i, void* ctx), void* ctx);
+// A card stack's item d steps out, the stack laid out to reach: opaque, fading out over the last step; 0 from reach on.
+float Stack_cardAlpha(float d, float reach);
 
 // The selected slot's centre, from the body's top: body_h/2 − cap/2.
 float Stack_selectionY(float body_h, float cap);
@@ -92,10 +94,8 @@ void Stack_padExtra(const StackSizes* s, float pad_h, float off, float clear, fl
 // size (1 → scale over the first step), its alpha (Row_slotAlpha: the frameless fade) and whether it shows (d < 4).
 // The step to neighbour 1 is h/2 + g + h·s/2 (plus extra_up above, extra_down below), then h·s + g per further step;
 // items below the selection sit a further cap · min(1, index − pos) lower.
-// darken: the game-list Carousel's black layer over a tile (Row_item's: 0.6·t up to one step, then min(0.85, 0.45 +
-// 0.15·d), toward 1 over 3..4 steps); the frameless stacks use alpha instead.
 typedef struct {
-	float dy, scale, alpha, darken, d;
+	float dy, scale, alpha, d;
 	bool visible;
 } StackItem;
 StackItem Stack_item(const StackSizes* s, float index, float pos);
@@ -118,7 +118,8 @@ typedef struct {
 } StackCount;
 StackCount Stack_countOn(float item_cy, float item_scale, float drawn_h, float gap, float d);
 
-// The edge fade's opacity at y (from the body's top): 0 at the top and bottom edges, rising linearly to 1 over `fade`.
+// The edge fade's opacity at y (from the body's top): 0 at the top and bottom edges, rising to 1 over `fade` on a
+// smoothstep (3t² − 2t³).
 float Stack_edgeAlpha(float y, float body_h, float fade);
 
 // The mockup's rounding (JavaScript Math.round): floor(v + 0.5), so 196.5 → 197.

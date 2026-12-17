@@ -4,13 +4,12 @@
 #include "sdl.h"
 #include <stdbool.h>
 
-// The Vertical orientation (LIST-LAYOUT §8f): the Carousel's or Backdrop's row stood on end, over the current
-// Directory `top`, driven by one eased position (stack_model.c):
+// The Vertical orientation (LIST-LAYOUT §8f): the Carousel's row stood on end, over the current Directory `top`,
+// driven by one eased position (stack_model.c):
 // - the main-menu Carousel-Vertical (§8f.3): Consoles, Collections and Tools on plain black with SP8's frameless
 //   slots (rowview_shared.h), centred, fading 20 dp to black at the body's edges;
-// - a game list's Backdrop-Vertical (§8f.5): box art over the Backdrop picture, no edge fade;
-// - a game list's Carousel-Vertical (§8f.6): the game tiles on black, darkening, with the edge fade.
-//   Both game stacks sit left of centre with the game caption to their right (§8f.4).
+// - a game list's: its cards or its cut-outs at one side, the game caption beside them, over the Backdrop picture or
+//   black, fading 20 dp into it at the body's edges.
 //
 // rowview.c delegates here while it is active (RowView_render, RowView_handleInput, RowView_animating), so the rest
 // of GameList treats it as the Carousel it is: the tab row, the hint bar and every button but the D-pad stay
@@ -31,5 +30,7 @@ bool StackView_animating(void);
 bool StackView_prefetchStep(Uint32 deadline);
 // Forget the list the position belongs to: the next frame snaps (the row drew instead, or nothing did).
 void StackView_forget(void);
+// StackView_forget, and free what the stack keeps between frames.
+void StackView_quit(void);
 
 #endif // STACKVIEW_H

@@ -30,84 +30,95 @@ StackSizes Stack_mainSizes(StackKind k, float body_w) {
 	return s;
 }
 
-static int roundD(double v) {
-	return (int)floor(v + 0.5);
-}
-
-StackSide Stack_sideGeom(float want, int ar_w, int ar_h, float width) {
-	StackSide sd = {0, 0, 0, 0, 0, false};
-	if (ar_w <= 0 || ar_h <= 0)
-		return sd;
-	double ar = (double)ar_w / ar_h;
-	int h = roundD(want), w = roundD(h * ar);
-	double R = (double)width - STACK_SIDE_CAP_MARGIN_DP - STACK_SIDE_CAP_GAP_DP - STACK_SIDE_CAP_MIN_SHARE * width;
-	if (w > R - STACK_GUTTER_DP) {
-		w = (int)floor(R - STACK_GUTTER_DP);
-		if (w < 0)
-			w = 0;
-		h = roundD(w / ar);
-		sd.guarded = true;
-	}
-	double x = roundD(STACK_SIDE_X_SHARE * width);
-	double lo = STACK_GUTTER_DP + w / 2.0, hi = R - w / 2.0;
-	if (x > hi)
-		x = hi;
-	if (x < lo)
-		x = lo;
-	sd.item_w = (float)w;
-	sd.item_h = (float)h;
-	sd.x = (float)x;
-	sd.cap_x = (float)(x + w / 2.0 + STACK_SIDE_CAP_GAP_DP);
-	sd.cap_w = (float)(width - STACK_SIDE_CAP_MARGIN_DP - (x + w / 2.0 + STACK_SIDE_CAP_GAP_DP));
-	sd.margin = STACK_SIDE_CAP_MARGIN_DP;
-	return sd;
-}
-
-int Stack_capXPx(int cx_px, int item_w_px, float pd) {
-	return Stack_round((float)cx_px + item_w_px / 2.0f + STACK_SIDE_CAP_GAP_DP * pd);
-}
-
-void Stack_mirrorSide(int screen_w, int* cx_px, int* cap_x_px, int* cap_w_px, int start_px) {
-	*cx_px = screen_w - *cx_px;
-	int right = screen_w - *cap_x_px; // the column's right end, 32 dp short of the stack
-	*cap_x_px = right - *cap_w_px;
-	if (start_px > *cap_x_px && right - start_px >= 0.4f * *cap_w_px)
-		*cap_x_px = start_px;
-	*cap_w_px = right - *cap_x_px;
-}
-
 static float clampf(float v, float lo, float hi) {
 	return v < lo ? lo : (v > hi ? hi : v);
 }
 
-void Stack_equalMargins(StackSide* sd, float width) {
-	// the stack's left = the caption's right, 48 dp where the caption keeps 40% of the width with it, less (never
-	// under the side margin) where it wouldn't
-	double room = (double)width - sd->item_w - STACK_SIDE_CAP_GAP_DP - STACK_SIDE_CAP_MIN_SHARE * width;
-	double m = room / 2 < STACK_CAROUSEL_MARGIN_DP ? room / 2 : STACK_CAROUSEL_MARGIN_DP;
-	if (m < STACK_GUTTER_DP)
-		m = STACK_GUTTER_DP;
-	double x = m + sd->item_w / 2.0;
-	sd->x = (float)x;
-	sd->cap_x = (float)(x + sd->item_w / 2.0 + STACK_SIDE_CAP_GAP_DP);
-	sd->cap_w = (float)(width - m - sd->cap_x);
-	sd->margin = (float)m;
+static float jsRound(float v) {
+	return floorf(v + 0.5f);
 }
 
-float Stack_gameWant(StackKind k, float body_h) {
-	if (k == STACK_GAME_CAROUSEL)
-		return clampf(0.55f * body_h, 100, 240);
-	return clampf(0.58f * body_h, 110, 320);
+// The item from want and its shape ar at the body's left, its caption past it.
+static StackGeom side(float body_w, float gutter, float want, float ar, float scale, float gap) {
+	float h = jsRound(want), w = jsRound(h * ar);
+	float margin = maxf(gutter, jsRound(STACK_SIDE_MARGIN_SHARE * body_w));
+	float most = body_w - STACK_CAPTION_MIN_DP - 2 * margin - STACK_SIDE_CAP_GAP_DP;
+	if (w > most) {
+		w = maxf(1, floorf(most));
+		h = jsRound(w / ar);
+	}
+	float x = margin + w / 2;
+	return (StackGeom){w, h, x, x + w / 2 + STACK_SIDE_CAP_GAP_DP, margin, scale, gap};
 }
 
-StackSizes Stack_gameSizes(StackKind k, float body_h, float width, StackSide* side) {
-	bool carousel = k == STACK_GAME_CAROUSEL;
-	StackSide sd = Stack_sideGeom(Stack_gameWant(k, body_h), carousel ? 340 : 3, carousel ? 240 : 4, width);
-	Stack_equalMargins(&sd, width);
-	if (side)
-		*side = sd;
-	StackSizes s = {sd.item_w, sd.item_h, carousel ? 0.62f : 0.5f, 16, 0};
-	return s;
+static StackGeom aligned(StackGeom g, float body_w, bool right) {
+	if (right) {
+		float cap_x = g.cap_x;
+		g.cx = body_w - g.cx;
+		g.cap_x = g.cap_right;
+		g.cap_right = cap_x;
+	}
+	return g;
+}
+
+StackGeom Stack_carouselGeom(float body_w, float box, float gutter, float aspect, bool right) {
+	float want = clampf(STACK_TILE_SHARE * box, STACK_TILE_MIN, CAR_SPEC_H);
+	StackGeom g = side(body_w, gutter, want, CAR_ASPECT_WIDE, CAR_SPEC_SCALE, CAR_SPEC_GAP);
+	if (aspect > 0) {
+		float w, h;
+		Car_cardInRoom(g.w, g.h, aspect, &w, &h);
+		g = side(body_w, gutter, h, aspect, CAR_SPEC_SCALE, CAR_SPEC_GAP);
+	}
+	return aligned(g, body_w, right);
+}
+
+#define STACK_CUT_SCALE 0.5f
+#define STACK_CUT_GAP 16.0f
+#define STACK_RIGHT_CAPTION_KEEP 0.4f // Right: the box margin only while the caption keeps this of its mirrored width
+
+StackGeom Stack_boxGeom(float body_w, float box, float gutter, bool wide, bool right) {
+	float column = Stack_carouselGeom(body_w, box, gutter, 0, false).w;
+	float height = clampf(STACK_BOX_SHARE * box, STACK_BOX_MIN, STACK_BOX_MAX);
+	float want = wide ? height : minf(height, CUT_BOX_MAX_SHARE * body_w / STACK_BOX_AR);
+	float ar = wide ? maxf(STACK_BOX_AR, column / jsRound(want)) : STACK_BOX_AR;
+	StackGeom left = side(body_w, gutter, want, ar, STACK_CUT_SCALE, STACK_CUT_GAP);
+	StackGeom g = aligned(left, body_w, right);
+	if (right && !wide) {
+		float box_left = left.cx - minf(left.w, left.h * CUT_PLACEHOLDER_ASPECT) / 2;
+		float mirrored = body_w - g.cap_right - g.cap_x;
+		if (body_w - g.cap_right - box_left >= STACK_RIGHT_CAPTION_KEEP * mirrored)
+			g.cap_x = box_left;
+	}
+	return g;
+}
+
+StackGeom Stack_wheelGeom(float body_w, float box, float gutter, bool right) {
+	float column = Stack_carouselGeom(body_w, box, gutter, CAR_ASPECT_LANDSCAPE, false).w;
+	StackGeom g = side(body_w, gutter, column / CUT_WHEEL_ASPECT, CUT_WHEEL_ASPECT, STACK_CUT_SCALE, STACK_CUT_GAP);
+	return aligned(g, body_w, right);
+}
+
+float Stack_steps(const StackSizes* s, int count, float pos, float sel_y, float top, float bottom,
+				  float (*dy)(int i, void* ctx), void* ctx) {
+	if (count <= 1 || !(bottom > top))
+		return STACK_HIDE_D;
+	int k = (int)clampf(floorf(pos + 0.5f), 0, count - 1);
+	int n = 1;
+	for (; n < STACK_MAX_STEPS; n++) {
+		float half = s->item_h * Stack_item(s, (float)n, 0).scale / 2;
+		float up = sel_y + (dy ? dy(k - n, ctx) : Stack_item(s, (float)(k - n), pos).dy);
+		float down = sel_y + (dy ? dy(k + n, ctx) : Stack_item(s, (float)(k + n), pos).dy);
+		if (!(up + half > top || down - half < bottom))
+			break;
+	}
+	return maxf(STACK_HIDE_D, n + 1.0f);
+}
+
+float Stack_cardAlpha(float d, float reach) {
+	d = fabsf(d);
+	if (d >= reach)
+		return 0;
+	return d <= reach - 1 ? 1.0f : reach - d;
 }
 
 float Stack_selectionY(float body_h, float cap) {
@@ -129,9 +140,6 @@ StackItem Stack_item(const StackSizes* s, float index, float pos) {
 	it.alpha = Row_slotAlpha(d);
 	if (s->side_alpha > 0) // Consoles: its neighbours a step dimmer than the curve, as the horizontal Carousel's
 		it.alpha *= 1 - (1 - s->side_alpha) * t;
-	it.darken = d <= 1 ? 0.60f * t : minf(0.85f, 0.45f + 0.15f * d);
-	if (d > 3) // the tiles fade toward the black ground over 3..4
-		it.darken += (1 - it.darken) * clampf(d - 3, 0, 1);
 	it.d = d;
 	it.visible = d < STACK_HIDE_D;
 	return it;
@@ -180,8 +188,8 @@ StackCount Stack_countOn(float item_cy, float item_scale, float drawn_h, float g
 float Stack_edgeAlpha(float y, float body_h, float fade) {
 	if (!(fade > 0))
 		return 1.0f;
-	float a = minf(y, body_h - y) / fade;
-	return a < 0 ? 0.0f : (a > 1 ? 1.0f : a);
+	float a = clampf(minf(y, body_h - y) / fade, 0, 1);
+	return a * a * (3 - 2 * a); // smoothstep: no line where the fade starts or ends
 }
 
 int Stack_round(float v) {

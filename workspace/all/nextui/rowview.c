@@ -8,16 +8,16 @@
 // and curves come from row_model.c (dp, host-tested), the tiles from tiles.c, the pictures from homeart.c. Everything
 // else (A, B, X, Y, L1/R1, MENU, SELECT, START, the F keys) stays on GameList_handleInput's own paths, as on Grid.
 //
-// Items are painted once per size into cached surfaces at two fixed sizes, the centre's and a neighbour's at rest,
-// and blitted: 1:1 at rest, scaled (nearest) only while an item changes size between the two. So no font, logo or
-// shape mask is ever made at a tweened size (the font, MenuArt and mask caches key on the size), and a Carousel
-// tile's darkening is a colour mod over the plain black background (the whole tile, border included).
+// Items are painted once per size into cached surfaces (a main-menu slot at two fixed sizes, the centre's and a
+// neighbour's at rest; a game card or cut-out at its selected size) and blitted: 1:1 at rest, scaled only while an item
+// changes size. So no font, logo or shape mask is ever made at a tweened size (the font, MenuArt and mask caches key on
+// the size).
 //
 // GPU sprites (RowView_beginSprites): the Consoles row and the game lists' Carousel and Backdrop rows (both
 // orientations) hand those same cached surfaces to the GPU instead of blending them into the screen. Each surface gets
 // its texture once (PLAT_textureForSurface, freed with it: freeSurf), the GPU scales it while it changes size (linear)
-// and fades it (a Carousel tile's darkening is its alpha over the black ground, and the black ground over it while it
-// crossfades its lit look), and the caption is a sprite too. The Backdrop picture leaves the CPU as well: its layers
+// and fades it (a card's last-step fade is the black ground over it, or its alpha over the picture), and the caption is
+// a sprite too. The Backdrop picture leaves the CPU as well: its layers
 // are textures of their own under the screen (PLAT_spriteAddUnder), seen through the screen's transparent body, and
 // B's fade out is a black sprite over everything. So a frame in steady motion draws nothing into the screen's body,
 // and the host uploads only the bars' rows (nextui.c). Under a context menu (it draws over the body on the screen) a
@@ -37,7 +37,6 @@
 #include "ui_message.h"
 #include "utils.h"
 
-#include "caption_fit.h"
 #include "carousel_caption.h"
 #include "carousel_draw.h"
 #include "carousel_picture.h"
@@ -51,7 +50,6 @@
 #include "home_name.h"
 #include "homeart.h"
 #include "imgloader.h" // screen
-#include "infoband.h"
 #include "launcher.h"
 #include "list_window.h"
 #include "menuart.h"
@@ -77,14 +75,10 @@
 #include <string.h>
 #include <time.h>
 
-#define SLIDE_MS 300 // the row's slide (§8b.2)
-#define ROOM_DP 4.0f // ring/shadow room above and below the row: the 3 dp ring + 1
-#define RING_DP 3.0f
+#define SLIDE_MS 300	 // the row's slide (§8b.2)
+#define ROOM_DP 4.0f	 // ring/shadow room above and below the row: the 3 dp ring + 1
 #define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
-#define CAPTION_NAME_SP 18.0f
-#define CAPTION_SIDE_NAME_SP 16.0f // beside a Vertical stack: a column, not the row's full width under it
-#define CAPTION_INFO_SP 14.0f
 
 #define TILE_W_SPEC 140.0f // the Grid tile's width: tiles.c's insets scale by tile_w / 140 (never above 1)
 #define BOX_SLOT_W_SPEC 170.0f
@@ -114,7 +108,6 @@
 
 #define ITEM_SLOTS 32				 // a neighbour is its selected-size surface plus the scaled copy (sideCopy)
 #define ITEM_KEY (2 * MAX_PATH + 96) // the path and the drawn name both fit
-#define CAPTION_KEY 1024
 
 // The row's position (items): eases from pos_from to pos_to.
 static float pos_from = 0, pos_to = 0;
@@ -178,38 +171,15 @@ static struct {
 	Tween glide, fade;
 } cnt = {.sel = -1};
 
-// The caption under the row (or beside a Vertical stack), rebuilt only when its text or look changes. A few are kept
-// (the selection's and the neighbours' made ahead between frames, RowView_prefetchStep): composing one (its name's
-// text and shadow, the info line) took ~5-10 ms on the Brick, a late frame on every step of a held D-pad when made in
-// the frame. `caption` is the one captionSurface last returned.
-#define CAPTION_SLOTS 4
-typedef struct {
-	char key[CAPTION_KEY];
-	SDL_Surface* s;
-	SDL_Rect ink;  // the part with any alpha: only it is blitted (the rest of the block is clear)
-	int content_h; // the lines' height as laid out (px; ≤ the surface's)
-	unsigned stamp;
-	bool used; // the key is set (s may be NULL: a remembered empty or failed one, not made again every frame)
-} CaptionSlot;
-static CaptionSlot caption_slots[CAPTION_SLOTS];
-static unsigned caption_clock = 0;
-static CaptionSlot* cap_cur = &caption_slots[0];
-#define caption (*cap_cur)
 // A frame's caption may be a kept one of the same game and look whose info rows are older (sprite mode: the play time
 // or trophies landing after the selection did would otherwise make the caption in that frame, a late one): it shows
 // for a frame or two while the new one is made between frames (cap_refresh), then a redraw shows it (cap_redraw).
-static bool cap_allow_stale = false, cap_refresh = false, cap_redraw = false;
+static bool cap_refresh = false, cap_redraw = false;
 static Uint32 cap_refresh_at = 0;	// when the older one first stood in: past CAP_STALE_MS the frame makes it after all
 static Uint32 cap_refresh_look = 0; // whose (the hash of its key up to the name: the game and look) cap_refresh_at is
 #define CAP_STALE_MS 250
 
-static void captionsClear(void) {
-	for (int i = 0; i < CAPTION_SLOTS; i++)
-		if (caption_slots[i].s)
-			GFX_freeSurfaceAndTexture(caption_slots[i].s);
-	memset(caption_slots, 0, sizeof(caption_slots));
-	caption_clock = 0;
-	cap_cur = &caption_slots[0];
+static void captionsClear(void) { // the captions themselves are carousel_draw.c's
 	cap_refresh = cap_redraw = false;
 }
 
@@ -527,7 +497,7 @@ static void bodyFill(SDL_Surface* screen, BodyFill want, int lastScreen) {
 }
 
 // A 1x1 opaque black surface, its texture stretched by the GPU wherever black goes over (or under) the sprites: a
-// Carousel tile's darkening while it crossfades, the picture's black, B's fade out.
+// card fading into the black ground, B's fade out.
 static SDL_Surface* black_px = NULL;
 
 static SDL_Texture* blackTexture(void) {
@@ -662,58 +632,6 @@ static void itemsClear(void) {
 	memset(items, 0, sizeof(items));
 	item_clock = 0;
 	logoNamesClear();
-}
-
-///////////////////////////////////////
-// Carousel tiles
-
-// The tile for item `e` at w×h px, plain (lit false) or lit, with its ring room around it. A game's screenshot is
-// requested at the centre size for both sizes (one cache entry per game; the side tile scales it down once).
-static SDL_Surface* carouselTile(const RowGeo* g, Entry* e, TileKind kind, int w, int h, bool lit) {
-	SDL_Surface* pic = NULL;
-	int state = 0;
-	unsigned gen = 0;
-	if (kind == TILE_GAME) {
-		HomeArtState st = HomeArt_pin(e->path, g->full_w, g->full_h, 0, &pic); // valid until the next HomeArt_*
-		gen = HomeArt_lastGen();											   // changes after HomeArt_forget (Fetch art), so a re-decoded art misses the cache
-		state = st == HOMEART_READY && pic ? 2 : (st == HOMEART_LOADING ? 1 : 0);
-	}
-	char key[ITEM_KEY];
-	// the lit look's fill (a tool) is in the accent, its content in its ink
-	SDL_Color ac = lit ? UI_accent() : (SDL_Color){0, 0, 0, 0};
-	SDL_Color ink = lit ? UI_onAccent() : (SDL_Color){0, 0, 0, 0};
-	snprintf(key, sizeof(key), "C|%d|%d|%d|%d|%02x%02x%02x%02x%02x%02x|%d|%u|%s|%s", w, h, (int)kind, lit, ac.r,
-			 ac.g, ac.b, ink.r, ink.g, ink.b, state, gen, e->path, View_displayName(e));
-	SDL_Surface* s;
-	if (itemFind(key, &s))
-		return s;
-
-	int ring = NX_DPF(RING_DP) + 1;
-	s = newSurface(w + 2 * ring, h + 2 * ring, false);
-	if (s) {
-		// composed on the Carousel's plain black ground, so the whole surface is opaque: drawn by a copy (or the
-		// darkening's lerp toward the black under it), and stretched without blending while it changes size
-		SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 0, 0, 0, 255));
-		SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
-		char logo[MAX_PATH];
-		float tile_dp = w / pxPerDp();
-		TileSpec t = {.kind = kind, .name = View_displayName(e), .carousel = true};
-		t.scale = tile_dp / TILE_W_SPEC > 1.0f ? 1.0f : tile_dp / TILE_W_SPEC;
-		if (kind == TILE_LOGO)
-			t.logo_file = entryLogoFile(e, logo, sizeof(logo));
-		else if (kind == TILE_TOOL)
-			t.icon_file = toolIconFile(e, t.name);
-		else if (kind == TILE_GAME) {
-			if (state == 2)
-				t.picture = pic; // its screenshot, or its abstract picture (HomeArt_pin's fallback)
-			else
-				t.kind = TILE_TITLE; // none at all (HomeArt couldn't make one): a title tile
-			if (state == 1)
-				t.name = NULL; // still loading: the black base only
-		}
-		Tiles_draw(s, (SDL_Rect){ring, ring, w, h}, &t, lit ? 1.0f : 0.0f);
-	}
-	return itemStore(key, s);
 }
 
 ///////////////////////////////////////
@@ -1247,7 +1165,7 @@ static void drawRested(SDL_Surface* screen, SDL_Surface* (*get)(const RowGeo*, E
 		blitCentred(screen, get(g, e, kind, false), cx, cy, s, a, 255);
 }
 
-// An opaque Carousel tile surface into dst's rect r at alpha a: 1:1 (UI_blitOpaque: a copy, or the lerp toward
+// An opaque card surface into dst's rect r at alpha a: 1:1 (UI_blitOpaque: a copy, or the lerp toward
 // what's under it), or stretched (nearest, no blending: SDL's fast stretch) straight into dst at full alpha, or via
 // the scratch for a partial alpha.
 static void drawTileSurface(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a) {
@@ -1268,223 +1186,9 @@ static void drawTileSurface(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a)
 	UI_blitOpaque(tmp, NULL, 0, 0, r.w, r.h, dst, r.x, r.y, a);
 }
 
-// A Carousel game tile as GPU sprites (sprite mode), no composed look: composing one (Tiles_draw: the rounded base,
-// border) cost 9-13 ms on the Brick, and a held D-pad brings several new tiles in per step. The picture (HomeArt_pin's,
-// at the centre size) is drawn square, grey (its drained copy) with the colour one fading in over it as it lights, the
-// black corner mask rounding it on the black ground and the edge over it, all at the darkening (over black: the same
-// lerp the composed tile had). No ring: the colour marks the selection. The overlays are made once per tile size (the
-// centre's and a neighbour's; an item changing size scales the centre's), as the Grid's (gridview.c drawGameSprites).
-typedef struct {
-	int w, h;
-	SDL_Surface *mask, *border;
-	unsigned stamp;
-	bool built; // made for w x h (NULL: a remembered failure, not made every frame)
-} TileOverlays;
-static TileOverlays tile_ov[2];
-static unsigned tile_ov_clock = 0;
-
-static void tileOverlaysClear(void) {
-	for (int i = 0; i < 2; i++) {
-		GFX_freeSurfaceAndTexture(tile_ov[i].mask);
-		GFX_freeSurfaceAndTexture(tile_ov[i].border);
-	}
-	memset(tile_ov, 0, sizeof(tile_ov));
-}
-
-static TileOverlays* tileOverlays(int w, int h) {
-	TileOverlays* o = NULL;
-	for (int i = 0; i < 2 && !o; i++)
-		if (tile_ov[i].built && tile_ov[i].w == w && tile_ov[i].h == h)
-			o = &tile_ov[i];
-	if (!o) {
-		o = tile_ov[0].stamp <= tile_ov[1].stamp ? &tile_ov[0] : &tile_ov[1];
-		GFX_freeSurfaceAndTexture(o->mask);
-		GFX_freeSurfaceAndTexture(o->border);
-		memset(o, 0, sizeof(*o));
-		o->w = w, o->h = h;
-		o->built = true;
-		o->mask = Tiles_cornerMask(w, h);
-		o->border = Tiles_borderOverlay(w, h);
-	}
-	o->stamp = ++tile_ov_clock;
-	if (!o->mask)
-		return NULL;
-	return o;
-}
-
-// False when the tile has no picture to show (HomeArt couldn't make one): the composed title tile draws instead.
-static bool carouselGameSprites(SDL_Surface* screen, const RowGeo* g, Entry* e, int cx, int cy, float scale, Uint8 c,
-								float lit) {
-	SDL_Surface* pic = NULL;
-	HomeArtState st = HomeArt_pin(e->path, g->full_w, g->full_h, 0, &pic); // valid until the next HomeArt_*
-	unsigned gen = HomeArt_lastGen();
-	bool ready = st == HOMEART_READY && pic;
-	if (!ready && st != HOMEART_LOADING)
-		return false;
-	bool side = fabsf(scale - g->sz.scale) < SCALE_EPS;
-	bool exact = fabsf(scale - 1.0f) < SCALE_EPS;
-	int w = side ? g->side_w : (exact ? g->full_w : (int)(g->full_w * scale + 0.5f));
-	int h = side ? g->side_h : (exact ? g->full_h : (int)(g->full_h * scale + 0.5f));
-	if (w <= 0 || h <= 0)
-		return true;
-	// the overlays at this rest size, or the centre size's scaled while the item changes size
-	TileOverlays* o = tileOverlays(side ? g->side_w : g->full_w, side ? g->side_h : g->full_h);
-	SDL_Rect r = {cx - w / 2, cy - h / 2, w, h};
-	// unselected, its drained copy (grey at 25%); the colour fading in over it as it lights
-	SDL_Surface* grey = ready && lit < 1.0f ? HomeArt_drained(pic, gen, HOMEART_DRAIN_LEVEL) : NULL;
-	if (ready && !uploadAllowed(lit > 0.0f || !grey ? pic : grey, lit >= 1.0f))
-		ready = false; // its texture next frame: the black base and border meanwhile, as while it loads
-	if (ready && grey && !uploadAllowed(grey, lit >= 1.0f))
-		grey = NULL; // the colour one alone at its lit amount meanwhile
-	if (ready && grey)
-		surfaceSprite(screen, grey, NULL, r, c);
-	if (ready && (lit > 0.0f || !grey))
-		surfaceSprite(screen, pic, NULL, r, grey ? (int)(lit * c + 0.5f) : c);
-	if (o && ready)
-		surfaceSprite(screen, o->mask, NULL, r, 255); // black corners over the black ground
-	if (o && o->border)								  // the edge, on both looks
-		surfaceSprite(screen, o->border, NULL, r, (int)(Tiles_borderAlpha() * c / 255.0f + 0.5f));
-	return true;
-}
-
-// The same tile's pieces made ahead (between frames): the picture requested and uploaded, the overlays at its size.
-static void carouselGameWarm(const RowGeo* g, Entry* e, bool side) {
-	SDL_Surface* pic = NULL;
-	if (HomeArt_pin(e->path, g->full_w, g->full_h, 0, &pic) == HOMEART_READY && pic) {
-		SDL_Surface* grey = HomeArt_drained(pic, HomeArt_lastGen(), HOMEART_DRAIN_LEVEL);
-		PLAT_textureForSurface(pic);
-		if (grey)
-			PLAT_textureForSurface(grey);
-	}
-	TileOverlays* o = tileOverlays(side ? g->side_w : g->full_w, side ? g->side_h : g->full_h);
-	if (o) {
-		PLAT_textureForSurface(o->mask);
-		if (o->border)
-			PLAT_textureForSurface(o->border);
-	}
-}
-
-// A Carousel tile centred on (cx, cy): the side one 1:1 at rest; while it changes size, the plain look with the lit
-// one fading in over it, both from the centre size. The darkening is the lerp toward the black ground under the tile
-// (the tiles are opaque and never overlap: the gap between them stays `gap` through the slide, on X or on Y).
-// Sprite mode: the same surfaces as sprites over the black ground, the GPU scaling the centre size (linear). At rest
-// the darkening is the tile's own alpha (over black, the same lerp); while it changes size the plain and lit looks
-// crossfade at full strength and the black ground goes over them at the darkening (what UI_dimRect does here).
-static void drawCarouselItem(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy,
-							 float scale, float darken, float d) {
-	if (kind == TILE_GAME || kind == TILE_TITLE)
-		darken = Row_drainedDarken(d); // its plain look's grey dims it: no shade over it but the far fade
-	Uint8 c = (Uint8)(255.0f * (1.0f - darken) + 0.5f);
-	if (c == 0)
-		return; // black on black
-	float lit = 1.0f - (d < 1.0f ? d : 1.0f);
-	if (sprite_mode && kind == TILE_GAME && carouselGameSprites(screen, g, e, cx, cy, scale, c, lit))
-		return;
-	if (fabsf(scale - g->sz.scale) < SCALE_EPS) {
-		SDL_Surface* s = carouselTile(g, e, kind, g->side_w, g->side_h, false);
-		SDL_Rect r = s ? (SDL_Rect){cx - s->w / 2, cy - s->h / 2, s->w, s->h} : (SDL_Rect){0, 0, 0, 0};
-		if (s && sprite_mode)
-			surfaceSprite(screen, s, NULL, r, c);
-		else if (s)
-			drawTileSurface(screen, s, r, c);
-		return;
-	}
-	SDL_Surface* plain = lit < 1.0f - SCALE_EPS ? carouselTile(g, e, kind, g->full_w, g->full_h, false) : NULL;
-	SDL_Surface* lit_s = lit > SCALE_EPS ? carouselTile(g, e, kind, g->full_w, g->full_h, true) : NULL;
-	SDL_Surface* any = lit_s ? lit_s : plain;
-	if (!any)
-		return;
-	bool exact = fabsf(scale - 1.0f) < SCALE_EPS;
-	int w = exact ? any->w : (int)(any->w * scale + 0.5f);
-	int h = exact ? any->h : (int)(any->h * scale + 0.5f);
-	SDL_Rect r = {cx - w / 2, cy - h / 2, w, h};
-	if (sprite_mode) {
-		surfaceSprite(screen, plain, NULL, r, 255);
-		surfaceSprite(screen, lit_s, NULL, r, plain ? (int)(lit * 255.0f + 0.5f) : 255);
-		Uint8 dim = spriteAlpha(255 - c);
-		SDL_Texture* black = dim ? blackTexture() : NULL;
-		if (black)
-			PLAT_spriteAdd(black, NULL, &r, dim, &screen->clip_rect);
-		return;
-	}
-	drawTileSurface(screen, plain, r, 255);
-	drawTileSurface(screen, lit_s, r, plain ? (int)(lit * 255.0f + 0.5f) : 255);
-	if (c < 255)
-		UI_dimRect(screen, &r, (Uint8)(255 - c));
-}
-
-// A box art at a neighbour's rest size: stretched once and kept, so a rested neighbour isn't stretched every frame.
-// Keyed by the art surface itself (HomeArt keeps a READY surface until it evicts it) and its HomeArt slot generation
-// `gen` (HomeArt_lastGen right after the HomeArt_boxart call that returned `art`).
-static SDL_Surface* sideArt(const RowGeo* g, Entry* e, SDL_Surface* art, unsigned gen) {
-	int w = (int)(art->w * g->sz.scale + 0.5f), h = (int)(art->h * g->sz.scale + 0.5f);
-	if (w <= 0 || h <= 0)
-		return NULL;
-	char key[ITEM_KEY];
-	// the gen beside the pointer: a re-decoded art (after HomeArt_forget) may reuse the old surface's address
-	snprintf(key, sizeof(key), "A|%d|%d|%p|%u|%s", w, h, (void*)art, gen, e->path);
-	SDL_Surface* s;
-	if (itemFind(key, &s))
-		return s;
-	s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (s) {
-		Uint8 oa, orr, og, ob;
-		SDL_BlendMode bm;
-		SDL_GetSurfaceAlphaMod(art, &oa);
-		SDL_GetSurfaceColorMod(art, &orr, &og, &ob);
-		SDL_GetSurfaceBlendMode(art, &bm);
-		SDL_SetSurfaceBlendMode(art, SDL_BLENDMODE_NONE);
-		SDL_SetSurfaceAlphaMod(art, 255);
-		SDL_SetSurfaceColorMod(art, 255, 255, 255);
-		SDL_BlitScaled(art, NULL, s, NULL); // the same nearest stretch blitCentred does per frame
-		SDL_SetSurfaceAlphaMod(art, oa);
-		SDL_SetSurfaceColorMod(art, orr, og, ob);
-		SDL_SetSurfaceBlendMode(art, bm);
-		SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	}
-	return itemStore(key, s);
-}
-
-// A Backdrop item d items from the row's position: a game's box art in colour on the selection, grey a step out (its
-// drained copy, full brightness, under the colour one fading in: nx-mobile's backdropSaturation).
+// A main-menu slot d items from the row's position, its mark lighting up as it reaches the selection.
 static void drawBackdropItem(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy,
 							 float scale, float alpha, float d) {
-	if (g->kind == ROW_BACKDROP_BOX) {
-		Uint8 a = (Uint8)(alpha * 255.0f + 0.5f);
-		if (kind == TILE_GAME) {
-			SDL_Surface* art = NULL;
-			// the 3D box art, or Layouts > Art type's 2D box art or wheel (else the 3D box art), fitted in the box
-			HomeArtState st = HomeArt_boxart(e->path, CFG_getCarouselArt(), g->full_w, g->full_h, &art, NULL, NULL);
-			unsigned gen = HomeArt_lastGen(); // the slot of that art: keys its stretched copy
-			if (st == HOMEART_READY && art) {
-				// the shadow padding is the same on every side: the surface's centre is the art's
-				// (sprite mode: the GPU scales the art itself, no stretched copy to make and upload)
-				float sat = 1.0f - (d < 1.0f ? d : 1.0f);
-				SDL_Surface* grey = sat < 1.0f ? HomeArt_drained(art, gen, HOMEART_GREY_LEVEL) : NULL;
-				bool rest = !sprite_mode && fabsf(scale - g->sz.scale) < SCALE_EPS;
-				if (grey) {
-					SDL_Surface* side = rest ? sideArt(g, e, grey, gen) : NULL;
-					if (side)
-						blitCentred(screen, side, cx, cy, 1.0f, a, 255);
-					else
-						blitCentred(screen, grey, cx, cy, scale, a, 255);
-					if (sat <= 0.0f)
-						return;
-					a = (Uint8)(a * sat + 0.5f);
-				}
-				SDL_Surface* side = rest ? sideArt(g, e, art, gen) : NULL;
-				if (side)
-					blitCentred(screen, side, cx, cy, 1.0f, a, 255);
-				else
-					blitCentred(screen, art, cx, cy, scale, a, 255);
-				return;
-			}
-			if (st == HOMEART_LOADING)
-				return; // blank while loading: no placeholder flashing in and out
-		}
-		drawRested(screen, placeholderItem, g, e, kind, scale, cx, cy, a);
-		return;
-	}
 	Uint8 a8 = (Uint8)(alpha * 255.0f + 0.5f);
 	RowView_setMarkLit(kind, d);
 	if (!RowView_drawConsoleLogo(screen, g, e, kind, cx, cy, scale, a8, draw_selected)) // else a GPU sprite
@@ -1511,268 +1215,6 @@ static int gameSegments(Entry* e, InfoSeg segs[3]) {
 	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
 							 info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
 							 info.has_ra ? info.next : NULL, true, segs);
-}
-
-// The caption's look: under the row (centred, in its reserve) or beside a Vertical stack (left-aligned, §8f.4; with
-// Vertical alignment Right, right-aligned against the stack).
-typedef struct {
-	int w;			// the text column (px)
-	int max_h;		// the most it may take (px): the reserve and the whole free lines under it, or the body
-	int reserve_h;	// the reserve (the row's caption room: its rows never move); 0 beside a stack
-	int name_lines; // the name's lines at most
-	int gap;		// between rows (px): 0 under the row, 3 dp beside a stack
-	bool left;		// left-aligned from the column's left edge, else centred
-	bool shadow;	// the name's dark shadow
-	bool right;		// beside a stack (left): right-aligned to the column's right edge instead
-	bool game;		// a game list's Carousel or Backdrop: its name and info per device (TEXT_CAROUSEL_GAME_*)
-} CapStyle;
-
-#define CAP_LINES (2 + CAPTION_FIT_NEXT_LINES) // info lines: time, trophy and Next's own lines
-
-static int captionMeasure(void* ctx, const char* text) {
-	return textW((TTF_Font*)ctx, text);
-}
-
-// The info rows as drawn lines: a row ending in a Next too long for the column gives Next its own lines, out of the
-// whole free lines past the reserve (caption_fit.h). Returns the line count; *h the block's height with the name's.
-// The caption's name and info sizes (sp): the row's under it; beside a stack (left) a step smaller.
-// A game list's Carousel or Backdrop (under the row, or beside its Vertical stack) per device (ui_text_sizes.h).
-static float capNameSp(const CapStyle* cs) {
-	float base = cs->left ? CAPTION_SIDE_NAME_SP : CAPTION_NAME_SP;
-	return cs->game ? carouselSp(TEXT_CAROUSEL_GAME_NAME, false, base) : base;
-}
-static float capInfoSp(const CapStyle* cs) {
-	return cs->game ? carouselSp(TEXT_CAROUSEL_GAME_INFO, false, CAPTION_INFO_SP) : CAPTION_INFO_SP;
-}
-
-static int captionLines(const CapStyle* cs, int name_h, const SegRow* rows, int nrows, SegRow* out, int* h) {
-	TTF_Font* fi = UIFont_get(capInfoSp(cs), false);
-	int ih = fi ? TTF_FontHeight(fi) : 0;
-	int n = 0, base = name_h;
-	for (int r = 0; r < nrows; r++) {
-		if (rows[r].n > 0)
-			base += (base > 0 ? cs->gap : 0) + ih;
-	}
-	int used = base > cs->reserve_h ? base : cs->reserve_h;
-	int free_lines = ih > 0 && cs->max_h > used ? (cs->max_h - used) / (ih + cs->gap) : 0;
-	int sep_w = InfoBand_separatorWidth(fi), trophy_w = InfoBand_trophyWidth(fi);
-	*h = name_h;
-	for (int r = 0; r < nrows && fi; r++) {
-		if (rows[r].n <= 0)
-			continue; // a row without data is left out
-		CaptionFitRow fit;
-		bool split = CaptionFit_split(rows[r].segs, rows[r].n, cs->w, sep_w, trophy_w, free_lines, captionMeasure, fi,
-									  &fit);
-		if (n < CAP_LINES && !(split && fit.head_n == 0)) { // (Next alone: its first line is the row's)
-			out[n] = rows[r];
-			out[n].n = split ? fit.head_n : rows[r].n;
-			n++;
-			*h += (*h > 0 ? cs->gap : 0) + ih;
-		}
-		for (int k = 0; split && k < fit.next_lines && n < CAP_LINES; k++) {
-			out[n].n = 1;
-			out[n].segs[0].kind = INFO_SEG_NEXT; // white
-			snprintf(out[n].segs[0].text, sizeof(out[n].segs[0].text), "%s", fit.next[k]);
-			n++;
-			*h += (*h > 0 ? cs->gap : 0) + ih;
-		}
-		if (split)
-			free_lines -= fit.next_lines - (fit.head_n == 0);
-	}
-	return n;
-}
-
-// path: the entry's, so an older caption stands in (cap_allow_stale) only for the same game, not another of the same
-// display name (the same title in two folders, a rename alias) with its play time or trophies
-static SDL_Surface* captionSurface(const CapStyle* cs, const char* path, const char* name, const SegRow* rows,
-								   int nrows) {
-	char key[CAPTION_KEY];
-	SDL_Color main = UI_accent(); // the name's colour (the Main color, as the selection elsewhere)
-	int n = snprintf(key, sizeof(key), "%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%02x%02x%02x|%08x|%s|", (int)FIXED_SCALE, cs->w,
-					 cs->max_h, cs->reserve_h, cs->name_lines, cs->gap, cs->left, cs->shadow, cs->right, cs->game,
-					 main.r, main.g, main.b, (unsigned)View_fnvStr(2166136261u, path), name ? name : "");
-	int look_n = n; // the key up to the name: the same game in the same look, whatever its info rows
-	for (int r = 0; r < nrows && n > 0 && (size_t)n < sizeof(key); r++) {
-		for (int i = 0; i < rows[r].n && n > 0 && (size_t)n < sizeof(key); i++)
-			n += snprintf(key + n, sizeof(key) - n, "%d:%s|", (int)rows[r].segs[i].kind, rows[r].segs[i].text);
-		if (n > 0 && (size_t)n < sizeof(key))
-			n += snprintf(key + n, sizeof(key) - n, "/");
-	}
-	CaptionSlot* victim = &caption_slots[0];
-	for (int i = 0; i < CAPTION_SLOTS; i++) {
-		CaptionSlot* c = &caption_slots[i];
-		if (c->used && strcmp(c->key, key) == 0) {
-			c->stamp = ++caption_clock;
-			cap_cur = c;
-			return c->s;
-		}
-		if (!victim->used)
-			continue; // an empty slot found first stays the pick
-		if (!c->used || c->stamp < victim->stamp)
-			victim = c;
-	}
-	Uint32 look = 0;
-	if (cap_allow_stale && look_n > 0 && (size_t)look_n < sizeof(key)) {
-		char cut = key[look_n];
-		key[look_n] = '\0';
-		look = View_fnvStr(2166136261u, key);
-		key[look_n] = cut;
-	}
-	// another game (or look) since the older one first stood in starts its own wait
-	bool waited = cap_refresh && cap_refresh_look == look && SDL_GetTicks() - cap_refresh_at > CAP_STALE_MS;
-	if (cap_allow_stale && look_n > 0 && (size_t)look_n < sizeof(key) && !waited) {
-		for (int i = 0; i < CAPTION_SLOTS; i++) {
-			CaptionSlot* c = &caption_slots[i];
-			if (c->s && strncmp(c->key, key, (size_t)look_n) == 0) {
-				c->stamp = ++caption_clock;
-				cap_cur = c;
-				if (!cap_refresh || cap_refresh_look != look) {
-					cap_refresh_at = SDL_GetTicks();
-					cap_refresh_look = look;
-				}
-				cap_refresh = true; // the selection's own is made next, between frames
-				return c->s;
-			}
-		}
-	}
-	if (cap_allow_stale && cap_refresh) // the frame makes the selection's own (it waited past CAP_STALE_MS)
-		cap_refresh = false;
-	cap_cur = victim;
-	caption.stamp = ++caption_clock;
-	if (caption.s)
-		GFX_freeSurfaceAndTexture(caption.s);
-	caption.s = NULL;
-	caption.content_h = 0;
-	caption.ink = (SDL_Rect){0, 0, 0, 0};
-	snprintf(caption.key, sizeof(caption.key), "%s", key);
-	caption.used = true;
-
-	// the layout first (a font is only good until a later UIFont_get: each is fetched where it's used)
-	int w = cs->w;
-	bool has_name = name && name[0];
-	float name_sp = capNameSp(cs);
-	TTF_Font* fn = UIFont_get(name_sp, false);
-	int name_h = fn && has_name ? (cs->left ? Tiles_textBlockLeft(NULL, fn, name, 0, 0, w, cs->name_lines, 255, false)
-											: Tiles_textBlock(NULL, fn, name, w / 2, 0, w, cs->name_lines, false,
-															  255, 255, false))
-								: 0;
-	SegRow lines[CAP_LINES];
-	int content_h = 0;
-	int nlines = captionLines(cs, name_h, rows, nrows, lines, &content_h);
-	int h = content_h < cs->max_h ? content_h : cs->max_h;
-	caption.content_h = h;
-	caption.s = newSurface(w, h, false);
-	if (!caption.s)
-		return NULL;
-
-	int y = 0;
-	fn = UIFont_get(name_sp, false);
-	if (fn && has_name) {
-		y += cs->left && cs->right ? Tiles_textBlockRight(caption.s, fn, name, w, 0, w, cs->name_lines, 255, cs->shadow)
-			 : cs->left			   ? Tiles_textBlockLeft(caption.s, fn, name, 0, 0, w, cs->name_lines, 255, cs->shadow)
-								   : Tiles_textBlock(caption.s, fn, name, w / 2, 0, w, cs->name_lines, false, 255, 255,
-													 cs->shadow);
-		// the white name in the Main color: its rows multiplied by it (the dark shadow stays dark)
-		for (int yy = 0; yy < y && yy < h; yy++) {
-			Uint32* row = (Uint32*)((Uint8*)caption.s->pixels + yy * caption.s->pitch);
-			for (int xx = 0; xx < w; xx++) {
-				Uint32 p = row[xx];
-				if (!(p >> 24))
-					continue;
-				Uint32 r = ((p >> 16) & 0xFF) * main.r / 255, g = ((p >> 8) & 0xFF) * main.g / 255,
-					   b = (p & 0xFF) * main.b / 255;
-				row[xx] = (p & 0xFF000000u) | (r << 16) | (g << 8) | b;
-			}
-		}
-	}
-	TTF_Font* fi = UIFont_get(capInfoSp(cs), false);
-	for (int l = 0; fi && l < nlines; l++) {
-		int ly = y + (y > 0 ? cs->gap : 0);
-		if (ly + TTF_FontHeight(fi) > h)
-			break; // past the room it may take
-		int tw = InfoBand_segmentsWidth(lines[l].segs, lines[l].n, w, fi);
-		if (tw <= 0)
-			continue;
-		// under the row the info keeps its shadow; beside the stack it follows the name's (Backdrop-Vertical only)
-		int lx = cs->left ? (cs->right ? w - tw : 0) : (w - tw) / 2;
-		InfoBand_drawSegmentsEx(caption.s, lines[l].segs, lines[l].n, lx, false, ly, w, fi,
-								!cs->left || cs->shadow);
-		y = ly + TTF_FontHeight(fi);
-	}
-	// the ink's bounding box: a frame blends only that (SDL's per-pixel blend costs per pixel, clear ones too)
-	int x0 = w, y0 = h, x1 = -1, y1 = -1;
-	for (int yy = 0; yy < h; yy++) {
-		const Uint32* row = (const Uint32*)((const Uint8*)caption.s->pixels + yy * caption.s->pitch);
-		for (int xx = 0; xx < w; xx++) {
-			if (!(row[xx] >> 24))
-				continue;
-			if (xx < x0)
-				x0 = xx;
-			if (xx > x1)
-				x1 = xx;
-			if (yy < y0)
-				y0 = yy;
-			y1 = yy;
-		}
-	}
-	caption.ink = x1 < 0 ? (SDL_Rect){0, 0, 0, 0} : (SDL_Rect){x0, y0, x1 - x0 + 1, y1 - y0 + 1};
-	return caption.s;
-}
-
-// A game's info rows beside a Vertical stack (§8f.4): the time, then "n of m · Next: …", each part as Layouts > Games
-// > INFO shows it. None for a folder or a tool, nor with both INFO toggles hidden: the name alone.
-static int captionRows(Entry* e, TileKind kind, SegRow rows[2]) {
-	memset(rows, 0, sizeof(SegRow) * 2);
-	if (kind != TILE_GAME || !GameInfo_pageShows(INFO_PAGE_GAMES))
-		return 0;
-	InfoSeg segs[3];
-	int n = gameSegments(e, segs);
-	for (int i = 0; i < n; i++) {
-		SegRow* row = (segs[i].kind == INFO_SEG_ACH || segs[i].kind == INFO_SEG_NEXT) ? &rows[1] : &rows[0];
-		row->segs[row->n++] = segs[i];
-	}
-	return 2;
-}
-
-// The caption's ink at (x, y): blended into the screen, or in sprite mode a sprite of it (the caption surface's
-// texture, made once per caption and freed with it)
-static void blitCaption(SDL_Surface* screen, SDL_Surface* s, int x, int y) {
-	if (!s || caption.ink.w <= 0)
-		return;
-	SDL_Rect r = {x + caption.ink.x, y + caption.ink.y, caption.ink.w, caption.ink.h};
-	if (sprite_mode)
-		surfaceSprite(screen, s, &caption.ink, r, 255);
-	else
-		SDL_BlitSurface(s, &caption.ink, screen, &r);
-}
-
-// The caption beside a Vertical stack for e (made, or found among the kept ones)
-static SDL_Surface* sideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, int body_h, bool right) {
-	SegRow rows[2];
-	int nrows = captionRows(e, kind, rows);
-	// a Carousel's name up to 3 lines beside its stack, Backdrop's 2
-	CapStyle cs = {w, body_h, 0, g->kind == ROW_CAROUSEL ? 3 : 2, NX_DPF(STACK_CAPTION_LINE_GAP_DP), true,
-				   g->kind == ROW_BACKDROP_BOX, right, g->kind == ROW_CAROUSEL || g->kind == ROW_BACKDROP_BOX};
-	return captionSurface(&cs, e->path, View_displayName(e), rows, nrows);
-}
-
-// Beside a Vertical stack (§8f.4): Backdrop's three rows for both renderings, 3 dp apart, the name on up to two lines;
-// it grows with a long Next (up to the body) and stays centred on the selection.
-static void drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
-							int body_top, int body_h, bool right) {
-	if (w <= 0 || body_h <= 0)
-		return;
-	cap_allow_stale = sprite_mode;
-	SDL_Surface* s = sideCaption(g, e, kind, w, body_h, right);
-	cap_allow_stale = false;
-	if (!s)
-		return;
-	int top = cy - caption.content_h / 2;
-	if (top + caption.content_h > body_top + body_h)
-		top = body_top + body_h - caption.content_h;
-	if (top < body_top)
-		top = body_top;
-	blitCaption(screen, s, x, top);
 }
 
 ///////////////////////////////////////
@@ -2273,14 +1715,6 @@ bool RowView_prefetchBlocked(void) {
 	return exit_fade.active || (pic_busy && !RowView_gameSprites());
 }
 
-bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, int body_h, bool right,
-								 Uint32 deadline) {
-	Uint32 t0 = SDL_GetTicks();
-	SDL_Surface* c = sideCaption(g, e, kind, w, body_h, right);
-	RowView_jobDone(PF_JOB_CAPTION, t0);
-	return captionTexture(c, deadline);
-}
-
 // A caption made ahead, then its texture as a job of its own (sprite mode): the two together rarely fit what's left of
 // a frame. Returns false when the texture didn't fit (the caller stops for this frame; a later one finds the caption
 // kept and uploads it).
@@ -2351,27 +1785,9 @@ static void prefetchTexture(SDL_Surface* s, bool sprites) {
 		PLAT_textureForSurface(s);
 }
 
-// One item ahead: a Carousel tile (plain or lit), a box art's neighbour-size copy or the placeholder box, a slot.
-static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side, bool lit) {
-	bool sprites = (g->kind == ROW_CAROUSEL || g->kind == ROW_BACKDROP_BOX) && RowView_gameSprites();
-	if (g->kind == ROW_CAROUSEL && sprites && k == TILE_GAME) {
-		carouselGameWarm(g, e, side); // no composed look in sprite mode (carouselGameSprites)
-	} else if (g->kind == ROW_CAROUSEL) {
-		prefetchTexture(carouselTile(g, e, k, side ? g->side_w : g->full_w, side ? g->side_h : g->full_h, lit),
-						sprites);
-	} else if (lit) {
-		return; // a Carousel look only
-	} else if (g->kind == ROW_BACKDROP_BOX) {
-		SDL_Surface* art = NULL;
-		HomeArtState st =
-			k == TILE_GAME ? HomeArt_boxart(e->path, CFG_getCarouselArt(), g->full_w, g->full_h, &art, NULL, NULL)
-						   : HOMEART_NONE;
-		unsigned gen = HomeArt_lastGen(); // the slot of that art (0 when not looked up: art is then NULL)
-		if (st == HOMEART_READY && art)	  // HomeArt frees a texture on its surface with it (PLAT_freeSurfaceTexture)
-			prefetchTexture(side && !sprites ? sideArt(g, e, art, gen) : art, sprites);
-		else if (st != HOMEART_LOADING)
-			prefetchTexture(placeholderItem(g, e, k, side && !sprites), sprites);
-	} else if (g->kind == ROW_BACKDROP_LOGO) {
+// One main-menu item ahead: a console's logo textures, or a slot.
+static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side) {
+	if (g->kind == ROW_BACKDROP_LOGO) {
 		// Consoles draws as GPU sprites (RowView_beginSprites): its logos are the level and its half scaled by the
 		// GPU (RowView_drawConsoleLogo), so no slot or side copy; their textures are made here, between frames, not in
 		// the frame that first shows them
@@ -3370,6 +2786,175 @@ static void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
 	}
 }
 
+///////////////////////////////////////
+// A game list's vertical stack (stackview.c places it): its cards and cut-outs drawn as the row's, its caption beside
+// it
+
+#define STACK_CAPTION_NAME_LINES 3 // the column beside a stack has the height for a long name
+
+void RowView_gameStackGeo(bool cut, float w, float h, float scale, float gap, RowGeo* g) {
+	memset(g, 0, sizeof(*g));
+	g->kind = cut ? ROW_BACKDROP_BOX : ROW_CAROUSEL;
+	g->cap = CAP_GAME;
+	g->vertical = true;
+	g->k = 1.0f;
+	g->sz = (RowSizes){w, h, scale, gap, 1.0f};
+	g->full_w = dpToPx(w);
+	g->full_h = dpToPx(h);
+	g->side_w = dpToPx(w * scale);
+	g->side_h = dpToPx(h * scale);
+	CarRowGeo* c = &g->car;
+	c->art = CFG_getCarouselArt();
+	c->cut = cut;
+	c->aspect = cut ? Cut_kindAspect(c->art) : Car_cardAspect(c->art);
+	c->text = Car_stackText();
+}
+
+void RowView_drawStackCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit,
+						   float alpha, bool selected) {
+	draw_selected = selected;
+	drawCard(screen, g, e, kind, r, lit, alpha, 0); // no black layer on a game list's cards
+	draw_selected = false;
+}
+
+// Item i's drawn size at full size (dp): its picture (or its kind's usual shape until it loads) fitted whole in the slot.
+static void stackCutSize(const RowGeo* g, int i, float* w, float* h) {
+	float a = cutAspect(g, i);
+	*w = Cut_drawnW(g->sz.item_w, g->sz.item_h, a);
+	*h = a > 0 ? *w / a : g->sz.item_h;
+}
+
+const float* RowView_stackCutHeights(const RowGeo* g, int n, int ask_first, int ask_last) {
+	if (!cutSync(n, g->car.art))
+		return NULL;
+	for (int i = ask_first < 0 ? 0 : ask_first; i <= ask_last && i < n; i++) {
+		Entry* e = top->entries->items[i];
+		unsigned gen;
+		int ox, oy, drawn;
+		bool loading;
+		cutPicture(g, i, e, kindFor(i, e), &gen, &ox, &oy, &drawn, &loading);
+	}
+	for (int i = 0; i < n; i++) {
+		float w;
+		stackCutSize(g, i, &w, &cut.w[i]);
+	}
+	return cut.w;
+}
+
+void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, int cy, float scale, float alpha,
+						  float sat, bool selected) {
+	if (!cut.aspect || i < 0 || i >= cut.n)
+		return;
+	Entry* e = top->entries->items[i];
+	TileKind kind = kindFor(i, e);
+	draw_selected = selected;
+	unsigned gen;
+	int ox, oy, drawn;
+	bool loading;
+	SDL_Surface* s = cutPicture(g, i, e, kind, &gen, &ox, &oy, &drawn, &loading);
+	float w, h;
+	stackCutSize(g, i, &w, &h);
+	if (s) {
+		float aw = (float)(s->w - 2 * ox);
+		cutPictureAt(screen, s, gen, cx, cy, aw > 0 ? scale * w * pxPerDp() / aw : scale, alpha, sat);
+	} else if (!loading) { // the case of the placeholder's shape, fitted in the slot's width at its drawn height
+		RowGeo pg = *g;
+		pg.full_h = dpToPx(h);
+		SDL_Surface* ph = placeholderItem(&pg, e, kind, false);
+		if (ph)
+			blitCentred(screen, ph, cx, cy, scale, (Uint8)(alpha * 255.0f + 0.5f), 255);
+	}
+	draw_selected = false;
+}
+
+void RowView_prefetchStackItem(const RowGeo* g, int i) {
+	Entry* e = top->entries->items[i];
+	TileKind k = kindFor(i, e);
+	if (!g->car.cut) {
+		prefetchCard(g, e, k);
+		return;
+	}
+	if (!cut.aspect || i >= cut.n)
+		return;
+	bool sprites = RowView_gameSprites();
+	unsigned gen;
+	int ox, oy, drawn;
+	bool loading;
+	SDL_Surface* s = cutPicture(g, i, e, k, &gen, &ox, &oy, &drawn, &loading);
+	if (s) {
+		bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
+		prefetchTexture(s, sprites);
+		prefetchTexture(greys ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL, sprites);
+	} else if (!loading) {
+		float w, h;
+		stackCutSize(g, i, &w, &h);
+		RowGeo pg = *g;
+		pg.full_h = dpToPx(h);
+		prefetchTexture(placeholderItem(&pg, e, k, false), sprites);
+	}
+}
+
+// The caption beside a stack: the line over the name, the name in up to 3 lines, then every info row the game has
+// (one line each), in a column w px wide, its text at the column's start (right: its end, against the stack). A
+// cut-out stack's keeps a text shadow: its pictures have no card ground under the caption's side.
+static void stackCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, CardCaption* out) {
+	CarLine facts[CARCAP_MAX_LINES];
+	int n = 0;
+	if (kind == TILE_GAME) {
+		InfoSeg segs[3];
+		n = CarCap_fromSegs(segs, gameSegments(e, segs), facts);
+	}
+	CarCap_rows(facts, n, &out->rows);
+	out->over[0] = '\0';
+	if (overLineShown())
+		HomeName_console(e->path, ROMS_PATH, out->over, sizeof(out->over));
+	CarText t = Car_stackText();
+	out->spec = (CarCaptionSpec){
+		.path = e->path,
+		.over = out->over,
+		.name = View_displayName(e),
+		.name_lines = STACK_CAPTION_NAME_LINES,
+		.rows = &out->rows,
+		.name_dp = t.name_dp,
+		.info_dp = t.info_dp,
+		.w = w,
+		.align = right ? CAR_ALIGN_END : CAR_ALIGN_START,
+		.shadow = g->car.cut,
+	};
+}
+
+void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
+							 int body_top, int body_h, bool right) {
+	if (w <= 0 || body_h <= 0)
+		return;
+	CardCaption cc;
+	stackCaption(g, e, kind, w, right, &cc);
+	int h = 0;
+	SDL_Surface* s = cardCaptionSurface(&cc, &h);
+	if (!s)
+		return;
+	int y = cy - h / 2; // centred on the selection, kept in the body
+	if (y + h > body_top + body_h)
+		y = body_top + body_h - h;
+	if (y < body_top)
+		y = body_top;
+	SDL_Rect r = {x, y, s->w, s->h};
+	if (sprite_mode)
+		surfaceSprite(screen, s, NULL, r, 255);
+	else
+		SDL_BlitSurface(s, NULL, screen, &r);
+}
+
+bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline) {
+	Uint32 t0 = SDL_GetTicks();
+	CardCaption cc;
+	stackCaption(g, e, kind, w, right, &cc);
+	int h;
+	SDL_Surface* c = CarDraw_caption(&cc.spec, &h);
+	RowView_jobDone(PF_JOB_CAPTION, t0);
+	return captionTexture(c, deadline);
+}
+
 static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, bool snap, int pad_w,
 					int pad_h);
 
@@ -3531,8 +3116,8 @@ static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float
 static bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 	const struct {
 		int di;
-		bool side, lit;
-	} jobs[] = {{1, false, false}, {1, false, true}, {-1, false, false}, {-1, false, true}, {4, true, false}, {-4, true, false}};
+		bool side;
+	} jobs[] = {{1, false}, {-1, false}, {4, true}, {-4, true}};
 	for (size_t j = 0; j < sizeof(jobs) / sizeof(jobs[0]); j++) {
 		int i = sel + jobs[j].di;
 		if (i < 0 || i >= n)
@@ -3541,7 +3126,7 @@ static bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 			return true;
 		Uint32 t0 = SDL_GetTicks();
 		Entry* e = top->entries->items[i];
-		prefetchOne(g, e, kindFor(i, e), jobs[j].side, jobs[j].lit);
+		prefetchOne(g, e, kindFor(i, e), jobs[j].side);
 		RowView_jobDone(PF_JOB_ITEM, t0);
 	}
 	if (g->kind == ROW_BACKDROP_LOGO) { // the neighbours' controllers, which show as soon as a step starts
@@ -3603,7 +3188,7 @@ bool RowView_animating(void) {
 		return false;
 	}
 	if (StackView_active()) {
-		// the stack's own slide and prefetch, the count line's glide and fade (shared), and a Backdrop-Vertical's
+		// the stack's own slide, lit card and prefetch, the count line's glide and fade (shared), and a game list's
 		// picture: its crossfade and B's fade out (the picture is the row's, whichever orientation draws over it)
 		slide_tw.active = false;
 		pos_from = pos_to;
@@ -3700,21 +3285,8 @@ void RowView_drawCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind 
 	drawCount(screen, g, e, kind, sel, at, snap);
 }
 
-void RowView_drawGameItem(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						  float alpha, float darken, float d) {
-	if (g->kind == ROW_CAROUSEL)
-		drawCarouselItem(screen, g, e, kind, cx, cy, scale, darken, d);
-	else
-		drawBackdropItem(screen, g, e, kind, cx, cy, scale, alpha, d);
-}
-
-void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side, bool lit) {
-	prefetchOne(g, e, kind, side, lit);
-}
-
-void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
-							 int body_top, int body_h, bool right) {
-	drawSideCaption(screen, g, e, kind, x, w, cy, body_top, body_h, right);
+void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
+	prefetchOne(g, e, kind, side);
 }
 
 void RowView_drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
@@ -3746,12 +3318,11 @@ void RowView_quit(void) {
 	stretch_scratch = NULL;
 	GFX_freeSurfaceAndTexture(black_px);
 	black_px = NULL;
-	tileOverlaysClear();
 	cardOverlaysClear();
 	cutFree();
 	CarDraw_quit();
 	GFX_freeSurfaceAndTexture(ph_shadow);
 	ph_shadow = NULL;
-	StackView_forget();
+	StackView_quit();
 	itemCountsClear();
 }

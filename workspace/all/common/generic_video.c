@@ -1772,7 +1772,7 @@ static int under_count = 0;
 static struct {
 	int from, to;
 	int top_y, top_h, bottom_y, bottom_h;
-	bool strong;
+	int curve; // UIFadeCurve
 } sprite_fade = {0, -1};
 
 void PLAT_spritesClear(void) {
@@ -1786,11 +1786,11 @@ void PLAT_spriteFadeBegin(void) {
 	sprite_fade.to = -1;
 }
 
-void PLAT_spriteFadeEnd(int top_y, int top_h, int bottom_y, int bottom_h, bool strong) {
+void PLAT_spriteFadeEnd(int top_y, int top_h, int bottom_y, int bottom_h, int curve) {
 	sprite_fade.to = sprite_count;
 	sprite_fade.top_y = top_y, sprite_fade.top_h = top_h > 0 ? top_h : 0;
 	sprite_fade.bottom_y = bottom_y, sprite_fade.bottom_h = bottom_h > 0 ? bottom_h : 0;
-	sprite_fade.strong = strong;
+	sprite_fade.curve = curve;
 }
 
 static void spriteAddTo(Sprite* list, int* count, int max, SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect* dst,
@@ -2005,9 +2005,9 @@ static void drawSpriteFaded(const Sprite* s, const SDL_Rect* d, const SDL_Rect* 
 		// this row's keep, and how far it runs: to the next band edge outside a band, a px row inside one
 		int keep = 255, run_end = y1;
 		if (th > 0 && y >= ty && y < ty + th)
-			keep = UI_scrollFadeKeep(y - ty, th, sprite_fade.strong), run_end = y + 1;
+			keep = UI_scrollFadeKeep(y - ty, th, (UIFadeCurve)sprite_fade.curve), run_end = y + 1;
 		else if (bh > 0 && y >= by - bh && y < by)
-			keep = UI_scrollFadeKeep(by - 1 - y, bh, sprite_fade.strong), run_end = y + 1;
+			keep = UI_scrollFadeKeep(by - 1 - y, bh, (UIFadeCurve)sprite_fade.curve), run_end = y + 1;
 		else {
 			if (th > 0 && y < ty && ty < run_end)
 				run_end = ty;

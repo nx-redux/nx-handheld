@@ -100,6 +100,8 @@ static bool list_clear_last = false;
 // dialog) drew over the screen, which voids both of the above.
 static unsigned last_frame_flip = 0;
 static SDL_Rect list_row_last; // that frame's marquee row in the body (h 0: none)
+// A Carousel's top-row fade, the strip drawn (it eases with the rows' ground, so not the shared fade cache's)
+static SDL_Surface* carousel_fade = NULL;
 
 static void Menu_quit(void) {
 	Recents_quit();
@@ -109,6 +111,8 @@ static void Menu_quit(void) {
 
 	InfoBand_quit();
 	ScrollFade_quit();
+	GFX_freeSurfaceAndTexture(carousel_fade);
+	carousel_fade = NULL;
 	UI_fadeCacheClear();
 	ArtLoader_quit(); // the worker first: it decodes into surfaces the caches below would otherwise never see freed
 	MenuArt_quit();
@@ -529,9 +533,9 @@ int main(int argc, char* argv[]) {
 			}
 
 			// A game list Carousel's Backdrop picture: the bottom-most layer, under the top row's fade and the bar.
-			// With it on screen the fade's top row starts lighter (the rows' ground, CarPicture_rowAlpha) and the bar's
-			// text gets the dark "over art" shadows. (At the root only on the Games tab: the other main-menu tabs have
-			// no picture.)
+			// On a Backdrop page (whatever its selection shows) the fade's top row starts lighter (the rows' ground,
+			// CarPicture_rowAlpha); with the picture on screen the bar's text gets the dark "over art" shadows. (At the
+			// root only on the Games tab: the other main-menu tabs have no picture.)
 			bool over_art = drawScreen == SCREEN_GAMELIST && !startgame && RowView_renderPicture(screen);
 
 			// render top menu bar
@@ -566,17 +570,17 @@ int main(int argc, char* argv[]) {
 				bool carousel = drawScreen == SCREEN_GAMELIST && RowView_active();
 				SDL_Surface* fade = NULL;
 				if (carousel) {
-					static SDL_Surface* strip = NULL;
 					static float strip_edge = -1.0f;
 					static int strip_fade_h = -1;
 					Uint8 ground = CarPicture_rowAlpha();
 					float edge = ground == UI_MENU_BAR_ALPHA ? 0.9f : ground / 255.0f;
-					if (!strip || strip->w != screen->w || strip_edge != edge || strip_fade_h != fade_h) {
-						UI_easedFadeTop(&strip, screen->w, fade_h, bar_h, edge, 3.5f);
+					if (!carousel_fade || carousel_fade->w != screen->w || strip_edge != edge ||
+						strip_fade_h != fade_h) {
+						UI_easedFadeTop(&carousel_fade, screen->w, fade_h, bar_h, edge, 3.5f);
 						strip_edge = edge;
 						strip_fade_h = fade_h;
 					}
-					fade = strip;
+					fade = carousel_fade;
 				} else if (!home) {
 					fade = UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true);
 				}
