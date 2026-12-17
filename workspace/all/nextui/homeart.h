@@ -33,13 +33,18 @@ HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, 
 // the screenshot (else the abstract picture), Portrait the 2D box art (.media/boxart2d) cropped to fill, else the
 // abstract picture. Same ownership and async rules as HomeArt_tile.
 HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, SDL_Surface** out);
-// A Backdrop row item: box art (.media/boxart) fitted (contain, aspect kept) into w×h px with its soft shadow baked in.
-// `art` (CAROUSEL_ART_*, Layouts > Art type) picks the picture: the scraped 2D box art (.media/boxart2d) or wheel
-// (.media/wheel) for those two, each falling back to the 3D box art when the game has none; the 3D box art for every
-// other value. The returned surface is the fitted art plus the same padding `pad` on every side (room for the 4 dp
-// offset and the 8 dp blur), and *ox = *oy = pad is where the art's own top-left sits: art size = (surface->w - 2 *
-// *ox) × (surface->h - 2 * *oy). NONE when the game has none of them. ox/oy may be NULL; they are 0 unless READY.
+// A cut-out Carousel item's picture for its Art type (`art`, CAROUSEL_ART_*), fitted (contain, aspect kept) into w×h
+// px, down the type's chain: 3D box art (.media/boxart) → 2D box art (.media/boxart2d) → wheel (.media/wheel); 2D →
+// 3D → wheel; Wheel → 3D → 2D; Mix (.media/mix) → 3D → 2D; any other value as 3D. A 3D box with its soft shadow
+// baked in, a 2D box in a case of its own shape (a dark ground, a faint 1 dp border) over the same shadow, a wheel or
+// a Mix whole without one. The returned surface is the fitted picture plus the same padding `pad` on every side (room
+// for the 4 dp offset and the 8 dp blur; 0 without a shadow), and *ox = *oy = pad is where the picture's own top-left
+// sits: its size = (surface->w - 2 * *ox) × (surface->h - 2 * *oy). NONE when the game has none of the chain (the
+// caller draws the placeholder case). ox/oy may be NULL; they are 0 unless READY.
 HomeArtState HomeArt_boxart(const char* rom_path, int art, int w, int h, SDL_Surface** out, int* ox, int* oy);
+// Which picture the most recent READY HomeArt_boxart call returned: a CAROUSEL_ART_* cut-out (BOX3D, BOX2D, WHEEL or
+// MIX). UI thread only; read it right after that call.
+int HomeArt_boxartKind(void);
 // The Backdrop placeholder case's plate for a game without box art: its abstract picture (portrait, the same seed as
 // the tiles' placeholder) cropped to fill w×h, generated once and kept on disk. Same ownership.
 HomeArtState HomeArt_boxPlaceholder(const char* rom_path, int w, int h, SDL_Surface** out);

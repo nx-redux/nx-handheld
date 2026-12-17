@@ -15,8 +15,8 @@
 // measured as drawn: its texts, the separators and the inline trophy with its gap (trophy_w, on the INFO_SEG_ACH
 // segment). Reserves are unchanged: Next may only use `free_lines`, the whole free lines the caller has below the
 // caption's reserve (none: no split, the row is drawn and cut as before). Rows that fit and rows without Next are not
-// split. A row of Next alone (the Brick's Carousel info lines, CAROUSEL_CAPTION_INFO_LINES 2) wraps from its own line
-// into the free ones: head_n is 0 and next[0] takes the row's line, so only next_lines - 1 come out of free_lines.
+// split. A row of Next alone wraps from its own line into the free ones: head_n is 0 and next[0] takes the row's line,
+// so only next_lines - 1 come out of free_lines.
 // The Game Switcher, Home's Continue card, the List band and Grid tiles don't use it.
 
 #define CAPTION_FIT_NEXT_LINES 2

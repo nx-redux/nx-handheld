@@ -18,6 +18,7 @@ typedef enum { CAR_ALIGN_CENTRE,
 			   CAR_ALIGN_START,
 			   CAR_ALIGN_END } CarAlign;
 typedef struct {
+	const char* path; // the entry's (not drawn): only its own kept caption stands in for it (CarDraw_captionKept)
 	const char* over; // the line over the name (hint grey, bold, info size); NULL or "": none, and no room
 	const char* name; // in the accent, bold, name size, up to name_lines lines, the last ellipsized
 	int name_lines;

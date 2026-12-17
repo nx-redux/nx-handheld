@@ -166,12 +166,15 @@ typedef struct {
 static CaptionSlot slots[CAPTION_SLOTS];
 static unsigned slot_clock = 0;
 
-// c's key, and its look's: every field but the rows (the play time or trophies that land later), and the accent.
+// c's key, and its look's: every field but the rows (the play time or trophies that land later), and the accent. The
+// path is in the look, so a kept caption stands in only for the same game, never another of the same display name
+// (the same title in two folders, a rename alias) with its own play time or trophies.
 static void keyOf(const CarCaptionSpec* c, char* key, size_t size, Uint32* look) {
 	SDL_Color ac = UI_accent();
-	int n = snprintf(key, size, "%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%s\x1f%s\x1f", c->w, c->name_lines,
+	int n = snprintf(key, size, "%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%08x|%s\x1f%s\x1f", c->w, c->name_lines,
 					 (int)c->align, c->shadow, c->name_dp, c->info_dp, pxPerDp(), ac.r, ac.g, ac.b,
-					 c->over ? c->over : "", c->name ? c->name : "");
+					 (unsigned)View_fnvStr(2166136261u, c->path ? c->path : ""), c->over ? c->over : "",
+					 c->name ? c->name : "");
 	*look = View_fnvStr(2166136261u, key);
 	for (int r = 0; r < rowCount(c) && n > 0 && (size_t)n < size; r++) {
 		char text[LINE_MAX];

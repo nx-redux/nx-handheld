@@ -88,10 +88,6 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // A game list's Carousel: the selected game's picture times Row_sizes', its neighbours kept at their size
 // (2026-10-07: 1.4x on the Brick).
 #define CAROUSEL_GAME_SEL_K ((TextPx){1.4f, 1.4f, 1}) // 1.1, 1.2, then 1.4
-// A game list's Carousel caption: its info lines under the name. 1: one line (time · trophies · Next); 2: the time and
-// trophies, then Next on its own line, each left out when empty (2026-10-07: the 4:3 Brick and Brick Pro). Backdrop's
-// caption under the row follows it where it is 2 (else keeps its time / trophies + Next rows).
-#define CAROUSEL_CAPTION_INFO_LINES ((TextPx){2, 2, 1})
 
 // Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
 // width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer

@@ -8,7 +8,7 @@
 // stack. Not for any other module.
 
 #include "api.h"
-#include "carousel_place.h"
+#include "cutout_place.h"
 #include "config.h"
 #include "defines.h"
 #include "sdl.h"
@@ -36,13 +36,16 @@ void RowView_jobDone(PrefetchJob job, Uint32 t0);
 typedef enum { CAP_NONE,
 			   CAP_GAME } CapKind;
 
-// A game list's card row (the Carousel with a card Art type, Horizontal), in dp: centred, or left-anchored on a
-// profile that asks for it.
+// A game list's Carousel row, Horizontal, in dp: its cards (a card Art type) or its cut-outs (a cut-out Art type,
+// cut), centred, or left-anchored on a profile that asks for it.
 typedef struct {
-	int art;		// CAROUSEL_ART_*: a card type
-	float aspect;	// the card's width over its height
-	bool left;		// left-anchored (lp), else centred (place)
-	CarPlace place; // centred
+	int art;		// CAROUSEL_ART_*
+	float aspect;	// a card's width over its height; a cut-out's usual one (Cut_kindAspect)
+	bool cut;		// cut-outs (kind ROW_BACKDROP_BOX): pictures fitted whole, each spaced by its drawn width
+	bool left;		// left-anchored (lp), else centred (place, or slot for cut-outs)
+	CarPlace place; // centred cards
+	CutRow slot;	// centred cut-outs: the slot, the side items' step and the caption gap
+	float box;		// the box the row is placed in (dp)
 	CarLeft lp;		// left-anchored
 	float reach;	// steps out an item draws
 	CarText text;	// the caption's sizes
@@ -67,8 +70,9 @@ typedef struct {
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
 	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys, and a logo-less console's
 						// count under at least a half-slot "logo" (§8f.3)
-	CarRowGeo car;		// the card row's place (kind ROW_CAROUSEL, not vertical): full_w x full_h is its selected
-						// card, side_w x side_h its first side card
+	CarRowGeo car;		// a game list's Carousel row's place (kind ROW_CAROUSEL, or ROW_BACKDROP_BOX not vertical):
+						// full_w x full_h is its selected card (side_w x side_h its first side card), or the room
+						// a cut-out is fitted into
 } RowGeo;
 
 
