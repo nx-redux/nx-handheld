@@ -528,9 +528,10 @@ int main(int argc, char* argv[]) {
 				}
 			}
 
-			// A Backdrop game list's picture: the bottom-most layer, under the band and the bar. With it on screen
-			// the eased top band is skipped and the bar's text gets the dark "over art" shadows. (At the root only on
-			// the Games tab: the other main-menu tabs have no picture.)
+			// A game list Carousel's Backdrop picture: the bottom-most layer, under the top row's fade and the bar.
+			// With it on screen the fade's top row starts lighter (the rows' ground, CarPicture_rowAlpha) and the bar's
+			// text gets the dark "over art" shadows. (At the root only on the Games tab: the other main-menu tabs have
+			// no picture.)
 			bool over_art = drawScreen == SCREEN_GAMELIST && !startgame && RowView_renderPicture(screen);
 
 			// render top menu bar
@@ -559,12 +560,26 @@ int main(int argc, char* argv[]) {
 				// none on Home: its Grid draws its own ground and fade under the top row, its other layouts don't
 				// scroll (its List: always, as every List)
 				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList();
-				// a Carousel's fade starts lighter over its Backdrop picture (CarPicture_rowAlpha): the picture shows
-				// through the top row
+				// a Carousel's fade starts at the rows' ground (CarPicture_rowAlpha: lighter over its Backdrop picture,
+				// so the picture shows through the top row). It eases, so only the strip drawn is made, in a surface of
+				// its own refilled as it changes: the shared fade cache would store a full fade each frame of the ease.
 				bool carousel = drawScreen == SCREEN_GAMELIST && RowView_active();
-				Uint8 ground = carousel ? CarPicture_rowAlpha() : UI_MENU_BAR_ALPHA;
-				float edge = ground == UI_MENU_BAR_ALPHA ? 0.9f : ground / 255.0f;
-				SDL_Surface* fade = !home ? UI_easedFadeSurface(screen->w, fade_h, edge, 3.5f, true) : NULL;
+				SDL_Surface* fade = NULL;
+				if (carousel) {
+					static SDL_Surface* strip = NULL;
+					static float strip_edge = -1.0f;
+					static int strip_fade_h = -1;
+					Uint8 ground = CarPicture_rowAlpha();
+					float edge = ground == UI_MENU_BAR_ALPHA ? 0.9f : ground / 255.0f;
+					if (!strip || strip->w != screen->w || strip_edge != edge || strip_fade_h != fade_h) {
+						UI_easedFadeTop(&strip, screen->w, fade_h, bar_h, edge, 3.5f);
+						strip_edge = edge;
+						strip_fade_h = fade_h;
+					}
+					fade = strip;
+				} else if (!home) {
+					fade = UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true);
+				}
 				// cached: blit right away. A Grid screen paints its body plain black, so the part below the strip would
 				// only be painted over. Carousel and Backdrop: their body is plain black, or the picture, or a sprite
 				// frame's body that must hold nothing but what the row left there.

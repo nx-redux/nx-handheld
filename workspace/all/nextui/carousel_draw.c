@@ -390,7 +390,14 @@ static bool groundFadeFor(SDL_Surface* edges, unsigned gen, int top, int h) {
 }
 
 void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites) {
-	if (!screen || h <= 0 || !(left || right))
+	if (!screen)
+		return;
+	// the band on the screen (the picture's edges are the screen's height)
+	if (top < 0)
+		h += top, top = 0;
+	if (top + h > screen->h)
+		h = screen->h - top;
+	if (h <= 0 || !(left || right))
 		return;
 	int w = CarDraw_edgeFadeW(screen->w);
 	if (!fadeFor(w))
@@ -405,11 +412,15 @@ void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool righ
 		if (ground) {
 			SDL_Surface* s = ground_fade.s[side];
 			SDL_Texture* t = sprites ? PLAT_textureForSurface(s) : NULL;
-			if (t)
+			if (t) {
 				PLAT_spriteAdd(t, NULL, &r, 255, &screen->clip_rect);
-			else if (!sprites)
+				continue;
+			}
+			if (!sprites) {
 				SDL_BlitSurface(s, NULL, screen, &r);
-			continue;
+				continue;
+			}
+			// (no texture for it: the black gradient, as below)
 		}
 		SDL_Texture* t = sprites ? PLAT_textureForSurface(side == 0 ? fade.left : fade.right) : NULL;
 		if (t) {

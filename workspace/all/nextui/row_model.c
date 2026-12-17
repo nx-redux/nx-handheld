@@ -57,18 +57,6 @@ RowSizes Row_sizes(RowKind k, float body_w, float body_h) {
 	return s;
 }
 
-void Row_fitBoxSlot(RowSizes* s, RowKind k, float body_h, float room, float caption_gap, float caption_h) {
-	if (!s || k != ROW_BACKDROP_BOX)
-		return;
-	float avail = body_h - 2 * room - (caption_h > 0 ? caption_gap + caption_h : 0);
-	if (s->item_h <= avail)
-		return;
-	float h = maxf(150 * s->f, avail);
-	if (h >= s->item_h)
-		return;
-	s->item_h = h, s->item_w = h * 170.0f / 150.0f;
-}
-
 RowItem Row_item(const RowSizes* s, RowKind k, float index, float pos) {
 	RowItem it = {0, 1, 0, 1, false};
 	float diff = index - pos, d = fabsf(diff), t = minf(d, 1.0f);

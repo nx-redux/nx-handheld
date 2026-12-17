@@ -90,6 +90,24 @@ SDL_Surface* UI_easedFadeSurface(int w, int h, float edge, float power, bool dar
 	return s;
 }
 
+SDL_Surface* UI_easedFadeTop(SDL_Surface** own, int w, int h, int rows, float edge, float power) {
+	if (!own || w <= 0 || h <= 0 || rows <= 0)
+		return NULL;
+	if (rows > h)
+		rows = h;
+	SDL_Surface* s = *own;
+	if (!s || s->w != w || s->h != rows) {
+		SDL_FreeSurface(s);
+		s = *own = createFade(w, rows);
+		if (!s)
+			return NULL;
+	}
+	float span = (float)(h > 1 ? h - 1 : 1);
+	for (int row = 0; row < rows; row++)
+		fillRow(s, row, UI_easedFadeAlpha(edge, (float)row / span, power));
+	return s;
+}
+
 SDL_Surface* UI_smoothFadeSurface(int w, int h, float edge, bool dark_at_top) {
 	if (w <= 0 || h <= 0)
 		return NULL;

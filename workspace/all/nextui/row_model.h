@@ -20,10 +20,6 @@ typedef struct {
 	float dx, scale, darken, alpha;
 	bool visible;
 } RowItem; // dx: centre offset from the row centre
-// The Backdrop box slot (k == ROW_BACKDROP_BOX; other kinds untouched) gives way to its caption: when room + row +
-// room + caption_gap + caption_h is taller than body_h, the slot shrinks (keeping its shape) until the block fits,
-// never below the spec-scaled size (a block that still doesn't fit clamps under the header, see Row_top).
-void Row_fitBoxSlot(RowSizes* s, RowKind k, float body_h, float room, float caption_gap, float caption_h);
 RowItem Row_item(const RowSizes* s, RowKind k, float index, float pos);
 // A Carousel game's darkening at distance d (items) from the row's position: none, its plain look's grey dims it
 // already (nx-mobile's drained row: no black layer over the neighbours), but the far fade toward black over 3..4.

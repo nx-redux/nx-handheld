@@ -21,8 +21,10 @@ void CarPicture_set(const char* rom_path, unsigned owner);
 // it (PLAT_spriteAddUnder), the screen's body then left transparent over it by the caller. True while it crossfades
 // or settles (keep redrawing).
 bool CarPicture_render(SDL_Surface* screen, bool sprites);
-bool CarPicture_shown(void);	 // a picture is up or fading: the rows' ground eases to CARPIC_ROW_ALPHA
-Uint8 CarPicture_rowAlpha(void); // the rows' ground now: 230 ↔ 128 eased over CARPIC_FADE_MS
+bool CarPicture_shown(void); // a picture is up or fading
+// The top and bottom rows' ground now: CARPIC_ROW_ALPHA while an owner shows its picture page (whatever its selection
+// shows), else 230, eased between the two over CARPIC_FADE_MS.
+Uint8 CarPicture_rowAlpha(void);
 // Between frames: the last render crossfaded or settled, or the rows' ground is still easing (keep redrawing).
 bool CarPicture_animating(void);
 // The ground at the screen's two side edges as the last render left it (the picture over black): the left edge's

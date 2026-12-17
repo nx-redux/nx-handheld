@@ -55,7 +55,8 @@ static bool to_flattened = false; // the target, at full alpha, is flat_tex[flat
 static bool pic_sprites = false;  // the picture was last drawn as sprites (else the CPU's pic_from layers)
 static SDL_Surface* black_px = NULL;
 
-// The rows' ground: UI_MENU_BAR_ALPHA, CARPIC_ROW_ALPHA while a picture shows, eased between the two.
+// The rows' ground: UI_MENU_BAR_ALPHA, CARPIC_ROW_ALPHA while a picture page is up (an owner set, whatever its
+// selection shows: a folder or a game without a picture doesn't bounce the rows), eased between the two.
 static Tween row_tw;
 static float row_from = UI_MENU_BAR_ALPHA, row_to = UI_MENU_BAR_ALPHA;
 
@@ -485,8 +486,8 @@ static bool drawPicture(SDL_Surface* screen, HomeArtState st, SDL_Surface* to, f
 
 ///////////////////////////////////////
 
-static void rowTarget(bool picture) {
-	float t = picture ? CARPIC_ROW_ALPHA : UI_MENU_BAR_ALPHA;
+static void rowTarget(bool page) {
+	float t = page ? CARPIC_ROW_ALPHA : UI_MENU_BAR_ALPHA;
 	if (t == row_to)
 		return;
 	row_from = CarPicture_rowAlpha();
@@ -499,8 +500,8 @@ void CarPicture_set(const char* rom_path, unsigned who) {
 		resetPicture();
 		owner = who;
 		want[0] = '\0';
+		rowTarget(who != 0);
 		if (!who) {
-			rowTarget(false);
 			edgesFree(&edge_to);
 			edgesFree(&edge_stack);
 			edgesFree(&ground);
@@ -550,7 +551,6 @@ bool CarPicture_render(SDL_Surface* screen, bool sprites) {
 	}
 	float p = fadeProgress();
 	pic_on = sprites ? drawPictureSprites(screen, st, p) : drawPicture(screen, st, to, p);
-	rowTarget(pic_on);
 	busy = settling || uploading || (fade_started && p < 1.0f);
 	return busy;
 }
