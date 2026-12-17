@@ -2,14 +2,18 @@
 #define HOME_INTERNAL_H
 
 // Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers,
-// home_cards.c the card composers and their cache, home_gridview.c the Grid's draw, home_minimal.c the Minimal's and
-// the reason tags, home_hints.c the bottom row. Not for any other module.
+// home_cards.c the card composers and their cache, home_gridview.c the Grid's draw, home_carousel.c the Carousel's
+// draw and its frame state, home_minimal.c the Minimal's and the reason tags, home_hints.c the bottom row. Not for any
+// other module.
 
 #include "home.h"
 
+#include "carousel_draw.h"
 #include "carousel_place.h"
 #include "defines.h"
+#include "gameinfo.h"
 #include "home_bar.h"
+#include "home_carousel_layout.h"
 #include "home_grid.h"
 #include "home_layout.h"
 #include "home_list_layout.h"
@@ -69,6 +73,14 @@ typedef struct {
 	unsigned lru;
 } ListTag;
 
+// What Home_prefetchStep builds ahead for (car_pf in home_carousel.c: armed by the Carousel's render, disarmed by
+// Home_render each frame)
+typedef struct {
+	bool armed;
+	int sel, n, screen_w;
+	int first, last; // the items the frame drew within reach
+} CarPrefetch;
+
 // home.c
 extern unsigned card_epoch;
 extern Entry* cont;
@@ -91,7 +103,11 @@ extern int built_art;
 extern HomeBar bar;
 extern bool bar_focus;
 extern int bar_place;
+extern HomeCarRow car_rows[HOMECAR_MAX];
 extern int car_n;
+extern int car_sel;
+extern bool car_snap;
+extern Tween focus_tw;
 extern char mosaic[4][MAX_PATH];
 extern int nmosaic;
 extern bool pic_shown;
@@ -99,6 +115,7 @@ extern float pos_from, pos_to;
 extern Tween slide_tw;
 extern unsigned slide_ms;
 extern bool slide_decel;
+extern bool car_retargeted;
 extern HomeMinGlide min_glide;
 extern bool focus_can_resume;
 extern ListTag list_tags[LIST_TAGS];
@@ -114,13 +131,13 @@ extern Tween sel_tw;
 extern SDL_Surface* hint_bar;
 extern char hint_key[256];
 extern bool stamp_waiting;
-extern bool car_sprites;
 float homeScale(void);
 float homeSp(float sp);
 int homeDp(float dp);
 int px(float bpx);
 int dpPx(float dp);
 bool carousel(void);
+HomeTile carTile(int i);
 bool gridMode(void);
 float currentPos(void);
 float currentScroll(void);
@@ -136,6 +153,8 @@ MenuTabId pickGameTab(void);
 bool xResumes(const HomeTile* t);
 bool currentStats(HomeStats* st);
 bool minFonts(void);
+bool infoFor(const char* path, GameInfo* out);
+bool infoAhead(const char* path, GameInfo* out);
 
 // home_draw.c
 float clamp01(float v);
@@ -174,6 +193,22 @@ void gridRender(SDL_Surface* dst);
 // home_hints.c
 bool allOpens(void);
 void renderHints(SDL_Surface* dst);
+
+// home_carousel.c
+extern CarLit home_car_lit;
+extern CarGlide home_car_glide;
+extern float car_aspect[HOMECAR_MAX];
+extern bool car_sprites;
+extern int car_uploads;
+extern bool car_upload_waiting;
+extern CarCaptionWait car_cap_wait;
+extern int warm_nfailed;
+extern CarPrefetch car_pf;
+void carSurfacesFree(void);
+int carBodyH(SDL_Surface* dst);
+bool carIsCard(int i);
+float rowFocus(void);
+void carRender(SDL_Surface* dst);
 
 // home_minimal.c
 int minCount(void);
