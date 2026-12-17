@@ -115,6 +115,12 @@ bool uploadAllowed(SDL_Surface* s, bool selected) {
 	return false;
 }
 
+// A surface built ahead, and in sprite mode its texture too (between frames, not in the frame that first shows it)
+void prefetchTexture(SDL_Surface* s, bool sprites) {
+	if (s && sprites)
+		PLAT_textureForSurface(s);
+}
+
 // A 1x1 opaque black surface, its texture stretched by the GPU wherever black goes over (or under) the sprites: a
 // card fading into the black ground, B's fade out.
 SDL_Surface* black_px = NULL;
