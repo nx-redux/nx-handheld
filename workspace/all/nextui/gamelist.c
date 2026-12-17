@@ -1123,7 +1123,8 @@ static void doAddToCollection(const char* rom_path, int root_sel, int sel) {
 
 // Resolve <emu-pak-dir>/<marker> for `entry` — the marker file an emu pak ships
 // beside its launch.sh to opt into a feature. Returns false if no pak path can
-// be formed. Shared by entryEmuMarker (capability probes) and case 36 below.
+// be formed. Shared by entryEmuMarker (capability probes), ctxEmuOptions and
+// ctxLaunchOptions.
 static bool entryEmuMarkerPath(Entry* entry, const char* marker, char* out_path) {
 	char emu_name[MAX_PATH];
 	getEmuName(entry->path, emu_name);
@@ -2289,12 +2290,12 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 		*dirty = true;
 	}
 	// Y launches netplay-capable ROMs with netplay (works at root for
-	// pinned games too — root Search moved to START for this)
+	// pinned games too: START opens search at root)
 	else if (total > 0 && PAD_justReleased(BTN_Y) && !PAD_isPressed(BTN_L2) &&
 			 !PAD_isPressed(BTN_R2) && entryNetplayCapable(entry)) {
 		putFile(NETPLAY_LAUNCH_PATH, "1\n");
 		Entry_open(entry);
-		// disarm if no launch was queued, whatever the entry type (see case 35)
+		// disarm if no launch was queued, whatever the entry type (see ctxNetplay)
 		if (!quit)
 			unlink(NETPLAY_LAUNCH_PATH);
 		*dirty = true;

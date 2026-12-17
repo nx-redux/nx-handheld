@@ -23,11 +23,14 @@
 // B's fade out is a black sprite over everything. So a frame in steady motion draws nothing into the screen's body,
 // and the host uploads only the bars' rows (nextui.c). Under a context menu (it draws over the body on the screen) a
 // frame is drawn the software way.
+//
+// The blit and sprite primitives and this frame's sprite flags are rowview_draw.c's, the item cache and the
+// placeholder case rowview_items.c's (shared through rowview_internal.h).
 
 #include "ui_contextmenu.h"
 #include "artloader.h"
 #include "rowview.h"
-#include "rowview_shared.h"
+#include "rowview_internal.h"
 #include "stackview.h"
 
 #include "api.h"
@@ -52,7 +55,6 @@
 #include "launcher.h"
 #include "list_window.h"
 #include "menuart.h"
-#include "area_scale.h"
 #include "menulogo.h"
 #include "controller_art.h"
 #include "controller_art_model.h"
@@ -76,19 +78,6 @@
 #include <time.h>
 
 #define TILE_W_SPEC 140.0f // the Grid tile's width: tiles.c's insets scale by tile_w / 140 (never above 1)
-
-// the placeholder box
-#define PH_ASPECT 0.72f
-#define PH_PLATE_ALPHA 217	// black at 85%
-#define PH_ART_DIM_ALPHA 77 // black at 30% over the abstract plate
-#define PH_SPINE_ALPHA 26	// white at 10%
-#define PH_SPINE_SHARE 0.06f
-#define SHADOW_OFF_DP 4.0f // the box-art shadow (homeart.c bakes the same for real box art)
-#define SHADOW_BLUR_DP 8.0f
-#define SHADOW_ALPHA 128 // black at 50%
-
-#define ITEM_SLOTS 32				 // a neighbour is its selected-size surface plus the scaled copy (sideCopy)
-#define ITEM_KEY (2 * MAX_PATH + 96) // the path and the drawn name both fit
 
 // The row's position (items): eases from pos_from to pos_to.
 static float pos_from = 0, pos_to = 0;
@@ -116,17 +105,6 @@ static bool game_frame_sprites = false; // this frame's game row draws as sprite
 // B out of a Backdrop game list: the outgoing screen fades to black before the list closes (menu_transition.h).
 static MenuTransitionExit exit_fade;
 static unsigned exit_top = 0; // the list it belongs to (the Directory serial)
-
-// Item surfaces at the two rest sizes, keyed by kind, size, state, path and the drawn name (a rename changes it).
-typedef struct {
-	char key[ITEM_KEY];
-	Uint32 hash;	// keyHash(key): compared before the ~300-byte strcmp
-	SDL_Surface* s; // may be NULL (a remembered failed build)
-	unsigned stamp;
-	bool used;
-} ItemSlot;
-static ItemSlot items[ITEM_SLOTS];
-static unsigned item_clock = 0;
 
 // Prefetch (RowView_prefetchStep) works for the last frame's row: its geometry and selection, armed by each render and
 // disarmed once everything ahead is built (or the row stops drawing). It runs between frames, never forcing one.
@@ -315,108 +293,6 @@ static void countLabel(Entry* e, TileKind kind, char* out, size_t size) {
 		GameInfo_gamesLabel(CollCount_get(e->path), out, size);
 }
 
-///////////////////////////////////////
-// Surfaces
-
-static SDL_Surface* newSurface(int w, int h, bool white_ground) {
-	if (w <= 0 || h <= 0)
-		return NULL;
-	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!s)
-		return NULL;
-	// a white ground for white content: its anti-aliased edges keep their white when blended onto this surface
-	Uint8 c = white_ground ? 255 : 0;
-	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, c, c, c, 0));
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	return s;
-}
-
-// Straight-alpha "over" of a grey level at an alpha onto an ARGB8888 surface's rect.
-static void overRect(SDL_Surface* s, int x, int y, int w, int h, Uint8 grey, Uint8 alpha) {
-	int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
-	int x1 = x + w > s->w ? s->w : x + w, y1 = y + h > s->h ? s->h : y + h;
-	if (x0 >= x1 || y0 >= y1 || alpha == 0)
-		return;
-	if (SDL_MUSTLOCK(s))
-		SDL_LockSurface(s);
-	Uint32 sa = alpha;
-	for (int yy = y0; yy < y1; yy++) {
-		Uint32* row = (Uint32*)((Uint8*)s->pixels + yy * s->pitch);
-		for (int xx = x0; xx < x1; xx++) {
-			Uint32 d = row[xx];
-			Uint32 da = d >> 24;
-			Uint32 keep = da * (255 - sa) / 255; // the destination's share
-			Uint32 oa = sa + keep;
-			if (oa == 0) {
-				row[xx] = 0;
-				continue;
-			}
-			Uint32 ch[3] = {(d >> 16) & 0xff, (d >> 8) & 0xff, d & 0xff};
-			Uint32 out = oa << 24;
-			for (int c = 0; c < 3; c++)
-				out |= ((grey * sa + ch[c] * keep) / oa) << (16 - 8 * c);
-			row[xx] = out;
-		}
-	}
-	if (SDL_MUSTLOCK(s))
-		SDL_UnlockSurface(s);
-}
-
-// A stretch target for an item changing size (grown to the largest asked; blend NONE).
-static SDL_Surface* stretch_scratch = NULL;
-
-static SDL_Surface* stretchScratch(int w, int h) {
-	if (stretch_scratch && stretch_scratch->w >= w && stretch_scratch->h >= h)
-		return stretch_scratch;
-	if (stretch_scratch) {
-		if (stretch_scratch->w > w)
-			w = stretch_scratch->w;
-		if (stretch_scratch->h > h)
-			h = stretch_scratch->h;
-		GFX_freeSurfaceAndTexture(stretch_scratch);
-	}
-	stretch_scratch = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (stretch_scratch)
-		SDL_SetSurfaceBlendMode(stretch_scratch, SDL_BLENDMODE_NONE);
-	return stretch_scratch;
-}
-
-// Blit s centred on (cx, cy), scaled by factor (1:1 when it is 1), at alpha a and grey level c, onto an opaque dst
-// (every caller's is: the screen's body is the picture or plain black, and the from picture is opaque). At grey 255
-// it is UI_blitBlendOpaque (scaled: SDL's fast nearest stretch into a scratch first, no blending); a grey level goes
-// through SDL. The surface's mods and blend mode are restored (HomeArt's and the cache's surfaces are shared).
-// GPU sprite mode (RowView_beginSprites): the Consoles row's and the game lists' Carousel and Backdrop rows' pictures
-// go to the GPU as sprites (PLAT_spriteAdd) instead of being blended into the screen, so a slide neither blends them
-// on the CPU nor re-uploads the screen.
-static bool sprite_mode = false;
-static bool sprites_used = false;
-static bool draw_selected = false; // the item RowView_render is drawing is the selection (its crisp logo)
-// The main-menu item being drawn: its mark's colour mod (white: as composed), RowView_setMarkLit
-static SDL_Color mark_tint = {255, 255, 255, 255};
-// a Consoles logo or controller was still on the art loader's thread in the last render: redraw until it lands
-static bool art_waiting = false;
-
-// Pictures given their texture this frame (sprite mode): one a frame at most, past the selection's. An upload costs
-// ~3-5 ms on the Brick, and a held D-pad lands several box arts or screenshots from the art thread at once: past the
-// first, each shows a frame or two later (art_waiting keeps the redraws).
-static int frame_uploads = 0;
-
-void RowView_beginSprites(bool on) {
-	sprite_mode = on;
-	if (on) {
-		sprites_used = true;
-		art_waiting = false;
-		frame_uploads = 0;
-	}
-}
-
-static bool uploadAllowed(SDL_Surface* s, bool selected) {
-	if (CarDraw_uploadAllowed(s, selected, &frame_uploads))
-		return true;
-	art_waiting = true;
-	return false;
-}
-
 // What the screen's body (between the bars) holds, as a sprite frame left it: transparent (a Backdrop game list: its
 // picture under the screen shows through), or plain black (a game list's Carousel, and Consoles). A
 // sprite frame draws nothing else there, and the host clears only the bars' rows after one, so the next sprite frame
@@ -454,144 +330,6 @@ static void bodyFill(SDL_Surface* screen, BodyFill want, int lastScreen) {
 		body_changed = true;
 	}
 	body_now = want;
-}
-
-// A 1x1 opaque black surface, its texture stretched by the GPU wherever black goes over (or under) the sprites: a
-// card fading into the black ground, B's fade out.
-static SDL_Surface* black_px = NULL;
-
-static SDL_Texture* blackTexture(void) {
-	if (!black_px) {
-		black_px = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_ARGB8888);
-		if (!black_px)
-			return NULL;
-		SDL_FillRect(black_px, NULL, SDL_MapRGBA(black_px->format, 0, 0, 0, 255));
-	}
-	return PLAT_textureForSurface(black_px);
-}
-
-// A sprite's alpha: a, clamped to 0..255
-static Uint8 spriteAlpha(int a) {
-	return (Uint8)(a <= 0 ? 0 : a > 255 ? 255
-										: a);
-}
-
-static bool markTinted(void) {
-	return mark_tint.r != 255 || mark_tint.g != 255 || mark_tint.b != 255;
-}
-
-// s's texture into rect r at alpha a, clipped as the screen is (in mark_tint)
-static void surfaceSprite(SDL_Surface* screen, SDL_Surface* s, const SDL_Rect* src, SDL_Rect r, int a) {
-	if (!s || r.w <= 0 || r.h <= 0)
-		return;
-	Uint8 sa = spriteAlpha(a);
-	SDL_Texture* t = sa ? PLAT_textureForSurface(s) : NULL;
-	if (t)
-		PLAT_spriteAddTinted(t, src, &r, sa, mark_tint, &screen->clip_rect);
-}
-
-static void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, Uint8 c) {
-	if (!s || a == 0 || !(factor > 0.0f))
-		return;
-	bool exact = fabsf(factor - 1.0f) < SCALE_EPS;
-	int w = exact ? s->w : (int)(s->w * factor + 0.5f);
-	int h = exact ? s->h : (int)(s->h * factor + 0.5f);
-	if (w <= 0 || h <= 0)
-		return;
-	SDL_Rect r = {cx - w / 2, cy - h / 2, w, h};
-	// sprite mode: the GPU draws it, scaled (linear) and blended over the screen, clipped as the screen is (the body
-	// under it is black, or a Backdrop game list's picture)
-	if (sprite_mode) {
-		if (uploadAllowed(s, draw_selected))
-			surfaceSprite(dst, s, NULL, r, a);
-		return;
-	}
-	Uint8 oa, orr, og, ob;
-	SDL_BlendMode bm;
-	SDL_GetSurfaceAlphaMod(s, &oa);
-	SDL_GetSurfaceColorMod(s, &orr, &og, &ob);
-	SDL_GetSurfaceBlendMode(s, &bm);
-	if (c == 255 && !markTinted()) {
-		if (exact) {
-			UI_blitBlendOpaque(s, NULL, dst, r.x, r.y, a);
-			return;
-		}
-		SDL_Surface* tmp = stretchScratch(w, h);
-		if (tmp) {
-			SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
-			SDL_SetSurfaceAlphaMod(s, 255);
-			SDL_SetSurfaceColorMod(s, 255, 255, 255);
-			SDL_BlitScaled(s, NULL, tmp, &(SDL_Rect){0, 0, w, h});
-			SDL_SetSurfaceAlphaMod(s, oa);
-			SDL_SetSurfaceColorMod(s, orr, og, ob);
-			SDL_SetSurfaceBlendMode(s, bm);
-			UI_blitBlendOpaque(tmp, &(SDL_Rect){0, 0, w, h}, dst, r.x, r.y, a);
-			return;
-		}
-	}
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	SDL_SetSurfaceAlphaMod(s, a);
-	SDL_SetSurfaceColorMod(s, c * mark_tint.r / 255, c * mark_tint.g / 255, c * mark_tint.b / 255);
-	if (exact)
-		SDL_BlitSurface(s, NULL, dst, &r);
-	else
-		SDL_BlitScaled(s, NULL, dst, &r);
-	SDL_SetSurfaceAlphaMod(s, oa);
-	SDL_SetSurfaceColorMod(s, orr, og, ob);
-	SDL_SetSurfaceBlendMode(s, bm);
-}
-
-///////////////////////////////////////
-// The item cache
-
-// 32-bit FNV-1a of a cache key.
-static Uint32 keyHash(const char* key) {
-	return View_fnv(2166136261u, key, strlen(key));
-}
-
-static bool itemFind(const char* key, SDL_Surface** out) {
-	Uint32 h = keyHash(key);
-	for (int i = 0; i < ITEM_SLOTS; i++) {
-		if (items[i].used && items[i].hash == h && strcmp(items[i].key, key) == 0) {
-			items[i].stamp = ++item_clock;
-			*out = items[i].s;
-			return true;
-		}
-	}
-	return false;
-}
-
-// Takes ownership of s (NULL remembers a failed build). Evicts the least recently used slot.
-static SDL_Surface* itemStore(const char* key, SDL_Surface* s) {
-	ItemSlot* victim = &items[0];
-	for (int i = 0; i < ITEM_SLOTS; i++) {
-		if (!items[i].used) {
-			victim = &items[i];
-			break;
-		}
-		if (items[i].stamp < victim->stamp)
-			victim = &items[i];
-	}
-	if (victim->s)
-		GFX_freeSurfaceAndTexture(victim->s);
-	snprintf(victim->key, sizeof(victim->key), "%s", key);
-	victim->hash = keyHash(victim->key); // of the stored (possibly truncated) key, as itemFind compares it
-	victim->s = s;
-	victim->used = true;
-	victim->stamp = ++item_clock;
-	return s;
-}
-
-static void slotNamesClear(void);
-
-static void itemsClear(void) {
-	for (int i = 0; i < ITEM_SLOTS; i++) {
-		if (items[i].s)
-			GFX_freeSurfaceAndTexture(items[i].s);
-	}
-	memset(items, 0, sizeof(items));
-	item_clock = 0;
-	slotNamesClear();
 }
 
 ///////////////////////////////////////
@@ -633,7 +371,7 @@ static struct {
 } slot_names[SLOT_NAME_SLOTS];
 static int slot_name_next = 0;
 
-static void slotNamesClear(void) {
+void slotNamesClear(void) {
 	memset(slot_names, 0, sizeof(slot_names));
 	slot_name_next = 0;
 }
@@ -851,43 +589,6 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 	return s;
 }
 
-// A neighbour at rest: the selected-size surface `full` (cached under full_key) scaled by `scale`, kept, keyed on that
-// surface's own key. The same nearest stretch blitCentred does while an item changes size, at the same rounded size,
-// so an item settling into (or leaving) the neighbour size never swaps to another fit of its text: one composition,
-// scaled.
-static SDL_Surface* sideCopy(const char* full_key, SDL_Surface* full, float scale) {
-	if (!full)
-		return NULL;
-	int w = (int)(full->w * scale + 0.5f), h = (int)(full->h * scale + 0.5f);
-	if (w <= 0 || h <= 0)
-		return NULL;
-	char key[ITEM_KEY];
-	snprintf(key, sizeof(key), "n|%d|%d|%s", w, h, full_key);
-	SDL_Surface* s;
-	if (itemFind(key, &s))
-		return s;
-	s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (s) {
-		Uint8 oa, orr, og, ob;
-		SDL_BlendMode bm;
-		SDL_GetSurfaceAlphaMod(full, &oa);
-		SDL_GetSurfaceColorMod(full, &orr, &og, &ob);
-		SDL_GetSurfaceBlendMode(full, &bm);
-		SDL_SetSurfaceBlendMode(full, SDL_BLENDMODE_NONE);
-		SDL_SetSurfaceAlphaMod(full, 255);
-		SDL_SetSurfaceColorMod(full, 255, 255, 255);
-		// area-averaged (a neighbour is 0.4-0.62 of the selected size: a nearest pick leaves jagged edges)
-		if (full->format->format != SDL_PIXELFORMAT_ARGB8888 ||
-			AreaScale_argb(full->pixels, full->w, full->h, full->pitch / 4, s->pixels, w, h, s->pitch / 4) != 0)
-			SDL_BlitScaled(full, NULL, s, NULL);
-		SDL_SetSurfaceAlphaMod(full, oa);
-		SDL_SetSurfaceColorMod(full, orr, og, ob);
-		SDL_SetSurfaceBlendMode(full, bm);
-		SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	}
-	return itemStore(key, s);
-}
-
 // A frameless slot: composed once, at the selected size (its text fitted there); a neighbour is that surface scaled.
 static SDL_Surface* slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
 	char key[ITEM_KEY];
@@ -912,162 +613,8 @@ static SDL_Surface* slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side
 	return side ? sideCopy(key, full, g->sz.scale) : full;
 }
 
-// The placeholder box's size (px) in a slot_w×slot_h slot: the 0.72 portrait case, fitted.
-static void placeholderBox(int slot_w, int slot_h, int* bw, int* bh) {
-	*bw = slot_w;
-	if ((float)slot_h * PH_ASPECT < (float)slot_w)
-		*bw = (int)(slot_h * PH_ASPECT + 0.5f);
-	*bh = (int)(*bw / PH_ASPECT + 0.5f);
-	if (*bh > slot_h)
-		*bh = slot_h;
-}
-
-// The placeholder box's shadow alone (W x H, black at the blurred box's alpha): the box's shape at 50%, 4 dp down,
-// box-blurred 3 times (≈ the 8 dp blur). The same for every game's box of a size, so made once per size and copied:
-// blurring it per game costs ~40 ms on the Brick, in the frame a game without box art comes into a Backdrop row.
-static SDL_Surface* ph_shadow = NULL;
-
-static SDL_Surface* placeholderShadow(int W, int H, int bw, int bh, int pad, int off, int r) {
-	if (ph_shadow && ph_shadow->w == W && ph_shadow->h == H)
-		return ph_shadow;
-	GFX_freeSurfaceAndTexture(ph_shadow);
-	ph_shadow = newSurface(W, H, false);
-	if (!ph_shadow)
-		return NULL;
-	unsigned char* a = calloc((size_t)W * H, 1);
-	unsigned char* tmp = malloc((size_t)W * H);
-	if (a && tmp) {
-		for (int y = pad + off; y < pad + off + bh && y < H; y++)
-			memset(a + (size_t)y * W + pad, SHADOW_ALPHA, (size_t)bw);
-		Row_boxBlurAlpha(a, tmp, W, H, r, 3);
-		if (SDL_MUSTLOCK(ph_shadow))
-			SDL_LockSurface(ph_shadow);
-		for (int y = 0; y < H; y++) {
-			Uint32* row = (Uint32*)((Uint8*)ph_shadow->pixels + y * ph_shadow->pitch);
-			for (int x = 0; x < W; x++)
-				row[x] = (Uint32)a[(size_t)y * W + x] << 24; // black
-		}
-		if (SDL_MUSTLOCK(ph_shadow))
-			SDL_UnlockSurface(ph_shadow);
-	}
-	free(a);
-	free(tmp);
-	return ph_shadow;
-}
-
-// The placeholder box fitted in a slot_w×slot_h slot, over the soft shadow, padded for it on every side. With
-// `plate` (the game's abstract picture at the box's size, HomeArt_boxPlaceholder) the case shows it under a light dim
-// instead of the plain dark plate.
-static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surface* plate) {
-	int bw, bh;
-	placeholderBox(slot_w, slot_h, &bw, &bh);
-	if (bw <= 0 || bh <= 0)
-		return NULL;
-	int off = NX_DPF(SHADOW_OFF_DP * lvl);
-	int r = NX_DPF(SHADOW_BLUR_DP * lvl) / 3;
-	if (r < 1)
-		r = 1;
-	int pad = off + r * 3 + 1;
-	int W = bw + 2 * pad, H = bh + 2 * pad;
-	SDL_Surface* base = placeholderShadow(W, H, bw, bh, pad, off, r);
-	SDL_Surface* s = newSurface(W, H, false);
-	if (!s)
-		return NULL;
-	if (base) { // a copy of the shadow every box of this size shares
-		SDL_SetSurfaceBlendMode(base, SDL_BLENDMODE_NONE);
-		SDL_BlitSurface(base, NULL, s, NULL);
-	}
-
-	// the plate, its 1 dp border and the spine
-	int b = NX_DPF(1.0f * lvl);
-	if (b < 1)
-		b = 1;
-	if (plate && plate->w == bw && plate->h == bh) {
-		// the abstract picture, opaque, then a light dim (the case's tone over its glows)
-		SDL_SetSurfaceBlendMode(plate, SDL_BLENDMODE_NONE);
-		SDL_BlitSurface(plate, NULL, s, &(SDL_Rect){pad, pad, bw, bh});
-		SDL_SetSurfaceBlendMode(plate, SDL_BLENDMODE_BLEND);
-		overRect(s, pad, pad, bw, bh, 0, PH_ART_DIM_ALPHA);
-	} else {
-		overRect(s, pad, pad, bw, bh, 0, PH_PLATE_ALPHA);
-	}
-	overRect(s, pad, pad, bw, b, 255, HOMEART_CASE_BORDER_ALPHA);
-	overRect(s, pad, pad + bh - b, bw, b, 255, HOMEART_CASE_BORDER_ALPHA);
-	overRect(s, pad, pad + b, b, bh - 2 * b, 255, HOMEART_CASE_BORDER_ALPHA);
-	overRect(s, pad + bw - b, pad + b, b, bh - 2 * b, 255, HOMEART_CASE_BORDER_ALPHA);
-	overRect(s, pad + b, pad + b, (int)(bw * PH_SPINE_SHARE + 0.5f), bh - 2 * b, 255, PH_SPINE_ALPHA);
-
-	return s;
-}
-
-// The placeholder case of a game without a picture, fitted in a cut-out's place w x h px (its slot's width at its drawn
-// height, or a left-anchored place), no title (the caption names the game): with the game's abstract plate once
-// HomeArt has it ("PA" key); blank (NULL) while it's being made, so nothing flashes in; the plain dark case ("P") when
-// it can't be made.
-SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h, unsigned* gen) {
-	char key[ITEM_KEY];
-	SDL_Surface* full;
-	snprintf(key, sizeof(key), "PA|%d|%d|%s", w, h, rom_path);
-	if (gen) // the key's own: another game's or size's case never shares a grey copy with this one
-		*gen = keyHash(key);
-	if (itemFind(key, &full))
-		return full;
-	int bw, bh;
-	placeholderBox(w, h, &bw, &bh);
-	SDL_Surface* plate = NULL;
-	HomeArtState st = bw > 0 && bh > 0 ? HomeArt_boxPlaceholder(rom_path, bw, bh, &plate) : HOMEART_NONE;
-	if (st == HOMEART_LOADING)
-		return NULL;
-	if (st == HOMEART_READY && plate)
-		return itemStore(key, buildPlaceholder(w, h, 1.0f, plate));
-	snprintf(key, sizeof(key), "P|%d|%d|%s", w, h, rom_path);
-	if (gen)
-		*gen = keyHash(key);
-	if (!itemFind(key, &full))
-		full = itemStore(key, buildPlaceholder(w, h, 1.0f, NULL));
-	return full;
-}
-
-static SDL_Surface* placeholderCase(Entry* e, int w, int h, unsigned* gen) {
-	return RowView_placeholderCase(e->path, w, h, gen);
-}
-
 ///////////////////////////////////////
 // Drawing the row
-
-// An item drawn from its two rest-size surfaces: 1:1 at a rest size, else the centre one scaled. In sprite mode the
-// full surface scaled by the GPU, at rest too (no side copy to make and upload: a Backdrop row's neighbours are at
-// half size, where the GPU's linear filter averages as an area scale would).
-static void drawRested(SDL_Surface* screen, SDL_Surface* (*get)(const RowGeo*, Entry*, TileKind, bool),
-					   const RowGeo* g, Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a) {
-	if (sprite_mode)
-		blitCentred(screen, get(g, e, kind, false), cx, cy, s, a, 255);
-	else if (fabsf(s - g->sz.scale) < SCALE_EPS)
-		blitCentred(screen, get(g, e, kind, true), cx, cy, 1.0f, a, 255);
-	else
-		blitCentred(screen, get(g, e, kind, false), cx, cy, s, a, 255);
-}
-
-// An opaque card surface into dst's rect r at alpha a: 1:1 (UI_blitOpaque: a copy, or the lerp toward
-// what's under it), or stretched (nearest, no blending: SDL's fast stretch) straight into dst at full alpha, or via
-// the scratch for a partial alpha.
-static void drawTileSurface(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a) {
-	if (!s || a <= 0 || r.w <= 0 || r.h <= 0)
-		return;
-	if (r.w == s->w && r.h == s->h) {
-		UI_blitOpaque(s, NULL, 0, 0, s->w, s->h, dst, r.x, r.y, a);
-		return;
-	}
-	if (a >= 255) {
-		SDL_BlitScaled(s, NULL, dst, &r);
-		return;
-	}
-	SDL_Surface* tmp = stretchScratch(r.w, r.h);
-	if (!tmp)
-		return;
-	SDL_BlitScaled(s, NULL, tmp, &(SDL_Rect){0, 0, r.w, r.h});
-	UI_blitOpaque(tmp, NULL, 0, 0, r.w, r.h, dst, r.x, r.y, a);
-}
 
 // A main-menu slot d items from the row's position, its mark lighting up as it reaches the selection.
 static void drawBackdropItem(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy,
@@ -1433,9 +980,6 @@ void RowView_jobDone(PrefetchJob job, Uint32 t0) {
 		job_cost_ms[job] = 0.75f * job_cost_ms[job] + 0.25f * d;
 }
 
-// Whether a build ahead would stall the picture's frames: its crossfade on the CPU (each frame a full-screen pass), or
-// B's fade out. In sprite mode the crossfade is the GPU's, so a held D-pad's steps (which keep it running) still get
-// their neighbours built.
 bool RowView_prefetchBlocked(void) {
 	return exit_fade.active || (pic_busy && !RowView_gameSprites());
 }
@@ -2927,35 +2471,6 @@ TileKind RowView_kindFor(int index, Entry* e) {
 
 SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
 	return slotItem(g, e, kind, side);
-}
-
-// The main-menu Carousel's marks (a console's logo or name, a collection's name, a tool's icon and name) in the ink
-// (the list text colour), easing to the Main color as they slide into the selection: d items from the row's position,
-// the colour mod for the items drawn next over the marks' base (a logo's baked off-white, TILE_MENU_GREY, else white);
-// d < 0 sets it back to as composed (counts are rendered in the ink).
-void RowView_setMarkLit(TileKind kind, float d) {
-	if (d < 0.0f) {
-		mark_tint = (SDL_Color){255, 255, 255, 255};
-		return;
-	}
-	// a game's or a folder's name in the Tools listing stays in the ink, as a plain name does
-	bool lights = kind == TILE_LOGO || kind == TILE_TOOL || kind == TILE_COLLECTION;
-	float lit = lights && d < 1.0f ? 1.0f - d : 0.0f;
-	SDL_Color ink = UI_getListTextColor(false), ac = UI_accent();
-	int base = kind == TILE_LOGO ? TILE_MENU_GREY : 255;
-	const Uint8 from[3] = {ink.r, ink.g, ink.b}, to[3] = {ac.r, ac.g, ac.b};
-	Uint8 ch[3];
-	for (int i = 0; i < 3; i++) {
-		int c = (int)((from[i] + (to[i] - from[i]) * lit) * 255.0f / base + 0.5f);
-		ch[i] = (Uint8)(c > 255 ? 255 : c);
-	}
-	mark_tint = (SDL_Color){ch[0], ch[1], ch[2], 255};
-}
-
-void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, bool selected) {
-	draw_selected = selected;
-	blitCentred(dst, s, cx, cy, factor, a, 255);
-	draw_selected = false;
 }
 
 void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
