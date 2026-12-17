@@ -84,7 +84,7 @@ float CarDraw_captionH(const CarCaptionSpec* c) {
 	float row_h = CarDraw_lineH(c->info_dp, false);
 	int parts = 0;
 	float h = 0;
-	if (hasText(c->over))
+	if (hasText(c->over) || c->over_room)
 		h += row_h, parts++;
 	int lines = nameLines(c);
 	if (lines > 0)
@@ -172,8 +172,8 @@ static unsigned slot_clock = 0;
 // (the same title in two folders, a rename alias) with its own play time or trophies.
 static void keyOf(const CarCaptionSpec* c, char* key, size_t size, Uint32* look) {
 	SDL_Color ac = UI_accent();
-	int n = snprintf(key, size, "%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%08x|%s\x1f%s\x1f", c->w, c->name_lines,
-					 (int)c->align, c->shadow, c->name_dp, c->info_dp, pxPerDp(), ac.r, ac.g, ac.b,
+	int n = snprintf(key, size, "%d|%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%08x|%s\x1f%s\x1f", c->w, c->name_lines,
+					 (int)c->align, c->shadow, c->over_room, c->name_dp, c->info_dp, pxPerDp(), ac.r, ac.g, ac.b,
 					 (unsigned)View_fnvStr(2166136261u, c->path ? c->path : ""), c->over ? c->over : "",
 					 c->name ? c->name : "");
 	*look = View_fnvStr(2166136261u, key);
@@ -199,7 +199,7 @@ static CaptionSlot* findSlot(const char* key, Uint32 hash) {
 static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	*content_h = 0;
 	int gap = dpPx(CAR_ROW_GAP);
-	bool over = hasText(c->over);
+	bool over_text = hasText(c->over), over = over_text || c->over_room;
 	int lines = nameLines(c);
 	TTF_Font* fi = UIFont_getPx(dpPx(c->info_dp), false);
 	int row_h = fi ? TTF_FontHeight(fi) : 0;
@@ -217,7 +217,8 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	*content_h = h;
 	int y = 0;
 	if (over) { // its room is an info row's: the bold face keeps the regular one's height
-		drawLine(s, c, UIFont_getPx(dpPx(c->info_dp), true), c->over, NULL, COLOR_GRAY, y);
+		if (over_text)
+			drawLine(s, c, UIFont_getPx(dpPx(c->info_dp), true), c->over, NULL, COLOR_GRAY, y);
 		y += row_h + gap;
 	}
 	if (lines > 0) {

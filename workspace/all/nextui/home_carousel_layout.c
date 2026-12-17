@@ -1,143 +1,89 @@
-// home_carousel_layout.c — Home's Carousel geometry and D-pad (home_carousel_layout.h). SDL-free.
+// home_carousel_layout.c — Home's Carousel items and D-pad (home_carousel_layout.h). SDL-free.
 #include "home_carousel_layout.h"
 
-#include <math.h>
-#include <string.h>
-
-#include "row_model.h"
-
-static float clampf(float v, float lo, float hi) {
-	return v < lo ? lo : (v > hi ? hi : v);
+static void push(HomeCarRow* out, int* n, int cap, HomeCarKind kind, int ref) {
+	if (*n < cap)
+		out[(*n)++] = (HomeCarRow){kind, ref};
 }
 
-void HomeCar_compute(float W, float H, float bar, int strip_lines, const HomeCarOpts* opts, int ngames,
-					 HomeCarLayout* out) {
-	memset(out, 0, sizeof(*out));
-	HomeCarLayout* l = out;
-	float strip_k = opts && opts->strip_k > 0 ? opts->strip_k : 1.0f;
-	float text_k = opts && opts->text_k > 0 ? opts->text_k : 1.0f;
-	float asc = opts && opts->strip_asc > 0 ? opts->strip_asc : 0.0f;
-	float desc = opts && opts->strip_desc > 0 ? opts->strip_desc : 0.0f;
-	float max_h = opts && opts->tile_max_h > 0 ? opts->tile_max_h : 0.0f;
-	if (ngames < 0)
-		ngames = 0;
-	if (ngames > HOME_MAX_PINS)
-		ngames = HOME_MAX_PINS;
-	l->nitems = 1 + ngames;
-	l->centre_x = W / 2;
-	l->side_scale = HOMECAR_SIDE_SCALE;
-	l->gap = opts && opts->row_gap > 0 ? opts->row_gap : 0.0f;
+int HomeCar_rows(const HomeCarIn* in, HomeCarRow* out, int cap) {
+	int n = 0;
+	bool cards = in->stats && in->has_continue;
+	push(out, &n, cap, HOMECAR_ALL, 0);
+	if (cards && in->most_has_time)
+		push(out, &n, cap, HOMECAR_MOST, 0);
+	if (cards)
+		push(out, &n, cap, HOMECAR_MONTH, 0);
+	push(out, &n, cap, in->has_continue ? HOMECAR_CONTINUE : HOMECAR_PICK, 0);
+	for (int i = 0; i < in->npins; i++)
+		push(out, &n, cap, HOMECAR_PIN, i);
+	for (int i = 0; i < in->nshelf; i++)
+		push(out, &n, cap, HOMECAR_SHELF, i);
+	return n;
+}
 
-	// the strip: its lines the strip's step apart (36 × strip_k × text_k, as the List's), each centred across
-	l->strip_lines = strip_lines < 0 ? 0 : strip_lines > 2 ? 2
-														   : strip_lines;
-	l->strip_left = HOME_EDGE + 3;
-	l->strip_right = W - HOME_EDGE - 3;
-	float step = 36 * strip_k * text_k;
-	float strip_h = l->strip_lines > 0 ? asc + (l->strip_lines - 1) * step + desc : 0.0f;
-	int nspaces = l->strip_lines > 0 ? 3 : 2;
-	bool strip_fixed = opts && opts->strip_base0 > 0 && l->strip_lines > 0;
+int HomeCar_initial(const HomeCarRow* rows, int n) {
+	for (int i = 0; i < n; i++)
+		if (rows[i].kind == HOMECAR_CONTINUE || rows[i].kind == HOMECAR_PICK)
+			return i;
+	return 0;
+}
 
-	float cw = W - 2 * HOME_EDGE; // the content's width
+static HomeCarMove stay(void) {
+	return (HomeCarMove){HOMECAR_STAY, 0, 0};
+}
+static HomeCarMove to(int index) {
+	return (HomeCarMove){HOMECAR_TO, index, 0};
+}
+static HomeCarMove tab(int dir) {
+	return (HomeCarMove){HOMECAR_SWITCH_TAB, 0, dir};
+}
 
-	// the tile: what the body leaves (the strip, the spaces at their least, the ring room above and under it), capped,
-	// in the shape
-	float tabs = opts && opts->tabs_bottom > 0 ? opts->tabs_bottom : bar;
-	if (strip_fixed) { // the strip in the top bar's row: the body starts under it, two spaces
-		l->strip_base[0] = opts->strip_base0;
-		l->strip_base[1] = l->strip_base[0] + step;
-		l->strip_top = l->strip_base[0] - asc;
-		l->strip_bottom = l->strip_top + strip_h;
-		if (l->strip_bottom > tabs)
-			tabs = l->strip_bottom;
-		strip_h = 0;
-		nspaces = 2;
-	}
-	float body = H - bar - tabs;
-	float h = body - strip_h - nspaces * HOMECAR_MARGIN - 2 * HOME_RING;
-	if (max_h > 0 && h > max_h)
-		h = max_h;
-	if (h < HOMECAR_MIN_H)
-		h = HOMECAR_MIN_H;
-	float w = h * HOMECAR_SHAPE_W / HOMECAR_SHAPE_H;
-	if (w > cw) {
-		w = cw;
-		h = w * HOMECAR_SHAPE_H / HOMECAR_SHAPE_W;
-	}
-	l->tile_w = w;
-	l->tile_h = h;
+// The item the tools were entered from, kept in the row.
+static HomeCarMove backTo(int back, int count) {
+	if (back > count - 1)
+		back = count - 1;
+	return to(back < 0 ? 0 : back);
+}
 
-	// the spaces share what's left
-	float block = HOME_RING + h + HOME_RING;
-	l->space = (body - strip_h - block) / nspaces;
-	float y = tabs + l->space;
-	if (l->strip_lines > 0 && !strip_fixed) {
-		l->strip_top = y;
-		l->strip_base[0] = y + asc;
-		l->strip_base[1] = l->strip_base[0] + step;
-		l->strip_bottom = y + strip_h;
-		y = l->strip_bottom + l->space;
-	}
-	l->row_y = y + HOME_RING;
-	l->row_cy = l->row_y + h / 2;
-
-	// Pick a game alone: one card the content's width, its top and the strip's baselines at fixed offsets from the bar
-	// (Brick px × the strip's scale), its bottom HOME_BOTTOM over the hint bar
-	if (opts && opts->no_continue && ngames == 0) {
-		float sk = strip_k * text_k;
-		float top = bar + (l->strip_lines == 2 ? 103 * sk : l->strip_lines == 1 ? 71 * sk
-																				: 27);
-		if (strip_fixed) // the strip in the top bar's row: the card under its last line
-			top = fmaxf(l->strip_base[l->strip_lines - 1] + 30 * sk, bar + HOME_BOTTOM);
-		float bottom = H - bar - HOME_BOTTOM;
-		l->tile_w = cw;
-		l->tile_h = bottom - top;
-		l->row_y = top;
-		l->row_cy = top + l->tile_h / 2;
-		if (l->strip_lines > 0 && !strip_fixed) {
-			l->strip_base[0] = bar + (l->strip_lines == 2 ? 37 : 40) * sk;
-			l->strip_base[1] = bar + 73 * sk;
-			l->strip_top = l->strip_base[0] - asc;
-			l->strip_bottom = l->strip_base[l->strip_lines - 1] + desc;
+HomeCarMove HomeCar_step(int index, int count, HomeDir dir, int strip_first, int strip_last, int back, bool vertical) {
+	bool strip = strip_first <= strip_last;
+	if (strip && index >= strip_first && index <= strip_last) {
+		switch (dir) {
+		case HOME_DIR_LEFT:
+			return index > strip_first ? to(index - 1) : tab(-1);
+		case HOME_DIR_RIGHT:
+			return index < strip_last ? to(index + 1) : tab(1);
+		case HOME_DIR_UP:
+			return backTo(back, count);
+		case HOME_DIR_DOWN:
+			return vertical ? stay() : backTo(back, count);
 		}
+		return stay();
 	}
-}
-
-HomeCarItem HomeCar_item(const HomeCarLayout* l, int i, float pos) {
-	RowSizes s = {l->tile_w, l->tile_h, l->side_scale, l->gap, 1.0f};
-	RowItem it = Row_item(&s, ROW_CAROUSEL, (float)i, pos);
-	HomeCarItem out;
-	float w = l->tile_w * it.scale, h = l->tile_h * it.scale;
-	out.r = (HomeRect){l->centre_x + it.dx - w / 2, l->row_cy - h / 2, w, h};
-	out.scale = it.scale;
-	out.darken = Row_drainedDarken(i - pos); // every card a game (or Pick a game): no shade over the grey
-	out.visible = it.visible && i >= 0 && i < l->nitems;
-	return out;
-}
-
-HomeCarFocus HomeCar_clampFocus(const HomeCarLayout* l, HomeCarFocus f) {
-	f.sel = (int)clampf((float)f.sel, 0, (float)(l->nitems > 0 ? l->nitems - 1 : 0));
-	return f;
-}
-
-HomeMoveResult HomeCar_move(const HomeCarLayout* l, HomeCarFocus* f, HomeDir dir) {
-	*f = HomeCar_clampFocus(l, *f);
+	if (vertical) {
+		switch (dir) {
+		case HOME_DIR_UP:
+			return index > 0 ? to(index - 1) : stay();
+		case HOME_DIR_DOWN:
+			if (index < count - 1)
+				return to(index + 1);
+			return strip ? to(strip_first) : stay();
+		case HOME_DIR_LEFT:
+			return tab(-1);
+		case HOME_DIR_RIGHT:
+			return tab(1);
+		}
+		return stay();
+	}
 	switch (dir) {
 	case HOME_DIR_LEFT:
-		if (f->sel > 0) {
-			f->sel--;
-			return HOME_MOVE_MOVED;
-		}
-		return HOME_MOVE_EDGE_PREV;
+		return index > 0 ? to(index - 1) : tab(-1);
 	case HOME_DIR_RIGHT:
-		if (f->sel < l->nitems - 1) {
-			f->sel++;
-			return HOME_MOVE_MOVED;
-		}
-		return HOME_MOVE_EDGE_NEXT;
+		return index < count - 1 ? to(index + 1) : tab(1);
 	case HOME_DIR_UP:
 	case HOME_DIR_DOWN:
-		return HOME_MOVE_STAY; // nothing above or under the row
+		return strip ? to(strip_first + (strip_last - strip_first) / 2) : stay();
 	}
-	return HOME_MOVE_STAY;
+	return stay();
 }

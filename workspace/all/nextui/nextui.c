@@ -532,11 +532,17 @@ int main(int argc, char* argv[]) {
 				}
 			}
 
-			// A game list Carousel's Backdrop picture: the bottom-most layer, under the top row's fade and the bar.
-			// On a Backdrop page (whatever its selection shows) the fade's top row starts lighter (the rows' ground,
-			// CarPicture_rowAlpha); with the picture on screen the bar's text gets the dark "over art" shadows. (At the
-			// root only on the Games tab: the other main-menu tabs have no picture.)
-			bool over_art = drawScreen == SCREEN_GAMELIST && !startgame && RowView_renderPicture(screen);
+			// A game list Carousel's or Home Carousel's Backdrop picture: the bottom-most layer, under the top row's fade
+			// and the bar. On a Backdrop page (whatever its selection shows) the fade's top row starts lighter (the
+			// rows' ground, CarPicture_rowAlpha); with the picture on screen the bar's text gets the dark "over art"
+			// shadows. (At the root only on the Games tab and Home: the other main-menu tabs have no picture.) The game
+			// lists' first: Home lets go of the picture only when no game list took it.
+			bool over_art = false;
+			if (drawScreen == SCREEN_GAMELIST && !startgame) {
+				bool list_pic = RowView_renderPicture(screen);
+				bool home_pic = Home_renderPicture(screen);
+				over_art = list_pic || home_pic;
+			}
 
 			// render top menu bar
 			char list_title[MAX_PATH * 2], list_count[32] = "";
@@ -561,13 +567,14 @@ int main(int argc, char* argv[]) {
 				int fade_h = drawScreen == SCREEN_GAMESWITCHER
 								 ? GameSwitcher_headerBottom() + NX_DP(64) // 64 dp below the subtitle
 								 : bar_h + NX_DP(48);
-				// none on Home: its Grid draws its own ground and fade under the top row, its other layouts don't
-				// scroll (its List: always, as every List)
-				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList();
+				// none on Home but its Carousel: its Grid draws its own ground and fade under the top row, its other
+				// layouts don't scroll (its List: always, as every List)
+				bool home_car = drawScreen == SCREEN_GAMELIST && Home_isCarousel();
+				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList() && !home_car;
 				// a Carousel's fade starts at the rows' ground (CarPicture_rowAlpha: lighter over its Backdrop picture,
 				// so the picture shows through the top row). It eases, so only the strip drawn is made, in a surface of
 				// its own refilled as it changes: the shared fade cache would store a full fade each frame of the ease.
-				bool carousel = drawScreen == SCREEN_GAMELIST && RowView_active();
+				bool carousel = drawScreen == SCREEN_GAMELIST && (RowView_active() || home_car);
 				SDL_Surface* fade = NULL;
 				if (carousel) {
 					static float strip_edge = -1.0f;
@@ -587,8 +594,8 @@ int main(int argc, char* argv[]) {
 				// cached: blit right away. A Grid screen paints its body plain black, so the part below the strip would
 				// only be painted over. Carousel and Backdrop: their body is plain black, or the picture, or a sprite
 				// frame's body that must hold nothing but what the row left there.
-				bool strip_only =
-					drawScreen == SCREEN_GAMELIST && (GridView_active() || RowView_active() || MinView_active());
+				bool strip_only = drawScreen == SCREEN_GAMELIST &&
+								  (GridView_active() || RowView_active() || MinView_active() || home_car);
 				if (fade && screen_clear && !over_art) // nothing drawn under it yet: the fade's own pixels
 					UI_fillFade(fade, strip_only ? &(SDL_Rect){0, 0, screen->w, bar_h} : NULL, screen, 0, 0);
 				else if (fade)

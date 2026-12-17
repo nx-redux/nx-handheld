@@ -20,6 +20,7 @@ typedef enum { CAR_ALIGN_CENTRE,
 typedef struct {
 	const char* path; // the entry's (not drawn): only its own kept caption stands in for it (CarDraw_captionKept)
 	const char* over; // the line over the name (hint grey, bold, info size); NULL or "": none, and no room
+	bool over_room;	  // the line over the name is configured: its room is kept when over is empty (Home's cards)
 	const char* name; // in the accent, bold, name size, up to name_lines lines, the last ellipsized
 	int name_lines;
 	const CarRows* rows; // one line each, hint grey, info size, ellipsized

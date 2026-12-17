@@ -65,6 +65,10 @@ void RowView_beginSprites(bool on);
 bool RowView_takeSpritesUsed(void);
 bool RowView_takeBodyChanged(void);
 // Free the cached surfaces and the per-list item kinds.
+// The placeholder case of a game without box art in a cut-out's place w x h px, cached by the row's items (valid until
+// a later RowView_* call evicts it: use it within the frame); NULL while its abstract plate is being made. Home's
+// Carousel draws the same.
+SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h);
 void RowView_quit(void);
 
 #endif // ROWVIEW_H

@@ -9,9 +9,9 @@
 // row's tools), Home's units and margins, and a caption's baselines. Pure, host-tested by
 // common/tests/test_home_layout.c.
 //
-// Home's units (the Carousel's, home.c px()): HOME_UNITS_PER_DP a dp on every screen, so the Brick is 1536 x 1152 of
-// them and the Smart Pro S 2560 x 1440. The Grid places its tiles in screen px (home_grid.h) and keeps only the rect
-// and tile types from here.
+// Home's units (home.c px()): HOME_UNITS_PER_DP a dp on every screen, so the Brick is 1536 x 1152 of them and the
+// Smart Pro S 2560 x 1440. The Grid places its tiles in screen px (home_grid.h), the Carousel its items in dp
+// (carousel_place.h); both keep only the rect and tile types from here.
 
 #define HOME_MAX_PINS 16
 
@@ -20,21 +20,18 @@
 // the content's left and right margin: the shared NX_EDGE_DP (20 dp) in whole units (64), the same px as 20 dp on every
 // screen (Brick 43, Brick Pro 36, Smart Pro S 32)
 #define HOME_EDGE ((float)(int)(NX_EDGE_DP * HOME_UNITS_PER_DP + 0.5f))
-#define HOME_BOTTOM 34.0f // the Carousel's margin at either bar (Pick a game alone, from the hint bar)
-#define HOME_RADIUS 24.0f // a tile's corners
-#define HOME_RING 6.0f	  // the selected tile's ring, outside it (Layouts > Grid selection ring)
-#define HOME_EDGE_W 2.0f  // a tile's edge, white 14%
 
 typedef struct {
 	float x, y, w, h;
 } HomeRect; // page coordinates (y = 0 at the screen top, unscrolled)
 
-typedef enum { HOME_TILE_CONTINUE,			   // Continue, or Pick a game
-			   HOME_TILE_GAME,				   // a pinned game (ref: its index)
-			   HOME_TILE_TOOL,				   // a pinned tool, on the bottom row (home_bar.h)
-			   HOME_TILE_MONTH,				   // the This month card (home_grid.h)
-			   HOME_TILE_MOST,				   // the Most played card (home_grid.h)
-			   HOME_TILE_SHELF } HomeTileKind; // a shelf's game (home_grid.h; ref: the shelf item's index)
+typedef enum { HOME_TILE_CONTINUE,			 // Continue, or Pick a game
+			   HOME_TILE_GAME,				 // a pinned game (ref: its index)
+			   HOME_TILE_TOOL,				 // a pinned tool, on the bottom row (home_bar.h)
+			   HOME_TILE_MONTH,				 // the This month card (home_grid.h)
+			   HOME_TILE_MOST,				 // the Most played card (home_grid.h)
+			   HOME_TILE_SHELF,				 // a shelf's game (home_grid.h; ref: the shelf item's index)
+			   HOME_TILE_ALL } HomeTileKind; // the Carousel's All games card
 typedef struct {
 	HomeTileKind kind;
 	int ref;

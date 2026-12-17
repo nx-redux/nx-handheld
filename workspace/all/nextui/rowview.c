@@ -1126,24 +1126,28 @@ static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surf
 // height, or a left-anchored place), no title (the caption names the game): with the game's abstract plate once
 // HomeArt has it ("PA" key); blank (NULL) while it's being made, so nothing flashes in; the plain dark case ("P") when
 // it can't be made.
-static SDL_Surface* placeholderCase(Entry* e, int w, int h) {
+SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h) {
 	char key[ITEM_KEY];
 	SDL_Surface* full;
-	snprintf(key, sizeof(key), "PA|%d|%d|%s", w, h, e->path);
+	snprintf(key, sizeof(key), "PA|%d|%d|%s", w, h, rom_path);
 	if (itemFind(key, &full))
 		return full;
 	int bw, bh;
 	placeholderBox(w, h, &bw, &bh);
 	SDL_Surface* plate = NULL;
-	HomeArtState st = bw > 0 && bh > 0 ? HomeArt_boxPlaceholder(e->path, bw, bh, &plate) : HOMEART_NONE;
+	HomeArtState st = bw > 0 && bh > 0 ? HomeArt_boxPlaceholder(rom_path, bw, bh, &plate) : HOMEART_NONE;
 	if (st == HOMEART_LOADING)
 		return NULL;
 	if (st == HOMEART_READY && plate)
 		return itemStore(key, buildPlaceholder(w, h, 1.0f, plate));
-	snprintf(key, sizeof(key), "P|%d|%d|%s", w, h, e->path);
+	snprintf(key, sizeof(key), "P|%d|%d|%s", w, h, rom_path);
 	if (!itemFind(key, &full))
 		full = itemStore(key, buildPlaceholder(w, h, 1.0f, NULL));
 	return full;
+}
+
+static SDL_Surface* placeholderCase(Entry* e, int w, int h) {
+	return RowView_placeholderCase(e->path, w, h);
 }
 
 ///////////////////////////////////////
