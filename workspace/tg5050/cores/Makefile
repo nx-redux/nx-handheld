@@ -228,7 +228,7 @@ flycast_DEPS = ../../all/cores/flycast/build-libretro.sh ../../all/cores/flycast
 # all/cores/patches/ppsspp/. All bundled submodules (ffmpeg, glslang, ...) are
 # needed, so the template's default recursive init is used.
 ppsspp_REPO = https://github.com/hrydgard/ppsspp
-ppsspp_HASH = 30ac244e064748164c2ea4a135a597761aa1ab63
+ppsspp_HASH = 267700baf996270cbc17dc8df31d6f817f6a25b2
 ppsspp_MAKE = NX_CORES_OUTPUT=$(CURDIR)/$(OUTPUT_ROOT) sh $(CURDIR)/../../all/cores/ppsspp/build-libretro.sh $(PLATFORM)
 ppsspp_DEPS = ../../all/cores/ppsspp/build-libretro.sh ../../all/cores/ppsspp/outline_atomics.c ../../all/cores/flycast/toolchain-aarch64.cmake
 
