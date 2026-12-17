@@ -7,7 +7,8 @@
 
 // A game list's Carousel with a cut-out Art type (3D box, 2D box, Wheel, Mix) in dp: the centred row (a slot the
 // box art is fitted whole into, each picture spaced by its drawn width, the side items fading and stepping down as
-// the Portrait cards do) and the left-anchored one (each picture in a place of its own shape). SDL-free, host-tested
+// the Portrait cards do) and the left-anchored one (each picture in a place of its own shape). The main-menu tabs' slots
+// (Consoles, Collections, Tools), their fades, counts and names, in dp. SDL-free, host-tested
 // (common/tests/test_cutout_place.c).
 
 #define CUT_SPEC_W 170.0f // the box art slot at full size
@@ -81,5 +82,95 @@ bool CarLeft_cutOutMoreAfter(const CarLeft* l, float at, const float* widths, in
 bool CarLeft_cutOutMoreBefore(const CarLeft* l, float at, const float* widths, int n);
 // CarLeft_reach for cut-outs no narrower than narrowest at full size.
 float CarLeft_cutOutReach(const CarLeft* l, float narrowest);
+
+// The main-menu tabs' rows: Consoles' logo slot, the Tools tab's (and the Tools listing's) and the Collections tab's.
+typedef enum {
+	CUT_MENU_LOGO,
+	CUT_MENU_TOOL,
+	CUT_MENU_COLLECTION,
+} CutMenuSlot;
+#define CUT_LOGO_SPEC_W 330.0f // the logo slot at full size
+#define CUT_LOGO_SPEC_H 130.0f
+#define CUT_LOGO_SELECTED 0.8f // the selected console, of the logo slot: it stands out from its sides
+#define CUT_LOGO_SIDE 0.45f	   // the side consoles, of the logo slot
+#define CUT_LOGO_GAP 28.0f
+#define CUT_TOOL_W 150.0f // sized to a tool, so the focused tool and two each side sit close
+#define CUT_COLL_W 240.0f // wider: a collection's name shrinks less
+#define CUT_MENU_SLOT_H 160.0f
+#define CUT_MENU_SLOT_GAP 14.0f
+#define CUT_TOOL_SIDE 0.62f
+#define CUT_COLL_SIDE 0.5f	   // the selected collection's name twice its neighbours'
+#define CUT_CONTENT_GAP_K 2.0f // Tools and Collections step by their items' content, the slot gap doubled
+#define CUT_PAD_MAX_SHARE 0.6f // the selected console's pad, at most, of the body's width
+#define CUT_PAD_W_K 2.8f	   // a console's pad box, of its logo slot's height
+#define CUT_PAD_H_K 1.8f
+#define CUT_SMALL_CONSOLE 0.85f	   // the small screen's Consoles slot: at full size the pad crowds the tabs
+#define CUT_MENU_REACH 4.0f		   // steps out an item shows
+#define CUT_MENU_FIRST_ALPHA 0.35f // the first neighbour's opacity on Consoles and Collections
+#define CUT_MENU_FAR_ALPHA 0.2f	   // from two steps out
+#define CUT_COUNT_DP 14.0f		   // a count's text at full size
+#define CUT_COUNT_MIN_DP 11.0f	   // the least a count is drawn at under a scaled side item
+#define CUT_COUNT_UNDER_LOGO 8.0f  // a console's count under its logo as drawn, scaled with the item
+#define CUT_COUNT_UNDER_NAME 6.0f  // a collection's count under its name
+#define CUT_NAME_PAD 8.0f		   // a tool's or a collection's name, each side: "Achievements" fits the tool slot whole
+#define CUT_SLOT_TEXT_PAD 12.0f	   // a logo-less console's name, each side
+#define CUT_NAME_LINE 1.15f		   // a slot name's line step, of its size
+#define CUT_NAME_LINES 2
+#define CUT_LOGO_NAME_DP 24.0f			 // a logo-less console's name, x k
+#define CUT_TOOL_ICON_DP 60.0f			 // x k
+#define CUT_TOOL_ICON_GAP 12.0f			 // the icon to the name, x k
+#define CUT_TOOL_NAME_DP 17.0f			 // x k
+#define CUT_TOOL_LONGEST_EM (12 * 0.62f) // the longest tool name line, "Achievements", in ems, a little generous
+#define CUT_COLL_NAME_DP 30.0f			 // x k
+#define CUT_COLL_NAME_MIN_DP 17.0f		 // the least it shrinks to, x k
+#define CUT_COLL_FIT_MARGIN 1.0f		 // the longest word's room inside the width: rounding never breaks it
+
+// A main-menu row: g its slot (w x h), side scale, gap (Tools and Collections: the content gap, x CUT_CONTENT_GAP_K)
+// and taper 1; k the slot's content scale; row_top and centre from the box's top (dp).
+typedef struct {
+	CarGeom g;
+	float k, row_top, centre;
+} CutMenuRow;
+// A main-menu slot in a box on a body body_w wide: Consoles' the selected part of the logo slot fitted to the box's
+// height, then shrunk (gap and all) so its pad is at most CUT_PAD_MAX_SHARE of the body, and CUT_SMALL_CONSOLE of that
+// on the small screen; Tools' and Collections' their slot fitted to the box's height. k: the slot's width over its full
+// size, at most 1. The row (the slot and its ring room) centred in the box, never above CAR_RING_ROOM. body_w <= 0: no
+// pad hold.
+CutMenuRow Cut_menuRow(CutMenuSlot slot, float box, float body_w, bool small);
+// A Consoles or Collections item's opacity d (any sign) steps out: 1, CUT_MENU_FIRST_ALPHA one step out,
+// CUT_MENU_FAR_ALPHA from two to three, out at CUT_MENU_REACH; linear between, so a slide stays smooth.
+float Cut_menuAlpha(float d);
+float Cut_menuItemAlpha(CutMenuSlot slot, float d); // Cut_menuAlpha; Tools: Cut_alpha at CUT_MENU_REACH
+// The extra scale a count takes in an item drawn at scale: back up to CUT_COUNT_MIN_DP as drawn, never shrunk; 1 for
+// scale <= 0.
+float Cut_countGrowth(float scale);
+float Cut_countScale(float scale); // scale x Cut_countGrowth(scale): the count's drawn scale
+// The room a console's count takes under its logo in an item at scale, its line line_h tall at full size: the gap
+// scaled with the item and the line as drawn; none without a line (line_h <= 0).
+float Cut_countRoom(float scale, float line_h);
+// A logo of aspect (w / h) fitted whole in a slot_w x slot_h slot: its height; unknown (<= 0) half the slot.
+float Cut_logoDrawnH(float slot_w, float slot_h, float aspect);
+// A count's top under its logo drawn_h tall, from the item's centre, in an item at scale.
+float Cut_logoCountTop(float drawn_h, float scale);
+// A collection name's size at content scale k: CUT_COLL_NAME_DP x k, shrunk until its longest word (word_w wide at
+// that size) fits CUT_COLL_FIT_MARGIN inside avail, so no word breaks; never under CUT_COLL_NAME_MIN_DP x k.
+float Cut_collNameDp(float word_w, float avail, float k);
+// A tool name's size in a slot slot_w wide: CUT_TOOL_NAME_DP x k, never wider than "Achievements" fits between the
+// name's padding, so a two-word name keeps its two lines.
+float Cut_toolNameDp(float slot_w, float k);
+// An item's width in a Tools or Collections row: the wider of its parts a and b, plus the name's padding each side; at
+// most the slot's.
+float Cut_contentW(float a, float b, float slot_w);
+typedef struct {
+	float w, h;
+} CutPadBox;
+CutPadBox Cut_padBox(float slot_h); // a console's pad box, the row and the stack alike
+// A tool name's two lines as the tiles fix them ("Retro\nAchievements"); else NULL (the name breaks balanced).
+const char* Cut_toolLines(const char* name);
+// A slot name on at most two lines in max_w: fewest lines, then the split whose longer line is shortest (ties: the more
+// even, then the earlier); a '\n' a forced break; when no split fits, the first line as many words as fit and the
+// second the rest (the caller ellipsizes it). Runs of spaces count as one. measure(text, ctx): its width in the
+// caller's font. Lines into lines[0..1] (each cut to 255 bytes); returns the count (0: empty).
+int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, void*), void* ctx, char lines[2][256]);
 
 #endif

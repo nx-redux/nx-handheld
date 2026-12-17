@@ -1,12 +1,14 @@
 // The cut-out Carousel's rows in dp: the centred one (the box art slot grown into the box and held to a share of the
 // width, a Wheel's and a Mix's slot of their own shape, each picture spaced by its drawn width with the Portrait
 // cards' gap, scale and taper) and the left-anchored one (each picture in a place of its own shape, the caption past
-// the selected one's drawn edge). Pure, host-tested.
+// the selected one's drawn edge). The main-menu tabs' rows: their slots, fades, counts and names. Pure, host-tested.
 
 #include "cutout_place.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 static float clampf(float v, float lo, float hi) {
 	if (v < lo)
@@ -198,4 +200,187 @@ float CarLeft_cutOutReach(const CarLeft* l, float narrowest) {
 	CarLeft c = *l;
 	c.sel_w = fminf(c.sel_w, narrowest);
 	return CarLeft_reach(&c);
+}
+
+CutMenuRow Cut_menuRow(CutMenuSlot slot, float box, float body_w, bool small) {
+	CarGeom g;
+	float full_w;
+	if (slot == CUT_MENU_LOGO) {
+		float f = Car_rowFactor(CUT_LOGO_SPEC_H * CUT_LOGO_SELECTED, box, 0);
+		float h = CUT_LOGO_SPEC_H * CUT_LOGO_SELECTED * f;
+		// the slot, its pad and the gap shrink together, so the pad leaves the neighbours room on a narrow body
+		float fit = h > 0 && body_w > 0 ? fminf(1, CUT_PAD_MAX_SHARE * body_w / (CUT_PAD_W_K * h)) : 1;
+		if (small)
+			fit *= CUT_SMALL_CONSOLE;
+		g = (CarGeom){CUT_LOGO_SPEC_W * CUT_LOGO_SELECTED * f * fit, h * fit, CUT_LOGO_SIDE / CUT_LOGO_SELECTED,
+					  CUT_LOGO_GAP * f * fit, 1};
+		full_w = CUT_LOGO_SPEC_W;
+	} else {
+		bool coll = slot == CUT_MENU_COLLECTION;
+		float f = Car_rowFactor(CUT_MENU_SLOT_H, box, 0);
+		full_w = coll ? CUT_COLL_W : CUT_TOOL_W;
+		g = (CarGeom){full_w * f, CUT_MENU_SLOT_H * f, coll ? CUT_COLL_SIDE : CUT_TOOL_SIDE,
+					  CUT_MENU_SLOT_GAP * CUT_CONTENT_GAP_K * f, 1};
+	}
+	CutMenuRow r = {g, fminf(1, g.w / full_w), fmaxf(CAR_RING_ROOM, (box - g.h - CAR_RING_ROOM) / 2), 0};
+	r.centre = r.row_top + g.h / 2;
+	return r;
+}
+
+float Cut_menuAlpha(float d) {
+	d = fabsf(d);
+	if (d <= 1)
+		return 1 - (1 - CUT_MENU_FIRST_ALPHA) * d;
+	if (d <= 2)
+		return CUT_MENU_FIRST_ALPHA - (CUT_MENU_FIRST_ALPHA - CUT_MENU_FAR_ALPHA) * (d - 1);
+	if (d <= 3)
+		return CUT_MENU_FAR_ALPHA;
+	return fmaxf(0, CUT_MENU_FAR_ALPHA * (CUT_MENU_REACH - d));
+}
+
+float Cut_menuItemAlpha(CutMenuSlot slot, float d) {
+	return slot == CUT_MENU_TOOL ? Cut_alpha(d, CUT_MENU_REACH) : Cut_menuAlpha(d);
+}
+
+float Cut_countGrowth(float scale) {
+	return scale <= 0 ? 1 : fmaxf(1, CUT_COUNT_MIN_DP / CUT_COUNT_DP / scale);
+}
+
+float Cut_countScale(float scale) {
+	return scale * Cut_countGrowth(scale);
+}
+
+float Cut_countRoom(float scale, float line_h) {
+	return line_h <= 0 ? 0 : CUT_COUNT_UNDER_LOGO * scale + line_h * Cut_countScale(scale);
+}
+
+float Cut_logoDrawnH(float slot_w, float slot_h, float aspect) {
+	return aspect <= 0 ? slot_h / 2 : fminf(slot_h, slot_w / aspect);
+}
+
+float Cut_logoCountTop(float drawn_h, float scale) {
+	return (drawn_h / 2 + CUT_COUNT_UNDER_LOGO) * scale;
+}
+
+float Cut_collNameDp(float word_w, float avail, float k) {
+	float full = CUT_COLL_NAME_DP * k;
+	float room = avail - CUT_COLL_FIT_MARGIN;
+	if (word_w <= room || word_w <= 0)
+		return full;
+	return fmaxf(full * room / word_w, CUT_COLL_NAME_MIN_DP * k);
+}
+
+float Cut_toolNameDp(float slot_w, float k) {
+	return fminf(CUT_TOOL_NAME_DP * k, (slot_w - 2 * CUT_NAME_PAD) / CUT_TOOL_LONGEST_EM);
+}
+
+float Cut_contentW(float a, float b, float slot_w) {
+	return fminf(slot_w, fmaxf(a, b) + 2 * CUT_NAME_PAD);
+}
+
+CutPadBox Cut_padBox(float slot_h) {
+	CutPadBox b = {slot_h * CUT_PAD_W_K, slot_h * CUT_PAD_H_K};
+	return b;
+}
+
+const char* Cut_toolLines(const char* name) {
+	// the tiles' two lines: one word the breaker cannot split, and a name that would otherwise keep one line
+	if (!name)
+		return NULL;
+	if (!strcmp(name, "RetroAchievements"))
+		return "Retro\nAchievements";
+	if (!strcmp(name, "Cheats & Patches"))
+		return "Cheats &\nPatches";
+	return NULL;
+}
+
+#define CUT_TEXT_MAX 512 // a slot name's longest, bytes: past it the line is cut anyway
+
+static bool isGap(char c) {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+// The first n bytes of s (up to its end) into out, trimmed, each run of spaces one space.
+static void squeeze(const char* s, size_t n, char* out) {
+	size_t o = 0;
+	bool gap = false;
+	for (size_t i = 0; i < n && s[i]; i++) {
+		if (isGap(s[i])) {
+			gap = o > 0;
+			continue;
+		}
+		if (o + (gap ? 2 : 1) >= CUT_TEXT_MAX)
+			break;
+		if (gap)
+			out[o++] = ' ';
+		gap = false;
+		out[o++] = s[i];
+	}
+	out[o] = 0;
+}
+
+// s into a line, cut to 255 bytes on a character's start.
+static void putLine(char line[256], const char* s) {
+	size_t n = strlen(s);
+	if (n > 255) {
+		n = 255;
+		while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80)
+			n--;
+	}
+	memcpy(line, s, n);
+	line[n] = 0;
+}
+
+static int putLines(char lines[2][256], const char* a, const char* b) {
+	if (!*a) {
+		putLine(lines[0], b);
+		return *b ? 1 : 0;
+	}
+	putLine(lines[0], a);
+	putLine(lines[1], b);
+	return *b ? 2 : 1;
+}
+
+int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, void*), void* ctx, char lines[2][256]) {
+	lines[0][0] = lines[1][0] = 0;
+	if (!text)
+		return 0;
+	char all[CUT_TEXT_MAX], head[CUT_TEXT_MAX];
+	const char* forced = strchr(text, '\n');
+	if (forced) {
+		squeeze(text, (size_t)(forced - text), head);
+		squeeze(forced + 1, SIZE_MAX, all);
+		return putLines(lines, head, all);
+	}
+	squeeze(text, SIZE_MAX, all);
+	if (!*all)
+		return 0;
+	if (!strchr(all, ' ') || measure(all, ctx) <= max_w)
+		return putLines(lines, all, "");
+	// each break is at a space; best: the even split that fits, fill: the most words that fit the first line
+	size_t best = 0, fill = 0;
+	int best_long = 0, best_diff = 0;
+	bool filling = true;
+	for (const char* sp = strchr(all, ' '); sp; sp = strchr(sp + 1, ' ')) {
+		size_t at = (size_t)(sp - all);
+		memcpy(head, all, at);
+		head[at] = 0;
+		int w1 = measure(head, ctx), w2 = measure(sp + 1, ctx);
+		filling = filling && w1 <= max_w;
+		if (filling)
+			fill = at;
+		if (w1 > max_w || w2 > max_w)
+			continue;
+		int longer = w1 > w2 ? w1 : w2, diff = abs(w1 - w2);
+		if (!best || longer < best_long || (longer == best_long && diff < best_diff)) {
+			best = at;
+			best_long = longer;
+			best_diff = diff;
+		}
+	}
+	size_t at = best ? best : fill ? fill
+								   : (size_t)(strchr(all, ' ') - all);
+	memcpy(head, all, at);
+	head[at] = 0;
+	return putLines(lines, head, all + at + 1);
 }

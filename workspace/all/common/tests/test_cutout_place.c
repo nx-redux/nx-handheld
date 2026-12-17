@@ -1,10 +1,11 @@
 // CutPlace (nextui/cutout_place.c): the cut-out Carousel's centred row (slot, spacing by drawn width, fade, grey,
-// vertical place) and left-anchored places per device.
+// vertical place) and left-anchored places per device; the main-menu tabs' slots, fades, counts and names.
 #include "../../nextui/cutout_place.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 // Line heights, dp: the caption font's line is 1.326 of its size.
 #define NH (18 * 1.326f)
@@ -157,12 +158,147 @@ static void left(void) {
 	assert(near(CarLeft_cutOutReach(&l, 60), CarLeft_reach(&narrow)));
 }
 
+static void menu_row(void) {
+	CutMenuRow r = Cut_menuRow(CUT_MENU_LOGO, BRICK_BOX, BRICK_W, true); // held to the pad's share, then the small 0.85
+	assert(near(r.g.w, 220.948f) && near(r.g.h, 87.040f) && near(r.g.gap, 23.434f));
+	assert(near(r.g.scale, 0.5625f) && near(r.g.taper, 1) && fabsf(r.k - 0.66954f) < 0.0001f);
+	assert(near(r.row_top, 94.480f) && near(r.centre, 138.0f));
+	r = Cut_menuRow(CUT_MENU_LOGO, BRICK_BOX, BRICK_W, false);
+	assert(near(r.g.w, 259.939f) && near(r.g.h, 102.400f) && near(r.g.gap, 27.569f));
+	assert(fabsf(r.k - 0.78769f) < 0.0001f && near(r.row_top, 86.8f));
+	r = Cut_menuRow(CUT_MENU_LOGO, BP_BOX, BP_W, false);
+	assert(near(r.g.w, 264) && near(r.g.h, 104) && near(r.g.gap, 28) && near(r.k, 0.8f));
+	assert(near(r.row_top, 121.84f) && near(r.centre, 173.84f));
+	r = Cut_menuRow(CUT_MENU_LOGO, SPS_BOX, SPS_W, false);
+	assert(near(r.g.w, 264) && near(r.g.h, 104) && near(r.row_top, 130.8f) && near(r.centre, 182.8f));
+	r = Cut_menuRow(CUT_MENU_LOGO, 60, BRICK_W, false); // a short box: fitted to its height, kept under the ring room
+	assert(near(r.g.w, 142.154f) && near(r.g.h, 56.0f) && near(r.g.gap, 15.077f));
+	assert(fabsf(r.k - 0.43077f) < 0.0001f && near(r.row_top, 4.0f));
+
+	r = Cut_menuRow(CUT_MENU_TOOL, BRICK_BOX, BRICK_W, true);
+	assert(near(r.g.w, 150) && near(r.g.h, 160) && near(r.g.scale, 0.62f) && near(r.g.gap, 28) && near(r.k, 1));
+	assert(near(r.g.taper, 1) && near(r.row_top, 58.0f) && near(r.centre, 138.0f));
+	assert(near(Cut_menuRow(CUT_MENU_TOOL, BP_BOX, BP_W, false).row_top, 93.84f));
+	assert(near(Cut_menuRow(CUT_MENU_TOOL, SPS_BOX, SPS_W, false).row_top, 102.8f));
+	r = Cut_menuRow(CUT_MENU_COLLECTION, BRICK_BOX, BRICK_W, true);
+	assert(near(r.g.w, 240) && near(r.g.h, 160) && near(r.g.scale, 0.5f) && near(r.g.gap, 28) && near(r.k, 1));
+	assert(near(r.row_top, 58.0f));
+	r = Cut_menuRow(CUT_MENU_TOOL, 100, BRICK_W, false);
+	assert(near(r.g.w, 90) && near(r.g.h, 96) && near(r.g.gap, 16.8f) && near(r.k, 0.6f) && near(r.row_top, 4.0f));
+
+	// the Consoles row steps by its slot, the sides held at one scale
+	CarGeom g = Cut_menuRow(CUT_MENU_LOGO, BRICK_BOX, BRICK_W, true).g;
+	CarItem it = Car_item(&g, 1, CUT_MENU_REACH);
+	assert(near(it.dx, 196.049f) && near(it.scale, 0.5625f));
+	assert(near(Car_item(&g, 2, CUT_MENU_REACH).dx, 343.766f));
+	it = Car_item(&g, 0.5f, CUT_MENU_REACH);
+	assert(near(it.dx, 98.025f) && near(it.scale, 0.78125f));
+	assert(near(Car_item(&g, -1, CUT_MENU_REACH).dx, -196.049f));
+}
+
+static void menu_alpha(void) {
+	assert(near(Cut_menuAlpha(0), 1));
+	assert(near(Cut_menuAlpha(0.5f), 0.675f));
+	assert(near(Cut_menuAlpha(1), 0.35f));
+	assert(near(Cut_menuAlpha(-1.5f), 0.275f));
+	assert(near(Cut_menuAlpha(2), 0.2f));
+	assert(near(Cut_menuAlpha(3), 0.2f));
+	assert(near(Cut_menuAlpha(3.5f), 0.1f));
+	assert(near(Cut_menuAlpha(4), 0));
+	assert(near(Cut_menuAlpha(5), 0));
+	assert(near(Cut_menuItemAlpha(CUT_MENU_TOOL, 2), 0.38f));
+	assert(near(Cut_menuItemAlpha(CUT_MENU_TOOL, 3.5f), 0.13f));
+	assert(near(Cut_menuItemAlpha(CUT_MENU_COLLECTION, 2), 0.2f));
+	assert(near(Cut_menuItemAlpha(CUT_MENU_LOGO, 0.5f), 0.675f));
+}
+
+#define L (14 * 1.326f)
+
+static void count(void) {
+	assert(near(Cut_countGrowth(1), 1));
+	assert(fabsf(Cut_countGrowth(0.5625f) - 1.396825f) < 0.0001f);
+	assert(fabsf(Cut_countGrowth(0.5f) - 1.571429f) < 0.0001f);
+	assert(near(Cut_countGrowth(0), 1));
+	assert(near(Cut_countScale(1), 1));
+	assert(near(Cut_countScale(0.9f), 0.9f));
+	assert(fabsf(Cut_countScale(0.62f) - 0.785714f) < 0.0001f);
+	assert(fabsf(Cut_countScale(0.5625f) - 0.785714f) < 0.0001f);
+	assert(fabsf(Cut_countScale(0.5f) - 0.785714f) < 0.0001f);
+	assert(near(Cut_countRoom(1, L), 26.564f));
+	assert(near(Cut_countRoom(0.5f, L), 18.586f));
+	assert(near(Cut_countRoom(0.5625f, L), 19.086f));
+	assert(near(Cut_countRoom(1, 0), 0));
+}
+
+static void logo(void) {
+	assert(near(Cut_logoDrawnH(264, 104, 4), 66));
+	assert(near(Cut_logoDrawnH(264, 104, 2), 104));
+	assert(near(Cut_logoDrawnH(264, 104, 0), 52)); // not known yet: half the slot
+	assert(near(Cut_logoCountTop(66, 1), 41));
+	assert(near(Cut_logoCountTop(66, 0.5625f), 23.0625f));
+}
+
+static void names(void) {
+	assert(near(Cut_collNameDp(100, 224, 1), 30));
+	assert(near(Cut_collNameDp(300, 224, 1), 22.3f));
+	assert(near(Cut_collNameDp(500, 224, 1), 17));
+	assert(near(Cut_collNameDp(0, 224, 1), 30));
+	assert(near(Cut_collNameDp(300, 224, 0.5f), 11.15f));
+	assert(near(Cut_toolNameDp(150, 1), 17));
+	assert(fabsf(Cut_toolNameDp(100, 1) - 11.2903f) < 0.0001f);
+	assert(near(Cut_toolNameDp(150, 0.5f), 8.5f));
+	assert(near(Cut_contentW(60, 100, 150), 116));
+	assert(near(Cut_contentW(60, 140, 150), 150));
+	assert(near(Cut_contentW(120, 70, 240), 136));
+	CutPadBox p = Cut_padBox(104);
+	assert(near(p.w, 291.2f) && near(p.h, 187.2f));
+	p = Cut_padBox(87.04f);
+	assert(near(p.w, 243.712f) && near(p.h, 156.672f));
+	assert(!strcmp(Cut_toolLines("RetroAchievements"), "Retro\nAchievements"));
+	assert(!strcmp(Cut_toolLines("Cheats & Patches"), "Cheats &\nPatches"));
+	assert(!Cut_toolLines("Settings") && !Cut_toolLines(NULL));
+}
+
+static int tenPerByte(const char* text, void* ctx) {
+	(void)ctx;
+	return 10 * (int)strlen(text);
+}
+
+// text broken in max_w: n lines, a and b.
+static bool breaks(const char* text, int max_w, int n, const char* a, const char* b) {
+	char lines[2][256];
+	int got = Cut_balancedLines(text, max_w, tenPerByte, NULL, lines);
+	if (got != n)
+		return false;
+	return (n < 1 || !strcmp(lines[0], a)) && (n < 2 || !strcmp(lines[1], b));
+}
+
+static void balanced(void) {
+	assert(breaks("Mario", 100, 1, "Mario", NULL));
+	assert(breaks("Super Mario Collection", 150, 2, "Super Mario", "Collection"));
+	assert(breaks("A B C D", 50, 2, "A B", "C D"));
+	assert(breaks("Kirby Super Star", 100, 2, "Kirby", "Super Star"));
+	assert(breaks("aa bb cc dd ee", 100, 2, "aa bb", "cc dd ee")); // a tie: the earlier break
+	assert(breaks("Retro\nAchievements", 200, 2, "Retro", "Achievements"));
+	// no split fits: the first line as many words as fit, the rest the caller's to cut
+	assert(breaks("Final Fantasy Tactics Advance Collection", 150, 2, "Final Fantasy", "Tactics Advance Collection"));
+	assert(breaks("Supercalifragilistic", 100, 1, "Supercalifragilistic", NULL));
+	assert(breaks("  Two   Words ", 200, 1, "Two Words", NULL));
+	assert(breaks("", 100, 0, NULL, NULL));
+}
+
 int main(void) {
 	row_place();
 	vertical();
 	look();
 	spacing();
 	left();
+	menu_row();
+	menu_alpha();
+	count();
+	logo();
+	names();
+	balanced();
 	printf("test_cutout_place: all passed\n");
 	return 0;
 }
