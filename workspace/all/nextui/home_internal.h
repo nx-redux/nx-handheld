@@ -2,17 +2,28 @@
 #define HOME_INTERNAL_H
 
 // Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers,
-// home_cards.c the card composers and their cache. Not for any other module.
+// home_cards.c the card composers and their cache, home_gridview.c the Grid's draw, home_minimal.c the Minimal's and
+// the reason tags, home_hints.c the bottom row. Not for any other module.
 
 #include "home.h"
 
+#include "carousel_place.h"
 #include "defines.h"
+#include "home_bar.h"
 #include "home_grid.h"
 #include "home_layout.h"
+#include "home_list_layout.h"
+#include "home_name.h"
 #include "home_shelves.h"
 #include "home_stats.h"
+#include "menutabs_model.h"
+#include "minimal_body.h"
 #include "minimal_draw.h"
 #include "ui_accent.h"
+#include "view_common.h"
+
+#define SEL_MS 120			  // selection crossfade
+#define SLIDE_MS CAR_SLIDE_MS // the Carousel row's slide, UI_easeStandard (as the game lists' Carousel)
 
 #define LINE_MAX MIN_LINE_MAX
 #define PENDING "\xE2\x80\xA6" // U+2026: a card's or the name line's value before the stats arrive
@@ -47,21 +58,63 @@ typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game, pins, shelf g
 // A Carousel card's look in greyscale as a whole: a cut-out row's side item greying with the boxes (or'd into a look).
 #define CARD_LOOK_GREY 0x10000
 
+// The reason tags' cache (list_tags in home.c, filled by home_minimal.c's tagSurface)
+#define LIST_TAGS 24 // twice the rows a frame draws (about 12 on the Brick at most, the window's edges included)
+typedef struct {
+	char text[32];
+	bool lit;
+	bool minimal; // the Minimal's size
+	Uint32 key;	  // the tag's px and its ink
+	SDL_Surface* s;
+	unsigned lru;
+} ListTag;
+
 // home.c
 extern unsigned card_epoch;
 extern Entry* cont;
 extern char cont_preview[MAX_PATH];
 extern Entry* games[HOME_MAX_PINS];
+extern int ngames;
+extern Entry* tools[HOME_MAX_PINS];
+extern int ntools;
 extern HomeGrid grid;
+extern int grid_sel;
+extern int grid_prev;
+extern bool grid_prev_bar;
 extern HomeShelfCands shelf_cands;
 extern unsigned shelf_gen;
+extern HomeShelfItem shelf_items[HOMESHELF_ITEMS];
 extern Entry* shelf_games[HOMESHELF_ITEMS];
+extern int nshelf;
 extern Entry* most_entry;
 extern int built_art;
+extern HomeBar bar;
+extern bool bar_focus;
+extern int bar_place;
 extern int car_n;
 extern char mosaic[4][MAX_PATH];
 extern int nmosaic;
+extern bool pic_shown;
+extern float pos_from, pos_to;
+extern Tween slide_tw;
+extern unsigned slide_ms;
+extern bool slide_decel;
+extern HomeMinGlide min_glide;
+extern bool focus_can_resume;
+extern ListTag list_tags[LIST_TAGS];
+extern unsigned list_tags_tick;
+extern int min_sel;
+extern MinBody min_body;
+extern MinNames min_names;
+extern MinMetrics min_m;
+extern bool min_have_m;
+extern MinOpen min_open;
+extern bool min_sprites;
+extern Tween sel_tw;
+extern SDL_Surface* hint_bar;
+extern char hint_key[256];
 extern bool stamp_waiting;
+extern bool car_sprites;
 float homeScale(void);
 float homeSp(float sp);
 int homeDp(float dp);
@@ -69,8 +122,20 @@ int px(float bpx);
 int dpPx(float dp);
 bool carousel(void);
 bool gridMode(void);
+float currentPos(void);
+float currentScroll(void);
+bool bottomRow(void);
+const HomeTile* focusedTile(void);
+Entry* tileEntry(const HomeTile* t);
 Entry* carEntry(int i);
+bool plainDir(const HomeTile* t);
+Entry* gameTracker(void);
+bool opensTracker(const HomeTile* t);
+void readyFocus(void);
+MenuTabId pickGameTab(void);
+bool xResumes(const HomeTile* t);
 bool currentStats(HomeStats* st);
+bool minFonts(void);
 
 // home_draw.c
 float clamp01(float v);
@@ -97,5 +162,26 @@ SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look);
 void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, Uint8 dim,
 				  int radius);
 void blitCard(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha, int radius);
+
+// home_gridview.c
+void overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy);
+void shelfNameIn(int ref, HomeNameIn* in);
+void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize,
+			  const char** path_out);
+void gridSurfacesFree(void);
+void gridRender(SDL_Surface* dst);
+
+// home_hints.c
+bool allOpens(void);
+void renderHints(SDL_Surface* dst);
+
+// home_minimal.c
+int minCount(void);
+void minRender(SDL_Surface* dst);
+void minMarquee(void);
+bool minOpenStart(void);
+void minSetSel(int sel);
+void minGlideStart(int dir);
+void minGlideStep(bool* dirty);
 
 #endif

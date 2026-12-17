@@ -7,8 +7,8 @@
 // cards, Continue (or Pick a game), the pinned games and the shelves' games (home_carousel_layout.c), the tools on the
 // bottom row under it; the cards' cache, the bottom row, A, X and MENU are shared. On List
 // (home_list_layout.c), gamelist.c draws the rows as the frame's List over a list of Home's own (Home_listDir:
-// Continue, the pinned games, then the shown shelves' games); this file keeps the rows, their reason tags, the art,
-// the hints and the input. A List with no Continue (a fresh install) draws the Carousel instead.
+// Continue, the pinned games, then the shown shelves' games); Home keeps the rows, their reason tags, the art, the
+// hints and the input. A List with no Continue (a fresh install) draws the Carousel instead.
 // On Minimal, the same rows are big names, one a line, on the body every Minimal page shares (minimal_body.h), each
 // with its row's tag after it.
 //
@@ -18,31 +18,33 @@
 // one. The Grid's look is a grey level per game picture (Appearance > Unselected art, HomeGrid_artLevel) with a ring
 // on the selection; the Carousel's cards take the same grey levels, its games' pictures are drawn as they come from
 // HomeArt (no card composed). The name line and the bottom row are each rendered whole into a surface of their own
-// when their text changes. The tiles' composers and their cache are in home_cards.c, the pixel and text helpers they
-// draw with in home_draw.c; home_internal.h is what Home's files share.
+// when their text changes.
 //
 // Frame cost (the Brick's A133 draws the UI in software): SDL's per-pixel-alpha blit runs ~20 ns a pixel there, so a
 // tile goes through it only for its four anti-aliased corners. Everything else in a tile is opaque and is copied, or
 // for a crossfade lerped, by UI_blitOpaque; the fades use UI_blitFade. On the Grid the rows' grounds are drawn over
 // the tiles each frame (UI_dimRect at 90%), and the name line and the bottom row (and, scrolled, the top row nextui
 // drew) laid over them with a premultiplied "over" that only blends their edge pixels (overPremul).
+//
+// Files: this one holds Home's state, its units and timing, the data each layout is built from (the pins, Continue,
+// the shelves, the stats' cards), the game info, the Home_* API, the Carousel's draw and the input. home_gridview.c
+// draws the Grid, home_minimal.c the Minimal and the reason tags, home_hints.c the bottom row; home_cards.c composes
+// the tiles and keeps their cache, home_draw.c holds the pixel and text helpers they draw with; home_internal.h is
+// what Home's files share.
 
 #include "home.h"
 #include "home_internal.h"
 #include "gameswitcher.h"
 
-#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <msettings.h>
 
 #include "api.h"
 #include "config.h"
 #include "defines.h"
-#include "ui_text_sizes.h"
 #include "utils.h"
 
 #include "carousel_caption.h"
@@ -59,10 +61,8 @@
 #include "home_grid.h"
 #include "home_layout.h"
 #include "home_list_layout.h"
-#include "home_name.h"
 #include "home_shelves.h"
 #include "home_stats.h"
-#include "home_strip.h"
 #include "homeart.h"
 #include "imgloader.h" // screen
 #include "launcher.h"
@@ -75,21 +75,14 @@
 #include "rowview.h" // RowView_hasPicture, RowView_placeholderCase, the prefetch budget
 #include "stack_model.h"
 #include "stackview.h" // StackView_edgeFadeBegin
-#include "ui_accent.h"
-#include "ui_font.h"
-#include "ui_list.h"
 #include "tiles.h"
-#include "ui_buttonhintbar.h"
 #include "ui_contextmenu.h"
-#include "ui_draw.h" // UI_getScrimAlpha
 #include "ui_ease.h"
 #include "ui_fade.h"
 #include "ui_layout_profile.h"
 #include "view_common.h"
 
-#define SEL_MS 120				   // selection crossfade
 #define SCROLL_MS 320			   // page scroll, UI_easeStandard
-#define SLIDE_MS CAR_SLIDE_MS	   // the Carousel row's slide, UI_easeStandard (as the game lists' Carousel)
 #define HOME_PIC_OWNER 0x7FFFFFFFu // Home's Carousel as the Backdrop picture's owner (a list's serial counts up from 1)
 
 ///////////////////////////////////////
@@ -127,25 +120,25 @@ static bool game_plain_dir[HOME_MAX_PINS]; // a legacy pinned folder (no cue/m3u
 // The shelves name games by that file, so these keep a pin and Continue off the shelves (shelvesPick).
 static char game_file[HOME_MAX_PINS][MAX_PATH];
 static char cont_file[MAX_PATH];
-static int ngames = 0;
-static Entry* tools[HOME_MAX_PINS];
-static int ntools = 0;
+int ngames = 0;
+Entry* tools[HOME_MAX_PINS] = {0};
+int ntools = 0;
 
 // The Grid (Layouts > Home layout: Grid): its items in page order, placed by HomeGrid_compute in screen px. grid_sel
 // is the focused item while the bar does not hold the focus; grid_prev / grid_prev_bar the look the selection
 // crossfade comes from (every tile whose look changed with the move fades from that one to its new one).
 HomeGrid grid = {0};
 static HomeGridItem grid_items[HOMEGRID_MAX];
-static int grid_sel = 0;
-static int grid_prev = 0;
-static bool grid_prev_bar = false;
+int grid_sel = 0;
+int grid_prev = 0;
+bool grid_prev_bar = false;
 // The shelves' candidates, copied only when HomeShelves_gen() moves (about 68 KB: kept static, never on the stack),
 // and the games picked from them on each relayout, owned here (MENU's context menu copies the one it acts on).
 HomeShelfCands shelf_cands = {0};
 unsigned shelf_gen = 0;
-static HomeShelfItem shelf_items[HOMESHELF_ITEMS];
+HomeShelfItem shelf_items[HOMESHELF_ITEMS] = {0};
 Entry* shelf_games[HOMESHELF_ITEMS] = {0};
-static int nshelf = 0;
+int nshelf = 0;
 Entry* most_entry = NULL;		 // owned: the Most played card's game (ROMS_PATH/top.path, when it exists)
 static char most_path[MAX_PATH]; // the stats' top path the card was built from ("" none)
 // What the Grid was built from beyond the rebuild's inputs: Art type, the cards shown (bit 0 This month, 1 Most played)
@@ -163,9 +156,9 @@ static int tracker_state = 0;
 
 // The pinned tools on the bottom row (home_bar.h), placed in relayout for every layout: the layouts are built without
 // them. While the bar holds the focus (bar_focus, on place bar_place) the layout keeps its own focus for the step back.
-static HomeBar bar;
-static bool bar_focus = false;
-static int bar_place = 0;
+HomeBar bar = {0};
+bool bar_focus = false;
+int bar_place = 0;
 static HomeTile bar_tile; // the focused tool as a tile (focusedTile)
 
 // The layout as built (Layouts > Home layout, read on each use; the settings pak restarts nextui anyway)
@@ -187,15 +180,15 @@ static float car_aspect[HOMECAR_MAX]; // a cut-out row's pictures' shapes once k
 static int car_aspect_art = -1;		  // the Art type car_aspect holds shapes for
 char mosaic[4][MAX_PATH] = {0};		  // the All games card's pictures: the most recent games
 int nmosaic = 0;
-static bool pic_mine = false;		   // Home set the Backdrop picture's owner
-static bool pic_shown = false;		   // the last Home_renderPicture showed a picture
-static float pos_from = 0, pos_to = 0; // the row's position: the selection's index, tweened between
-static Tween slide_tw;
-static unsigned slide_ms = SLIDE_MS; // the slide's length: SLIDE_MS, or the Minimal's settle (minGlideRelease)
-static bool slide_decel = false;	 // the slide eases out (the Minimal's settle) rather than UI_easeStandard
-static bool car_retargeted = false;	 // the Carousel's slide began while another ran (a held D-pad's repeats)
-static HomeMinGlide min_glide;		 // the Minimal's held glide (minGlideStep)
-static bool focus_can_resume = false;
+static bool pic_mine = false;	// Home set the Backdrop picture's owner
+bool pic_shown = false;			// the last Home_renderPicture showed a picture
+float pos_from = 0, pos_to = 0; // the row's position: the selection's index, tweened between
+Tween slide_tw = {0};
+unsigned slide_ms = SLIDE_MS;		// the slide's length: SLIDE_MS, or the Minimal's settle (minGlideRelease)
+bool slide_decel = false;			// the slide eases out (the Minimal's settle) rather than UI_easeStandard
+static bool car_retargeted = false; // the Carousel's slide began while another ran (a held D-pad's repeats)
+HomeMinGlide min_glide = {0};		// the Minimal's held glide (minGlideStep)
+bool focus_can_resume = false;
 
 // The List (Layouts > Home layout: List, with a Continue): its rows as a Directory of Home's own for gamelist.c's List
 // (the entries borrowed: Continue's, stack[0]'s and the shelves' picks), its serial apart from every Directory_new's
@@ -206,38 +199,29 @@ static unsigned hl_gen = 0;
 static HomeTile hl_tile; // the selected row as a tile (focusedTile)
 // The reason tags (the List's and the Minimal's), each word in each look made once (tagSurface): a screen shows a
 // handful of words at a time, and a shelf's times recur across rows
-#define LIST_TAGS 24 // twice the rows a frame draws (about 12 on the Brick at most, the window's edges included)
-static struct {
-	char text[32];
-	bool lit;
-	bool minimal; // the Minimal's size
-	Uint32 key;	  // the tag's px and its ink
-	SDL_Surface* s;
-	unsigned lru;
-} list_tags[LIST_TAGS];
-static unsigned list_tags_tick = 0;
+ListTag list_tags[LIST_TAGS] = {0};
+unsigned list_tags_tick = 0;
 
 // The Minimal (Layouts > Home layout: Minimal): the List's rows (Continue or Pick a game, the pinned games, the shown
 // shelves' games) as big names on the Minimal body every Minimal page shares (minimal_body.h: the band under the top
 // row, the selection's line a third of the way down, the others outlined on the distance ladder), each with the List's
 // tag after it. Only the names near the selection are composed (MinNames). The row's slide is the
 // Carousel's (pos_from / pos_to); the look (the font, the outline, the open band) is minimal_draw's.
-static int min_sel = 0; // the selected row, in HomeList order
-static MinBody min_body;
-static MinNames min_names;
-static MinMetrics min_m;
-static bool min_have_m = false; // the names' fonts are there
-static MinOpen min_open;
-static bool min_sprites = false; // this frame draws the names as GPU sprites (not under a context menu: as the Carousel)
+int min_sel = 0; // the selected row, in HomeList order
+MinBody min_body = {0};
+MinNames min_names = {0};
+MinMetrics min_m = {0};
+bool min_have_m = false; // the names' fonts are there
+MinOpen min_open = {0};
+bool min_sprites = false; // this frame draws the names as GPU sprites (not under a context menu: as the Carousel)
 
-static Tween sel_tw;
+Tween sel_tw = {0};
 static float scroll_from = 0, scroll_to = 0; // the Grid's page scroll, screen px (the other layouts don't scroll)
 static Tween scroll_tw;
 
-static SDL_Surface* hint_bar = NULL; // the rendered hint bar (see renderHints)
-static char hint_key[256];
+SDL_Surface* hint_bar = NULL; // the rendered hint bar (see renderHints)
+char hint_key[256] = {0};
 
-static void gridSurfacesFree(void);
 static void carSurfacesFree(void);
 
 ///////////////////////////////////////
@@ -318,7 +302,7 @@ bool gridMode(void) {
 	return built_style == HOME_STYLE_GRID;
 }
 
-static float currentPos(void) {
+float currentPos(void) {
 	if (min_glide.dir)
 		return min_glide.pos;
 	if (!slide_tw.active)
@@ -328,7 +312,7 @@ static float currentPos(void) {
 	return pos_from + (pos_to - pos_from) * e;
 }
 
-static float currentScroll(void) {
+float currentScroll(void) {
 	if (!scroll_tw.active)
 		return scroll_to;
 	return scroll_from + (scroll_to - scroll_from) * UI_easeStandard(tweenProgress(&scroll_tw, SCROLL_MS));
@@ -354,7 +338,7 @@ bool Home_active(void) {
 
 // Home's bottom row shows with the button hints (Layouts > Button hints) and, the hints hidden, while tools are pinned:
 // they live on it. ntools is the last build's.
-static bool bottomRow(void) {
+bool bottomRow(void) {
 	return MenuTabs_bottomBar() || ntools > 0;
 }
 
@@ -368,7 +352,7 @@ bool Home_barFocused(void) {
 
 static void ensureBuilt(void);
 
-static const HomeTile* focusedTile(void) {
+const HomeTile* focusedTile(void) {
 	if (bar_focus) { // the bar's tool; "+N" is no item (MENU then opens THIS PAGE alone)
 		int t = HomeBar_tool(&bar, bar_place);
 		if (t < 0 || t >= ntools)
@@ -395,7 +379,7 @@ static const HomeTile* focusedTile(void) {
 
 // A tile's entry: Continue's, a pin's, a tool's, a shelf game's, the Most played card's game; NULL for Pick a game and
 // This month (MENU then opens THIS PAGE alone).
-static Entry* tileEntry(const HomeTile* t) {
+Entry* tileEntry(const HomeTile* t) {
 	if (!t)
 		return NULL;
 	switch (t->kind) {
@@ -422,7 +406,7 @@ Entry* carEntry(int i) {
 	return t.kind == HOME_TILE_MOST ? NULL : tileEntry(&t);
 }
 
-static bool plainDir(const HomeTile* t) {
+bool plainDir(const HomeTile* t) {
 	return t && t->kind == HOME_TILE_GAME && t->ref >= 0 && t->ref < ngames && game_plain_dir[t->ref];
 }
 
@@ -487,7 +471,7 @@ Entry* Home_focusedEntry(void) {
 
 // Game Tracker's pak (This month's A): the Tools list read once (a directory walk), only when a card that opens it
 // takes the focus.
-static Entry* gameTracker(void) {
+Entry* gameTracker(void) {
 	if (tracker_state == 0) {
 		tracker_state = -1;
 		Array* list = getTools();
@@ -520,12 +504,12 @@ static bool mostGone(void) {
 }
 
 // A card whose A opens Game Tracker: This month, and the Most played card whose game is gone.
-static bool opensTracker(const HomeTile* t) {
+bool opensTracker(const HomeTile* t) {
 	return t && (t->kind == HOME_TILE_MONTH || (t->kind == HOME_TILE_MOST && mostGone()));
 }
 
 // The focused game's resume state for the hint (readyResume stats the SD card: once per focus change).
-static void readyFocus(void) {
+void readyFocus(void) {
 	const HomeTile* t = focusedTile();
 	if (!bar_focus && opensTracker(t))
 		gameTracker();
@@ -538,13 +522,13 @@ static void readyFocus(void) {
 }
 
 // The tab "Pick a game" opens (MenuTabs_pickGameTab): Consoles, else Games; MENU_TAB_COUNT for none.
-static MenuTabId pickGameTab(void) {
+MenuTabId pickGameTab(void) {
 	return MenuTabs_pickGameTab(MenuTabs_isVisible(MENU_TAB_CONSOLES), MenuTabs_isVisible(MENU_TAB_GAMES));
 }
 
 // Whether X resumes the focused item: a game (Continue or a pin) with a save state while A starts fresh (Settings >
 // System > A resumes off), as the Game Switcher's X; while A resumes X does nothing here (A is the resume).
-static bool xResumes(const HomeTile* t) {
+bool xResumes(const HomeTile* t) {
 	return t && t->kind != HOME_TILE_TOOL && !plainDir(t) && focus_can_resume && !CFG_getAResumes();
 }
 
@@ -884,7 +868,7 @@ static void gridRelayout(void) {
 
 // The names' fonts fetched again from the body's sizes: each Minimal frame and each input-side use starts here, since
 // the font cache may close a size another page evicted (the same pointer comes back while it stays cached).
-static bool minFonts(void) {
+bool minFonts(void) {
 	min_have_m = MinDraw_metricsFor(&min_body, &min_m);
 	return min_have_m;
 }
@@ -1274,338 +1258,6 @@ static bool infoAhead(const char* path, GameInfo* out) {
 	return true;
 }
 
-// A Grid tile's card.
-static CardKind gridCardKind(const HomeTile* t) {
-	switch (t->kind) {
-	case HOME_TILE_GAME:
-		return CARD_GAME;
-	case HOME_TILE_SHELF:
-		return CARD_SHELF;
-	case HOME_TILE_MONTH:
-		return CARD_MONTH;
-	case HOME_TILE_MOST:
-		return CARD_MOST;
-	default:
-		return cont ? CARD_CONTINUE : CARD_PICK;
-	}
-}
-
-// Tile i's look with the selection on sel (on_bar: the bar's tools hold the focus, so no grid row does): a game
-// picture's grey level (Appearance > Unselected art; game art only), This month lit while selected, Pick a game lit.
-static int gridLook(int i, int sel, bool on_bar) {
-	CardKind k = gridCardKind(&grid.tiles[i]);
-	bool selected = !on_bar && i == sel;
-	if (k == CARD_PICK)
-		return 1;
-	if (k == CARD_MONTH)
-		return selected;
-	bool in_row = !on_bar && sel >= 0 && sel < grid.n && grid.row[i] == grid.row[sel];
-	return HomeGrid_artLevel(CFG_getUnselectedArt(), selected, in_row);
-}
-
-// The selection ring outside the tile, as the bar's: black next to it, then the accent (HOMEGRID_RING_OUT_DP in all).
-static void gridRing(SDL_Surface* dst, SDL_Rect r, int alpha, int radius) {
-	float dp = pxPerDp();
-	int g = (int)(3.0f * dp + 0.5f), w = (int)((HOMEGRID_RING_OUT_DP - 3.0f) * dp + 0.5f), o = g + w;
-	strokeRounded(dst, r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o, radius + o, w, cardBg(true), alpha);
-	strokeRounded(dst, r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g, radius + g, g, C_BLACK, alpha);
-}
-
-// Tile i at the page's scroll, inside dst's clip rect: its look, crossfading from the look it had before the last
-// move while that fades (every tile whose look changed: the one selected, the one left, the rows gaining or losing
-// the selection's row), and the ring on the selection. The size is rounded unscrolled, so a scroll never changes it
-// (a new size would be composed again).
-static void drawGridTile(SDL_Surface* dst, int i, float scroll, bool ring_on) {
-	HomeRect pr = grid.tiles[i].r;
-	int x0 = (int)lroundf(pr.x), w = (int)lroundf(pr.x + pr.w) - x0;
-	int h = (int)lroundf(pr.y + pr.h) - (int)lroundf(pr.y);
-	SDL_Rect r = {x0, (int)lroundf(pr.y - scroll), w, h};
-	int reach = (int)(HOMEGRID_RING_OUT_DP * pxPerDp() + 0.5f);
-	const SDL_Rect* clip = &dst->clip_rect;
-	if (w <= 0 || h <= 0 || r.y + h + reach <= clip->y || r.y - reach >= clip->y + clip->h)
-		return;
-	CardKind kind = gridCardKind(&grid.tiles[i]);
-	int ref = grid.tiles[i].ref;
-	float p = sel_tw.active ? tweenProgress(&sel_tw, SEL_MS) : 1.0f;
-	int look = gridLook(i, grid_sel, bar_focus);
-	int old = p < 1.0f ? gridLook(i, grid_prev, grid_prev_bar) : look;
-	bool sel_now = !bar_focus && i == grid_sel, sel_was = p < 1.0f && !grid_prev_bar && i == grid_prev;
-	float ring_a = sel_now && sel_was ? 1.0f : sel_now ? p
-										   : sel_was   ? 1.0f - p
-													   : 0.0f;
-	if (ring_on && ring_a > 0.0f)
-		gridRing(dst, r, (int)(ring_a * 255 + 0.5f), cardRadius(kind));
-	if (old != look) {
-		blitCardOver(dst, cachedCard(kind, ref, w, h, look), cachedCard(kind, ref, w, h, old), r, (int)(p * 255 + 0.5f),
-					 0, cardRadius(kind));
-		return;
-	}
-	blitCard(dst, cachedCard(kind, ref, w, h, look), r, 255, cardRadius(kind));
-}
-
-// Premultiplied src over dst at (dx, dy), the whole of dst (no clip): the screen holds premultiplied colour (what
-// SDL's blend leaves on clear pixels), so the top row's words and the bottom row's hints, drawn on clear and laid
-// back over the grid, keep their edges. Clear source pixels cost a test.
-static void overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy) {
-	if (!src || !dst || src->format->BytesPerPixel != 4 || dst->format->BytesPerPixel != 4)
-		return;
-	for (int y = 0; y < src->h; y++) {
-		int ty = dy + y;
-		if (ty < 0 || ty >= dst->h)
-			continue;
-		const Uint32* s = (const Uint32*)((const Uint8*)src->pixels + y * src->pitch);
-		Uint32* d = (Uint32*)((Uint8*)dst->pixels + ty * dst->pitch) + dx;
-		int n = src->w < dst->w - dx ? src->w : dst->w - dx;
-		for (int x = 0; x < n; x++) {
-			Uint32 c = s[x], a = c >> 24;
-			if (!a)
-				continue;
-			if (a == 255) {
-				d[x] = c;
-				continue;
-			}
-			Uint32 o = d[x], ia = 255 - a, out = 0;
-			for (int sh = 0; sh < 32; sh += 8) {
-				Uint32 v = ((c >> sh) & 0xFF) + (((o >> sh) & 0xFF) * ia + 127) / 255;
-				out |= (v > 255 ? 255 : v) << sh;
-			}
-			d[x] = out;
-		}
-	}
-}
-
-// The top row as nextui drew it this frame (its words and icons on clear pixels), kept to lay back over the scrolled
-// grid's ground: the tiles run on under the row.
-static SDL_Surface* top_row = NULL;
-
-static void topRowSave(SDL_Surface* dst, int h) {
-	if (h <= 0 || h > dst->h || dst->format->BytesPerPixel != 4)
-		return;
-	if (top_row && (top_row->w != dst->w || top_row->h != h)) {
-		SDL_FreeSurface(top_row);
-		top_row = NULL;
-	}
-	if (!top_row)
-		top_row = SDL_CreateRGBSurfaceWithFormat(0, dst->w, h, 32, dst->format->format);
-	if (!top_row)
-		return;
-	for (int y = 0; y < h; y++)
-		memcpy((Uint8*)top_row->pixels + y * top_row->pitch, (Uint8*)dst->pixels + y * dst->pitch, dst->w * 4);
-}
-
-// Shelf game ref's reason as home_name reads it: its shelf, its play time and when it was last played.
-static void shelfNameIn(int ref, HomeNameIn* in) {
-	const HomeShelfGame* g = HomeShelves_game(&shelf_cands, shelf_items[ref]);
-	int shelf = shelf_items[ref].shelf;
-	in->kind = shelf == HOME_SHELF_MOST_PLAYED ? HOMENAME_MOST_PLAYED
-			   : shelf == HOME_SHELF_PICK_UP   ? HOMENAME_PICK_UP
-											   : HOMENAME_NOT_STARTED;
-	in->seconds = g ? g->seconds : 0;
-	in->last = g ? g->last : 0;
-}
-
-// An item's text (not a tool's): its name, why it is on Home and, for a game, its console; *path its game's (NULL:
-// none, the cards' but Most played's).
-static void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console,
-					 size_t csize, const char** path_out) {
-	name[0] = reason[0] = console[0] = '\0';
-	*path_out = NULL;
-	HomeNameIn in = {0};
-	in.time_shown = CFG_getInfoTime(INFO_PAGE_HOME);
-	const char* path = NULL;
-	HomeStats st;
-	switch (t->kind) {
-	case HOME_TILE_CONTINUE:
-		if (cont) {
-			snprintf(name, nsize, "%s", View_displayName(cont));
-			in.kind = HOMENAME_CONTINUE;
-			path = cont->path;
-		} else {
-			snprintf(name, nsize, "%s", HOMENAME_WELCOME);
-			in.kind = HOMENAME_PICK;
-			in.count = shelf_cands.games > 0 ? shelf_cands.games : -1;
-		}
-		break;
-	case HOME_TILE_GAME:
-		if (t->ref < 0 || t->ref >= ngames)
-			return;
-		snprintf(name, nsize, "%s", View_displayName(games[t->ref]));
-		in.kind = HOMENAME_PIN;
-		path = games[t->ref]->path;
-		break;
-	case HOME_TILE_SHELF:
-		if (t->ref < 0 || t->ref >= nshelf)
-			return;
-		snprintf(name, nsize, "%s", View_displayName(shelf_games[t->ref]));
-		shelfNameIn(t->ref, &in);
-		path = shelf_games[t->ref]->path;
-		break;
-	case HOME_TILE_MONTH:
-		currentStats(&st);
-		snprintf(name, nsize, "This month");
-		in.kind = HOMENAME_MONTH;
-		if (st.ready) {
-			in.days_played = HomeStats_daysPlayed(&st);
-			in.days_so_far = st.today + 1;
-		}
-		break;
-	case HOME_TILE_MOST:
-		currentStats(&st);
-		if (st.ready && st.ntop > 0)
-			HomeStrip_cleanTitle(st.top[0].title, name, nsize);
-		else
-			snprintf(name, nsize, PENDING);
-		in.kind = HOMENAME_MOST_CARD;
-		path = most_entry ? most_entry->path : NULL;
-		break;
-	case HOME_TILE_ALL: // the card says what it holds
-		snprintf(name, nsize, "All games");
-		return;
-	case HOME_TILE_TOOL:
-		return;
-	}
-	HomeName_reason(&in, time(NULL), reason, rsize);
-	if (path)
-		HomeName_console(path, ROMS_PATH, console, csize);
-	*path_out = path;
-}
-
-// The name line's text, from the focused item (or the bar's tool, or "+N"): the name, the reason and, for a game, its
-// console.
-static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize) {
-	name[0] = reason[0] = console[0] = '\0';
-	if (bar_focus) {
-		HomeNameIn in = {0};
-		int t = HomeBar_tool(&bar, bar_place);
-		if (t >= 0 && t < ntools) {
-			snprintf(name, nsize, "%s", View_displayName(tools[t]));
-			in.kind = HOMENAME_TOOL;
-		} else {
-			snprintf(name, nsize, "Pinned tools");
-			in.kind = HOMENAME_MORE_TOOLS;
-			in.count = bar.more;
-		}
-		HomeName_reason(&in, time(NULL), reason, rsize);
-		return;
-	}
-	const HomeTile* t = focusedTile();
-	const char* path;
-	if (t)
-		tileText(t, name, nsize, reason, rsize, console, csize, &path);
-}
-
-static SDL_Surface* name_surf = NULL;
-static Uint32 name_key = 0;
-
-// The name line under the top row, rendered into its own surface when its text changes. Two lines (the small screen):
-// the name in the accent on its row over the reason in grey; one line: the name, then " · " and the console and the
-// reason in grey at the name's size, the name keeping at least half the room when both don't fit (HomeName_fit), the
-// facts then whole or the reason alone.
-static void drawNameLine(SDL_Surface* dst) {
-	char name[256], reason[128], console[128];
-	nameLineText(name, sizeof(name), reason, sizeof(reason), console, sizeof(console));
-	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	int name_px = (int)TextPx_for(TEXT_HOME_NAME, dev), reason_px = (int)TextPx_for(TEXT_HOME_REASON, dev);
-	bool two = grid.reason_row > 0;
-	int top = (int)lroundf(grid.name_top), h = (int)lroundf(grid.name_foot) - top;
-	int x = Home_edgePx(), room = dst->w - 2 * x;
-	if (h <= 0 || room <= 0)
-		return;
-	SDL_Color acc = cardBg(true);
-	Uint32 key = 2166136261u;
-	key = fnvStr(key, name);
-	key = fnvStr(key, reason);
-	key = fnvStr(key, console);
-	int v[6] = {name_px, reason_px, dst->w, h, two, (int)accentRgb()};
-	key = View_fnv(key, v, sizeof(v));
-	if (!name_surf || name_key != key || name_surf->w != dst->w || name_surf->h != h) {
-		if (name_surf && (name_surf->w != dst->w || name_surf->h != h)) {
-			SDL_FreeSurface(name_surf);
-			name_surf = NULL;
-		}
-		if (!name_surf)
-			name_surf = SDL_CreateRGBSurfaceWithFormat(0, dst->w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-		if (!name_surf)
-			return;
-		SDL_FillRect(name_surf, NULL, 0);
-		char line[LINE_MAX];
-		int name_row = (int)lroundf(grid.name_row);
-		TTF_Font* f = UIFont_getPx(name_px, false);
-		if (two) {
-			ellipsize(f, name, line, room);
-			drawInLine(name_surf, f, line, acc, x, 0, name_row);
-			f = UIFont_getPx(reason_px, false);
-			ellipsize(f, reason, line, room);
-			drawInLine(name_surf, f, line, C_GREY, x, name_row, (int)lroundf(grid.reason_row));
-		} else if (f) {
-			char facts[256];
-			if (console[0] && reason[0])
-				snprintf(facts, sizeof(facts), "%s%s%s", console, HOMENAME_SEP, reason);
-			else
-				snprintf(facts, sizeof(facts), "%s", console[0] ? console : reason);
-			const char* short_facts = reason[0] ? reason : facts;
-			int sep_w = textW(f, HOMENAME_SEP);
-			HomeNameFit fit = HomeName_fit(textW(f, name), sep_w, facts[0] ? textW(f, facts) : 0,
-										   short_facts[0] ? textW(f, short_facts) : 0, room);
-			ellipsize(f, name, line, fit.name_w);
-			drawInLine(name_surf, f, line, acc, x, 0, name_row);
-			int nx = x + textW(f, line);
-			if (fit.facts_w > 0 && facts[0]) {
-				drawInLine(name_surf, f, HOMENAME_SEP, C_GREY, nx, 0, name_row);
-				ellipsize(f, fit.whole ? facts : short_facts, line, fit.facts_w);
-				drawInLine(name_surf, f, line, C_GREY, nx + sep_w, 0, name_row);
-			}
-		}
-		name_key = key;
-	}
-	overPremul(name_surf, dst, 0, top);
-}
-
-static void gridSurfacesFree(void) {
-	if (top_row)
-		SDL_FreeSurface(top_row);
-	top_row = NULL;
-	if (name_surf)
-		SDL_FreeSurface(name_surf);
-	name_surf = NULL;
-	name_key = 0;
-}
-
-// The Grid: the tiles at the page's scroll, running on under the top and bottom rows to the screen's edges. Scrolled,
-// black at 90% over everything above the name line's foot (the top row's words laid back over it) and the smoothstep
-// top fade under it; with more below, the bottom fade over the view's end; with the bottom row dropped, black at 90%
-// under the view (the bottom row's own ground is renderHints').
-static void gridRender(SDL_Surface* dst) {
-	float scroll = currentScroll();
-	bool scrolled = scroll > 0.5f;
-	int name_top = (int)lroundf(grid.name_top), name_foot = (int)lroundf(grid.name_foot);
-	int view_bottom = (int)lroundf(grid.view_bottom), fade = (int)lroundf(grid.fade);
-	if (scrolled)
-		topRowSave(dst, name_top);
-	int clip_top = scrolled ? 0 : name_top; // at rest nothing reaches above the name line
-	SDL_SetClipRect(dst, &(SDL_Rect){0, clip_top, dst->w, dst->h - clip_top});
-	bool ring_on = HomeGrid_ringShown(CFG_getUnselectedArt(), CFG_getGridRing());
-	for (int i = 0; i < grid.n; i++)
-		drawGridTile(dst, i, scroll, ring_on);
-	SDL_SetClipRect(dst, NULL);
-	if (scrolled) {
-		UI_dimRect(dst, &(SDL_Rect){0, 0, dst->w, name_foot}, 230);
-		if (top_row)
-			overPremul(top_row, dst, 0, 0);
-		SDL_Surface* f = fade > 0 ? UI_smoothFadeSurface(dst->w, fade, 0.9f, true) : NULL;
-		if (f)
-			UI_blitFade(f, NULL, dst, 0, name_foot);
-	}
-	drawNameLine(dst);
-	if (HomeGrid_moreBelow(&grid, scroll) && fade > 0) {
-		SDL_Surface* f = UI_smoothFadeSurface(dst->w, fade, 0.9f, false);
-		if (f)
-			UI_blitFade(f, NULL, dst, 0, view_bottom - fade);
-	}
-	if (!bottomRow() && view_bottom < dst->h)
-		UI_dimRect(dst, &(SDL_Rect){0, view_bottom, dst->w, dst->h - view_bottom}, 230);
-}
-
 ///////////////////////////////////////
 // The Carousel row
 //
@@ -1641,7 +1293,7 @@ typedef struct {
 } CarGeo;
 static CarGeo cg;
 
-static bool car_sprites = false; // this frame draws the row as GPU sprites
+bool car_sprites = false; // this frame draws the row as GPU sprites
 // Textures made in a sprite frame: the selection's whenever it needs them, one other a frame (CarDraw_uploadAllowed);
 // a look left without one is drawn a frame or two later (car_upload_waiting keeps the redraws coming) or made
 // between frames first (Home_prefetchStep).
@@ -2692,370 +2344,8 @@ bool Home_prefetchStep(Uint32 deadline) {
 	return false;
 }
 
-// "+N" on the bar: A opens the Tools tab, or with it hidden the Tools list pushed over Home (as THIS PAGE's Tools).
-static bool moreOpens(void) {
-	return MenuTabs_isVisible(MENU_TAB_TOOLS) || MenuTabs_pushable(MENU_TAB_TOOLS);
-}
-
-// All games: A opens the Games tab, or with it hidden the Games list pushed over Home.
-static bool allOpens(void) {
-	return MenuTabs_isVisible(MENU_TAB_GAMES) || MenuTabs_pushable(MENU_TAB_GAMES);
-}
-
-// What the bar draws (the cached row's key): its places, their tools' icons, "+N", the focused place and the accent.
-static Uint32 barStamp(void) {
-	Uint32 h = 2166136261u;
-	int v[6] = {bar.n, bar.more, bar_focus, bar_place, bar.sq, (int)accentRgb()};
-	h = View_fnv(h, v, sizeof(v));
-	for (int i = 0; i < bar.n; i++) {
-		int t = HomeBar_tool(&bar, i);
-		h = fnvStr(h, t >= 0 && t < ntools ? toolIcon(tools[t]) : "+");
-	}
-	return h;
-}
-
-// The bar's places into s, the screen's y moved by dy: a tool's icon white at full strength, fitted into HOMEBAR_ICON
-// of its square either way and centred; "+N" in the hint labels' font, white at 70%. The focused place ringed outside
-// its square: black, then the accent.
-static void drawBar(SDL_Surface* s, int dy) {
-	int box = (int)(bar.sq * HOMEBAR_ICON + 0.5f);
-	for (int i = 0; i < bar.n; i++) {
-		int x = bar.x[i], y = bar.y + dy;
-		int t = HomeBar_tool(&bar, i);
-		if (t >= 0 && t < ntools) {
-			const char* file = toolIcon(tools[t]);
-			SDL_Rect ink;
-			SDL_Surface* icon = Tiles_toolIconSized(file, box, &ink);
-			if (icon && ink.w > box) // a wide one: its width to the box instead
-				icon = Tiles_toolIconSized(file, box * box / ink.w, &ink);
-			if (icon && ink.w > 0 && ink.h > 0)
-				SDL_BlitSurface(icon, &ink, s, &(SDL_Rect){x + (bar.sq - ink.w) / 2, y + (bar.sq - ink.h) / 2, ink.w, ink.h});
-		} else if (bar.more > 0) {
-			char more[16];
-			snprintf(more, sizeof(more), "+%d", bar.more);
-			SDL_Surface* text = GFX_getCachedText(font.tiny, more, C_WHITE);
-			if (text) { // the text cache's surface: its alpha put back after
-				SDL_SetSurfaceAlphaMod(text, 179);
-				SDL_BlitSurface(text, NULL, s, &(SDL_Rect){x + (bar.sq - text->w) / 2, y + (bar.sq - text->h) / 2});
-				SDL_SetSurfaceAlphaMod(text, 255);
-			}
-		}
-		if (bar_focus && i == bar_place) {
-			int g = bar.ring_gap, w = bar.ring, o = g + w;
-			strokeRounded(s, x - o, y - o, bar.sq + 2 * o, bar.sq + 2 * o, bar.radius + o, w, cardBg(true), 255);
-			strokeRounded(s, x - g, y - g, bar.sq + 2 * g, bar.sq + 2 * g, bar.radius + g, g, C_BLACK, 255);
-		}
-	}
-}
-
-// The bottom row with tools into s (its top at `top`, the screen's y moved by dy there): the hint bar's scrim at
-// ground (0: none, the Grid lays its own ground under the row), the tools from the left margin and, with pairs, the
-// hints ending at the right margin: at most two, in the room the bar leaves them.
-static void drawToolsRow(SDL_Surface* s, int top, int dy, char** pairs, Uint8 ground) {
-	static SDL_Surface* scrim = NULL;
-	static Uint8 scrim_a = 0;
-	if (scrim && scrim_a != ground) { // the Carousel's eases with its Backdrop picture
-		SDL_FreeSurface(scrim);
-		scrim = NULL;
-	}
-	scrim_a = ground;
-	SDL_Surface* sc = ground ? UI_getScrimAlpha(&scrim, s->w, barPx(), ground) : NULL;
-	if (sc)
-		SDL_BlitSurface(sc, NULL, s, &(SDL_Rect){0, top});
-	drawBar(s, dy);
-	if (pairs)
-		UI_renderButtonHintsEnd(s, pairs, s->w - Home_edgePx(), bar.room, 2);
-}
-
-static void renderHints(SDL_Surface* dst) {
-	// no bottom row (Layouts > Button hints hidden and no tools pinned): nothing, a volume or brightness change included
-	if (!bottomRow())
-		return;
-	bool hints = CFG_getButtonHints(), tools_row = bar.n > 0;
-	char* pairs[16] = {NULL};
-	int p = 0;
-	if (CFG_getShowRecentHint()) { // Layouts > Button hints > Recent hint (SELECT still opens the Game Switcher)
-		pairs[p++] = "SELECT";
-		pairs[p++] = "RECENT";
-	}
-	if (CFG_getShowSearchHint() && !GetHDMI()) { // Search hint (START still searches when it is hidden)
-		pairs[p++] = "START";
-		pairs[p++] = "SEARCH";
-	}
-	const HomeTile* t = focusedTile();
-	Entry* e = tileEntry(t);
-	static char tool_name[64]; // the A label on a tool: its name in capitals
-	// "+N": A opens the Tools tab; This month (and the Most played card with its game gone): Game Tracker; Pick a
-	// game: the Consoles tab, else the Games tab; All games: the Games tab; each when there is one. The Most played
-	// card while the stats are pending: nothing yet
-	if (!e) {
-		bool opens = bar_focus							  ? moreOpens()
-					 : opensTracker(t)					  ? gameTracker() != NULL
-					 : t && t->kind == HOME_TILE_CONTINUE ? pickGameTab() != MENU_TAB_COUNT
-					 : t && t->kind == HOME_TILE_ALL	  ? allOpens()
-														  : false;
-		if (opens) {
-			pairs[p++] = "A";
-			pairs[p++] = "OPEN";
-		}
-	} else {
-		pairs[p++] = "MENU";
-		pairs[p++] = "OPTIONS";
-		// Y still starts netplay when the hint is hidden (Appearance > Show netplay hint)
-		if (t->kind != HOME_TILE_TOOL && CFG_getShowNetplayHint() && GameList_entryNetplayCapable(e)) {
-			pairs[p++] = "Y";
-			pairs[p++] = "NETPLAY";
-		}
-		if (xResumes(t)) { // A starts fresh: X keeps the save state's resume (as the Game Switcher)
-			pairs[p++] = "X";
-			pairs[p++] = "RESUME";
-		}
-		pairs[p++] = "A";
-		if (t->kind == HOME_TILE_TOOL) {
-			size_t i = 0;
-			for (const char* c = View_displayName(e); *c && i + 1 < sizeof(tool_name); c++)
-				tool_name[i++] = (char)toupper((unsigned char)*c);
-			tool_name[i] = '\0';
-			pairs[p++] = tool_name;
-		} else {
-			bool resumes = focus_can_resume && CFG_getAResumes(); // A resumes (Settings > System), as launchGame
-			pairs[p++] = plainDir(t) ? "OPEN" : resumes ? "RESUME"
-														: "PLAY";
-		}
-	}
-	char** shown = hints ? pairs : NULL; // the tools alone with the hints hidden
-	// The row changes only with the focus: render it once into its own surface and copy it (the scrim alone blends
-	// ~100k pixels a frame). A hardware hint (volume, brightness) is drawn straight, uncached. The Grid's tiles run on
-	// under the row: its ground is black at 90% over them (as the top row's), and the row's words and icons are laid over
-	// that instead of copied.
-	int bar_h = barPx();
-	bool grid_row = gridMode();
-	// the row's ground: none on the Grid (its own, laid under the row), the Carousel's the rows' ground over its
-	// Backdrop picture as it eases (CarPicture_rowAlpha)
-	Uint8 ground = grid_row ? 0 : carousel() ? CarPicture_rowAlpha()
-											 : UI_MENU_BAR_ALPHA;
-	if (grid_row && bar_h > 0 && bar_h <= dst->h)
-		UI_dimRect(dst, &(SDL_Rect){0, dst->h - bar_h, dst->w, bar_h}, UI_MENU_BAR_ALPHA);
-	if (PWR_getShowSetting() || bar_h <= 0 || bar_h > dst->h) {
-		if (tools_row)
-			drawToolsRow(dst, dst->h - bar_h, 0, shown, ground);
-		else
-			UI_renderButtonHintBarEx(dst, pairs, ground);
-		return;
-	}
-	char key[sizeof(hint_key)];
-	int n = snprintf(key, sizeof(key), "%dx%d@%g%s|%d", dst->w, bar_h, FIXED_SCALE, grid_row ? "|g" : "", ground);
-	if (tools_row)
-		n += snprintf(key + n, sizeof(key) - n, "|bar %08x%s", (unsigned)barStamp(), hints ? "" : " alone");
-	for (int i = 0; shown && shown[i] && n < (int)sizeof(key); i++)
-		n += snprintf(key + n, sizeof(key) - n, "|%s", shown[i]);
-	if (!hint_bar || hint_bar->w != dst->w || hint_bar->h != bar_h || strcmp(key, hint_key) != 0) {
-		if (hint_bar && (hint_bar->w != dst->w || hint_bar->h != bar_h)) {
-			SDL_FreeSurface(hint_bar);
-			hint_bar = NULL;
-		}
-		if (!hint_bar)
-			hint_bar = SDL_CreateRGBSurfaceWithFormat(0, dst->w, bar_h, 32, SDL_PIXELFORMAT_ARGB8888);
-		if (!hint_bar) {
-			if (tools_row)
-				drawToolsRow(dst, dst->h - bar_h, 0, shown, ground);
-			else
-				UI_renderButtonHintBarEx(dst, pairs, ground);
-			return;
-		}
-		SDL_FillRect(hint_bar, NULL, 0);
-		if (tools_row) // the surface is the row: the screen's y moved up by the row's top
-			drawToolsRow(hint_bar, 0, -(dst->h - bar_h), shown, ground);
-		else // its bar is the whole surface (bottom-aligned, bar_h tall)
-			UI_renderButtonHintBarEx(hint_bar, pairs, ground);
-		snprintf(hint_key, sizeof(hint_key), "%s", key);
-	}
-	if (grid_row) {
-		overPremul(hint_bar, dst, 0, dst->h - bar_h);
-		return;
-	}
-	// copied (the screen is clear under it), but blended over a Backdrop picture drawn into the screen
-	bool over = pic_shown && !car_sprites;
-	SDL_SetSurfaceBlendMode(hint_bar, over ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
-	SDL_BlitSurface(hint_bar, NULL, dst, &(SDL_Rect){0, dst->h - bar_h});
-}
 ///////////////////////////////////////
-// The Minimal
-
-static void listTagText(int row, char* out, size_t size);
-static SDL_Surface* tagSurface(const char* text, bool lit, bool minimal);
-
-static int minCount(void) {
-	return HomeList_count(ngames, nshelf);
-}
-
-// Row i's name: Continue's game (Pick a game with none), a pinned game or a shelf game.
-static const char* minLabel(int i) {
-	HomeListItem it = HomeList_item(i, ngames, nshelf);
-	Entry* e = it.kind == HOMELIST_GAME ? games[it.ref] : it.kind == HOMELIST_SHELF ? shelf_games[it.ref]
-																					: cont;
-	if (e)
-		return View_displayName(e);
-	return it.kind == HOMELIST_CONTINUE ? "Pick a game" : "";
-}
-
-// Row i's tag at the Minimal's size (NULL: none) and its box.
-static SDL_Surface* minTag(int i, MinBodyTag* t) {
-	char text[32];
-	listTagText(i, text, sizeof(text));
-	SDL_Surface* s = text[0] ? tagSurface(text, false, true) : NULL;
-	*t = MinBody_tag(pxPerDp(), 0);
-	t->w = s ? s->w : 0;
-	return s;
-}
-
-// Row i's name, fitted to its row less its tag (the name ellipsizes first so the tag always shows after it), and the
-// tag.
-static MinName* minName(int i, SDL_Surface** tag, MinBodyTag* t) {
-	*tag = minTag(i, t);
-	int room = MinBody_nameRoom(&min_body, *tag ? t->gap + t->w : 0);
-	return MinNames_get(&min_names, &min_m, i, min_sel, minLabel(i), room);
-}
-
-// The names hold still on the selection, lit, as sprites: the selected one's marquee may run.
-static bool minStill(void) {
-	return min_sprites && !bar_focus && !slide_tw.active && !min_glide.dir && !min_open.active;
-}
-
-// Row i's name went to the marquee: selected, still and cut (a name that fits never scrolls: the grown font measures
-// a little wider than the grow, which would scroll it by a pixel or two; a room too small for any text has none).
-static bool minOnMarquee(int i, const MinName* s) {
-	return i == min_sel && minStill() && s->solid && s->text[0] && strcmp(s->text, minLabel(i)) != 0;
-}
-
-// The names near the selection on the body, each with its tag at its row's alpha (the tag keeps its size and its grey
-// while the selected name grows in the accent); with the bottom row holding the focus none is lit, the name last
-// selected keeping its place. The overlay fades show at an edge only while a name lies past it.
-static void minDraw(SDL_Surface* dst) {
-	int n = minCount();
-	if (!min_have_m || n <= 0 || min_body.bottom <= min_body.top)
-		return;
-	bool lit = !bar_focus;
-	float p = currentPos();
-	SDL_Rect clip = {0, min_body.top, dst->w, min_body.bottom - min_body.top}, prev;
-	SDL_GetClipRect(dst, &prev);
-	SDL_SetClipRect(dst, &clip);
-	int first, end;
-	MinBody_window(&min_body, p, n, &first, &end);
-	for (int i = first; i < end; i++) {
-		SDL_Surface* tag;
-		MinBodyTag t;
-		MinName* s = minName(i, &tag, &t);
-		float y = MinBody_nameY(&min_body, i, p, lit);
-		float a = MinBody_alpha(&min_body, i, p, lit);
-		if (i != min_sel) // A: the others fade out before the band
-			a *= MinOpen_othersAlpha(&min_open);
-		float scale = MinBody_scale(i, p, lit);
-		MinDraw_nameAt(s, &min_m, min_body.x, (int)lroundf(y), a, MinBody_fill(i, p, lit), scale, &clip, min_sprites,
-					   dst);
-		if (tag) {
-			// at the room's end once the name is on the marquee (as the List's tag): the whole name runs up to it
-			int tx, ty, name_w = minOnMarquee(i, s) ? s->room : s->text_w;
-			MinBody_tagAt(min_body.x, y, scale, name_w, min_m.ascent, min_body.name_px, &t, &tx, &ty);
-			MinDraw_blit(tag, (SDL_Rect){tx, ty, 0, 0}, a, &clip, 255, min_sprites, dst);
-		}
-	}
-	SDL_SetClipRect(dst, &prev);
-	// unclipped: a dropped bottom row's dim lies below the band
-	GameList_bodyFades(dst, min_body.top, min_body.bottom, min_body.fade, MinBody_moreAbove(&min_body, p, lit),
-					   MinBody_moreBelow(&min_body, n, p, lit), min_sprites);
-}
-
-static void minRender(SDL_Surface* dst) {
-	min_sprites = !ContextMenu_isOpen(); // a context menu draws on the screen, which sprites would cover
-	minFonts();
-	minDraw(dst);
-}
-
-// The selected cut name's whole text on the List's marquee while the names hold still; else none. Last in the frame: a
-// scrolling strip presents the frame itself.
-static void minMarquee(void) {
-	MinName* s = NULL;
-	if (minFonts() && min_sel >= 0 && min_sel < minCount() && minStill()) {
-		SDL_Surface* tag;
-		MinBodyTag t;
-		s = minName(min_sel, &tag, &t);
-	}
-	if (!s || !minOnMarquee(min_sel, s)) {
-		GameList_minimalMarquee(NULL, NULL, 0, 0, 0, (SDL_Color){0}, NULL);
-		return;
-	}
-	SDL_Color acc = UI_accent();
-	acc.a = 255;
-	int y = (int)lroundf(MinBody_nameY(&min_body, min_sel, currentPos(), true));
-	GameList_minimalMarquee(minLabel(min_sel), min_m.grown, min_body.x, y, (int)(s->room * MINBODY_GROW), acc,
-							PLAT_textureForSurface(s->solid));
-}
-
-// A on a name: its band starts on its row, the name as it was drawn (at the grow); false with Menu animations off
-// (the item opens straight away).
-static bool minOpenStart(void) {
-	if (!minFonts() || min_sel < 0 || min_sel >= minCount())
-		return false;
-	SDL_Surface* tag;
-	MinBodyTag t;
-	MinName* s = minName(min_sel, &tag, &t);
-	float p = currentPos();
-	SDL_Rect from = {min_body.x, (int)lroundf(MinBody_nameY(&min_body, min_sel, p, true)), s->text_w,
-					 min_body.pitch};
-	return MinOpen_startName(&min_open, &min_m, s->text, from, MinBody_scale(min_sel, p, true));
-}
-
-// A new selection: the names slide there from wherever they are (a held D-pad retargets the slide).
-static void minSetSel(int sel) {
-	pos_from = currentPos();
-	pos_to = (float)sel;
-	slide_ms = SLIDE_MS;
-	slide_decel = false;
-	tweenStart(&slide_tw);
-	if (!slide_tw.active)
-		pos_from = pos_to;
-	min_sel = sel;
-	readyFocus();
-}
-
-// The held glide begins (on UP/DOWN's first repeat), from wherever the names are.
-static void minGlideStart(int dir) {
-	HomeMin_glideStart(&min_glide, dir, currentPos(), SDL_GetTicks());
-	slide_tw.active = false;
-}
-
-// Let go: the names ease out into the next name the glide was heading for, from its speed.
-static void minGlideRelease(void) {
-	pos_from = min_glide.pos;
-	pos_to = (float)HomeMin_glideSettle(&min_glide, minCount(), &slide_ms);
-	slide_decel = true;
-	tweenStart(&slide_tw);
-	if (!slide_tw.active || pos_from == pos_to)
-		slide_tw.active = false, pos_from = pos_to;
-	if ((int)pos_to != min_sel) {
-		min_sel = (int)pos_to;
-		readyFocus();
-	}
-}
-
-// A frame of the held glide; the selection the name nearest. Let go (or the other way pressed), minGlideRelease.
-static void minGlideStep(bool* dirty) {
-	if (!min_glide.dir)
-		return;
-	if (min_open.active || PAD_justPressed(BTN_A) || !PAD_isPressed(min_glide.dir > 0 ? BTN_DOWN : BTN_UP) || PAD_isPressed(min_glide.dir > 0 ? BTN_UP : BTN_DOWN)) {
-		minGlideRelease();
-		*dirty = true;
-		return;
-	}
-	HomeMin_glideStep(&min_glide, SDL_GetTicks(), minCount());
-	int sel = (int)roundf(min_glide.pos);
-	if (sel != min_sel) {
-		min_sel = sel;
-		readyFocus();
-	}
-	*dirty = true;
-}
+// Drawing: each layout's page over the bottom row, and the Carousel's Backdrop picture
 
 void Home_render(SDL_Surface* dst, int lastScreen) {
 	(void)lastScreen;
@@ -3178,142 +2468,8 @@ void Home_renderListHints(SDL_Surface* dst) {
 		renderHints(dst);
 }
 
-// Row's reason tag on the List and the Minimal ("" none): Continue's (none for Pick a game), none for a pin, a shelf
-// game's why (its play time or when last played while Layouts > Home > Info > Play time shows them).
-static void listTagText(int row, char* out, size_t size) {
-	HomeListItem it = HomeList_item(row, ngames, nshelf);
-	HomeNameIn in = {0};
-	in.kind = it.kind != HOMELIST_CONTINUE ? HOMENAME_PIN : cont ? HOMENAME_CONTINUE
-																 : HOMENAME_PICK;
-	if (it.kind == HOMELIST_SHELF && it.ref < nshelf)
-		shelfNameIn(it.ref, &in);
-	in.time_shown = CFG_getInfoTime(INFO_PAGE_HOME);
-	HomeName_tag(&in, time(NULL), out, size);
-}
-
-// The tag's font (TEXT_LIST_TAG, the List's own face: the handheld has no medium one) and its px; NULL with none.
-static TTF_Font* listTagFont(int* px_out) {
-	int tag_px = (int)TextPx_for(TEXT_LIST_TAG, UIScale_deviceIndex(UI_DEVICE_NAME));
-	*px_out = tag_px;
-	return tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
-}
-
-// A reason tag: the word inside a fully round outline, no fill, both in one ink (unlit the list's text colour at 38%,
-// lit the on-accent ink at 70%, so it sits under the name's weight). One surface in straight alpha (a sprite's): every
-// pixel the ink's colour, its alpha the larger of the ring's and the glyphs' coverage times the ink's, so the word and
-// the ring blend over the row as one layer. The List's at its tag size (HomeList_outlineTag); the Minimal's (minimal)
-// at the Minimal body's, the word centred in the box, never lit. Cached by word, look and key (list_tags), remade when
-// the size or ink moves.
-static SDL_Surface* tagSurface(const char* text, bool lit, bool minimal) {
-	int tag_px;
-	TTF_Font* f;
-	if (minimal) {
-		tag_px = MinBody_tag(pxPerDp(), 0).text_px;
-		f = tag_px > 0 ? UIFont_getPx(tag_px, false) : NULL;
-		lit = false;
-	} else {
-		f = listTagFont(&tag_px);
-	}
-	if (!f || !text || !text[0])
-		return NULL;
-	SDL_Color ink = lit ? UI_onAccent() : UI_getListTextColor(false);
-	int ink_a = lit ? 179 : 97;
-	Uint32 key = 2166136261u;
-	key = View_fnv(key, &tag_px, sizeof(tag_px));
-	key = View_fnv(key, &ink.r, 3);
-	int slot = 0;
-	for (int i = 0; i < LIST_TAGS; i++) {
-		if (list_tags[i].s && list_tags[i].lit == lit && list_tags[i].minimal == minimal && list_tags[i].key == key &&
-			!strcmp(list_tags[i].text, text)) {
-			list_tags[i].lru = ++list_tags_tick;
-			return list_tags[i].s;
-		}
-		if (!list_tags[i].s || (list_tags[slot].s && list_tags[i].lru < list_tags[slot].lru))
-			slot = i;
-	}
-
-	int w, h, pad_x, glyph_y, line;
-	if (minimal) {
-		MinBodyTag t = MinBody_tag(pxPerDp(), textW(f, text));
-		w = t.w, h = t.h, pad_x = t.pad_x, line = t.ring;
-		glyph_y = (h - TTF_FontHeight(f)) / 2;
-	} else {
-		HomeListOutlineTag t = HomeList_outlineTag(pxPerDp(), TTF_FontHeight(f), textW(f, text));
-		w = t.w, h = t.h, pad_x = t.pad_x, line = t.line;
-		glyph_y = t.pad_y;
-	}
-	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!s)
-		return NULL;
-	SDL_Color solid = {ink.r, ink.g, ink.b, 255};
-	SDL_Surface* glyphs = GFX_renderText(f, text, solid);
-	SDL_Surface* g = glyphs ? SDL_ConvertSurfaceFormat(glyphs, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
-	if (glyphs)
-		SDL_FreeSurface(glyphs);
-	// the ring: the stadium's coverage less the one inset by the line, each anti-aliased as a half-px edge
-	float r = h / 2.0f, r_in = r - line;
-	Uint32 rgb = (Uint32)ink.r << 16 | (Uint32)ink.g << 8 | ink.b;
-	for (int y = 0; y < h; y++) {
-		Uint32* row = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
-		int gy = y - glyph_y;
-		const Uint32* grow = g && gy >= 0 && gy < g->h ? (const Uint32*)((const Uint8*)g->pixels + gy * g->pitch) : NULL;
-		for (int x = 0; x < w; x++) {
-			float cx = x + 0.5f < r ? r : x + 0.5f > w - r ? w - r
-														   : x + 0.5f;
-			float dx = x + 0.5f - cx, dy = y + 0.5f - r;
-			float d = sqrtf(dx * dx + dy * dy);
-			float cov = clamp01(r - d + 0.5f) - clamp01(r_in - d + 0.5f);
-			int gx = x - pad_x;
-			if (grow && gx >= 0 && gx < g->w) {
-				float ga = (grow[gx] >> 24) / 255.0f;
-				if (ga > cov)
-					cov = ga;
-			}
-			row[x] = (Uint32)(cov * ink_a + 0.5f) << 24 | rgb;
-		}
-	}
-	if (g)
-		SDL_FreeSurface(g);
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-
-	GFX_freeSurfaceAndTexture(list_tags[slot].s);
-	snprintf(list_tags[slot].text, sizeof(list_tags[slot].text), "%s", text);
-	list_tags[slot].lit = lit;
-	list_tags[slot].minimal = minimal;
-	list_tags[slot].key = key;
-	list_tags[slot].s = s;
-	list_tags[slot].lru = ++list_tags_tick;
-	return s;
-}
-
-// The gap between the name and the tag (px), 0 with no tag font.
-static int listTagGap(void) {
-	int tag_px;
-	TTF_Font* f = listTagFont(&tag_px);
-	return f ? HomeList_outlineTag(pxPerDp(), TTF_FontHeight(f), 0).gap : 0;
-}
-
-int Home_listTagWidth(int row) {
-	char text[32];
-	listTagText(row, text, sizeof(text));
-	SDL_Surface* s = text[0] ? tagSurface(text, false, false) : NULL;
-	return s ? listTagGap() + s->w : 0;
-}
-
-void Home_listDrawTag(SDL_Surface* dst, int row, int x, int text_y, int text_h, bool lit, bool sprite,
-					  const SDL_Rect* clip) {
-	char text[32];
-	listTagText(row, text, sizeof(text));
-	SDL_Surface* s = text[0] ? tagSurface(text, lit, false) : NULL;
-	if (!s)
-		return;
-	SDL_Rect r = {x + listTagGap(), text_y + (text_h - s->h) / 2, s->w, s->h};
-	SDL_Texture* tex = sprite ? PLAT_textureForSurface(s) : NULL;
-	if (tex)
-		PLAT_spriteAdd(tex, NULL, &r, 255, clip);
-	else // dst's clip rect is the caller's (the rows' body)
-		SDL_BlitSurface(s, NULL, dst, &r);
-}
+///////////////////////////////////////
+// Animation
 
 bool Home_animating(void) {
 	if (!Home_active()) {

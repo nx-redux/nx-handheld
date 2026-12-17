@@ -12,7 +12,7 @@
 #include <string.h>
 
 ///////////////////////////////////////
-// Pixels (ARGB8888 surfaces this file creates; software, no locking)
+// Pixels (ARGB8888 surfaces Home creates; software, no locking)
 
 // Source-over of (r, g, b) at coverage a (0..1) onto one pixel, inside the clip rect.
 static inline void blendPx(SDL_Surface* s, int x, int y, Uint8 r, Uint8 g, Uint8 b, float a) {
