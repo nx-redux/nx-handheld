@@ -38,12 +38,6 @@ float Row_slotAlpha(float d);
 void Row_visibleRange(int n, float pos, int* first, int* last); // items with d < 4, clamped; last < first when n == 0
 // Block placement: returns the row's top y (dp). caption_h 0 = no caption reserved. room = ring/shadow room under/over.
 float Row_top(float body_top, float body_h, float row_h, float room, float caption_gap, float caption_h);
-float Row_shade(float y_frac); // the monotone cubic through the six keys
-// The Backdrop picture (§8b.4, Horizontal and Vertical): a uniform black layer at ROW_BACKDROP_DIM over the
-// screenshot, inside the crossfade (each layer carries it), then the shade on top. Row_backdropGain is what's left of
-// the screenshot's brightness at y_frac: (1 − dim) · (1 − shade), so at least 80% dark everywhere (0.25 × 0.8).
-#define ROW_BACKDROP_DIM 0.75f // the picture at 25% (nx-mobile); 0.65 until 2026-10-31, 0.5 until 2026-10-02
-float Row_backdropGain(float y_frac);
 
 // The main-menu Carousel's "N games" line (sub-project 8). It has no caption block: each row is centred alone between
 // the tab row and the hint bar (Row_top with no caption).

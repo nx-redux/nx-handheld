@@ -38,8 +38,11 @@ bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* conten
 // The caption's height (dp) for a spec, as laid out (no surface): the reserve and the glide's target.
 float CarDraw_captionH(const CarCaptionSpec* c);
 
-// The edge fades: CAR_EDGE_FADE_DP of black gradient (transparent inside) over rows [top, top + h) px at the left
-// and / or right screen edge; GPU sprites in sprite mode, else blended into the screen.
+// The edge fades: CAR_EDGE_FADE_DP (CarDraw_edgeFadeW px) at the left and / or right screen edge over rows
+// [top, top + h) px, fading what is drawn there into the ground under it: a black gradient (transparent inside), or
+// while the Backdrop picture shows its own pixels (CarPicture_edges) at that gradient's alpha. GPU sprites in sprite
+// mode, else blended into the screen.
+int CarDraw_edgeFadeW(int screen_w);
 void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites);
 
 // How lit each item is: 1 on the selection, eased in over CAR_LIT_MS (ease-out 0, 0, 0.58, 1) as it arrives and out

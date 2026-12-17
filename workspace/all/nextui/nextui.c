@@ -40,6 +40,7 @@
 #include "ui_fade.h"
 #include "ui_listview.h"
 #include "recents.h"
+#include "carousel_picture.h"
 #include "rowview.h"
 #include "artloader.h"
 #include "types.h"
@@ -558,11 +559,15 @@ int main(int argc, char* argv[]) {
 				// none on Home: its Grid draws its own ground and fade under the top row, its other layouts don't
 				// scroll (its List: always, as every List)
 				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList();
-				SDL_Surface* fade =
-					!over_art && !home ? UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true) : NULL;
+				// a Carousel's fade starts lighter over its Backdrop picture (CarPicture_rowAlpha): the picture shows
+				// through the top row
+				bool carousel = drawScreen == SCREEN_GAMELIST && RowView_active();
+				Uint8 ground = carousel ? CarPicture_rowAlpha() : UI_MENU_BAR_ALPHA;
+				float edge = ground == UI_MENU_BAR_ALPHA ? 0.9f : ground / 255.0f;
+				SDL_Surface* fade = !home ? UI_easedFadeSurface(screen->w, fade_h, edge, 3.5f, true) : NULL;
 				// cached: blit right away. A Grid screen paints its body plain black, so the part below the strip would
-				// only be painted over. Carousel and Backdrop: their body is plain black, or the picture with no fade
-				// (over_art), or a sprite frame's body that must hold nothing but what the row left there.
+				// only be painted over. Carousel and Backdrop: their body is plain black, or the picture, or a sprite
+				// frame's body that must hold nothing but what the row left there.
 				bool strip_only =
 					drawScreen == SCREEN_GAMELIST && (GridView_active() || RowView_active() || MinView_active());
 				if (fade && screen_clear && !over_art) // nothing drawn under it yet: the fade's own pixels

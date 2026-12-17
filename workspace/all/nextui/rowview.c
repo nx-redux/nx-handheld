@@ -2,11 +2,11 @@
 // (Consoles, Collections, Tools) in Carousel draws the frameless row on plain black: Consoles' logo slot with its "N
 // games" under the logo as drawn, Collections' names with the selected one's count, Tools' slots (sub-project 8). A
 // game list draws the Carousel's card row (a card Art type), or its cut-out row (a cut-out Art type: box art, wheels,
-// Mix pictures fitted whole) over the Backdrop picture. The card row is placed by carousel_place.c, the cut-out row by
-// cutout_place.c (each centred, or left-anchored on a profile that asks for it), with their caption from
-// carousel_caption.c and carousel_draw.c; the other rows' geometry and curves come from row_model.c (dp, host-tested),
-// the tiles from tiles.c, the pictures from homeart.c. Everything else (A, B, X, Y, L1/R1, MENU, SELECT, START, the F
-// keys) stays on GameList_handleInput's own paths, as on Grid.
+// Mix pictures fitted whole), with Layouts > Backdrop on over the selected game's picture (carousel_picture.c). The
+// card row is placed by carousel_place.c, the cut-out row by cutout_place.c (each centred, or left-anchored on a
+// profile that asks for it), with their caption from carousel_caption.c and carousel_draw.c; the other rows' geometry
+// and curves come from row_model.c (dp, host-tested), the tiles from tiles.c, the pictures from homeart.c. Everything
+// else (A, B, X, Y, L1/R1, MENU, SELECT, START, the F keys) stays on GameList_handleInput's own paths, as on Grid.
 //
 // Items are painted once per size into cached surfaces at two fixed sizes, the centre's and a neighbour's at rest,
 // and blitted: 1:1 at rest, scaled (nearest) only while an item changes size between the two. So no font, logo or
@@ -17,9 +17,9 @@
 // orientations) hand those same cached surfaces to the GPU instead of blending them into the screen. Each surface gets
 // its texture once (PLAT_textureForSurface, freed with it: freeSurf), the GPU scales it while it changes size (linear)
 // and fades it (a Carousel tile's darkening is its alpha over the black ground, and the black ground over it while it
-// crossfades its lit look), and the caption is a sprite too. A Backdrop game list's picture leaves the CPU as well: its
-// layers are textures of their own under the screen (PLAT_spriteAddUnder), seen through the screen's transparent body,
-// and B's fade out is a black sprite over everything. So a frame in steady motion draws nothing into the screen's body,
+// crossfades its lit look), and the caption is a sprite too. The Backdrop picture leaves the CPU as well: its layers
+// are textures of their own under the screen (PLAT_spriteAddUnder), seen through the screen's transparent body, and
+// B's fade out is a black sprite over everything. So a frame in steady motion draws nothing into the screen's body,
 // and the host uploads only the bars' rows (nextui.c). Under a context menu (it draws over the body on the screen) a
 // frame is drawn the software way, as before.
 
@@ -40,6 +40,7 @@
 #include "caption_fit.h"
 #include "carousel_caption.h"
 #include "carousel_draw.h"
+#include "carousel_picture.h"
 #include "carousel_place.h"
 #include "collcount.h"
 #include "content.h"
@@ -76,14 +77,11 @@
 #include <string.h>
 #include <time.h>
 
-#define SLIDE_MS 300					// the row's slide (§8b.2)
-#define PIC_UPLOAD_BANDS 4				// the Backdrop picture's texture, uploaded over this many frames (sprite mode)
-#define FADE_MS MENU_TRANSITION_FADE_MS // the Backdrop picture's crossfade, and its fade in from black (§8b.4)
-#define ROOM_DP 4.0f					// ring/shadow room above and below the row: the 3 dp ring + 1
+#define SLIDE_MS 300 // the row's slide (§8b.2)
+#define ROOM_DP 4.0f // ring/shadow room above and below the row: the 3 dp ring + 1
 #define RING_DP 3.0f
 #define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
-#define BACKDROP_CAPTION_GAP_DP 18.0f // × f, under the row
 #define CAPTION_NAME_SP 18.0f
 #define CAPTION_SIDE_NAME_SP 16.0f // beside a Vertical stack: a column, not the row's full width under it
 #define CAPTION_INFO_SP 14.0f
@@ -134,34 +132,12 @@ static unsigned kinds_top = 0;
 static unsigned kinds_gen = 0;
 static int kinds_n = -1;
 
-// The Backdrop picture: the shown "from" layer (a private copy: HomeArt's surfaces don't outlive a later call), the
-// target game's path ("" = black), and the crossfade toward it, started once the target resolved.
-static SDL_Surface* pic_from = NULL;
-static bool from_valid = false; // false: the from layer is black
-static char to_path[MAX_PATH];
-static bool to_set = false, fade_started = false;
-static Tween fade_tw;
+// The Backdrop picture (carousel_picture.c), the game list's while it draws one: the list it was last on screen for
+// (the Directory serial), whether it showed, and whether the last frame's still crossfades or settles.
 static unsigned pic_top = 0;
+static bool pic_mine = false; // this view set the picture's owner (another Carousel may own it otherwise)
 static bool pic_on = false;
-// Sprite mode's picture (RowView_gameSprites): textures of its own under the screen (PLAT_spriteAddUnder), never a CPU
-// pass. The target's is made once per resolved picture (PLAT_textureFromSurface, a full-screen upload), keyed by
-// HomeArt's surface and its slot generation (a re-decode after Fetch art is another); owned, as HomeArt's small
-// Backdrop pool evicts a picture a few selections later while it may still be showing under a newer one.
-static SDL_Texture* to_tex = NULL;
-static const SDL_Surface* to_tex_src = NULL;
-static unsigned to_tex_gen = 0;
-static int to_tex_w = 0, to_tex_h = 0;
-// What shows under the target: the earlier targets whose crossfade a new selection cut short, each at the alpha it had
-// reached (none: black, a target without a picture), over black, flattened as they're cut short into one opaque
-// screen-size texture (two, drawn into in turn: the new one starts from the old). Instead of settlePicture's CPU bake,
-// and instead of blending every cut-short layer on every composite: a held D-pad stacks a layer a step, and on the
-// Smart Pro S's 1280x720 five full-screen layers a frame were more than its GPU fills in a frame.
-static SDL_Texture* flat_tex[2] = {NULL, NULL};
-static int flat_w = 0, flat_h = 0;
-static int flat_cur = -1;				// the one that holds the stack, -1: none (black)
-static bool flat_pic = false;			// a picture shows in it (else it's all black)
-static bool to_flattened = false;		// the target, at full alpha, is flat_tex[flat_cur] already
-static bool pic_sprites = false;		// the picture was last drawn as sprites (else the CPU's pic_from layers)
+static bool pic_busy = false;
 static bool game_frame_sprites = false; // this frame's game row draws as sprites (RowView_render, for RowView_renderExit)
 // B out of a Backdrop game list: the outgoing screen fades to black before the list closes (menu_transition.h).
 static MenuTransitionExit exit_fade;
@@ -297,8 +273,6 @@ static CapKind captionKind(RowKind k) {
 	return k == ROW_CAROUSEL || k == ROW_BACKDROP_BOX ? CAP_GAME : CAP_NONE;
 }
 
-static float carouselSp(TextPx t, bool vertical, float fallback_sp);
-
 static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	float pd = pxPerDp();
 	float sw = screen->w / pd, sh = screen->h / pd;
@@ -312,24 +286,11 @@ static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 		g->sz.item_w *= TextPx_for(CAROUSEL_COLL_W_K, UIScale_deviceIndex(UI_DEVICE_NAME));
 	else if (kind == ROW_BACKDROP_TOOL)
 		g->sz.item_w *= TextPx_for(CAROUSEL_TOOL_W_K, UIScale_deviceIndex(UI_DEVICE_NAME));
-	g->cap_h = 0; // a main-menu row: alone, centred between the tab row and the hint bar
-	float gap = BACKDROP_CAPTION_GAP_DP * g->sz.f;
-	// the box slot gives way to its caption (a px of slack for the rounding to px below), so the block fits the body
-	float cap_dp = g->cap_h > 0 ? (g->cap_h + 1) / pd : 0;
-	Row_fitBoxSlot(&g->sz, kind, body_h, ROOM_DP, gap, cap_dp);
+	// a main-menu row: alone, centred between the tab row and the hint bar
 	float row_h = g->sz.item_h;
-	float top = Row_top(BAR_DP, body_h, row_h, ROOM_DP, gap, cap_dp);
+	float top = Row_top(BAR_DP, body_h, row_h, ROOM_DP, 0, 0);
 	g->cx = screen->w / 2;
 	g->cy = dpToPx(top + row_h / 2);
-	g->cap_y = dpToPx(top + row_h + ROOM_DP + gap);
-	g->body_cy = dpToPx(BAR_DP + body_h / 2);
-	g->cap_gap = dpToPx(ROOM_DP + gap);
-	// what's drawn of the caption: never under the hint bar (a block that couldn't fit clamps under the header and
-	// leaves out the rows that don't fit)
-	int body_bottom = screen->h - barPx();
-	g->cap_draw_h = g->cap_y + g->cap_h > body_bottom ? body_bottom - g->cap_y : g->cap_h;
-	if (g->cap_draw_h < 0)
-		g->cap_draw_h = 0;
 	g->full_w = dpToPx(g->sz.item_w);
 	g->full_h = dpToPx(g->sz.item_h);
 	g->side_w = dpToPx(g->sz.item_w * g->sz.scale);
@@ -648,11 +609,6 @@ static void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float 
 	SDL_SetSurfaceAlphaMod(s, oa);
 	SDL_SetSurfaceColorMod(s, orr, og, ob);
 	SDL_SetSurfaceBlendMode(s, bm);
-}
-
-// Black over the whole of dst at alpha a.
-static void blackOver(SDL_Surface* dst, Uint8 a) {
-	UI_dimRect(dst, NULL, a);
 }
 
 ///////////////////////////////////////
@@ -2214,149 +2170,18 @@ bool RowView_backdropPicture(void) {
 	return pic_on;
 }
 
-// rows of the target's texture uploaded so far (pictureUploadStep): its crossfade starts once all of them are
-static int to_up_y = 0;
-
-static void toTexFree(void) {
-	to_up_y = 0;
-	to_flattened = false;
-	PLAT_freeTexture(to_tex);
-	to_tex = NULL;
-	to_tex_src = NULL;
-	to_tex_gen = 0;
-}
-
-static void picLayersClear(void) {
-	flat_cur = -1;
-	flat_pic = false;
-	to_flattened = false;
-}
-
-static void picLayersFree(void) {
-	picLayersClear();
-	for (int i = 0; i < 2; i++) {
-		PLAT_freeTexture(flat_tex[i]);
-		flat_tex[i] = NULL;
-	}
-	flat_w = flat_h = 0;
-}
-
-// A layer over the stack at alpha a (t NULL: black), drawn into the next flat texture over the current one (once: the
-// composite then draws a single opaque layer). Doesn't take t.
-static void picLayerPush(SDL_Surface* screen, SDL_Texture* t, int w, int h, Uint8 a) {
-	if (a == 0 || (!t && flat_cur < 0))
-		return; // nothing shows of it, or black over black
-	if (flat_w != screen->w || flat_h != screen->h) {
-		picLayersFree();
-		flat_w = screen->w;
-		flat_h = screen->h;
-	}
-	int next = flat_cur == 0 ? 1 : 0;
-	if (!flat_tex[next])
-		flat_tex[next] = PLAT_targetCreate(flat_w, flat_h);
-	if (!flat_tex[next]) { // (no target: black from here on)
-		picLayersClear();
-		return;
-	}
-	SDL_Rect full = {0, 0, flat_w, flat_h};
-	PLAT_targetBegin(flat_tex[next]); // black
-	if (flat_cur >= 0 && a < 255)
-		PLAT_targetDraw(flat_tex[flat_cur], &full, 255);
-	if (t)
-		PLAT_targetDraw(t, &(SDL_Rect){(flat_w - w) / 2, (flat_h - h) / 2, w, h}, a);
-	else
-		PLAT_targetDraw(blackTexture(), &full, a);
-	PLAT_targetEnd();
-	flat_pic = t ? true : (a < 255 && flat_pic);
-	flat_cur = next;
-}
-
-static void resetPicture(void) {
-	picLayersFree();
-	toTexFree();
-	pic_on = false;
-	from_valid = false;
-	to_set = false;
-	fade_started = false;
-	fade_tw.active = false;
-	to_path[0] = '\0';
-	pic_top = 0;
-	if (pic_from) { // 3-4 MB: only held on a Backdrop game row
-		GFX_freeSurfaceAndTexture(pic_from);
-		pic_from = NULL;
-	}
-}
-
-static float fadeProgress(void) {
-	return fade_started ? UI_easeStandard(tweenProgress(&fade_tw, FADE_MS)) : 0.0f;
-}
-
-// The target is about to change: bake what is shown now (from, and the old target at the fade's progress) into
-// the from layer, so the next crossfade starts from exactly this picture.
-static void settlePicture(SDL_Surface* screen) {
-	if (!fade_started)
-		return; // the old target never showed: the from layer is still what's on screen
-	float p = fadeProgress();
-	SDL_Surface* prev = NULL;
-	HomeArtState st = to_path[0] ? HomeArt_backdrop(to_path, screen->w, screen->h, &prev) : HOMEART_NONE;
-	bool prev_ok = st == HOMEART_READY && prev;
-	if (p >= 1.0f && !prev_ok) {
-		from_valid = false; // fully faded to black
-		return;
-	}
-	if (!pic_from || pic_from->w != screen->w || pic_from->h != screen->h) {
-		if (pic_from)
-			GFX_freeSurfaceAndTexture(pic_from);
-		pic_from = SDL_CreateRGBSurfaceWithFormat(0, screen->w, screen->h, 32, SDL_PIXELFORMAT_ARGB8888);
-		from_valid = false;
-		if (!pic_from)
-			return;
-		SDL_SetSurfaceBlendMode(pic_from, SDL_BLENDMODE_NONE);
-	}
-	if (p >= 1.0f) {
-		SDL_BlendMode bm;
-		SDL_GetSurfaceBlendMode(prev, &bm);
-		SDL_SetSurfaceBlendMode(prev, SDL_BLENDMODE_NONE);
-		SDL_BlitSurface(prev, NULL, pic_from, NULL);
-		SDL_SetSurfaceBlendMode(prev, bm);
-		from_valid = true;
-		return;
-	}
-	if (!from_valid)
-		SDL_FillRect(pic_from, NULL, SDL_MapRGBA(pic_from->format, 0, 0, 0, 255));
-	Uint8 a = (Uint8)(p * 255.0f + 0.5f);
-	if (prev_ok && prev->w == pic_from->w && prev->h == pic_from->h)
-		UI_blitOpaque(prev, NULL, 0, 0, prev->w, prev->h, pic_from, 0, 0, a); // both opaque
-	else if (prev_ok)
-		blitCentred(pic_from, prev, pic_from->w / 2, pic_from->h / 2, 1.0f, a, 255);
-	else
-		blackOver(pic_from, a);
-	from_valid = true;
-}
-
-// settlePicture's sprite-mode counterpart: the target as it shows now becomes a layer of the from stack (its texture
-// moves there), frozen at the alpha its crossfade reached; a target that never showed leaves the stack as it is.
-static void settlePictureSprites(SDL_Surface* screen) {
-	if (!fade_started) {
-		toTexFree();
-		return;
-	}
-	Uint8 a = (Uint8)(fadeProgress() * 255.0f + 0.5f);
-	// (a finished target is in the stack already; one still uploading never showed: the stack stays as it is)
-	if (!(to_flattened && a == 255) && (!to_tex || to_up_y >= to_tex_h))
-		picLayerPush(screen, to_tex, to_tex_w, to_tex_h, a); // NULL (no picture): black
-	toTexFree();
-	to_flattened = false;
-}
-
 // A game list on screen: one pushed over a tab, or the Games tab's root (a main-menu tab's rows are the others' kinds).
 static bool gameListShown(void) {
 	return top && stack && (stack->count > 1 || GameList_gamesRoot());
 }
 
-// The picture is a game list's (Backdrop box row) only: a main-menu tab (but Games) never has one.
+// The Backdrop picture is a game list's Carousel's (cards or cut-outs) with Layouts > Backdrop on: a main-menu tab (but
+// Games) never has one.
 static bool pictureRow(void) {
-	return gameListShown() && RowView_active() && currentKind() == ROW_BACKDROP_BOX;
+	if (!gameListShown() || !RowView_active() || !CFG_getGameListBackdrop())
+		return false;
+	RowKind k = currentKind();
+	return k == ROW_CAROUSEL || k == ROW_BACKDROP_BOX;
 }
 
 bool RowView_gameSprites(void) {
@@ -2374,182 +2199,32 @@ bool RowView_paintsScreen(void) {
 	return pictureRow() && !RowView_gameSprites();
 }
 
-// One layer of the picture under the screen: its texture (NULL: black over the whole screen) centred, at alpha a
-static void pictureSprite(SDL_Surface* screen, SDL_Texture* t, int w, int h, Uint8 a) {
-	SDL_Rect r = {0, 0, screen->w, screen->h};
-	if (t)
-		r = (SDL_Rect){(screen->w - w) / 2, (screen->h - h) / 2, w, h};
-	else
-		t = blackTexture();
-	if (t && a)
-		PLAT_spriteAddUnder(t, NULL, &r, a, NULL);
-}
-
-// Sprite mode's picture: the from stack over black, the target over it at the crossfade's alpha (black when it has no
-// picture), all under the screen, whose body this frame leaves transparent. The target's texture is made the frame its
-// picture resolves. Returns whether a picture shows (as RowView_renderPicture).
-// The target's texture, made when its picture resolves and filled a band a frame: a full-screen upload in one go
-// (3-4 MB) cost ~10 ms on the Brick, a late frame each time a held D-pad settled on a new game. Four bands ~2.5 ms each,
-// and the crossfade waits for the last (~4 frames, unseen at the fade's start). Returns whether the upload is still
-// under way (the fade must not start yet).
-static bool pictureUploadStep(HomeArtState st, SDL_Surface* to, unsigned gen) {
-	if (st == HOMEART_READY && to && (to != to_tex_src || gen != to_tex_gen)) {
-		toTexFree();
-		bool bands = to->format->format == SDL_PIXELFORMAT_ARGB8888;
-		// (a failure: black, not retried)
-		to_tex = bands ? PLAT_textureCreate(to->w, to->h) : PLAT_textureFromSurface(to);
-		to_tex_src = to;
-		to_tex_gen = gen;
-		to_tex_w = to->w;
-		to_tex_h = to->h;
-		to_up_y = bands ? 0 : to->h;
-	} else if (st == HOMEART_NONE) {
-		toTexFree(); // none (any more): black. While a re-decode is LOADING the old picture stays.
-		return false;
-	}
-	if (!to_tex || to_up_y >= to_tex_h)
-		return false;
-	if (st != HOMEART_READY || to != to_tex_src) // the surface went (evicted mid-upload): start over when it's back
-		return true;
-	int band = (to_tex_h + PIC_UPLOAD_BANDS - 1) / PIC_UPLOAD_BANDS;
-	PLAT_textureUpdateRows(to_tex, to, to_up_y, band);
-	to_up_y += band;
-	return to_up_y < to_tex_h;
-}
-
-// st: the target's picture (its texture: pictureUploadStep).
-static bool drawPictureSprites(SDL_Surface* screen, HomeArtState st, float p) {
-	bool to_ready = to_tex && to_up_y >= to_tex_h;
-	Uint8 a = (Uint8)(p * 255.0f + 0.5f);
-	// a finished crossfade: the target becomes the stack, alone (one opaque layer from then on), once it is known: its
-	// texture whole, or no picture (black). A texture made again under a finished fade (back from a context menu, a
-	// re-decode after Fetch art) uploads over a few frames meanwhile, the stack as it was showing until then.
-	bool resolved = to_ready || st == HOMEART_NONE || (st == HOMEART_READY && !to_tex);
-	if (a == 255 && !to_flattened && resolved) {
-		picLayersClear();
-		picLayerPush(screen, to_ready ? to_tex : NULL, to_tex_w, to_tex_h, 255);
-		to_flattened = true;
-	}
-	SDL_Rect full = {0, 0, screen->w, screen->h};
-	// the stack (or black): opaque over the whole screen, so the background layers under it aren't drawn
-	SDL_Texture* base = flat_cur >= 0 ? flat_tex[flat_cur] : blackTexture();
-	if (base)
-		PLAT_spriteAddUnderOpaque(base, &full);
-	if (p > 0.0f && a < 255)
-		pictureSprite(screen, to_ready ? to_tex : NULL, to_tex_w, to_tex_h, a);
-	return (p < 1.0f && flat_pic) || (to_ready && p > 0.0f);
-}
-
 bool RowView_renderPicture(SDL_Surface* screen) {
-	pic_on = false;
+	pic_on = pic_busy = false;
 	if (!screen || !pictureRow()) {
-		if (to_set || pic_from || to_tex || flat_cur >= 0 || flat_tex[0] || flat_tex[1])
-			resetPicture();
+		if (pic_mine) // let go of it (another Carousel may set its own)
+			CarPicture_set(NULL, 0);
+		pic_mine = false;
 		return false;
 	}
 	int n = top->entries->count;
 	syncKinds(n);
-	// a new list: the picture starts from black (no crossfade from another list's game). Keyed on the Directory
-	// alone: only a game list has a picture, and the tab generation moves only at the root (a reload under an open
-	// game list keeps the same list, and its picture).
-	if (top->serial != pic_top) {
-		resetPicture();
-		pic_top = top->serial;
-	}
-	// sprite mode (RowView_gameSprites) or the CPU's, as the frame is drawn: a switch carries the from layer over as
-	// far as it can. Into sprites the CPU's from picture becomes the stack's base (a texture of it); out of sprites the
-	// stack isn't on the CPU, so a crossfade cut short there starts from black (only under a context menu opened mid-fade).
-	bool spr = RowView_gameSprites();
-	if (spr != pic_sprites) {
-		picLayersClear();
-		toTexFree();
-		if (spr && from_valid && pic_from && fadeProgress() < 1.0f) { // (a finished crossfade's target covers it)
-			SDL_Texture* t = PLAT_textureFromSurface(pic_from);
-			picLayerPush(screen, t, pic_from->w, pic_from->h, 255);
-			PLAT_freeTexture(t);
-		} else if (spr && fade_started && fadeProgress() >= 1.0f && to_path[0]) {
-			// a finished crossfade (back from a context menu): its target's texture in one go, so it is the stack this
-			// frame, not black for the few frames a banded upload takes (pictureUploadStep keeps it: same surface, gen)
-			SDL_Surface* s = NULL;
-			if (HomeArt_backdrop(to_path, screen->w, screen->h, &s) == HOMEART_READY && s &&
-				(to_tex = PLAT_textureFromSurface(s))) {
-				to_tex_src = s;
-				to_tex_gen = HomeArt_lastGen();
-				to_tex_w = s->w;
-				to_tex_h = s->h;
-				to_up_y = s->h;
-			}
-		}
-		from_valid = false;
-		if (pic_from) { // sprite mode keeps no CPU copy (3-4 MB); the CPU's next settle makes it again
-			GFX_freeSurfaceAndTexture(pic_from);
-			pic_from = NULL;
-		}
-		pic_sprites = spr;
-	}
-	const char* want = "";
+	const char* want = NULL;
 	if (n > 0) {
 		int sel = View_selectedIndex(n);
 		Entry* e = top->entries->items[sel];
 		if (kindFor(sel, e) == TILE_GAME)
 			want = e->path;
 	}
-	if (!to_set || strcmp(want, to_path) != 0) {
-		if (to_set && spr)
-			settlePictureSprites(screen);
-		else if (to_set)
-			settlePicture(screen);
-		else
-			toTexFree();
-		snprintf(to_path, sizeof(to_path), "%s", want);
-		to_set = true;
-		fade_started = false;
-		fade_tw.active = false;
-	}
-
-	SDL_Surface* to = NULL;
-	HomeArtState st = to_path[0] ? HomeArt_backdrop(to_path, screen->w, screen->h, &to) : HOMEART_NONE;
-	unsigned gen = to_path[0] ? HomeArt_lastGen() : 0; // the slot of that picture: keys its texture (sprite mode)
-	bool uploading = spr && pictureUploadStep(st, to, gen);
-	if (st != HOMEART_LOADING && !uploading && !fade_started) {
-		fade_started = true;
-		tweenStart(&fade_tw); // animations off: inactive, so the progress is 1 at once
-	}
-	float p = fadeProgress();
-	if (spr) {
-		pic_on = drawPictureSprites(screen, st, p);
-		return pic_on;
-	}
-	bool to_ok = st == HOMEART_READY && to;
-	bool from_ok = from_valid && pic_from && pic_from->w == screen->w && pic_from->h == screen->h;
-	Uint8 a = (Uint8)(p * 255.0f + 0.5f);
-	// Both layers are prepared opaque full-screen surfaces: the crossfade is one exact lerp pass of the two straight
-	// into the screen (UI_blitOpaque), not a copy and an SDL alpha blit over it.
-	if (to_ok && p > 0.0f && to->w == screen->w && to->h == screen->h) {
-		if (p < 1.0f && from_ok) {
-			UI_blitOpaque(to, pic_from, 0, 0, to->w, to->h, screen, 0, 0, a);
-		} else {
-			if (p < 1.0f)
-				SDL_FillRect(screen, NULL, SDL_MapRGBA(screen->format, 0, 0, 0, 255));
-			UI_blitOpaque(to, NULL, 0, 0, to->w, to->h, screen, 0, 0, p >= 1.0f ? 255 : a);
-		}
-	} else {
-		if (p < 1.0f) {
-			if (from_ok)
-				UI_blitOpaque(pic_from, NULL, 0, 0, pic_from->w, pic_from->h, screen, 0, 0, 255);
-			else
-				SDL_FillRect(screen, NULL, SDL_MapRGBA(screen->format, 0, 0, 0, 255));
-		} else if (to_ok) {
-			SDL_FillRect(screen, NULL, SDL_MapRGBA(screen->format, 0, 0, 0, 255)); // every pixel painted
-		}
-		if (p > 0.0f) {
-			if (to_ok)
-				blitCentred(screen, to, screen->w / 2, screen->h / 2, 1.0f, a, 255); // another size (not expected)
-			else
-				blackOver(screen, a);
-		}
-	}
-	pic_on = (p < 1.0f && from_valid && pic_from) || (to_ok && p > 0.0f);
+	// a new list: the picture starts from black (no crossfade from another list's game). Keyed on the Directory alone:
+	// only a game list has a picture, and the tab generation moves only at the root (a reload under an open game list
+	// keeps the same list, and its picture).
+	CarPicture_set(want, top->serial);
+	pic_mine = true;
+	pic_busy = CarPicture_render(screen, RowView_gameSprites());
+	pic_on = CarPicture_shown();
+	if (pic_on)
+		pic_top = top->serial;
 	return pic_on;
 }
 
@@ -2595,7 +2270,7 @@ void RowView_jobDone(PrefetchJob job, Uint32 t0) {
 }
 
 bool RowView_prefetchBlocked(void) {
-	return exit_fade.active || (fade_tw.active && !RowView_gameSprites());
+	return exit_fade.active || (pic_busy && !RowView_gameSprites());
 }
 
 bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, int body_h, bool right,
@@ -2898,7 +2573,7 @@ static void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, f
 		.info_dp = c->text.info_dp,
 		.w = beside ? screen_w - dpToPx(NX_EDGE_DP) - dpToPx(beside_left) : screen_w - 2 * dpToPx(NX_EDGE_DP),
 		.align = c->left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE,
-		.shadow = c->cut && pictureRow(), // readable over the Backdrop picture
+		.shadow = pictureRow(), // readable over the Backdrop picture
 	};
 }
 
@@ -2957,16 +2632,25 @@ static bool cardOverlays(int w, int h) {
 	return card_ov.mask && card_ov.edge;
 }
 
-// A card composed at the selected size: on the black ground, a game's picture (the unlit look's own, or in colour)
-// or its title, any other card's content (plain or lit). For a frame drawn in the screen, a card without a picture,
-// and a card that isn't a game. Cached per look.
+// Over the Backdrop picture a card fades into the picture by its alpha and has clear corners (a game's picture comes
+// with them cut, a composed card is made on a clear ground); on plain black it is composed on the black, and fades
+// and darkens as a black layer over it.
+static int cardRadius(const RowGeo* g) {
+	return pictureRow() ? Tiles_cornerRadius(g->full_w, g->full_h) : 0;
+}
+
+// A card composed at the selected size: on the black ground (clear over the picture), a game's picture (the unlit
+// look's own, or in colour) or its title, any other card's content (plain or lit). For a frame drawn in the screen, a
+// card without a picture, and a card that isn't a game. Cached per look.
 static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit, bool greys) {
 	int w = g->full_w, h = g->full_h;
+	bool clear = pictureRow();
 	SDL_Surface* pic = NULL;
 	int state = 0;
 	unsigned gen = 0;
 	if (kind == TILE_GAME) {
-		HomeArtState st = HomeArt_card(e->path, g->car.art, w, h, &pic); // valid until the next HomeArt_*
+		// valid until the next HomeArt_*
+		HomeArtState st = HomeArt_card(e->path, g->car.art, w, h, cardRadius(g), &pic);
 		// changes after HomeArt_forget (Fetch art): a re-decoded picture misses the cache
 		gen = HomeArt_lastGen();
 		state = st == HOMEART_READY && pic ? 2 : (st == HOMEART_LOADING ? 1 : 0);
@@ -2976,17 +2660,20 @@ static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit,
 	SDL_Color ink = lit ? UI_onAccent() : (SDL_Color){0, 0, 0, 0};
 	SDL_Color edge = Tiles_inkEdgeColor();
 	char key[ITEM_KEY];
-	snprintf(key, sizeof(key), "K|%d|%d|%d|%d|%d|%d|%02x%02x%02x%02x%02x%02x%02x%02x%02x|%d|%u|%s|%s", w, h,
-			 (int)kind, lit, grey, g->car.art, ac.r, ac.g, ac.b, ink.r, ink.g, ink.b, edge.r, edge.g, edge.b, state,
-			 gen, e->path, View_displayName(e));
+	snprintf(key, sizeof(key), "K|%d|%d|%d|%d|%d|%d|%d|%02x%02x%02x%02x%02x%02x%02x%02x%02x|%d|%u|%s|%s", w, h,
+			 (int)kind, lit, grey, g->car.art, clear, ac.r, ac.g, ac.b, ink.r, ink.g, ink.b, edge.r, edge.g, edge.b,
+			 state, gen, e->path, View_displayName(e));
 	SDL_Surface* s;
 	if (itemFind(key, &s))
 		return s;
 	s = newSurface(w, h, false);
 	if (s) {
-		// on the black ground, opaque: copied, stretched without blending, or lerped toward the black under it
-		SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 0, 0, 0, 255));
-		SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+		// on the black ground, opaque: copied, stretched without blending, or lerped toward the black under it; on a
+		// clear one the tile's rounded base leaves its corners clear, and it is blended
+		if (!clear) {
+			SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 0, 0, 0, 255));
+			SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+		}
 		float tile_dp = w / pxPerDp();
 		TileSpec t = {.kind = kind, .name = View_displayName(e), .carousel = true, .drained = kind == TILE_GAME};
 		t.scale = tile_dp / TILE_W_SPEC > 1.0f ? 1.0f : tile_dp / TILE_W_SPEC;
@@ -3012,34 +2699,58 @@ static bool cardTwoLooks(const RowGeo* g, Entry* e, TileKind kind, bool greys) {
 	if (kind != TILE_GAME || greys)
 		return true;
 	SDL_Surface* pic = NULL;
-	return !(HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, &pic) == HOMEART_READY && pic);
+	return !(HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, cardRadius(g), &pic) == HOMEART_READY && pic);
 }
 
-// A card from its composed looks into r: a game's single look unless it greys unlit, else the plain one with the lit
-// one fading in over it.
+// One layer of a card as a sprite into r at alpha a, darkened toward black by shade (a colour mod: clear corners stay
+// clear).
+static void cardSprite(SDL_Surface* screen, SDL_Surface* s, SDL_Rect r, int a, Uint8 shade) {
+	if (shade == 255) {
+		surfaceSprite(screen, s, NULL, r, a);
+		return;
+	}
+	SDL_Texture* t = s && a > 0 ? PLAT_textureForSurface(s) : NULL;
+	if (t)
+		PLAT_spriteAddShaded(t, NULL, &r, spriteAlpha(a), shade, &screen->clip_rect);
+}
+
+// A card from its composed looks into r at alpha a, darkened by shade: a game's single look unless it greys unlit,
+// else the plain one with the lit one fading in over it.
 static void cardComposed(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit,
-						 bool greys) {
+						 bool greys, int a, Uint8 shade) {
 	bool two = cardTwoLooks(g, e, kind, greys);
 	SDL_Surface* plain = !two ? cardTile(g, e, kind, true, greys) : lit < 1.0f ? cardTile(g, e, kind, false, greys)
 																			   : NULL;
 	SDL_Surface* lit_s = two && lit > 0.0f ? cardTile(g, e, kind, true, greys) : NULL;
 	int lit_a = plain ? (int)(lit * 255.0f + 0.5f) : 255;
 	if (sprite_mode) {
-		surfaceSprite(screen, plain, NULL, r, 255);
-		surfaceSprite(screen, lit_s, NULL, r, lit_a);
+		cardSprite(screen, plain, r, a, shade);
+		cardSprite(screen, lit_s, r, lit_a * a / 255, shade);
+		return;
+	}
+	if (pictureRow()) { // clear corners: blended over the picture
+		for (int k = 0; k < 2; k++) {
+			SDL_Surface* s = k == 0 ? plain : lit_s;
+			int la = k == 0 ? a : lit_a * a / 255;
+			if (s && la > 0)
+				blitCentred(screen, s, r.x + r.w / 2, r.y + r.h / 2, (float)r.w / s->w, (Uint8)la, shade);
+		}
 		return;
 	}
 	drawTileSurface(screen, plain, r, 255);
 	drawTileSurface(screen, lit_s, r, lit_a);
 }
 
-// A game card as GPU sprites, no composed look (composing one cost 9-13 ms on the Brick, and a held D-pad brings
-// several new cards in a step): the picture drawn square at r, its unlit look under the colour one fading in when
-// it greys, the black corner mask rounding it on the black ground and the ink edge over it. False when the card has
-// no picture to show (HomeArt couldn't make one): its composed title draws instead.
-static bool cardSprites(SDL_Surface* screen, const RowGeo* g, Entry* e, SDL_Rect r, float lit, bool greys) {
+// A game card as GPU sprites at alpha a, no composed look (composing one cost 9-13 ms on the Brick, and a held D-pad
+// brings several new cards in a step): the picture drawn square at r, its unlit look under the colour one fading in
+// when it greys, the black corner mask rounding it on the black ground (over the picture its corners come cut) and
+// the ink edge over it. False when the card has no picture to show (HomeArt couldn't make one): its composed title
+// draws instead.
+static bool cardSprites(SDL_Surface* screen, const RowGeo* g, Entry* e, SDL_Rect r, float lit, bool greys, int a) {
 	SDL_Surface* pic = NULL;
-	HomeArtState st = HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, &pic); // valid until the next HomeArt_*
+	int rad = cardRadius(g);
+	// valid until the next HomeArt_*
+	HomeArtState st = HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, rad, &pic);
 	unsigned gen = HomeArt_lastGen();
 	bool ready = st == HOMEART_READY && pic;
 	if (!ready && st != HOMEART_LOADING)
@@ -3050,37 +2761,48 @@ static bool cardSprites(SDL_Surface* screen, const RowGeo* g, Entry* e, SDL_Rect
 	// as while it loads
 	bool drew = false;
 	if (grey && uploadAllowed(grey, draw_selected)) {
-		surfaceSprite(screen, grey, NULL, r, 255);
+		surfaceSprite(screen, grey, NULL, r, a);
 		drew = true;
 	}
-	float a = want_grey ? lit : 1.0f; // the colour one over the grey as it lights
-	if (ready && a > 0.0f && uploadAllowed(pic, draw_selected)) {
-		surfaceSprite(screen, pic, NULL, r, (int)(a * 255.0f + 0.5f));
+	float ca = want_grey ? lit : 1.0f; // the colour one over the grey as it lights
+	if (ready && ca > 0.0f && uploadAllowed(pic, draw_selected)) {
+		surfaceSprite(screen, pic, NULL, r, (int)(ca * a + 0.5f));
 		drew = true;
 	}
 	if (!cardOverlays(g->full_w, g->full_h))
 		return true;
-	if (drew)
+	if (drew && rad == 0)
 		surfaceSprite(screen, card_ov.mask, NULL, r, 255); // black corners over the black ground
 	SDL_Color c = Tiles_inkEdgeColor();
 	SDL_Texture* t = PLAT_textureForSurface(card_ov.edge);
 	if (t)
-		PLAT_spriteAddTinted(t, NULL, &r, c.a, (SDL_Color){c.r, c.g, c.b, 255}, &screen->clip_rect);
+		PLAT_spriteAddTinted(t, NULL, &r, spriteAlpha(c.a * a / 255), (SDL_Color){c.r, c.g, c.b, 255},
+							 &screen->clip_rect);
 	return true;
 }
 
-// A card at r, lit by lit, faded toward the black ground by its alpha and (a card that isn't a game) its dim: a
-// game's unlit look is its own (grey or in colour, by Appearance > Unselected art), so no black layer dims it.
+// A card at r, lit by lit, faded by its alpha and (a card that isn't a game) darkened by its dim: on plain black both
+// as a black layer over it, over the picture its alpha toward the picture and its dim a colour mod. A game's unlit look
+// is its own (grey or in colour, by Appearance > Unselected art), so nothing dims it.
 static void drawCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit, float alpha,
 					 float dim) {
+	// a game list's row always holds the selection
+	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
+	if (pictureRow()) {
+		int a = (int)(alpha * 255.0f + 0.5f);
+		if (a <= 0)
+			return;
+		Uint8 shade = kind == TILE_GAME ? 255 : (Uint8)((1.0f - dim) * 255.0f + 0.5f);
+		if (!(sprite_mode && kind == TILE_GAME && cardSprites(screen, g, e, r, lit, greys, a)))
+			cardComposed(screen, g, e, kind, r, lit, greys, a, shade);
+		return;
+	}
 	float keep = (kind == TILE_GAME ? 1.0f : 1.0f - dim) * alpha;
 	int dark = (int)((1.0f - keep) * 255.0f + 0.5f);
 	if (dark >= 255)
 		return; // black on black
-	// a game list's row always holds the selection
-	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
-	if (!(sprite_mode && kind == TILE_GAME && cardSprites(screen, g, e, r, lit, greys)))
-		cardComposed(screen, g, e, kind, r, lit, greys);
+	if (!(sprite_mode && kind == TILE_GAME && cardSprites(screen, g, e, r, lit, greys, 255)))
+		cardComposed(screen, g, e, kind, r, lit, greys, 255, 255);
 	if (dark <= 0)
 		return;
 	SDL_Texture* black = sprite_mode ? blackTexture() : NULL;
@@ -3211,6 +2933,7 @@ static void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, floa
 
 static float besideLeft(const RowGeo* g, int i);
 static void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k);
+static void cutViewEnds(const RowGeo* g, float pos, int n, int* first, int* last);
 
 // One card ahead: its picture (and grey copy) with their textures in sprite mode, else its composed looks.
 static void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
@@ -3218,7 +2941,7 @@ static void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
 	if (sprites && k == TILE_GAME) {
 		SDL_Surface* pic = NULL;
-		HomeArtState st = HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, &pic);
+		HomeArtState st = HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, cardRadius(g), &pic);
 		if (st == HOMEART_READY && pic) {
 			SDL_Surface* grey = greys ? HomeArt_drained(pic, HomeArt_lastGen(), CAR_DRAIN_LEVEL) : NULL;
 			PLAT_textureForSurface(pic);
@@ -3226,7 +2949,8 @@ static void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 				PLAT_textureForSurface(grey);
 		}
 		if (cardOverlays(g->full_w, g->full_h)) {
-			PLAT_textureForSurface(card_ov.mask);
+			if (!cardRadius(g)) // (over the picture the corners come cut: no mask)
+				PLAT_textureForSurface(card_ov.mask);
 			PLAT_textureForSurface(card_ov.edge);
 		}
 		if (st != HOMEART_NONE)
@@ -3278,9 +3002,19 @@ static bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 			break;
 		}
 	}
-	int first, last;
-	Car_window((float)sel, n, g->car.reach, &first, &last);
-	const int jobs[] = {sel + 1, sel - 1, last + 1, first - 1};
+	// what a step either way brings in at the row's ends: past the cards' window, or the cut-outs' last in view (a
+	// window of narrow ones can reach past what the box-art pool holds)
+	int ahead, behind;
+	if (g->car.cut) {
+		int f, l;
+		cutViewEnds(g, (float)(sel + 1 < n ? sel + 1 : sel), n, &f, &ahead);
+		cutViewEnds(g, (float)(sel > 0 ? sel - 1 : 0), n, &behind, &l);
+	} else {
+		int first, last;
+		Car_window((float)sel, n, g->car.reach, &first, &last);
+		ahead = last + 1, behind = first - 1;
+	}
+	const int jobs[] = {sel + 1, sel - 1, ahead, behind};
 	for (size_t j = 0; j < sizeof(jobs) / sizeof(jobs[0]); j++) {
 		int i = jobs[j];
 		if (i < 0 || i >= n)
@@ -3430,6 +3164,33 @@ static void cutLayout(RowGeo* g, int n) {
 	c->reach = c->left ? CarLeft_cutOutReach(&c->lp, narrowest) : Cut_reach(&c->slot.g, cut.w, n, g->cx / pxPerDp());
 }
 
+// Whether item i lies in view with the row at pos (any of its place inside the body's width, by the shapes laid out
+// this frame): one past either edge is neither drawn nor asked for, so a row of narrow pictures, whose reach can run
+// past what the box-art pool holds, doesn't evict the ones on screen.
+static bool cutInView(const RowGeo* g, int i, float pos, int n) {
+	const CarRowGeo* c = &g->car;
+	if (!cut.w || i < 0 || i >= n || n > cut.n)
+		return false;
+	if (c->left)
+		return CarLeft_cutOutVisible(&c->lp, i, pos, cut.w, n);
+	float d = (float)i - pos;
+	if (!(Cut_alpha(d, c->reach) > 0.0f))
+		return false;
+	float pd = pxPerDp(), body_w = 2 * g->cx / pd;
+	float half = cut.w[i] * Car_sideScale(&c->slot.g, fabsf(d)) / 2;
+	float cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.w, n);
+	return cx + half > 0 && cx - half < body_w;
+}
+
+// The first and last items in view with the row at pos (last < first: none).
+static void cutViewEnds(const RowGeo* g, float pos, int n, int* first, int* last) {
+	Car_window(pos, n, g->car.reach, first, last);
+	while (*first <= *last && !cutInView(g, *first, pos, n))
+		(*first)++;
+	while (*last >= *first && !cutInView(g, *last, pos, n))
+		(*last)--;
+}
+
 // Item i's picture: its box art (READY, *drawn the kind found) or NULL (the placeholder case; *loading: none yet,
 // nothing drawn). Its shape is noted as it becomes known.
 static SDL_Surface* cutPicture(const RowGeo* g, int i, Entry* e, TileKind kind, unsigned* gen, int* ox, int* oy,
@@ -3472,37 +3233,36 @@ static void cutPictureAt(SDL_Surface* screen, SDL_Surface* s, unsigned gen, int 
 	blitCentred(screen, s, cx, cy, scale, a, 255);
 }
 
-// Item i, index - pos steps out: its picture (or the placeholder case) in its place, scaled and faded.
+// Item i, index - pos steps out: its picture (or the placeholder case) in its place, scaled and faded. Its size is
+// taken once its picture is asked for: one landing in this frame draws at its own shape at once.
 static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, float sel_top, int n, bool greys,
 					bool selected) {
 	const CarRowGeo* c = &g->car;
+	if (!cutInView(g, i, pos, n))
+		return;
 	float pd = pxPerDp(), d = (float)i - pos;
 	Entry* e = top->entries->items[i];
 	TileKind kind = kindFor(i, e);
+	draw_selected = selected;
+	unsigned gen;
+	int ox, oy, drawn;
+	bool loading;
+	SDL_Surface* s = cutPicture(g, i, e, kind, &gen, &ox, &oy, &drawn, &loading);
 	float w, h, scale, alpha, cx, cy, floor_dy = 0; // dp: the item's place, its centre, a wheel's drop to the floor
 	cutSize(g, i, &w, &h);
 	if (c->left) {
-		if (!CarLeft_cutOutVisible(&c->lp, i, pos, cut.w, n))
-			return;
 		scale = CarLeft_scale(&c->lp, d);
 		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
 		cx = CarLeft_cutOutLeft(&c->lp, i, pos, cut.w, n) + w * scale / 2;
 		cy = BAR_DP + CarLeft_cutOutTop(&c->lp, d, h) + h * scale / 2;
 	} else {
 		alpha = Cut_alpha(d, c->reach);
-		if (!(alpha > 0.0f))
-			return;
 		scale = Car_sideScale(&c->slot.g, fabsf(d));
 		cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.w, n);
 		// every item stepped down from the selection as the cards are, from the slot's centre
 		cy = BAR_DP + Car_sideTop(sel_top, c->slot.row_h, scale) + c->slot.row_h / 2;
 	}
 	float sat = greys ? Cut_saturation(d) : 1.0f;
-	draw_selected = selected;
-	unsigned gen;
-	int ox, oy, drawn;
-	bool loading;
-	SDL_Surface* s = cutPicture(g, i, e, kind, &gen, &ox, &oy, &drawn, &loading);
 	if (s) {
 		float aw = (float)(s->w - 2 * ox);
 		// a wheel on the slot's floor, so its caption is the row's gap away whatever its shape
@@ -3556,8 +3316,8 @@ static void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, 
 		int i = order[j], ox, oy, drawn;
 		unsigned gen;
 		bool loading;
-		if (c->left && !CarLeft_cutOutVisible(&c->lp, i, pos, cut.w, n))
-			continue; // a place within reach left of the body: never asked for
+		if (!cutInView(g, i, pos, n))
+			continue; // a place within reach but out of the body: never asked for
 		Entry* e = top->entries->items[i];
 		cutPicture(g, i, e, kindFor(i, e), &gen, &ox, &oy, &drawn, &loading);
 	}
@@ -3584,11 +3344,11 @@ static void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, 
 }
 
 // One cut-out ahead: its picture asked for (its shape noted), and its texture (and grey copy's) in sprite mode; the
-// placeholder case when it has none. Not a left-anchored place that stays left of the body a step either way.
+// placeholder case when it has none. Not a place that stays out of the body a step either way.
 static void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
-	const CarRowGeo* c = &g->car;
-	if (c->left && cut.w && i < cut.n && !CarLeft_cutOutVisible(&c->lp, i, (float)(sel - 1), cut.w, cut.n) &&
-		!CarLeft_cutOutVisible(&c->lp, i, (float)(sel + 1), cut.w, cut.n))
+	int n = cut.n;
+	float back = (float)(sel > 0 ? sel - 1 : 0), on = (float)(sel + 1 < n ? sel + 1 : sel);
+	if (!cutInView(g, i, back, n) && !cutInView(g, i, on, n))
 		return;
 	bool sprites = RowView_gameSprites();
 	unsigned gen;
@@ -3621,16 +3381,17 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	int body_h = screen->h - 2 * bar;
 	RowKind kind = currentKind();
 	// A game list's Carousel or Backdrop as GPU sprites (both orientations): the body is only filled when it may hold
-	// something else (bodyFill), the Carousel's plain black (and under the hint bar's scrim, every frame: the host
-	// clears the bars' rows), the Backdrop's transparent over its picture, under the screen. The frameless rows'
+	// something else (bodyFill), plain black (and under the hint bar's scrim, every frame: the host clears the bars'
+	// rows), or transparent over the Backdrop picture, under the screen. The frameless rows'
 	// sprites (Consoles, Collections, Tools: their slots, logos and counts) keep their black fill every frame.
 	bool game_sprites = RowView_gameSprites();
 	bool slot_sprites =
 		(kind == ROW_BACKDROP_LOGO || kind == ROW_BACKDROP_COLL || kind == ROW_BACKDROP_TOOL) && !ContextMenu_isOpen();
 	game_frame_sprites = game_sprites;
 	if (game_sprites) {
-		bodyFill(screen, kind == ROW_CAROUSEL ? BODY_BLACK : BODY_CLEAR, lastScreen);
-		if (kind == ROW_CAROUSEL)
+		bool pic = pictureRow();
+		bodyFill(screen, pic ? BODY_CLEAR : BODY_BLACK, lastScreen);
+		if (!pic)
 			SDL_FillRect(screen, &(SDL_Rect){0, screen->h - bar, screen->w, bar},
 						 SDL_MapRGBA(screen->format, 0, 0, 0, 255));
 	} else if (!pictureRow()) {
@@ -3830,19 +3591,11 @@ bool RowView_handleInput(unsigned long now, bool* dirty) {
 	return true;
 }
 
-// The Backdrop picture's texture is still being filled a band a frame (pictureUploadStep): its crossfade waits for
-// the last band, and nothing else may be redrawing (a short list has few neighbours whose art lands and keeps frames
-// coming), so the upload itself keeps them coming. Without it the picture stayed black after its first band.
-static bool pictureUploading(void) {
-	return pic_sprites && to_tex && to_up_y < to_tex_h && pictureRow();
-}
-
 bool RowView_animating(void) {
 	if (!RowView_active()) {
 		pf.armed = false;
 		slide_tw.active = false;
 		pos_from = pos_to;
-		fade_tw.active = false;
 		cnt.glide.active = cnt.fade.active = false;
 		cnt.fade_pending = false;
 		cnt.sel = -1;
@@ -3854,15 +3607,15 @@ bool RowView_animating(void) {
 		// picture: its crossfade and B's fade out (the picture is the row's, whichever orientation draws over it)
 		slide_tw.active = false;
 		pos_from = pos_to;
-		bool b = tweenTick(&fade_tw, FADE_MS);
+		bool b = CarPicture_animating();
 		bool c = tweenTick(&cnt.glide, ROW_COUNT_GLIDE_MS);
 		bool d = tweenTick(&cnt.fade, ROW_COUNT_FADE_MS);
 		bool s = StackView_animating();
 		bool cap = cap_refresh || takeCaptionRedraw(); // the selection's caption being made between frames
-		return b || c || d || s || cap || art_waiting || pictureUploading() || RowView_exiting();
+		return b || c || d || s || cap || art_waiting || RowView_exiting();
 	}
 	bool a = tweenTick(&slide_tw, SLIDE_MS);
-	bool b = tweenTick(&fade_tw, FADE_MS);
+	bool b = CarPicture_animating(); // the picture's crossfade or settle, the rows' ground easing
 	bool c = tweenTick(&cnt.glide, ROW_COUNT_GLIDE_MS);
 	bool d = tweenTick(&cnt.fade, ROW_COUNT_FADE_MS);
 	bool lit = tweenTick(&car_lit.tw, CAR_LIT_MS);		 // a card lighting up and the one it left going out
@@ -3870,7 +3623,7 @@ bool RowView_animating(void) {
 	if (a && !slide_tw.active)
 		pos_from = pos_to;
 	bool cap = cap_refresh || takeCaptionRedraw(); // the selection's caption being made between frames
-	return a || b || c || d || lit || glide || cap || art_waiting || pictureUploading() || RowView_exiting();
+	return a || b || c || d || lit || glide || cap || art_waiting || RowView_exiting();
 }
 
 bool RowView_prefetchStep(Uint32 deadline) {
@@ -3984,7 +3737,9 @@ void RowView_quit(void) {
 		GFX_freeSurfaceAndTexture(cnt.s);
 	memset(&cnt, 0, sizeof(cnt));
 	cnt.sel = -1;
-	resetPicture();
+	CarPicture_quit();
+	pic_mine = pic_on = pic_busy = false;
+	pic_top = 0;
 	MenuTransition_exitCancel(&exit_fade);
 	if (stretch_scratch)
 		GFX_freeSurfaceAndTexture(stretch_scratch);

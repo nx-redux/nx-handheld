@@ -29,10 +29,11 @@ typedef enum { HOMEART_TILE_SQUARE,
 // else the game's abstract picture, as a pin's, for both kinds (the card holds no square, landscape or hero art). Every
 // Grid tile's picture goes through here, so a kind's own art is looked up in this one place. Same ownership.
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out);
-// A Carousel card's picture for a CAROUSEL_ART_* card type, cropped to fill w×h, square corners: Square and Landscape
-// the screenshot (else the abstract picture), Portrait the 2D box art (.media/boxart2d) cropped to fill, else the
-// abstract picture. Same ownership and async rules as HomeArt_tile.
-HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, SDL_Surface** out);
+// A Carousel card's picture for a CAROUSEL_ART_* card type, cropped to fill w×h: Square and Landscape the screenshot
+// (else the abstract picture), Portrait the 2D box art (.media/boxart2d) cropped to fill, else the abstract picture.
+// Square corners at radius_px 0, else cut clear round that radius (anti-aliased, as Tiles_roundCorners). Same ownership
+// and async rules as HomeArt_tile.
+HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, int radius_px, SDL_Surface** out);
 // A cut-out Carousel item's picture for its Art type (`art`, CAROUSEL_ART_*), fitted (contain, aspect kept) into w×h
 // px, down the type's chain: 3D box art (.media/boxart) → 2D box art (.media/boxart2d) → wheel (.media/wheel); 2D →
 // 3D → wheel; Wheel → 3D → 2D; Mix (.media/mix) → 3D → 2D; any other value as 3D. A 3D box with its soft shadow
@@ -49,7 +50,7 @@ int HomeArt_boxartKind(void);
 // the tiles' placeholder) cropped to fill w×h, generated once and kept on disk. Same ownership.
 HomeArtState HomeArt_boxPlaceholder(const char* rom_path, int w, int h, SDL_Surface** out);
 // The full-screen Backdrop picture: the screenshot (else the game's abstract picture, as a pin's) cropped (centred) to
-// fill screen_w×screen_h, a 50% black dim and the Row_shade curve baked in per row. Opaque (blend mode NONE).
+// fill screen_w×screen_h, at CARPIC_OPACITY over black baked in, evenly. Opaque (blend mode NONE).
 HomeArtState HomeArt_backdrop(const char* rom_path, int screen_w, int screen_h, SDL_Surface** out);
 // The generation of the cache slot the most recent HomeArt_continue/pin/card/boxart/boxPlaceholder/backdrop call
 // returned, 0 when it returned no slot. Fresh for every new slot, so it changes after HomeArt_forget even when the new

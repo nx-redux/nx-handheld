@@ -63,10 +63,6 @@ typedef struct {
 	int cx, cy;			// the selection's centre (px): the row's centre, or a stack's selection
 	int full_w, full_h; // the centre item at rest (px)
 	int side_w, side_h; // a neighbour at rest (px)
-	int cap_y, cap_h;	// the caption block (px; cap_h 0 = none reserved)
-	int cap_draw_h;		// the caption's drawn height: cap_h, less what would fall under the hint bar
-	int body_cy;		// the body's vertical centre (px): a game Carousel's neighbours sit on it
-	int cap_gap;		// the selection's picture to its caption (px)
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
 	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys, and a logo-less console's
 						// count under at least a half-slot "logo" (§8f.3)

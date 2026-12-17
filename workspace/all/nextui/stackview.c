@@ -5,8 +5,8 @@
 // the frameless slots and the "N games" line, the Carousel's game tiles, the Backdrop's box art and placeholder box,
 // and the game caption, all cached there per rest size (the caption per text), so nothing is rendered per frame but
 // blits: no font, logo, tile or caption is made at a tweened size (an item changing size is its selected-size surface
-// scaled, as on the row). A Backdrop-Vertical's picture (the crossfading screenshot layers with their 65% dim and the
-// shade, its fade in and out) is the row's own, drawn under the body before RowView_render (RowView_renderPicture).
+// scaled, as on the row). The Backdrop picture (carousel_picture.c: its crossfade, its fade in and out) is the row's
+// own, drawn under the body before RowView_render (RowView_renderPicture).
 // As on the row, the main menu's stacks and a game list's Carousel and Backdrop stacks are drawn as GPU sprites
 // (RowView_beginSprites: the same cached surfaces handed to the GPU, the Carousel's edge fade as black strips), so a
 // slide draws nothing into the screen's body; under a context menu they are drawn the software way.
@@ -239,7 +239,7 @@ static StackPad padFor(const StackGeo* sg, Entry* e, TileKind kind) {
 // The 20 dp fade to the black ground at the visible area's top and bottom, row by row. Across the screen's whole width
 // at the body's edges (a game list's side caption is outside the stack's column); grown into a hidden page title's row
 // or hint bar, only across the stack's column, so it never dims the status group. The plain-black stacks only: never
-// over a Backdrop-Vertical's picture, which runs behind the edges.
+// over the Backdrop picture, which runs behind the edges.
 typedef struct {
 	int band;
 	SDL_Rect where[2]; // top, bottom
@@ -262,7 +262,7 @@ static EdgeFade edgeFadeGeo(SDL_Surface* screen, const StackGeo* sg) {
 }
 
 static void edgeFade(SDL_Surface* screen, const StackGeo* sg) {
-	if (sg->kind == STACK_GAME_BACKDROP)
+	if (sg->kind == STACK_GAME_BACKDROP || RowView_hasPicture())
 		return;
 	float pd = pxPerDp();
 	EdgeFade f = edgeFadeGeo(screen, sg);
@@ -281,7 +281,7 @@ static void edgeFade(SDL_Surface* screen, const StackGeo* sg) {
 static void edgeFadeSprites(SDL_Surface* screen, const StackGeo* sg) {
 	static SDL_Surface* strips[2]; // top, bottom
 	static int strip_band = -1, strip_vis = -1;
-	if (sg->kind == STACK_GAME_BACKDROP)
+	if (sg->kind == STACK_GAME_BACKDROP || RowView_hasPicture())
 		return; // never over the picture (as edgeFade)
 	float pd = pxPerDp();
 	EdgeFade f = edgeFadeGeo(screen, sg);

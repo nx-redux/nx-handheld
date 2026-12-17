@@ -61,20 +61,6 @@ static void placement(void) {
 	assert(near(Row_top(40, 280, 160, 0, 0, 0), 40 + 60, 1e-3f));  // no caption: the row alone
 }
 
-static void shade_monotone(void) {
-	float keys[6][2] = {{0, .85f}, {.12f, .60f}, {.32f, .20f}, {.55f, .28f}, {.82f, .62f}, {1, .80f}};
-	for (int k = 0; k < 6; k++)
-		assert(near(Row_shade(keys[k][0]), keys[k][1], 1e-4f));
-	for (int k = 0; k < 5; k++) { // no overshoot between keys
-		float lo = fminf(keys[k][1], keys[k + 1][1]), hi = fmaxf(keys[k][1], keys[k + 1][1]);
-		for (int i = 1; i < 50; i++) {
-			float y = keys[k][0] + (keys[k + 1][0] - keys[k][0]) * i / 50.0f;
-			float v = Row_shade(y);
-			assert(v >= lo - 1e-4f && v <= hi + 1e-4f);
-		}
-	}
-}
-
 static void blur(void) {
 	unsigned char a[9 * 9], t[9 * 9];
 	memset(a, 0, sizeof(a));
@@ -366,16 +352,6 @@ static void collections_fit_slot(void) {
 	assert(near(Row_collFitSlotSp(30, 10, BRICK_PX_SP, 60, 13, 50, two_lines, NULL), 10, 1e-4f));
 }
 
-// The Backdrop picture's dim is 75% (2026-10-31; 65% from 2026-10-02, 50% before), under the shade: at least 80% dark everywhere.
-static void backdrop_dim(void) {
-	assert(near(ROW_BACKDROP_DIM, 0.75f, 1e-6f));
-	assert(near(Row_backdropGain(0.32f), 0.25f * 0.8f, 1e-4f)); // the shade's lightest key (0.20)
-	assert(near(Row_backdropGain(0.0f), 0.25f * 0.15f, 1e-4f));
-	assert(near(Row_backdropGain(1.0f), 0.25f * 0.2f, 1e-4f));
-	for (int i = 0; i <= 100; i++)
-		assert(Row_backdropGain(i / 100.0f) <= 0.28f + 1e-4f);
-}
-
 // Content-sized slots (Horizontal Tools and Collections): each item as wide as its content, one gap between neighbours'
 // edges. Equal widths give Row_item's offsets exactly; unequal ones keep the edge gap at rest and slide linearly.
 static float widthOf(int i, void* ctx) {
@@ -453,8 +429,6 @@ int main(void) {
 	item_layout();
 	visible_range_small();
 	placement();
-	shade_monotone();
-	backdrop_dim();
 	blur();
 	main_menu_sizes();
 	main_menu_centring();

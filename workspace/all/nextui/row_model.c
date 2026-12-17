@@ -200,49 +200,6 @@ float Row_collFitSlotSp(float sp, float min_sp, float px_per_sp, int slot_h, int
 	return min_sp;
 }
 
-// Fritsch–Carlson monotone cubic through the shade keys.
-#define SHADE_N 6
-static const float shade_x[SHADE_N] = {0, .12f, .32f, .55f, .82f, 1};
-static const float shade_y[SHADE_N] = {.85f, .60f, .20f, .28f, .62f, .80f};
-
-static void shade_tangents(float* m) {
-	float delta[SHADE_N - 1];
-	for (int k = 0; k < SHADE_N - 1; k++)
-		delta[k] = (shade_y[k + 1] - shade_y[k]) / (shade_x[k + 1] - shade_x[k]);
-	m[0] = delta[0];
-	m[SHADE_N - 1] = delta[SHADE_N - 2];
-	for (int k = 1; k < SHADE_N - 1; k++)
-		m[k] = delta[k - 1] * delta[k] <= 0 ? 0 : (delta[k - 1] + delta[k]) / 2;
-	for (int k = 0; k < SHADE_N - 1; k++) {
-		if (delta[k] == 0) {
-			m[k] = m[k + 1] = 0;
-			continue;
-		}
-		float a = m[k] / delta[k], b = m[k + 1] / delta[k], s = a * a + b * b;
-		if (s > 9) {
-			float tau = 3 / sqrtf(s);
-			m[k] = tau * a * delta[k];
-			m[k + 1] = tau * b * delta[k];
-		}
-	}
-}
-
-float Row_shade(float y_frac) {
-	float m[SHADE_N]; // recomputed per call (a few flops): no shared state across threads
-	shade_tangents(m);
-	float x = clampf(y_frac, 0, 1);
-	int k = 0;
-	while (k < SHADE_N - 2 && x > shade_x[k + 1])
-		k++;
-	float h = shade_x[k + 1] - shade_x[k], t = (x - shade_x[k]) / h, t2 = t * t, t3 = t2 * t;
-	return (2 * t3 - 3 * t2 + 1) * shade_y[k] + (t3 - 2 * t2 + t) * h * m[k] + (-2 * t3 + 3 * t2) * shade_y[k + 1] +
-		   (t3 - t2) * h * m[k + 1];
-}
-
-float Row_backdropGain(float y_frac) {
-	return (1.0f - ROW_BACKDROP_DIM) * (1.0f - Row_shade(y_frac));
-}
-
 // One running-sum box pass along a line of `len` samples spaced `stride` apart; zero outside the edges.
 static void box_line(const unsigned char* src, unsigned char* dst, int len, int stride, int r) {
 	int win = 2 * r + 1, sum = 0;

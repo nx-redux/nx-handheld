@@ -5,6 +5,7 @@
 #include "carousel_draw.h"
 
 #include "api.h"
+#include "carousel_picture.h"
 #include "carousel_place.h"
 #include "defines.h"
 #include "infoband.h" // InfoBand_blitShadowed
@@ -289,6 +290,9 @@ bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* conten
 
 ///////////////////////////////////////
 // The edge fades
+//
+// They fade the items into the ground under them: over plain black a black gradient, over the Backdrop picture that
+// picture's own pixels at the gradient's alpha (CarPicture_edges), so no band shows over it.
 
 static struct {
 	int w;
@@ -296,18 +300,37 @@ static struct {
 	SDL_Surface *left, *right; // w x 1, black at those alphas (right: mirrored), stretched down by the GPU
 } fade;
 
+// The picture's edges at the gradient's alpha, per side, for one band of rows: made again when the picture's pixels
+// or the band change.
+static struct {
+	SDL_Surface* s[2]; // left, right: w x h
+	unsigned gen;
+	int top, h;
+	bool valid;
+} ground_fade;
+
 static void fadeFree(void) {
 	GFX_freeSurfaceAndTexture(fade.left);
 	GFX_freeSurfaceAndTexture(fade.right);
 	fade.left = fade.right = NULL;
 	fade.w = 0;
+	for (int i = 0; i < 2; i++)
+		GFX_freeSurfaceAndTexture(ground_fade.s[i]);
+	memset(&ground_fade, 0, sizeof(ground_fade));
+}
+
+int CarDraw_edgeFadeW(int screen_w) {
+	int w = dpPx(CAR_EDGE_FADE_DP);
+	if (w > screen_w / 2)
+		w = screen_w / 2;
+	if (w > (int)sizeof(fade.alpha))
+		w = (int)sizeof(fade.alpha);
+	return w > 0 ? w : 0;
 }
 
 static bool fadeFor(int w) {
 	if (w <= 0)
 		return false;
-	if (w > (int)sizeof(fade.alpha))
-		w = (int)sizeof(fade.alpha);
 	if (fade.w == w && fade.left && fade.right)
 		return true;
 	fadeFree();
@@ -332,19 +355,62 @@ static bool fadeFor(int w) {
 	return true;
 }
 
+// The picture's edge columns (edges: CarPicture_edges's, the screen's height) for rows [top, top + h) at the
+// gradient's alpha; false when they can't be made. A surface with a texture gets it refreshed.
+static bool groundFadeFor(SDL_Surface* edges, unsigned gen, int top, int h) {
+	int w = fade.w;
+	if (edges->w != 2 * w || top < 0 || top + h > edges->h)
+		return false;
+	if (ground_fade.valid && ground_fade.gen == gen && ground_fade.top == top && ground_fade.h == h)
+		return true;
+	for (int side = 0; side < 2; side++) {
+		SDL_Surface* s = ground_fade.s[side];
+		if (!s || s->w != w || s->h != h) {
+			GFX_freeSurfaceAndTexture(s);
+			s = ground_fade.s[side] = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+			if (!s) {
+				ground_fade.valid = false;
+				return false;
+			}
+			SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
+		}
+		for (int y = 0; y < h; y++) {
+			const Uint32* src = (const Uint32*)((const Uint8*)edges->pixels + (top + y) * edges->pitch) + side * w;
+			Uint32* dst = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
+			for (int i = 0; i < w; i++)
+				dst[i] = (src[i] & 0x00FFFFFFu) | (Uint32)fade.alpha[side == 0 ? i : w - 1 - i] << 24;
+		}
+		PLAT_textureRefresh(s);
+	}
+	ground_fade.gen = gen;
+	ground_fade.top = top;
+	ground_fade.h = h;
+	ground_fade.valid = true;
+	return true;
+}
+
 void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites) {
 	if (!screen || h <= 0 || !(left || right))
 		return;
-	int w = dpPx(CAR_EDGE_FADE_DP);
-	if (w > screen->w / 2)
-		w = screen->w / 2;
+	int w = CarDraw_edgeFadeW(screen->w);
 	if (!fadeFor(w))
 		return;
-	w = fade.w;
+	unsigned gen = 0;
+	SDL_Surface* edges = CarPicture_edges(&gen);
+	bool ground = edges && groundFadeFor(edges, gen, top, h);
 	for (int side = 0; side < 2; side++) {
 		if (!(side == 0 ? left : right))
 			continue;
 		SDL_Rect r = {side == 0 ? 0 : screen->w - w, top, w, h};
+		if (ground) {
+			SDL_Surface* s = ground_fade.s[side];
+			SDL_Texture* t = sprites ? PLAT_textureForSurface(s) : NULL;
+			if (t)
+				PLAT_spriteAdd(t, NULL, &r, 255, &screen->clip_rect);
+			else if (!sprites)
+				SDL_BlitSurface(s, NULL, screen, &r);
+			continue;
+		}
 		SDL_Texture* t = sprites ? PLAT_textureForSurface(side == 0 ? fade.left : fade.right) : NULL;
 		if (t) {
 			PLAT_spriteAdd(t, NULL, &r, 255, &screen->clip_rect);

@@ -43,6 +43,7 @@
 #include "gamelist_text.h"
 #include "gridview.h"
 #include "minview.h"
+#include "carousel_picture.h"
 #include "rowview.h"
 #include "stackview.h"
 #include "home.h"
@@ -2689,8 +2690,9 @@ static void renderHints(SDL_Surface* screen, IndicatorType show_setting) {
 
 	// past four (or the screen's width) the bar drops the least needed itself, B BACK first (UI_hintDropRank); over a
 	// List its first hint starts in line with the rows' text, over the Grid, Carousel and Minimal on the side margin
+	// (a Carousel's ground over its Backdrop picture lighter, so the picture shows through)
 	if (right_pairs[0])
-		UI_renderButtonHintBarAt(screen, right_pairs, UI_MENU_BAR_ALPHA,
+		UI_renderButtonHintBarAt(screen, right_pairs, RowView_active() ? CarPicture_rowAlpha() : UI_MENU_BAR_ALPHA,
 								 GameList_listShown() ? GameList_textX() : NX_DP(NX_MENU_GUTTER_DP));
 }
 

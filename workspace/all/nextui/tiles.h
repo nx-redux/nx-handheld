@@ -64,6 +64,11 @@ void Tiles_drawCaption(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float li
 // GPU pieces of a game tile drawn as sprites (no composed look): a w x h mask, black where the rounded tile isn't (its
 // corners, over a picture drawn square). The caller owns it.
 SDL_Surface* Tiles_cornerMask(int w, int h);
+// A w x h tile's corner radius (px), the mask's.
+int Tiles_cornerRadius(int w, int h);
+// s's (ARGB8888) four corners cut into its alpha, anti-aliased as the mask's: a picture that is itself the rounded
+// tile, clear round its corners (over a ground that isn't black). Pure pixel work: safe off the UI thread.
+void Tiles_roundCorners(SDL_Surface* s, int rad);
 // The selection ring as it shows around a w x h tile: the colour c's rounded rect TILE_RING_DP px bigger each side, less
 // the tile's own rounded rect ((w + 2 ring) x (h + 2 ring)), its coverage in the alpha. The caller owns it.
 SDL_Surface* Tiles_ringOverlay(int w, int h, SDL_Color c);

@@ -213,6 +213,15 @@ static void cutCorners(SDL_Surface* s, int rad) {
 		SDL_UnlockSurface(s);
 }
 
+void Tiles_roundCorners(SDL_Surface* s, int rad) {
+	if (s && s->format->format == SDL_PIXELFORMAT_ARGB8888)
+		cutCorners(s, rad);
+}
+
+int Tiles_cornerRadius(int w, int h) {
+	return clampRadius(NX_DPF(TILE_RADIUS_DP), w, h);
+}
+
 // The picture, drained (grey at 25%: the plain look) or in colour.
 static void drawPicture(SDL_Surface* dst, SDL_Rect r, int rad, SDL_Surface* pic, bool drained) {
 	if (!scratch || scratch->w != r.w || scratch->h != r.h) {
@@ -689,7 +698,7 @@ SDL_Surface* Tiles_cornerMask(int w, int h) {
 		return NULL;
 	SDL_FillRect(s, NULL, 0);
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	int rad = clampRadius(NX_DPF(TILE_RADIUS_DP), w, h);
+	int rad = Tiles_cornerRadius(w, h);
 	int xs[2] = {0, w - rad}, ys[2] = {0, h - rad};
 	for (int cy = 0; cy < 2 && rad > 0; cy++) {
 		for (int cx = 0; cx < 2; cx++) {

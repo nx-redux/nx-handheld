@@ -8,8 +8,8 @@
 // driven by one eased position (row_model.c):
 // - the main-menu Carousel (Consoles, Collections, Tools): the frameless row on plain black, no picture, no caption
 //   (Consoles' and Collections' "N games" in the accent sit with the selected item);
-// - a game list's Carousel (the tile row, the caption under it) or Backdrop (box art over the selected game's
-//   picture, the caption under it).
+// - a game list's Carousel: its cards, or its cut-outs (drawn as the Backdrop style), the caption under or beside
+//   them, with Layouts > Backdrop on over the selected game's picture (carousel_picture.c).
 // GameList_render/GameList_handleInput delegate here; the tab row, the title and the hint bar stay theirs. No info
 // band.
 
@@ -18,18 +18,19 @@ bool RowView_active(void); // the style is Carousel or Backdrop (and not Home)
 // .media/bg.png (else the global bg.png) on the background layer, as the List, the row's body left transparent over
 // it.
 bool RowView_consoleBackground(void);
-// nextui.c, before the top band and the bar: a Backdrop game list's picture (the selected game's screenshot, dimmed
-// and shaded, crossfading over 0.35 s) drawn full screen as the bottom-most layer of `screen`. Draws nothing on any
-// other screen, the main-menu tabs included. Returns RowView_backdropPicture().
+// nextui.c, before the top band and the bar: a game list Carousel's Backdrop picture (carousel_picture.c: the
+// selected game's picture, faint, crossfading) drawn full screen as the bottom-most layer of `screen`. Draws nothing
+// on any other screen, the main-menu tabs included, nor with Layouts > Backdrop off. Returns
+// RowView_backdropPicture().
 bool RowView_renderPicture(SDL_Surface* screen);
-// RowView_renderPicture will paint every pixel of the screen this frame (a Backdrop game list drawn the software way:
+// RowView_renderPicture will paint every pixel of the screen this frame (a picture's game list drawn the software way:
 // the picture, or black): the caller can skip clearing it first. Drawn as GPU sprites the picture is under the screen
 // instead, its body transparent: false then.
 bool RowView_paintsScreen(void);
-// The screen shows a Backdrop game list (it has a picture, however it is drawn).
+// The screen shows a game list with the Backdrop picture (however it is drawn).
 bool RowView_hasPicture(void);
-// The current game row draws as GPU sprites (Carousel, Backdrop; not under a context menu): a Backdrop one leaves the
-// screen's body transparent, its picture under it.
+// The current game row draws as GPU sprites (Carousel, Backdrop; not under a context menu): with the Backdrop picture
+// it leaves the screen's body transparent, the picture under it.
 bool RowView_gameSprites(void);
 // The body: the row (far items first), the caption, plain black under a row without a picture (no hints).
 void RowView_render(SDL_Surface* screen, int lastScreen);
@@ -43,13 +44,14 @@ bool RowView_animating(void);
 // builds its own. True while more remains; false once done, or when the row it was for is gone (the next render
 // starts it again).
 bool RowView_prefetchStep(Uint32 deadline);
-// A Backdrop game list's picture is on screen now (the last RowView_renderPicture): no top band.
+// A game list's Backdrop picture is on screen now (the last RowView_renderPicture).
 bool RowView_backdropPicture(void);
-// B out of a Backdrop game list (menu_transition.h): the outgoing screen, its last picture included, fades to black over
-// 0.35 s, then the list closes. RowView_beginExit starts it when a picture is on screen and animations are on, and
-// returns false otherwise (close now). While it runs the caller handles no input: once per frame RowView_exitStep
-// says when to close (the time is up, or a key was pressed: close, then handle that key on the returned-to screen).
-// RowView_renderExit darkens the finished frame (nextui.c, after the body and the hints). A launch never fades.
+// B out of a game list with the Backdrop picture (menu_transition.h): the outgoing screen, its last picture included,
+// fades to black over 0.35 s, then the list closes. RowView_beginExit starts it when a picture is on screen and
+// animations are on, and returns false otherwise (close now). While it runs the caller handles no input: once per frame
+// RowView_exitStep says when to close (the time is up, or a key was pressed: close, then handle that key on the
+// returned-to screen). RowView_renderExit darkens the finished frame (nextui.c, after the body and the hints). A launch
+// never fades.
 bool RowView_beginExit(void);
 bool RowView_exiting(void);
 bool RowView_exitStep(bool key_pressed);
