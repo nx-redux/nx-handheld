@@ -7,10 +7,10 @@
 #include "carousel_place.h" // the cards' shapes
 #include "cutout_place.h"	// the box art's and wheels' shapes
 
-// stack_model.h — the Vertical orientation's stack (LIST-LAYOUT §8f.2): the horizontal row (row_model.h) stood on end,
+// stack_model.h — the Vertical orientation's stack: the horizontal row (row_model.h) stood on end,
 // the same continuous position with offsets on Y. Geometry in dp, the d-pad's rules, and nothing else. SDL-free.
 //
-// The main-menu Carousel-Vertical (§8f.3) centres its slots; the game lists' stacks put the stack at one side and
+// The main-menu Carousel-Vertical centres its slots; the game lists' stacks put the stack at one side and
 // the caption beside it (Stack_carouselGeom, Stack_boxGeom, Stack_wheelGeom).
 
 typedef enum { STACK_MAIN_CONSOLES, // the logo slot
@@ -34,7 +34,7 @@ typedef struct {
 	float side_alpha; // the neighbours' alpha × this, eased in over the first step (Consoles 0.65); 0: no extra fade
 } StackSizes;
 
-// The main-menu Carousel-Vertical's slots (§8f.3), the width held to body_w − 2 · the 20 dp side margin. Consoles is
+// The main-menu Carousel-Vertical's slots, the width held to body_w − 2 · the 20 dp side margin. Consoles is
 // sized by the screen alone, like the horizontal Carousel's logo slot (u = body_w / 960, so its px are the same at
 // every UI scale): 490 u × 149 u, s 0.5, gap max(30 u, 16), cap 26, neighbours at 0.65 × the frameless fade.
 // Collections min(400, ·) × 100, s 0.5, gap 14; Tools 150 × 140, s 0.6, gap 10 (dp, unscaled).
@@ -108,7 +108,7 @@ void Stack_visibleRange(const StackSizes* s, int n, float pos, float body_h, int
 void Stack_visibleRangeIn(const StackSizes* s, int n, float pos, float body_h, float above, float below, int* first,
 						  int* last);
 
-// Consoles' "N games" on an item (§8f.3; device fix: the count belongs to its item, so it never sits over a logo
+// Consoles' "N games" on an item (the count belongs to its item, so it never sits over a logo
 // sliding through the selection). Its top is `gap` under the item's logo as drawn (drawn_h at the selected size), both
 // scaled with the item about its live centre item_cy; it shows on the items within a step of the position, fading
 // with the distance d (1 − d), so the outgoing item's count fades out as the incoming one's fades in over the step.
@@ -125,7 +125,7 @@ float Stack_edgeAlpha(float y, float body_h, float fade);
 // The mockup's rounding (JavaScript Math.round): floor(v + 0.5), so 196.5 → 197.
 int Stack_round(float v);
 
-// The d-pad (§8f.2). UP/DOWN step one item; past an end a fresh press wraps around (UP on the first item to the last,
+// The d-pad. UP/DOWN step one item; past an end a fresh press wraps around (UP on the first item to the last,
 // DOWN on the last to the first, as the List), a held key stops; an empty tab's UP/DOWN do nothing. On the main menu
 // LEFT/RIGHT switch tab on a fresh press (held: nothing; L1/R1 stay the root's own). In a game list LEFT/RIGHT do
 // nothing.

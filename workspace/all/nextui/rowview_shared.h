@@ -2,7 +2,7 @@
 #define ROWVIEW_SHARED_H
 
 // rowview.c's item surfaces and the main-menu count line, shared with the Vertical orientation (stackview.c): the
-// same frameless slots (SP8: Consoles' logo slot, Collections' names, Tools' icon and name), the game lists' cards and
+// same frameless slots (Consoles' logo slot, Collections' names, Tools' icon and name), the game lists' cards and
 // cut-outs (box art, wheels, Mix pictures, the placeholder case) as the Carousel row draws them, all cached the same
 // way, the same "N games" line with its glide and fade, and the game caption beside a stack. Not for any other module.
 
@@ -64,7 +64,7 @@ typedef struct {
 	int side_w, side_h; // a neighbour at rest (px)
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
 	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys, and a logo-less console's
-						// count under at least a half-slot "logo" (§8f.3)
+						// count under at least a half-slot "logo"
 	CarRowGeo car;		// a game list's Carousel (kind ROW_CAROUSEL, or ROW_BACKDROP_BOX): its Art type and caption
 						// sizes, and the row's place (not vertical): full_w x full_h is its selected card (side_w x
 						// side_h its first side card), or the room a cut-out is fitted into

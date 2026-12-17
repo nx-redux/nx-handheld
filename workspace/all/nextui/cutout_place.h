@@ -12,7 +12,6 @@
 
 #define CUT_SPEC_W 170.0f // the box art slot at full size
 #define CUT_SPEC_H 150.0f
-#define CUT_SPEC_GAP 28.0f
 #define CUT_SLOT_MAX 1.3f			 // the most the slot grows into a tall box, of its full size
 #define CUT_SLOT_MARGIN 16.0f		 // the grown block's least room over and under it
 #define CUT_CAPTION_GAP 18.0f		 // the slot to its caption, x the slot's fit (plus CAR_RING_ROOM)
@@ -21,8 +20,6 @@
 #define CUT_BOX3D_ASPECT 0.8f		 // a 3D box render's usual shape: a front a little narrower than tall
 #define CUT_WHEEL_ASPECT 2.5f		 // a wheel's usual shape: a wide logo
 #define CUT_MIX_ASPECT (384.0f / 288.0f)
-#define CUT_SHADOW_OFF_DP 4.0f // a 3D box's shadow: a black copy this far down, blurred, at 50 %
-#define CUT_SHADOW_BLUR_DP 8.0f
 
 // The factor the slot (item_h tall at its height fit) grows by in a box: the block (the slot, its ring room, the
 // caption gap and caption_h) fills the box less CUT_SLOT_MARGIN over and under; at least 1, at most a slot
@@ -63,8 +60,6 @@ float Cut_saturation(float d);
 // The selected slot's top: the slot and its caption as drawn (drawn_caption_h, cap_gap under the slot) centred in the
 // box, never above CAR_RING_ROOM (unless a side slot is), then CAR_BLOCK_DROP lower as the cards' block.
 float Cut_selTop(float box, float row_h, float cap_gap, float drawn_caption_h);
-// A side slot's top before it steps down (centred in the box), CAR_BLOCK_DROP lower.
-float Cut_nbTop(float box, float row_h);
 
 // The left-anchored row: Car_leftPlace for the Art type's usual shape, a cut-out's share of the selected place (a Mix
 // at full share with smaller side items, so its caption keeps beside it).

@@ -1,4 +1,4 @@
-// row_model.c — Carousel/Backdrop geometry (dp) and curves. SDL-free.
+// row_model.c — the frameless row's geometry (dp) and curves. SDL-free.
 #include "row_model.h"
 #include <math.h>
 #include <stdbool.h>
@@ -26,16 +26,6 @@ RowSizes Row_sizes(RowKind k, float body_w, float body_h) {
 	float f = Row_factor(body_w, body_h);
 	RowSizes s = {0, 0, 0.62f, 0, f};
 	switch (k) {
-	case ROW_CAROUSEL:
-		s.item_w = 340 * f, s.item_h = 240 * f, s.gap = 16 * f;
-		break;
-	case ROW_BACKDROP_BOX: {
-		float h = 150 * f;
-		if (body_h - 32 > h)
-			h = maxf(150 * f, minf(body_h - 32, 150 * 1.3f));
-		s.item_h = h, s.item_w = h * 170.0f / 150.0f, s.gap = 28 * f;
-		break;
-	}
 	case ROW_BACKDROP_LOGO: { // the main-menu Consoles' logo slot: side logos shrink further, so the selected one stands
 		// out (460 x 182, about 40% over the spec's 330 x 130 for the handhelds; sides at 0.40 of it, 48 apart). Sized by
 		// the screen alone: no 1.0 cap on the factor, so in px it is the same at every UI scale (rowview.c skips its
@@ -53,28 +43,24 @@ RowSizes Row_sizes(RowKind k, float body_w, float body_h) {
 		// reads 2x its neighbours
 		s.item_w = 300 * f, s.item_h = 160 * f, s.scale = 0.5f, s.gap = 14 * f;
 		break;
+	default: // a game list's cards and cut-outs place themselves
+		break;
 	}
 	return s;
 }
 
 RowItem Row_item(const RowSizes* s, RowKind k, float index, float pos) {
-	RowItem it = {0, 1, 0, 1, false};
+	RowItem it = {0, 1, 1, false};
 	float diff = index - pos, d = fabsf(diff), t = minf(d, 1.0f);
 	float first = s->item_w / 2 + s->gap + s->item_w * s->scale / 2;
 	float off = t * first + maxf(0.0f, d - 1) * (s->item_w * s->scale + s->gap);
 	it.dx = diff < 0 ? -off : off;
 	it.scale = 1 + (s->scale - 1) * t;
 	it.visible = d < ROW_HIDE_D;
-	if (k == ROW_CAROUSEL) {
-		it.darken = d <= 1 ? 0.60f * t : minf(0.85f, 0.45f + 0.15f * d);
-		if (d > 3) // fade toward black over 3..4
-			it.darken += (1 - it.darken) * clampf(d - 3, 0, 1);
-	} else {
-		it.alpha = Row_slotAlpha(d);
-		// Consoles' side logos and Tools' side icons a step dimmer than the curve, eased in over the first step
-		if (k == ROW_BACKDROP_LOGO || k == ROW_BACKDROP_TOOL)
-			it.alpha *= 1 - (1 - ROW_LOGO_SIDE_ALPHA) * t;
-	}
+	it.alpha = Row_slotAlpha(d);
+	// Consoles' side logos and Tools' side icons a step dimmer than the curve, eased in over the first step
+	if (k == ROW_BACKDROP_LOGO || k == ROW_BACKDROP_TOOL)
+		it.alpha *= 1 - (1 - ROW_LOGO_SIDE_ALPHA) * t;
 	return it;
 }
 
@@ -120,8 +106,8 @@ void Row_visibleRange(int n, float pos, int* first, int* last) {
 	*last = l > n - 1 ? n - 1 : l;
 }
 
-float Row_top(float body_top, float body_h, float row_h, float room, float caption_gap, float caption_h) {
-	float block = room + row_h + room + (caption_h > 0 ? caption_gap + caption_h : 0);
+float Row_top(float body_top, float body_h, float row_h, float room) {
+	float block = room + row_h + room;
 	return body_top + maxf(0.0f, (body_h - block) / 2) + room;
 }
 

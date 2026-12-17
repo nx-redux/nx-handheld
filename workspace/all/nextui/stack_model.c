@@ -1,4 +1,4 @@
-// stack_model.c — the Vertical orientation's stack geometry (dp) and d-pad rules (LIST-LAYOUT §8f.2–3). SDL-free.
+// stack_model.c — the Vertical orientation's stack geometry (dp) and d-pad rules. SDL-free.
 #include "stack_model.h"
 #include "row_model.h"
 #include <math.h>

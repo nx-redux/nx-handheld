@@ -59,9 +59,7 @@ static void row_place(void) {
 
 static void vertical(void) {
 	assert(near(Cut_selTop(351.68f, 195, 22, 45.962f), 51.359f));
-	assert(near(Cut_nbTop(351.68f, 195), 85.340f));
 	assert(near(Cut_selTop(369.6f, 195, 22, 68.057f), 49.272f));
-	assert(near(Cut_nbTop(369.6f, 195), 94.300f));
 	assert(near(Cut_selTop(351.68f, 195, 22, 0), 85.340f)); // no caption: centred as a side slot
 	assert(near(Cut_selTop(200, 180, 22, 100), 4 + 7));		// a short box: never above the ring room
 }

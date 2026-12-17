@@ -124,6 +124,7 @@ Sizes are the text's height in screen px (the TTF point size the font opens at).
 | 2026-10-24 | all | Settings and every options page | Rows' position | `UI_optionsBlock` | centred between the title and the hints | top-aligned (the first row where a scrolling page's is), the description over the hint bar | not text: "aligned top like normal" |
 | 2026-12-16 | all | Home, Grid | Name line: name and reason | `TEXT_HOME_NAME`, `TEXT_HOME_REASON` (new) | none | 41 / 31 (Brick), 34 / 26 (Brick Pro), 31 / 23 (Smart Pro) | 16 and 12 sp through the UI scale, untuned |
 | 2026-12-16 | all | Home, Grid | Pinned games' caption, wide pins a row | `TEXT_HOME_PIN_NAME`, `TEXT_HOME_PIN_INFO`, `HOME_WIDE_PIN_COLS` removed | as above | none | the Grid's tiles show the picture alone (the name line names them) and its columns come from home_grid |
+| 2026-12-17 | all | Game lists and Home, Carousel | Caption, selected picture, stats strip, Continue card | `TEXT_CAROUSEL_GAME_NAME`, `TEXT_CAROUSEL_GAME_INFO`, `CAROUSEL_GAME_SEL_K`, `CAROUSEL_CAPTION_INFO_LINES`, `TEXT_HOME_STATS`, `TEXT_HOME_CONT_TITLE`, `TEXT_HOME_CONT_INFO` removed | as above | none | retired with the Carousel redesign: its cards and caption are sized in dp per layout profile (carousel_place.h, cutout_place.h), Home's stats are stat cards in its row; their earlier rows here and in the table below are history |
 
 Untuned devices keep their current sizes in each entry (what the UI scale gives
 them at Home's scale):

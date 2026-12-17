@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-// The launcher lists' "more this way" cue in place of scroll arrows (nx-mobile's nxEdgeFade): while rows lie past an
+// The launcher lists' "more this way" cue in place of scroll arrows: while rows lie past an
 // edge, the content fades out toward it over a band h px tall, as a DstIn mask would. Pure (no SDL), host-tested
 // (common/tests/test_scroll_fade.c); the GPU sprites (PLAT_spriteFadeBegin/End) and the screen's rows
 // (nextui/scroll_fade.c) both take their alpha from here.

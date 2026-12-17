@@ -4,9 +4,9 @@
 #include "sdl.h"
 #include <stdbool.h>
 
-// The Vertical orientation (LIST-LAYOUT §8f): the Carousel's row stood on end, over the current Directory `top`,
+// The Vertical orientation: the Carousel's row stood on end, over the current Directory `top`,
 // driven by one eased position (stack_model.c):
-// - the main-menu Carousel-Vertical (§8f.3): Consoles, Collections and Tools on plain black with SP8's frameless
+// - the main-menu Carousel-Vertical: Consoles, Collections and Tools on plain black with the row's frameless
 //   slots (rowview_shared.h), centred, fading 20 dp to black at the body's edges;
 // - a game list's: its cards or its cut-outs at one side, the game caption beside them, over the Backdrop picture or
 //   black, fading 20 dp into it at the body's edges.

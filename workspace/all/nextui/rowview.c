@@ -1,6 +1,6 @@
-// The Carousel and Backdrop styles (§8b): render and D-pad input over the current Directory `top`. A main-menu tab
+// The Carousel and Backdrop styles: render and D-pad input over the current Directory `top`. A main-menu tab
 // (Consoles, Collections, Tools) in Carousel draws the frameless row on plain black: Consoles' logo slot with its "N
-// games" under the logo as drawn, Collections' names with the selected one's count, Tools' slots (sub-project 8). A
+// games" under the logo as drawn, Collections' names with the selected one's count, Tools' slots. A
 // game list draws the Carousel's card row (a card Art type), or its cut-out row (a cut-out Art type: box art, wheels,
 // Mix pictures fitted whole), with Layouts > Backdrop on over the selected game's picture (carousel_picture.c). The
 // card row is placed by carousel_place.c, the cut-out row by cutout_place.c (each centred, or left-anchored on a
@@ -21,7 +21,7 @@
 // are textures of their own under the screen (PLAT_spriteAddUnder), seen through the screen's transparent body, and
 // B's fade out is a black sprite over everything. So a frame in steady motion draws nothing into the screen's body,
 // and the host uploads only the bars' rows (nextui.c). Under a context menu (it draws over the body on the screen) a
-// frame is drawn the software way, as before.
+// frame is drawn the software way.
 
 #include "ui_contextmenu.h"
 #include "artloader.h"
@@ -75,13 +75,12 @@
 #include <string.h>
 #include <time.h>
 
-#define SLIDE_MS 300	 // the row's slide (§8b.2)
+#define SLIDE_MS 300	 // the row's slide
 #define ROOM_DP 4.0f	 // ring/shadow room above and below the row: the 3 dp ring + 1
 #define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
 
 #define TILE_W_SPEC 140.0f // the Grid tile's width: tiles.c's insets scale by tile_w / 140 (never above 1)
-#define BOX_SLOT_W_SPEC 170.0f
 #define LOGO_SLOT_W_SPEC ROWVIEW_LOGO_SLOT_W_SPEC
 
 #define SLOT_PAD_DP 8.0f		// tool and collection names in a Backdrop slot
@@ -95,11 +94,10 @@
 
 #define TOOL_LONGEST_WORD "Achievements"
 
-// the placeholder box (§8b.4)
+// the placeholder box
 #define PH_ASPECT 0.72f
 #define PH_PLATE_ALPHA 217	// black at 85%
 #define PH_ART_DIM_ALPHA 77 // black at 30% over the abstract plate
-#define PH_BORDER_ALPHA 31	// white at 12%
 #define PH_SPINE_ALPHA 26	// white at 10%
 #define PH_SPINE_SHARE 0.06f
 #define SHADOW_OFF_DP 4.0f // the box-art shadow (homeart.c bakes the same for real box art)
@@ -237,19 +235,15 @@ static RowKind currentKind(void) {
 	return ROW_BACKDROP_BOX;	  // a game list
 }
 
-// Only a game list's rows have a caption (the tile row's and the box row's). The main-menu rows and a Tools listing
-// name themselves, and are centred alone (Consoles' count hangs under its logo, Collections' sits in the item).
-static CapKind captionKind(RowKind k) {
-	return k == ROW_CAROUSEL || k == ROW_BACKDROP_BOX ? CAP_GAME : CAP_NONE;
-}
-
+// A main-menu row (Consoles, Collections, Tools) or the Tools listing: the frameless row, no caption (each item names
+// itself). A game list's cards and cut-outs place themselves (computeCardGeo, computeCutGeo).
 static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	float pd = pxPerDp();
 	float sw = screen->w / pd, sh = screen->h / pd;
 	float body_h = sh - 2 * BAR_DP;
 	g->kind = kind;
 	g->vertical = false;
-	g->cap = captionKind(kind);
+	g->cap = CAP_NONE;
 	g->sz = Row_sizes(kind, sw, body_h);
 	// the Collections' and Tools' slots per device (ui_text_sizes.h), for their names
 	if (kind == ROW_BACKDROP_COLL)
@@ -258,7 +252,7 @@ static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 		g->sz.item_w *= TextPx_for(CAROUSEL_TOOL_W_K, UIScale_deviceIndex(UI_DEVICE_NAME));
 	// a main-menu row: alone, centred between the tab row and the hint bar
 	float row_h = g->sz.item_h;
-	float top = Row_top(BAR_DP, body_h, row_h, ROOM_DP, 0, 0);
+	float top = Row_top(BAR_DP, body_h, row_h, ROOM_DP);
 	g->cx = screen->w / 2;
 	g->cy = dpToPx(top + row_h / 2);
 	g->full_w = dpToPx(g->sz.item_w);
@@ -267,8 +261,7 @@ static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	g->side_h = dpToPx(g->sz.item_h * g->sz.scale);
 	float spec_w = kind == ROW_BACKDROP_LOGO   ? LOGO_SLOT_W_SPEC
 				   : kind == ROW_BACKDROP_COLL ? ROWVIEW_COLL_SLOT_W_SPEC
-				   : kind == ROW_BACKDROP_TOOL ? ROWVIEW_TOOLROW_SLOT_W_SPEC
-											   : BOX_SLOT_W_SPEC;
+											   : ROWVIEW_TOOLROW_SLOT_W_SPEC;
 	g->k = fminf(1.0f, g->sz.item_w / spec_w);
 	if (kind == ROW_BACKDROP_TOOL) // the bigger slot's icon and name
 		g->k *= ROWVIEW_TOOLROW_CONTENT;
@@ -976,7 +969,7 @@ static SDL_Surface* buildSlot(Entry* e, TileKind kind, int w, int h, float k, fl
 // A neighbour at rest: the selected-size surface `full` (cached under full_key) scaled by `scale`, kept, keyed on that
 // surface's own key. The same nearest stretch blitCentred does while an item changes size, at the same rounded size,
 // so an item settling into (or leaving) the neighbour size never swaps to another fit of its text: one composition,
-// scaled (sub-project 9 device fix).
+// scaled.
 static SDL_Surface* sideCopy(const char* full_key, SDL_Surface* full, float scale) {
 	if (!full)
 		return NULL;
@@ -1044,7 +1037,7 @@ static void placeholderBox(int slot_w, int slot_h, int* bw, int* bh) {
 		*bh = slot_h;
 }
 
-// The placeholder box (§8b.4) fitted in a slot_w×slot_h slot, over the soft shadow, padded for it on every side. With
+// The placeholder box fitted in a slot_w×slot_h slot, over the soft shadow, padded for it on every side. With
 // `plate` (the game's abstract picture at the box's size, HomeArt_boxPlaceholder) the case shows it under a light dim
 // instead of the plain dark plate.
 // The placeholder box's shadow alone (W x H, black at the blurred box's alpha): the box's shape at 50%, 4 dp down,
@@ -1113,10 +1106,10 @@ static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surf
 	} else {
 		overRect(s, pad, pad, bw, bh, 0, PH_PLATE_ALPHA);
 	}
-	overRect(s, pad, pad, bw, b, 255, PH_BORDER_ALPHA);
-	overRect(s, pad, pad + bh - b, bw, b, 255, PH_BORDER_ALPHA);
-	overRect(s, pad, pad + b, b, bh - 2 * b, 255, PH_BORDER_ALPHA);
-	overRect(s, pad + bw - b, pad + b, b, bh - 2 * b, 255, PH_BORDER_ALPHA);
+	overRect(s, pad, pad, bw, b, 255, HOMEART_CASE_BORDER_ALPHA);
+	overRect(s, pad, pad + bh - b, bw, b, 255, HOMEART_CASE_BORDER_ALPHA);
+	overRect(s, pad, pad + b, b, bh - 2 * b, 255, HOMEART_CASE_BORDER_ALPHA);
+	overRect(s, pad + bw - b, pad + b, b, bh - 2 * b, 255, HOMEART_CASE_BORDER_ALPHA);
 	overRect(s, pad + b, pad + b, (int)(bw * PH_SPINE_SHARE + 0.5f), bh - 2 * b, 255, PH_SPINE_ALPHA);
 
 	return s;
@@ -1606,10 +1599,6 @@ bool RowView_active(void) {
 bool RowView_consoleBackground(void) {
 	return RowView_active() && GameList_lookTab() == MENU_TAB_CONSOLES &&
 		   CFG_getConsoleArt() == CONSOLE_ART_BACKGROUND;
-}
-
-bool RowView_backdropPicture(void) {
-	return pic_on;
 }
 
 // A game list on screen: one pushed over a tab, or the Games tab's root (a main-menu tab's rows are the others' kinds).
@@ -2479,10 +2468,10 @@ static bool cutSync(int n, int art) {
 		float* a = realloc(cut.aspect, sizeof(float) * n);
 		if (a)
 			cut.aspect = a;
-		float* w = a ? realloc(cut.extent, sizeof(float) * n) : NULL;
-		if (w)
-			cut.extent = w;
-		if (!a || !w) {
+		float* x = a ? realloc(cut.extent, sizeof(float) * n) : NULL;
+		if (x)
+			cut.extent = x;
+		if (!a || !x) {
 			cutFree();
 			return false;
 		}
@@ -2981,7 +2970,7 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 		}
 	}
 
-	// the Vertical orientation (§8f) draws its own stack over the same black; the row snaps when it shows again
+	// the Vertical orientation draws its own stack over the same black; the row snaps when it shows again
 	if (StackView_active()) {
 		seen_top = 0;
 		pf.armed = false;
@@ -3232,7 +3221,7 @@ SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool sid
 }
 
 // The main-menu Carousel's marks (a console's logo or name, a collection's name, a tool's icon and name) ease from
-// their white to the Main color as they slide into the selection (nx-mobile's SlotTile): d items from the row's
+// their white to the Main color as they slide into the selection: d items from the row's
 // position, the colour mod for the items drawn next; d < 0 sets it back to white. A logo's baked off-white
 // (TILE_MENU_GREY) is lifted so the lit logo reads as the Main color itself.
 void RowView_setMarkLit(TileKind kind, float d) {

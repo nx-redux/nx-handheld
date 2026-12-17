@@ -1,4 +1,4 @@
-// The Vertical orientation (§8f): render and D-pad input for the main-menu Carousel-Vertical (§8f.3) and a game
+// The Vertical orientation: render and D-pad input for the main-menu Carousel-Vertical and a game
 // list's Carousel stood on end: its cards, or its cut-outs (box art, wheels, Mix pictures), at one side with the game
 // caption beside them (Vertical alignment Left: the stack at the left; Right: mirrored, the caption's text against
 // the stack). Geometry and the d-pad's rules come from stack_model.c (dp, host-tested); the items are rowview.c's

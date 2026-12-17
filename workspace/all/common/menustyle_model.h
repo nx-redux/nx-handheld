@@ -81,8 +81,8 @@ static inline bool MenuStyle_carouselArtIsCard(int art) {
 	return art == CAROUSEL_ART_SQUARE || art == CAROUSEL_ART_LANDSCAPE || art == CAROUSEL_ART_PORTRAIT;
 }
 
-// The style a game list draws: a Carousel with a cut-out art is the box row (Backdrop), with a card art the tile row;
-// the other styles as they are.
+// The style a game list draws: a Carousel with a cut-out art draws its cut-out row (as Backdrop), with a card art its
+// card row (as Carousel); the other styles as they are.
 static inline int MenuStyle_drawnGameList(int style, int art) {
 	if (style == MENU_STYLE_CAROUSEL && !MenuStyle_carouselArtIsCard(MenuStyle_storeCarouselArt(art)))
 		return MENU_STYLE_BACKDROP;
@@ -126,7 +126,7 @@ static inline int MenuStyle_storeOrient(int orient) {
 }
 
 // The game lists' and Home's Vertical alignment (their Carousel, Vertical): Left, the stack left of centre with the
-// caption on its right; Right, the same mirrored about the screen's centre (the caption's text still left-aligned).
+// caption on its right; Right, the same mirrored about the screen's centre (the caption's text against the stack).
 // Stored values (minuisettings.txt): never renumber. Kept whatever the style and orientation.
 enum { MENU_VALIGN_LEFT = 0,
 	   MENU_VALIGN_RIGHT,
@@ -166,10 +166,11 @@ static inline void MenuStyle_fromOrient3(int v, int* orient, int* valign) {
 		*orient = MENU_ORIENT_HORIZONTAL;
 }
 
-// The Home tab's layout (Layouts > Home layout): Grid, Continue beside the tool squares with the pinned games below;
-// Carousel, Continue first in a row of the pinned games, the tools in a dock under it; List, one pill list of
-// Continue, the pinned games and the shown shelves' games; or Minimal, List's rows as big names with List's tags, the
-// selected one solid in the accent and the rest outlined, no stats strip (only the Carousel keeps it). Stored values
+// The Home tab's layout (Layouts > Home layout): Grid, one grid of Continue, the stat cards, the pinned games and the
+// shelves' games; Carousel, one row as a game list's Carousel (All games, the stat cards, Continue, the pinned games,
+// the shelves' games); List, one pill list of Continue, the pinned games and the shown shelves' games; or Minimal,
+// List's rows as big names with List's tags, the selected one solid in the accent and the rest outlined, no stat cards
+// (only the Grid and the Carousel have them). Every layout keeps the pinned tools on the bottom row. Stored values
 // (minuisettings.txt): never renumber.
 enum { HOME_STYLE_GRID = 0,
 	   HOME_STYLE_CAROUSEL,

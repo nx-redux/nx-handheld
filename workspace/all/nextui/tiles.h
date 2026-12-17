@@ -33,7 +33,7 @@ typedef struct {
 	// The Grid's selected console or collection: "N games" in the accent (NULL or "" = no line). Only the lit look
 	// draws it; a collection reserves its line either way.
 	const char* count;
-	// The Carousel's look (§8b.3): a tool's icon at 30% of the tile height and its name at 20 sp × tile_w / 340
+	// The Carousel's look: a tool's icon at 30% of the tile height and its name at 20 sp × tile_w / 340
 	// (capped so "Achievements" fits); a lit game shows only its ring (the caption sits under the row instead).
 	bool carousel;
 	// Leave out the lit caption (the fade, the name and the info): the Grid caches a tile's lit look without it, so

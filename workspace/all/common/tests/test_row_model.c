@@ -13,12 +13,9 @@ static int near(float a, float b, float e) {
 static void sizes(void) {
 	float bh = 358 - 2 * BAR;
 	assert(near(Row_factor(478, bh), 478.0f / 960, 1e-4f));
-	RowSizes c = Row_sizes(ROW_CAROUSEL, 478, bh);
-	assert(near(c.item_w, 340 * c.f, 0.01f) && near(c.item_h, 240 * c.f, 0.01f) && near(c.scale, 0.62f, 1e-4f));
-	RowSizes b = Row_sizes(ROW_BACKDROP_BOX, 896, 504 - 2 * BAR);
-	assert(b.item_h <= 150 * 1.3f + 0.01f && b.item_h >= 150 * b.f - 0.01f);
-	assert(near(b.item_w / b.item_h, 170.0f / 150, 1e-3f));
-	assert(b.item_h <= (504 - 2 * BAR) - 32 + 0.01f);
+	// a game list's cards and cut-outs place themselves: no frameless sizes
+	RowSizes c = Row_sizes(ROW_CAROUSEL, 478, bh), b = Row_sizes(ROW_BACKDROP_BOX, 896, 504 - 2 * BAR);
+	assert(c.item_w == 0 && c.item_h == 0 && b.item_w == 0 && b.item_h == 0);
 	RowSizes l = Row_sizes(ROW_BACKDROP_LOGO, 896, 504 - 2 * BAR);
 	assert(near(l.scale, 0.40f, 1e-4f) && near(l.item_w, 460 * l.f, 0.01f));
 	RowSizes t = Row_sizes(ROW_BACKDROP_TOOL, 896, 504 - 2 * BAR);
@@ -27,20 +24,20 @@ static void sizes(void) {
 
 static void item_layout(void) {
 	RowSizes s = {100, 80, 0.6f, 10, 1};
-	RowItem a = Row_item(&s, ROW_CAROUSEL, 5, 5);
-	assert(near(a.dx, 0, 1e-4f) && near(a.scale, 1, 1e-4f) && near(a.darken, 0, 1e-4f) && a.visible);
+	RowItem a = Row_item(&s, ROW_BACKDROP_COLL, 5, 5);
+	assert(near(a.dx, 0, 1e-4f) && near(a.scale, 1, 1e-4f) && near(a.alpha, 1, 1e-4f) && a.visible);
 	float first = 50 + 10 + 30;
-	RowItem b = Row_item(&s, ROW_CAROUSEL, 6, 5);
-	assert(near(b.dx, first, 1e-3f) && near(b.scale, 0.6f, 1e-4f) && near(b.darken, 0.60f, 1e-4f));
-	RowItem h = Row_item(&s, ROW_CAROUSEL, 5.5f, 5); // half a step
-	assert(near(h.dx, first / 2, 1e-3f) && near(h.scale, 0.8f, 1e-4f) && near(h.darken, 0.30f, 1e-4f));
-	RowItem c = Row_item(&s, ROW_CAROUSEL, 7, 5);
-	assert(near(c.dx, first + 60 + 10, 1e-3f) && near(c.darken, 0.75f, 1e-4f));
-	RowItem l = Row_item(&s, ROW_CAROUSEL, 1, 5); // left side: negative offset
+	RowItem b = Row_item(&s, ROW_BACKDROP_COLL, 6, 5);
+	assert(near(b.dx, first, 1e-3f) && near(b.scale, 0.6f, 1e-4f) && near(b.alpha, 0.5f, 1e-4f));
+	RowItem h = Row_item(&s, ROW_BACKDROP_COLL, 5.5f, 5); // half a step
+	assert(near(h.dx, first / 2, 1e-3f) && near(h.scale, 0.8f, 1e-4f) && near(h.alpha, 0.75f, 1e-4f));
+	RowItem c = Row_item(&s, ROW_BACKDROP_COLL, 7, 5);
+	assert(near(c.dx, first + 60 + 10, 1e-3f));
+	RowItem l = Row_item(&s, ROW_BACKDROP_COLL, 1, 5); // left side: negative offset
 	assert(l.dx < 0 && !l.visible);
-	RowItem bd = Row_item(&s, ROW_BACKDROP_BOX, 7, 5);
+	RowItem bd = Row_item(&s, ROW_BACKDROP_COLL, 7, 5);
 	assert(near(bd.alpha, 0.5f - 0.12f, 1e-4f));
-	RowItem far = Row_item(&s, ROW_BACKDROP_BOX, 8.5f, 5); // d = 3.5: half faded
+	RowItem far = Row_item(&s, ROW_BACKDROP_COLL, 8.5f, 5); // d = 3.5: half faded
 	assert(far.visible && near(far.alpha, fmaxf(0.2f, 0.5f - 0.12f * 2.5f) * 0.5f, 1e-4f));
 }
 
@@ -55,10 +52,10 @@ static void visible_range_small(void) {
 }
 
 static void placement(void) {
-	float top = Row_top(40, 280, 120, 4, 16, 50); // block = 4 + 120 + 4 + 16 + 50 = 194 → (280 − 194)/2 = 43
-	assert(near(top, 40 + 43 + 4, 1e-3f));
-	assert(near(Row_top(40, 100, 120, 4, 16, 50), 40 + 4, 1e-3f)); // short body: clamps under the header
-	assert(near(Row_top(40, 280, 160, 0, 0, 0), 40 + 60, 1e-3f));  // no caption: the row alone
+	float top = Row_top(40, 280, 120, 4); // block = 4 + 120 + 4 = 128 → (280 − 128)/2 = 76
+	assert(near(top, 40 + 76 + 4, 1e-3f));
+	assert(near(Row_top(40, 100, 120, 4), 40 + 4, 1e-3f)); // short body: clamps under the header
+	assert(near(Row_top(40, 280, 160, 0), 40 + 60, 1e-3f));
 }
 
 static void blur(void) {
@@ -89,7 +86,7 @@ static int spPx(const Screen* s, float sp) { // NX_SP
 	return (int)(sp * s->scale * 12.0f / 14.0f + 0.5f);
 }
 
-// Main-menu Carousel (sub-project 8): Consoles' logo slot 460 x 182 (sides 0.40, 48 apart), Collections' tool slot twice as
+// Main-menu Carousel: Consoles' logo slot 460 x 182 (sides 0.40, 48 apart), Collections' tool slot twice as
 // wide with sides at 0.5, Tools' 240 x 208.
 static void main_menu_sizes(void) {
 	float bh = 504 - 2 * BAR;
@@ -110,7 +107,7 @@ static void main_menu_sizes(void) {
 	assert(near(t.item_w, 240 * t.f, 0.01f) && near(t.item_h, 208 * t.f, 0.01f) && near(t.scale, 0.62f, 1e-4f));
 	// the selected collection reads 2x its neighbours: half size one step out, the frameless alpha fades
 	RowItem side = Row_item(&c, ROW_BACKDROP_COLL, 4, 3);
-	assert(near(side.scale, 0.5f, 1e-4f) && near(side.alpha, 0.5f, 1e-4f) && near(side.darken, 0, 1e-6f));
+	assert(near(side.scale, 0.5f, 1e-4f) && near(side.alpha, 0.5f, 1e-4f));
 	assert(near(side.dx, c.item_w / 2 + c.gap + c.item_w * 0.5f / 2, 1e-3f));
 	RowItem far = Row_item(&c, ROW_BACKDROP_COLL, 6.5f, 3); // d = 3.5: the 3-4 step fade
 	assert(far.visible && near(far.alpha, fmaxf(0.2f, 0.5f - 0.12f * 2.5f) * 0.5f, 1e-4f));
@@ -134,19 +131,17 @@ static void main_menu_centring(void) {
 		assert(near(BAR + bh / 2, centre[s], 0.01f));
 		for (int k = 0; k < 3; k++) {
 			RowSizes z = Row_sizes(kinds[k], sw, bh);
-			float top = Row_top(BAR, bh, z.item_h, 0, 0, 0);
+			float top = Row_top(BAR, bh, z.item_h, 0);
 			assert(near(top + z.item_h / 2, centre[s], 0.01f));
 			assert(top >= BAR && top + z.item_h <= BAR + bh);
-			// a caption gap with no caption reserves nothing
-			assert(near(Row_top(BAR, bh, z.item_h, 0, 18 * z.f, 0), top, 1e-4f));
 		}
 	}
 	// the logo slot exactly: Brick f = 477.87 / 960, 90.60 dp tall, its top at 133.90 dp; SPS f = 425.6 / 500, 154.92 dp
 	// at 174.54 dp
 	RowSizes l = Row_sizes(ROW_BACKDROP_LOGO, 1024 / pdOf(&SCREENS[0]), 280);
-	assert(near(l.item_h, 90.60f, 0.01f) && near(Row_top(BAR, 280, l.item_h, 0, 0, 0), 133.90f, 0.01f));
+	assert(near(l.item_h, 90.60f, 0.01f) && near(Row_top(BAR, 280, l.item_h, 0), 133.90f, 0.01f));
 	RowSizes ls = Row_sizes(ROW_BACKDROP_LOGO, 896, 504 - 2 * BAR);
-	assert(near(ls.item_h, 154.92f, 0.01f) && near(Row_top(BAR, 504 - 2 * BAR, ls.item_h, 0, 0, 0), 174.54f, 0.01f));
+	assert(near(ls.item_h, 154.92f, 0.01f) && near(Row_top(BAR, 504 - 2 * BAR, ls.item_h, 0), 174.54f, 0.01f));
 }
 
 // Consoles: "N games" 8 dp under the logo as drawn, its height from the logo's aspect in the slot.
@@ -277,7 +272,7 @@ static void collections_text(void) {
 	}
 }
 
-// The Vertical stack's Collections slot (§8f.3, 100 dp): the name shrinks in whole sp until its block and the reserved
+// The Vertical stack's Collections slot (100 dp): the name shrinks in whole sp until its block and the reserved
 // count line fit. Brick (scale 3): slot 214 px, 6 dp gap 13 px, 2.571 px/sp, the 14 sp count's line ~50 px (36 px
 // font). SPS (scale 2): slot 143 px, gap 9 px, 1.714 px/sp, count line ~34 px (24 px font).
 static int two_lines(float sp, void* ctx) {

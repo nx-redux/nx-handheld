@@ -3,9 +3,10 @@
 
 #include <stdbool.h>
 
-// row_model.h — Carousel/Backdrop geometry (dp) and curves. SDL-free.
-// ROW_CAROUSEL: the game-list Carousel's tile row. The others are the frameless row: a game-list Backdrop's box art
-// (BOX) or Tools listing (TOOL), and the main-menu Carousel on black: Consoles (LOGO), Collections (COLL), Tools (TOOL).
+// row_model.h — the frameless row's geometry (dp) and curves: the main-menu Carousel on black (Consoles, Collections,
+// Tools) and the Tools listing. SDL-free.
+// A game list's Carousel only tags its rows with ROW_CAROUSEL (cards) and ROW_BACKDROP_BOX (cut-outs): those place
+// themselves (carousel_place.h, cutout_place.h). LOGO: Consoles, COLL: Collections, TOOL: Tools and the Tools listing.
 typedef enum { ROW_CAROUSEL,
 			   ROW_BACKDROP_BOX,
 			   ROW_BACKDROP_LOGO,
@@ -15,9 +16,9 @@ typedef struct {
 	float item_w, item_h, scale, gap, f;
 } RowSizes;
 float Row_factor(float body_w, float body_h);			   // min(1, w/960, h/358)
-RowSizes Row_sizes(RowKind k, float body_w, float body_h); // includes the Backdrop box-slot growth
+RowSizes Row_sizes(RowKind k, float body_w, float body_h); // the frameless kinds' (a card or cut-out kind: all 0)
 typedef struct {
-	float dx, scale, darken, alpha;
+	float dx, scale, alpha;
 	bool visible;
 } RowItem; // dx: centre offset from the row centre
 RowItem Row_item(const RowSizes* s, RowKind k, float index, float pos);
@@ -29,11 +30,11 @@ float Row_itemDxVar(const RowSizes* s, float index, float pos, int n, float (*w)
 // 1 − 0.5·d up to one step, then max(0.2, 0.5 − 0.12·(d − 1)), faded out over 3..4 steps (0 from 4 on).
 float Row_slotAlpha(float d);
 void Row_visibleRange(int n, float pos, int* first, int* last); // items with d < 4, clamped; last < first when n == 0
-// Block placement: returns the row's top y (dp). caption_h 0 = no caption reserved. room = ring/shadow room under/over.
-float Row_top(float body_top, float body_h, float row_h, float room, float caption_gap, float caption_h);
+// The row's top y (dp), centred alone in the body; room = ring/shadow room under/over.
+float Row_top(float body_top, float body_h, float row_h, float room);
 
-// The main-menu Carousel's "N games" line (sub-project 8). It has no caption block: each row is centred alone between
-// the tab row and the hint bar (Row_top with no caption).
+// The main-menu Carousel's "N games" line. It has no caption block: each row is centred alone between the tab row and
+// the hint bar (Row_top).
 #define ROW_COUNT_SP 14.0f			   // "N games", in the accent: × the slot content scale (Row_countSp)
 #define ROW_COUNT_MIN_SP 10.0f		   // ...never below the caption floor
 #define ROW_LOGO_SIDE_ALPHA 0.65f	   // Consoles and Tools: their side items at 0.65 x Row_slotAlpha
@@ -68,7 +69,7 @@ typedef struct {
 	int name_y, name_h, count_y, block_h;
 } RowCollText;
 RowCollText Row_collText(int slot_h, int lines, int line_h, int gap, int count_h);
-// The Vertical stack's Collections slot (§8f.3): nothing spills out of it. A name block of `lines` (clamped to
+// The Vertical stack's Collections slot: nothing spills out of it. A name block of `lines` (clamped to
 // 1..ROW_COLL_LINES) at the 1.15 step of a font_px font, plus the reserved count line (gap + count_h), in px.
 int Row_collBlockH(int font_px, int lines, int gap, int count_h);
 // The name's size (sp) that fits: from `sp` down in whole sp (sp itself, then ceil(sp) − 1, …), the first whose block

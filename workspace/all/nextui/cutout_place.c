@@ -129,10 +129,6 @@ float Cut_saturation(float d) {
 	return fmaxf(0, 1 - fabsf(d));
 }
 
-float Cut_nbTop(float box, float row_h) {
-	return (box - row_h) / 2 + CAR_BLOCK_DROP;
-}
-
 float Cut_selTop(float box, float row_h, float cap_gap, float drawn_caption_h) {
 	float under = drawn_caption_h > 0 ? cap_gap + drawn_caption_h : 0;
 	float top = fmaxf((box - row_h - under) / 2, fminf(CAR_RING_ROOM, (box - row_h) / 2));

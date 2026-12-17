@@ -201,7 +201,7 @@ typedef struct
 	bool tabsShow;					  // the tab words (Layouts > Top row > Tabs)
 	bool titleName;					  // a game list's title, its name part (Layouts > Games > PAGE TITLE: Name)
 	bool titleCount;				  // a game list's title, its place part (Layouts > Games > PAGE TITLE: Count)
-	bool homeStats;					  // Home's stats strip (Layouts > Home > INFO: Stats)
+	bool homeStats;					  // Home's stat cards (Layouts > Home > INFO: Stats)
 	int homeGridArt;				  // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
 	int homeListArt;				  // GAME_LIST_ART_*: Home List's picture (Layouts > Home > List art)
 	int carouselArt;				  // CAROUSEL_ART_*: the game lists' Carousel (Layouts > Games > Art type)
@@ -509,7 +509,8 @@ bool CFG_getTitleName(void);
 void CFG_setTitleName(bool show);
 bool CFG_getTitleCount(void);
 void CFG_setTitleCount(bool show);
-// Home's stats strip (Layouts > Home > INFO: Stats; key homeStats=). A file without it takes pagetitle=.
+// Home's stat cards, This month and Most played (Layouts > Home > INFO: Stats; key homeStats=). A file without it
+// takes pagetitle=.
 bool CFG_getHomeStats(void);
 void CFG_setHomeStats(bool show);
 // Home Grid's game pictures, HOME_GRID_ART_* (Layouts > Home > Art type; key homeGridArt=). An out-of-range value

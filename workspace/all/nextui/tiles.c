@@ -28,7 +28,7 @@
 #define TILE_RADIUS_DP 14.0f
 #define TILE_BORDER_DP 1.0f
 #define GAME_EDGE_DP 2.0f	 // a game tile's edge, on both looks: its rounded shape off a dark picture (no ring)
-#define GAME_DIM_ALPHA 97	 // a plain game tile's text, and a plain Grid tile's content: 38% (nx-mobile's inkDim)
+#define GAME_DIM_ALPHA 97	 // a plain game tile's text, and a plain Grid tile's content: 38%, a dimmed ink
 #define TILE_BORDER_ALPHA 36 // white at 14%: a subtle grey edge on every tile
 #define TILE_PLAIN_ALPHA 209 // content at 82% (100% lit)
 
@@ -41,7 +41,7 @@
 #define TOOL_PAD_DP 12.0f
 #define TOOL_TEXT_SP 14.0f
 #define TOOL_TEXT_MIN_SP 11.0f // the Grid's tool names shrink to fit, never below this
-// the Carousel's tool variant (§8b.3): the icon at 30% of the tile height, the name 20 sp at the full 340 dp tile,
+// the Carousel's tool variant: the icon at 30% of the tile height, the name 20 sp at the full 340 dp tile,
 // both scaling with the tile; the name shrinks so "Achievements" fits whole
 #define CAROUSEL_TOOL_ICON_SHARE 0.30f
 #define CAROUSEL_TOOL_TEXT_SP 20.0f
@@ -528,7 +528,7 @@ float Tiles_collNameSp(const char* name, float start, float count_sp, int avail)
 static int textBlockStepColor(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int y, int max_w,
 							  int max_lines, bool camel_split, SDL_Color c, Uint8 alpha, bool shadow, int line_h);
 
-// A collection (Grid), and a console without a logo (§8.4): the name in the off-white (TILE_MENU_GREY) at 20 sp
+// A collection (Grid), and a console without a logo: the name in the off-white (TILE_MENU_GREY) at 20 sp
 // × the tile scale, shrinking in whole sp until its longest word fits, never below max(0.75 × start, 1.25 × the
 // count), then up to 3 lines with "…" at a 1.15 line height; under it (4 dp) the reserved "N games" line at
 // max(10, count_spec_sp × the tile scale), at count_a.
@@ -981,7 +981,7 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 		blitShape(dst, SHAPE_OUTLINE, r.x, r.y, r.w, r.h, rad, b, 255, TILE_BORDER_ALPHA);
 	}
 
-	// content: at 82% (the Grid's and the games' at 38%, nx-mobile's dimmed ink) → 100% lit; the games' white, the
+	// content: at 82% (the Grid's and the games' at 38%, a dimmed ink) → 100% lit; the games' white, the
 	// others the fixed off-white (TILE_MENU_GREY) → the Main color
 	Uint8 plain_a = logo_look || game ? GAME_DIM_ALPHA : TILE_PLAIN_ALPHA;
 	Uint8 a = (Uint8)(plain_a + (255 - plain_a) * lit + 0.5f);

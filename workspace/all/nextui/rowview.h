@@ -4,7 +4,7 @@
 #include "sdl.h"
 #include <stdbool.h>
 
-// The Carousel and Backdrop styles (§8b) over the current Directory `top`, one row with the selection in the middle,
+// The Carousel and Backdrop styles over the current Directory `top`, one row with the selection in the middle,
 // driven by one eased position (row_model.c):
 // - the main-menu Carousel (Consoles, Collections, Tools): the frameless row on plain black, no picture, no caption
 //   (Consoles' and Collections' "N games" in the accent sit with the selected item);
@@ -20,8 +20,8 @@ bool RowView_active(void); // the style is Carousel or Backdrop (and not Home)
 bool RowView_consoleBackground(void);
 // nextui.c, before the top band and the bar: a game list Carousel's Backdrop picture (carousel_picture.c: the
 // selected game's picture, faint, crossfading) drawn full screen as the bottom-most layer of `screen`. Draws nothing
-// on any other screen, the main-menu tabs included, nor with Layouts > Backdrop off. Returns
-// RowView_backdropPicture().
+// on any other screen, the main-menu tabs included, nor with Layouts > Backdrop off. Returns whether a picture is on
+// screen.
 bool RowView_renderPicture(SDL_Surface* screen);
 // RowView_renderPicture will paint every pixel of the screen this frame (a picture's game list drawn the software way:
 // the picture, or black): the caller can skip clearing it first. Drawn as GPU sprites the picture is under the screen
@@ -44,8 +44,6 @@ bool RowView_animating(void);
 // builds its own. True while more remains; false once done, or when the row it was for is gone (the next render
 // starts it again).
 bool RowView_prefetchStep(Uint32 deadline);
-// A game list's Backdrop picture is on screen now (the last RowView_renderPicture).
-bool RowView_backdropPicture(void);
 // B out of a game list with the Backdrop picture (menu_transition.h): the outgoing screen, its last picture included,
 // fades to black over 0.35 s, then the list closes. RowView_beginExit starts it when a picture is on screen and
 // animations are on, and returns false otherwise (close now). While it runs the caller handles no input: once per frame

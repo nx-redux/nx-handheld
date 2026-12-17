@@ -50,7 +50,6 @@ enum { KIND_CONTINUE,
 #define SHADOW_BLUR_DP 8 // ~ Gaussian extent, as 3 box passes of radius blur/3
 #define SHADOW_PASSES 3
 #define CASE_PLATE_ALPHA 217 // a 2D box's case: its ground black at 85%, under the cover
-#define CASE_BORDER_ALPHA 31 // its 1 dp border white at 12%, over the cover
 
 typedef struct {
 	bool used;
@@ -364,7 +363,7 @@ static void drawCase(SDL_Surface* art) {
 		for (int x = 0; x < art->w; x++) {
 			Uint32 px = blendUnder(p[y * pitch + x], 0, 0, 0, CASE_PLATE_ALPHA);
 			if (x < b || y < b || x >= art->w - b || y >= art->h - b) { // white over it: the white under it
-				Uint32 white = 0x00FFFFFFu | ((Uint32)CASE_BORDER_ALPHA << 24);
+				Uint32 white = 0x00FFFFFFu | ((Uint32)HOMEART_CASE_BORDER_ALPHA << 24);
 				px = blendUnder(white, (px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF, px >> 24);
 			}
 			p[y * pitch + x] = px;
