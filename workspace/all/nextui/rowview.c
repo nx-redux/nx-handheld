@@ -1126,10 +1126,12 @@ static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surf
 // height, or a left-anchored place), no title (the caption names the game): with the game's abstract plate once
 // HomeArt has it ("PA" key); blank (NULL) while it's being made, so nothing flashes in; the plain dark case ("P") when
 // it can't be made.
-SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h) {
+SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h, unsigned* gen) {
 	char key[ITEM_KEY];
 	SDL_Surface* full;
 	snprintf(key, sizeof(key), "PA|%d|%d|%s", w, h, rom_path);
+	if (gen) // the key's own: another game's or size's case never shares a grey copy with this one
+		*gen = keyHash(key);
 	if (itemFind(key, &full))
 		return full;
 	int bw, bh;
@@ -1141,13 +1143,15 @@ SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h) {
 	if (st == HOMEART_READY && plate)
 		return itemStore(key, buildPlaceholder(w, h, 1.0f, plate));
 	snprintf(key, sizeof(key), "P|%d|%d|%s", w, h, rom_path);
+	if (gen)
+		*gen = keyHash(key);
 	if (!itemFind(key, &full))
 		full = itemStore(key, buildPlaceholder(w, h, 1.0f, NULL));
 	return full;
 }
 
-static SDL_Surface* placeholderCase(Entry* e, int w, int h) {
-	return RowView_placeholderCase(e->path, w, h);
+static SDL_Surface* placeholderCase(Entry* e, int w, int h, unsigned* gen) {
+	return RowView_placeholderCase(e->path, w, h, gen);
 }
 
 ///////////////////////////////////////
@@ -2672,11 +2676,11 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 			floor_dy = (c->slot.g.h - (s->h - 2 * oy) / pd) / 2;
 		float k = aw > 0 ? scale * w * pd / aw : scale; // drawn at its place's width
 		cutPictureAt(screen, s, gen, (int)(cx * pd + 0.5f), (int)((cy + floor_dy * scale) * pd + 0.5f), k, alpha, sat);
-	} else if (!loading) { // the case of the placeholder's shape, fitted in the item's place
-		SDL_Surface* ph = placeholderCase(e, dpToPx(c->left ? w : c->slot.g.w), dpToPx(h));
+	} else if (!loading) { // the case of the placeholder's shape, fitted in the item's place, greying as a box
+		unsigned ph_gen;
+		SDL_Surface* ph = placeholderCase(e, dpToPx(c->left ? w : c->slot.g.w), dpToPx(h), &ph_gen);
 		if (ph)
-			blitCentred(screen, ph, (int)(cx * pd + 0.5f), (int)(cy * pd + 0.5f), scale,
-						(Uint8)(alpha * 255.0f + 0.5f), 255);
+			cutPictureAt(screen, ph, ph_gen, (int)(cx * pd + 0.5f), (int)(cy * pd + 0.5f), scale, alpha, sat);
 	}
 	draw_selected = false;
 }
@@ -2761,8 +2765,12 @@ static void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
 		prefetchTexture(grey, sprites);
 	} else if (!loading) {
 		float w, h;
+		unsigned ph_gen;
 		cutSize(g, i, &w, &h);
-		prefetchTexture(placeholderCase(e, dpToPx(g->car.left ? w : g->car.slot.g.w), dpToPx(h)), sprites);
+		SDL_Surface* ph = placeholderCase(e, dpToPx(g->car.left ? w : g->car.slot.g.w), dpToPx(h), &ph_gen);
+		prefetchTexture(ph, sprites);
+		if (ph && Car_unselectedGreys(CFG_getUnselectedArt(), true))
+			prefetchTexture(HomeArt_drained(ph, ph_gen, HOMEART_GREY_LEVEL), sprites);
 	}
 }
 
@@ -2838,9 +2846,10 @@ void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, i
 		float aw = (float)(s->w - 2 * ox);
 		cutPictureAt(screen, s, gen, cx, cy, aw > 0 ? scale * w * pxPerDp() / aw : scale, alpha, sat);
 	} else if (!loading) { // the case of the placeholder's shape, fitted in the slot's width at its drawn height
-		SDL_Surface* ph = placeholderCase(e, g->full_w, dpToPx(h));
+		unsigned ph_gen;
+		SDL_Surface* ph = placeholderCase(e, g->full_w, dpToPx(h), &ph_gen);
 		if (ph)
-			blitCentred(screen, ph, cx, cy, scale, (Uint8)(alpha * 255.0f + 0.5f), 255);
+			cutPictureAt(screen, ph, ph_gen, cx, cy, scale, alpha, sat);
 	}
 	draw_selected = false;
 }
@@ -2865,8 +2874,12 @@ void RowView_prefetchStackItem(const RowGeo* g, int i) {
 		prefetchTexture(greys ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL, sprites);
 	} else if (!loading) {
 		float w, h;
+		unsigned ph_gen;
 		stackCutSize(g, i, &w, &h);
-		prefetchTexture(placeholderCase(e, g->full_w, dpToPx(h)), sprites);
+		SDL_Surface* ph = placeholderCase(e, g->full_w, dpToPx(h), &ph_gen);
+		prefetchTexture(ph, sprites);
+		if (ph && Car_unselectedGreys(CFG_getUnselectedArt(), true))
+			prefetchTexture(HomeArt_drained(ph, ph_gen, HOMEART_GREY_LEVEL), sprites);
 	}
 }
 

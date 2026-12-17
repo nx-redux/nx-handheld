@@ -73,6 +73,8 @@
 #include "placeholder_art.h"
 #include "recents.h"
 #include "rowview.h" // RowView_hasPicture, RowView_placeholderCase
+#include "stack_model.h"
+#include "stackview.h" // StackView_edgeFadeBegin
 #include "ui_accent.h"
 #include "ui_font.h"
 #include "ui_list.h"
@@ -1782,7 +1784,8 @@ static int cardTextH(float size) {
 
 // This month: its title, the month's days 7 a row from the 1st (across under the title on a square card, its bottom
 // fading under the text; on a landscape card on the right, centred top to bottom), the month's time and the
-// achievements bottom-left. Selected (lit), the played days and today in the accent. Never greyed.
+// achievements bottom-left. Selected (lit), the played days and today in the accent. Its days keep their look
+// whatever Appearance > Unselected art says (a cut-out row greys the card as a whole, as its boxes).
 static void composeMonth(SDL_Surface* s, int w, int h, bool lit) {
 	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
 	HomeStats st;
@@ -2716,7 +2719,12 @@ typedef struct {
 	CarLeft lp;					 // left-anchored
 	float reach;				 // steps out an item draws
 	int full_w, full_h;			 // px: the selected card, or the room a cut-out is fitted into
-	float extent[HOMECAR_MAX];	 // cut-outs: each item's width at full size
+	float extent[HOMECAR_MAX];	 // cut-outs: each item's width at full size (stood on end: its height)
+	// Orientation Vertical left / right: the row stood on end at one side, the caption beside it (stack_model.h)
+	bool vert, right; // right: Vertical right, mirrored (the caption's text against the stack)
+	StackGeom sg;
+	StackSizes ss;
+	float body_top, body_h; // the stack's body: the box between the rows it is clipped to
 } CarGeo;
 static CarGeo cg;
 
@@ -2732,6 +2740,38 @@ static void carSurfacesFree(void) {
 	car_edge = NULL;
 }
 
+// The Carousel's body under the top row (px): down to the bottom bar, or without it to where the page ends (the
+// empty-row edge over the screen's edge, less the page's own bottom gap). Its items are clipped to it.
+static int carBodyH(SDL_Surface* dst) {
+	int bar_h = barPx();
+	return dst->h - bar_h - (bottomRow() ? bar_h : NX_DP(NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP));
+}
+
+// Stood on end: the stack by Home's Art type (the cards, a Wheel's or a Mix's slot, or the box art's) at the left or,
+// Vertical right, mirrored, centred in the body it is clipped to.
+static void carStackGeo(SDL_Surface* dst) {
+	float pd = pxPerDp();
+	bool right = CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT;
+	cg.right = right;
+	cg.left = false;
+	cg.text = Car_stackText();
+	cg.body_top = barPx() / pd;
+	cg.body_h = carBodyH(dst) / pd;
+	if (cg.cut) {
+		cg.aspect = Cut_kindAspect(cg.art);
+		cg.sg = cg.art == CAROUSEL_ART_WHEEL
+					? Stack_wheelGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, right)
+					: Stack_boxGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.art == CAROUSEL_ART_MIX, right);
+	} else {
+		cg.aspect = Car_cardAspect(cg.art);
+		cg.sg = Stack_carouselGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.aspect, right);
+	}
+	cg.ss = (StackSizes){cg.sg.w, cg.sg.h, cg.sg.scale, cg.sg.gap, 0};
+	cg.reach = STACK_HIDE_D;
+	cg.full_w = dpPx(cg.sg.w);
+	cg.full_h = dpPx(cg.sg.h);
+}
+
 static void carGeo(SDL_Surface* dst) {
 	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
 	float pd = pxPerDp();
@@ -2741,9 +2781,14 @@ static void carGeo(SDL_Surface* dst) {
 		memset(car_aspect, 0, sizeof(car_aspect));
 		car_aspect_art = cg.art;
 	}
-	cg.left = prof.carousel_left_anchored;
 	cg.box = dst->h / pd - 2 * BAR_DP; // between the top row and the bottom row, as a game list's
 	cg.body_w = dst->w / pd;
+	cg.vert = CFG_getHomeOrient3() != MENU_ORIENT3_HORIZONTAL;
+	if (cg.vert) {
+		carStackGeo(dst);
+		return;
+	}
+	cg.left = prof.carousel_left_anchored;
 	cg.text = cg.left ? Car_leftText() : Car_centredText(prof.small_screen);
 	cg.name_h = CarDraw_lineH(cg.text.name_dp, true);
 	cg.row_h = CarDraw_lineH(cg.text.info_dp, false);
@@ -2873,13 +2918,14 @@ static void looksDraw(SDL_Surface* dst, const CarLooks* k, SDL_Rect r, float alp
 // Home's card i in its looks at w x h px (the card's full size): This month plain then lit; Pick a game one look; All
 // games and Most played their grey level with the bottom row focused, then with the row focused, then in colour as
 // it lights (homeArtTint: Greyscale greys every unselected one, Row focus the row's while the bottom row holds the
-// focus).
+// focus). *base (NULL: not wanted): the first look's grey level.
 static void carCardLooks(int i, int w, int h, CarLooks* k, int* base) {
 	CardKind kind = carCardKind(i);
 	float rf = rowFocus(), lit = CarLit_of(&car_lit, i) * rf;
 	int mode = CFG_getUnselectedArt();
 	k->n = 0;
-	*base = 0;
+	if (base)
+		*base = 0;
 	if (kind == CARD_WELCOME) {
 		looksPush(k, cachedCard(kind, -1, w, h, 0), 1.0f);
 	} else if (kind == CARD_MONTH) {
@@ -2888,7 +2934,8 @@ static void carCardLooks(int i, int w, int h, CarLooks* k, int* base) {
 			looksPush(k, cachedCard(kind, -1, w, h, 1), lit);
 	} else {
 		int bar_lvl = HomeGrid_artLevel(mode, false, false), row_lvl = HomeGrid_artLevel(mode, false, true);
-		*base = bar_lvl;
+		if (base)
+			*base = bar_lvl;
 		looksPush(k, cachedCard(kind, -1, w, h, bar_lvl), 1.0f);
 		if (row_lvl != bar_lvl && rf > 0.004f)
 			looksPush(k, cachedCard(kind, -1, w, h, row_lvl), rf);
@@ -2942,8 +2989,7 @@ static HomeArtState carCardPicture(int i, SDL_Surface** pic, SDL_Surface** grey)
 static void carDrawCard(SDL_Surface* dst, int i, SDL_Rect r, float alpha, float dim) {
 	CarLooks k = {0};
 	if (carIsCard(i)) {
-		int base;
-		carCardLooks(i, cg.full_w, cg.full_h, &k, &base);
+		carCardLooks(i, cg.full_w, cg.full_h, &k, NULL);
 		looksDraw(dst, &k, r, alpha, (Uint8)(dim * 255.0f + 0.5f));
 		return;
 	}
@@ -3022,11 +3068,21 @@ static float carCutAspect(int i) {
 	return car_aspect[i] > 0 ? car_aspect[i] : cg.aspect;
 }
 
+// A stat card in a Wheel stack: a Landscape card as wide as the slot, not one fitted in the short logo slot, which
+// would leave its words too small to read; it reaches past the slot and is never greyed (a text card).
+static bool carStackWheelCard(int i) {
+	return cg.vert && cg.art == CAROUSEL_ART_WHEEL && carIsCard(i);
+}
+
 // Item i's size at full size (dp): its picture fitted whole in the slot (the slot's height), Home's card its shape in
-// the slot; left-anchored, its place of its own shape.
+// the slot; left-anchored, its place of its own shape; stood on end, fitted whole in the stack's slot (a Wheel
+// stack's card as wide as the slot).
 static void carCutSize(int i, float* w, float* h) {
 	float a = carCutAspect(i);
-	if (cg.left)
+	if (cg.vert) {
+		*w = carStackWheelCard(i) ? cg.sg.w : Cut_drawnW(cg.sg.w, cg.sg.h, a);
+		*h = *w / a;
+	} else if (cg.left)
 		CarLeft_cutOutSize(&cg.lp, a, w, h);
 	else if (carIsCard(i))
 		Car_cardInRoom(cg.slot.g.w, cg.slot.g.h, a, w, h);
@@ -3090,28 +3146,19 @@ static float carCutColour(float d) {
 	return rf * (carGreys(false) ? sat : 1.0f) + (1.0f - rf) * (carGreys(true) ? sat : 1.0f);
 }
 
-// Cut-out item i, index - pos steps out, at the selected slot's top sel_top: its picture (or the placeholder case, or
-// Home's card) in its place, scaled and faded; a game's colour fading out toward its grey copy as it leaves the
-// selection while its row greys.
-static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
-	if (!carCutInView(i, pos))
-		return;
-	float pd = pxPerDp(), d = (float)i - pos;
-	float w, h, scale, alpha, cx, cy; // dp: the item's place and its centre
-	carCutSize(i, &w, &h);
-	if (cg.left) {
-		scale = CarLeft_scale(&cg.lp, d);
-		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
-		cx = CarLeft_cutOutLeft(&cg.lp, i, pos, cg.extent, car_n) + w * scale / 2;
-		cy = BAR_DP + CarLeft_cutOutTop(&cg.lp, d, h) + h * scale / 2;
-	} else {
-		alpha = Cut_alpha(d, cg.reach);
-		scale = Car_sideScale(&cg.slot.g, fabsf(d));
-		cx = cg.body_w / 2 + Cut_dx(&cg.slot.g, i, pos, cg.extent, car_n);
-		// every item stepped down from the selection as the cards are, from the slot's centre
-		cy = BAR_DP + Car_sideTop(sel_top, cg.slot.row_h, scale) + cg.slot.row_h / 2;
-	}
-	float colour = carCutColour(d);
+// The width a game's placeholder case is fitted in, its place w dp wide: that place left-anchored, else the slot's.
+static float carCaseRoomW(float w) {
+	if (cg.vert)
+		return cg.sg.w;
+	return cg.left ? w : cg.slot.g.w;
+}
+
+// Cut-out item i in its place w x h dp (at full size) centred on (cx, cy) dp at scale and alpha: its picture (or the
+// placeholder case, or Home's card), colour how much of its colour shows over its grey copy (as it leaves the
+// selection while its row greys). floor_h: a wheel set on the floor of a slot that tall (0: centred).
+static void carCutAt(SDL_Surface* dst, int i, float w, float h, float floor_h, float cx, float cy, float scale,
+					 float alpha, float colour) {
+	float pd = pxPerDp();
 	if (carIsCard(i)) { // greying with the boxes: its colour looks over the whole card in greyscale
 		int fw = dpPx(w), fh = dpPx(h), dw = (int)(fw * scale + 0.5f), dh = (int)(fh * scale + 0.5f), base;
 		SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)(cy * pd + 0.5f) - dh / 2, dw, dh};
@@ -3127,28 +3174,51 @@ static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
 	int ox, oy, drawn;
 	bool loading;
 	SDL_Surface* s = carBoxart(i, &gen, &ox, &oy, &drawn, &loading);
+	float k = scale, floor_dy = 0; // the drawn size over the surface's
 	if (s) {
-		float aw = (float)(s->w - 2 * ox), floor_dy = 0;
+		float aw = (float)(s->w - 2 * ox);
 		// a wheel on the slot's floor, so its caption is the row's gap away whatever its shape
-		if (!cg.left && drawn == CAROUSEL_ART_WHEEL)
-			floor_dy = (cg.slot.g.h - (s->h - 2 * oy) / pd) / 2;
-		float k = aw > 0 ? scale * w * pd / aw : scale; // drawn at its place's width
-		int dw = (int)(s->w * k + 0.5f), dh = (int)(s->h * k + 0.5f);
-		SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)((cy + floor_dy * scale) * pd + 0.5f) - dh / 2, dw, dh};
-		SDL_Surface* grey = colour < 1.0f ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL;
-		CarLooks looks = {0};
-		looksPush(&looks, grey ? grey : s, 1.0f);
-		looksPush(&looks, s, colour);
-		looksDraw(dst, &looks, r, alpha, 0);
-	} else if (!loading) { // the case of the placeholder's shape, fitted in the item's place
+		if (floor_h > 0 && drawn == CAROUSEL_ART_WHEEL)
+			floor_dy = (floor_h - (s->h - 2 * oy) / pd) / 2;
+		if (aw > 0)
+			k = scale * w * pd / aw; // drawn at its place's width
+	} else if (!loading) {
+		// the case of the placeholder's shape, fitted in the item's place, greying as a box
 		Entry* e = carEntry(i);
-		SDL_Surface* ph = e ? RowView_placeholderCase(e->path, dpPx(cg.left ? w : cg.slot.g.w), dpPx(h)) : NULL;
-		if (ph) {
-			int dw = (int)(ph->w * scale + 0.5f), dh = (int)(ph->h * scale + 0.5f);
-			carLayer(dst, ph, (SDL_Rect){(int)(cx * pd + 0.5f) - dw / 2, (int)(cy * pd + 0.5f) - dh / 2, dw, dh},
-					 (int)(alpha * 255.0f + 0.5f), 0);
-		}
+		s = e ? RowView_placeholderCase(e->path, dpPx(carCaseRoomW(w)), dpPx(h), &gen) : NULL;
 	}
+	if (!s)
+		return;
+	int dw = (int)(s->w * k + 0.5f), dh = (int)(s->h * k + 0.5f);
+	SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)((cy + floor_dy * scale) * pd + 0.5f) - dh / 2, dw, dh};
+	SDL_Surface* grey = colour < 1.0f ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL;
+	CarLooks looks = {0};
+	looksPush(&looks, grey ? grey : s, 1.0f);
+	looksPush(&looks, s, colour);
+	looksDraw(dst, &looks, r, alpha, 0);
+}
+
+// Cut-out item i, index - pos steps out, at the selected slot's top sel_top: its picture in its place, scaled and
+// faded (carCutAt).
+static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
+	if (!carCutInView(i, pos))
+		return;
+	float d = (float)i - pos;
+	float w, h, scale, alpha, cx, cy; // dp: the item's place and its centre
+	carCutSize(i, &w, &h);
+	if (cg.left) {
+		scale = CarLeft_scale(&cg.lp, d);
+		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
+		cx = CarLeft_cutOutLeft(&cg.lp, i, pos, cg.extent, car_n) + w * scale / 2;
+		cy = BAR_DP + CarLeft_cutOutTop(&cg.lp, d, h) + h * scale / 2;
+	} else {
+		alpha = Cut_alpha(d, cg.reach);
+		scale = Car_sideScale(&cg.slot.g, fabsf(d));
+		cx = cg.body_w / 2 + Cut_dx(&cg.slot.g, i, pos, cg.extent, car_n);
+		// every item stepped down from the selection as the cards are, from the slot's centre
+		cy = BAR_DP + Car_sideTop(sel_top, cg.slot.row_h, scale) + cg.slot.row_h / 2;
+	}
+	carCutAt(dst, i, w, h, cg.left ? 0 : cg.slot.g.h, cx, cy, scale, alpha, carCutColour(d));
 }
 
 // The edge fades over the cut-outs: centred, both sides always, over every item's band; left-anchored, over the side
@@ -3183,8 +3253,18 @@ static bool shelfReasonHasTime(int ref) {
 	return shelf == HOME_SHELF_MOST_PLAYED || shelf == HOME_SHELF_PICK_UP;
 }
 
+#define CAR_STACK_NAME_LINES 3 // the column beside a stack has the height for a long name
+
+// Whether the Backdrop picture shows behind item i once it is selected (a game's, Layouts > Home > Backdrop on): its
+// caption's text shadow, the same made ahead for a neighbour as drawn once it is the selection.
+static bool carPictureFor(int i) {
+	return CFG_getHomeCarouselBackdrop() && !carIsCard(i) && carEntry(i);
+}
+
 // Item i's caption: its console over its name (Layouts > Home > Page title > Console), its name, then why it is on
 // Home with the game's facts by Home's Info toggles as rows (the reason the one row kept when there is room for one).
+// Stood on end, beside the stack: the name in up to CAR_STACK_NAME_LINES lines and every row, in the column from the
+// stack's caption edge, its text against the stack, shadowed over a cut-out stack's picture side as a game list's.
 // beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game info
 // asked behind the selection's).
 static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
@@ -3216,20 +3296,32 @@ static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	}
 	CarRows all;
 	CarCap_rows(lines, nl, &all);
-	CarCap_cut(&all, line, nline, cg.left ? cg.lp.caption_rows : cg.rows, &out->rows);
+	if (cg.vert)
+		out->rows = all;
+	else
+		CarCap_cut(&all, line, nline, cg.left ? cg.lp.caption_rows : cg.rows, &out->rows);
 	bool beside = cg.left && !cg.lp.under;
+	int w = beside ? screen_w - dpPx(NX_EDGE_DP) - dpPx(beside_left) : screen_w - 2 * dpPx(NX_EDGE_DP);
+	int name_lines = beside ? cg.lp.name_lines : 1;
+	CarAlign align = cg.left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE;
+	if (cg.vert) {
+		float pd = pxPerDp();
+		w = Stack_round((cg.body_w - cg.sg.cap_right) * pd) - Stack_round(cg.sg.cap_x * pd);
+		name_lines = CAR_STACK_NAME_LINES;
+		align = cg.right ? CAR_ALIGN_END : CAR_ALIGN_START;
+	}
 	out->spec = (CarCaptionSpec){
 		.path = path ? path : out->name,
 		.over = out->over,
 		.over_room = CFG_getHomeTitleConsole(), // the name stays put on the cards with no console
 		.name = out->name,
-		.name_lines = beside ? cg.lp.name_lines : 1,
+		.name_lines = name_lines,
 		.rows = &out->rows,
 		.name_dp = cg.text.name_dp,
 		.info_dp = cg.text.info_dp,
-		.w = beside ? screen_w - dpPx(NX_EDGE_DP) - dpPx(beside_left) : screen_w - 2 * dpPx(NX_EDGE_DP),
-		.align = cg.left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE,
-		.shadow = pic_shown, // readable over the Backdrop picture
+		.w = w,
+		.align = align,
+		.shadow = cg.vert ? cg.cut : carPictureFor(i), // readable over the Backdrop picture
 	};
 }
 
@@ -3292,7 +3384,7 @@ static int carItemLooks(int i, SDL_Surface* out[4]) {
 		carCardLooks(i, fw, fh, &k, &base);
 		for (int j = 0; j < k.n; j++)
 			out[n++] = k.s[j];
-		if (cg.cut && (carGreys(true) || carGreys(false)))
+		if (cg.cut && !carStackWheelCard(i) && (carGreys(true) || carGreys(false)))
 			out[n++] = cachedCard(carCardKind(i), -1, fw, fh, base | CARD_LOOK_GREY);
 		return n;
 	}
@@ -3301,6 +3393,12 @@ static int carItemLooks(int i, SDL_Surface* out[4]) {
 		int ox, oy, drawn;
 		bool loading;
 		SDL_Surface* s = carBoxart(i, &gen, &ox, &oy, &drawn, &loading);
+		if (!s && !loading) { // its placeholder case
+			Entry* e = carEntry(i);
+			float w, h;
+			carCutSize(i, &w, &h);
+			s = e ? RowView_placeholderCase(e->path, dpPx(carCaseRoomW(w)), dpPx(h), &gen) : NULL;
+		}
 		if (s) {
 			out[n++] = s;
 			if (carGreys(true) || carGreys(false))
@@ -3364,18 +3462,13 @@ static bool carWarmCaptions(SDL_Surface* dst) {
 	return false;
 }
 
-// The row: its items far to near (the selection lands on top), the edge fades, the caption.
-static void carRender(SDL_Surface* dst) {
-	if (car_n <= 0)
-		return;
-	carGeo(dst);
-	float pos = currentPos();
-	CarLit_select(&car_lit, car_sel, car_snap);
+// The row: its items far to near (the selection lands on top), the edge fades, the caption; first..last: the items
+// within reach.
+static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 	if (cg.cut) { // the pictures in view asked for first: a shape that became known places them this frame
 		carCutLayout();
-		int first, last;
-		Car_window(pos, car_n, cg.reach, &first, &last);
-		for (int i = first; i <= last; i++) {
+		Car_window(pos, car_n, cg.reach, first, last);
+		for (int i = *first; i <= *last; i++) {
 			unsigned gen;
 			int ox, oy, drawn;
 			bool loading;
@@ -3396,9 +3489,9 @@ static void carRender(SDL_Surface* dst) {
 		else
 			shift = Car_shift(&cg.place, CarGlide_value(&car_glide));
 	}
-	int first, last, order[CAR_ORDER_MAX];
-	Car_window(pos, car_n, cg.reach, &first, &last);
-	int count = Car_farToNear(pos, first, last, order, CAR_ORDER_MAX);
+	int order[CAR_ORDER_MAX];
+	Car_window(pos, car_n, cg.reach, first, last);
+	int count = Car_farToNear(pos, *first, *last, order, CAR_ORDER_MAX);
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
 		if (cg.cut) {
@@ -3417,6 +3510,188 @@ static void carRender(SDL_Surface* dst) {
 		carCardFades(dst, pos, shift);
 		carDrawCaption(dst, &cap, cg.place.caption_top + shift, beside_left);
 	}
+}
+
+///////////////////////////////////////
+// The Carousel stood on end (Orientation Vertical left / right)
+//
+// A game list's stack (stack_model.c, as stackview.c draws theirs) with Home's items: cards one size, placed as
+// Stack_item steps them; cut-outs each fitted whole in the slot and spaced by their drawn heights (the gap between the
+// edges the eye sees), Home's cards square (in a Wheel stack a Landscape card as wide as the slot). Clipped to the body
+// between the rows, fading at its ends into the picture or black; the rows' grounds fade over those ends while an item
+// lies past them.
+
+#define CAR_STACK_ORDER_MAX (2 * (STACK_MAX_STEPS + 1) + 1) // the window: the reach is at most STACK_MAX_STEPS + 1
+
+// Item i's centre from the selection's (dp), any index, with the stack at *(float*)at: a cut-out by the drawn heights,
+// else (and past either end) by the slot.
+static float carStackDy(int i, void* at) {
+	float pos = *(const float*)at;
+	if (cg.cut && i >= 0 && i < car_n) {
+		CarGeom g = {cg.ss.item_h, cg.ss.item_w, cg.ss.scale, cg.ss.gap, 1.0f}; // the cut-out row's spacing on end
+		return Cut_dx(&g, i, pos, cg.extent, car_n);
+	}
+	return Stack_item(&cg.ss, (float)i, pos).dy;
+}
+
+// The reach at pos (Stack_steps over the body) and the items within it with any of them in the body (last < first:
+// none).
+static void carStackRange(float pos, int* first, int* last) {
+	float sel_y = Stack_selectionY(cg.body_h, 0);
+	cg.reach = Stack_steps(&cg.ss, car_n, pos, sel_y, 0, cg.body_h, carStackDy, &pos);
+	Car_window(pos, car_n, cg.reach, first, last);
+	for (int end = 0; end < 2; end++) {
+		while (*first <= *last) {
+			int i = end == 0 ? *first : *last;
+			float h = cg.cut ? cg.extent[i] : cg.ss.item_h;
+			float cy = sel_y + carStackDy(i, &pos), half = h * Stack_item(&cg.ss, (float)i, pos).scale / 2;
+			if (cy + half > 0 && cy - half < cg.body_h)
+				break;
+			if (end == 0)
+				(*first)++;
+			else
+				(*last)--;
+		}
+	}
+}
+
+// Every cut-out's height at full size, as its shape is known now.
+static void carStackHeights(void) {
+	for (int i = 0; i < car_n; i++) {
+		float w;
+		carCutSize(i, &w, &cg.extent[i]);
+	}
+}
+
+// The frame's places at pos: a cut-out stack's heights (the pictures in view asked for first, so a shape that became
+// known places them this frame), the reach and the items in view.
+static void carStackLayout(float pos, int* first, int* last) {
+	if (cg.cut)
+		carStackHeights();
+	carStackRange(pos, first, last);
+	if (!cg.cut)
+		return;
+	for (int i = *first; i <= *last; i++) {
+		unsigned gen;
+		int ox, oy, drawn;
+		bool loading;
+		if (!carIsCard(i))
+			carBoxart(i, &gen, &ox, &oy, &drawn, &loading);
+	}
+	carStackHeights();
+	carStackRange(pos, first, last);
+}
+
+// The rows' grounds over the stack's ends, rows [top, bottom) px: from the rows' ground (CarPicture_rowAlpha) to
+// clear over STACK_EDGE_FADE_DP on a smoothstep under the top row while an item lies above the selection, and from
+// clear to it over the bottom row's top while one follows. GPU sprites (a 1-px-wide strip per end stretched across
+// the screen, made again as the ground eases) in sprite mode, else into the screen.
+static void carStackGrounds(SDL_Surface* dst, int top, int bottom) {
+	static SDL_Surface* strips[2]; // top, bottom
+	static int strip_band = -1, strip_ground = -1;
+	int band = dpPx(STACK_EDGE_FADE_DP);
+	if (band > (bottom - top) / 2)
+		band = (bottom - top) / 2;
+	if (band <= 0)
+		return;
+	Uint8 rows[2][256]; // each band row's alpha, the top band's dark at its top
+	if (band > 256)
+		band = 256;
+	Uint8 ground = CarPicture_rowAlpha();
+	float span = (float)(band > 1 ? band - 1 : 1);
+	for (int r = 0; r < band; r++) {
+		rows[0][r] = (Uint8)(UI_smoothFadeAlpha(ground / 255.0f, (band - 1 - r) / span) * 255.0f + 0.5f);
+		rows[1][r] = (Uint8)(UI_smoothFadeAlpha(ground / 255.0f, r / span) * 255.0f + 0.5f);
+	}
+	if (car_sprites && (band != strip_band || ground != strip_ground)) {
+		strip_band = strip_ground = -1;
+		for (int k = 0; k < 2; k++) {
+			GFX_freeSurfaceAndTexture(strips[k]);
+			strips[k] = SDL_CreateRGBSurfaceWithFormat(0, 1, band, 32, SDL_PIXELFORMAT_ARGB8888);
+			if (!strips[k])
+				continue;
+			SDL_SetSurfaceBlendMode(strips[k], SDL_BLENDMODE_BLEND);
+			for (int r = 0; r < band; r++)
+				*(Uint32*)((Uint8*)strips[k]->pixels + r * strips[k]->pitch) = (Uint32)rows[k][r] << 24;
+		}
+		if (strips[0] && strips[1])
+			strip_band = band, strip_ground = ground;
+	}
+	bool past[2] = {car_sel > 0, car_sel < car_n - 1};
+	int y[2] = {top, bottom - band};
+	SDL_Rect clip = {0, top, dst->w, bottom - top};
+	for (int k = 0; k < 2; k++) {
+		if (!past[k])
+			continue;
+		if (!car_sprites) {
+			for (int r = 0; r < band; r++)
+				if (rows[k][r])
+					UI_dimRect(dst, &(SDL_Rect){0, y[k] + r, dst->w, 1}, rows[k][r]);
+			continue;
+		}
+		SDL_Texture* t = strip_band == band && strips[k] ? PLAT_textureForSurface(strips[k]) : NULL;
+		if (t)
+			PLAT_spriteAdd(t, NULL, &(SDL_Rect){0, y[k], dst->w, band}, 255, &clip);
+	}
+}
+
+// Stood on end: the items far to near (the selection lands on top) and the caption beside the selection, centred on
+// it in the body, fading at the body's ends, then the rows' grounds over them; first..last: the items within reach.
+static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
+	float pd = pxPerDp();
+	int top = barPx(), h = carBodyH(dst);
+	carStackLayout(pos, first, last);
+	StackView_edgeFadeBegin(dst, top, h, pic_shown, car_sprites);
+	int order[CAR_STACK_ORDER_MAX];
+	int count = Car_farToNear(pos, *first, *last, order, CAR_STACK_ORDER_MAX);
+	float sel_y = cg.body_top + Stack_selectionY(cg.body_h, 0); // dp from the screen's top
+	for (int j = 0; j < count; j++) {
+		int i = order[j];
+		float d = (float)i - pos, scale = Stack_item(&cg.ss, (float)i, pos).scale;
+		float cy = sel_y + carStackDy(i, &pos);
+		if (cg.cut) {
+			float a = Cut_alpha(d, cg.reach), w, ih;
+			carCutSize(i, &w, &ih);
+			if (a > 0)
+				carCutAt(dst, i, w, ih, 0, cg.sg.cx, cy, scale, a, carStackWheelCard(i) ? 1.0f : carCutColour(d));
+			continue;
+		}
+		float a = Stack_cardAlpha(d, cg.reach);
+		if (!(a > 0))
+			continue;
+		float w = cg.sg.w * scale * pd, ih = cg.sg.h * scale * pd;
+		SDL_Rect r = {Stack_round(cg.sg.cx * pd - w / 2), Stack_round(cy * pd - ih / 2), (int)(w + 0.5f),
+					  (int)(ih + 0.5f)};
+		carDrawCard(dst, i, r, a, 0.0f); // no black layer: the unlit ones grey instead (Appearance > Unselected art)
+	}
+	CarCaption cap;
+	carCaption(car_sel, 0, dst->w, false, &cap);
+	int ch = 0;
+	SDL_Surface* s = CarDraw_caption(&cap.spec, &ch);
+	if (s) {
+		int y = Stack_round(sel_y * pd) - ch / 2; // centred on the selection, kept in the body
+		if (y + ch > top + h)
+			y = top + h - ch;
+		if (y < top)
+			y = top;
+		carLayer(dst, s, (SDL_Rect){Stack_round(cg.sg.cap_x * pd), y, s->w, s->h}, 255, 0);
+	}
+	StackView_edgeFadeEnd(dst);
+	carStackGrounds(dst, top, top + h);
+}
+
+// The Carousel, across or stood on end; at rest, what a step shows next made ahead.
+static void carRender(SDL_Surface* dst) {
+	if (car_n <= 0)
+		return;
+	carGeo(dst);
+	float pos = currentPos();
+	CarLit_select(&car_lit, car_sel, car_snap);
+	int first, last;
+	if (cg.vert)
+		carStackRender(dst, pos, &first, &last);
+	else
+		carRowRender(dst, pos, &first, &last);
 	car_snap = false;
 	if (car_sprites && !slide_tw.active && !CarLit_animating(&car_lit) && !focus_tw.active) {
 		if (carWarmCaptions(dst))
@@ -3813,10 +4088,7 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 		renderHints(dst);
 		return;
 	}
-	int bar_h = barPx();
-	// the Carousel's clip: down to the bottom bar, or without it to where the page ends (the empty-row edge over the
-	// screen's edge, less the page's own bottom gap)
-	int body_h = dst->h - bar_h - (bottomRow() ? bar_h : NX_DP(NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP));
+	int bar_h = barPx(), body_h = carBodyH(dst);
 	// sprites: not under a context menu (it draws on the screen, which they would cover)
 	car_sprites = !ContextMenu_isOpen();
 	car_warming = false;
@@ -3827,6 +4099,10 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 		carRender(dst);
 		SDL_SetClipRect(dst, NULL);
 	}
+	// the bottom row dropped: the rows' ground under the page's end all the same
+	int foot = bar_h + (body_h > 0 ? body_h : 0);
+	if (!bottomRow() && foot < dst->h)
+		UI_dimRect(dst, &(SDL_Rect){0, foot, dst->w, dst->h - foot}, CarPicture_rowAlpha());
 	renderHints(dst);
 }
 
@@ -4129,12 +4405,13 @@ static void carBarFocus(bool on, int place, int i) {
 	readyFocus();
 }
 
-// The Carousel's D-pad (HomeCar_step) over its row and the bottom row's places after it: along the row, into the
-// bottom row and back on a fresh press (a held key stops at the row it is on), past an end the next tab on a fresh
-// press.
+// The Carousel's D-pad (HomeCar_step) over its row and the bottom row's places after it: along the row (stood on end:
+// UP / DOWN along the stack, DOWN past its end to the first tool), into the bottom row and back on a fresh press (a
+// held key stops at the row it is on), past an end the next tab on a fresh press.
 static void carMove(HomeDir dir, bool fresh, bool* dirty) {
 	int index = bar_focus ? car_n + bar_place : car_sel;
-	HomeCarMove m = HomeCar_step(index, car_n, dir, car_n, car_n + bar.n - 1, car_sel, false);
+	bool vertical = CFG_getHomeOrient3() != MENU_ORIENT3_HORIZONTAL;
+	HomeCarMove m = HomeCar_step(index, car_n, dir, car_n, car_n + bar.n - 1, car_sel, vertical);
 	if (m.act == HOMECAR_SWITCH_TAB) {
 		if (fresh)
 			GameList_switchTab(m.dir, dirty);

@@ -347,36 +347,30 @@ static EdgeFade edgeFadeGeo(SDL_Surface* screen, const StackGeo* sg) {
 	return f;
 }
 
-static void edgeFade(SDL_Surface* screen, const StackGeo* sg) {
-	if (RowView_hasPicture())
-		return;
-	float pd = pxPerDp();
-	EdgeFade f = edgeFadeGeo(screen, sg);
-	for (int r = 0; r < f.band; r++) {
-		float a = Stack_edgeAlpha((r + 0.5f) / pd, sg->vis_h / pd, STACK_EDGE_FADE_DP);
-		Uint8 dim = (Uint8)((1.0f - a) * 255.0f + 0.5f);
-		if (dim == 0)
-			continue;
-		UI_dimRect(screen, &(SDL_Rect){f.where[0].x, f.where[0].y + r, f.where[0].w, 1}, dim);
-		UI_dimRect(screen, &(SDL_Rect){f.where[1].x, f.where[1].y + f.band - 1 - r, f.where[1].w, 1}, dim);
-	}
-}
-
-// edgeFade as two GPU sprites (sprite mode): black at the same per-row alpha, in a 1-px-wide strip per edge stretched
-// across its width, made once per band and visible height.
-static void edgeFadeSprites(SDL_Surface* screen, const StackGeo* sg) {
+// The fade to black over f's bands of a visible area vis_h px tall from vis_top: into the screen, or as GPU sprites
+// (sprite mode) at the same per-row alpha, a 1-px-wide strip per edge stretched across its width, made once per band
+// and visible height.
+static void fadeToBlack(SDL_Surface* screen, const EdgeFade* f, int vis_top, int vis_h, bool sprites) {
 	static SDL_Surface* strips[2]; // top, bottom
 	static int strip_band = -1, strip_vis = -1;
-	if (RowView_hasPicture())
-		return; // never over the picture (as edgeFade)
 	float pd = pxPerDp();
-	EdgeFade f = edgeFadeGeo(screen, sg);
-	if (f.band <= 0)
+	if (!sprites) {
+		for (int r = 0; r < f->band; r++) {
+			float a = Stack_edgeAlpha((r + 0.5f) / pd, vis_h / pd, STACK_EDGE_FADE_DP);
+			Uint8 dim = (Uint8)((1.0f - a) * 255.0f + 0.5f);
+			if (dim == 0)
+				continue;
+			UI_dimRect(screen, &(SDL_Rect){f->where[0].x, f->where[0].y + r, f->where[0].w, 1}, dim);
+			UI_dimRect(screen, &(SDL_Rect){f->where[1].x, f->where[1].y + f->band - 1 - r, f->where[1].w, 1}, dim);
+		}
 		return;
-	if (f.band != strip_band || sg->vis_h != strip_vis) {
+	}
+	if (f->band <= 0)
+		return;
+	if (f->band != strip_band || vis_h != strip_vis) {
 		for (int k = 0; k < 2; k++) {
 			GFX_freeSurfaceAndTexture(strips[k]);
-			strips[k] = SDL_CreateRGBSurfaceWithFormat(0, 1, f.band, 32, SDL_PIXELFORMAT_ARGB8888);
+			strips[k] = SDL_CreateRGBSurfaceWithFormat(0, 1, f->band, 32, SDL_PIXELFORMAT_ARGB8888);
 		}
 		if (!strips[0] || !strips[1]) { // out of memory: neither (a later frame tries again), never one unfilled
 			for (int k = 0; k < 2; k++) {
@@ -386,20 +380,28 @@ static void edgeFadeSprites(SDL_Surface* screen, const StackGeo* sg) {
 			strip_band = strip_vis = -1;
 			return;
 		}
-		strip_band = f.band, strip_vis = sg->vis_h;
-		for (int r = 0; r < f.band; r++) {
-			float a = Stack_edgeAlpha((r + 0.5f) / pd, sg->vis_h / pd, STACK_EDGE_FADE_DP);
+		strip_band = f->band, strip_vis = vis_h;
+		for (int r = 0; r < f->band; r++) {
+			float a = Stack_edgeAlpha((r + 0.5f) / pd, vis_h / pd, STACK_EDGE_FADE_DP);
 			Uint32 dim = (Uint32)((1.0f - a) * 255.0f + 0.5f);
 			*((Uint32*)((Uint8*)strips[0]->pixels + r * strips[0]->pitch)) = dim << 24;
-			*((Uint32*)((Uint8*)strips[1]->pixels + (f.band - 1 - r) * strips[1]->pitch)) = dim << 24;
+			*((Uint32*)((Uint8*)strips[1]->pixels + (f->band - 1 - r) * strips[1]->pitch)) = dim << 24;
 		}
 	}
-	SDL_Rect clip = {0, sg->vis_top, screen->w, sg->vis_h};
+	SDL_Rect clip = {0, vis_top, screen->w, vis_h};
 	for (int k = 0; k < 2; k++) {
 		SDL_Texture* t = strips[k] ? PLAT_textureForSurface(strips[k]) : NULL;
 		if (t)
-			PLAT_spriteAdd(t, NULL, &f.where[k], 255, &clip);
+			PLAT_spriteAdd(t, NULL, &f->where[k], 255, &clip);
 	}
+}
+
+// The game stack's fade to the black ground (none over the picture: pictureFadeBegin).
+static void edgeFade(SDL_Surface* screen, const StackGeo* sg, bool sprites) {
+	if (RowView_hasPicture())
+		return;
+	EdgeFade f = edgeFadeGeo(screen, sg);
+	fadeToBlack(screen, &f, sg->vis_top, sg->vis_h, sprites);
 }
 
 // Over the Backdrop picture the items and caption fade into the picture's own pixels at the visible area's top and
@@ -412,13 +414,9 @@ static struct {
 	bool on, sprites;
 } pic_fade;
 
-static void pictureFadeBegin(SDL_Surface* screen, const StackGeo* sg, bool sprites) {
+static void fadeIntoBegin(SDL_Surface* screen, const EdgeFade* f, bool sprites) {
 	pic_fade.on = false;
-	if (!RowView_hasPicture())
-		return;
-	pic_fade.f = edgeFadeGeo(screen, sg);
-	pic_fade.f.where[0].x = pic_fade.f.where[1].x = 0; // the items fade alone, so across the whole width
-	pic_fade.f.where[0].w = pic_fade.f.where[1].w = screen->w;
+	pic_fade.f = *f;
 	pic_fade.sprites = sprites;
 	if (pic_fade.f.band <= 0)
 		return;
@@ -444,6 +442,16 @@ static void pictureFadeBegin(SDL_Surface* screen, const StackGeo* sg, bool sprit
 				   (size_t)r.w * 4);
 	}
 	pic_fade.on = true;
+}
+
+static void pictureFadeBegin(SDL_Surface* screen, const StackGeo* sg, bool sprites) {
+	pic_fade.on = false;
+	if (!RowView_hasPicture())
+		return;
+	EdgeFade f = edgeFadeGeo(screen, sg);
+	f.where[0].x = f.where[1].x = 0; // the items fade alone, so across the whole width
+	f.where[0].w = f.where[1].w = screen->w;
+	fadeIntoBegin(screen, &f, sprites);
 }
 
 static void pictureFadeEnd(SDL_Surface* screen) {
@@ -621,10 +629,7 @@ static void drawGameStack(SDL_Surface* screen, StackGeo* sg, int n, int sel, flo
 	RowView_drawSideCaption(screen, &sg->g, e, RowView_kindFor(sel, e), sg->cap_x, sg->cap_w, sg->g.cy, sg->body_top,
 							sg->body_h, sg->right);
 	pictureFadeEnd(screen);
-	if (sprites)
-		edgeFadeSprites(screen, sg);
-	else
-		edgeFade(screen, sg);
+	edgeFade(screen, sg, sprites);
 }
 
 bool StackView_active(void) {
@@ -679,10 +684,7 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 		RowPlace at = {0, itemCy(sg, &sit) - sg->g.cy, sit.scale, sit.alpha, sit.visible};
 		RowView_drawCount(screen, &sg->g, e, RowView_kindFor(sel, e), sel, &at, snap);
 	}
-	if (sprites)
-		edgeFadeSprites(screen, sg);
-	else
-		edgeFade(screen, sg);
+	edgeFade(screen, sg, sprites);
 }
 
 void StackView_render(SDL_Surface* screen, int lastScreen) {
@@ -825,6 +827,34 @@ bool StackView_animating(void) {
 		pos_from = pos_to;
 	}
 	return sliding;
+}
+
+static struct {
+	EdgeFade f;
+	int top, h;
+	bool picture, sprites;
+} ext_fade;
+
+void StackView_edgeFadeBegin(SDL_Surface* screen, int top, int h, bool picture, bool sprites) {
+	EdgeFade f;
+	f.band = (int)ceilf(STACK_EDGE_FADE_DP * pxPerDp());
+	if (f.band > h / 2)
+		f.band = h / 2;
+	f.where[0] = (SDL_Rect){0, top, screen->w, f.band};
+	f.where[1] = (SDL_Rect){0, top + h - f.band, screen->w, f.band};
+	ext_fade.f = f;
+	ext_fade.top = top, ext_fade.h = h;
+	ext_fade.picture = picture, ext_fade.sprites = sprites;
+	pic_fade.on = false;
+	if (picture)
+		fadeIntoBegin(screen, &f, sprites);
+}
+
+void StackView_edgeFadeEnd(SDL_Surface* screen) {
+	if (ext_fade.picture)
+		pictureFadeEnd(screen);
+	else
+		fadeToBlack(screen, &ext_fade.f, ext_fade.top, ext_fade.h, ext_fade.sprites);
 }
 
 void StackView_quit(void) {
