@@ -20,6 +20,9 @@ typedef struct {
 	// The Minimal's name size in dp: 38 on the Brick Pro and the Smart Pro family; 30 on the Brick, whose band is shorter
 	// than 8 pitches of the regular size, so a short band still shows enough names.
 	float minimal_name_dp;
+	// The Carousel's selected card at the left inset (the Brick only, as its other small-screen layouts): a centred card
+	// with its caption under it would leave the Brick's short box a card too small to read.
+	bool carousel_left_anchored;
 } UILayoutProfile;
 
 static inline UILayoutProfile UILayout_profile(UIDevice d) {
@@ -30,6 +33,7 @@ static inline UILayoutProfile UILayout_profile(UIDevice d) {
 		p.small_screen = true;
 		p.menu_rows_one_column = 9;
 		p.minimal_name_dp = 30;
+		p.carousel_left_anchored = true;
 		break;
 	case UI_DEVICE_BRICKPRO:
 		break;
