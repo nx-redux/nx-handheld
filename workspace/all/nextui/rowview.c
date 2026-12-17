@@ -393,7 +393,7 @@ void RowView_renderExit(SDL_Surface* screen) {
 	if (d <= 0.0f)
 		return;
 	Uint8 a = (Uint8)(d * 255.0f + 0.5f);
-	SDL_Texture* black = game_frame_sprites ? blackTexture() : NULL;
+	SDL_Texture* black = game_frame_sprites ? CarDraw_blackTexture() : NULL;
 	if (black) // sprite mode: black over everything as the last sprite (the screen, its bars included, is under it)
 		PLAT_spriteAdd(black, NULL, &(SDL_Rect){0, 0, screen->w, screen->h}, a, NULL);
 	else
@@ -642,8 +642,6 @@ void RowView_quit(void) {
 	if (stretch_scratch)
 		GFX_freeSurfaceAndTexture(stretch_scratch);
 	stretch_scratch = NULL;
-	GFX_freeSurfaceAndTexture(black_px);
-	black_px = NULL;
 	cardOverlaysClear();
 	cutFree();
 	CarDraw_quit();

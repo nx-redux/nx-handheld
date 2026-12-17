@@ -1,6 +1,7 @@
 // The Carousel's shared drawing: line heights measured in the UI font, the caption composed once per look into a
 // small cache (composing one is several ms on the Brick, so a frame mostly finds it made), the side edge fades as one
-// cached gradient each, and the lit and glide eases.
+// cached gradient each, the 1-px fade strips and the black texture every Carousel's sprites stretch, and the lit and
+// glide eases.
 
 #include "carousel_draw.h"
 
@@ -332,6 +333,46 @@ bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads) {
 }
 
 ///////////////////////////////////////
+// The strips and the black pixel
+
+SDL_Texture* CarStrip_texture(CarStrip* c, int len, bool vertical, const Uint8* alpha, Uint32 key) {
+	if (len <= 0)
+		return NULL;
+	if (!c->s || c->len != len || c->key != key || c->vertical != vertical) {
+		CarStrip_free(c);
+		c->s = SDL_CreateRGBSurfaceWithFormat(0, vertical ? 1 : len, vertical ? len : 1, 32, SDL_PIXELFORMAT_ARGB8888);
+		if (!c->s)
+			return NULL;
+		SDL_SetSurfaceBlendMode(c->s, SDL_BLENDMODE_BLEND);
+		for (int i = 0; i < len; i++) {
+			Uint32* px = vertical ? (Uint32*)((Uint8*)c->s->pixels + i * c->s->pitch) : (Uint32*)c->s->pixels + i;
+			*px = (Uint32)alpha[i] << 24;
+		}
+		c->len = len;
+		c->key = key;
+		c->vertical = vertical;
+	}
+	return PLAT_textureForSurface(c->s);
+}
+
+void CarStrip_free(CarStrip* c) {
+	GFX_freeSurfaceAndTexture(c->s);
+	*c = (CarStrip){0};
+}
+
+static SDL_Surface* black_px = NULL;
+
+SDL_Texture* CarDraw_blackTexture(void) {
+	if (!black_px) {
+		black_px = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_ARGB8888);
+		if (!black_px)
+			return NULL;
+		SDL_FillRect(black_px, NULL, SDL_MapRGBA(black_px->format, 0, 0, 0, 255));
+	}
+	return PLAT_textureForSurface(black_px);
+}
+
+///////////////////////////////////////
 // The edge fades
 //
 // They fade the items into the ground under them: over plain black a black gradient, over the Backdrop picture that
@@ -339,8 +380,8 @@ bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads) {
 
 static struct {
 	int w;
-	Uint8 alpha[256];		   // column i from the screen's edge
-	SDL_Surface *left, *right; // w x 1, black at those alphas (right: mirrored), stretched down by the GPU
+	Uint8 alpha[256];  // column i from the screen's edge
+	CarStrip strip[2]; // left, right: black at those alphas (right: mirrored), stretched down by the GPU
 } fade;
 
 // The picture's edges at the gradient's alpha, per side (left, right), for one band of rows: made again when the
@@ -354,9 +395,8 @@ typedef struct {
 static GroundFade ground_fade[2];
 
 static void fadeFree(void) {
-	GFX_freeSurfaceAndTexture(fade.left);
-	GFX_freeSurfaceAndTexture(fade.right);
-	fade.left = fade.right = NULL;
+	CarStrip_free(&fade.strip[0]);
+	CarStrip_free(&fade.strip[1]);
 	fade.w = 0;
 	for (int i = 0; i < 2; i++)
 		GFX_freeSurfaceAndTexture(ground_fade[i].s);
@@ -375,27 +415,13 @@ int CarDraw_edgeFadeW(int screen_w) {
 static bool fadeFor(int w) {
 	if (w <= 0)
 		return false;
-	if (fade.w == w && fade.left && fade.right)
+	if (fade.w == w)
 		return true;
 	fadeFree();
 	fade.w = w;
 	// black at the edge, clear inside, on one smoothstep: no line where it starts or ends
 	for (int i = 0; i < w; i++)
 		fade.alpha[i] = (Uint8)(UI_smoothFadeAlpha(1.0f, w > 1 ? 1.0f - (float)i / (w - 1) : 1.0f) * 255.0f + 0.5f);
-	fade.left = SDL_CreateRGBSurfaceWithFormat(0, w, 1, 32, SDL_PIXELFORMAT_ARGB8888);
-	fade.right = SDL_CreateRGBSurfaceWithFormat(0, w, 1, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!fade.left || !fade.right) {
-		fadeFree();
-		return false;
-	}
-	Uint32* l = fade.left->pixels;
-	Uint32* r = fade.right->pixels;
-	for (int i = 0; i < w; i++) {
-		l[i] = (Uint32)fade.alpha[i] << 24;
-		r[w - 1 - i] = (Uint32)fade.alpha[i] << 24;
-	}
-	SDL_SetSurfaceBlendMode(fade.left, SDL_BLENDMODE_BLEND);
-	SDL_SetSurfaceBlendMode(fade.right, SDL_BLENDMODE_BLEND);
 	return true;
 }
 
@@ -463,14 +489,14 @@ void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool righ
 			}
 			// (no texture for it: the black gradient, as below)
 		}
-		SDL_Texture* t = sprites ? PLAT_textureForSurface(side == 0 ? fade.left : fade.right) : NULL;
+		Uint8 cols[256]; // the strip's columns from its left
+		for (int i = 0; i < w; i++)
+			cols[i] = side == 0 ? fade.alpha[i] : fade.alpha[w - 1 - i];
+		SDL_Texture* t = sprites ? CarStrip_texture(&fade.strip[side], w, false, cols, 0) : NULL;
 		if (t) {
 			PLAT_spriteAdd(t, NULL, &r, 255, &screen->clip_rect);
 			continue;
 		}
-		Uint8 cols[256];
-		for (int i = 0; i < w; i++)
-			cols[i] = side == 0 ? fade.alpha[i] : fade.alpha[w - 1 - i];
 		UI_darkenColumns(screen, r.x, r.y, r.w, r.h, cols);
 	}
 }
@@ -551,4 +577,6 @@ void CarDraw_quit(void) {
 	memset(slots, 0, sizeof(slots));
 	slot_clock = 0;
 	fadeFree();
+	GFX_freeSurfaceAndTexture(black_px);
+	black_px = NULL;
 }

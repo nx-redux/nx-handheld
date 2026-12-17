@@ -87,10 +87,14 @@ bool car_upload_waiting = false;
 // (CarDraw_captionOrStandIn)
 CarCaptionWait car_cap_wait = {0};
 static SDL_Surface* car_edge = NULL; // a game card's ink edge at the selected card's size (Tiles_inkEdgeOverlay)
+// The rows' grounds over the stack's ends (top, bottom), keyed on the ground's alpha (carStackGrounds)
+static CarStrip ground_strips[2];
 
 void carSurfacesFree(void) {
 	GFX_freeSurfaceAndTexture(car_edge);
 	car_edge = NULL;
+	for (int k = 0; k < 2; k++)
+		CarStrip_free(&ground_strips[k]);
 }
 
 // The Carousel's body under the top row (px): down to the bottom bar, or without it to where the page ends (the
@@ -303,8 +307,10 @@ static void carCardLooks(int i, int w, int h, CarLooks* k, int* base) {
 
 // A game card's ink edge over r at alpha a (the edge's own alpha times a).
 static void carInkEdge(SDL_Surface* dst, SDL_Rect r, int a) {
-	if (car_edge && (car_edge->w != cg.full_w || car_edge->h != cg.full_h))
-		carSurfacesFree();
+	if (car_edge && (car_edge->w != cg.full_w || car_edge->h != cg.full_h)) {
+		GFX_freeSurfaceAndTexture(car_edge);
+		car_edge = NULL;
+	}
 	if (!car_edge)
 		car_edge = Tiles_inkEdgeOverlay(cg.full_w, cg.full_h);
 	if (!car_edge)
@@ -896,8 +902,6 @@ static void carStackLayout(float pos, int* first, int* last) {
 // clear to it over the bottom row's top while one follows. GPU sprites (a 1-px-wide strip per end stretched across
 // the screen, made again as the ground eases) in sprite mode, else into the screen.
 static void carStackGrounds(SDL_Surface* dst, int top, int bottom) {
-	static SDL_Surface* strips[2]; // top, bottom
-	static int strip_band = -1, strip_ground = -1;
 	int band = dpPx(STACK_EDGE_FADE_DP);
 	if (band > (bottom - top) / 2)
 		band = (bottom - top) / 2;
@@ -912,20 +916,6 @@ static void carStackGrounds(SDL_Surface* dst, int top, int bottom) {
 		rows[0][r] = (Uint8)(UI_smoothFadeAlpha(ground / 255.0f, (band - 1 - r) / span) * 255.0f + 0.5f);
 		rows[1][r] = (Uint8)(UI_smoothFadeAlpha(ground / 255.0f, r / span) * 255.0f + 0.5f);
 	}
-	if (car_sprites && (band != strip_band || ground != strip_ground)) {
-		strip_band = strip_ground = -1;
-		for (int k = 0; k < 2; k++) {
-			GFX_freeSurfaceAndTexture(strips[k]);
-			strips[k] = SDL_CreateRGBSurfaceWithFormat(0, 1, band, 32, SDL_PIXELFORMAT_ARGB8888);
-			if (!strips[k])
-				continue;
-			SDL_SetSurfaceBlendMode(strips[k], SDL_BLENDMODE_BLEND);
-			for (int r = 0; r < band; r++)
-				*(Uint32*)((Uint8*)strips[k]->pixels + r * strips[k]->pitch) = (Uint32)rows[k][r] << 24;
-		}
-		if (strips[0] && strips[1])
-			strip_band = band, strip_ground = ground;
-	}
 	bool past[2] = {car_sel > 0, car_sel < car_n - 1};
 	int y[2] = {top, bottom - band};
 	SDL_Rect clip = {0, top, dst->w, bottom - top};
@@ -938,7 +928,7 @@ static void carStackGrounds(SDL_Surface* dst, int top, int bottom) {
 					UI_dimRect(dst, &(SDL_Rect){0, y[k] + r, dst->w, 1}, rows[k][r]);
 			continue;
 		}
-		SDL_Texture* t = strip_band == band && strips[k] ? PLAT_textureForSurface(strips[k]) : NULL;
+		SDL_Texture* t = CarStrip_texture(&ground_strips[k], band, true, rows[k], ground);
 		if (t)
 			PLAT_spriteAdd(t, NULL, &(SDL_Rect){0, y[k], dst->w, band}, 255, &clip);
 	}

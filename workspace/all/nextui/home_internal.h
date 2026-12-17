@@ -3,8 +3,8 @@
 
 // Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers,
 // home_cards.c the card composers and their cache, home_gridview.c the Grid's draw, home_carousel.c the Carousel's
-// draw and its frame state, home_minimal.c the Minimal's and the reason tags, home_hints.c the bottom row. Not for any
-// other module.
+// draw, its animation and build state and its cached surfaces, home_minimal.c the Minimal's and the reason tags,
+// home_hints.c the bottom row. Not for any other module.
 
 #include "home.h"
 

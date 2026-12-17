@@ -418,7 +418,7 @@ static void drawCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind ki
 		cardComposed(screen, g, e, kind, r, lit, greys, 255, 255);
 	if (dark <= 0)
 		return;
-	SDL_Texture* black = sprite_mode ? blackTexture() : NULL;
+	SDL_Texture* black = sprite_mode ? CarDraw_blackTexture() : NULL;
 	if (black)
 		PLAT_spriteAdd(black, NULL, &r, (Uint8)dark, &screen->clip_rect);
 	else if (!sprite_mode)

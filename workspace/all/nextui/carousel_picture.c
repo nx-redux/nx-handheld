@@ -6,7 +6,7 @@
 #include "carousel_picture.h"
 
 #include "api.h"
-#include "carousel_draw.h" // CarDraw_edgeFadeW
+#include "carousel_draw.h" // CarDraw_edgeFadeW, CarDraw_blackTexture
 #include "defines.h"
 #include "homeart.h"
 #include "ui_buttonhintbar.h" // UI_MENU_BAR_ALPHA
@@ -53,7 +53,6 @@ static int flat_cur = -1;		  // the one that holds the stack, -1: none (black)
 static bool flat_pic = false;	  // a picture shows in it (else it's all black)
 static bool to_flattened = false; // the target, at full alpha, is flat_tex[flat_cur] already
 static bool pic_sprites = false;  // the picture was last drawn as sprites (else the CPU's pic_from layers)
-static SDL_Surface* black_px = NULL;
 
 // The rows' ground: UI_MENU_BAR_ALPHA, CARPIC_ROW_ALPHA while a picture page is up (an owner set, whatever its
 // selection shows: a folder or a game without a picture doesn't bounce the rows), eased between the two.
@@ -168,16 +167,6 @@ static void edgesChanged(void) {
 ///////////////////////////////////////
 // Sprite mode's textures
 
-static SDL_Texture* blackTexture(void) {
-	if (!black_px) {
-		black_px = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_ARGB8888);
-		if (!black_px)
-			return NULL;
-		SDL_FillRect(black_px, NULL, SDL_MapRGBA(black_px->format, 0, 0, 0, 255));
-	}
-	return PLAT_textureForSurface(black_px);
-}
-
 static void toTexFree(void) {
 	to_up_y = 0;
 	to_flattened = false;
@@ -233,7 +222,7 @@ static void picLayerPush(SDL_Surface* screen, SDL_Texture* t, int w, int h, Uint
 	if (t)
 		PLAT_targetDraw(t, &(SDL_Rect){(flat_w - w) / 2, (flat_h - h) / 2, w, h}, a);
 	else
-		PLAT_targetDraw(blackTexture(), &full, a);
+		PLAT_targetDraw(CarDraw_blackTexture(), &full, a);
 	PLAT_targetEnd();
 	flat_pic = t ? true : (a < 255 && flat_pic);
 	flat_cur = next;
@@ -342,7 +331,7 @@ static void pictureSprite(SDL_Surface* screen, SDL_Texture* t, int w, int h, Uin
 	if (t)
 		r = (SDL_Rect){(screen->w - w) / 2, (screen->h - h) / 2, w, h};
 	else
-		t = blackTexture();
+		t = CarDraw_blackTexture();
 	if (t && a)
 		PLAT_spriteAddUnder(t, NULL, &r, a, NULL);
 }
@@ -454,7 +443,7 @@ static bool drawPictureSprites(SDL_Surface* screen, HomeArtState st, float p) {
 	}
 	SDL_Rect full = {0, 0, screen->w, screen->h};
 	// the stack (or black): opaque over the whole screen, so the background layers under it aren't drawn
-	SDL_Texture* base = flat_cur >= 0 ? flat_tex[flat_cur] : blackTexture();
+	SDL_Texture* base = flat_cur >= 0 ? flat_tex[flat_cur] : CarDraw_blackTexture();
 	if (base)
 		PLAT_spriteAddUnderOpaque(base, &full);
 	if (p > 0.0f && a < 255)
@@ -632,6 +621,4 @@ SDL_Surface* CarPicture_edges(int top, int h, unsigned* gen) {
 
 void CarPicture_quit(void) {
 	CarPicture_set(NULL, 0);
-	GFX_freeSurfaceAndTexture(black_px);
-	black_px = NULL;
 }

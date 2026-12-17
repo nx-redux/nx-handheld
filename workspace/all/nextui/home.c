@@ -212,7 +212,6 @@ static Tween scroll_tw;
 SDL_Surface* hint_bar = NULL; // the rendered hint bar (see renderHints)
 char hint_key[256] = {0};
 
-
 ///////////////////////////////////////
 // Units and timing
 

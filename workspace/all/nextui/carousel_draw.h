@@ -2,8 +2,9 @@
 #define CAROUSEL_DRAW_H
 
 // The Carousel's drawing pieces every Carousel shares (the game lists' row first): its text's line heights, its
-// caption composed once into a surface, the side edge fades, and the two eases that run beside a row's slide (a card
-// lighting up as the selection reaches it, the caption's glide to a new height).
+// caption composed once into a surface, the side edge fades, the 1-px fade strips and the black texture its sprites
+// stretch, and the two eases that run beside a row's slide (a card lighting up as the selection reaches it, the
+// caption's glide to a new height).
 
 #include "carousel_caption.h"
 #include "sdl.h"
@@ -72,6 +73,22 @@ bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads);
 int CarDraw_edgeFadeW(int screen_w);
 void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites);
 
+// A 1-px strip (1 x len vertical, len x 1 horizontal) of black at a per-pixel alpha, kept as a surface and its
+// texture: made again only when the alpha table's key or its length changes.
+typedef struct {
+	SDL_Surface* s;
+	int len;
+	Uint32 key;
+	bool vertical;
+} CarStrip;
+// The strip's texture for alpha (len entries, from the strip's top or left), stretched by the GPU over a band; key:
+// what the table is made from besides len (0: nothing), so a changed table is made again. NULL: no memory (a later
+// call tries again).
+SDL_Texture* CarStrip_texture(CarStrip* c, int len, bool vertical, const Uint8* alpha, Uint32 key);
+void CarStrip_free(CarStrip* c);
+// One opaque black pixel, stretched by the GPU wherever black goes over (or under) the sprites. NULL: no memory.
+SDL_Texture* CarDraw_blackTexture(void);
+
 // How lit each item is: 1 on the selection, eased in over CAR_LIT_MS (ease-out 0, 0, 0.58, 1) as it arrives and out
 // from the one it left; snap sets the selection at once.
 typedef struct {
@@ -90,7 +107,7 @@ typedef struct {
 void CarGlide_to(CarGlide* g, float target, bool snap);
 float CarGlide_value(const CarGlide* g);
 
-// Free the kept captions and fades.
+// Free the kept captions, the fades and the black texture.
 void CarDraw_quit(void);
 
 #endif

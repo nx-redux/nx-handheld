@@ -121,20 +121,6 @@ void prefetchTexture(SDL_Surface* s, bool sprites) {
 		PLAT_textureForSurface(s);
 }
 
-// A 1x1 opaque black surface, its texture stretched by the GPU wherever black goes over (or under) the sprites: a
-// card fading into the black ground, B's fade out.
-SDL_Surface* black_px = NULL;
-
-SDL_Texture* blackTexture(void) {
-	if (!black_px) {
-		black_px = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_ARGB8888);
-		if (!black_px)
-			return NULL;
-		SDL_FillRect(black_px, NULL, SDL_MapRGBA(black_px->format, 0, 0, 0, 255));
-	}
-	return PLAT_textureForSurface(black_px);
-}
-
 // A sprite's alpha: a, clamped to 0..255
 Uint8 spriteAlpha(int a) {
 	return (Uint8)(a <= 0 ? 0 : a > 255 ? 255

@@ -385,50 +385,34 @@ static EdgeFade edgeFadeGeo(SDL_Surface* screen, const StackGeo* sg) {
 	return f;
 }
 
+// The fade to black's strips (top, bottom), keyed on the visible height their alphas are taken over
+static CarStrip black_strips[2];
+
 // The fade to black over f's bands of a visible area vis_h px tall from vis_top: into the screen, or as GPU sprites
 // (sprite mode) at the same per-row alpha, a 1-px-wide strip per edge stretched across its width, made once per band
 // and visible height.
 static void fadeToBlack(SDL_Surface* screen, const EdgeFade* f, int vis_top, int vis_h, bool sprites) {
-	static SDL_Surface* strips[2]; // top, bottom
-	static int strip_band = -1, strip_vis = -1;
-	float pd = pxPerDp();
-	if (!sprites) {
-		for (int r = 0; r < f->band; r++) {
-			float a = Stack_edgeAlpha((r + 0.5f) / pd, vis_h / pd, STACK_EDGE_FADE_DP);
-			Uint8 dim = (Uint8)((1.0f - a) * 255.0f + 0.5f);
-			if (dim == 0)
-				continue;
-			UI_dimRect(screen, &(SDL_Rect){f->where[0].x, f->where[0].y + r, f->where[0].w, 1}, dim);
-			UI_dimRect(screen, &(SDL_Rect){f->where[1].x, f->where[1].y + f->band - 1 - r, f->where[1].w, 1}, dim);
-		}
-		return;
-	}
 	if (f->band <= 0)
 		return;
-	if (f->band != strip_band || vis_h != strip_vis) {
-		for (int k = 0; k < 2; k++) {
-			GFX_freeSurfaceAndTexture(strips[k]);
-			strips[k] = SDL_CreateRGBSurfaceWithFormat(0, 1, f->band, 32, SDL_PIXELFORMAT_ARGB8888);
-		}
-		if (!strips[0] || !strips[1]) { // out of memory: neither (a later frame tries again), never one unfilled
-			for (int k = 0; k < 2; k++) {
-				GFX_freeSurfaceAndTexture(strips[k]);
-				strips[k] = NULL;
-			}
-			strip_band = strip_vis = -1;
-			return;
-		}
-		strip_band = f->band, strip_vis = vis_h;
+	float pd = pxPerDp();
+	Uint8 dims[2][f->band]; // each band row's black, the top band's dark at its top
+	for (int r = 0; r < f->band; r++) {
+		float a = Stack_edgeAlpha((r + 0.5f) / pd, vis_h / pd, STACK_EDGE_FADE_DP);
+		dims[0][r] = dims[1][f->band - 1 - r] = (Uint8)((1.0f - a) * 255.0f + 0.5f);
+	}
+	if (!sprites) {
 		for (int r = 0; r < f->band; r++) {
-			float a = Stack_edgeAlpha((r + 0.5f) / pd, vis_h / pd, STACK_EDGE_FADE_DP);
-			Uint32 dim = (Uint32)((1.0f - a) * 255.0f + 0.5f);
-			*((Uint32*)((Uint8*)strips[0]->pixels + r * strips[0]->pitch)) = dim << 24;
-			*((Uint32*)((Uint8*)strips[1]->pixels + (f->band - 1 - r) * strips[1]->pitch)) = dim << 24;
+			if (dims[0][r] == 0)
+				continue;
+			UI_dimRect(screen, &(SDL_Rect){f->where[0].x, f->where[0].y + r, f->where[0].w, 1}, dims[0][r]);
+			UI_dimRect(screen, &(SDL_Rect){f->where[1].x, f->where[1].y + f->band - 1 - r, f->where[1].w, 1},
+					   dims[0][r]);
 		}
+		return;
 	}
 	SDL_Rect clip = {0, vis_top, screen->w, vis_h};
 	for (int k = 0; k < 2; k++) {
-		SDL_Texture* t = strips[k] ? PLAT_textureForSurface(strips[k]) : NULL;
+		SDL_Texture* t = CarStrip_texture(&black_strips[k], f->band, true, dims[k], (Uint32)vis_h);
 		if (t)
 			PLAT_spriteAdd(t, NULL, &f->where[k], 255, &clip);
 	}
@@ -873,6 +857,7 @@ void StackView_quit(void) {
 	for (int k = 0; k < 2; k++) {
 		SDL_FreeSurface(pic_fade.rows[k]);
 		pic_fade.rows[k] = NULL;
+		CarStrip_free(&black_strips[k]);
 	}
 }
 
