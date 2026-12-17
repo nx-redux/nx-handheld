@@ -99,6 +99,8 @@ StackGeom Stack_wheelGeom(float body_w, float box, float gutter, bool right);
 // STACK_MAX_STEPS + 1. dy(i, ctx): item i's centre from the selection's, any index (NULL: Stack_item's); a neighbour's
 // half height is item_h × its scale / 2.
 #define STACK_MAX_STEPS 24
+#define STACK_ORDER_MAX (2 * (STACK_MAX_STEPS + 1) + 1) // a stack's window
+#define STACK_CAPTION_NAME_LINES 3						// the column beside a stack has the height for a long name
 float Stack_steps(const StackSizes* s, int count, float pos, float sel_y, float top, float bottom,
 				  float (*dy)(int i, void* ctx), void* ctx);
 // A card stack's item d steps out, the stack laid out to reach: opaque, fading out over the last step; 0 from reach on.
@@ -121,7 +123,7 @@ StackItem Stack_item(const StackSizes* s, float index, float pos);
 // smoothstep (3t² − 2t³).
 float Stack_edgeAlpha(float y, float body_h, float fade);
 
-// The mockup's rounding (JavaScript Math.round): floor(v + 0.5), so 196.5 → 197.
+// Half-up rounding: floor(v + 0.5), so 196.5 → 197.
 int Stack_round(float v);
 
 // The d-pad. UP/DOWN step one item; past an end a fresh press wraps around (UP on the first item to the last,

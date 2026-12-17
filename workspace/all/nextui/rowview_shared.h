@@ -18,8 +18,7 @@
 #include "view_common.h" // the timing and units both views use
 #include <stdbool.h>
 
-typedef enum { CAP_NONE,
-			   CAP_GAME } CapKind;
+#define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
 // A game list's Carousel row, Horizontal, in dp: its cards (a card Art type) or its cut-outs (a cut-out Art type,
 // cut), centred, or left-anchored on a profile that asks for it.
@@ -43,16 +42,14 @@ typedef struct {
 // Where the items sit and how big they are (px), for one frame.
 typedef struct {
 	RowKind kind;
-	CapKind cap;
 	CarGeom sz;			// the slot (dp), its neighbour scale and gap (a main-menu row's: Cut_menuRow's)
 	int cx, cy;			// the selection's centre (px): the row's centre, or a stack's selection
 	int full_w, full_h; // the centre item at rest (px)
-	int side_w, side_h; // a neighbour at rest (px)
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
 	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys
 	CarRowGeo car;		// a game list's Carousel (kind ROW_CAROUSEL, or ROW_BACKDROP_BOX): its Art type and caption
-						// sizes, and the row's place (not vertical): full_w x full_h is its selected card (side_w x
-						// side_h its first side card), or the room a cut-out is fitted into
+						// sizes, and the row's place (not vertical): full_w x full_h is its selected card, or the room
+						// a cut-out is fitted into
 } RowGeo;
 
 // Tile kinds per index of the current list (worked out on first sight, kept per list and tab generation).
@@ -67,10 +64,6 @@ void RowView_setMarkLit(TileKind kind, float d);
 // given its texture whatever the frame's upload cap.
 void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, bool selected);
 
-// A game list's Carousel or Backdrop (either orientation) draws this frame as GPU sprites: one with items, and no
-// context menu open (it draws over the body on the screen). Its picture, items, caption and edge fade are then sprites
-// and the screen's body holds nothing that moves.
-bool RowView_gameSprites(void);
 // Whether prefetch must wait: B's exit fade, or the picture's crossfade when it runs on the CPU (in sprite mode it is
 // the GPU's, and a held D-pad's steps keep it running).
 bool RowView_prefetchBlocked(void);
@@ -116,7 +109,7 @@ void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, in
 // Console e's pad id (Pad_idForFolder), or NULL; for a stack's spacing.
 const char* RowView_padId(Entry* e, TileKind kind);
 // Consoles in sprite mode: its logo as a GPU sprite (the selection's crisp one once decoded, else the half/quarter level
-// scaled by the GPU). False when it is not that case (draw as before).
+// scaled by the GPU). False when it is not that case: the caller draws the slot item.
 bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
 							 Uint8 a, bool selected);
 // Consoles: queue the logos and controllers around sel on the art loader (artloader.h), nearest first.

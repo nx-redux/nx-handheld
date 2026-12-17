@@ -46,7 +46,7 @@ static int to_up_y = 0; // rows of the target's texture uploaded so far: its cro
 // reached (none: black, a target without a picture), over black, flattened as they're cut short into one opaque
 // screen-size texture (two, drawn into in turn: the new one starts from the old). Instead of the CPU's bake, and
 // instead of blending every cut-short layer on every composite: a held D-pad stacks a layer a step, and on the Smart
-// Pro S's 1280x720 five full-screen layers a frame were more than its GPU fills in a frame.
+// Pro S's 1280x720 five full-screen layers a frame are more than its GPU fills in a frame.
 static SDL_Texture* flat_tex[2] = {NULL, NULL};
 static int flat_w = 0, flat_h = 0;
 static int flat_cur = -1;		  // the one that holds the stack, -1: none (black)
@@ -359,9 +359,9 @@ static void toTexMade(SDL_Surface* screen, SDL_Surface* to, unsigned gen, int up
 }
 
 // The target's texture, made when its picture resolves and filled a band a frame: a full-screen upload in one go
-// (3-4 MB) cost ~10 ms on the Brick, a late frame each time a held D-pad settled on a new game. Four bands ~2.5 ms each,
-// and the crossfade waits for the last (~4 frames, unseen at the fade's start). Returns whether the upload is still
-// under way (the fade must not start yet).
+// (3-4 MB) costs ~10 ms on the Brick, a late frame each time a held D-pad settles on a new game. Four bands ~2.5 ms
+// each, and the crossfade waits for the last (~4 frames, unseen at the fade's start). Returns whether the upload is
+// still under way (the fade must not start yet).
 static bool pictureUploadStep(SDL_Surface* screen, HomeArtState st, SDL_Surface* to, unsigned gen) {
 	if (st == HOMEART_READY && to && (to != to_tex_src || gen != to_tex_gen)) {
 		toTexFree();

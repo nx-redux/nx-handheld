@@ -41,8 +41,8 @@ float CarDraw_captionH(const CarCaptionSpec* c);
 
 // The selection's caption in a sprite frame. A kept caption of the same game and look whose rows are older (its play
 // time or trophies landed after the selection did) stands in for up to CAR_CAPTION_STALE_MS while the frames between
-// make its own (refresh, then CarDraw_captionRefreshed): made in the frame, it was a late frame on the Brick. One per
-// row that draws a caption.
+// make its own (refresh, then CarDraw_captionRefreshed): made in the frame, it would make that frame late on the Brick.
+// One per row that draws a caption.
 typedef struct {
 	bool refresh; // the frame showed an older one: the selection's own is made next, between frames
 	bool redraw;  // made between frames: one more frame shows it
@@ -60,9 +60,9 @@ void CarDraw_captionRefreshed(CarCaptionWait* w);
 bool CarDraw_captionOwed(CarCaptionWait* w);
 
 // Whether s may get its texture in this sprite frame: it has one, it is the selection's, or none other has been made
-// this frame (*uploads counts them, reset by the caller each frame). A picture landing from the art thread while on
-// screen was uploaded in the frame that drew it (~3-5 ms each on the Brick), several at once on a held D-pad; the
-// others now show a frame or two later (the caller keeps the redraws coming while one waits).
+// this frame (*uploads counts them, reset by the caller each frame). An upload costs ~3-5 ms on the Brick, and a held
+// D-pad lands several pictures from the art thread at once: past the first, each shows a frame or two later (the
+// caller keeps the redraws coming while one waits).
 bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads);
 
 // The edge fades: CAR_EDGE_FADE_DP (CarDraw_edgeFadeW px) at the left and / or right screen edge over rows

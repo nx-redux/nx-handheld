@@ -36,7 +36,6 @@
 #include <math.h>
 #include <string.h>
 
-#define SCALE_EPS 0.004f	 // an item this close to its neighbour size is drawn 1:1 from that size's surface
 #define STACK_PREFETCH_NEW 2 // a game stack's items a step may bring into view, made ahead each way
 
 // The stack's position (items): eases from pos_from to pos_to (STACK_SLIDE_MS, UI_easeStandard).
@@ -153,15 +152,12 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 
 	RowGeo* g = &sg->g;
 	g->kind = ROW_BACKDROP_LOGO;
-	g->cap = CAP_NONE;
 	g->vertical = true;
 	g->sz = (CarGeom){sg->ss.item_w, sg->ss.item_h, sg->ss.scale, sg->ss.gap, 1.0f};
 	g->cx = screen->w / 2;
 	g->cy = sg->body_top + Stack_round(sg->sel_y_dp * pd);
 	g->full_w = Stack_round(sg->ss.item_w * pd);
 	g->full_h = Stack_round(sg->ss.item_h * pd);
-	g->side_w = Stack_round(sg->ss.item_w * sg->ss.scale * pd);
-	g->side_h = Stack_round(sg->ss.item_h * sg->ss.scale * pd);
 	g->k = k;
 }
 
@@ -635,8 +631,6 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 	return false;
 }
 
-#define GAME_ORDER_MAX (2 * (STACK_MAX_STEPS + 1) + 1) // a stack's window: reach is at most STACK_MAX_STEPS + 1
-
 // A game list's stack at pos: its items far to near (the selection lands on top) and its caption beside the
 // selection, fading at the visible area's top and bottom into the picture or the black ground.
 static void drawGameStack(SDL_Surface* screen, StackGeo* sg, int n, int sel, float pos, bool snap, bool sprites) {
@@ -644,8 +638,8 @@ static void drawGameStack(SDL_Surface* screen, StackGeo* sg, int n, int sel, flo
 	gameLayout(sg, n, pos, &first, &last);
 	CarLit_select(&lit, sel, snap);
 	pictureFadeBegin(screen, sg, sprites);
-	int order[GAME_ORDER_MAX];
-	int count = Car_farToNear(pos, first, last, order, GAME_ORDER_MAX);
+	int order[STACK_ORDER_MAX];
+	int count = Car_farToNear(pos, first, last, order, STACK_ORDER_MAX);
 	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true); // a game list's stack always holds the selection
 	float pd = pxPerDp();
 	GameAt at = {sg, n, pos};
@@ -692,8 +686,8 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 	int first, last;
 	consoleRange(&at, &first, &last);
 	// far to near (the largest d first), so the nearer item lands on top where a pad reaches a neighbour
-	int order[GAME_ORDER_MAX];
-	int count = Car_farToNear(pos, first, last, order, GAME_ORDER_MAX);
+	int order[STACK_ORDER_MAX];
+	int count = Car_farToNear(pos, first, last, order, STACK_ORDER_MAX);
 	float pd = pxPerDp();
 	CutPadBox box = Cut_padBox(sg->ss.item_h);
 	int pad_w = Stack_round(box.w * pd), pad_h = Stack_round(box.h * pd);

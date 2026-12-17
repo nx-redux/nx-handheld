@@ -77,7 +77,10 @@ float Car_rowFactor(float item_h, float box, float caption) {
 	return clampf((box - CAR_RING_ROOM - caption) / item_h, 0, 1);
 }
 
-CarGeom Car_rowPlace(float box, float caption, float body_w, float aspect) {
+// The centred row in a box with caption dp of caption room under it, on a body body_w wide (<= 0: no width cap): the
+// spec row fitted, no wider than CAR_MAX_W nor CAR_TILE_MAX_SHARE of the body, its card the aspect shape inside that
+// room (aspect <= 0: the wide card).
+static CarGeom Car_rowPlace(float box, float caption, float body_w, float aspect) {
 	CarGeom spec = {CAR_SPEC_W, CAR_SPEC_H, CAR_SPEC_SCALE, CAR_SPEC_GAP, 1};
 	CarGeom g = scaled(spec, Car_rowFactor(CAR_SPEC_H, box, caption));
 	g = scaled(g, fminf(1, CAR_MAX_W / g.w));

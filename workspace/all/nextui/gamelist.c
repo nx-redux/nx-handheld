@@ -227,7 +227,7 @@ static bool prefetchListInfo(void) {
 
 // A game list's List with game art, or the Game Switcher's List: the neighbours' pictures decoded into the thumbnail
 // cache ahead (thumbPrefetch), nearest first, one at a time, so a step lands on a decoded picture. A decode on the
-// loader's thread while the pill glides slowed the glide's GPU flips (a frame over its vsync on most steps onto a new
+// loader's thread while the pill glides slows the glide's GPU flips (a frame over its vsync on most steps onto a new
 // game, Brick Pro): this runs only while nothing glides, and gives way to the selection's own picture. Once a
 // selection's neighbours are in, it rests until the selection moves (the paths cost file checks).
 static bool prefetchListPictures(void) {
@@ -901,7 +901,7 @@ static bool doRename(Entry* entry, int sel) {
 }
 
 ///////////////////////////////////////
-// Collections: Rename and Delete (spec 2026-10-01-menu-sp7-page-titles-design.md, "Collections")
+// Collections: Rename and Delete
 
 // A row of the Collections list: a Collections/<name>.txt on the Collections tab, or in its list pushed over a tab
 // while the tab is hidden. Simple mode never renames or deletes one (kids can't remove the curated collections), so
@@ -2299,7 +2299,7 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 			unlink(NETPLAY_LAUNCH_PATH);
 		*dirty = true;
 	}
-	// START to search at root (was Y; pin/unpin lives in the context menu): the results slide in as a game list.
+	// START to search at root (pin/unpin lives in the context menu): the results slide in as a game list.
 	// Use a tap, not a raw release: holding START + volume is the color-temp
 	// combo (BTN_MOD_COLORTEMP), and that release must not open search.
 	else if (stack->count == 1 && tap_start) {
@@ -2936,8 +2936,8 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		rompath = dirname(path_copy);
 	}
 
-	// Always show names: the tabbed root is a plain list, so hiding them (the old "Show folder names
-	// at root" = Off behind a global bg.png) would blank the whole main menu.
+	// Always show names: the tabbed root is a plain list, so hiding them behind a global bg.png would
+	// blank the whole main menu.
 	bool list_show_entry_names = true;
 
 	// the root tab, or a hidden tab's list pushed over it (its own tab's backgrounds and art); the Game Switcher's List
@@ -3123,7 +3123,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			int target_y = body.top + selected_row * row_h - scroll;
 			// A page/list change (folder enter/exit, a tab switch: the `top` Directory's serial
 			// changes) snaps the pill to the new selection instead of gliding in
-			// from the previous list's row, which briefly flashed the old position.
+			// from the previous list's row, which would briefly flash the old position.
 			// Keyed on the serial, not the pointer: a freed Directory's address is often reused.
 			bool list_changed = list->serial != list_pill_prev_top ||
 								MenuTabs_generation() != list_pill_prev_gen;
@@ -3251,7 +3251,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 				// *before* ContextMenu_render — the undimmed, menu-less list =
 				// a full-screen flash on every keypress. Passing NULL takes the
 				// static/truncated path (no present), which is also the correct
-				// modal behaviour. Same class of bug as 81a0c40a.
+				// modal behaviour.
 				// Tint the row the pill is physically over, so the selected colour
 				// (picked to sit on the pill) swaps in lockstep with the glide: the
 				// old row stays lit until the pill leaves it and the new row lights

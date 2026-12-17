@@ -28,6 +28,8 @@
 #define CAR_SIDE_DROP 0.075f	// a side card's centre under the selected card's, of its height
 #define CAR_CAPTION_MAX_ROWS 3	// the most info rows a caption keeps room for
 #define CAR_ROW_GAP 3.0f		// before each info row
+// A row's window: a reach is at most CAR_REACH_MAX + 1.
+#define CAR_ORDER_MAX (2 * (CAR_REACH_MAX + 1))
 #define CAR_ASPECT_LANDSCAPE (920.0f / 430.0f)
 #define CAR_ASPECT_PORTRAIT (2.0f / 3.0f)
 #define CAR_ASPECT_WIDE (340.0f / 240.0f) // a card with no art shape of its own
@@ -93,10 +95,6 @@ float Car_cardAspect(int car_art);
 void Car_cardInRoom(float room_w, float room_h, float aspect, float* w, float* h);
 // The row's fit to its box: clamp((box - CAR_RING_ROOM - caption) / item_h, 0, 1).
 float Car_rowFactor(float item_h, float box, float caption);
-// The centred row in a box with caption dp of caption room under it, on a body body_w wide (<= 0: no width cap): the
-// spec row fitted, no wider than CAR_MAX_W nor CAR_TILE_MAX_SHARE of the body, its card the aspect shape inside that
-// room (aspect <= 0: the wide card).
-CarGeom Car_rowPlace(float box, float caption, float body_w, float aspect);
 
 // A game list's centred row in its box: dp from the box's top. per_game: the caption reserve holds more than one info
 // row, which not every game fills, so the row moves with the caption drawn (Car_shift).

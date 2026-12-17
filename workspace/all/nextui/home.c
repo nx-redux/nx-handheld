@@ -2741,8 +2741,6 @@ static bool car_upload_waiting = false;
 static CarCaptionWait car_cap_wait;
 static SDL_Surface* car_edge = NULL; // a game card's ink edge at the selected card's size (Tiles_inkEdgeOverlay)
 
-#define CAR_ORDER_MAX (2 * (CAR_REACH_MAX + 1)) // a reach is at most CAR_REACH_MAX + 1
-
 static void carSurfacesFree(void) {
 	GFX_freeSurfaceAndTexture(car_edge);
 	car_edge = NULL;
@@ -3266,8 +3264,6 @@ static bool shelfReasonHasTime(int ref) {
 	return shelf == HOME_SHELF_MOST_PLAYED || shelf == HOME_SHELF_PICK_UP;
 }
 
-#define CAR_STACK_NAME_LINES 3 // the column beside a stack has the height for a long name
-
 // Whether the Backdrop picture shows behind item i once it is selected (a game's, Layouts > Home > Backdrop on): its
 // caption's text shadow, the same made ahead for a neighbour as drawn once it is the selection.
 static bool carPictureFor(int i) {
@@ -3276,10 +3272,10 @@ static bool carPictureFor(int i) {
 
 // Item i's caption: its console over its name (Layouts > Home > Page title > Console), its name, then why it is on
 // Home with the game's facts by Home's Info toggles as rows (the reason the one row kept when there is room for one).
-// Stood on end, beside the stack: the name in up to CAR_STACK_NAME_LINES lines and every row, in the column from the
-// stack's caption edge, its text against the stack, shadowed over a cut-out stack's picture side as a game list's.
-// beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game info
-// asked behind the selection's).
+// Stood on end, beside the stack: the name in up to STACK_CAPTION_NAME_LINES lines and every row, in the column from
+// the stack's caption edge, its text against the stack, shadowed over a cut-out stack's picture side as a game list's.
+// beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game
+// info asked behind the selection's).
 static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
 	HomeTile t = carTile(i);
 	char reason[160];
@@ -3320,7 +3316,7 @@ static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	if (cg.vert) {
 		float pd = pxPerDp();
 		w = Stack_round((cg.body_w - cg.sg.cap_right) * pd) - Stack_round(cg.sg.cap_x * pd);
-		name_lines = CAR_STACK_NAME_LINES;
+		name_lines = STACK_CAPTION_NAME_LINES;
 		align = cg.right ? CAR_ALIGN_END : CAR_ALIGN_START;
 	}
 	out->spec = (CarCaptionSpec){
@@ -3489,8 +3485,6 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 // between the rows, fading at its ends into the picture or black; the rows' grounds fade over those ends while an item
 // lies past them.
 
-#define CAR_STACK_ORDER_MAX (2 * (STACK_MAX_STEPS + 1) + 1) // the window: the reach is at most STACK_MAX_STEPS + 1
-
 // Item i's centre from the selection's (dp), any index, with the stack at *(float*)at: a cut-out by the drawn heights,
 // else (and past either end) by the slot.
 static float carStackDy(int i, void* at) {
@@ -3610,8 +3604,8 @@ static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
 	int top = barPx(), h = carBodyH(dst);
 	carStackLayout(pos, first, last);
 	StackView_edgeFadeBegin(dst, top, h, pic_shown, car_sprites);
-	int order[CAR_STACK_ORDER_MAX];
-	int count = Car_farToNear(pos, *first, *last, order, CAR_STACK_ORDER_MAX);
+	int order[STACK_ORDER_MAX];
+	int count = Car_farToNear(pos, *first, *last, order, STACK_ORDER_MAX);
 	float sel_y = cg.body_top + Stack_selectionY(cg.body_h, 0); // dp from the screen's top
 	for (int j = 0; j < count; j++) {
 		int i = order[j];

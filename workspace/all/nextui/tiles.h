@@ -96,35 +96,23 @@ SDL_Surface* Tiles_captionSurface(SDL_Rect r, const TileSpec* t, float lit);
 // matched on letters and digits only, case-insensitive (a trailing ".pak" ignored); else NULL. The single mapping
 // (Home and the tiles).
 const char* Tiles_toolIcon(const char* pak_name);
-// Break a one-word name at its first lowercase→uppercase boundary, in place ("RetroAchievements" → "Retro
-// Achievements"). False (buf unchanged) when it has a space, no such boundary, or no room for the space.
-bool Tiles_camelSplit(char* buf, size_t size);
 // The largest size from sp_max down to sp_min (1 sp steps) at which the widest space-separated word of `text` fits
 // max_w px (in the regular or SemiBold face); sp_min when none does (the caller then cuts per line). Names on tiles
 // shrink before they lose letters (Home's tiles and the Grid's tool names).
 float Tiles_fitWordsSp(const char* text, float sp_max, float sp_min, bool bold, int max_w);
 // The widest word of name (split on spaces and tabs; each word cut to 255 bytes) as measured in f (0 wide when f is
-// NULL) into out. The Carousel/Backdrop collection slot and the Grid's name tile share it. The Grid's old copy split on
-// spaces only and read the name through a 255-byte buffer: the same word for any name a FAT or exFAT card holds within
-// 255 bytes (neither allows control characters, so no tabs; every ASCII name, at most 255 characters, qualifies).
+// NULL) into out. The Carousel/Backdrop collection slot and the Grid's name tile share it.
 void Tiles_longestWord(TTF_Font* f, const char* name, char* out, size_t size);
-// A collection name's size (sp) in avail px: from start, Row_collNameSp on the longest word's width at start, then
-// down in whole sp while that word still overflows, never below Row_collNameFloor(start, count_sp). A NULL font at a
-// size stops the shrink there.
-float Tiles_collNameSp(const char* name, float start, float count_sp, int avail);
 // Word-wrapped text, each line centred on cx, the block's top at y: at most max_lines (the last one ellipsised; a
 // word wider than max_w too). camel_split: a one-word name that doesn't fit breaks at its first lower→upper case
 // boundary ("RetroAchievements" → "Retro" / "Achievements"). White tinted to grey level `grey` at `alpha`, with the
-// dark shadow (black 60%, SCALE1(1) right and down) when `shadow`. Returns the block's height (lines × line
-// height); a NULL dst only measures.
-int Tiles_textBlock(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int y, int max_w, int max_lines,
-					bool camel_split, Uint8 grey, Uint8 alpha, bool shadow);
-// The same with each line in a line_h px box (the glyphs centred in it; 0 = the font's height): a CSS line height
-// (Collections' 1.15). Returns lines × line_h.
+// dark shadow (black 60%, SCALE1(1) right and down) when `shadow`. Each line sits in a line_h px box (the glyphs
+// centred in it; 0 = the font's height): a CSS line height (Collections' 1.15). Returns lines × that box's height; a
+// NULL dst only measures.
 int Tiles_textBlockStep(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int y, int max_w, int max_lines,
 						bool camel_split, Uint8 grey, Uint8 alpha, bool shadow, int line_h);
-// Tiles_textBlock in colour c (opaque), aligned by align: -1 every line's left edge at x, 0 centred on x, 1 its right
-// edge at x (a Carousel caption's name in the accent).
+// Tiles_textBlockStep in colour c (opaque) at the font's line height, aligned by align: -1 every line's left edge at
+// x, 0 centred on x, 1 its right edge at x (a Carousel caption's name in the accent).
 int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,
 						 int max_lines, SDL_Color c, bool shadow);
 // Free the cached shape masks, captions and scratch surface.

@@ -35,7 +35,7 @@
 #define LOGO_INSET_X_DP 22.0f
 #define LOGO_INSET_Y_DP 30.0f
 #define TOOL_ICON_DP 46.0f
-#define TOOL_ICON_INK_K 0.8f // a tool icon's pixels this share of its old box tall, on every tile (Tiles_toolIconSized)
+#define TOOL_ICON_INK_K 0.8f // a tool icon's pixels this share of its icon box tall, every tile (Tiles_toolIconSized)
 #define TOOL_ICON_MAX_W 1.5f // and never wider than this many times that height (a wide one shrinks, centred)
 #define TOOL_GAP_DP 12.0f
 #define TOOL_PAD_DP 12.0f
@@ -260,7 +260,9 @@ static int textWidth(TTF_Font* f, const char* text) {
 	return w;
 }
 
-bool Tiles_camelSplit(char* buf, size_t size) {
+// Break a one-word name at its first lowercase→uppercase boundary, in place ("RetroAchievements" → "Retro
+// Achievements"). False (buf unchanged) when it has a space, no such boundary, or no room for the space.
+static bool Tiles_camelSplit(char* buf, size_t size) {
 	size_t len = strlen(buf);
 	if (strchr(buf, ' ') || len + 1 >= size)
 		return false;
@@ -348,7 +350,7 @@ static void blitText(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int
 
 // A line of text with its dark shadow under it (the same white glyphs tinted black at 60% of a, SCALE1(1) right and
 // down), the glyphs rendered once for both: a caption's name is made while a held D-pad scrolls, and rendering each
-// line twice was half its cost.
+// line twice would be half its cost.
 static void blitTextShadowed(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, SDL_Color c, Uint8 a) {
 	if (!f || !text[0] || a == 0)
 		return;
@@ -510,7 +512,10 @@ void Tiles_longestWord(TTF_Font* f, const char* name, char* out, size_t size) {
 	}
 }
 
-float Tiles_collNameSp(const char* name, float start, float count_sp, int avail) {
+// A collection name's size (sp) in avail px: from start, Row_collNameSp on the longest word's width at start, then
+// down in whole sp while that word still overflows, never below Row_collNameFloor(start, count_sp). A NULL font at a
+// size stops the shrink there.
+static float Tiles_collNameSp(const char* name, float start, float count_sp, int avail) {
 	char word[256];
 	TTF_Font* f = UIFont_get(start, false);
 	Tiles_longestWord(f, name, word, sizeof(word));
@@ -1098,11 +1103,6 @@ int Tiles_textBlockStep(SDL_Surface* dst, TTF_Font* f, const char* text, int cx,
 						bool camel_split, Uint8 grey, Uint8 alpha, bool shadow, int line_h) {
 	return textBlockStepColor(dst, f, text, cx, y, max_w, max_lines, camel_split, greyColor(grey), alpha, shadow,
 							  line_h);
-}
-
-int Tiles_textBlock(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int y, int max_w, int max_lines,
-					bool camel_split, Uint8 grey, Uint8 alpha, bool shadow) {
-	return Tiles_textBlockStep(dst, f, text, cx, y, max_w, max_lines, camel_split, grey, alpha, shadow, 0);
 }
 
 int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,

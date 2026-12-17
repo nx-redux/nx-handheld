@@ -35,7 +35,6 @@
 #include "defines.h"
 #include "ui_ease.h"
 #include "ui_message.h"
-#include "utils.h"
 
 #include "carousel_caption.h"
 #include "carousel_draw.h"
@@ -62,6 +61,7 @@
 #include "ui_font.h"
 #include "row_model.h"
 #include "shortcuts.h"
+#include "stack_model.h"
 #include "tiles.h"
 #include "types.h"
 #include "ui_accent.h"
@@ -74,9 +74,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
-#define SLIDE_MS 300	 // the row's slide
-#define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
 #define TILE_W_SPEC 140.0f // the Grid tile's width: tiles.c's insets scale by tile_w / 140 (never above 1)
 
@@ -153,7 +150,7 @@ static void captionsClear(void) { // the captions themselves are carousel_draw.c
 static float currentPos(void) {
 	if (!slide_tw.active)
 		return pos_to;
-	return pos_from + (pos_to - pos_from) * UI_easeStandard(tweenProgress(&slide_tw, SLIDE_MS));
+	return pos_from + (pos_to - pos_from) * UI_easeStandard(tweenProgress(&slide_tw, CAR_SLIDE_MS));
 }
 
 ///////////////////////////////////////
@@ -226,14 +223,11 @@ static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	CutMenuRow r = Cut_menuRow(menuSlot(kind), box, sw, small);
 	g->kind = kind;
 	g->vertical = false;
-	g->cap = CAP_NONE;
 	g->sz = r.g;
 	g->cx = screen->w / 2;
 	g->cy = dpToPx(BAR_DP + r.centre);
 	g->full_w = dpToPx(r.g.w);
 	g->full_h = dpToPx(r.g.h);
-	g->side_w = dpToPx(r.g.w * r.g.scale);
-	g->side_h = dpToPx(r.g.h * r.g.scale);
 	g->k = r.k;
 }
 
@@ -402,9 +396,9 @@ static SDL_Color mark_tint = {255, 255, 255, 255};
 // a Consoles logo or controller was still on the art loader's thread in the last render: redraw until it lands
 static bool art_waiting = false;
 
-// Pictures given their texture this frame (sprite mode): one a frame at most, past the selection's. A box art or
-// screenshot landing from the art thread while on screen was uploaded in the frame that drew it (~3-5 ms each on the
-// Brick), several at once on a held D-pad; the others now show a frame or two later (art_waiting keeps the redraws).
+// Pictures given their texture this frame (sprite mode): one a frame at most, past the selection's. An upload costs
+// ~3-5 ms on the Brick, and a held D-pad lands several box arts or screenshots from the art thread at once: past the
+// first, each shows a frame or two later (art_waiting keeps the redraws).
 static int frame_uploads = 0;
 
 void RowView_beginSprites(bool on) {
@@ -928,12 +922,9 @@ static void placeholderBox(int slot_w, int slot_h, int* bw, int* bh) {
 		*bh = slot_h;
 }
 
-// The placeholder box fitted in a slot_w×slot_h slot, over the soft shadow, padded for it on every side. With
-// `plate` (the game's abstract picture at the box's size, HomeArt_boxPlaceholder) the case shows it under a light dim
-// instead of the plain dark plate.
 // The placeholder box's shadow alone (W x H, black at the blurred box's alpha): the box's shape at 50%, 4 dp down,
 // box-blurred 3 times (≈ the 8 dp blur). The same for every game's box of a size, so made once per size and copied:
-// blurring it per game took ~40 ms on the Brick, in the frame a game without box art came into a Backdrop row.
+// blurring it per game costs ~40 ms on the Brick, in the frame a game without box art comes into a Backdrop row.
 static SDL_Surface* ph_shadow = NULL;
 
 static SDL_Surface* placeholderShadow(int W, int H, int bw, int bh, int pad, int off, int r) {
@@ -964,6 +955,9 @@ static SDL_Surface* placeholderShadow(int W, int H, int bw, int bh, int pad, int
 	return ph_shadow;
 }
 
+// The placeholder box fitted in a slot_w×slot_h slot, over the soft shadow, padded for it on every side. With
+// `plate` (the game's abstract picture at the box's size, HomeArt_boxPlaceholder) the case shows it under a light dim
+// instead of the plain dark plate.
 static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surface* plate) {
 	int bw, bh;
 	placeholderBox(slot_w, slot_h, &bw, &bh);
@@ -1043,7 +1037,7 @@ static SDL_Surface* placeholderCase(Entry* e, int w, int h, unsigned* gen) {
 
 // An item drawn from its two rest-size surfaces: 1:1 at a rest size, else the centre one scaled. In sprite mode the
 // full surface scaled by the GPU, at rest too (no side copy to make and upload: a Backdrop row's neighbours are at
-// half size, where the GPU's linear filter averages as the area scale did).
+// half size, where the GPU's linear filter averages as an area scale would).
 static void drawRested(SDL_Surface* screen, SDL_Surface* (*get)(const RowGeo*, Entry*, TileKind, bool),
 					   const RowGeo* g, Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a) {
 	if (sprite_mode)
@@ -1119,7 +1113,6 @@ typedef struct {
 static LogoMip mips[LOGO_MIPS];
 static unsigned mip_clock = 0;
 
-// file's levels, or NULL: none (a failed decode) or still decoding (*pending; queued first in line)
 // Whether the file's level is kept (or a remembered failure): no decode, no LRU touch.
 static bool logoMipHas(const char* file) {
 	for (int i = 0; i < LOGO_MIPS; i++)
@@ -1128,6 +1121,7 @@ static bool logoMipHas(const char* file) {
 	return false;
 }
 
+// file's levels, or NULL: none (a failed decode) or still decoding (*pending; queued first in line)
 static LogoMip* logoMip(const char* file, bool* pending) {
 	*pending = false;
 	for (int i = 0; i < LOGO_MIPS; i++) {
@@ -1215,7 +1209,7 @@ bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 	char logo[MAX_PATH];
 	const char* file = entryLogoFile(e, logo, sizeof(logo));
 	if (!file)
-		return false; // a logo-less console: its name slot, as before
+		return false; // a logo-less console: the caller draws its name slot
 	if (selected) {	  // the crisp one once it lands (asked for here, first in line); the level until then
 		bool pending;
 		if (MenuArt_peek(file, g->full_w, g->full_h, &pending)) {
@@ -1422,14 +1416,11 @@ bool RowView_exiting(void) {
 	return exit_fade.active;
 }
 
-// Whether a build ahead would stall the picture's frames: its crossfade on the CPU (each frame a full-screen pass), or
-// B's fade out. In sprite mode the crossfade is the GPU's, so a held D-pad's steps (which keep it running) still get
-// their neighbours built.
 static void prefetchTexture(SDL_Surface* s, bool sprites);
 static bool captionTexture(SDL_Surface* c, Uint32 deadline);
 
 // a first guess per kind, then what the jobs ahead took (only theirs: a caption made in a frame, under its input and
-// render and the art threads' load, ran up to twice as long and locked prefetch out)
+// render and the art threads' load, runs up to twice as long and would lock prefetch out)
 static float job_cost_ms[PF_JOB_COUNT] = {5.0f, 3.0f};
 
 bool RowView_jobFits(Uint32 deadline, PrefetchJob job) {
@@ -1442,6 +1433,9 @@ void RowView_jobDone(PrefetchJob job, Uint32 t0) {
 		job_cost_ms[job] = 0.75f * job_cost_ms[job] + 0.25f * d;
 }
 
+// Whether a build ahead would stall the picture's frames: its crossfade on the CPU (each frame a full-screen pass), or
+// B's fade out. In sprite mode the crossfade is the GPU's, so a held D-pad's steps (which keep it running) still get
+// their neighbours built.
 bool RowView_prefetchBlocked(void) {
 	return exit_fade.active || (pic_busy && !RowView_gameSprites());
 }
@@ -1619,7 +1613,6 @@ static CarRowGeo* carRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind) {
 	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
 	memset(g, 0, sizeof(*g));
 	g->kind = kind;
-	g->cap = CAP_GAME;
 	g->cx = screen->w / 2;
 	CarRowGeo* c = &g->car;
 	c->box = screen->h / pxPerDp() - 2 * BAR_DP;
@@ -1656,8 +1649,6 @@ static void computeCardGeo(SDL_Surface* screen, RowGeo* g) {
 	g->sz = (CarGeom){w, h, side, gap, 1.0f};
 	g->full_w = dpToPx(w);
 	g->full_h = dpToPx(h);
-	g->side_w = dpToPx(w * side);
-	g->side_h = dpToPx(h * side);
 }
 
 // A card's caption: its spec, with the rows and the line over the name it points to.
@@ -1880,7 +1871,7 @@ static void cardComposed(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKin
 	drawTileSurface(screen, lit_s, r, lit_a);
 }
 
-// A game card as GPU sprites at alpha a, no composed look (composing one cost 9-13 ms on the Brick, and a held D-pad
+// A game card as GPU sprites at alpha a, no composed look (composing one costs 9-13 ms on the Brick, and a held D-pad
 // brings several new cards in a step): the picture drawn square at r, its unlit look under the colour one fading in
 // when it greys, the black corner mask rounding it on the black ground (over the picture its corners come cut) and
 // the ink edge over it. False when the card has no picture to show (HomeArt couldn't make one): its composed title
@@ -1997,8 +1988,6 @@ static void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCapt
 	else
 		SDL_BlitSurface(s, NULL, screen, &r);
 }
-
-#define CAR_ORDER_MAX (2 * (CAR_REACH_MAX + 1)) // a reach is at most CAR_REACH_MAX + 1
 
 // The items within reach of pos (at most max, the nearest) into order, far to near (the selection lands on top);
 // their count.
@@ -2264,8 +2253,6 @@ static void computeCutGeo(SDL_Surface* screen, RowGeo* g) {
 	g->sz = (CarGeom){w, h, c->left ? c->lp.side : c->slot.g.scale, c->left ? CAR_LEFT_FIRST_GAP : c->slot.g.gap, 1.0f};
 	g->full_w = dpToPx(w);
 	g->full_h = dpToPx(h);
-	g->side_w = dpToPx(w * g->sz.scale);
-	g->side_h = dpToPx(h * g->sz.scale);
 }
 
 // Every item's drawn width at full size this frame, and the reach they give the row.
@@ -2488,19 +2475,14 @@ static void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
 // A game list's vertical stack (stackview.c places it): its cards and cut-outs drawn as the row's, its caption beside
 // it
 
-#define STACK_CAPTION_NAME_LINES 3 // the column beside a stack has the height for a long name
-
 void RowView_gameStackGeo(bool cut, float w, float h, float scale, float gap, RowGeo* g) {
 	memset(g, 0, sizeof(*g));
 	g->kind = cut ? ROW_BACKDROP_BOX : ROW_CAROUSEL;
-	g->cap = CAP_GAME;
 	g->vertical = true;
 	g->k = 1.0f;
 	g->sz = (CarGeom){w, h, scale, gap, 1.0f};
 	g->full_w = dpToPx(w);
 	g->full_h = dpToPx(h);
-	g->side_w = dpToPx(w * scale);
-	g->side_h = dpToPx(h * scale);
 	CarRowGeo* c = &g->car;
 	c->art = CFG_getCarouselArt();
 	c->cut = cut;
@@ -2717,7 +2699,7 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 		pos_from = pos_to = (float)sel;
 		slide_tw.active = false;
 	} else if ((float)sel != pos_to) {
-		slide_retargeted = slide_tw.active && tweenProgress(&slide_tw, SLIDE_MS) < 1.0f;
+		slide_retargeted = slide_tw.active && tweenProgress(&slide_tw, CAR_SLIDE_MS) < 1.0f;
 		pos_from = currentPos();
 		pos_to = (float)sel;
 		tweenStart(&slide_tw);
@@ -2896,7 +2878,7 @@ bool RowView_animating(void) {
 		bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
 		return b || s || cap || art_waiting || RowView_exiting();
 	}
-	bool a = tweenTick(&slide_tw, SLIDE_MS);
+	bool a = tweenTick(&slide_tw, CAR_SLIDE_MS);
 	bool b = CarPicture_animating();					 // the picture's crossfade or settle, the rows' ground easing
 	bool lit = tweenTick(&car_lit.tw, CAR_LIT_MS);		 // a card lighting up and the one it left going out
 	bool glide = tweenTick(&car_glide.tw, CAR_GLIDE_MS); // the card row following its caption's new height
@@ -2923,7 +2905,7 @@ bool RowView_prefetchStep(Uint32 deadline) {
 	// single step's slide; past PREFETCH_SLIDE_SHARE, or on a held D-pad (its repeats retarget the slide before it
 	// ever gets that far), the target's neighbours are built so the next steps land on cached items
 	if (RowView_prefetchBlocked() ||
-		(slide_tw.active && !slide_retargeted && tweenProgress(&slide_tw, SLIDE_MS) < PREFETCH_SLIDE_SHARE))
+		(slide_tw.active && !slide_retargeted && tweenProgress(&slide_tw, CAR_SLIDE_MS) < PREFETCH_SLIDE_SHARE))
 		return true;
 	bool car_row = pf.g.kind == ROW_CAROUSEL || pf.g.kind == ROW_BACKDROP_BOX;
 	if (car_row ? prefetchCards(&pf.g, pf.n, pf.sel, deadline) : prefetchItems(&pf.g, pf.n, pf.sel, deadline))

@@ -18,7 +18,9 @@
 // The Consoles tab in Carousel, or a game list in Carousel or Backdrop, whose effective orientation is Vertical
 // (GameList_currentOrientation); never the Tools listing (RowView_toolSlotList).
 bool StackView_active(void);
-// The body: the stack (far items first), each item's "N games", the edge fade. Over the black RowView_render laid.
+// The body: the stack (far items first) and its edge fade. The Consoles stack: its slots, each with its "N games",
+// fading to black. A game list's: its cards or cut-outs at one side, the caption beside the selection, fading into the
+// Backdrop picture or black. Over the black RowView_render laid.
 void StackView_render(SDL_Surface* screen, int lastScreen);
 // The D-pad only (Stack_navigate): UP/DOWN step, wrapping past an end on a fresh press; at the root LEFT/RIGHT switch
 // tab on a fresh press, in a game list they do nothing. True when it handled a D-pad key.
