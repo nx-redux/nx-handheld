@@ -639,15 +639,14 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 		drawItem(screen, sg, e, k, &it, i == sel);
 	}
 
-	// "N games": on its own item, under that logo as drawn at the item's live place and scale, on the items within a
-	// step of the position (the outgoing selection's fading out as the incoming one's fades in), so a logo sliding
-	// through the selection never runs under a count left in the slot
+	// every console's "N games" on its own item, under its logo as drawn at the item's live place, scale and alpha
 	for (int i = first; i <= last; i++) {
 		StackItem it = Stack_item(&sg->ss, (float)i, pos);
-		if (it.d >= 1.0f)
+		if (!it.visible)
 			continue;
 		Entry* ie = top->entries->items[i];
-		RowView_drawItemCount(screen, &sg->g, ie, RowView_kindFor(i, ie), sg->g.cx, itemCy(sg, &it), it.scale, it.d);
+		RowView_drawItemCount(screen, &sg->g, ie, RowView_kindFor(i, ie), sg->g.cx, itemCy(sg, &it), it.scale,
+							  it.alpha);
 	}
 	edgeFade(screen, sg, sprites);
 }

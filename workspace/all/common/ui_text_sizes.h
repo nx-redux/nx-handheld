@@ -51,15 +51,6 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // all three take two across at one size (games were 2 1/2, the main menu's 0.85x tiles smaller), the selected column
 // centred while it slides (GridLayout_computeFit)
 #define GRID_GAME_COLS ((TextPx){2, 2, 0})
-// The main menu's Carousel, Horizontal: the Consoles' and Collections' "N games" and a collection's name, in px at the
-// selected (full-size) slot, the neighbours scaled from it as before (2026-10-07: the stats' 33 on the Brick; the name
-// still shrinks until its longest word fits). 0 keeps the UI scale's (Row_countSp, ROW_COLL_NAME_SP at the slot scale).
-#define TEXT_CAROUSEL_COUNT ((TextPx){33, 28, 26})
-#define TEXT_CAROUSEL_COLL_NAME ((TextPx){48, 41, 0}) // 33, 42, then 48 (2026-10-07: above the count's 33)
-// The Horizontal Tools row's tool names, px at the selected slot (neighbours scaled from it; still shrunk until the
-// longest word fits): 2026-10-07, the Grid's 33 on the Brick. 0 keeps the UI scale's (17 sp at the slot scale).
-#define TEXT_CAROUSEL_TOOL ((TextPx){36, 31, 0}) // 33, then 36 (a test)
-
 // Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
 // width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer
 // than that wraps onto more rows, and the lines after the current one fill the space down to the spectrum

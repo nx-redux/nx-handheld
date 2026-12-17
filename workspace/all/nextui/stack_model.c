@@ -167,15 +167,6 @@ void Stack_visibleRangeIn(const StackSizes* s, int n, float pos, float body_h, f
 	*last = l;
 }
 
-StackCount Stack_countOn(float item_cy, float item_scale, float drawn_h, float gap, float d) {
-	StackCount c;
-	c.scale = item_scale;
-	c.top = item_cy + (drawn_h / 2 + gap) * item_scale;
-	d = fabsf(d);
-	c.alpha = d < 1 ? 1 - d : 0.0f;
-	return c;
-}
-
 float Stack_edgeAlpha(float y, float body_h, float fade) {
 	if (!(fade > 0))
 		return 1.0f;

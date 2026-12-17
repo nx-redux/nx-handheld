@@ -1,6 +1,6 @@
 // The Carousel and Backdrop styles: render and D-pad input over the current Directory `top`. A main-menu tab
-// (Consoles, Collections, Tools) in Carousel draws the frameless row on plain black: Consoles' logo slot with its "N
-// games" under the logo as drawn, Collections' names with the selected one's count, Tools' slots. A
+// (Consoles, Collections, Tools) in Carousel draws the frameless row on plain black, every item with its own count:
+// Consoles' logo slot with its "N games" under the logo as drawn, Collections' names over theirs, Tools' slots. A
 // game list draws the Carousel's card row (a card Art type), or its cut-out row (a cut-out Art type: box art, wheels,
 // Mix pictures fitted whole), with Layouts > Backdrop on over the selected game's picture (carousel_picture.c). The
 // card row is placed by carousel_place.c, the cut-out row by cutout_place.c (each centred, or left-anchored on a
@@ -32,7 +32,6 @@
 #include "api.h"
 #include "config.h"
 #include "defines.h"
-#include "ui_text_sizes.h"
 #include "ui_ease.h"
 #include "ui_message.h"
 #include "utils.h"
@@ -62,12 +61,12 @@
 #include "ui_font.h"
 #include "row_model.h"
 #include "shortcuts.h"
-#include "stack_model.h"
 #include "tiles.h"
 #include "types.h"
 #include "ui_accent.h"
 #include "ui_fade.h"
 #include "ui_layout_profile.h"
+#include "ui_list.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -79,17 +78,6 @@
 #define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
 #define TILE_W_SPEC 140.0f // the Grid tile's width: tiles.c's insets scale by tile_w / 140 (never above 1)
-
-#define SLOT_PAD_DP 8.0f		// tool and collection names in a Backdrop slot
-#define SLOT_TEXT_PAD_DP 12.0f	// a logo-less console's name in the logo slot
-#define SLOT_TOOL_ICON_DP 60.0f // × the slot content scale
-#define SLOT_TOOL_GAP_DP 12.0f
-#define SLOT_TOOL_NAME_SP 17.0f
-#define SLOT_LOGO_NAME_SP 24.0f
-#define SLOT_UNKNOWN_ICON_DP 44.0f // a logo-less console's emblem, × the slot content scale
-#define SLOT_UNKNOWN_GAP_DP 8.0f
-
-#define TOOL_LONGEST_WORD "Achievements"
 
 // the placeholder box
 #define PH_ASPECT 0.72f
@@ -149,22 +137,6 @@ static struct {
 	RowGeo g;
 	int n, sel;
 } pf;
-
-// The main-menu Carousel's "N games" line, in the count grey: Consoles' 8 dp under the selected logo as drawn, its y
-// gliding as logo heights differ; Collections' on the selected item (its line is reserved in every item), fading in.
-// The text surface is rebuilt only when its text, size or colour changes, the line's place on a new selection (and,
-// for Consoles, when the selected logo's surface changes).
-static struct {
-	char key[96];
-	SDL_Surface* s;
-	int sel;		   // the selection the place was worked out for (-1 = none)
-	int y_from, y_to;  // Consoles: the line's top (px), gliding from → to
-	int art_h;		   // Consoles: the logo height y_to was worked out for (-1 = none, the name)
-	int off;		   // Collections: the line's centre below the item's centre, at the selected size (px)
-	bool fade_pending; // Collections: the fade starts when the selection's count is first known
-	bool pending;	   // Consoles: the selected logo is still being decoded (no line until it lands)
-	Tween glide, fade;
-} cnt = {.sel = -1};
 
 // The selection's caption in sprite mode: a kept one of the same game and look whose info rows are older stands in
 // while its own is made between frames (CarDraw_captionOrStandIn).
@@ -616,7 +588,7 @@ static SDL_Surface* itemStore(const char* key, SDL_Surface* s) {
 	return s;
 }
 
-static void logoNamesClear(void);
+static void slotNamesClear(void);
 
 static void itemsClear(void) {
 	for (int i = 0; i < ITEM_SLOTS; i++) {
@@ -625,193 +597,128 @@ static void itemsClear(void) {
 	}
 	memset(items, 0, sizeof(items));
 	item_clock = 0;
-	logoNamesClear();
+	slotNamesClear();
 }
 
 ///////////////////////////////////////
 // Backdrop slots
 
-// A font at `sp` shrunk (never grown) until `word` fits avail px, never below min_sp.
-static TTF_Font* fitFont(float sp, float min_sp, const char* word, int avail) {
-	TTF_Font* f = UIFont_get(sp, false);
-	int w = textW(f, word);
-	if (!f || avail <= 0 || w <= avail)
-		return f;
-	float fit = sp * (float)avail / (float)w;
-	if (fit < min_sp)
-		fit = min_sp;
-	f = UIFont_get(fit, false);
-	// NX_SP rounds to the nearest px: one px smaller when that rounding still overflows
-	float one_px = 1.0f / pxPerSp();
-	if (f && textW(f, word) > avail && fit - one_px >= min_sp)
-		f = UIFont_get(fit - one_px, false);
-	return f;
-}
-
-// A collection item's text at w×h px, a side item at lvl of the selected size (k_full: the selected size's slot
-// content scale). The name size is worked out at the selected size, so a side item is the same item smaller: 30 sp ×
-// k_full, shrunk in whole sp until its longest word fits the slot less 8 dp each side, never below max(0.75 × that,
-// 1.25 × the count); then the count line (max(10, 14 × k_full) sp, 6 dp unscaled under the name; × lvl on a side
-// item) reserved under it.
-typedef struct {
-	RowCollText t;
-	float sp;  // the name's size
-	int step;  // its line height (1.15)
-	int avail; // its width
-} CollLayout;
-
-// A Horizontal row's "N games" (and a collection's starting name size) in sp at the full-size slot: the device's
-// (ui_text_sizes.h) when set, else the UI scale's (× the slot content scale k). A Vertical stack keeps the UI scale's.
-static float carouselSp(TextPx t, bool vertical, float fallback_sp) {
-	float px = vertical ? 0 : TextPx_for(t, UIScale_deviceIndex(UI_DEVICE_NAME));
-	return px > 0 ? px / pxPerSp() : fallback_sp;
-}
-static float rowCountSp(const RowGeo* g) {
-	bool row = g->kind == ROW_BACKDROP_LOGO || g->kind == ROW_BACKDROP_COLL;
-	return carouselSp(TEXT_CAROUSEL_COUNT, g->vertical || !row, Row_countSp(g->k));
-}
-
-// Row_collBreakFit's measure: text's width in the font ctx
-static int collMeasure(const char* text, void* ctx) {
+// Cut_balancedLines' measure: text's width in the font ctx
+static int textMeasure(const char* text, void* ctx) {
 	return textW((TTF_Font*)ctx, text);
 }
 
-static CollLayout collLayout(const char* name, int w, int h, float k_full, float lvl) {
-	CollLayout c;
-	int full_avail = (int)(w / lvl + 0.5f) - 2 * NX_DPF(SLOT_PAD_DP);
-	float start = carouselSp(TEXT_CAROUSEL_COLL_NAME, false, ROW_COLL_NAME_SP * k_full);
-	float count_sp = carouselSp(TEXT_CAROUSEL_COUNT, false, Row_countSp(k_full));
-	float sp = Tiles_collNameSp(name, start, count_sp, full_avail);
-	c.avail = w - 2 * NX_DPF(SLOT_PAD_DP * lvl);
-	TTF_Font* fc = UIFont_get(count_sp * lvl, false);
-	int count_h = fc ? TTF_FontHeight(fc) : 0;
-	c.sp = sp * lvl;
-	c.step = Row_lineStep(NX_SP(c.sp), ROW_COLL_LINE);
-	// a long word, or one the first line has no room for, starts the second line
+// The "N games" line's height (px): CUT_COUNT_DP regular, the size every count is rendered at.
+static int countLineH(void) {
+	TTF_Font* f = UIFont_getPx(dpToPx(CUT_COUNT_DP), false);
+	return f ? TTF_FontHeight(f) : 0;
+}
+
+// A slot's name as its item draws it in the full-size slot (px), bold, on at most two balanced lines (the last
+// ellipsized when they don't fit): a logo-less console's (CUT_LOGO_NAME_DP x k, CUT_SLOT_TEXT_PAD each side), a
+// tool's (Cut_toolNameDp, its tiles' two lines when it has them) or a collection's (Cut_collNameDp, then the count
+// line every item reserves under it, so a count arriving never moves the name).
+typedef struct {
+	int px, step, avail; // the font, its line step and a line's room
+	int n;				 // lines (0: no name)
 	char l[2][256];
-	TTF_Font* f = UIFont_get(c.sp, false);
-	int lines = Row_collBreakFit(name, l, collMeasure, f, c.avail);
-	if (lines < 1)
-		lines = 1;
-	c.t = Row_collText(h, lines, c.step, NX_DPF(ROW_COLL_COUNT_GAP_DP * lvl), count_h);
-	return c;
-}
+	int widest;		  // the widest line as drawn (at most avail)
+	RowCollText coll; // a collection's name and count line, one group centred in the slot
+} SlotName;
 
-// A logo-less console in a w×h logo slot: the unknown-console emblem (SLOT_UNKNOWN_ICON_DP × k, at most 36% of h) over
-// its name (24 sp × k, two lines), both in the logo off-white, the block's top at y. Returns the block's height; a NULL
-// s only measures.
-static int logoName(SDL_Surface* s, const char* name, int w, int h, int y, float k, float lvl) {
-	int box = NX_DPF(SLOT_UNKNOWN_ICON_DP * k);
-	if (box > (int)(h * 0.36f))
-		box = (int)(h * 0.36f);
-	SDL_Surface* icon = box > 0 ? MenuArt_get(TILE_UNKNOWN_CONSOLE_ICON, box, box) : NULL;
-	int ih = icon ? icon->h : 0, gap = icon ? NX_DPF(SLOT_UNKNOWN_GAP_DP * k) : 0;
-	if (s && icon) {
-		SDL_SetSurfaceColorMod(icon, TILE_MENU_GREY, TILE_MENU_GREY, TILE_MENU_GREY);
-		SDL_BlitSurface(icon, NULL, s, &(SDL_Rect){(w - icon->w) / 2, y, icon->w, icon->h});
-		SDL_SetSurfaceColorMod(icon, 255, 255, 255); // MenuArt's copy is shared
-	}
-	// fonts after MenuArt_get: a font pointer is only good until the next UIFont_get
-	TTF_Font* f = UIFont_get(SLOT_LOGO_NAME_SP * k, false);
-	int nh = Tiles_textBlock(s, f, name, w / 2, y + ih + gap, w - 2 * NX_DPF(SLOT_TEXT_PAD_DP * lvl), 2, false,
-							 TILE_MENU_GREY, 255, false);
-	return ih + gap + nh;
-}
-
-// logoName's measured height for a logo-less console at the full slot size, kept per name so the count lines (selection
-// and neighbours, every frame) don't re-wrap and re-measure it: keyed on everything it depends on (the name, the slot,
-// the content scale and FIXED_SCALE, which set the emblem and font sizes). Cleared with the item cache.
-#define LOGO_NAME_SLOTS 16
+// Kept per name and slot, so the row's content widths and every item's count (each frame) never re-measure a name.
+// Cleared with the item cache.
+#define SLOT_NAME_SLOTS 32
 static struct {
-	char name[MAX_PATH];
-	int w, h;
-	float scale, k;
-	int drawn;
-} logo_name_h[LOGO_NAME_SLOTS];
-static int logo_name_next = 0;
+	char name[256];
+	int w, h, kind;
+	float k, pd;
+	bool used;
+	SlotName v;
+} slot_names[SLOT_NAME_SLOTS];
+static int slot_name_next = 0;
 
-static void logoNamesClear(void) {
-	memset(logo_name_h, 0, sizeof(logo_name_h));
-	logo_name_next = 0;
+static void slotNamesClear(void) {
+	memset(slot_names, 0, sizeof(slot_names));
+	slot_name_next = 0;
 }
 
-static int logoNameHeight(const char* name, int w, int h, float k) {
-	for (int i = 0; i < LOGO_NAME_SLOTS; i++) {
-		if (logo_name_h[i].w == w && logo_name_h[i].h == h && logo_name_h[i].k == k &&
-			logo_name_h[i].scale == FIXED_SCALE && strcmp(logo_name_h[i].name, name) == 0)
-			return logo_name_h[i].drawn;
-	}
-	int drawn = logoName(NULL, name, w, h, 0, k, 1.0f);
-	int i = logo_name_next;
-	logo_name_next = (logo_name_next + 1) % LOGO_NAME_SLOTS;
-	snprintf(logo_name_h[i].name, sizeof(logo_name_h[i].name), "%s", name);
-	logo_name_h[i].w = w, logo_name_h[i].h = h, logo_name_h[i].k = k, logo_name_h[i].scale = FIXED_SCALE;
-	logo_name_h[i].drawn = drawn;
-	return drawn;
-}
-
-// A Backdrop slot item at w×h px (pad none, transparent white ground): content scale k already includes the size's
-// own scale (lvl, 1 or the neighbour scale), and px paddings scale by lvl.
-// A Horizontal Tools or Collections slot's content width at full size (px): the wider of the icon and the name for a
-// tool, of the name's lines and the count line ("999 games", reserved so nothing moves when a count arrives) for a
-// collection, plus the slot's padding each side; at most the slot. The row places its items by these
-// (Cut_dx): one gap between neighbours whatever their names. Other kinds keep the full slot.
-#define CONTENT_W_SLOTS 32
-static struct {
-	char path[MAX_PATH], name[256]; // the name too: a rename (or a map.txt alias) keeps the path
-	int full_w, full_h, kind, px;
-	float k;
-} content_w[CONTENT_W_SLOTS];
-static int content_w_next = 0;
-
-static int slotContentPx(const RowGeo* g, Entry* e, TileKind tk) {
-	if (tk != TILE_TOOL && tk != TILE_COLLECTION)
-		return g->full_w;
-	const char* name = View_displayName(e);
-	for (int i = 0; i < CONTENT_W_SLOTS; i++)
-		if (content_w[i].full_w == g->full_w && content_w[i].full_h == g->full_h && content_w[i].kind == (int)tk &&
-			content_w[i].k == g->k && strcmp(content_w[i].path, e->path) == 0 &&
-			strncmp(content_w[i].name, name, sizeof(content_w[i].name) - 1) == 0)
-			return content_w[i].px;
-	int pad = NX_DPF(SLOT_PAD_DP), avail = g->full_w - 2 * pad, w = 0;
-	if (tk == TILE_TOOL) {
-		float tool_sp = carouselSp(TEXT_CAROUSEL_TOOL, false, SLOT_TOOL_NAME_SP * g->k);
-		TTF_Font* f = fitFont(tool_sp, 1.0f, TOOL_LONGEST_WORD, avail);
-		int tw = textW(f, name);
-		w = NX_DPF(SLOT_TOOL_ICON_DP * g->k);
-		if ((tw < avail ? tw : avail) > w)
-			w = tw < avail ? tw : avail;
+// The name as kind's slot draws it in g's full-size slot; good until the next call.
+static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind) {
+	float pd = pxPerDp();
+	int w = g->full_w, h = g->full_h;
+	for (int i = 0; i < SLOT_NAME_SLOTS; i++)
+		if (slot_names[i].used && slot_names[i].w == w && slot_names[i].h == h && slot_names[i].kind == (int)kind &&
+			slot_names[i].k == g->k && slot_names[i].pd == pd &&
+			strncmp(slot_names[i].name, name, sizeof(slot_names[i].name) - 1) == 0)
+			return &slot_names[i].v;
+	SlotName v;
+	memset(&v, 0, sizeof(v));
+	float slot_w = w / pd, size;
+	int pad = dpToPx(CUT_NAME_PAD);
+	const char* text = name;
+	if (kind == TILE_TOOL) {
+		size = Cut_toolNameDp(slot_w, g->k);
+		const char* fixed = Cut_toolLines(name);
+		if (fixed)
+			text = fixed;
+	} else if (kind == TILE_COLLECTION) {
+		// the largest size (from 30 dp x k) its longest word fits at whole, so no word breaks inside
+		char word[256];
+		TTF_Font* f = UIFont_getPx(dpToPx(CUT_COLL_NAME_DP * g->k), true);
+		Tiles_longestWord(f, name, word, sizeof(word));
+		size = Cut_collNameDp(textW(f, word) / pd, slot_w - 2 * CUT_NAME_PAD, g->k);
 	} else {
-		CollLayout c = collLayout(name, g->full_w, g->full_h, g->k, 1.0f);
-		char l[2][256];
-		TTF_Font* f = UIFont_get(c.sp, false);
-		int n = Row_collBreakFit(name, l, collMeasure, f, c.avail);
-		for (int i = 0; i < n; i++) {
-			int lw = textW(f, l[i]);
-			if (lw > c.avail)
-				lw = c.avail;
-			if (lw > w)
-				w = lw;
-		}
-		TTF_Font* fc = UIFont_get(carouselSp(TEXT_CAROUSEL_COUNT, false, Row_countSp(g->k)), false);
-		int cw = textW(fc, "999 games");
-		if (cw > w)
-			w = cw;
+		size = CUT_LOGO_NAME_DP * g->k;
+		pad = dpToPx(CUT_SLOT_TEXT_PAD);
 	}
-	int px = w + 2 * pad;
-	if (px > g->full_w)
-		px = g->full_w;
-	int i = content_w_next;
-	content_w_next = (content_w_next + 1) % CONTENT_W_SLOTS;
-	snprintf(content_w[i].path, sizeof(content_w[i].path), "%s", e->path);
-	snprintf(content_w[i].name, sizeof(content_w[i].name), "%s", name);
-	content_w[i].full_w = g->full_w, content_w[i].full_h = g->full_h, content_w[i].kind = (int)tk;
-	content_w[i].k = g->k, content_w[i].px = px;
-	return px;
+	v.px = dpToPx(size);
+	v.step = Row_lineStep(v.px, CUT_NAME_LINE);
+	v.avail = w - 2 * pad;
+	TTF_Font* f = UIFont_getPx(v.px, true);
+	v.n = f ? Cut_balancedLines(text, v.avail, textMeasure, f, v.l) : 0;
+	for (int i = 0; i < v.n; i++) {
+		int lw = textW(f, v.l[i]);
+		lw = lw < v.avail ? lw : v.avail;
+		v.widest = lw > v.widest ? lw : v.widest;
+	}
+	if (kind == TILE_COLLECTION) // fonts after the name's own: a font is only good until the next fetch
+		v.coll = Row_collText(h, v.n, v.step, dpToPx(CUT_COUNT_UNDER_NAME), countLineH());
+	int i = slot_name_next;
+	slot_name_next = (slot_name_next + 1) % SLOT_NAME_SLOTS;
+	snprintf(slot_names[i].name, sizeof(slot_names[i].name), "%s", name);
+	slot_names[i].w = w, slot_names[i].h = h, slot_names[i].kind = (int)kind;
+	slot_names[i].k = g->k, slot_names[i].pd = pd, slot_names[i].used = true;
+	slot_names[i].v = v;
+	return &slot_names[i].v;
+}
+
+// A slot name's lines onto s from top, each centred, in grey level `grey`.
+static void drawSlotName(SDL_Surface* s, const SlotName* nm, int top, Uint8 grey) {
+	TTF_Font* f = UIFont_getPx(nm->px, true);
+	for (int i = 0; i < nm->n; i++)
+		Tiles_textBlockStep(s, f, nm->l[i], s->w / 2, top + i * nm->step, nm->avail, 1, false, grey, 255, false,
+							nm->step);
+}
+
+// A Horizontal Tools or Collections item's width at full size (dp), as it draws: the wider of a tool's icon and its
+// name's widest line, or of a collection's name's widest line and a "999 games" count (reserved, so nothing moves when
+// a count arrives), plus the name's padding each side; at most the slot. The row places its items by these (Cut_dx):
+// one gap between neighbours whatever their names. Other kinds keep the full slot.
+static float slotContentDp(const RowGeo* g, Entry* e, TileKind tk) {
+	float pd = pxPerDp(), slot_w = g->full_w / pd;
+	if (tk != TILE_TOOL && tk != TILE_COLLECTION)
+		return slot_w;
+	float name = slotName(g, View_displayName(e), tk)->widest / pd;
+	if (tk == TILE_TOOL)
+		return Cut_contentW(CUT_TOOL_ICON_DP * g->k, name, slot_w);
+	char most[32];
+	GameInfo_gamesLabel(999, most, sizeof(most));
+	return Cut_contentW(name, textW(UIFont_getPx(dpToPx(CUT_COUNT_DP), false), most) / pd, slot_w);
 }
 
 // The slots' widths (dp) per index of the current list, worked out on first sight: Cut_dx reads every slot up to an
-// item's, for every item a frame, and slotContentPx's lookup is a scan of its slots. Keyed as the kinds (the
+// item's, for every item a frame, and slotContentDp's lookup is a scan of the names'. Keyed as the kinds (the
 // Directory serial, the tab generation, the count) and on the slot's size and scale.
 static float* slot_dp = NULL;
 static int slot_dp_cap = 0, slot_dp_n = -1, slot_dp_w = 0, slot_dp_h = 0;
@@ -857,70 +764,67 @@ static const float* slotWidths(const RowGeo* g, int n, int lo, int hi) {
 	for (int i = lo < 0 ? 0 : lo; i <= hi && i < n; i++) {
 		if (slot_dp[i] < 0) {
 			Entry* e = top->entries->items[i];
-			slot_dp[i] = slotContentPx(g, e, kindFor(i, e)) / pxPerDp();
+			slot_dp[i] = slotContentDp(g, e, kindFor(i, e));
 		}
 	}
 	return slot_dp;
 }
 
-static SDL_Surface* buildSlot(Entry* e, TileKind kind, int w, int h, float k, float lvl, bool fit) {
+// A frameless slot at g's full size on a transparent white ground, its marks made white (a tool's icon and name, a
+// collection's name) or in the logos' off-white (TILE_MENU_GREY: a logo as baked, a logo-less console's name), so the
+// mark's tint (RowView_setMarkLit) treats every Consoles item alike. A collection's count is drawn on it per frame
+// (RowView_drawItemCount), on the line its name group reserves.
+static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
+	int w = g->full_w, h = g->full_h;
+	float k = g->k;
 	SDL_Surface* s = newSurface(w, h, true);
 	if (!s)
 		return NULL;
 	const char* name = View_displayName(e);
 	char logo[MAX_PATH];
+	const Uint8 v = TILE_MENU_GREY;
 	switch (kind) {
 	case TILE_LOGO: {
 		const char* file = entryLogoFile(e, logo, sizeof(logo));
 		SDL_Surface* art = file ? MenuArt_get(file, w, h) : NULL;
+		// the off-white ground: the anti-aliased edges keep that grey
+		SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, v, v, v, 0));
 		if (art) {
-			// the fixed off-white (TILE_MENU_GREY, baked into the logo PNGs); the ground matches so the
-			// anti-aliased edges keep that grey
-			const Uint8 v = TILE_MENU_GREY;
-			SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, v, v, v, 0));
 			SDL_BlitSurface(art, NULL, s, &(SDL_Rect){(w - art->w) / 2, (h - art->h) / 2, art->w, art->h});
 			break;
 		}
-		// no logo: the unknown-console emblem over the name, centred as one block (on the off-white ground)
-		SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, TILE_MENU_GREY, TILE_MENU_GREY, TILE_MENU_GREY, 0));
-		logoName(s, name, w, h, (h - logoName(NULL, name, w, h, 0, k, lvl)) / 2, k, lvl);
+		// no logo: its name, centred
+		const SlotName* nm = slotName(g, name, kind);
+		drawSlotName(s, nm, (h - nm->n * nm->step) / 2, v);
 		break;
 	}
 	case TILE_TOOL: {
-		int icon_px = NX_DPF(SLOT_TOOL_ICON_DP * k);
+		// the icon, the gap and the name centred as one group: a one-line name's icon sits lower
+		int icon_px = dpToPx(CUT_TOOL_ICON_DP * k);
 		const char* file = toolIconFile(e, name);
 		SDL_Surface* icon = file ? MenuArt_get(file, icon_px, icon_px) : NULL;
-		int avail = w - 2 * NX_DPF(SLOT_PAD_DP * lvl);
-		// the name per device at the full slot (ui_text_sizes.h; k carries lvl), the neighbours scaled from it
-		float tool_sp = carouselSp(TEXT_CAROUSEL_TOOL, fit, SLOT_TOOL_NAME_SP * k / lvl) * lvl;
-		TTF_Font* f = fitFont(tool_sp, 1.0f, TOOL_LONGEST_WORD, avail);
-		int th = Tiles_textBlock(NULL, f, name, w / 2, 0, avail, 2, true, 255, 255, false);
-		int gap = icon && th > 0 ? NX_DPF(SLOT_TOOL_GAP_DP * k) : 0;
+		const SlotName* nm = slotName(g, name, kind);
+		int th = nm->n * nm->step;
+		int gap = icon && th > 0 ? dpToPx(CUT_TOOL_ICON_GAP * k) : 0;
 		int y = (h - ((icon ? icon->h : 0) + gap + th)) / 2;
 		if (icon) {
 			SDL_BlitSurface(icon, NULL, s, &(SDL_Rect){(w - icon->w) / 2, y, icon->w, icon->h});
 			y += icon->h + gap;
 		}
-		Tiles_textBlock(s, f, name, w / 2, y, avail, 2, true, 255, 255, false);
+		drawSlotName(s, nm, y, 255);
 		break;
 	}
 	case TILE_COLLECTION: {
-		// the name (from 30 sp, line height 1.15, ≤ 2 lines with "…"; a word longer than 5 characters starts the
-		// second) over the count line every item reserves, so names don't move; the count itself is drawn per frame on
-		// the selected item only (drawCount). Its lines as Row_collBreakFit sets them, each cut to the slot ("…").
-		CollLayout c = collLayout(name, w, h, k / lvl, lvl);
-		TTF_Font* f = UIFont_get(c.sp, false); // a font is only good until a later UIFont_get
-		char l[2][256];
-		int n = Row_collBreakFit(name, l, collMeasure, f, c.avail);
-		for (int i = 0; i < n; i++)
-			Tiles_textBlockStep(s, f, l[i], w / 2, c.t.name_y + i * c.step, c.avail, 1, false, 255, 255, false, c.step);
+		const SlotName* nm = slotName(g, name, kind);
+		drawSlotName(s, nm, nm->coll.name_y, 255);
 		break;
 	}
 	default: { // a game or a folder in a slot row (unusual): its name
-		TTF_Font* f = UIFont_get(SLOT_TOOL_NAME_SP * k, false);
-		int max_w = w - 2 * NX_DPF(SLOT_PAD_DP * lvl);
-		int th = Tiles_textBlock(NULL, f, name, w / 2, 0, max_w, 3, false, 255, 255, false);
-		Tiles_textBlock(s, f, name, w / 2, (h - th) / 2, max_w, 3, false, 255, 255, false);
+		int px = dpToPx(CUT_TOOL_NAME_DP * k), step = Row_lineStep(px, CUT_NAME_LINE);
+		int max_w = w - 2 * dpToPx(CUT_SLOT_TEXT_PAD);
+		TTF_Font* f = UIFont_getPx(px, true);
+		int th = Tiles_textBlockStep(NULL, f, name, w / 2, 0, max_w, 3, false, 255, 255, false, step);
+		Tiles_textBlockStep(s, f, name, w / 2, (h - th) / 2, max_w, 3, false, 255, 255, false, step);
 		break;
 	}
 	}
@@ -983,7 +887,7 @@ static SDL_Surface* slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side
 				return NULL;
 			}
 		}
-		full = itemStore(key, buildSlot(e, kind, g->full_w, g->full_h, g->k, 1.0f, g->vertical));
+		full = itemStore(key, buildSlot(g, e, kind));
 	}
 	return side ? sideCopy(key, full, g->sz.scale) : full;
 }
@@ -1172,31 +1076,7 @@ static int gameSegments(Entry* e, InfoSeg segs[3]) {
 }
 
 ///////////////////////////////////////
-// The main-menu count line
-
-// The "N games" grey (TILE_COUNT_GREY), a step under the logo and the name, not the accent.
-static SDL_Color countGrey(void) {
-	return (SDL_Color){TILE_COUNT_GREY, TILE_COUNT_GREY, TILE_COUNT_GREY, 255};
-}
-
-// The "N games" text in colour ac (opaque) at sp: the one cached surface, rebuilt when the text, size or colour
-// changes. NULL for an empty text.
-static SDL_Surface* countSurface(const char* text, float sp, SDL_Color ac) {
-	if (!text || !text[0])
-		return NULL;
-	char key[sizeof(cnt.key)];
-	snprintf(key, sizeof(key), "%d|%02x%02x%02x|%s", NX_SP(sp), ac.r, ac.g, ac.b, text);
-	if (cnt.s && strcmp(cnt.key, key) == 0)
-		return cnt.s;
-	if (cnt.s)
-		GFX_freeSurfaceAndTexture(cnt.s);
-	snprintf(cnt.key, sizeof(cnt.key), "%s", key);
-	TTF_Font* f = UIFont_get(sp, false);
-	cnt.s = f ? GFX_renderText(f, text, (SDL_Color){ac.r, ac.g, ac.b, 255}) : NULL;
-	if (cnt.s)
-		SDL_SetSurfaceBlendMode(cnt.s, SDL_BLENDMODE_BLEND);
-	return cnt.s;
-}
+// Consoles' logos
 
 // Consoles' logos as GPU sprites (sprite mode): each logo decoded at its own size on the art loader's thread
 // (MenuArt_loadLevel: the files ship pre-baked at the largest size any view draws them, so no resampling) and a
@@ -1322,17 +1202,12 @@ bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 	return true;
 }
 
-// Consoles: the count line's top (px), 8 dp under what the selected item draws in its slot: its logo (lh: its height,
-// logoHeight) or, with none (lh < 0), its name.
-static int logoCountTop(const RowGeo* g, Entry* e, int lh) {
-	int drawn = lh >= 0 ? lh : logoNameHeight(View_displayName(e), g->full_w, g->full_h, g->k);
-	return (int)floorf(Row_logoCountY((float)g->cy, (float)drawn, (float)NX_DPF(ROW_LOGO_COUNT_GAP_DP)) + 0.5f);
-}
+///////////////////////////////////////
+// Every item's count
 
-// A Vertical stack's Consoles count belongs to its item (stackview.c, device fix round 2): up to two items show one
-// at once (the outgoing and incoming selection), so their texts are kept apart, a few at a time, never re-rendered per
-// frame while the stack slides.
-#define ITEM_COUNT_SLOTS 16 // the Vertical stack's two, and a Horizontal row's visible neighbours
+// "N games" texts, each rendered once at CUT_COUNT_DP in the ink and scaled with its item (a side item's by the GPU in
+// sprite mode), a few kept apart: every visible Consoles or Collections item shows its own.
+#define ITEM_COUNT_SLOTS 16 // a row's or a stack's visible items, and the ones made ahead
 static struct {
 	char key[96];
 	SDL_Surface* s;
@@ -1340,12 +1215,13 @@ static struct {
 } item_counts[ITEM_COUNT_SLOTS];
 static unsigned item_count_clock = 0;
 
-static SDL_Surface* itemCountSurface(const char* text, float sp) {
+static SDL_Surface* itemCountSurface(const char* text) {
 	if (!text || !text[0])
 		return NULL;
-	SDL_Color ac = countGrey();
+	SDL_Color ink = UI_getListTextColor(false);
+	int px = dpToPx(CUT_COUNT_DP);
 	char key[sizeof(item_counts[0].key)];
-	snprintf(key, sizeof(key), "%d|%02x%02x%02x|%s", NX_SP(sp), ac.r, ac.g, ac.b, text);
+	snprintf(key, sizeof(key), "%d|%02x%02x%02x|%s", px, ink.r, ink.g, ink.b, text);
 	int victim = 0;
 	for (int i = 0; i < ITEM_COUNT_SLOTS; i++) {
 		if (item_counts[i].s && strcmp(item_counts[i].key, key) == 0) {
@@ -1358,8 +1234,8 @@ static SDL_Surface* itemCountSurface(const char* text, float sp) {
 	if (item_counts[victim].s)
 		GFX_freeSurfaceAndTexture(item_counts[victim].s);
 	snprintf(item_counts[victim].key, sizeof(item_counts[victim].key), "%s", key);
-	TTF_Font* f = UIFont_get(sp, false);
-	SDL_Surface* t = f ? GFX_renderText(f, text, (SDL_Color){ac.r, ac.g, ac.b, 255}) : NULL;
+	TTF_Font* f = UIFont_getPx(px, false);
+	SDL_Surface* t = f ? GFX_renderText(f, text, (SDL_Color){ink.r, ink.g, ink.b, 255}) : NULL;
 	if (t)
 		SDL_SetSurfaceBlendMode(t, SDL_BLENDMODE_BLEND);
 	item_counts[victim].s = t;
@@ -1376,178 +1252,40 @@ static void itemCountsClear(void) {
 	item_count_clock = 0;
 }
 
-// A Vertical stack's Consoles "N games" on item e, centred at (cx, cy) at its live scale, d steps from the position
-// (Stack_countOn): 8 dp under its logo as drawn (or a logo-less console's name, at least a half-slot "logo"), scaled
-// with the item and fading 1 − d, so it rides with its own logo instead of sitting in the selection's slot.
-static void drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						  float d) {
-	if (g->kind != ROW_BACKDROP_LOGO)
-		return;
+// Item e's count and its top's offset from the item's centre at full size (px); NULL when it shows none: an unknown
+// count, a logo still decoding, a logo-less console (its name, no count), another kind.
+static SDL_Surface* itemCount(const RowGeo* g, Entry* e, TileKind kind, float* top) {
+	if (kind != TILE_LOGO && kind != TILE_COLLECTION)
+		return NULL;
 	char text[32];
 	countLabel(e, kind, text, sizeof(text));
 	if (!text[0])
-		return;
-	bool pending;
-	int lh = logoHeight(g, e, kind, &pending);
-	if (pending)
-		return;
-	int drawn = lh >= 0 ? lh : logoNameHeight(View_displayName(e), g->full_w, g->full_h, g->k);
-	if (lh < 0 && g->vertical && drawn < g->full_h / 2)
-		drawn = g->full_h / 2;
-	StackCount c = Stack_countOn((float)cy, scale, (float)drawn, (float)NX_DPF(ROW_LOGO_COUNT_GAP_DP), d);
-	Uint8 a = (Uint8)(255.0f * c.alpha + 0.5f);
-	SDL_Surface* s = a ? itemCountSurface(text, rowCountSp(g)) : NULL;
+		return NULL;
+	if (kind == TILE_LOGO) {
+		bool pending;
+		int lh = logoHeight(g, e, kind, &pending);
+		if (lh < 0)
+			return NULL;
+		*top = Cut_logoCountTop(lh / pxPerDp(), 1.0f) * pxPerDp();
+	} else {
+		*top = (float)(slotName(g, View_displayName(e), kind)->coll.count_y - g->full_h / 2);
+	}
+	return itemCountSurface(text);
+}
+
+// Drawn with its item: its place scaled about the item's centre, the text grown back to CUT_COUNT_MIN_DP as drawn
+// (Cut_countScale) from its top centre, at the item's alpha.
+static void drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
+						  float alpha) {
+	Uint8 a = (Uint8)(255.0f * alpha + 0.5f);
+	float top;
+	SDL_Surface* s = a && scale > 0 ? itemCount(g, e, kind, &top) : NULL;
 	if (!s)
 		return;
-	bool exact = fabsf(scale - 1.0f) < SCALE_EPS;
-	int h = exact ? s->h : (int)(s->h * scale + 0.5f);
-	// blitCentred puts the top at centre − h/2: the line's top lands exactly on c.top (settled: logoCountTop's value)
-	blitCentred(screen, s, cx, Stack_round(c.top) + h / 2, scale, a, 255);
-}
-
-// A Horizontal Collections item's count-line centre below its slot centre (px at the full size): collLayout's, kept
-// per item so the neighbours don't re-measure their names every frame.
-#define SIDE_OFF_SLOTS 16
-static struct {
-	char path[MAX_PATH];
-	int w, h;
-	float k;
-	int off;
-} side_offs[SIDE_OFF_SLOTS];
-static int side_off_next = 0;
-
-static int collCountOff(const RowGeo* g, Entry* e) {
-	for (int i = 0; i < SIDE_OFF_SLOTS; i++) {
-		if (side_offs[i].w == g->full_w && side_offs[i].h == g->full_h && side_offs[i].k == g->k &&
-			strcmp(side_offs[i].path, e->path) == 0)
-			return side_offs[i].off;
-	}
-	CollLayout c = collLayout(View_displayName(e), g->full_w, g->full_h, g->k, 1.0f);
-	TTF_Font* fc = UIFont_get(rowCountSp(g), false);
-	int off = c.t.count_y + (fc ? TTF_FontHeight(fc) : 0) / 2 - g->full_h / 2;
-	int i = side_off_next;
-	side_off_next = (side_off_next + 1) % SIDE_OFF_SLOTS;
-	snprintf(side_offs[i].path, sizeof(side_offs[i].path), "%s", e->path);
-	side_offs[i].w = g->full_w, side_offs[i].h = g->full_h, side_offs[i].k = g->k, side_offs[i].off = off;
-	return off;
-}
-
-// A Horizontal Consoles or Collections neighbour's "N games" (every visible item but the selection, which drawCount
-// draws): at ROW_SIDE_COUNT_SCALE of the selection's text size (rendered at that size, never scaled down to the item's
-// 0.4-0.5), riding with its item at its alpha: 8 dp × scale under a console's logo as drawn, on a collection's line.
-#define ROW_SIDE_COUNT_SCALE 0.75f
-static void drawSideCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, float scale,
-						  float alpha) {
-	if (g->vertical || (g->kind != ROW_BACKDROP_LOGO && g->kind != ROW_BACKDROP_COLL))
-		return;
-	Uint8 a = (Uint8)(255.0f * alpha + 0.5f);
-	if (!a)
-		return;
-	char text[32];
-	countLabel(e, kind, text, sizeof(text));
-	if (!text[0])
-		return;
-	int centre;
-	if (g->kind == ROW_BACKDROP_LOGO) {
-		bool pending;
-		int lh = logoHeight(g, e, kind, &pending);
-		if (pending)
-			return;
-		int drawn = lh >= 0 ? lh : logoNameHeight(View_displayName(e), g->full_w, g->full_h, g->k);
-		SDL_Surface* s = itemCountSurface(text, rowCountSp(g) * ROW_SIDE_COUNT_SCALE);
-		if (!s)
-			return;
-		int top = g->cy + (int)((drawn / 2.0f + NX_DPF(ROW_LOGO_COUNT_GAP_DP)) * scale + 0.5f);
-		blitCentred(screen, s, cx, top + s->h / 2, 1.0f, a, 255);
-		return;
-	}
-	centre = g->cy + (int)(collCountOff(g, e) * scale + 0.5f);
-	SDL_Surface* s = itemCountSurface(text, rowCountSp(g) * ROW_SIDE_COUNT_SCALE);
-	if (s)
-		blitCentred(screen, s, cx, centre, 1.0f, a, 255);
-}
-
-// Consoles: send the line's top to y, gliding from where it is now (at once when `at_once`).
-static void retargetCount(int y, bool at_once) {
-	if (at_once || !animationsOn()) {
-		cnt.y_from = cnt.y_to = y;
-		cnt.glide.active = false;
-		return;
-	}
-	if (y == cnt.y_to)
-		return;
-	float p = cnt.glide.active ? UI_easeStandard(tweenProgress(&cnt.glide, ROW_COUNT_GLIDE_MS)) : 1.0f;
-	cnt.y_from = (int)floorf(cnt.y_from + (cnt.y_to - cnt.y_from) * p + 0.5f);
-	cnt.y_to = y;
-	tweenStart(&cnt.glide);
-}
-
-// The line's place for a new selection: Consoles' top glides there from where it is (snapped on a new list, tab or
-// screen), and again whenever the selected logo's surface changes (it loads, or reloads at another size);
-// Collections' fades in on the selected item once its count is known (`known`: it is this frame).
-static void placeCount(const RowGeo* g, Entry* e, TileKind kind, int sel, bool snap, bool known) {
-	if (g->kind == ROW_BACKDROP_LOGO) {
-		bool pending;
-		int lh = logoHeight(g, e, kind, &pending);
-		if (pending) { // placed once its logo lands (sel differs from cnt.sel until then); drawCount shows none
-			cnt.pending = true;
-			return;
-		}
-		cnt.pending = false;
-		if (!snap && sel == cnt.sel && lh == cnt.art_h)
-			return;
-		retargetCount(logoCountTop(g, e, lh), snap || cnt.sel < 0);
-		cnt.art_h = lh;
-	} else {
-		if (!snap && sel == cnt.sel)
-			return;
-		CollLayout c = collLayout(View_displayName(e), g->full_w, g->full_h, g->k, 1.0f);
-		TTF_Font* fc = UIFont_get(rowCountSp(g), false);
-		int ch = fc ? TTF_FontHeight(fc) : 0;
-		cnt.off = c.t.count_y + ch / 2 - g->full_h / 2;
-		cnt.fade.active = false;
-		// a new list or tab shows a known count at once; a new selection, or a count still unknown, fades in from
-		// the frame it is first known (drawCount), so a count that arrives late never pops in
-		cnt.fade_pending = !(snap && known);
-	}
-	cnt.sel = sel;
-}
-
-// The main-menu Carousel's "N games" for the selection: none while the count is unknown.
-static void drawCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int sel, const RowPlace* at,
-					  bool snap) {
-	if (g->kind != ROW_BACKDROP_LOGO && g->kind != ROW_BACKDROP_COLL) {
-		cnt.sel = -1;
-		return;
-	}
-	char text[32];
-	countLabel(e, kind, text, sizeof(text));
-	placeCount(g, e, kind, sel, snap, text[0] != '\0');
-	if (!text[0])
-		return;
-	if (g->kind == ROW_BACKDROP_COLL && cnt.fade_pending) { // the selection's count is known from this frame: fade
-		cnt.fade_pending = false;
-		tweenStart(&cnt.fade); // animations off: inactive, so it shows at once
-	}
-	if (g->kind == ROW_BACKDROP_LOGO) {
-		if (cnt.pending)
-			return;
-		SDL_Surface* s = countSurface(text, rowCountSp(g), countGrey());
-		if (!s)
-			return;
-		float p = cnt.glide.active ? UI_easeStandard(tweenProgress(&cnt.glide, ROW_COUNT_GLIDE_MS)) : 1.0f;
-		int y = (int)floorf(cnt.y_from + (cnt.y_to - cnt.y_from) * p + 0.5f);
-		blitCentred(screen, s, g->cx, y + s->h / 2, 1.0f, 255, 255);
-		return;
-	}
-	// Collections: on the selected item, wherever the slide has it, at its scale and alpha
-	SDL_Surface* s = countSurface(text, rowCountSp(g), countGrey());
-	if (!s || !at->visible)
-		return;
-	float fade = cnt.fade.active ? UI_easeStandard(tweenProgress(&cnt.fade, ROW_COUNT_FADE_MS)) : 1.0f;
-	float a = fade * at->alpha;
-	int y = g->cy + at->dy + (int)floorf(cnt.off * at->scale + 0.5f);
-	blitCentred(screen, s, g->cx + at->dx, y, at->scale, (Uint8)(255.0f * a + 0.5f), 255);
+	float cs = Cut_countScale(scale);
+	int h = fabsf(cs - 1.0f) < SCALE_EPS ? s->h : (int)(s->h * cs + 0.5f);
+	// blitCentred puts the top at centre - h/2: the line's top lands exactly on its place
+	blitCentred(screen, s, cx, cy + (int)floorf(top * scale + 0.5f) + h / 2, cs, a, 255);
 }
 
 ///////////////////////////////////////
@@ -1734,14 +1472,14 @@ static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side) {
 		// GPU (RowView_drawConsoleLogo), so no slot or side copy; their textures are made here, between frames, not in
 		// the frame that first shows them
 		char logo[MAX_PATH];
-		bool pending;
+		bool pending = false;
 		LogoMip* m = k == TILE_LOGO && entryLogoFile(e, logo, sizeof(logo)) ? logoMip(logo, &pending) : NULL;
 		if (m) {
 			PLAT_textureForSurface(m->level);
 			if (m->small)
 				PLAT_textureForSurface(m->small);
-		} else if (k != TILE_LOGO && !side) {
-			slotItem(g, e, k, false); // a logo-less console's name slot
+		} else if (!pending && !side) {
+			prefetchTexture(slotItem(g, e, k, false), !ContextMenu_isOpen()); // a logo-less console's name slot
 		}
 	} else {
 		// Collections and Tools draw as GPU sprites outside a context menu (their full slot, scaled by the GPU at rest
@@ -1749,6 +1487,8 @@ static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side) {
 		bool sprites = (g->kind == ROW_BACKDROP_COLL || g->kind == ROW_BACKDROP_TOOL) && !ContextMenu_isOpen();
 		prefetchTexture(slotItem(g, e, k, side && !sprites), sprites);
 	}
+	float top; // its count too, so a step never renders one
+	prefetchTexture(itemCount(g, e, k, &top), !ContextMenu_isOpen());
 }
 
 // Consoles: the logos and controllers within ART_WARM_RADIUS of the selection, queued on the art loader's thread
@@ -1801,8 +1541,8 @@ void RowView_prefetchPad(Entry* e, TileKind kind, int box_w, int box_h) {
 }
 
 int RowView_countLineH(const RowGeo* g) {
-	TTF_Font* f = UIFont_get(rowCountSp(g), false);
-	return f ? TTF_FontHeight(f) : 0;
+	(void)g;
+	return countLineH();
 }
 
 void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, int box_h, int cx, int cy, float scale,
@@ -2875,8 +2615,7 @@ bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w
 	return captionTexture(c, deadline);
 }
 
-static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, bool snap, int pad_w,
-					int pad_h);
+static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, int pad_w, int pad_h);
 
 void RowView_render(SDL_Surface* screen, int lastScreen) {
 	pf.armed = false;
@@ -2974,7 +2713,7 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	else if (kind == ROW_BACKDROP_BOX)
 		drawCuts(screen, &g, n, sel, pos, snap);
 	else
-		drawRow(screen, &g, n, sel, pos, snap, pad_w, pad_h);
+		drawRow(screen, &g, n, sel, pos, pad_w, pad_h);
 	sprite_mode = false;
 
 	SDL_SetClipRect(screen, &prev_clip);
@@ -2997,9 +2736,8 @@ static CarItem menuItem(const RowGeo* g, int i, float pos, int n, const float* w
 	return it;
 }
 
-// A main-menu tab's row (or the Tools listing's): the items far to near, the selection's count line.
-static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, bool snap, int pad_w,
-					int pad_h) {
+// A main-menu tab's row (or the Tools listing's): the items far to near, each with its count.
+static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, int pad_w, int pad_h) {
 	RowGeo g = *gp;
 	RowKind kind = g.kind;
 
@@ -3029,15 +2767,9 @@ static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float
 			RowView_drawPad(screen, e, k, pad_w, pad_h, cx, g.cy, it.scale, d);
 		draw_selected = i == sel;
 		drawBackdropItem(screen, &g, e, k, cx, g.cy, it.scale, it.alpha, d);
+		drawItemCount(screen, &g, e, k, cx, g.cy, it.scale, it.alpha);
 		draw_selected = false;
-		if (i != sel)
-			drawSideCount(screen, &g, e, k, cx, it.scale, it.alpha);
 	}
-
-	Entry* e = top->entries->items[sel];
-	CarItem sel_it = menuItem(&g, sel, pos, n, widths);
-	RowPlace at = {dpToPx(sel_it.dx), 0, sel_it.scale, sel_it.alpha, sel_it.visible};
-	drawCount(screen, &g, e, kindFor(sel, e), sel, &at, snap);
 }
 
 // The items a main-menu row's next step in either direction draws first: the neighbours at the centre size (they grow
@@ -3112,34 +2844,27 @@ bool RowView_animating(void) {
 		pf.armed = false;
 		slide_tw.active = false;
 		pos_from = pos_to;
-		cnt.glide.active = cnt.fade.active = false;
-		cnt.fade_pending = false;
-		cnt.sel = -1;
 		StackView_forget();
 		return false;
 	}
 	if (StackView_active()) {
-		// the stack's own slide, lit card and prefetch, the count line's glide and fade (shared), and a game list's
-		// picture: its crossfade and B's fade out (the picture is the row's, whichever orientation draws over it)
+		// the stack's own slide, lit card and prefetch, and a game list's picture: its crossfade and B's fade out (the
+		// picture is the row's, whichever orientation draws over it)
 		slide_tw.active = false;
 		pos_from = pos_to;
 		bool b = CarPicture_animating();
-		bool c = tweenTick(&cnt.glide, ROW_COUNT_GLIDE_MS);
-		bool d = tweenTick(&cnt.fade, ROW_COUNT_FADE_MS);
 		bool s = StackView_animating();
 		bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
-		return b || c || d || s || cap || art_waiting || RowView_exiting();
+		return b || s || cap || art_waiting || RowView_exiting();
 	}
 	bool a = tweenTick(&slide_tw, SLIDE_MS);
-	bool b = CarPicture_animating(); // the picture's crossfade or settle, the rows' ground easing
-	bool c = tweenTick(&cnt.glide, ROW_COUNT_GLIDE_MS);
-	bool d = tweenTick(&cnt.fade, ROW_COUNT_FADE_MS);
+	bool b = CarPicture_animating();					 // the picture's crossfade or settle, the rows' ground easing
 	bool lit = tweenTick(&car_lit.tw, CAR_LIT_MS);		 // a card lighting up and the one it left going out
 	bool glide = tweenTick(&car_glide.tw, CAR_GLIDE_MS); // the card row following its caption's new height
 	if (a && !slide_tw.active)
 		pos_from = pos_to;
 	bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
-	return a || b || c || d || lit || glide || cap || art_waiting || RowView_exiting();
+	return a || b || lit || glide || cap || art_waiting || RowView_exiting();
 }
 
 bool RowView_prefetchStep(Uint32 deadline) {
@@ -3183,26 +2908,23 @@ SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool sid
 	return slotItem(g, e, kind, side);
 }
 
-// The main-menu Carousel's marks (a console's logo or name, a collection's name, a tool's icon and name) ease from
-// their white to the Main color as they slide into the selection: d items from the row's
-// position, the colour mod for the items drawn next; d < 0 sets it back to white. A logo's baked off-white
-// (TILE_MENU_GREY) is lifted so the lit logo reads as the Main color itself.
+// The main-menu Carousel's marks (a console's logo or name, a collection's name, a tool's icon and name) in the ink
+// (the list text colour), easing to the Main color as they slide into the selection: d items from the row's position,
+// the colour mod for the items drawn next over the marks' base (a logo's baked off-white, TILE_MENU_GREY, else white);
+// d < 0 sets it back to as composed (counts are rendered in the ink).
 void RowView_setMarkLit(TileKind kind, float d) {
-	float lit = d < 0.0f ? 0.0f : d < 1.0f ? 1.0f - d
-										   : 0.0f;
-	if (!(lit > 0.0f)) {
+	if (d < 0.0f) {
 		mark_tint = (SDL_Color){255, 255, 255, 255};
 		return;
 	}
-	SDL_Color ac = UI_accent();
+	float lit = d < 1.0f ? 1.0f - d : 0.0f;
+	SDL_Color ink = UI_getListTextColor(false), ac = UI_accent();
 	int base = kind == TILE_LOGO ? TILE_MENU_GREY : 255;
+	const Uint8 from[3] = {ink.r, ink.g, ink.b}, to[3] = {ac.r, ac.g, ac.b};
 	Uint8 ch[3];
-	const Uint8 src[3] = {ac.r, ac.g, ac.b};
 	for (int i = 0; i < 3; i++) {
-		int to = src[i] * 255 / base;
-		if (to > 255)
-			to = 255;
-		ch[i] = (Uint8)(255.0f + (to - 255) * lit + 0.5f);
+		int c = (int)((from[i] + (to[i] - from[i]) * lit) * 255.0f / base + 0.5f);
+		ch[i] = (Uint8)(c > 255 ? 255 : c);
 	}
 	mark_tint = (SDL_Color){ch[0], ch[1], ch[2], 255};
 }
@@ -3211,18 +2933,13 @@ void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float fa
 	blitCentred(dst, s, cx, cy, factor, a, 255);
 }
 
-void RowView_drawCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int sel, const RowPlace* at,
-					   bool snap) {
-	drawCount(screen, g, e, kind, sel, at, snap);
-}
-
 void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
 	prefetchOne(g, e, kind, side);
 }
 
 void RowView_drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						   float d) {
-	drawItemCount(screen, g, e, kind, cx, cy, scale, d);
+						   float alpha) {
+	drawItemCount(screen, g, e, kind, cx, cy, scale, alpha);
 }
 
 void RowView_quit(void) {
@@ -3236,10 +2953,6 @@ void RowView_quit(void) {
 	itemsClear();
 	mipsClear();
 	captionsClear();
-	if (cnt.s)
-		GFX_freeSurfaceAndTexture(cnt.s);
-	memset(&cnt, 0, sizeof(cnt));
-	cnt.sel = -1;
 	CarPicture_quit();
 	pic_mine = pic_on = pic_busy = false;
 	pic_top = 0;

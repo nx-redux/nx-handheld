@@ -39,7 +39,6 @@ float Row_top(float body_top, float body_h, float row_h, float room);
 #define ROW_COUNT_MIN_SP 10.0f		   // ...never below the caption floor
 #define ROW_LOGO_SIDE_ALPHA 0.65f	   // Consoles and Tools: their side items at 0.65 x Row_slotAlpha
 #define ROW_LOGO_COUNT_GAP_DP 8.0f	   // Consoles: under the logo as drawn (unscaled)
-#define ROW_COUNT_GLIDE_MS 300		   // Consoles: the count's y glides as logo heights differ (UI_easeStandard)
 #define ROW_COLL_NAME_SP 36.0f		   // Collections: the name starts here × the slot content scale
 #define ROW_COLL_NAME_VERTICAL 0.75f   // ...× this in a Vertical stack, whose one-item-wide column reads it larger
 #define ROW_COLL_NAME_FLOOR 0.75f	   // ...and shrinks (whole sp) until its longest word fits, never below 0.75 × start
@@ -47,7 +46,6 @@ float Row_top(float body_top, float body_h, float row_h, float room);
 #define ROW_COLL_LINE 1.15f			   // its line height, × the font size
 #define ROW_COLL_LINES 2			   // at most, the last ellipsised
 #define ROW_COLL_COUNT_GAP_DP 6.0f	   // the count under the name (unscaled; × the side scale on a side item)
-#define ROW_COUNT_FADE_MS 180		   // Collections: the selected item's count fades in
 // The height art of aspect w/h draws at, contained in a box_w × box_h box (MenuArt's fit; any unit).
 float Row_containH(float box_w, float box_h, float aspect);
 // Consoles: the count line's top, gap under what's drawn (drawn_h) centred on the row's centre row_cy (any unit).

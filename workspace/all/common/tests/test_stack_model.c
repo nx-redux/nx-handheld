@@ -301,51 +301,6 @@ static void steps(void) {
 	assert(near(Stack_cardAlpha(5, 5.5f), 0.5f, 1e-6f) && near(Stack_cardAlpha(9, 5.5f), 0, 1e-6f));
 }
 
-// Consoles' "N games" belongs to its item: its top is 8 dp under the item's drawn logo, both scaled about the item's
-// live centre, fading 1 − d over the step. Settled it is exactly 8 dp under the selected logo; during a slide it never
-// sits on a logo (the outgoing one's count against the rising logo, the incoming one's against the next logo below).
-#define COUNT_LINE_DP 24.0f // the 14 sp count's line (Brick ~50 px / 2.143, SPS ~34 px / 1.429), rounded up
-static void count_on_item(void) {
-	StackCount k = Stack_countOn(127, 1, 60, 8, 0);
-	assert(near(k.top, 127 + 30 + 8, 1e-4f) && near(k.alpha, 1, 1e-6f) && near(k.scale, 1, 1e-6f));
-	// Brick px, settled: centre 356, a 214 px logo, 8 dp = 17 px → 480 (the fixed-slot rule's own value)
-	k = Stack_countOn(356, 1, 214, 17, 0);
-	assert(Stack_round(k.top) == 356 + 107 + 17);
-	assert(near(Stack_countOn(0, 1, 60, 8, 1).alpha, 0, 1e-6f) && near(Stack_countOn(0, 1, 60, 8, 0.25f).alpha, 0.75f, 1e-6f));
-	assert(near(Stack_countOn(0, 0.5f, 60, 8, 1.5f).alpha, 0, 1e-6f));
-
-	const float screens[2][2] = {{BRICK_W, BRICK_BODY}, {SPS_W, SPS_BODY}};
-	const float share[3] = {1, 0.6f, 0.3f}; // a logo filling the slot's height, a mid one, a wide one
-	for (int sc = 0; sc < 2; sc++) {
-		StackSizes c = Stack_mainSizes(STACK_MAIN_CONSOLES, screens[sc][0]);
-		const float drawn[3] = {c.item_h * share[0], c.item_h * share[1], c.item_h * share[2]};
-		float sel_y = Stack_selectionY(screens[sc][1], c.cap);
-		for (int a = 0; a < 3; a++) {
-			for (int b = 0; b < 3; b++) {
-				// DOWN from item 0 to item 1 (UP is the same positions in reverse): pos 0 → 1
-				for (int step = 0; step <= 100; step++) {
-					float pos = step / 100.0f;
-					StackItem out = Stack_item(&c, 0, pos), in = Stack_item(&c, 1, pos), next = Stack_item(&c, 2, pos);
-					float out_cy = sel_y + out.dy, in_cy = sel_y + in.dy, next_cy = sel_y + next.dy;
-					StackCount co = Stack_countOn(out_cy, out.scale, drawn[a], 8, out.d);
-					StackCount ci = Stack_countOn(in_cy, in.scale, drawn[b], 8, in.d);
-					// the count follows its item's live position
-					assert(near(co.top, out_cy + (drawn[a] / 2 + 8) * out.scale, 1e-3f));
-					assert(near(ci.top, in_cy + (drawn[b] / 2 + 8) * in.scale, 1e-3f));
-					float in_logo_top = in_cy - drawn[b] * in.scale / 2;
-					float next_logo_top = next_cy - c.item_h * next.scale / 2; // the tallest logo below
-					if (co.alpha > 0)
-						assert(co.top + COUNT_LINE_DP * co.scale <= in_logo_top + 1e-3f);
-					if (ci.alpha > 0)
-						assert(ci.top + COUNT_LINE_DP * ci.scale <= next_logo_top + 1e-3f);
-					// and never above its own logo's bottom
-					assert(co.top >= out_cy + drawn[a] * out.scale / 2 && ci.top >= in_cy + drawn[b] * in.scale / 2);
-				}
-			}
-		}
-	}
-}
-
 int main(void) {
 	slot_tables();
 	offsets_on_y();
@@ -356,7 +311,6 @@ int main(void) {
 	edge_fade();
 	rounding();
 	navigation();
-	count_on_item();
 	game_geometry();
 	steps();
 	printf("test_stack_model: all passed\n");

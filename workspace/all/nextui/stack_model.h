@@ -105,16 +105,6 @@ void Stack_visibleRange(const StackSizes* s, int n, float pos, float body_h, int
 void Stack_visibleRangeIn(const StackSizes* s, int n, float pos, float body_h, float above, float below, int* first,
 						  int* last);
 
-// Consoles' "N games" on an item (the count belongs to its item, so it never sits over a logo
-// sliding through the selection). Its top is `gap` under the item's logo as drawn (drawn_h at the selected size), both
-// scaled with the item about its live centre item_cy; it shows on the items within a step of the position, fading
-// with the distance d (1 − d), so the outgoing item's count fades out as the incoming one's fades in over the step.
-// Settled (d 0, scale 1): exactly item_cy + drawn_h/2 + gap, at full opacity. Any unit.
-typedef struct {
-	float top, scale, alpha;
-} StackCount;
-StackCount Stack_countOn(float item_cy, float item_scale, float drawn_h, float gap, float d);
-
 // The edge fade's opacity at y (from the body's top): 0 at the top and bottom edges, rising to 1 over `fade` on a
 // smoothstep (3t² − 2t³).
 float Stack_edgeAlpha(float y, float body_h, float fade);

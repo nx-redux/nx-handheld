@@ -1,10 +1,10 @@
 #ifndef ROWVIEW_SHARED_H
 #define ROWVIEW_SHARED_H
 
-// rowview.c's item surfaces and the main-menu count line, shared with the Vertical orientation (stackview.c): the
-// same frameless slots (Consoles' logo slot, Collections' names, Tools' icon and name), the game lists' cards and
-// cut-outs (box art, wheels, Mix pictures, the placeholder case) as the Carousel row draws them, all cached the same
-// way, the same "N games" line with its glide and fade, and the game caption beside a stack. Not for any other module.
+// rowview.c's item surfaces and the main-menu counts, shared with the Vertical orientation (stackview.c): the same
+// frameless slots (Consoles' logo slot, Collections' names, Tools' icon and name), the game lists' cards and cut-outs
+// (box art, wheels, Mix pictures, the placeholder case) as the Carousel row draws them, all cached the same way, each
+// item's own "N games", and the game caption beside a stack. Not for any other module.
 
 #include "api.h"
 #include "cutout_place.h"
@@ -50,20 +50,11 @@ typedef struct {
 	int side_w, side_h; // a neighbour at rest (px)
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
 	CarGeom menu;		// a main-menu row's slot (dp, Cut_menuRow's: taper 1; Tools and Collections the content gap)
-	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys, and a logo-less console's
-						// count under at least a half-slot "logo"
+	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys
 	CarRowGeo car;		// a game list's Carousel (kind ROW_CAROUSEL, or ROW_BACKDROP_BOX): its Art type and caption
 						// sizes, and the row's place (not vertical): full_w x full_h is its selected card (side_w x
 						// side_h its first side card), or the room a cut-out is fitted into
 } RowGeo;
-
-
-// The selected item as drawn this frame (px offsets from g->cx / g->cy), for the count line on it.
-typedef struct {
-	int dx, dy;
-	float scale, alpha;
-	bool visible;
-} RowPlace;
 
 // The logo slot's spec width a Vertical stack's content scale k divides by (min(1, slot_w / spec)).
 #define ROWVIEW_LOGO_SLOT_W_SPEC 330.0f
@@ -73,14 +64,11 @@ void RowView_syncKinds(int n);
 TileKind RowView_kindFor(int index, Entry* e);
 // A frameless slot item (Consoles, Collections, Tools) at a rest size: the selected one, or a neighbour (side). Cached.
 SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side);
-// The main-menu marks' Main color for the items drawn next, by their distance d from the row's position (d < 0: none)
+// The main-menu marks drawn next in the ink easing to the Main color, lerp(ink, accent, 1 - d) by their distance d from
+// the position (d < 0: as composed).
 void RowView_setMarkLit(TileKind kind, float d);
 // s centred on (cx, cy), scaled by factor (1:1 at 1), at alpha a, onto an opaque dst.
 void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a);
-// The main-menu "N games" line for the selection `sel` drawn at `at` (Consoles: under the selection's logo as drawn,
-// gliding; Collections: on the item, fading in). Nothing for other kinds. `snap`: a new list, tab or screen.
-void RowView_drawCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int sel, const RowPlace* at,
-					   bool snap);
 
 // A game list's Carousel or Backdrop (either orientation) draws this frame as GPU sprites: one with items, and no
 // context menu open (it draws over the body on the screen). Its picture, items, caption and edge fade are then sprites
@@ -137,13 +125,14 @@ bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 							 Uint8 a, bool selected);
 void RowView_warmConsoleArt(int slot_w, int slot_h, int pad_w, int pad_h, int sel);
 void RowView_prefetchPad(Entry* e, TileKind kind, int box_w, int box_h);
-// The Consoles "N games" line's height (px) for this geometry's text scale.
+// The "N games" line's height (px): CUT_COUNT_DP regular.
 int RowView_countLineH(const RowGeo* g);
 
-// A Vertical stack's Consoles "N games" on its own item e (centre cx, cy px, live scale, d steps from the position):
-// 8 dp under the item's logo as drawn, scaled with it, fading 1 − d (Stack_countOn). Nothing for other kinds. The
-// stack draws it on the items within a step of the position, instead of RowView_drawCount's fixed-slot glide.
+// Item e's count on its item centred at (cx, cy) px, drawn at scale: a console's CUT_COUNT_UNDER_LOGO under its logo as
+// drawn (Cut_logoCountTop), a collection's on the line its name group reserves; CUT_COUNT_DP regular in the ink, at
+// Cut_countScale(scale) from its top centre, at alpha. Nothing while the count or the logo is unknown, for a logo-less
+// console, or for other kinds. One cached surface per text.
 void RowView_drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						   float d);
+						   float alpha);
 
 #endif
