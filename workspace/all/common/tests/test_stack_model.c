@@ -17,40 +17,94 @@ static int near(float a, float b, float e) {
 #define SPS_W (1280 / SPS_PD)
 #define SPS_BODY (608 / SPS_PD)
 
-// The stack math cases below use the former fixed Consoles stack (330 x 100, s 0.5, gap 16, cap 26, no side fade) as
-// their example; the Consoles stack itself is now sized by the screen (slot_tables).
-static const StackSizes OLD_CONSOLES = {330, 100, 0.5f, 16, 26, 0, 0, 0};
-// Two more shapes for the same math: a wide slot with no room under it, and a tall one whose neighbours shrink to 0.6
-// (faded as Consoles').
-static const StackSizes WIDE = {400, 100, 0.5f, 14, 0, 0, 0, 0};
-static const StackSizes TALL = {150, 140, 0.6f, 10, 0, 0, 0, 0.65f};
+// The stack math cases below use a fixed stack (330 x 100, s 0.5, gap 16, cap 26) as their example; the Consoles stack
+// itself is sized by the logo slot (console_sizes) and placed by what each item draws (reach, reach_dy).
+static const StackSizes OLD_CONSOLES = {330, 100, 0.5f, 16, 26};
+// Two more shapes for the same math: a wide slot with no room under it, and a tall one whose neighbours shrink to 0.6.
+static const StackSizes WIDE = {400, 100, 0.5f, 14, 0};
+static const StackSizes TALL = {150, 140, 0.6f, 10, 0};
 
 static int px(float dp, float pd) {
 	return Stack_round(dp * pd);
 }
 
-static void slot_tables(void) {
-	// both screens are wide enough: the slot keeps its spec size
-	const float ws[2] = {BRICK_W, SPS_W};
-	for (int i = 0; i < 2; i++) {
-		StackSizes c = Stack_mainSizes(STACK_MAIN_CONSOLES, ws[i]); // by the screen: u = width / 960
-		float u = ws[i] / 960;
-		assert(near(c.item_w, 490 * u, 1e-3f) && near(c.item_h, 149 * u, 1e-3f) && near(c.scale, 0.5f, 1e-6f));
-		assert(near(c.gap, fmaxf(30 * u, 16), 1e-4f) && near(c.cap, 26, 1e-6f) && near(c.side_alpha, 0.65f, 1e-6f));
-	}
-	// in px, selected and neighbour (Brick, then SPS): the same at any UI scale
-	StackSizes c = Stack_mainSizes(STACK_MAIN_CONSOLES, BRICK_W);
-	assert(px(c.item_w, BRICK_PD) == 523 && px(c.item_h, BRICK_PD) == 159);
-	assert(px(c.item_w * c.scale, BRICK_PD) == 261 && px(c.item_h * c.scale, BRICK_PD) == 79);
-	StackSizes c2 = Stack_mainSizes(STACK_MAIN_CONSOLES, 1024 / (2 * 30.0f / 42.0f)); // the Brick screen at scale 2
-	assert(px(c2.item_w, 2 * 30.0f / 42.0f) == 523 && px(c2.item_h, 2 * 30.0f / 42.0f) == 159);
-	StackSizes cs = Stack_mainSizes(STACK_MAIN_CONSOLES, SPS_W);
-	assert(px(cs.item_w, SPS_PD) == 653 && px(cs.item_h, SPS_PD) == 199);
-	assert(px(cs.item_w * cs.scale, SPS_PD) == 327 && px(cs.item_h * cs.scale, SPS_PD) == 99);
-	// a narrow window: the width is held to body − 2 · the side margin (the height and the rest stay)
-	StackSizes nc = Stack_mainSizes(STACK_MAIN_CONSOLES, 60);
-	assert(near(nc.item_w, 60 - 2 * STACK_GUTTER_DP, 1e-4f) && near(nc.item_h, 149 * 60 / 960.0f, 1e-4f));
-	assert(Stack_mainSizes(STACK_MAIN_CONSOLES, 20).item_w == 0);
+// The measured 14 dp count line at full size.
+#define LINE_H 18.564f
+
+// The Consoles stack: the logo slot of the horizontal row on the same body, s 0.5, gap 16, cap the count's room.
+static void console_sizes(void) {
+	StackSizes b = Stack_consoleSizes(280, 477.867f, true, LINE_H); // Brick
+	assert(near(b.item_w, 220.948f, 1e-3f) && near(b.item_h, 87.040f, 1e-3f));
+	assert(near(b.scale, 0.5f, 1e-6f) && near(b.gap, 16, 1e-6f) && near(b.cap, 26.564f, 1e-3f));
+	StackSizes p = Stack_consoleSizes(351.68f, 573.44f, false, LINE_H); // Brick Pro
+	assert(near(p.item_w, 264, 1e-3f) && near(p.item_h, 104, 1e-3f) && near(p.cap, 26.564f, 1e-3f));
+	StackSizes s = Stack_consoleSizes(369.6f, 796.444f, false, LINE_H); // Smart Pro S
+	assert(near(s.item_w, 264, 1e-3f) && near(s.item_h, 104, 1e-3f));
+	// the selected logo and its count centred as one block on the box middle
+	assert(near(Stack_selectionY(280, b.cap), 126.718f, 1e-3f));
+	assert(near(Stack_selectionY(351.68f, p.cap), 162.558f, 1e-3f));
+	assert(near(Stack_selectionY(369.6f, s.cap), 171.518f, 1e-3f));
+	// no count line: no room under the selection
+	assert(Stack_consoleSizes(280, 477.867f, true, 0).cap == 0);
+	// a narrow body: the width held to body - 2 x the side margin
+	StackSizes nb = Stack_consoleSizes(351.68f, 200, false, LINE_H);
+	assert(nb.item_w <= 200 - 2 * STACK_GUTTER_DP + 1e-3f);
+}
+
+// The sample stack (Brick Pro slot 264 x 104): logos drawn 40 and 60 tall, a logo-less console, a logo filling the slot.
+static StackReach sample[4];
+static void sampleInit(void) {
+	sample[0] = Stack_logoReach(40, LINE_H);
+	sample[1] = Stack_logoReach(60, LINE_H);
+	sample[2] = Stack_slotReach(104);
+	sample[3] = Stack_logoReach(104, LINE_H);
+}
+static StackReach sampleReach(int i, void* ctx) {
+	(void)ctx;
+	return sample[i];
+}
+
+static void reach(void) {
+	sampleInit();
+	StackReach* r = sample;
+	assert(near(Stack_reachUp(&r[1], 0.5f), 15, 1e-4f));
+	assert(near(Stack_reachDown(&r[1], 1), 56.564f, 1e-3f));	// 30 + 8 + the line
+	assert(near(Stack_reachDown(&r[1], 0.5f), 33.586f, 1e-3f)); // 15 + 4 + the line grown back to 11 dp
+	assert(near(Stack_reachDown(&r[2], 0.5f), 26, 1e-4f));		// a logo-less console: its slot, no count
+	// the pad centred on the logo and its count: half the count's room below the slot's centre
+	assert(near(Stack_padDy(&r[1]), 13.282f, 1e-3f) && near(Stack_padDy(&r[2]), 0, 1e-6f));
+	// a 0.6-tall pad fitted in the 2.8 h x 1.8 h box (291.2 x 187.2): 174.72 tall, 10 dp clear each way
+	StackReach p = Stack_withPad(r[1], 174.72f);
+	assert(near(p.pad_up, 84.078f, 1e-3f) && near(p.pad_down, 110.642f, 1e-3f));
+	assert(near(p.up, r[1].up, 1e-6f) && near(p.down, r[1].down, 1e-6f) && near(p.line, r[1].line, 1e-6f));
+}
+
+static int dyIs(int i, float pos, const StackSizes* s, float want) {
+	return near(Stack_reachDy(i, pos, 4, s, sampleReach, NULL), want, 2e-3f);
+}
+
+static void reach_dy(void) {
+	sampleInit();
+	StackSizes s = {264, 104, 0.5f, 16, 26.564f};
+	// at rest on the first: 16 dp from each item's count (or slot) to the next mark
+	assert(dyIs(0, 0, &s, 0) && dyIs(1, 0, &s, 77.564f) && dyIs(2, 0, &s, 153.15f) && dyIs(3, 0, &s, 221.15f));
+	assert(dyIs(0, 1, &s, -74.586f) && dyIs(1, 1, &s, 0) && dyIs(2, 1, &s, 98.564f) && dyIs(3, 1, &s, 166.564f));
+	// between two rests each centre moves linearly
+	assert(dyIs(0, 0.5f, &s, -37.293f) && dyIs(1, 0.5f, &s, 38.782f) && dyIs(2, 0.5f, &s, 125.857f) &&
+		   dyIs(3, 0.5f, &s, 193.857f));
+	// the gap: the selection's count bottom to the next logo's top
+	float dy0 = Stack_reachDy(0, 0, 4, &s, sampleReach, NULL), dy1 = Stack_reachDy(1, 0, 4, &s, sampleReach, NULL);
+	assert(near((dy1 - Stack_reachUp(&sample[1], 0.5f)) - (dy0 + Stack_reachDown(&sample[0], 1)), 16, 1e-3f));
+	// the selection's pad reaches further than its logo and count: it takes their place in both steps
+	sample[1] = Stack_withPad(sample[1], 174.72f);
+	assert(dyIs(0, 1, &s, -128.664f) && dyIs(1, 1, &s, 0) && dyIs(2, 1, &s, 152.642f) && dyIs(3, 1, &s, 220.642f));
+	// a side item never shows its pad: at rest on the first, the second is placed by its logo and count
+	assert(dyIs(1, 0, &s, 77.564f));
+	// Stack_centreAt is the same placement from the selection block's centre
+	assert(near(Stack_centreAt(1, 1, 0.5f, 16, sampleReach, NULL), -13.282f, 1e-3f));
+	// one item: centred as at rest
+	assert(near(Stack_reachDy(0, 0, 1, &s, sampleReach, NULL), 0, 1e-4f));
+	sampleInit();
 }
 
 static void offsets_on_y(void) {
@@ -77,26 +131,6 @@ static void offsets_on_y(void) {
 	assert(near(Stack_item(&l, 3, 1).dy, 89 + 64, 1e-3f) && near(Stack_item(&l, 0, 1).dy, -89, 1e-3f));
 }
 
-// The Consoles stack with a pad behind the selection (docs/controller-art.md): its reach is the larger of the item's
-// own and the pad's half ± its offset plus 10 dp; only the steps next to the selection grow, further steps don't.
-static void pad_reach(void) {
-	StackSizes c = OLD_CONSOLES;				  // h 100, s 0.5, g 16, cap 26
-	assert(c.extra_up == 0 && c.extra_down == 0); // no pad: today's offsets (offsets_on_y)
-	// a 2:1 pad in 2.6 h x 1.7 h (260 x 170) draws 260 x 130; centred 13 below the item (the logo and its count)
-	float up, down;
-	Stack_padExtra(&c, 130, 13, 10, &up, &down);
-	assert(near(up, 65 - 13 + 10 - 50, 1e-4f) && near(down, 65 + 13 + 10 - 76, 1e-4f)); // 12 and 12
-	// a pad inside the item's own reach adds nothing
-	Stack_padExtra(&c, 60, 13, 10, &up, &down);
-	assert(up == 0 && down == 0);
-	Stack_padExtra(&c, 130, 13, 10, &c.extra_up, &c.extra_down);
-	float first = 50 + 16 + 25, step = 50 + 16;
-	assert(near(Stack_item(&c, 4, 5).dy, -(first + 12), 1e-3f) && near(Stack_item(&c, 3, 5).dy, -(first + 12 + step), 1e-3f));
-	assert(near(Stack_item(&c, 6, 5).dy, first + 12 + 26, 1e-3f) && near(Stack_item(&c, 7, 5).dy, first + 12 + step + 26, 1e-3f));
-	// half a step in: the room eases in with the offset, as the cap's
-	assert(near(Stack_item(&c, 5.5f, 5).dy, (first + 12) / 2 + 13, 1e-3f));
-}
-
 static void fades(void) {
 	StackSizes c = OLD_CONSOLES;
 	assert(near(Stack_item(&c, 1, 0).alpha, 0.5f, 1e-5f));			 // neighbour 1 at 50%
@@ -110,11 +144,6 @@ static void fades(void) {
 	assert(near(Stack_item(&c, 0, 2).alpha, Stack_item(&c, 4, 2).alpha, 1e-6f)); // the same both ways
 	StackSizes t = TALL;
 	assert(near(Stack_item(&t, 6, 0).alpha, 0, 1e-6f) && !Stack_item(&t, 6, 0).visible); // d 6: hidden, alpha 0
-	// Consoles: its neighbours at 0.65 x the curve (0.325 one step out), the selection unchanged, eased in over the step
-	StackSizes cc = Stack_mainSizes(STACK_MAIN_CONSOLES, SPS_W);
-	assert(near(Stack_item(&cc, 0, 0).alpha, 1, 1e-6f));
-	assert(near(Stack_item(&cc, 1, 0).alpha, 0.325f, 1e-5f) && near(Stack_item(&cc, 2, 0).alpha, 0.38f * 0.65f, 1e-5f));
-	assert(near(Stack_item(&cc, 0.5f, 0).alpha, 0.75f * 0.825f, 1e-5f));
 }
 
 static void selection_centre(void) {
@@ -302,9 +331,10 @@ static void steps(void) {
 }
 
 int main(void) {
-	slot_tables();
+	console_sizes();
+	reach();
+	reach_dy();
 	offsets_on_y();
-	pad_reach();
 	fades();
 	selection_centre();
 	visible_range();

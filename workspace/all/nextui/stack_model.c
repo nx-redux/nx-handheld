@@ -10,17 +10,6 @@ static float maxf(float a, float b) {
 	return a > b ? a : b;
 }
 
-StackSizes Stack_mainSizes(StackKind k, float body_w) {
-	(void)k; // Consoles: the only main-menu stack
-	StackSizes s = {0, 0, 0.5f, 0, 0};
-	// by the screen alone (u = body_w / 960 dp, px independent of the UI scale); the gap never under 16 dp: the
-	// "N games" line under each logo is UI-scale text and needs that room
-	float u = body_w / 960.0f;
-	s.item_w = 490 * u, s.item_h = 149 * u, s.gap = maxf(30 * u, 16), s.cap = 26, s.side_alpha = ROW_LOGO_SIDE_ALPHA;
-	s.item_w = maxf(0.0f, minf(s.item_w, body_w - 2 * STACK_GUTTER_DP));
-	return s;
-}
-
 static float clampf(float v, float lo, float hi) {
 	return v < lo ? lo : (v > hi ? hi : v);
 }
@@ -116,24 +105,86 @@ float Stack_selectionY(float body_h, float cap) {
 	return body_h / 2 - cap / 2;
 }
 
-void Stack_padExtra(const StackSizes* s, float pad_h, float off, float clear, float* up, float* down) {
-	*up = maxf(0.0f, pad_h / 2 - off + clear - s->item_h / 2);
-	*down = maxf(0.0f, pad_h / 2 + off + clear - (s->item_h / 2 + s->cap));
-}
-
 StackItem Stack_item(const StackSizes* s, float index, float pos) {
 	StackItem it;
 	float diff = index - pos, d = fabsf(diff), t = minf(d, 1.0f);
-	float first = s->item_h / 2 + (diff < 0 ? s->extra_up : s->extra_down) + s->gap + s->item_h * s->scale / 2;
+	float first = s->item_h / 2 + s->gap + s->item_h * s->scale / 2;
 	float off = t * first + maxf(0.0f, d - 1) * (s->item_h * s->scale + s->gap);
 	it.dy = diff < 0 ? -off : off + s->cap * t; // below the selection: the cap's room too, eased in over a step
 	it.scale = 1 + (s->scale - 1) * t;
 	it.alpha = Row_slotAlpha(d);
-	if (s->side_alpha > 0) // Consoles: its neighbours a step dimmer than the curve, as the horizontal Carousel's
-		it.alpha *= 1 - (1 - s->side_alpha) * t;
 	it.d = d;
 	it.visible = d < STACK_HIDE_D;
 	return it;
+}
+
+StackSizes Stack_consoleSizes(float box, float body_w, bool small, float line_h) {
+	CutMenuRow r = Cut_menuRow(CUT_MENU_LOGO, box, body_w, small);
+	float w = maxf(0.0f, minf(r.g.w, body_w - 2 * STACK_GUTTER_DP));
+	return (StackSizes){w, r.g.h, STACK_MENU_SCALE, STACK_MENU_GAP, Cut_countRoom(1.0f, line_h)};
+}
+
+StackReach Stack_logoReach(float drawn_h, float line_h) {
+	return (StackReach){drawn_h / 2, drawn_h / 2, line_h, 0, 0};
+}
+
+StackReach Stack_slotReach(float slot_h) {
+	return (StackReach){slot_h / 2, slot_h / 2, 0, 0, 0};
+}
+
+float Stack_reachUp(const StackReach* r, float scale) {
+	return r->up * scale;
+}
+
+float Stack_reachDown(const StackReach* r, float scale) {
+	return r->down * scale + Cut_countRoom(scale, r->line);
+}
+
+float Stack_padDy(const StackReach* r) {
+	return (Stack_reachDown(r, 1.0f) - Stack_reachUp(r, 1.0f)) / 2;
+}
+
+StackReach Stack_withPad(StackReach r, float pad_h) {
+	float dy = Stack_padDy(&r);
+	r.pad_up = pad_h / 2 - dy + PAD_CLEAR_DP;
+	r.pad_down = pad_h / 2 + dy + PAD_CLEAR_DP;
+	return r;
+}
+
+// An item's reach up / down in the step to its neighbour: the selection's at full size (or its pad's, further), a side
+// item's at scale (a side item never shows its pad).
+static float reachUpIn(const StackReach* r, bool selected, float scale) {
+	return selected ? maxf(Stack_reachUp(r, 1.0f), r->pad_up) : Stack_reachUp(r, scale);
+}
+static float reachDownIn(const StackReach* r, bool selected, float scale) {
+	return selected ? maxf(Stack_reachDown(r, 1.0f), r->pad_down) : Stack_reachDown(r, scale);
+}
+
+float Stack_centreAt(int j, int k, float scale, float gap, StackReachFn reach, void* ctx) {
+	StackReach cur = reach(k, ctx);
+	float y = -Stack_padDy(&cur); // the selection's mark and count centred as one block
+	for (int m = k; m < j; m++) {
+		StackReach next = reach(m + 1, ctx);
+		y += reachDownIn(&cur, m == k, scale) + gap + reachUpIn(&next, false, scale);
+		cur = next;
+	}
+	for (int m = k; m > j; m--) {
+		StackReach prev = reach(m - 1, ctx);
+		y -= reachUpIn(&cur, m == k, scale) + gap + reachDownIn(&prev, false, scale);
+		cur = prev;
+	}
+	return y;
+}
+
+float Stack_reachDy(int i, float pos, int n, const StackSizes* s, StackReachFn reach, void* ctx) {
+	float base = s->cap / 2;
+	if (n <= 1)
+		return base + Stack_centreAt(i, 0, s->scale, s->gap, reach, ctx);
+	int k = (int)clampf(floorf(pos), 0, (float)(n - 2));
+	float f = pos - k;
+	float a = Stack_centreAt(i, k, s->scale, s->gap, reach, ctx);
+	float b = Stack_centreAt(i, k + 1, s->scale, s->gap, reach, ctx);
+	return base + a + (b - a) * f;
 }
 
 static bool inBody(const StackSizes* s, float index, float pos, float body_h, float above, float below) {

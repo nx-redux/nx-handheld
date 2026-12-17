@@ -4,8 +4,9 @@
 #include <stdbool.h>
 
 #include "../common/nx_edge.h"
-#include "carousel_place.h" // the cards' shapes
-#include "cutout_place.h"	// the box art's and wheels' shapes
+#include "controller_art_model.h" // PAD_CLEAR_DP
+#include "carousel_place.h"		  // the cards' shapes
+#include "cutout_place.h"		  // the box art's and wheels' shapes
 
 // stack_model.h — the Vertical orientation's stack: the horizontal row (row_model.h) stood on end,
 // the same continuous position with offsets on Y. Geometry in dp, the d-pad's rules, and nothing else. SDL-free.
@@ -23,19 +24,43 @@ typedef enum { STACK_MAIN_CONSOLES,				// the logo slot (the only main-menu tab 
 #define STACK_HIDE_D 4.0f		   // items fade out over 3..4 steps and are hidden from 4 on
 
 // One stack's sizes (dp): the selected slot w × h, the neighbour scale, the gap between slots, and cap, the room kept
-// under the selection (the selection and what hangs under it centred as one block). extra_up and extra_down: the
-// selection's further reach above and below (a Consoles pad, Stack_padExtra; 0 for every other stack), which only the
-// steps next to the selection make room for.
+// under the selection (the selection and what hangs under it centred as one block).
 typedef struct {
 	float item_w, item_h, scale, gap, cap;
-	float extra_up, extra_down;
-	float side_alpha; // the neighbours' alpha × this, eased in over the first step (Consoles 0.65); 0: no extra fade
 } StackSizes;
 
-// The Consoles Carousel-Vertical's slot, the width held to body_w − 2 · the 20 dp side margin, sized by the screen
-// alone like the horizontal Carousel's logo slot (u = body_w / 960, so its px are the same at every UI scale):
-// 490 u × 149 u, s 0.5, gap max(30 u, 16), cap 26, neighbours at 0.65 × the frameless fade.
-StackSizes Stack_mainSizes(StackKind k, float body_w);
+// The Consoles Carousel-Vertical: the horizontal row's logo slot on the same body (Cut_menuRow, so a console and its
+// pad are the same size whichever way the Carousel runs), its width held to body_w − 2 · STACK_GUTTER_DP, the
+// neighbours at STACK_MENU_SCALE, STACK_MENU_GAP between what the items draw, and cap the room of a count line line_h
+// tall (dp, measured; 0: none) under the selection.
+#define STACK_MENU_SCALE 0.5f
+#define STACK_MENU_GAP 16.0f
+StackSizes Stack_consoleSizes(float box, float body_w, bool small, float line_h);
+
+// What a Consoles item draws, from its slot's centre at full size (dp): up / down to its mark as drawn, then a count
+// line line tall (0: none) under it; pad_up / pad_down the reach of its pad with its clearance while it is the
+// selection (0: no pad). The stack is placed by these, so the gap is the same between every count and the next mark.
+typedef struct {
+	float up, down, line, pad_up, pad_down;
+} StackReach;
+StackReach Stack_logoReach(float drawn_h, float line_h); // a logo drawn_h tall centred in its slot, its count under it
+StackReach Stack_slotReach(float slot_h);				 // a logo-less console: its name fills the slot, no count
+float Stack_reachUp(const StackReach* r, float scale);	 // as drawn at scale: the mark scales with the item
+float Stack_reachDown(const StackReach* r, float scale); // the mark, then the count's room (Cut_countRoom)
+// The pad's centre below the slot's: on the logo and its count as one block.
+float Stack_padDy(const StackReach* r);
+// r with a pad drawn pad_h tall (fitted in Cut_padBox) centred Stack_padDy below the slot's centre, PAD_CLEAR_DP clear
+// of its neighbours either way.
+StackReach Stack_withPad(StackReach r, float pad_h);
+typedef StackReach (*StackReachFn)(int i, void* ctx);
+// Item j's centre (dp) from the selection block's centre when item k is selected: the selection at full size, the
+// others at scale, gap from every item's bottom (its count) to the next one's top; the selection's pad takes the place
+// of its mark and count in the step to each neighbour when it reaches further.
+float Stack_centreAt(int j, int k, float scale, float gap, StackReachFn reach, void* ctx);
+// Item i's centre (dp) below Stack_selectionY with the stack at pos of n items: Stack_centreAt eased linearly between
+// the selections floor(pos) and the next (k held to 0 .. n − 2, so past an end it carries on linearly), cap / 2 lower
+// (the selection block on the body's middle).
+float Stack_reachDy(int i, float pos, int n, const StackSizes* s, StackReachFn reach, void* ctx);
 
 // The game lists' stacks (landscape family only: our screens), in dp on a body body_w wide and box tall: the selected
 // item w x h, its centre cx from the body's left, the caption column from cap_x to body_w - cap_right, the neighbours'
@@ -82,15 +107,10 @@ float Stack_cardAlpha(float d, float reach);
 // The selected slot's centre, from the body's top: body_h/2 − cap/2.
 float Stack_selectionY(float body_h, float cap);
 
-// The selection's extra reach (dp) for a pad of drawn height pad_h centred `off` below its item's centre (on the logo
-// and its count line): the larger of its own reach (item_h/2 above, item_h/2 + cap below) and the pad's half ± off plus
-// clear, minus its own; 0 when the pad stays inside it.
-void Stack_padExtra(const StackSizes* s, float pad_h, float off, float clear, float* up, float* down);
-
 // An item at `index` with the stack at `pos`: its centre's offset from the selection's centre (dy, down positive), its
 // size (1 → scale over the first step), its alpha (Row_slotAlpha: the frameless fade) and whether it shows (d < 4).
-// The step to neighbour 1 is h/2 + g + h·s/2 (plus extra_up above, extra_down below), then h·s + g per further step;
-// items below the selection sit a further cap · min(1, index − pos) lower.
+// The step to neighbour 1 is h/2 + g + h·s/2, then h·s + g per further step; items below the selection sit a further
+// cap · min(1, index − pos) lower.
 typedef struct {
 	float dy, scale, alpha, d;
 	bool visible;

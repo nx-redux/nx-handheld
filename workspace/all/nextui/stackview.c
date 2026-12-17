@@ -30,6 +30,7 @@
 #include "rowview_shared.h"
 #include "stack_model.h"
 #include "controller_art_model.h"
+#include "ui_layout_profile.h"
 #include "ui_scroll_fade.h"
 
 #include <math.h>
@@ -95,6 +96,7 @@ typedef struct {
 	int cap_x, cap_w;	  // a game list's caption column (px)
 	bool right;			  // Vertical alignment Right (a game list): mirrored, the caption's text against the stack
 	float body_h_dp, sel_y_dp;
+	float line_h;		// Consoles: the count's line at full size (dp, measured), the room under each logo
 	float reach;		// a game list's: steps out its items show (Stack_steps), at the frame's position
 	const float* cut_h; // a cut-out stack's drawn heights at full size per index (dp; RowView_stackCutHeights), else NULL
 } StackGeo;
@@ -141,22 +143,26 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 		sg->cap_w = Stack_round((body_w - sg->gg.cap_right) * pd) - sg->cap_x;
 		return;
 	}
-	sg->ss = Stack_mainSizes(kind, screen->w / pd);
+	// the horizontal row's logo slot on this body, so a console, its name and its pad are the same size either way
+	float body_w = screen->w / pd;
+	bool small = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).small_screen;
+	float k = Cut_menuRow(CUT_MENU_LOGO, sg->body_h_dp, body_w, small).k; // the slot's content scale, as the row's
+	sg->line_h = CarDraw_lineH(CUT_COUNT_DP, false);
+	sg->ss = Stack_consoleSizes(sg->body_h_dp, body_w, small, sg->line_h);
 	sg->sel_y_dp = Stack_selectionY(sg->body_h_dp, sg->ss.cap);
 
 	RowGeo* g = &sg->g;
 	g->kind = ROW_BACKDROP_LOGO;
 	g->cap = CAP_NONE;
 	g->vertical = true;
-	g->sz = (RowSizes){sg->ss.item_w, sg->ss.item_h, sg->ss.scale, sg->ss.gap, 1.0f}; // unscaled (no small-screen f)
+	g->sz = (RowSizes){sg->ss.item_w, sg->ss.item_h, sg->ss.scale, sg->ss.gap, 1.0f};
 	g->cx = screen->w / 2;
 	g->cy = sg->body_top + Stack_round(sg->sel_y_dp * pd);
 	g->full_w = Stack_round(sg->ss.item_w * pd);
 	g->full_h = Stack_round(sg->ss.item_h * pd);
 	g->side_w = Stack_round(sg->ss.item_w * sg->ss.scale * pd);
 	g->side_h = Stack_round(sg->ss.item_h * sg->ss.scale * pd);
-	// the slot content scale, as the row's: min(1, slot_w / spec slot_w); 1 on both screens (the slot isn't capped)
-	g->k = fminf(1.0f, sg->ss.item_w / ROWVIEW_LOGO_SLOT_W_SPEC);
+	g->k = k;
 }
 
 ///////////////////////////////////////
@@ -193,7 +199,7 @@ static float gameHalf(const StackGeo* sg, int i, float pos, int n) {
 }
 
 // The visible area (dp from the body's top): the body grown into a hidden title row and hint bar.
-static void gameArea(const StackGeo* sg, float* top, float* bottom) {
+static void visibleArea(const StackGeo* sg, float* top, float* bottom) {
 	float pd = pxPerDp();
 	*top = (sg->vis_top - sg->body_top) / pd;
 	*bottom = (sg->vis_top + sg->vis_h - sg->body_top) / pd;
@@ -201,7 +207,7 @@ static void gameArea(const StackGeo* sg, float* top, float* bottom) {
 
 static void gameReach(StackGeo* sg, int n, float pos) {
 	float top, bottom;
-	gameArea(sg, &top, &bottom);
+	visibleArea(sg, &top, &bottom);
 	GameAt at = {sg, n, pos};
 	sg->reach = Stack_steps(&sg->ss, n, pos, sg->sel_y_dp, top, bottom, gameDy, &at);
 }
@@ -209,7 +215,7 @@ static void gameReach(StackGeo* sg, int n, float pos) {
 // The items within reach of pos with any of them in the visible area (last < first: none).
 static void gameRange(const StackGeo* sg, int n, float pos, int* first, int* last) {
 	float top, bottom;
-	gameArea(sg, &top, &bottom);
+	visibleArea(sg, &top, &bottom);
 	GameAt at = {sg, n, pos};
 	Car_window(pos, n, sg->reach, first, last);
 	for (int end = 0; end < 2; end++) {
@@ -239,12 +245,96 @@ static void gameLayout(StackGeo* sg, int n, float pos, int* first, int* last) {
 	gameRange(sg, n, pos, first, last);
 }
 
-// Stack_visibleRange over the visible area (the body and any hidden title row or hint bar).
-static void visibleRange(const StackGeo* sg, int n, float pos, int* first, int* last) {
-	float pd = pxPerDp();
-	float above = (sg->body_top - sg->vis_top) / pd;
-	float below = (sg->vis_top + sg->vis_h - sg->body_top - sg->body_h) / pd;
-	Stack_visibleRangeIn(&sg->ss, n, pos, sg->body_h_dp, above, below, first, last);
+///////////////////////////////////////
+// The Consoles stack: its items' places
+//
+// Each console is placed by what it draws (Stack_reachDy): its logo as drawn in the slot and its count under it, and
+// the selection's pad when that reaches further, so the gap is the same from every count to the next logo.
+
+#define CONSOLE_REACH_SPAN (2 * (STACK_MAX_STEPS + 2) + 1) // a frame's window around floor(pos), and the steps' probes
+
+// The stack at pos: each console's reach worked out once (Stack_reachDy reads every reach between an item and the
+// selection, for every item a frame).
+typedef struct {
+	const StackGeo* sg;
+	int n, lo; // reach[i - lo]
+	float pos;
+	bool known[CONSOLE_REACH_SPAN];
+	StackReach reach[CONSOLE_REACH_SPAN];
+} ConsoleAt;
+
+static void consoleAtInit(ConsoleAt* at, const StackGeo* sg, int n, float pos) {
+	memset(at->known, 0, sizeof(at->known));
+	at->sg = sg;
+	at->n = n;
+	at->pos = pos;
+	at->lo = (int)floorf(pos) - (STACK_MAX_STEPS + 2);
+}
+
+// Console i's reach: its logo's height as drawn from its decoded shape (half the slot while it decodes), a logo-less
+// console's slot, then its pad as drawn in the pad box when it has one.
+static StackReach consoleReachOf(const StackGeo* sg, int i) {
+	Entry* e = top->entries->items[i];
+	TileKind k = RowView_kindFor(i, e);
+	float aspect = RowView_logoAspect(e, k);
+	StackReach r = aspect < 0 ? Stack_slotReach(sg->ss.item_h)
+							  : Stack_logoReach(Cut_logoDrawnH(sg->ss.item_w, sg->ss.item_h, aspect), sg->line_h);
+	const PadTableRow* row = Pad_row(RowView_padId(e, k));
+	if (row) {
+		CutPadBox box = Cut_padBox(sg->ss.item_h);
+		r = Stack_withPad(r, Pad_fit(row->aspect, box.w, box.h).h);
+	}
+	return r;
+}
+
+static StackReach consoleReach(int i, void* ctx) {
+	ConsoleAt* at = ctx;
+	int j = i - at->lo;
+	if (j < 0 || j >= CONSOLE_REACH_SPAN)
+		return consoleReachOf(at->sg, i);
+	if (!at->known[j]) {
+		at->reach[j] = consoleReachOf(at->sg, i);
+		at->known[j] = true;
+	}
+	return at->reach[j];
+}
+
+// Item i's centre from the selection's (dp), any index: placed by the reaches, past either end by the slot.
+static float consoleDy(int i, void* ctx) {
+	ConsoleAt* at = ctx;
+	if (i >= 0 && i < at->n)
+		return Stack_reachDy(i, at->pos, at->n, &at->sg->ss, consoleReach, ctx);
+	return Stack_item(&at->sg->ss, (float)i, at->pos).dy;
+}
+
+// Console i: its centre, its size (Stack_item's), its opacity the main menu's side fade.
+static StackItem consoleItem(ConsoleAt* at, int i) {
+	StackItem it = Stack_item(&at->sg->ss, (float)i, at->pos);
+	it.dy = consoleDy(i, at);
+	it.alpha = Cut_menuAlpha((float)i - at->pos);
+	return it;
+}
+
+// The items within the stack's reach (Stack_steps) with any of what they draw in the visible area (last < first: none).
+static void consoleRange(ConsoleAt* at, int* first, int* last) {
+	const StackGeo* sg = at->sg;
+	float top, bottom;
+	visibleArea(sg, &top, &bottom);
+	float reach = Stack_steps(&sg->ss, at->n, at->pos, sg->sel_y_dp, top, bottom, consoleDy, at);
+	Car_window(at->pos, at->n, reach, first, last);
+	for (int end = 0; end < 2; end++) {
+		while (*first <= *last) {
+			int i = end == 0 ? *first : *last;
+			float cy = sg->sel_y_dp + consoleDy(i, at), scale = Stack_item(&sg->ss, (float)i, at->pos).scale;
+			StackReach r = consoleReach(i, at);
+			if (cy + Stack_reachDown(&r, scale) > top && cy - Stack_reachUp(&r, scale) < bottom)
+				break;
+			if (end == 0)
+				(*first)++;
+			else
+				(*last)--;
+		}
+	}
 }
 
 // An item's centre on screen (px).
@@ -273,29 +363,6 @@ static void drawItem(SDL_Surface* screen, const StackGeo* sg, Entry* e, TileKind
 			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, false), sg->g.cx, cy, it->scale, a);
 	}
 	RowView_setMarkLit(kind, -1.0f);
-}
-
-// The Consoles tab's controller art (docs/controller-art.md): a console's pad in 2.6 h x 1.7 h, centred on its logo
-// and "N games" line (the block's centre sits half the gap and the line below the item's: the logo's own height
-// cancels), and the extra room it takes above and below when it is the selection (dp). No pad: 0 room.
-typedef struct {
-	const char* id;
-	PadSize box;  // dp
-	float off;	  // the block centre below the item centre (dp)
-	float up, dn; // the selection's extra reach (dp)
-} StackPad;
-
-static StackPad padFor(const StackGeo* sg, Entry* e, TileKind kind) {
-	StackPad p = {RowView_padId(e, kind), Pad_stackBox(sg->ss.item_h), 0, 0, 0};
-	const PadTableRow* row = p.id ? Pad_row(p.id) : NULL;
-	if (!row) {
-		p.id = NULL;
-		return p;
-	}
-	p.off = (ROW_LOGO_COUNT_GAP_DP + RowView_countLineH(&sg->g) / pxPerDp()) / 2;
-	PadSize drawn = Pad_fit(row->aspect, p.box.w, p.box.h);
-	Stack_padExtra(&sg->ss, drawn.h, p.off, PAD_CLEAR_DP, &p.up, &p.dn);
-	return p;
 }
 
 // The 20 dp fade to the black ground at the visible area's top and bottom, row by row. Across the screen's whole width
@@ -533,16 +600,18 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 		int di;
 		bool side;
 	} jobs[] = {{1, false}, {-1, false}, {2, true}, {-2, true}, {3, true}, {-3, true}, {4, true}, {-4, true}};
+	int f[2], l[2]; // the items in view a step up (0) and a step down (1)
+	for (int dir = 0; dir < 2; dir++) {
+		ConsoleAt at;
+		consoleAtInit(&at, sg, n, (float)(sel + (dir ? 1 : -1)));
+		consoleRange(&at, &f[dir], &l[dir]);
+	}
 	for (size_t j = 0; j < sizeof(jobs) / sizeof(jobs[0]); j++) {
-		int i = sel + jobs[j].di;
+		int i = sel + jobs[j].di, dir = jobs[j].di > 0;
 		if (i < 0 || i >= n)
 			continue;
-		if (jobs[j].side) {
-			int f, l;
-			visibleRange(sg, n, (float)(sel + (jobs[j].di > 0 ? 1 : -1)), &f, &l);
-			if (i < f || i > l)
-				continue;
-		}
+		if (jobs[j].side && (i < f[dir] || i > l[dir]))
+			continue;
 		if (!RowView_jobFits(deadline, PF_JOB_ITEM))
 			return true;
 		Uint32 t0 = SDL_GetTicks();
@@ -551,7 +620,7 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 		RowView_jobDone(PF_JOB_ITEM, t0);
 	}
 	// the neighbours' controllers, which show as soon as a step starts
-	PadSize box = Pad_stackBox(sg->ss.item_h);
+	CutPadBox box = Cut_padBox(sg->ss.item_h);
 	float pd = pxPerDp();
 	for (int di = -1; di <= 1; di += 2) {
 		int i = sel + di;
@@ -565,7 +634,7 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 	return false;
 }
 
-#define GAME_ORDER_MAX (2 * (STACK_MAX_STEPS + 1) + 1) // a game stack's window: reach is at most STACK_MAX_STEPS + 1
+#define GAME_ORDER_MAX (2 * (STACK_MAX_STEPS + 1) + 1) // a stack's window: reach is at most STACK_MAX_STEPS + 1
 
 // A game list's stack at pos: its items far to near (the selection lands on top) and its caption beside the
 // selection, fading at the visible area's top and bottom into the picture or the black ground.
@@ -614,39 +683,34 @@ bool StackView_active(void) {
 		   !RowView_toolSlotList();
 }
 
-// The Consoles stack at pos: its items far to near, the controller under the focused logo, the counts, the edge fade.
+// The Consoles stack at pos: its items far to near, each with the controller under the focused logo and its count,
+// then the edge fade.
 static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int sel, float pos, bool sprites) {
-	// far to near (the largest d first), so the nearer item lands on top where a grown name reaches a neighbour
+	ConsoleAt at;
+	consoleAtInit(&at, sg, n, pos);
 	int first, last;
-	visibleRange(sg, n, pos, &first, &last);
-	int order[16];
-	int count = Car_farToNear(pos, first, last, order, 16);
+	consoleRange(&at, &first, &last);
+	// far to near (the largest d first), so the nearer item lands on top where a pad reaches a neighbour
+	int order[GAME_ORDER_MAX];
+	int count = Car_farToNear(pos, first, last, order, GAME_ORDER_MAX);
+	float pd = pxPerDp();
+	CutPadBox box = Cut_padBox(sg->ss.item_h);
+	int pad_w = Stack_round(box.w * pd), pad_h = Stack_round(box.h * pd);
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
-		StackItem it = Stack_item(&sg->ss, (float)i, pos);
-		if (!it.visible)
+		StackItem it = consoleItem(&at, i);
+		if (!it.visible || !(it.alpha > 0))
 			continue;
 		Entry* e = top->entries->items[i];
 		TileKind k = RowView_kindFor(i, e);
-		if (it.d < 1.0f) { // the focused console's controller, under its logo
-			StackPad p = padFor(sg, e, k);
-			if (p.id) {
-				float pd = pxPerDp();
-				RowView_drawPad(screen, e, k, Stack_round(p.box.w * pd), Stack_round(p.box.h * pd), sg->g.cx,
-								itemCy(sg, &it) + Stack_round(p.off * it.scale * pd), it.scale, it.d);
-			}
+		int cy = itemCy(sg, &it);
+		if (it.d < 1.0f) { // the focused console's controller, centred on its logo and count, scaled with them
+			StackReach r = consoleReach(i, &at);
+			RowView_drawPad(screen, e, k, pad_w, pad_h, sg->g.cx, cy + Stack_round(Stack_padDy(&r) * it.scale * pd),
+							it.scale, it.d);
 		}
 		drawItem(screen, sg, e, k, &it, i == sel);
-	}
-
-	// every console's "N games" on its own item, under its logo as drawn at the item's live place, scale and alpha
-	for (int i = first; i <= last; i++) {
-		StackItem it = Stack_item(&sg->ss, (float)i, pos);
-		if (!it.visible)
-			continue;
-		Entry* ie = top->entries->items[i];
-		RowView_drawItemCount(screen, &sg->g, ie, RowView_kindFor(i, ie), sg->g.cx, itemCy(sg, &it), it.scale,
-							  it.alpha);
+		RowView_drawItemCount(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, it.alpha, i == sel);
 	}
 	edgeFade(screen, sg, sprites);
 }
@@ -683,20 +747,7 @@ void StackView_render(SDL_Surface* screen, int lastScreen) {
 	StackGeo sg;
 	computeGeo(screen, kind, &sg);
 	if (kind == STACK_MAIN_CONSOLES) {
-		// the selection's pad room, easing linearly between the two items the position sits between
-		int a = (int)floorf(pos), b = a + 1;
-		float t = pos - a;
-		StackPad pa = {0}, pb = {0};
-		if (a >= 0 && a < n)
-			pa = padFor(&sg, top->entries->items[a], RowView_kindFor(a, top->entries->items[a]));
-		if (t > 0 && b < n)
-			pb = padFor(&sg, top->entries->items[b], RowView_kindFor(b, top->entries->items[b]));
-		sg.ss.extra_up = pa.up + (pb.up - pa.up) * t;
-		sg.ss.extra_down = pa.dn + (pb.dn - pa.dn) * t;
-	}
-
-	if (kind == STACK_MAIN_CONSOLES) {
-		PadSize box = Pad_stackBox(sg.ss.item_h);
+		CutPadBox box = Cut_padBox(sg.ss.item_h);
 		float pd = pxPerDp();
 		RowView_warmConsoleArt(sg.g.full_w, sg.g.full_h, Stack_round(box.w * pd), Stack_round(box.h * pd), sel);
 	}

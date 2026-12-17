@@ -40,7 +40,7 @@ void RowView_render(SDL_Surface* screen, int lastScreen);
 // The D-pad only: LEFT/RIGHT step the selection (at the root a fresh press past an end switches tab; a held key and
 // game lists stop), UP/DOWN do nothing. Returns true when it handled a D-pad press; false for every other button.
 bool RowView_handleInput(unsigned long now, bool* dirty);
-// The slide, the picture crossfade or a main-menu count's glide or fade is running (one settled frame after each).
+// The slide or the picture crossfade is running (one settled frame after each).
 bool RowView_animating(void);
 // Build ahead (between frames: no redraw) the items the last frame's row needs next, until `deadline` (SDL ticks):
 // the selection's neighbours (plain and lit) and the items a step brings into view. The Vertical orientation's stack

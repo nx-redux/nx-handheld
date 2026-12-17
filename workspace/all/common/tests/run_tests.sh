@@ -132,7 +132,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_area_scale ../
 /tmp/nx_test_area_scale
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_placeholder_art ../../nextui/placeholder_art.c test_placeholder_art.c -lm
 /tmp/nx_test_placeholder_art
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_stack_model ../../nextui/stack_model.c ../../nextui/row_model.c ../../nextui/carousel_place.c test_stack_model.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_stack_model ../../nextui/stack_model.c ../../nextui/row_model.c ../../nextui/carousel_place.c ../../nextui/cutout_place.c test_stack_model.c -lm
 /tmp/nx_test_stack_model
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_menustyle test_menustyle.c
 /tmp/nx_test_menustyle

@@ -56,16 +56,13 @@ typedef struct {
 						// side_h its first side card), or the room a cut-out is fitted into
 } RowGeo;
 
-// The logo slot's spec width a Vertical stack's content scale k divides by (min(1, slot_w / spec)).
-#define ROWVIEW_LOGO_SLOT_W_SPEC 330.0f
-
 // Tile kinds per index of the current list (worked out on first sight, kept per list and tab generation).
 void RowView_syncKinds(int n);
 TileKind RowView_kindFor(int index, Entry* e);
 // A frameless slot item (Consoles, Collections, Tools) at a rest size: the selected one, or a neighbour (side). Cached.
 SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side);
 // The main-menu marks drawn next in the ink easing to the Main color, lerp(ink, accent, 1 - d) by their distance d from
-// the position (d < 0: as composed).
+// the position; a game's or a folder's name (the Tools listing) in the ink (d < 0: as composed).
 void RowView_setMarkLit(TileKind kind, float d);
 // s centred on (cx, cy), scaled by factor (1:1 at 1), at alpha a, onto an opaque dst.
 void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a);
@@ -125,14 +122,16 @@ bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 							 Uint8 a, bool selected);
 void RowView_warmConsoleArt(int slot_w, int slot_h, int pad_w, int pad_h, int sel);
 void RowView_prefetchPad(Entry* e, TileKind kind, int box_w, int box_h);
-// The "N games" line's height (px): CUT_COUNT_DP regular.
-int RowView_countLineH(const RowGeo* g);
+// Console e's logo shape (width over height) for a stack's spacing: 0 while it is still decoding, -1 without one (a
+// logo-less console draws its name; a logo that fails to decode draws nothing) or for another kind.
+float RowView_logoAspect(Entry* e, TileKind kind);
 
 // Item e's count on its item centred at (cx, cy) px, drawn at scale: a console's CUT_COUNT_UNDER_LOGO under its logo as
 // drawn (Cut_logoCountTop), a collection's on the line its name group reserves; CUT_COUNT_DP regular in the ink, at
 // Cut_countScale(scale) from its top centre, at alpha. Nothing while the count or the logo is unknown, for a logo-less
-// console, or for other kinds. One cached surface per text.
+// console, or for other kinds. One cached surface per text; the selection's (selected) is given its texture whatever
+// the frame's upload cap, as its item is.
 void RowView_drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						   float alpha);
+						   float alpha, bool selected);
 
 #endif

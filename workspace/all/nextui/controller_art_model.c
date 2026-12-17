@@ -63,10 +63,6 @@ PadSize Pad_fit(float aspect, float box_w, float box_h) {
 	return s;
 }
 
-PadSize Pad_stackBox(float h) {
-	return (PadSize){2.8f * h, 1.85f * h};
-}
-
 float Pad_alpha(float d) {
 	float t = 1 - fabsf(d);
 	return 0.6f * (t > 0 ? t : 0);

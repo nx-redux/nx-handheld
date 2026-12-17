@@ -819,10 +819,21 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 		drawSlotName(s, nm, nm->coll.name_y, 255);
 		break;
 	}
-	default: { // a game or a folder in a slot row (unusual): its name
+	default: { // a game or a folder in a slot row (unusual): its name, on up to three lines
 		int px = dpToPx(CUT_TOOL_NAME_DP * k), step = Row_lineStep(px, CUT_NAME_LINE);
 		int max_w = w - 2 * dpToPx(CUT_SLOT_TEXT_PAD);
 		TTF_Font* f = UIFont_getPx(px, true);
+		if (!f)
+			break;
+		char l[2][256];
+		int n = Cut_balancedLines(name, max_w, textMeasure, f, l);
+		if (n < 2 || textW(f, l[1]) <= max_w) { // balanced, as every slot name
+			for (int i = 0; i < n; i++)
+				Tiles_textBlockStep(s, f, l[i], w / 2, (h - n * step) / 2 + i * step, max_w, 1, false, 255, 255, false,
+									step);
+			break;
+		}
+		// longer than two lines: the breaker balances two at most, so the name wraps greedily over three
 		int th = Tiles_textBlockStep(NULL, f, name, w / 2, 0, max_w, 3, false, 255, 255, false, step);
 		Tiles_textBlockStep(s, f, name, w / 2, (h - th) / 2, max_w, 3, false, 255, 255, false, step);
 		break;
@@ -1167,6 +1178,18 @@ static int logoHeight(const RowGeo* g, Entry* e, TileKind kind, bool* pending) {
 	int w, h;
 	logoFit(m, g->full_w, g->full_h, &w, &h);
 	return h;
+}
+
+float RowView_logoAspect(Entry* e, TileKind kind) {
+	char logo[MAX_PATH];
+	const char* file = kind == TILE_LOGO ? entryLogoFile(e, logo, sizeof(logo)) : NULL;
+	if (!file)
+		return -1.0f;
+	bool pending;
+	LogoMip* m = logoMip(file, &pending);
+	if (!m)
+		return pending ? 0.0f : -1.0f;
+	return m->level->h > 0 ? (float)m->level->w / m->level->h : 0.0f;
 }
 
 bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
@@ -1538,11 +1561,6 @@ void RowView_prefetchPad(Entry* e, TileKind kind, int box_w, int box_h) {
 	SDL_Surface* s = id ? ControllerArt_carousel(id, box_w, box_h) : NULL;
 	if (s) // its texture between frames too (the pad draws as a GPU sprite)
 		PLAT_textureForSurface(s);
-}
-
-int RowView_countLineH(const RowGeo* g) {
-	(void)g;
-	return countLineH();
 }
 
 void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, int box_h, int cx, int cy, float scale,
@@ -2917,7 +2935,9 @@ void RowView_setMarkLit(TileKind kind, float d) {
 		mark_tint = (SDL_Color){255, 255, 255, 255};
 		return;
 	}
-	float lit = d < 1.0f ? 1.0f - d : 0.0f;
+	// a game's or a folder's name in the Tools listing stays in the ink, as a plain name does
+	bool lights = kind == TILE_LOGO || kind == TILE_TOOL || kind == TILE_COLLECTION;
+	float lit = lights && d < 1.0f ? 1.0f - d : 0.0f;
 	SDL_Color ink = UI_getListTextColor(false), ac = UI_accent();
 	int base = kind == TILE_LOGO ? TILE_MENU_GREY : 255;
 	const Uint8 from[3] = {ink.r, ink.g, ink.b}, to[3] = {ac.r, ac.g, ac.b};
@@ -2938,8 +2958,10 @@ void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
 }
 
 void RowView_drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						   float alpha) {
+						   float alpha, bool selected) {
+	draw_selected = selected;
 	drawItemCount(screen, g, e, kind, cx, cy, scale, alpha);
+	draw_selected = false;
 }
 
 void RowView_quit(void) {
