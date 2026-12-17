@@ -2,10 +2,14 @@
 #define ROWVIEW_INTERNAL_H
 
 // The row's state the rowview_*.c files share: this frame's sprite flags, the blit and sprite primitives
-// (rowview_draw.c), the item cache and the placeholder case (rowview_items.c), the main-menu rows (rowview_menu.c) and
-// the view's units and kinds (rowview.c). Not for any other module (stackview.c uses rowview_shared.h).
+// (rowview_draw.c), the item cache and the placeholder case (rowview_items.c), the main-menu rows (rowview_menu.c), a
+// game list's card row and caption (rowview_cards.c), its cut-out row (rowview_cuts.c) and the view's units, kinds and
+// Backdrop picture (rowview.c). Not for any other module (stackview.c uses rowview_shared.h).
 
 #include "rowview_shared.h"
+
+#include "carousel_draw.h"
+#include "carousel_place.h"
 
 #define ITEM_SLOTS 32				 // a neighbour is its selected-size surface plus the scaled copy (sideCopy)
 #define ITEM_KEY (2 * MAX_PATH + 96) // the path and the drawn name both fit
@@ -48,10 +52,40 @@ void itemCountsClear(void);
 void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, int pad_w, int pad_h);
 bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline);
 
+// rowview_cards.c
+extern CarCaptionWait cap_wait;
+extern CarLit car_lit;
+extern CarGlide car_glide;
+// A card's caption: its spec, with the rows and the line over the name it points to.
+typedef struct {
+	CarCaptionSpec spec;
+	CarRows rows;
+	char over[MAX_PATH];
+} CardCaption;
+void captionsClear(void);
+CarRowGeo* carRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind);
+void computeCardGeo(SDL_Surface* screen, RowGeo* g);
+void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float beside_left, CardCaption* out);
+void cardOverlaysClear(void);
+void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCaption* cc, float top, float beside_left);
+int farToNear(float pos, int n, float reach, int max, int order[CAR_ORDER_MAX]);
+void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, bool snap);
+void prefetchCard(const RowGeo* g, Entry* e, TileKind k);
+bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline);
+
+// rowview_cuts.c
+void cutFree(void);
+float besideLeft(const RowGeo* g, int i);
+void computeCutGeo(SDL_Surface* screen, RowGeo* g);
+void cutViewEnds(const RowGeo* g, float pos, int n, int* first, int* last);
+void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool snap);
+void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k);
+
 // rowview.c
 int dpToPx(float dp);
 int textW(TTF_Font* f, const char* t);
 CutMenuSlot menuSlot(RowKind kind);
 TileKind kindFor(int index, Entry* e);
+bool pictureRow(void);
 
 #endif

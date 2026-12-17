@@ -587,6 +587,9 @@ static void drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKi
 	blitCentred(screen, s, cx, cy + (int)floorf(top * scale + 0.5f) + h / 2, cs, a, 255);
 }
 
+///////////////////////////////////////
+// Items made ahead, and the Consoles' art warmed
+
 // One main-menu item ahead: a console's logo textures, or a slot.
 static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side) {
 	if (g->kind == ROW_BACKDROP_LOGO) {
@@ -656,6 +659,9 @@ void RowView_warmConsoleArt(int slot_w, int slot_h, int pad_w, int pad_h, int se
 	}
 }
 
+///////////////////////////////////////
+// A console's controller under its logo
+
 void RowView_prefetchPad(Entry* e, TileKind kind, int box_w, int box_h) {
 	const char* id = RowView_padId(e, kind);
 	SDL_Surface* s = id ? ControllerArt_carousel(id, box_w, box_h) : NULL;
@@ -675,6 +681,9 @@ void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, in
 	else if (ControllerArt_pending())
 		art_waiting = true;
 }
+
+///////////////////////////////////////
+// The row's place, draw and prefetch
 
 // An item of a main-menu row d (i - pos) steps out, placed on its slot: a logo at the slot's step, a tool or a
 // collection by the content widths (widths NULL: the slot's step too); its opacity the tab's side fade.
@@ -757,6 +766,9 @@ bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 	}
 	return false;
 }
+
+///////////////////////////////////////
+// Shared with the Vertical orientation (rowview_shared.h)
 
 SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
 	return slotItem(g, e, kind, side);

@@ -12,7 +12,9 @@
 // - a game list's Carousel: its cards, or its cut-outs (drawn as the Backdrop style), the caption under or beside
 //   them, with Layouts > Backdrop on over the selected game's picture (carousel_picture.c).
 // GameList_render/GameList_handleInput delegate here; the tab row, the title and the hint bar stay theirs. No info
-// band.
+// band. rowview.c is the view (the slide, input, body fill, Backdrop picture, render and prefetch); the rows it draws
+// are rowview_menu.c's (the main-menu rows), rowview_cards.c's (the card row and its caption) and rowview_cuts.c's
+// (the cut-out row), on rowview_draw.c's primitives and rowview_items.c's item cache.
 
 bool RowView_active(void); // the style is Carousel or Backdrop (and not Home)
 // The list on screen is the Tools listing drawn in the tool slot (a game list whose drawn style is Backdrop, in a tools
