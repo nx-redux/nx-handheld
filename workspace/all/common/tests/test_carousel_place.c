@@ -154,6 +154,39 @@ static void window(void) {
 	assert(last < first); // none stays none
 }
 
+static bool order_is(const int* order, int n, const int* want) {
+	for (int i = 0; i < n; i++)
+		if (order[i] != want[i])
+			return false;
+	return true;
+}
+
+// The items within reach (4) of pos, capped to the nearest, far to near, and the window's ends.
+static void window_order(void) {
+	int order[CAR_ORDER_MAX], first, last;
+	// no items: none; one: it, whatever the cap
+	assert(Car_windowOrder(2.5f, 0, 4, 2, order, CAR_ORDER_MAX, &first, &last) == 0 && last < first);
+	assert(Car_windowOrder(9.9f, 1, 4, 16, order, CAR_ORDER_MAX, &first, &last) == 1 && first == 0 && last == 0);
+	assert(order[0] == 0);
+	// at the start: the window 0..3; a cap below it keeps the nearest
+	assert(Car_windowOrder(0, 10, 4, 16, order, CAR_ORDER_MAX, &first, &last) == 4 && first == 0 && last == 3);
+	assert(order_is(order, 4, (const int[]){3, 2, 1, 0}));
+	assert(Car_windowOrder(0, 10, 4, 2, order, CAR_ORDER_MAX, &first, &last) == 2 && first == 0 && last == 1);
+	assert(order_is(order, 2, (const int[]){1, 0}));
+	// mid-slide: the window 0..6, the farthest first; capped to 3, the far end trimmed first
+	assert(Car_windowOrder(2.5f, 10, 4, 16, order, CAR_ORDER_MAX, &first, &last) == 7 && first == 0 && last == 6);
+	assert(order_is(order, 7, (const int[]){6, 5, 0, 1, 4, 3, 2}));
+	assert(Car_windowOrder(2.5f, 10, 4, 3, order, CAR_ORDER_MAX, &first, &last) == 3 && first == 1 && last == 3);
+	assert(order_is(order, 3, (const int[]){1, 2, 3}));
+	// near the end: the window 6..9
+	assert(Car_windowOrder(9.9f, 10, 4, 16, order, CAR_ORDER_MAX, &first, &last) == 4 && first == 6 && last == 9);
+	assert(order_is(order, 4, (const int[]){6, 7, 8, 9}));
+	assert(Car_windowOrder(9.9f, 10, 4, 2, order, CAR_ORDER_MAX, NULL, NULL) == 2 && order_is(order, 2, (const int[]){8, 9}));
+	// at most max, from the window's first on
+	assert(Car_windowOrder(2.5f, 10, 4, 16, order, 3, &first, &last) == 3 && first == 0 && last == 6);
+	assert(order_is(order, 3, (const int[]){0, 1, 2}));
+}
+
 static CarLeft brick_left(float aspect, float share, float side_min, float over_h) {
 	return Car_leftPlace(BRICK_BOX, BRICK_W, aspect, 20, 20, SNH, RH, share, side_min, over_h);
 }
@@ -242,6 +275,7 @@ int main(void) {
 	side_top();
 	reach();
 	window();
+	window_order();
 	left_place();
 	left_items();
 	peek();

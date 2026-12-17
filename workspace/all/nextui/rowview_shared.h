@@ -7,6 +7,7 @@
 // cached the same way, and the game caption beside a stack. Not for any other module.
 
 #include "api.h"
+#include "carousel_row.h" // a game list's row across
 #include "cutout_place.h"
 #include "config.h"
 #include "defines.h"
@@ -20,29 +21,11 @@
 
 #define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
-// A game list's Carousel row, Horizontal, in dp: its cards (a card Art type) or its cut-outs (a cut-out Art type,
-// cut), centred, or left-anchored on a profile that asks for it.
-typedef struct {
-	int art;		// CAROUSEL_ART_*
-	float aspect;	// a card's width over its height; a cut-out's usual one (Cut_kindAspect)
-	bool cut;		// cut-outs (kind ROW_BACKDROP_BOX): pictures fitted whole, each spaced by its drawn width
-	bool left;		// left-anchored (lp), else centred (place, or slot for cut-outs)
-	CarPlace place; // centred cards
-	CutRow slot;	// centred cut-outs: the slot, the side items' step and the caption gap
-	float box;		// the box the row is placed in (dp)
-	CarLeft lp;		// left-anchored
-	float reach;	// steps out an item draws
-	CarText text;	// the caption's sizes
-	float name_h;	// the caption name's line
-	float row_h;	// an info row's line
-	float over_h;	// the line over the name and its gap; 0 without one
-	int rows;		// centred: the info rows the caption keeps room for
-} CarRowGeo;
-
 // Where the items sit and how big they are (px), for one frame.
 typedef struct {
 	RowKind kind;
-	CarGeom sz;			// the slot (dp), its neighbour scale and gap (a main-menu row's: Cut_menuRow's)
+	CarGeom sz;			// the slot (dp), its neighbour scale and gap: a main-menu row's (Cut_menuRow's) or a stack's;
+						// a game list's row across keeps its place in car
 	int cx, cy;			// the selection's centre (px): the row's centre, or a stack's selection
 	int full_w, full_h; // the centre item at rest (px)
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)

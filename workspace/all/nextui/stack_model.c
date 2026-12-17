@@ -94,7 +94,7 @@ float Stack_steps(const StackSizes* s, int count, float pos, float sel_y, float 
 }
 
 void Stack_visibleRange(const StackSizes* s, int n, float pos, float reach, float sel_y, float top, float bottom,
-						float (*dy)(int, void*), StackExtentFn extent, void* ctx, int* first, int* last) {
+						float (*dy)(int i, void* ctx), StackExtentFn extent, void* ctx, int* first, int* last) {
 	Car_window(pos, n, reach, first, last);
 	for (int end = 0; end < 2; end++) {
 		while (*first <= *last) {

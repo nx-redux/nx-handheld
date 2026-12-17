@@ -182,6 +182,17 @@ int Car_farToNear(float pos, int first, int last, int* order, int max) {
 	return count;
 }
 
+int Car_windowOrder(float pos, int n, float reach, int cap, int* order, int max, int* first, int* last) {
+	int f, l;
+	Car_window(pos, n, reach, &f, &l);
+	Car_windowCap(pos, cap, &f, &l);
+	if (first)
+		*first = f;
+	if (last)
+		*last = l;
+	return Car_farToNear(pos, f, l, order, max);
+}
+
 float Car_leftPeekScale(float cap, float sel_w, float room, float min) {
 	// the fade then lies over part of a card that reads as the next game, never over a gap or a sliver
 	for (float s = cap; s >= min - 1e-4f; s -= 0.005f) {

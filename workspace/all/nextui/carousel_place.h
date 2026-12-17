@@ -129,6 +129,9 @@ void Car_windowCap(float pos, int max, int* first, int* last);
 // Items first .. last (at most max of them, from first) into order in drawing order, far to near from pos: the nearer
 // lands on top where items overlap, the selection last. Returns the count.
 int Car_farToNear(float pos, int first, int last, int* order, int max);
+// The items within reach of pos (Car_window), at most cap of them, the nearest (Car_windowCap), into order far to near
+// (Car_farToNear, at most max); their count. *first and *last (either may be NULL): the capped window's ends.
+int Car_windowOrder(float pos, int n, float reach, int cap, int* order, int max, int* first, int* last);
 
 // A left-anchored row: dp in its box.
 typedef struct {

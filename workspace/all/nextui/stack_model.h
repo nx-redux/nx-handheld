@@ -109,7 +109,7 @@ typedef void (*StackExtentFn)(int i, float scale, void* ctx, float* up, float* d
 // at sel_y); last < first: none. dy(i, ctx): item i's centre from the selection's (NULL: Stack_item's); extent gets
 // item i's Stack_item scale at pos and the same ctx.
 void Stack_visibleRange(const StackSizes* s, int n, float pos, float reach, float sel_y, float top, float bottom,
-						float (*dy)(int, void*), StackExtentFn extent, void* ctx, int* first, int* last);
+						float (*dy)(int i, void* ctx), StackExtentFn extent, void* ctx, int* first, int* last);
 // A cut-out stack's spacing: item i's centre from the selection's (dp) by the drawn heights h[0..n-1] (the cut-out row's
 // Cut_dx stood on end, no taper); past either end, or with no heights, by the slot (Stack_item's).
 float Stack_cutDy(const StackSizes* s, const float* h, int n, int i, float pos);

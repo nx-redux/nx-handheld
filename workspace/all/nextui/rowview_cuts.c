@@ -9,6 +9,7 @@
 
 #include "carousel_draw.h"
 #include "carousel_place.h"
+#include "carousel_row.h"
 #include "cutout_place.h"
 #include "homeart.h"
 #include "launcher.h"
@@ -100,14 +101,12 @@ static float cutAspect(const RowGeo* g, int i) {
 // Item i's size at full size (dp): its picture fitted whole in the slot (centred; the height the slot's), or its
 // place of its own shape (left-anchored).
 static void cutSize(const RowGeo* g, int i, float* w, float* h) {
-	const CarRowGeo* c = &g->car;
-	float a = cutAspect(g, i);
-	if (c->left) {
-		CarLeft_cutOutSize(&c->lp, a, w, h);
-		return;
-	}
-	*w = Cut_drawnW(c->slot.g.w, c->slot.g.h, a);
-	*h = c->slot.g.h;
+	CarRow_cutSize(&g->car, cutAspect(g, i), w, h);
+}
+
+// The body's width (dp): the row's centre is its middle.
+static float bodyW(const RowGeo* g) {
+	return 2 * g->cx / pxPerDp();
 }
 
 float besideLeft(const RowGeo* g, int i) {
@@ -118,56 +117,22 @@ float besideLeft(const RowGeo* g, int i) {
 	return CarLeft_cutOutCaptionLeft(&g->car.lp, w);
 }
 
-void computeCutGeo(SDL_Surface* screen, RowGeo* g) {
-	CarRowGeo* c = carRowGeo(screen, g, ROW_BACKDROP_BOX);
-	float box = c->box, body_w = screen->w / pxPerDp();
-	c->cut = true;
-	c->aspect = Cut_kindAspect(c->art);
-	float w, h; // the room a picture is fitted into
-	if (c->left) {
-		c->lp = Cut_leftPlace(c->art, box, body_w, NX_EDGE_DP, c->name_h, c->row_h, c->over_h);
-		w = c->lp.room_w, h = c->lp.sel_h;
-	} else {
-		// the line over the name is room kept in the caption's head, as the name's; the rows the Portrait cards keep
-		float head = c->name_h + c->over_h;
-		c->rows = Car_captionRowCount(box, body_w, CAR_ASPECT_PORTRAIT, head, c->row_h);
-		c->slot = Cut_rowPlace(c->art, box, body_w, Car_captionH(head, c->row_h, c->rows),
-							   Car_captionH(head, c->row_h, 1));
-		w = c->slot.g.w, h = c->slot.g.h;
-	}
-	g->sz = (CarGeom){w, h, c->left ? c->lp.side : c->slot.g.scale, c->left ? CAR_LEFT_FIRST_GAP : c->slot.g.gap, 1.0f};
-	g->full_w = View_dpPx(w);
-	g->full_h = View_dpPx(h);
-}
-
 // Every item's drawn width at full size this frame, and the reach they give the row.
 static void cutLayout(RowGeo* g, int n) {
-	CarRowGeo* c = &g->car;
-	float narrowest = c->lp.sel_w;
 	for (int i = 0; i < n; i++) {
 		float h;
 		cutSize(g, i, &cut.extent[i], &h);
-		narrowest = fminf(narrowest, cut.extent[i]);
 	}
-	c->reach = c->left ? CarLeft_cutOutReach(&c->lp, narrowest) : Cut_reach(&c->slot.g, cut.extent, n, g->cx / pxPerDp());
+	g->car.reach = CarRow_cutReach(&g->car, cut.extent, n, bodyW(g));
 }
 
 // Whether item i lies in view with the row at pos (any of its place inside the body's width, by the shapes laid out
 // this frame): one past either edge is neither drawn nor asked for, so a row of narrow pictures, whose reach can run
 // past what the box-art pool holds, doesn't evict the ones on screen.
 static bool cutInView(const RowGeo* g, int i, float pos, int n) {
-	const CarRowGeo* c = &g->car;
-	if (!cut.extent || i < 0 || i >= n || n > cut.n)
+	if (!cut.extent || n > cut.n)
 		return false;
-	if (c->left)
-		return CarLeft_cutOutVisible(&c->lp, i, pos, cut.extent, n);
-	float d = (float)i - pos;
-	if (!(Cut_alpha(d, c->reach) > 0.0f))
-		return false;
-	float pd = pxPerDp(), body_w = 2 * g->cx / pd;
-	float half = cut.extent[i] * Car_sideScale(&c->slot.g, fabsf(d)) / 2;
-	float cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.extent, n);
-	return cx + half > 0 && cx - half < body_w;
+	return CarRow_cutInView(&g->car, cut.extent, n, i, pos, bodyW(g));
 }
 
 // The first and last items in view with the row at pos (last < first: none).
@@ -267,24 +232,6 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 	rv_frame.selected = false;
 }
 
-// The edge fades over the cut-outs: centred, both sides always, over every item's band; left-anchored, over the side
-// items only, each side while a game lies past it.
-static void cutFades(SDL_Surface* screen, const RowGeo* g, int n, float pos, float sel_top) {
-	const CarRowGeo* c = &g->car;
-	if (c->left) {
-		int t = View_dpPx(BAR_DP + CarLeft_rowTop(&c->lp)), b = View_dpPx(BAR_DP + CarLeft_selBottom(&c->lp));
-		CarDraw_edgeFades(screen, t, b - t, CarLeft_cutOutMoreBefore(&c->lp, pos, cut.extent, n),
-						  CarLeft_cutOutMoreAfter(&c->lp, pos, cut.extent, n), rv_frame.sprites);
-		return;
-	}
-	const CutRow* r = &c->slot;
-	float side = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, 1));
-	float far = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, CAR_TAPER_STEPS));
-	int t = View_dpPx(BAR_DP + fminf(sel_top, side));
-	int b = View_dpPx(BAR_DP + fmaxf(fmaxf(sel_top, side), far) + r->row_h);
-	CarDraw_edgeFades(screen, t, b - t, true, true, rv_frame.sprites);
-}
-
 // The cut-out row at pos, the selection sel: the items far to near (the selection lands on top), the edge fades, the
 // caption. The items in view have their pictures asked for first, so a shape that became known places them this
 // frame.
@@ -296,7 +243,8 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	TileKind sk = kindFor(sel, se);
 	cutLayout(g, n);
 	int order[CAR_ORDER_MAX];
-	int count = farToNear(pos, n, c->reach, CAR_ORDER_MAX, order); // the pictures asked for: those in view
+	// the pictures asked for: those in view
+	int count = Car_windowOrder(pos, n, c->reach, CAR_ORDER_MAX, order, CAR_ORDER_MAX, NULL, NULL);
 	for (int j = 0; j < count; j++) {
 		int i = order[j], ox, oy, drawn;
 		unsigned gen;
@@ -307,7 +255,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 		cutPicture(g, i, e, kindFor(i, e), &gen, &ox, &oy, &drawn, &loading);
 	}
 	cutLayout(g, n);
-	count = farToNear(pos, n, c->reach, CAR_ORDER_MAX, order);
+	count = Car_windowOrder(pos, n, c->reach, CAR_ORDER_MAX, order, CAR_ORDER_MAX, NULL, NULL);
 
 	// the selection's caption first (its game info asked for before the neighbours' made ahead): its glide places the
 	// centred row
@@ -323,7 +271,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	bool greys = RowView_gameGreys();
 	for (int j = 0; j < count; j++)
 		drawCut(screen, g, order[j], pos, sel_top, n, greys, order[j] == sel);
-	cutFades(screen, g, n, pos, sel_top);
+	CarDraw_cutFades(screen, c, cut.extent, n, pos, sel_top, rv_frame.sprites);
 	drawCardCaption(screen, g, &cap, sel_top + c->slot.row_h + c->slot.cap_gap, besideLeft(g, sel));
 }
 

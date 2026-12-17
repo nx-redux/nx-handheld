@@ -1,9 +1,9 @@
 // A game list's card row (the Carousel with a card Art type) and the game caption: the row's box and card places
-// (carousel_place.c), each card composed from its picture (homeart.c) or tile (tiles.c) at the selected card's size and
+// (carousel_row.c), each card composed from its picture (homeart.c) or tile (tiles.c) at the selected card's size and
 // scaled to its own, drawn as GPU sprites or into the screen, the side fades, the caption under or beside the row
 // (carousel_caption.c, carousel_draw.c) with an older one of it standing in while its own is made, the cards and
 // captions made ahead, and the Vertical stack's cards and side caption (stackview.c places them). The cut-out row
-// (rowview_cuts.c) shares the row's box, the caption and the far-to-near order.
+// (rowview_cuts.c) shares the row's box and the caption.
 
 #include "rowview_internal.h"
 
@@ -16,6 +16,7 @@
 #include "carousel_caption.h"
 #include "carousel_draw.h"
 #include "carousel_place.h"
+#include "carousel_row.h"
 #include "cutout_place.h"
 #include "gameinfo.h"
 #include "gameinfo_text.h"
@@ -97,46 +98,22 @@ static bool overLineShown(void) {
 	return GameList_allGamesList() && CFG_getTitleConsole();
 }
 
-// A game list's Carousel row's box and caption, cards and cut-outs alike: left-anchored or centred by the profile,
-// its text sizes and line heights, the line over the name.
-CarRowGeo* carRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind) {
+// A game list's Carousel row (kind ROW_CAROUSEL: cards, ROW_BACKDROP_BOX: cut-outs) on the screen's box: left-anchored
+// or centred by the profile, its text sizes and line heights, the line over the name; full_w x full_h its selected
+// card, or the room a cut-out is fitted into.
+void computeGameRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind) {
 	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
 	memset(g, 0, sizeof(*g));
 	g->kind = kind;
 	g->cx = screen->w / 2;
-	CarRowGeo* c = &g->car;
-	c->box = screen->h / pxPerDp() - 2 * BAR_DP;
-	c->art = CFG_getCarouselArt();
-	c->left = prof.carousel_left_anchored;
-	c->text = c->left ? Car_leftText() : Car_centredText(prof.small_screen);
-	c->name_h = CarDraw_lineH(c->text.name_dp, true);
-	c->row_h = CarDraw_lineH(c->text.info_dp, false);
-	c->over_h = overLineShown() ? c->row_h + CAR_ROW_GAP : 0;
-	return c;
-}
-
-void computeCardGeo(SDL_Surface* screen, RowGeo* g) {
-	CarRowGeo* c = carRowGeo(screen, g, ROW_CAROUSEL);
-	float box = c->box, body_w = screen->w / pxPerDp();
-	c->aspect = Car_cardAspect(c->art);
-	float w, h, side, gap;
-	if (c->left) {
-		// a square card at full size would crowd its caption and the side cards
-		float share = c->aspect == 1.0f ? CAR_LEFT_SQUARE_SHARE : 1.0f;
-		c->lp = Car_leftPlace(box, body_w, c->aspect, NX_EDGE_DP, NX_EDGE_DP, c->name_h, c->row_h, share,
-							  CAR_LEFT_SIDE_MIN, c->over_h);
-		c->reach = CarLeft_reach(&c->lp);
-		w = c->lp.sel_w, h = c->lp.sel_h, side = c->lp.side, gap = CAR_LEFT_FIRST_GAP;
-	} else {
-		// the line over the name is room kept in the caption's head, as the name's
-		float head = c->name_h + c->over_h;
-		c->rows = Car_captionRowCount(box, body_w, c->aspect, head, c->row_h);
-		c->place = Car_gamePlace(box, body_w, c->aspect, Car_captionH(head, c->row_h, c->rows),
-								 Car_captionH(head, c->row_h, 1));
-		c->reach = Car_reach(&c->place.g, body_w / 2);
-		w = c->place.g.w, h = c->place.g.h, side = c->place.g.scale, gap = c->place.g.gap;
-	}
-	g->sz = (CarGeom){w, h, side, gap, 1.0f};
+	bool left = prof.carousel_left_anchored;
+	CarText text = left ? Car_leftText() : Car_centredText(prof.small_screen);
+	float name_h = CarDraw_lineH(text.name_dp, true);
+	float row_h = CarDraw_lineH(text.info_dp, false);
+	CarRow_place(&g->car, CFG_getCarouselArt(), kind == ROW_BACKDROP_BOX, screen->h / pxPerDp() - 2 * BAR_DP,
+				 screen->w / pxPerDp(), left, text, name_h, row_h, overLineShown());
+	float w, h;
+	CarRow_fullSize(&g->car, &w, &h);
 	g->full_w = View_dpPx(w);
 	g->full_h = View_dpPx(h);
 }
@@ -187,37 +164,6 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 		.align = c->left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE,
 		.shadow = pictureRow(), // readable over the Backdrop picture
 	};
-}
-
-// The card d steps from the row's position (index - pos): its rect (px), its alpha (the last step's fade) and its dim
-// (the black layer a card that isn't a game takes). False when it isn't drawn.
-static bool cardPlace(const RowGeo* g, float d, float shift, SDL_Rect* r, float* alpha, float* dim) {
-	const CarRowGeo* c = &g->car;
-	float pd = pxPerDp();
-	float x, y, w, h; // px: the drawn card's left, top and size
-	if (c->left) {
-		if (fabsf(d) >= c->reach || !CarLeft_visible(&c->lp, d))
-			return false;
-		float s = CarLeft_scale(&c->lp, d);
-		w = c->lp.sel_w * s * pd, h = c->lp.sel_h * s * pd;
-		x = CarLeft_itemLeft(&c->lp, d) * pd;
-		y = (BAR_DP + CarLeft_itemTop(&c->lp, d)) * pd;
-		*alpha = 1.0f;
-		*dim = CarLeft_dim(&c->lp, d);
-	} else {
-		CarItem it = Car_item(&c->place.g, d, c->reach);
-		if (!it.visible || !(it.alpha > 0.0f))
-			return false;
-		w = c->place.g.w * it.scale * pd, h = c->place.g.h * it.scale * pd;
-		// scaled about the centre of its unscaled card's place
-		x = g->cx + it.dx * pd - w / 2;
-		y = (BAR_DP + Car_cardTop(&c->place, fabsf(d)) + c->place.g.h / 2 + shift) * pd - h / 2;
-		*alpha = it.alpha;
-		*dim = it.dim;
-	}
-	*r = (SDL_Rect){(int)floorf(x + 0.5f), (int)floorf(y + 0.5f), (int)(w + 0.5f), (int)(h + 0.5f)};
-	// on screen only: a card past the body's edge asks for no picture
-	return r->w > 0 && r->h > 0 && r->x + r->w > 0 && r->x < 2 * g->cx;
 }
 
 // The overlays a game card's picture takes as sprites, made at the selected card's size: the GPU scales them with
@@ -423,23 +369,6 @@ static void drawCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind ki
 		UI_dimRect(screen, &r, (Uint8)dark);
 }
 
-// The fades at the screen's sides over the cards: centred, both sides always, over every card's band; left-anchored,
-// over the side cards only, each side while a game lies past it.
-static void cardFades(SDL_Surface* screen, const RowGeo* g, int n, float pos, float shift) {
-	const CarRowGeo* c = &g->car;
-	if (c->left) {
-		int top = View_dpPx(BAR_DP + CarLeft_rowTop(&c->lp)), bottom = View_dpPx(BAR_DP + CarLeft_selBottom(&c->lp));
-		CarDraw_edgeFades(screen, top, bottom - top, CarLeft_moreBefore(&c->lp, pos, n),
-						  CarLeft_moreAfter(&c->lp, pos, n), rv_frame.sprites);
-		return;
-	}
-	const CarPlace* p = &c->place;
-	float side = Car_cardTop(p, 1), far = Car_cardTop(p, CAR_TAPER_STEPS);
-	int top = View_dpPx(BAR_DP + fminf(p->sel_top, side) + shift);
-	int bottom = View_dpPx(BAR_DP + fmaxf(fmaxf(p->sel_top, side), far) + p->g.h + shift);
-	CarDraw_edgeFades(screen, top, bottom - top, true, true, rv_frame.sprites);
-}
-
 // The selection's caption, made, or kept; in sprite mode an older one of it may stand in while prefetchCards makes
 // its own (CarDraw_captionOrStandIn).
 static SDL_Surface* cardCaptionSurface(const CardCaption* cc, int* h) {
@@ -453,30 +382,12 @@ void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCaption* cc
 	SDL_Surface* s = cardCaptionSurface(cc, &h);
 	if (!s)
 		return;
-	const CarRowGeo* c = &g->car;
-	int x = View_dpPx(NX_EDGE_DP), y;
-	if (!c->left)
-		y = View_dpPx(BAR_DP + top);
-	else if (c->lp.under)
-		y = View_dpPx(BAR_DP + c->lp.caption_top);
-	else { // beside the selection, on the side items: it ends at its place
-		x = View_dpPx(beside_left);
-		y = View_dpPx(BAR_DP + CarLeft_captionBottom(&c->lp)) - h;
-	}
-	SDL_Rect r = {x, y, s->w, s->h};
+	CarRowRect p = CarRow_captionRect(&g->car, pxPerDp(), BAR_DP, top, beside_left, s->w, h);
+	SDL_Rect r = {p.x, p.y, s->w, s->h};
 	if (rv_frame.sprites)
 		surfaceSprite(screen, s, NULL, r, 255);
 	else
 		SDL_BlitSurface(s, NULL, screen, &r);
-}
-
-// The items within reach of pos (at most max, the nearest) into order, far to near (the selection lands on top);
-// their count.
-int farToNear(float pos, int n, float reach, int max, int order[CAR_ORDER_MAX]) {
-	int first, last;
-	Car_window(pos, n, reach, &first, &last);
-	Car_windowCap(pos, max, &first, &last);
-	return Car_farToNear(pos, first, last, order, CAR_ORDER_MAX);
 }
 
 // The card row at pos, the selection sel: the cards far to near (the selection lands on top), the edge fades, the
@@ -499,19 +410,20 @@ void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, 
 	}
 
 	int order[CAR_ORDER_MAX];
-	int count = farToNear(pos, n, c->reach, HOMEART_CARD_ROW_MAX, order); // no more pictures than the pool holds
+	// no more pictures than the pool holds
+	int count = Car_windowOrder(pos, n, c->reach, HOMEART_CARD_ROW_MAX, order, CAR_ORDER_MAX, NULL, NULL);
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
-		SDL_Rect r;
+		CarRowRect p;
 		float alpha, dim;
-		if (!cardPlace(g, (float)i - pos, shift, &r, &alpha, &dim))
+		if (!CarRow_cardRect(c, pxPerDp(), BAR_DP, 2.0f * g->cx, (float)i - pos, shift, &p, &alpha, &dim))
 			continue;
 		Entry* e = top->entries->items[i];
 		rv_frame.selected = i == sel;
-		drawCard(screen, g, e, kindFor(i, e), r, CarLit_of(&car_lit, i), alpha, dim);
+		drawCard(screen, g, e, kindFor(i, e), (SDL_Rect){p.x, p.y, p.w, p.h}, CarLit_of(&car_lit, i), alpha, dim);
 		rv_frame.selected = false;
 	}
-	cardFades(screen, g, n, pos, shift);
+	CarDraw_cardFades(screen, c, n, pos, shift, rv_frame.sprites);
 	drawCardCaption(screen, g, &cap, c->place.caption_top + shift, c->lp.caption_left);
 }
 

@@ -156,7 +156,7 @@ CutMenuSlot menuSlot(RowKind kind) {
 }
 
 // A main-menu row (Consoles, Collections, Tools) or the Tools listing: the frameless row, no caption (each item names
-// itself). A game list's cards and cut-outs place themselves (computeCardGeo, computeCutGeo).
+// itself). A game list's cards and cut-outs place themselves (computeGameRowGeo).
 static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	float pd = pxPerDp();
 	float sw = screen->w / pd, box = screen->h / pd - 2 * BAR_DP;
@@ -475,10 +475,8 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	float pos = currentPos();
 
 	RowGeo g;
-	if (kind == ROW_CAROUSEL)
-		computeCardGeo(screen, &g);
-	else if (kind == ROW_BACKDROP_BOX)
-		computeCutGeo(screen, &g);
+	if (kind == ROW_CAROUSEL || kind == ROW_BACKDROP_BOX)
+		computeGameRowGeo(screen, &g, kind);
 	else
 		computeGeo(screen, kind, &g);
 

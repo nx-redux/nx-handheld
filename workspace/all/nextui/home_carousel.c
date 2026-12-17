@@ -18,6 +18,7 @@
 #include "carousel_draw.h"
 #include "carousel_picture.h"
 #include "carousel_place.h"
+#include "carousel_row.h"
 #include "cutout_place.h"
 #include "gameinfo.h"
 #include "gameinfo_text.h"
@@ -56,20 +57,12 @@ static int placePx(float dp) {
 
 // The row's geometry this frame (dp unless named px).
 typedef struct {
-	int art;   // CAROUSEL_ART_*: Layouts > Home > Art type
-	bool cut;  // cut-outs (box art fitted whole, spaced by its drawn width), else cards
-	bool left; // left-anchored (lp), else centred (place, or slot for cut-outs)
-	float box, body_w;
-	float aspect; // a card's width over its height; a cut-out's usual one
-	CarText text;
-	float name_h, row_h, over_h; // the caption's lines; over_h 0 without the console over the name
-	int rows;					 // centred: the info rows the caption keeps room for
-	CarPlace place;				 // centred cards
-	CutRow slot;				 // centred cut-outs
-	CarLeft lp;					 // left-anchored
-	float reach;				 // steps out an item draws
-	int full_w, full_h;			 // px: the selected card, or the room a cut-out is fitted into
-	float extent[HOMECAR_MAX];	 // cut-outs: each item's width at full size (stood on end: its height)
+	// across: the row's place (carousel_row.h) by Layouts > Home > Art type, its over_h the console over the name;
+	// stood on end: its Art type, cut, box, aspect, text sizes and reach
+	CarRowGeo row;
+	float body_w;
+	int full_w, full_h;		   // px: the selected card, or the room a cut-out is fitted into
+	float extent[HOMECAR_MAX]; // cut-outs: each item's width at full size (stood on end: its height)
 	// Orientation Vertical left / right: the row stood on end at one side, the caption beside it (stack_model.h)
 	bool vert, right; // right: Vertical right, mirrored (the caption's text against the stack)
 	StackGeom sg;
@@ -111,21 +104,21 @@ static void carStackGeo(SDL_Surface* dst) {
 	float pd = pxPerDp();
 	bool right = CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT;
 	cg.right = right;
-	cg.left = false;
-	cg.text = Car_stackText();
+	cg.row.left = false;
+	cg.row.text = Car_stackText();
 	cg.body_top = barPx() / pd;
 	cg.body_h = carBodyH(dst) / pd;
-	if (cg.cut) {
-		cg.aspect = Cut_kindAspect(cg.art);
-		cg.sg = cg.art == CAROUSEL_ART_WHEEL
+	if (cg.row.cut) {
+		cg.row.aspect = Cut_kindAspect(cg.row.art);
+		cg.sg = cg.row.art == CAROUSEL_ART_WHEEL
 					? Stack_wheelGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, right)
-					: Stack_boxGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.art == CAROUSEL_ART_MIX, right);
+					: Stack_boxGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.row.art == CAROUSEL_ART_MIX, right);
 	} else {
-		cg.aspect = Car_cardAspect(cg.art);
-		cg.sg = Stack_carouselGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.aspect, right);
+		cg.row.aspect = Car_cardAspect(cg.row.art);
+		cg.sg = Stack_carouselGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.row.aspect, right);
 	}
 	cg.ss = (StackSizes){cg.sg.w, cg.sg.h, cg.sg.scale, cg.sg.gap, 0};
-	cg.reach = STACK_HIDE_D;
+	cg.row.reach = STACK_HIDE_D;
 	cg.full_w = View_dpPx(cg.sg.w);
 	cg.full_h = View_dpPx(cg.sg.h);
 }
@@ -133,54 +126,29 @@ static void carStackGeo(SDL_Surface* dst) {
 static void carGeo(SDL_Surface* dst) {
 	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
 	float pd = pxPerDp();
-	cg.art = CFG_getHomeCarouselArt();
-	cg.cut = !MenuStyle_carouselArtIsCard(cg.art);
-	if (cg.art != car_aspect_art) { // another Art type's pictures: their shapes are found again
+	int art = CFG_getHomeCarouselArt();
+	bool cut = !MenuStyle_carouselArtIsCard(art);
+	if (art != car_aspect_art) { // another Art type's pictures: their shapes are found again
 		memset(car_aspect, 0, sizeof(car_aspect));
-		car_aspect_art = cg.art;
+		car_aspect_art = art;
 	}
-	cg.box = dst->h / pd - 2 * BAR_DP; // between the top row and the bottom row, as a game list's
+	float box = dst->h / pd - 2 * BAR_DP; // between the top row and the bottom row, as a game list's
 	cg.body_w = dst->w / pd;
 	cg.vert = CFG_getHomeOrient3() != MENU_ORIENT3_HORIZONTAL;
 	if (cg.vert) {
+		cg.row.art = art;
+		cg.row.cut = cut;
+		cg.row.box = box;
 		carStackGeo(dst);
 		return;
 	}
-	cg.left = prof.carousel_left_anchored;
-	cg.text = cg.left ? Car_leftText() : Car_centredText(prof.small_screen);
-	cg.name_h = CarDraw_lineH(cg.text.name_dp, true);
-	cg.row_h = CarDraw_lineH(cg.text.info_dp, false);
-	cg.over_h = CFG_getHomeTitleConsole() ? cg.row_h + CAR_ROW_GAP : 0;
-	// the line over the name is room kept in the caption's head, as the name's
-	float head = cg.name_h + cg.over_h, w, h;
-	if (cg.cut) {
-		cg.aspect = Cut_kindAspect(cg.art);
-		if (cg.left) {
-			cg.lp = Cut_leftPlace(cg.art, cg.box, cg.body_w, NX_EDGE_DP, cg.name_h, cg.row_h, cg.over_h);
-			w = cg.lp.room_w, h = cg.lp.sel_h;
-		} else { // the rows the Portrait cards keep
-			cg.rows = Car_captionRowCount(cg.box, cg.body_w, CAR_ASPECT_PORTRAIT, head, cg.row_h);
-			cg.slot = Cut_rowPlace(cg.art, cg.box, cg.body_w, Car_captionH(head, cg.row_h, cg.rows),
-								   Car_captionH(head, cg.row_h, 1));
-			w = cg.slot.g.w, h = cg.slot.g.h;
-		}
-	} else {
-		cg.aspect = Car_cardAspect(cg.art);
-		if (cg.left) {
-			// a square card at full size would crowd its caption and the side cards
-			float share = cg.aspect == 1.0f ? CAR_LEFT_SQUARE_SHARE : 1.0f;
-			cg.lp = Car_leftPlace(cg.box, cg.body_w, cg.aspect, NX_EDGE_DP, NX_EDGE_DP, cg.name_h, cg.row_h, share,
-								  CAR_LEFT_SIDE_MIN, cg.over_h);
-			cg.reach = CarLeft_reach(&cg.lp);
-			w = cg.lp.sel_w, h = cg.lp.sel_h;
-		} else {
-			cg.rows = Car_captionRowCount(cg.box, cg.body_w, cg.aspect, head, cg.row_h);
-			cg.place = Car_gamePlace(cg.box, cg.body_w, cg.aspect, Car_captionH(head, cg.row_h, cg.rows),
-									 Car_captionH(head, cg.row_h, 1));
-			cg.reach = Car_reach(&cg.place.g, cg.body_w / 2);
-			w = cg.place.g.w, h = cg.place.g.h;
-		}
-	}
+	bool left = prof.carousel_left_anchored;
+	CarText text = left ? Car_leftText() : Car_centredText(prof.small_screen);
+	float name_h = CarDraw_lineH(text.name_dp, true);
+	float row_h = CarDraw_lineH(text.info_dp, false);
+	CarRow_place(&cg.row, art, cut, box, cg.body_w, left, text, name_h, row_h, CFG_getHomeTitleConsole());
+	float w, h;
+	CarRow_fullSize(&cg.row, &w, &h);
 	cg.full_w = View_dpPx(w);
 	cg.full_h = View_dpPx(h);
 }
@@ -329,7 +297,7 @@ static HomeArtState carCardPicture(int i, SDL_Surface** pic, SDL_Surface** grey)
 	Entry* e = carEntry(i);
 	if (!e)
 		return HOMEART_NONE;
-	HomeArtState st = HomeArt_card(e->path, cg.art, cg.full_w, cg.full_h, Tiles_cornerRadius(cg.full_w, cg.full_h), pic);
+	HomeArtState st = HomeArt_card(e->path, cg.row.art, cg.full_w, cg.full_h, Tiles_cornerRadius(cg.full_w, cg.full_h), pic);
 	unsigned gen = HomeArt_lastGen();
 	if (st != HOMEART_READY || !*pic) {
 		*pic = NULL;
@@ -369,52 +337,6 @@ static void carDrawCard(SDL_Surface* dst, int i, SDL_Rect r, float alpha, float 
 	carInkEdge(dst, r, a); // while it loads, the edge alone
 }
 
-// The card d steps from the row's position (index - pos): its rect (px), its alpha and its dim. False when it isn't
-// drawn.
-static bool carCardPlace(SDL_Surface* dst, float d, float shift, SDL_Rect* r, float* alpha, float* dim) {
-	float pd = pxPerDp();
-	float x, y, w, h; // px: the drawn card's left, top and size
-	if (cg.left) {
-		if (fabsf(d) >= cg.reach || !CarLeft_visible(&cg.lp, d))
-			return false;
-		float s = CarLeft_scale(&cg.lp, d);
-		w = cg.lp.sel_w * s * pd, h = cg.lp.sel_h * s * pd;
-		x = CarLeft_itemLeft(&cg.lp, d) * pd;
-		y = (BAR_DP + CarLeft_itemTop(&cg.lp, d)) * pd;
-		*alpha = 1.0f;
-		*dim = CarLeft_dim(&cg.lp, d);
-	} else {
-		CarItem it = Car_item(&cg.place.g, d, cg.reach);
-		if (!it.visible || !(it.alpha > 0.0f))
-			return false;
-		w = cg.place.g.w * it.scale * pd, h = cg.place.g.h * it.scale * pd;
-		// scaled about the centre of its unscaled card's place
-		x = dst->w / 2.0f + it.dx * pd - w / 2;
-		y = (BAR_DP + Car_cardTop(&cg.place, fabsf(d)) + cg.place.g.h / 2 + shift) * pd - h / 2;
-		*alpha = it.alpha;
-		*dim = it.dim;
-	}
-	*r = (SDL_Rect){(int)floorf(x + 0.5f), (int)floorf(y + 0.5f), (int)(w + 0.5f), (int)(h + 0.5f)};
-	// on screen only: a card past the body's edge asks for no picture
-	return r->w > 0 && r->h > 0 && r->x + r->w > 0 && r->x < dst->w;
-}
-
-// The fades at the screen's sides over the cards: centred, both sides always, over every card's band; left-anchored,
-// over the side cards only, each side while an item lies past it.
-static void carCardFades(SDL_Surface* dst, float pos, float shift) {
-	if (cg.left) {
-		int top = placePx(BAR_DP + CarLeft_rowTop(&cg.lp)), bottom = placePx(BAR_DP + CarLeft_selBottom(&cg.lp));
-		CarDraw_edgeFades(dst, top, bottom - top, CarLeft_moreBefore(&cg.lp, pos, car_n),
-						  CarLeft_moreAfter(&cg.lp, pos, car_n), car_frame.sprites);
-		return;
-	}
-	const CarPlace* p = &cg.place;
-	float side = Car_cardTop(p, 1), far = Car_cardTop(p, CAR_TAPER_STEPS);
-	int top = placePx(BAR_DP + fminf(p->sel_top, side) + shift);
-	int bottom = placePx(BAR_DP + fmaxf(fmaxf(p->sel_top, side), far) + p->g.h + shift);
-	CarDraw_edgeFades(dst, top, bottom - top, true, true, car_frame.sprites);
-}
-
 ///////////////////////////////////////
 // The Carousel's cut-out row
 
@@ -422,14 +344,14 @@ static void carCardFades(SDL_Surface* dst, float pos, float shift) {
 // Art type's usual one.
 static float carCutAspect(int i) {
 	if (carIsCard(i))
-		return Cut_statAspect(cg.art);
-	return car_aspect[i] > 0 ? car_aspect[i] : cg.aspect;
+		return Cut_statAspect(cg.row.art);
+	return car_aspect[i] > 0 ? car_aspect[i] : cg.row.aspect;
 }
 
 // A stat card in a Wheel stack: a Landscape card as wide as the slot, not one fitted in the short logo slot, which
 // would leave its words too small to read; it reaches past the slot and is never greyed (a text card).
 static bool carStackWheelCard(int i) {
-	return cg.vert && cg.art == CAROUSEL_ART_WHEEL && carIsCard(i);
+	return cg.vert && cg.row.art == CAROUSEL_ART_WHEEL && carIsCard(i);
 }
 
 // Item i's size at full size (dp): its picture fitted whole in the slot (the slot's height), Home's card its shape in
@@ -440,37 +362,24 @@ static void carCutSize(int i, float* w, float* h) {
 	if (cg.vert) {
 		*w = carStackWheelCard(i) ? cg.sg.w : Cut_drawnW(cg.sg.w, cg.sg.h, a);
 		*h = *w / a;
-	} else if (cg.left)
-		CarLeft_cutOutSize(&cg.lp, a, w, h);
-	else if (carIsCard(i))
-		Car_cardInRoom(cg.slot.g.w, cg.slot.g.h, a, w, h);
+	} else if (!cg.row.left && carIsCard(i))
+		Car_cardInRoom(cg.row.slot.g.w, cg.row.slot.g.h, a, w, h);
 	else
-		*w = Cut_drawnW(cg.slot.g.w, cg.slot.g.h, a), *h = cg.slot.g.h;
+		CarRow_cutSize(&cg.row, a, w, h);
 }
 
 // Every item's width at full size this frame, and the reach they give the row.
 static void carCutLayout(void) {
-	float narrowest = cg.lp.sel_w, h;
 	for (int i = 0; i < car_n; i++) {
+		float h;
 		carCutSize(i, &cg.extent[i], &h);
-		narrowest = fminf(narrowest, cg.extent[i]);
 	}
-	cg.reach = cg.left ? CarLeft_cutOutReach(&cg.lp, narrowest)
-					   : Cut_reach(&cg.slot.g, cg.extent, car_n, cg.body_w / 2);
+	cg.row.reach = CarRow_cutReach(&cg.row, cg.extent, car_n, cg.body_w);
 }
 
 // Whether item i lies in view with the row at pos (any of its place inside the body's width).
 static bool carCutInView(int i, float pos) {
-	if (i < 0 || i >= car_n)
-		return false;
-	if (cg.left)
-		return CarLeft_cutOutVisible(&cg.lp, i, pos, cg.extent, car_n);
-	float d = (float)i - pos;
-	if (!(Cut_alpha(d, cg.reach) > 0.0f))
-		return false;
-	float half = cg.extent[i] * Car_sideScale(&cg.slot.g, fabsf(d)) / 2;
-	float cx = cg.body_w / 2 + Cut_dx(&cg.slot.g, i, pos, cg.extent, car_n);
-	return cx + half > 0 && cx - half < cg.body_w;
+	return CarRow_cutInView(&cg.row, cg.extent, car_n, i, pos, cg.body_w);
 }
 
 // Game i's box art (READY, *drawn the kind found) or NULL (the placeholder case; *loading: none yet, nothing drawn).
@@ -482,7 +391,7 @@ static SDL_Surface* carBoxart(int i, unsigned* gen, int* ox, int* oy, int* drawn
 	*drawn = CAROUSEL_ART_BOX3D;
 	Entry* e = carEntry(i);
 	SDL_Surface* s = NULL;
-	HomeArtState st = e ? HomeArt_boxart(e->path, cg.art, cg.full_w, cg.full_h, &s, ox, oy) : HOMEART_NONE;
+	HomeArtState st = e ? HomeArt_boxart(e->path, cg.row.art, cg.full_w, cg.full_h, &s, ox, oy) : HOMEART_NONE;
 	if (st == HOMEART_READY && s) {
 		*gen = HomeArt_lastGen();
 		*drawn = HomeArt_boxartKind();
@@ -508,7 +417,7 @@ static float carCutColour(float d) {
 static float carCaseRoomW(float w) {
 	if (cg.vert)
 		return cg.sg.w;
-	return cg.left ? w : cg.slot.g.w;
+	return cg.row.left ? w : cg.row.slot.g.w;
 }
 
 // Cut-out item i in its place w x h dp (at full size) centred on (cx, cy) dp at scale and alpha: its picture (or the
@@ -564,36 +473,19 @@ static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
 	float d = (float)i - pos;
 	float w, h, scale, alpha, cx, cy; // dp: the item's place and its centre
 	carCutSize(i, &w, &h);
-	if (cg.left) {
-		scale = CarLeft_scale(&cg.lp, d);
+	if (cg.row.left) {
+		scale = CarLeft_scale(&cg.row.lp, d);
 		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
-		cx = CarLeft_cutOutLeft(&cg.lp, i, pos, cg.extent, car_n) + w * scale / 2;
-		cy = BAR_DP + CarLeft_cutOutTop(&cg.lp, d, h) + h * scale / 2;
+		cx = CarLeft_cutOutLeft(&cg.row.lp, i, pos, cg.extent, car_n) + w * scale / 2;
+		cy = BAR_DP + CarLeft_cutOutTop(&cg.row.lp, d, h) + h * scale / 2;
 	} else {
-		alpha = Cut_alpha(d, cg.reach);
-		scale = Car_sideScale(&cg.slot.g, fabsf(d));
-		cx = cg.body_w / 2 + Cut_dx(&cg.slot.g, i, pos, cg.extent, car_n);
+		alpha = Cut_alpha(d, cg.row.reach);
+		scale = Car_sideScale(&cg.row.slot.g, fabsf(d));
+		cx = cg.body_w / 2 + Cut_dx(&cg.row.slot.g, i, pos, cg.extent, car_n);
 		// every item stepped down from the selection as the cards are, from the slot's centre
-		cy = BAR_DP + Car_sideTop(sel_top, cg.slot.row_h, scale) + cg.slot.row_h / 2;
+		cy = BAR_DP + Car_sideTop(sel_top, cg.row.slot.row_h, scale) + cg.row.slot.row_h / 2;
 	}
-	carCutAt(dst, i, w, h, cg.left ? 0 : cg.slot.g.h, cx, cy, scale, alpha, carCutColour(d));
-}
-
-// The edge fades over the cut-outs: centred, both sides always, over every item's band; left-anchored, over the side
-// items only, each side while an item lies past it.
-static void carCutFades(SDL_Surface* dst, float pos, float sel_top) {
-	if (cg.left) {
-		int t = placePx(BAR_DP + CarLeft_rowTop(&cg.lp)), b = placePx(BAR_DP + CarLeft_selBottom(&cg.lp));
-		CarDraw_edgeFades(dst, t, b - t, CarLeft_cutOutMoreBefore(&cg.lp, pos, cg.extent, car_n),
-						  CarLeft_cutOutMoreAfter(&cg.lp, pos, cg.extent, car_n), car_frame.sprites);
-		return;
-	}
-	const CutRow* r = &cg.slot;
-	float side = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, 1));
-	float far = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, CAR_TAPER_STEPS));
-	int t = placePx(BAR_DP + fminf(sel_top, side));
-	int b = placePx(BAR_DP + fmaxf(fmaxf(sel_top, side), far) + r->row_h);
-	CarDraw_edgeFades(dst, t, b - t, true, true, car_frame.sprites);
+	carCutAt(dst, i, w, h, cg.row.left ? 0 : cg.row.slot.g.h, cx, cy, scale, alpha, carCutColour(d));
 }
 
 ///////////////////////////////////////
@@ -655,11 +547,11 @@ static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	if (cg.vert)
 		out->rows = all;
 	else
-		CarCap_cut(&all, line, nline, cg.left ? cg.lp.caption_rows : cg.rows, &out->rows);
-	bool beside = cg.left && !cg.lp.under;
+		CarCap_cut(&all, line, nline, cg.row.left ? cg.row.lp.caption_rows : cg.row.rows, &out->rows);
+	bool beside = cg.row.left && !cg.row.lp.under;
 	int w = beside ? screen_w - View_dpPx(NX_EDGE_DP) - placePx(beside_left) : screen_w - 2 * View_dpPx(NX_EDGE_DP);
-	int name_lines = beside ? cg.lp.name_lines : 1;
-	CarAlign align = cg.left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE;
+	int name_lines = beside ? cg.row.lp.name_lines : 1;
+	CarAlign align = cg.row.left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE;
 	if (cg.vert) {
 		float pd = pxPerDp();
 		w = Stack_round((cg.body_w - cg.sg.cap_right) * pd) - Stack_round(cg.sg.cap_x * pd);
@@ -673,11 +565,11 @@ static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 		.name = out->name,
 		.name_lines = name_lines,
 		.rows = &out->rows,
-		.name_dp = cg.text.name_dp,
-		.info_dp = cg.text.info_dp,
+		.name_dp = cg.row.text.name_dp,
+		.info_dp = cg.row.text.info_dp,
 		.w = w,
 		.align = align,
-		.shadow = cg.vert ? cg.cut : carPictureFor(i), // readable over the Backdrop picture
+		.shadow = cg.vert ? cg.row.cut : carPictureFor(i), // readable over the Backdrop picture
 	};
 }
 
@@ -688,17 +580,9 @@ static void carDrawCaption(SDL_Surface* dst, CarCaption* cc, float top, float be
 	SDL_Surface* s = CarDraw_captionOrStandIn(&cc->spec, &h, car_frame.sprites, &car_cap_wait);
 	if (!s)
 		return;
-	int x = View_dpPx(NX_EDGE_DP), y;
-	if (!cg.left)
-		y = placePx(BAR_DP + top);
-	else if (cg.lp.under)
-		y = placePx(BAR_DP + cg.lp.caption_top);
-	else {
-		x = placePx(beside_left);
-		y = placePx(BAR_DP + CarLeft_captionBottom(&cg.lp)) - h;
-	}
+	CarRowRect p = CarRow_captionRect(&cg.row, pxPerDp(), BAR_DP, top, beside_left, s->w, h);
 	car_frame.selected = true;
-	carLayer(dst, s, (SDL_Rect){x, y, s->w, s->h}, 255, 0);
+	carLayer(dst, s, (SDL_Rect){p.x, p.y, s->w, s->h}, 255, 0);
 	car_frame.selected = false;
 }
 
@@ -724,18 +608,18 @@ static int carItemLooks(int i, SDL_Surface* out[4]) {
 	int n = 0;
 	if (carIsCard(i)) {
 		float w = cg.full_w / pxPerDp(), h = cg.full_h / pxPerDp();
-		if (cg.cut)
+		if (cg.row.cut)
 			carCutSize(i, &w, &h);
-		int fw = cg.cut ? View_dpPx(w) : cg.full_w, fh = cg.cut ? View_dpPx(h) : cg.full_h, base;
+		int fw = cg.row.cut ? View_dpPx(w) : cg.full_w, fh = cg.row.cut ? View_dpPx(h) : cg.full_h, base;
 		CarLooks k = {0};
 		carCardLooks(i, fw, fh, &k, &base);
 		for (int j = 0; j < k.n; j++)
 			out[n++] = k.s[j];
-		if (cg.cut && !carStackWheelCard(i) && (carGreys(true) || carGreys(false)))
+		if (cg.row.cut && !carStackWheelCard(i) && (carGreys(true) || carGreys(false)))
 			out[n++] = cachedCard(carCardKind(i), -1, fw, fh, base | CARD_LOOK_GREY);
 		return n;
 	}
-	if (cg.cut) {
+	if (cg.row.cut) {
 		unsigned gen;
 		int ox, oy, drawn;
 		bool loading;
@@ -766,15 +650,15 @@ static int carItemLooks(int i, SDL_Surface* out[4]) {
 
 // Where a caption beside left-anchored item i starts (dp): past the card, or past a cut-out's drawn edge.
 static float carBesideLeft(int i) {
-	return cg.cut ? CarLeft_cutOutCaptionLeft(&cg.lp, cg.extent[i]) : cg.lp.caption_left;
+	return cg.row.cut ? CarLeft_cutOutCaptionLeft(&cg.row.lp, cg.extent[i]) : cg.row.lp.caption_left;
 }
 
 // The row: its items far to near (the selection lands on top), the edge fades, the caption; first..last: the items
 // within reach.
 static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
-	if (cg.cut) { // the pictures in view asked for first: a shape that became known places them this frame
+	if (cg.row.cut) { // the pictures in view asked for first: a shape that became known places them this frame
 		carCutLayout();
-		Car_window(pos, car_n, cg.reach, first, last);
+		Car_window(pos, car_n, cg.row.reach, first, last);
 		for (int i = *first; i <= *last; i++) {
 			unsigned gen;
 			int ox, oy, drawn;
@@ -789,37 +673,37 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 	carCaption(car_sel, beside_left, dst->w, false, &cap);
 	// the caption's height places the centred row: it glides to each item's
 	float shift = 0, sel_top = 0;
-	if (!cg.left) {
+	if (!cg.row.left) {
 		CarGlide_to(&home_car_glide, CarDraw_captionH(&cap.spec), car_snap);
-		if (cg.cut)
-			sel_top = Cut_selTop(cg.box, cg.slot.row_h, cg.slot.cap_gap, CarGlide_value(&home_car_glide));
+		if (cg.row.cut)
+			sel_top = Cut_selTop(cg.row.box, cg.row.slot.row_h, cg.row.slot.cap_gap, CarGlide_value(&home_car_glide));
 		else
-			shift = Car_shift(&cg.place, CarGlide_value(&home_car_glide));
+			shift = Car_shift(&cg.row.place, CarGlide_value(&home_car_glide));
 	}
 	int order[CAR_ORDER_MAX];
-	Car_window(pos, car_n, cg.reach, first, last);
-	if (!cg.cut) // the cut-outs ask only for those in view (carCutInView)
-		Car_windowCap(pos, HOMEART_CARD_ROW_MAX, first, last);
-	int count = Car_farToNear(pos, *first, *last, order, CAR_ORDER_MAX);
+	// cards: no more pictures than the pool holds; cut-outs: every item within reach (a window never holds more than
+	// CAR_ORDER_MAX), as they ask only for those in view (carCutInView)
+	int count = Car_windowOrder(pos, car_n, cg.row.reach, cg.row.cut ? CAR_ORDER_MAX : HOMEART_CARD_ROW_MAX, order,
+								CAR_ORDER_MAX, first, last);
 	for (int j = 0; j < count; j++) {
 		int i = order[j];
 		car_frame.selected = i == car_sel;
-		if (cg.cut) {
+		if (cg.row.cut) {
 			carDrawCut(dst, i, pos, sel_top);
 		} else {
-			SDL_Rect r;
+			CarRowRect p;
 			float alpha, dim;
-			if (carCardPlace(dst, (float)i - pos, shift, &r, &alpha, &dim))
-				carDrawCard(dst, i, r, alpha, carIsCard(i) ? dim : 0.0f);
+			if (CarRow_cardRect(&cg.row, pxPerDp(), BAR_DP, (float)dst->w, (float)i - pos, shift, &p, &alpha, &dim))
+				carDrawCard(dst, i, (SDL_Rect){p.x, p.y, p.w, p.h}, alpha, carIsCard(i) ? dim : 0.0f);
 		}
 		car_frame.selected = false;
 	}
-	if (cg.cut) {
-		carCutFades(dst, pos, sel_top);
-		carDrawCaption(dst, &cap, sel_top + cg.slot.row_h + cg.slot.cap_gap, beside_left);
+	if (cg.row.cut) {
+		CarDraw_cutFades(dst, &cg.row, cg.extent, car_n, pos, sel_top, car_frame.sprites);
+		carDrawCaption(dst, &cap, sel_top + cg.row.slot.row_h + cg.row.slot.cap_gap, beside_left);
 	} else {
-		carCardFades(dst, pos, shift);
-		carDrawCaption(dst, &cap, cg.place.caption_top + shift, beside_left);
+		CarDraw_cardFades(dst, &cg.row, car_n, pos, shift, car_frame.sprites);
+		carDrawCaption(dst, &cap, cg.row.place.caption_top + shift, beside_left);
 	}
 }
 
@@ -835,13 +719,13 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 // Item i's centre from the selection's (dp), any index, with the stack at *(float*)at: a cut-out by the drawn heights,
 // else (and past either end) by the slot.
 static float carStackDy(int i, void* at) {
-	return Stack_cutDy(&cg.ss, cg.cut ? cg.extent : NULL, car_n, i, *(const float*)at);
+	return Stack_cutDy(&cg.ss, cg.row.cut ? cg.extent : NULL, car_n, i, *(const float*)at);
 }
 
 // Item i's half height as drawn at scale (dp), either way.
 static void carStackExtent(int i, float scale, void* at, float* up, float* down) {
 	(void)at;
-	float h = cg.cut ? cg.extent[i] : cg.ss.item_h;
+	float h = cg.row.cut ? cg.extent[i] : cg.ss.item_h;
 	*up = *down = h * scale / 2;
 }
 
@@ -849,8 +733,8 @@ static void carStackExtent(int i, float scale, void* at, float* up, float* down)
 // none).
 static void carStackRange(float pos, int* first, int* last) {
 	float sel_y = Stack_selectionY(cg.body_h, 0);
-	cg.reach = Stack_steps(&cg.ss, car_n, pos, sel_y, 0, cg.body_h, carStackDy, &pos);
-	Stack_visibleRange(&cg.ss, car_n, pos, cg.reach, sel_y, 0, cg.body_h, carStackDy, carStackExtent, &pos, first,
+	cg.row.reach = Stack_steps(&cg.ss, car_n, pos, sel_y, 0, cg.body_h, carStackDy, &pos);
+	Stack_visibleRange(&cg.ss, car_n, pos, cg.row.reach, sel_y, 0, cg.body_h, carStackDy, carStackExtent, &pos, first,
 					   last);
 }
 
@@ -865,10 +749,10 @@ static void carStackHeights(void) {
 // The frame's places at pos: a cut-out stack's heights (the pictures in view asked for first, so a shape that became
 // known places them this frame), the reach and the items in view.
 static void carStackLayout(float pos, int* first, int* last) {
-	if (cg.cut)
+	if (cg.row.cut)
 		carStackHeights();
 	carStackRange(pos, first, last);
-	if (!cg.cut)
+	if (!cg.row.cut)
 		return;
 	for (int i = *first; i <= *last; i++) {
 		unsigned gen;
@@ -933,13 +817,13 @@ static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
 		float d = (float)i - pos, scale = Stack_item(&cg.ss, (float)i, pos).scale;
 		float cy = sel_y + carStackDy(i, &pos);
 		car_frame.selected = i == car_sel;
-		if (cg.cut) {
-			float a = Cut_alpha(d, cg.reach), w, ih;
+		if (cg.row.cut) {
+			float a = Cut_alpha(d, cg.row.reach), w, ih;
 			carCutSize(i, &w, &ih);
 			if (a > 0)
 				carCutAt(dst, i, w, ih, 0, cg.sg.cx, cy, scale, a, carStackWheelCard(i) ? 1.0f : carCutColour(d));
 		} else {
-			float a = Stack_cardAlpha(d, cg.reach);
+			float a = Stack_cardAlpha(d, cg.row.reach);
 			float w = cg.sg.w * scale * pd, ih = cg.sg.h * scale * pd;
 			SDL_Rect r = {Stack_round(cg.sg.cx * pd - w / 2), Stack_round(cy * pd - ih / 2), (int)(w + 0.5f),
 						  (int)(ih + 0.5f)};
@@ -1042,14 +926,14 @@ static bool carPrefetchWanted(int i) {
 	if (cg.vert)
 		return i >= car_pf.first - 1 && i <= car_pf.last + 1;
 	int sel = car_pf.sel;
-	if (cg.cut) {
+	if (cg.row.cut) {
 		for (int at = sel - 1; at <= sel + 1; at++)
 			if (at >= 0 && at < car_n && carCutInView(i, (float)at))
 				return true;
 		return false;
 	}
 	int first, last;
-	Car_window((float)sel, car_n, cg.reach, &first, &last);
+	Car_window((float)sel, car_n, cg.row.reach, &first, &last);
 	Car_windowCap((float)sel, HOMEART_CARD_ROW_MAX, &first, &last);
 	return i >= first - 1 && i <= last + 1;
 }

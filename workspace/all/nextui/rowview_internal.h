@@ -61,12 +61,10 @@ typedef struct {
 	char over[MAX_PATH];
 } CardCaption;
 void captionsClear(void);
-CarRowGeo* carRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind);
-void computeCardGeo(SDL_Surface* screen, RowGeo* g);
+void computeGameRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind);
 void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float beside_left, CardCaption* out);
 void cardOverlaysClear(void);
 void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCaption* cc, float top, float beside_left);
-int farToNear(float pos, int n, float reach, int max, int order[CAR_ORDER_MAX]);
 void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, bool snap);
 void prefetchCard(const RowGeo* g, Entry* e, TileKind k);
 bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline);
@@ -74,7 +72,6 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline);
 // rowview_cuts.c
 void cutFree(void);
 float besideLeft(const RowGeo* g, int i);
-void computeCutGeo(SDL_Surface* screen, RowGeo* g);
 void cutViewEnds(const RowGeo* g, float pos, int n, int* first, int* last);
 void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool snap);
 void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k);

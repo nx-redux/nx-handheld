@@ -334,6 +334,11 @@ static void visible_range(void) {
 	assert(range_is(&card, 10, 9, -39.2f, GEOM_BP_BODY + 39.2f, half_extent, 8, 9));
 	// what an item draws below it keeps it while that reaches in: down to the reach's window (6)
 	assert(range_is(&card, 10, 9, 0, GEOM_BP_BODY, long_down_extent, 6, 9));
+	// the reach's window bounds it whatever the area: with a reach of 2 and an area that keeps every item, 4..6 at 5
+	int f = -99, l = -99;
+	Stack_visibleRange(&card, 10, 5, 2, Stack_selectionY(GEOM_BP_BODY, 0), -10000, 10000, NULL, half_extent, &card, &f,
+					   &l);
+	assert(f == 4 && l == 6);
 	// no items: none; one item: it
 	assert(range_is(&card, 0, 0, 0, GEOM_BP_BODY, half_extent, 0, -1));
 	assert(range_is(&card, 1, 0, 0, GEOM_BP_BODY, half_extent, 0, 0));
