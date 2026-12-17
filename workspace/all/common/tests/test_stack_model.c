@@ -221,6 +221,7 @@ static void navigation(void) {
 #define GEOM_BRICK 477.867f, 280.0f, 20.0f
 #define GEOM_BRICKPRO 573.44f, 351.68f, 20.0f
 #define GEOM_SPS 796.444f, 369.6f, 20.0f
+#define GEOM_BP_BODY 351.68f // the Brick Pro body's height (dp)
 static int geom(StackGeom g, float w, float h, float cx, float cap_x, float cap_right) {
 	return near(g.w, w, 1e-3f) && near(g.h, h, 1e-3f) && near(g.cx, cx, 1e-3f) && near(g.cap_x, cap_x, 1e-3f) &&
 		   near(g.cap_right, cap_right, 1e-3f);
@@ -296,6 +297,74 @@ static void steps(void) {
 	assert(near(Stack_cardAlpha(5, 5.5f), 0.5f, 1e-6f) && near(Stack_cardAlpha(9, 5.5f), 0, 1e-6f));
 }
 
+// A stack item's half height as drawn at scale, either way (ctx: the stack's sizes).
+static void half_extent(int i, float scale, void* ctx, float* up, float* down) {
+	(void)i;
+	const StackSizes* s = ctx;
+	*up = *down = s->item_h * scale / 2;
+}
+
+// An item reaching 400 dp down (a pad under it), only its half height up.
+static void long_down_extent(int i, float scale, void* ctx, float* up, float* down) {
+	half_extent(i, scale, ctx, up, down);
+	*down = 400;
+}
+
+static int range_is(const StackSizes* s, int n, float pos, float top, float bottom, StackExtentFn extent, int first,
+					int last) {
+	float sel_y = Stack_selectionY(GEOM_BP_BODY, 0);
+	float reach = Stack_steps(s, n, pos, sel_y, top, bottom, NULL, NULL);
+	int f = -99, l = -99;
+	Stack_visibleRange(s, n, pos, reach, sel_y, top, bottom, NULL, extent, (void*)s, &f, &l);
+	return f == first && l == last;
+}
+
+// The items a stack draws: within reach of pos, trimmed to those with any of what they draw in the area.
+static void visible_range(void) {
+	// a 10-item card stack on the Brick Pro body (193 x 193, s 0.62, gap 16, the selection at 175.84)
+	StackGeom g = Stack_carouselGeom(GEOM_BRICKPRO, 1.0f, false);
+	StackSizes card = {g.w, g.h, g.scale, g.gap, 0};
+	// the body: the selection and one neighbour each way
+	assert(range_is(&card, 10, 0, 0, GEOM_BP_BODY, half_extent, 0, 1));
+	assert(range_is(&card, 10, 3.5f, 0, GEOM_BP_BODY, half_extent, 3, 4));
+	assert(range_is(&card, 10, 9, 0, GEOM_BP_BODY, half_extent, 8, 9));
+	// the visible area grown into a hidden title row and hint bar (39.2 dp each): one more each way mid-slide
+	assert(range_is(&card, 10, 0, -39.2f, GEOM_BP_BODY + 39.2f, half_extent, 0, 1));
+	assert(range_is(&card, 10, 3.5f, -39.2f, GEOM_BP_BODY + 39.2f, half_extent, 2, 5));
+	assert(range_is(&card, 10, 9, -39.2f, GEOM_BP_BODY + 39.2f, half_extent, 8, 9));
+	// what an item draws below it keeps it while that reaches in: down to the reach's window (6)
+	assert(range_is(&card, 10, 9, 0, GEOM_BP_BODY, long_down_extent, 6, 9));
+	// no items: none; one item: it
+	assert(range_is(&card, 0, 0, 0, GEOM_BP_BODY, half_extent, 0, -1));
+	assert(range_is(&card, 1, 0, 0, GEOM_BP_BODY, half_extent, 0, 0));
+}
+
+// A cut-out stack's spacing by the drawn heights: the Brick Pro box stack (153 x 204, s 0.5, gap 16); past either end
+// by the slot.
+static void cut_dy(void) {
+	StackGeom g = Stack_boxGeom(GEOM_BRICKPRO, false, false);
+	StackSizes box = {g.w, g.h, g.scale, g.gap, 0};
+	const float h[4] = {100, 60, 140, 80};
+	const float want[3][6] = {{-169, 0, 81, 147, 218, 523},			  // i -1 .. 4 at pos 0
+							  {-287, -71, 0, 81, 152, 405},			  // pos 1
+							  {-346, -114, -50.5f, 40.5f, 129, 346}}; // pos 1.5
+	const float pos[3] = {0, 1, 1.5f};
+	for (int p = 0; p < 3; p++)
+		for (int i = -1; i <= 4; i++)
+			assert(near(Stack_cutDy(&box, h, 4, i, pos[p]), want[p][i + 1], 1e-4f));
+	// no heights: every item by the slot
+	assert(Stack_cutDy(&box, NULL, 4, 2, 0.5f) == Stack_item(&box, 2, 0.5f).dy);
+}
+
+// The caption beside a stack's selection: centred on it, kept inside the body (84 .. 684 px).
+static void caption_y(void) {
+	assert(Stack_captionY(300, 100, 84, 600) == 250);
+	assert(Stack_captionY(300, 101, 84, 600) == 250);
+	assert(Stack_captionY(100, 100, 84, 600) == 84);  // held at the top
+	assert(Stack_captionY(650, 100, 84, 600) == 584); // held at the bottom
+	assert(Stack_captionY(384, 700, 84, 600) == 84);  // taller than the body: its top on the body's
+}
+
 int main(void) {
 	console_sizes();
 	reach();
@@ -308,6 +377,9 @@ int main(void) {
 	navigation();
 	game_geometry();
 	steps();
+	visible_range();
+	cut_dy();
+	caption_y();
 	printf("test_stack_model: all passed\n");
 	return 0;
 }

@@ -835,12 +835,14 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 // Item i's centre from the selection's (dp), any index, with the stack at *(float*)at: a cut-out by the drawn heights,
 // else (and past either end) by the slot.
 static float carStackDy(int i, void* at) {
-	float pos = *(const float*)at;
-	if (cg.cut && i >= 0 && i < car_n) {
-		CarGeom g = {cg.ss.item_h, cg.ss.item_w, cg.ss.scale, cg.ss.gap, 1.0f}; // the cut-out row's spacing on end
-		return Cut_dx(&g, i, pos, cg.extent, car_n);
-	}
-	return Stack_item(&cg.ss, (float)i, pos).dy;
+	return Stack_cutDy(&cg.ss, cg.cut ? cg.extent : NULL, car_n, i, *(const float*)at);
+}
+
+// Item i's half height as drawn at scale (dp), either way.
+static void carStackExtent(int i, float scale, void* at, float* up, float* down) {
+	(void)at;
+	float h = cg.cut ? cg.extent[i] : cg.ss.item_h;
+	*up = *down = h * scale / 2;
 }
 
 // The reach at pos (Stack_steps over the body) and the items within it with any of them in the body (last < first:
@@ -848,20 +850,8 @@ static float carStackDy(int i, void* at) {
 static void carStackRange(float pos, int* first, int* last) {
 	float sel_y = Stack_selectionY(cg.body_h, 0);
 	cg.reach = Stack_steps(&cg.ss, car_n, pos, sel_y, 0, cg.body_h, carStackDy, &pos);
-	Car_window(pos, car_n, cg.reach, first, last);
-	for (int end = 0; end < 2; end++) {
-		while (*first <= *last) {
-			int i = end == 0 ? *first : *last;
-			float h = cg.cut ? cg.extent[i] : cg.ss.item_h;
-			float cy = sel_y + carStackDy(i, &pos), half = h * Stack_item(&cg.ss, (float)i, pos).scale / 2;
-			if (cy + half > 0 && cy - half < cg.body_h)
-				break;
-			if (end == 0)
-				(*first)++;
-			else
-				(*last)--;
-		}
-	}
+	Stack_visibleRange(&cg.ss, car_n, pos, cg.reach, sel_y, 0, cg.body_h, carStackDy, carStackExtent, &pos, first,
+					   last);
 }
 
 // Every cut-out's height at full size, as its shape is known now.
@@ -963,11 +953,7 @@ static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
 	int ch = 0;
 	SDL_Surface* s = CarDraw_captionOrStandIn(&cap.spec, &ch, car_frame.sprites, &car_cap_wait);
 	if (s) {
-		int y = Stack_round(sel_y * pd) - ch / 2; // centred on the selection, kept in the body
-		if (y + ch > top + h)
-			y = top + h - ch;
-		if (y < top)
-			y = top;
+		int y = Stack_captionY(Stack_round(sel_y * pd), ch, top, h);
 		car_frame.selected = true;
 		carLayer(dst, s, (SDL_Rect){Stack_round(cg.sg.cap_x * pd), y, s->w, s->h}, 255, 0);
 		car_frame.selected = false;

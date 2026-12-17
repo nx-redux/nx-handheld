@@ -93,6 +93,41 @@ float Stack_steps(const StackSizes* s, int count, float pos, float sel_y, float 
 	return maxf(STACK_HIDE_D, n + 1.0f);
 }
 
+void Stack_visibleRange(const StackSizes* s, int n, float pos, float reach, float sel_y, float top, float bottom,
+						float (*dy)(int, void*), StackExtentFn extent, void* ctx, int* first, int* last) {
+	Car_window(pos, n, reach, first, last);
+	for (int end = 0; end < 2; end++) {
+		while (*first <= *last) {
+			int i = end == 0 ? *first : *last;
+			StackItem it = Stack_item(s, (float)i, pos);
+			float cy = sel_y + (dy ? dy(i, ctx) : it.dy), up, down;
+			extent(i, it.scale, ctx, &up, &down);
+			if (cy + down > top && cy - up < bottom)
+				break;
+			if (end == 0)
+				(*first)++;
+			else
+				(*last)--;
+		}
+	}
+}
+
+float Stack_cutDy(const StackSizes* s, const float* h, int n, int i, float pos) {
+	if (!h || i < 0 || i >= n)
+		return Stack_item(s, (float)i, pos).dy;
+	CarGeom g = {s->item_h, s->item_w, s->scale, s->gap, 1.0f}; // the cut-out row's spacing on end
+	return Cut_dx(&g, i, pos, h, n);
+}
+
+int Stack_captionY(int cy, int h, int body_top, int body_h) {
+	int y = cy - h / 2;
+	if (y + h > body_top + body_h)
+		y = body_top + body_h - h;
+	if (y < body_top)
+		y = body_top;
+	return y;
+}
+
 float Stack_cardAlpha(float d, float reach) {
 	d = fabsf(d);
 	if (d >= reach)

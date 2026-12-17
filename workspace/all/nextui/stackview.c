@@ -165,10 +165,6 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 // Cards are one size, placed as Stack_item steps them; cut-outs are each their picture fitted whole in the slot,
 // spaced by their drawn heights (the gap between the edges the eye sees, Cut_dx on Y), so a short wheel sits closer.
 
-static CarGeom cutGeom(const StackGeo* sg) { // the cut-out row's spacing stood on end: no taper
-	return (CarGeom){sg->ss.item_h, sg->ss.item_w, sg->ss.scale, sg->ss.gap, 1.0f};
-}
-
 typedef struct {
 	const StackGeo* sg;
 	int n;
@@ -179,17 +175,15 @@ typedef struct {
 // the slot.
 static float gameDy(int i, void* ctx) {
 	const GameAt* at = ctx;
-	if (at->sg->cut_h && i >= 0 && i < at->n) {
-		CarGeom cg = cutGeom(at->sg);
-		return Cut_dx(&cg, i, at->pos, at->sg->cut_h, at->n);
-	}
-	return Stack_item(&at->sg->ss, (float)i, at->pos).dy;
+	return Stack_cutDy(&at->sg->ss, at->sg->cut_h, at->n, i, at->pos);
 }
 
-// Item i's half height as drawn at its scale (dp).
-static float gameHalf(const StackGeo* sg, int i, float pos, int n) {
-	float h = sg->cut_h && i >= 0 && i < n ? sg->cut_h[i] : sg->ss.item_h;
-	return h * Stack_item(&sg->ss, (float)i, pos).scale / 2;
+// Item i's half height as drawn at scale (dp), either way.
+static void gameExtent(int i, float scale, void* ctx, float* up, float* down) {
+	const GameAt* at = ctx;
+	const StackGeo* sg = at->sg;
+	float h = sg->cut_h && i >= 0 && i < at->n ? sg->cut_h[i] : sg->ss.item_h;
+	*up = *down = h * scale / 2;
 }
 
 // The visible area (dp from the body's top): the body grown into a hidden title row and hint bar.
@@ -211,19 +205,7 @@ static void gameRange(const StackGeo* sg, int n, float pos, int* first, int* las
 	float top, bottom;
 	visibleArea(sg, &top, &bottom);
 	GameAt at = {sg, n, pos};
-	Car_window(pos, n, sg->reach, first, last);
-	for (int end = 0; end < 2; end++) {
-		while (*first <= *last) {
-			int i = end == 0 ? *first : *last;
-			float cy = sg->sel_y_dp + gameDy(i, &at), half = gameHalf(sg, i, pos, n);
-			if (cy + half > top && cy - half < bottom)
-				break;
-			if (end == 0)
-				(*first)++;
-			else
-				(*last)--;
-		}
-	}
+	Stack_visibleRange(&sg->ss, n, pos, sg->reach, sg->sel_y_dp, top, bottom, gameDy, gameExtent, &at, first, last);
 }
 
 // The frame's places at pos: a cut-out stack's heights (the pictures in view asked for first, so a shape that became
@@ -308,26 +290,21 @@ static StackItem consoleItem(ConsoleAt* at, int i) {
 	return it;
 }
 
+// Console i's reach up and down as drawn at scale (dp).
+static void consoleExtent(int i, float scale, void* ctx, float* up, float* down) {
+	StackReach r = consoleReach(i, ctx);
+	*up = Stack_reachUp(&r, scale);
+	*down = Stack_reachDown(&r, scale);
+}
+
 // The items within the stack's reach (Stack_steps) with any of what they draw in the visible area (last < first: none).
 static void consoleRange(ConsoleAt* at, int* first, int* last) {
 	const StackGeo* sg = at->sg;
 	float top, bottom;
 	visibleArea(sg, &top, &bottom);
 	float reach = Stack_steps(&sg->ss, at->n, at->pos, sg->sel_y_dp, top, bottom, consoleDy, at);
-	Car_window(at->pos, at->n, reach, first, last);
-	for (int end = 0; end < 2; end++) {
-		while (*first <= *last) {
-			int i = end == 0 ? *first : *last;
-			float cy = sg->sel_y_dp + consoleDy(i, at), scale = Stack_item(&sg->ss, (float)i, at->pos).scale;
-			StackReach r = consoleReach(i, at);
-			if (cy + Stack_reachDown(&r, scale) > top && cy - Stack_reachUp(&r, scale) < bottom)
-				break;
-			if (end == 0)
-				(*first)++;
-			else
-				(*last)--;
-		}
-	}
+	Stack_visibleRange(&sg->ss, at->n, at->pos, reach, sg->sel_y_dp, top, bottom, consoleDy, consoleExtent, at, first,
+					   last);
 }
 
 // An item's centre on screen (px).

@@ -103,6 +103,19 @@ StackGeom Stack_wheelGeom(float body_w, float box, float gutter, bool right);
 #define STACK_CAPTION_NAME_LINES 3						// the column beside a stack has the height for a long name
 float Stack_steps(const StackSizes* s, int count, float pos, float sel_y, float top, float bottom,
 				  float (*dy)(int i, void* ctx), void* ctx);
+// What item i draws as drawn at scale (dp): up and down from its centre.
+typedef void (*StackExtentFn)(int i, float scale, void* ctx, float* up, float* down);
+// Items within reach of pos with any of what they draw in [top, bottom] (dp from the body's top, the selection's centre
+// at sel_y); last < first: none. dy(i, ctx): item i's centre from the selection's (NULL: Stack_item's); extent gets
+// item i's Stack_item scale at pos and the same ctx.
+void Stack_visibleRange(const StackSizes* s, int n, float pos, float reach, float sel_y, float top, float bottom,
+						float (*dy)(int, void*), StackExtentFn extent, void* ctx, int* first, int* last);
+// A cut-out stack's spacing: item i's centre from the selection's (dp) by the drawn heights h[0..n-1] (the cut-out row's
+// Cut_dx stood on end, no taper); past either end, or with no heights, by the slot (Stack_item's).
+float Stack_cutDy(const StackSizes* s, const float* h, int n, int i, float pos);
+// A caption of h px centred on cy, kept inside the body [body_top, body_top + body_h): its top (a caption taller than
+// the body: the body's top).
+int Stack_captionY(int cy, int h, int body_top, int body_h);
 // A card stack's item d steps out, the stack laid out to reach: opaque, fading out over the last step; 0 from reach on.
 float Stack_cardAlpha(float d, float reach);
 

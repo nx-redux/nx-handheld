@@ -678,12 +678,7 @@ void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 	SDL_Surface* s = cardCaptionSurface(&cc, &h);
 	if (!s)
 		return;
-	int y = cy - h / 2; // centred on the selection, kept in the body
-	if (y + h > body_top + body_h)
-		y = body_top + body_h - h;
-	if (y < body_top)
-		y = body_top;
-	SDL_Rect r = {x, y, s->w, s->h};
+	SDL_Rect r = {x, Stack_captionY(cy, h, body_top, body_h), s->w, s->h};
 	if (rv_frame.sprites)
 		surfaceSprite(screen, s, NULL, r, 255);
 	else
