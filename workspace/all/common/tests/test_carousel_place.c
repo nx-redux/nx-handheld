@@ -207,6 +207,15 @@ static void greys(void) {
 	assert(Car_unselectedGreys(UNSELECTED_ART_GREYSCALE, false));
 }
 
+static void card_aspect(void) {
+	assert(near(Car_cardAspect(CAROUSEL_ART_SQUARE), 1));
+	assert(near(Car_cardAspect(CAROUSEL_ART_LANDSCAPE), 920.0f / 430.0f));
+	assert(near(Car_cardAspect(CAROUSEL_ART_PORTRAIT), 2.0f / 3.0f));
+	// a cut-out's place in a card row (Home's stat cards) is square
+	assert(near(Car_cardAspect(CAROUSEL_ART_BOX3D), 1));
+	assert(near(Car_cardAspect(CAROUSEL_ART_WHEEL), 1));
+}
+
 int main(void) {
 	side_scale();
 	item();
@@ -221,6 +230,7 @@ int main(void) {
 	peek();
 	text();
 	greys();
+	card_aspect();
 	printf("test_carousel_place: all passed\n");
 	return 0;
 }

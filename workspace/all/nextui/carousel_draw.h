@@ -1,0 +1,61 @@
+#ifndef CAROUSEL_DRAW_H
+#define CAROUSEL_DRAW_H
+
+// The Carousel's drawing pieces every Carousel shares (the game lists' row first): its text's line heights, its
+// caption composed once into a surface, the side edge fades, and the two eases that run beside a row's slide (a card
+// lighting up as the selection reaches it, the caption's glide to a new height).
+
+#include "carousel_caption.h"
+#include "sdl.h"
+#include "view_common.h" // Tween
+#include <stdbool.h>
+
+// The font's line at size_dp (px = size_dp × pxPerDp, rounded), dp: TTF_FontHeight(UIFont_getPx(px, bold)) / pxPerDp.
+// Fetched now (the font cache may close a font between frames).
+float CarDraw_lineH(float size_dp, bool bold);
+
+typedef enum { CAR_ALIGN_CENTRE,
+			   CAR_ALIGN_START,
+			   CAR_ALIGN_END } CarAlign;
+typedef struct {
+	const char* over; // the line over the name (hint grey, bold, info size); NULL or "": none, and no room
+	const char* name; // in the accent, bold, name size, up to name_lines lines, the last ellipsized
+	int name_lines;
+	const CarRows* rows; // one line each, hint grey, info size, ellipsized
+	float name_dp, info_dp;
+	int w; // the column's width (px)
+	CarAlign align;
+	bool shadow; // a text shadow in the ground colour (over a Backdrop picture)
+} CarCaptionSpec;
+// The caption as one cached surface (a few kept, keyed by every field and the accent), lines CAR_ROW_GAP dp apart;
+// *content_h its laid-out height (px). Owned by the cache: valid until a later call evicts it.
+SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h);
+// The caption's height (dp) for a spec, as laid out (no surface): the reserve and the glide's target.
+float CarDraw_captionH(const CarCaptionSpec* c);
+
+// The edge fades: CAR_EDGE_FADE_DP of black gradient (transparent inside) over rows [top, top + h) px at the left
+// and / or right screen edge; GPU sprites in sprite mode, else blended into the screen.
+void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites);
+
+// How lit each item is: 1 on the selection, eased in over CAR_LIT_MS (ease-out 0, 0, 0.58, 1) as it arrives and out
+// from the one it left; snap sets the selection at once.
+typedef struct {
+	int from, to;
+	Tween tw;
+} CarLit;
+void CarLit_select(CarLit* l, int sel, bool snap);
+float CarLit_of(const CarLit* l, int i);
+bool CarLit_animating(const CarLit* l);
+
+// The caption's drawn height gliding over CAR_GLIDE_MS (UI_easeStandard) toward a new target; snap: at once.
+typedef struct {
+	float from, to;
+	Tween tw;
+} CarGlide;
+void CarGlide_to(CarGlide* g, float target, bool snap);
+float CarGlide_value(const CarGlide* g);
+
+// Free the kept captions and fades.
+void CarDraw_quit(void);
+
+#endif

@@ -55,6 +55,14 @@ CarItem Car_item(const CarGeom* g, float distance, float reach) {
 	return it;
 }
 
+float Car_cardAspect(int car_art) {
+	if (car_art == CAROUSEL_ART_LANDSCAPE)
+		return CAR_ASPECT_LANDSCAPE;
+	if (car_art == CAROUSEL_ART_PORTRAIT)
+		return CAR_ASPECT_PORTRAIT;
+	return 1;
+}
+
 void Car_cardInRoom(float room_w, float room_h, float aspect, float* w, float* h) {
 	if (aspect >= room_w / room_h) {
 		*w = room_w;

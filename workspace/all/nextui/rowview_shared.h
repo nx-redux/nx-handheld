@@ -8,6 +8,7 @@
 // stack. Not for any other module.
 
 #include "api.h"
+#include "carousel_place.h"
 #include "config.h"
 #include "defines.h"
 #include "sdl.h"
@@ -35,6 +36,22 @@ void RowView_jobDone(PrefetchJob job, Uint32 t0);
 typedef enum { CAP_NONE,
 			   CAP_GAME } CapKind;
 
+// A game list's card row (the Carousel with a card Art type, Horizontal), in dp: centred, or left-anchored on a
+// profile that asks for it.
+typedef struct {
+	int art;		// CAROUSEL_ART_*: a card type
+	float aspect;	// the card's width over its height
+	bool left;		// left-anchored (lp), else centred (place)
+	CarPlace place; // centred
+	CarLeft lp;		// left-anchored
+	float reach;	// steps out an item draws
+	CarText text;	// the caption's sizes
+	float name_h;	// the caption name's line
+	float row_h;	// an info row's line
+	float over_h;	// the line over the name and its gap; 0 without one
+	int rows;		// centred: the info rows the caption keeps room for
+} CarRowGeo;
+
 // Where the items sit and how big they are (px), for one frame.
 typedef struct {
 	RowKind kind;
@@ -50,6 +67,8 @@ typedef struct {
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
 	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys, and a logo-less console's
 						// count under at least a half-slot "logo" (§8f.3)
+	CarRowGeo car;		// the card row's place (kind ROW_CAROUSEL, not vertical): full_w x full_h is its selected
+						// card, side_w x side_h its first side card
 } RowGeo;
 
 

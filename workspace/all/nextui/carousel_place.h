@@ -87,6 +87,8 @@ typedef struct {
 // last step, hidden from reach on.
 CarItem Car_item(const CarGeom* g, float distance, float reach);
 
+// A card's width over its height for a CAROUSEL_ART_* art type: Landscape and Portrait their shapes, every other 1.
+float Car_cardAspect(int car_art);
 // A card of aspect (w / h) in a room_w x room_h room: a wider shape takes the width, a narrower one the height.
 void Car_cardInRoom(float room_w, float room_h, float aspect, float* w, float* h);
 // The row's fit to its box: clamp((box - CAR_RING_ROOM - caption) / item_h, 0, 1).

@@ -1,0 +1,388 @@
+// The Carousel's shared drawing: line heights measured in the UI font, the caption composed once per look into a
+// small cache (composing one is several ms on the Brick, so a frame mostly finds it made), the side edge fades as one
+// cached gradient each, and the lit and glide eases.
+
+#include "carousel_draw.h"
+
+#include "api.h"
+#include "carousel_place.h"
+#include "defines.h"
+#include "infoband.h" // InfoBand_blitShadowed
+#include "menuart.h"
+#include "tiles.h"
+#include "ui_accent.h"
+#include "ui_ease.h"
+#include "ui_fade.h"
+#include "ui_font.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#define TROPHY_FILE "menu_icon_achievements.png"
+#define TROPHY_DP 12.0f	   // an achievements row's trophy: this, or the line's height if that is less
+#define TROPHY_GAP_DP 6.0f // between the trophy and its text
+#define SHADOW_ALPHA 153   // a text shadow: the ground's black at 60 %
+#define LINE_MAX 1024	   // a row's text: its lines joined
+#define CAPTION_SLOTS 4	   // the selection's and its two neighbours' (made ahead), and one going out
+#define CAPTION_KEY 2048
+
+static int dpPx(float dp) {
+	return (int)(dp * pxPerDp() + 0.5f);
+}
+
+float CarDraw_lineH(float size_dp, bool bold) {
+	TTF_Font* f = UIFont_getPx(dpPx(size_dp), bold);
+	return f ? TTF_FontHeight(f) / pxPerDp() : 0;
+}
+
+///////////////////////////////////////
+// The caption
+
+static bool hasText(const char* s) {
+	return s && s[0];
+}
+
+static int rowCount(const CarCaptionSpec* c) {
+	return c->rows ? c->rows->n : 0;
+}
+
+// A row starting with the achievement count takes the trophy before it.
+static bool rowTrophy(const CarRow* r) {
+	return r->n > 0 && r->line[0].kind == CARLINE_ACH;
+}
+
+static int nameAnchor(const CarCaptionSpec* c) {
+	return c->align == CAR_ALIGN_START ? 0 : c->align == CAR_ALIGN_END ? c->w
+																	   : c->w / 2;
+}
+
+static int nameAlign(const CarCaptionSpec* c) {
+	return c->align == CAR_ALIGN_START ? -1 : c->align == CAR_ALIGN_END ? 1
+																		: 0;
+}
+
+// The name's lines as it wraps in the column (at most name_lines); 0 without a name.
+static int nameLines(const CarCaptionSpec* c) {
+	if (!hasText(c->name) || c->w <= 0)
+		return 0;
+	TTF_Font* f = UIFont_getPx(dpPx(c->name_dp), true);
+	int fh = f ? TTF_FontHeight(f) : 0;
+	if (fh <= 0)
+		return 0;
+	SDL_Color any = {0, 0, 0, 255};
+	return Tiles_textBlockColor(NULL, f, c->name, nameAnchor(c), nameAlign(c), 0, c->w, c->name_lines, any, false) / fh;
+}
+
+float CarDraw_captionH(const CarCaptionSpec* c) {
+	float row_h = CarDraw_lineH(c->info_dp, false);
+	int parts = 0;
+	float h = 0;
+	if (hasText(c->over))
+		h += row_h, parts++;
+	int lines = nameLines(c);
+	if (lines > 0)
+		h += lines * CarDraw_lineH(c->name_dp, true), parts++;
+	h += rowCount(c) * row_h;
+	parts += rowCount(c);
+	return parts > 1 ? h + (parts - 1) * CAR_ROW_GAP : h;
+}
+
+// text cut with "..." to max_w (GFX_truncateText's, as every cut list text); empty when nothing fits
+static void ellipsize(TTF_Font* f, const char* in, char* out, size_t size, int max_w) {
+	out[0] = '\0';
+	if (!f || max_w <= 0 || !hasText(in))
+		return;
+	int w = 0;
+	GFX_measureText(f, in, &w, NULL);
+	if (w <= max_w) {
+		snprintf(out, size, "%s", in);
+		return;
+	}
+	char cut[LINE_MAX + 8];
+	if (GFX_truncateText(f, in, cut, sizeof(cut), max_w, 0) <= max_w && strcmp(cut, "...") != 0)
+		snprintf(out, size, "%s", cut);
+}
+
+// s's colour mod set to c while it is blitted at (x, y), with the shadow when asked; s (a shared cached icon) left
+// with its own mods.
+static void blitTinted(SDL_Surface* s, SDL_Surface* dst, int x, int y, SDL_Color c, bool shadow) {
+	Uint8 r, g, b;
+	SDL_GetSurfaceColorMod(s, &r, &g, &b);
+	SDL_SetSurfaceColorMod(s, c.r, c.g, c.b);
+	InfoBand_blitShadowed(s, dst, x, y, shadow ? SHADOW_ALPHA : 0);
+	SDL_SetSurfaceColorMod(s, r, g, b);
+}
+
+// One line of text in c, ellipsized to the column, its top at y and aligned as the caption; the trophy before it
+// when asked.
+static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, const char* text, bool trophy,
+					 SDL_Color col, int y) {
+	if (!f || !hasText(text))
+		return;
+	int lh = TTF_FontHeight(f);
+	SDL_Surface* icon = NULL;
+	int icon_room = 0;
+	if (trophy) {
+		int size = dpPx(TROPHY_DP) < lh ? dpPx(TROPHY_DP) : lh;
+		icon = MenuArt_get(TROPHY_FILE, size, size);
+		if (icon)
+			icon_room = icon->w + dpPx(TROPHY_GAP_DP);
+	}
+	char cut[LINE_MAX];
+	ellipsize(f, text, cut, sizeof(cut), c->w - icon_room);
+	if (!cut[0])
+		return;
+	int tw = 0;
+	GFX_measureText(f, cut, &tw, NULL);
+	int total = icon_room + tw;
+	int x = c->align == CAR_ALIGN_START ? 0 : c->align == CAR_ALIGN_END ? c->w - total
+																		: (c->w - total) / 2;
+	if (icon) {
+		blitTinted(icon, dst, x, y + (lh - icon->h) / 2, col, c->shadow);
+		x += icon_room;
+	}
+	SDL_Surface* s = GFX_renderText(f, cut, col);
+	if (!s)
+		return;
+	InfoBand_blitShadowed(s, dst, x, y + (lh - s->h) / 2, c->shadow ? SHADOW_ALPHA : 0);
+	SDL_FreeSurface(s);
+}
+
+typedef struct {
+	char key[CAPTION_KEY];
+	Uint32 hash;
+	SDL_Surface* s; // NULL: a remembered empty or failed one
+	int content_h;
+	unsigned stamp;
+	bool used;
+} CaptionSlot;
+static CaptionSlot slots[CAPTION_SLOTS];
+static unsigned slot_clock = 0;
+
+static void keyOf(const CarCaptionSpec* c, char* key, size_t size) {
+	SDL_Color ac = UI_accent();
+	int n = snprintf(key, size, "%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%s\x1f%s\x1f", c->w, c->name_lines,
+					 (int)c->align, c->shadow, c->name_dp, c->info_dp, pxPerDp(), ac.r, ac.g, ac.b,
+					 c->over ? c->over : "", c->name ? c->name : "");
+	for (int r = 0; r < rowCount(c) && n > 0 && (size_t)n < size; r++) {
+		char text[LINE_MAX];
+		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
+		n += snprintf(key + n, size - n, "%d:%s\x1f", rowTrophy(&c->rows->row[r]), text);
+	}
+}
+
+static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
+	*content_h = 0;
+	int gap = dpPx(CAR_ROW_GAP);
+	bool over = hasText(c->over);
+	int lines = nameLines(c);
+	TTF_Font* fi = UIFont_getPx(dpPx(c->info_dp), false);
+	int row_h = fi ? TTF_FontHeight(fi) : 0;
+	TTF_Font* fn = UIFont_getPx(dpPx(c->name_dp), true);
+	int name_h = fn ? lines * TTF_FontHeight(fn) : 0;
+	int parts = (over ? 1 : 0) + (lines > 0 ? 1 : 0) + rowCount(c);
+	int h = (over ? row_h : 0) + name_h + rowCount(c) * row_h + (parts > 1 ? (parts - 1) * gap : 0);
+	if (c->w <= 0 || h <= 0)
+		return NULL;
+	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, c->w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s)
+		return NULL;
+	SDL_FillRect(s, NULL, 0);
+	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
+	*content_h = h;
+	int y = 0;
+	if (over) { // its room is an info row's: the bold face keeps the regular one's height
+		drawLine(s, c, UIFont_getPx(dpPx(c->info_dp), true), c->over, false, COLOR_GRAY, y);
+		y += row_h + gap;
+	}
+	if (lines > 0) {
+		fn = UIFont_getPx(dpPx(c->name_dp), true);
+		y += Tiles_textBlockColor(s, fn, c->name, nameAnchor(c), nameAlign(c), y, c->w, c->name_lines, UI_accent(),
+								  c->shadow) +
+			 gap;
+	}
+	fi = UIFont_getPx(dpPx(c->info_dp), false);
+	for (int r = 0; r < rowCount(c); r++) {
+		char text[LINE_MAX];
+		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
+		drawLine(s, c, fi, text, rowTrophy(&c->rows->row[r]), COLOR_GRAY, y);
+		y += row_h + gap;
+	}
+	return s;
+}
+
+SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h) {
+	char key[CAPTION_KEY];
+	keyOf(c, key, sizeof(key));
+	Uint32 hash = View_fnvStr(2166136261u, key);
+	CaptionSlot* victim = &slots[0];
+	for (int i = 0; i < CAPTION_SLOTS; i++) {
+		CaptionSlot* sl = &slots[i];
+		if (sl->used && sl->hash == hash && strcmp(sl->key, key) == 0) {
+			sl->stamp = ++slot_clock;
+			*content_h = sl->content_h;
+			return sl->s;
+		}
+		if (!victim->used)
+			continue; // an empty slot found first stays the pick
+		if (!sl->used || sl->stamp < victim->stamp)
+			victim = sl;
+	}
+	GFX_freeSurfaceAndTexture(victim->s);
+	snprintf(victim->key, sizeof(victim->key), "%s", key);
+	victim->hash = hash;
+	victim->used = true;
+	victim->stamp = ++slot_clock;
+	victim->s = compose(c, &victim->content_h);
+	*content_h = victim->content_h;
+	return victim->s;
+}
+
+///////////////////////////////////////
+// The edge fades
+
+static struct {
+	int w;
+	Uint8 alpha[256];		   // column i from the screen's edge
+	SDL_Surface *left, *right; // w x 1, black at those alphas (right: mirrored), stretched down by the GPU
+} fade;
+
+static void fadeFree(void) {
+	GFX_freeSurfaceAndTexture(fade.left);
+	GFX_freeSurfaceAndTexture(fade.right);
+	fade.left = fade.right = NULL;
+	fade.w = 0;
+}
+
+static bool fadeFor(int w) {
+	if (w <= 0)
+		return false;
+	if (w > (int)sizeof(fade.alpha))
+		w = (int)sizeof(fade.alpha);
+	if (fade.w == w && fade.left && fade.right)
+		return true;
+	fadeFree();
+	fade.w = w;
+	// black at the edge, clear inside, on one smoothstep: no line where it starts or ends
+	for (int i = 0; i < w; i++)
+		fade.alpha[i] = (Uint8)(UI_smoothFadeAlpha(1.0f, w > 1 ? 1.0f - (float)i / (w - 1) : 1.0f) * 255.0f + 0.5f);
+	fade.left = SDL_CreateRGBSurfaceWithFormat(0, w, 1, 32, SDL_PIXELFORMAT_ARGB8888);
+	fade.right = SDL_CreateRGBSurfaceWithFormat(0, w, 1, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!fade.left || !fade.right) {
+		fadeFree();
+		return false;
+	}
+	Uint32* l = fade.left->pixels;
+	Uint32* r = fade.right->pixels;
+	for (int i = 0; i < w; i++) {
+		l[i] = (Uint32)fade.alpha[i] << 24;
+		r[w - 1 - i] = (Uint32)fade.alpha[i] << 24;
+	}
+	SDL_SetSurfaceBlendMode(fade.left, SDL_BLENDMODE_BLEND);
+	SDL_SetSurfaceBlendMode(fade.right, SDL_BLENDMODE_BLEND);
+	return true;
+}
+
+void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites) {
+	if (!screen || h <= 0 || !(left || right))
+		return;
+	int w = dpPx(CAR_EDGE_FADE_DP);
+	if (w > screen->w / 2)
+		w = screen->w / 2;
+	if (!fadeFor(w))
+		return;
+	w = fade.w;
+	for (int side = 0; side < 2; side++) {
+		if (!(side == 0 ? left : right))
+			continue;
+		SDL_Rect r = {side == 0 ? 0 : screen->w - w, top, w, h};
+		SDL_Texture* t = sprites ? PLAT_textureForSurface(side == 0 ? fade.left : fade.right) : NULL;
+		if (t) {
+			PLAT_spriteAdd(t, NULL, &r, 255, &screen->clip_rect);
+			continue;
+		}
+		Uint8 cols[256];
+		for (int i = 0; i < w; i++)
+			cols[i] = side == 0 ? fade.alpha[i] : fade.alpha[w - 1 - i];
+		UI_darkenColumns(screen, r.x, r.y, r.w, r.h, cols);
+	}
+}
+
+///////////////////////////////////////
+// The eases
+
+static float litEase(float t) {
+	return UI_cubicBezier(0.0f, 0.0f, 0.58f, 1.0f, t);
+}
+
+// The time t at which litEase reaches v (it only rises): by halving.
+static float litEaseAt(float v) {
+	float lo = 0.0f, hi = 1.0f;
+	for (int i = 0; i < 20; i++) {
+		float mid = (lo + hi) / 2;
+		if (litEase(mid) < v)
+			lo = mid;
+		else
+			hi = mid;
+	}
+	return (lo + hi) / 2;
+}
+
+void CarLit_select(CarLit* l, int sel, bool snap) {
+	if (snap) {
+		l->from = l->to = sel;
+		l->tw.active = false;
+		return;
+	}
+	if (sel == l->to)
+		return;
+	float arriving = l->tw.active ? litEase(tweenProgress(&l->tw, CAR_LIT_MS)) : 1.0f;
+	l->from = l->to;
+	l->to = sel;
+	tweenStart(&l->tw);
+	// the card leaving goes out from as lit as it had become (a step before its ease ended): the ease starts that far
+	// along, so the one arriving starts as lit as the one before it had gone out to
+	if (l->tw.active && arriving < 1.0f)
+		l->tw.start -= (Uint32)(litEaseAt(1.0f - arriving) * CAR_LIT_MS + 0.5f);
+}
+
+float CarLit_of(const CarLit* l, int i) {
+	float e = litEase(tweenProgress(&l->tw, CAR_LIT_MS));
+	if (i == l->to)
+		return e;
+	if (i == l->from)
+		return 1.0f - e;
+	return 0.0f;
+}
+
+bool CarLit_animating(const CarLit* l) {
+	return l->tw.active && tweenProgress(&l->tw, CAR_LIT_MS) < 1.0f;
+}
+
+void CarGlide_to(CarGlide* g, float target, bool snap) {
+	if (snap) {
+		g->from = g->to = target;
+		g->tw.active = false;
+		return;
+	}
+	if (fabsf(target - g->to) < 0.01f)
+		return;
+	g->from = CarGlide_value(g);
+	g->to = target;
+	tweenStart(&g->tw);
+}
+
+float CarGlide_value(const CarGlide* g) {
+	if (!g->tw.active)
+		return g->to;
+	return g->from + (g->to - g->from) * UI_easeStandard(tweenProgress(&g->tw, CAR_GLIDE_MS));
+}
+
+void CarDraw_quit(void) {
+	for (int i = 0; i < CAPTION_SLOTS; i++)
+		GFX_freeSurfaceAndTexture(slots[i].s);
+	memset(slots, 0, sizeof(slots));
+	slot_clock = 0;
+	fadeFree();
+}

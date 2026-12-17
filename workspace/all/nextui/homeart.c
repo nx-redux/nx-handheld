@@ -22,7 +22,7 @@
 // pointer handed out stays valid until the UI thread itself evicts that slot.
 //
 // The slots are split into pools that evict independently, so a burst of one kind never pushes out another: 24 for
-// Continue/pin pictures, 24 for box arts, 3 for the full-screen Backdrop pictures (~3.6 MB each at 1280x720).
+// Continue, pin and card pictures, 24 for box arts, 3 for the full-screen Backdrop pictures (~3.6 MB each at 1280x720).
 
 #define POOL_PICTURE_SIZE 24
 #define POOL_BOXART_SIZE 24
@@ -37,7 +37,10 @@ enum { KIND_CONTINUE,
 	   KIND_BOXART_2D, // ... 2D box art, else the 3D box art (its own kind: an art type never reuses another's picture)
 	   KIND_WHEEL,	   // ... the wheel, else the 3D box art
 	   KIND_BACKDROP,
-	   KIND_BOXPH }; // the placeholder case's abstract plate (box-art pool)
+	   KIND_BOXPH,			 // the placeholder case's abstract plate (box-art pool)
+	   KIND_CARD_SQUARE,	 // a Carousel card's picture, one kind per card type: a type never reuses another's
+	   KIND_CARD_LANDSCAPE,	 // ... (the screenshot for these two until the art they stand for is fetched)
+	   KIND_CARD_PORTRAIT }; // ... the 2D box art
 
 #define SHADOW_ALPHA 0.5f // the shadow is the art's alpha at 50%
 #define SHADOW_OFFSET_DP 4
@@ -407,6 +410,15 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 	}
 	HomeArtRect keep = {0};
 	SDL_Surface* src = NULL;
+	if (kind == KIND_CARD_PORTRAIT) {
+		char path[MAX_PATH];
+		if (ROM_findListArt(rom, GAME_LIST_ART_BOXART2D, path, sizeof(path)))
+			src = loadArgb(path);
+		if (src) // cropped about its centre: a cover's title and its art sit mid-box
+			return dropIfCancelled(src) ? NULL : cropFill(src, (HomeArtRect){0, 0, src->w, src->h}, w, h, 1.0f, 0.5f);
+		src = placeholderFor(rom, false, &keep);
+		return src && !dropIfCancelled(src) ? cropFill(src, keep, w, h, 1.0f, 0.5f) : NULL;
+	}
 	if (kind == KIND_CONTINUE) {
 		src = loadArgb(preview);
 		if (src) {
@@ -599,6 +611,13 @@ HomeArtState HomeArt_pin(const char* rom_path, int w, int h, int radius_px, SDL_
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out) {
 	(void)tile; // both kinds frame the screenshot or the abstract picture: the card holds no square or landscape art
 	return HomeArt_pin(rom_path, w, h, 0, out);
+}
+
+HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, SDL_Surface** out) {
+	int kind = car_art == CAROUSEL_ART_PORTRAIT	   ? KIND_CARD_PORTRAIT
+			   : car_art == CAROUSEL_ART_LANDSCAPE ? KIND_CARD_LANDSCAPE
+												   : KIND_CARD_SQUARE;
+	return lookup(kind, rom_path, NULL, w, h, 0, out, NULL, NULL);
 }
 
 HomeArtState HomeArt_boxart(const char* rom_path, int art, int w, int h, SDL_Surface** out, int* ox, int* oy) {

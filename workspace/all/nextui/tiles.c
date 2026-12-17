@@ -5,6 +5,7 @@
 #include "tiles.h"
 
 #include "api.h"
+#include "carousel_place.h" // CAR_INK_EDGE_*
 #include "defines.h"
 #include "ui_text_sizes.h"
 #include "grid_layout.h"
@@ -15,6 +16,7 @@
 #include "ui_accent.h"
 #include "ui_font.h"
 #include "ui_fade.h"
+#include "ui_list.h" // UI_getListTextColor
 
 #include <ctype.h>
 #include <math.h>
@@ -718,6 +720,27 @@ Uint8 Tiles_borderAlpha(void) {
 	return (Uint8)TILE_BORDER_ALPHA;
 }
 
+static int inkEdgePx(void) {
+	int b = NX_DPF(CAR_INK_EDGE_DP);
+	return b < 1 ? 1 : b;
+}
+
+SDL_Surface* Tiles_inkEdgeOverlay(int w, int h) {
+	SDL_Surface* s = w > 0 && h > 0 ? SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
+	if (!s)
+		return NULL;
+	SDL_FillRect(s, NULL, 0);
+	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
+	blitShape(s, SHAPE_OUTLINE, 0, 0, w, h, NX_DPF(TILE_RADIUS_DP), inkEdgePx(), 255, 255);
+	return s;
+}
+
+SDL_Color Tiles_inkEdgeColor(void) {
+	SDL_Color c = UI_getListTextColor(false);
+	c.a = CAR_INK_EDGE_ALPHA;
+	return c;
+}
+
 void Tiles_logoBox(int tile_w, int tile_h, float s, int* box_w, int* box_h) {
 	if (!(s > 0.0f) || s > 1.0f)
 		s = 1.0f;
@@ -974,9 +997,9 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 		break;
 	case TILE_GAME:
 		if (t->picture) {
-			// plain, grey (no ring: the colour marks the selection, nx-mobile's drained look); a crossfade is the
-			// caller's, between the two composed looks
-			drawPicture(dst, r, rad, t->picture, lit < 0.5f);
+			// plain, grey (no ring: the colour marks the selection); a crossfade is the caller's, between the two
+			// composed looks. A drained card's caller passes each look's own picture.
+			drawPicture(dst, r, rad, t->picture, !t->drained && lit < 0.5f);
 			break;
 		}
 		// no screenshot: a title tile
@@ -987,11 +1010,14 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 		break;
 	}
 
-	if (game) { // its edge, white 14%, on both looks
+	if (game && t->drained) { // the ink edge, on both looks
+		SDL_Color e = Tiles_inkEdgeColor();
+		blitShapeColor(dst, SHAPE_OUTLINE, r.x, r.y, r.w, r.h, rad, inkEdgePx(), (SDL_Color){e.r, e.g, e.b, 255}, e.a);
+	} else if (game) { // its edge, white 14%, on both looks
 		int b = NX_DPF(GAME_EDGE_DP);
 		blitShape(dst, SHAPE_OUTLINE, r.x, r.y, r.w, r.h, rad, b < 1 ? 1 : b, 255, TILE_BORDER_ALPHA);
 	}
-	if (t->ring && lit_a) { // the Grid's selection ring, in the room outside the tile
+	if (t->ring && lit_a && !t->drained) { // the Grid's selection ring, in the room outside the tile
 		int ring = NX_DPF(TILE_RING_DP);
 		blitShapeColor(dst, SHAPE_OUTLINE, r.x - ring, r.y - ring, r.w + 2 * ring, r.h + 2 * ring, rad + ring, ring,
 					   (SDL_Color){ac.r, ac.g, ac.b, 255}, lit_a);
@@ -1078,6 +1104,12 @@ int Tiles_textBlockLeft(SDL_Surface* dst, TTF_Font* f, const char* text, int x, 
 int Tiles_textBlockRight(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
 						 Uint8 grey, bool shadow) {
 	return textBlockAligned(dst, f, text, x, 1, y, max_w, max_lines, false, greyColor(grey), 255, shadow, 0);
+}
+
+int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,
+						 int max_lines, SDL_Color c, bool shadow) {
+	c.a = 255;
+	return textBlockAligned(dst, f, text, x, align, y, max_w, max_lines, false, c, 255, shadow, 0);
 }
 
 // Letters and digits only, lower case: "Artwork Manager", "ArtworkManager" and "artwork-manager" compare equal.

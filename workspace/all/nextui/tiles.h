@@ -45,6 +45,10 @@ typedef struct {
 	// the Grid's selection ring (Layouts > Grid selection ring): lit, a TILE_RING_DP ring in the Main color outside r
 	// (the caller leaves that room around the tile)
 	bool ring;
+	// A Carousel card: no ring on any look (the colour marks the selection), the picture drawn as given on both looks
+	// (the caller passes the unlit look's own: grey or in colour, by Appearance > Unselected art), and the ink edge
+	// (Tiles_inkEdgeOverlay's) over it.
+	bool drained;
 } TileSpec;
 
 #define TILE_RING_DP 3.0f // the Grid's selection ring, outside the tile (and the room every Grid tile keeps for it)
@@ -67,6 +71,11 @@ SDL_Surface* Tiles_ringOverlay(int w, int h, SDL_Color c);
 // caller owns it.
 SDL_Surface* Tiles_borderOverlay(int w, int h);
 Uint8 Tiles_borderAlpha(void);
+// A drained card's edge (TileSpec.drained): CAR_INK_EDGE_DP wide on the card's rounded shape, white at full alpha,
+// w x h, to draw in Tiles_inkEdgeColor (its alpha included). The caller owns it.
+SDL_Surface* Tiles_inkEdgeOverlay(int w, int h);
+// The theme's list text colour at CAR_INK_EDGE_ALPHA: a card's shape kept off a dark picture, faintly.
+SDL_Color Tiles_inkEdgeColor(void);
 // A tool icon sized by what it shows: its pixels ink_h tall (the art's own transparent margins left out), at most
 // 1.5 × ink_h wide (a wider one shrinks to that, keeping its shape), so every tool's icon is one height and its name
 // sits at one place. *ink: those pixels' rect in the returned surface (MenuArt's: cached, not to be freed). NULL when
@@ -115,6 +124,10 @@ int Tiles_textBlockLeft(SDL_Surface* dst, TTF_Font* f, const char* text, int x, 
 // ...and right-aligned: every line's right edge at x (the side caption with Vertical alignment Right).
 int Tiles_textBlockRight(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
 						 Uint8 grey, bool shadow);
+// Tiles_textBlock in colour c (opaque), aligned by align: -1 every line's left edge at x, 0 centred on x, 1 its right
+// edge at x (a Carousel caption's name in the accent).
+int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,
+						 int max_lines, SDL_Color c, bool shadow);
 // Free the cached shape masks, captions and scratch surface.
 void Tiles_quit(void);
 

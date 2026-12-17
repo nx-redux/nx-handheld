@@ -110,8 +110,9 @@ static inline bool MenuStyle_backdropFor(bool seen_style, int stored_style) {
 	return !(seen_style && stored_style == MENU_STYLE_CAROUSEL);
 }
 
-// Orientation of a Carousel (a main-menu tab, the game lists, Home). Stored in minuisettings.txt, so never renumber. Stored per main-menu tab and once for game lists, independent of the style, so it is kept when the
-// style changes away and back.
+// Orientation of a Carousel (a main-menu tab, the game lists, Home). Stored in minuisettings.txt, so never renumber.
+// Stored per main-menu tab and once for game lists, independent of the style, so it is kept when the style changes
+// away and back.
 enum { MENU_ORIENT_HORIZONTAL = 0,
 	   MENU_ORIENT_VERTICAL,
 	   MENU_ORIENT_COUNT };
@@ -124,9 +125,9 @@ static inline int MenuStyle_storeOrient(int orient) {
 	return orient;
 }
 
-// The game lists' and Home's Vertical alignment (their Carousel, Vertical): Left, the stack left of centre with the caption
-// on its right; Right, the same mirrored about the screen's centre (the caption's text still left-aligned). Stored values
-// (minuisettings.txt): never renumber. Kept whatever the style and orientation.
+// The game lists' and Home's Vertical alignment (their Carousel, Vertical): Left, the stack left of centre with the
+// caption on its right; Right, the same mirrored about the screen's centre (the caption's text still left-aligned).
+// Stored values (minuisettings.txt): never renumber. Kept whatever the style and orientation.
 enum { MENU_VALIGN_LEFT = 0,
 	   MENU_VALIGN_RIGHT,
 	   MENU_VALIGN_COUNT };

@@ -7,7 +7,7 @@
 #include <stdbool.h>
 
 // Home tab and Backdrop pictures, loaded off the UI thread into small LRU caches keyed by kind, paths and size:
-// 24 entries for Continue/pin pictures, 24 for box arts, 3 for full-screen Backdrop pictures.
+// 24 entries for Continue, pin and card pictures, 24 for box arts, 3 for full-screen Backdrop pictures.
 // A miss is cached as HOMEART_NONE so a missing picture is not retried every frame. Returned surfaces are ARGB8888,
 // owned by the cache, and stay valid until a later HomeArt_* call evicts them: use them within the frame.
 
@@ -29,13 +29,16 @@ typedef enum { HOMEART_TILE_SQUARE,
 // else the game's abstract picture, as a pin's, for both kinds (the card holds no square, landscape or hero art). Every
 // Grid tile's picture goes through here, so a kind's own art is looked up in this one place. Same ownership.
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out);
+// A Carousel card's picture for a CAROUSEL_ART_* card type, cropped to fill w×h, square corners: Square and Landscape
+// the screenshot (else the abstract picture), Portrait the 2D box art (.media/boxart2d) cropped to fill, else the
+// abstract picture. Same ownership and async rules as HomeArt_tile.
+HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, SDL_Surface** out);
 // A Backdrop row item: box art (.media/boxart) fitted (contain, aspect kept) into w×h px with its soft shadow baked in.
 // `art` (CAROUSEL_ART_*, Layouts > Art type) picks the picture: the scraped 2D box art (.media/boxart2d) or wheel
 // (.media/wheel) for those two, each falling back to the 3D box art when the game has none; the 3D box art for every
-// other value. The returned
-// surface is the fitted art plus the same padding `pad` on every side (room for the 4 dp offset and the 8 dp blur), and
-// *ox = *oy = pad is where the art's own top-left sits: art size = (surface->w - 2 * *ox) × (surface->h - 2 * *oy).
-// NONE when the game has none of them. ox/oy may be NULL; they are 0 unless READY.
+// other value. The returned surface is the fitted art plus the same padding `pad` on every side (room for the 4 dp
+// offset and the 8 dp blur), and *ox = *oy = pad is where the art's own top-left sits: art size = (surface->w - 2 *
+// *ox) × (surface->h - 2 * *oy). NONE when the game has none of them. ox/oy may be NULL; they are 0 unless READY.
 HomeArtState HomeArt_boxart(const char* rom_path, int art, int w, int h, SDL_Surface** out, int* ox, int* oy);
 // The Backdrop placeholder case's plate for a game without box art: its abstract picture (portrait, the same seed as
 // the tiles' placeholder) cropped to fill w×h, generated once and kept on disk. Same ownership.
@@ -43,9 +46,10 @@ HomeArtState HomeArt_boxPlaceholder(const char* rom_path, int w, int h, SDL_Surf
 // The full-screen Backdrop picture: the screenshot (else the game's abstract picture, as a pin's) cropped (centred) to
 // fill screen_w×screen_h, a 50% black dim and the Row_shade curve baked in per row. Opaque (blend mode NONE).
 HomeArtState HomeArt_backdrop(const char* rom_path, int screen_w, int screen_h, SDL_Surface** out);
-// The generation of the cache slot the most recent HomeArt_continue/pin/boxart/boxPlaceholder/backdrop call returned,
-// 0 when it returned no slot. Fresh for every new slot, so it changes after HomeArt_forget even when the new surface
-// reuses the old pointer: put it in render-cache keys. UI thread only; read it right after the call it describes.
+// The generation of the cache slot the most recent HomeArt_continue/pin/card/boxart/boxPlaceholder/backdrop call
+// returned, 0 when it returned no slot. Fresh for every new slot, so it changes after HomeArt_forget even when the new
+// surface reuses the old pointer: put it in render-cache keys. UI thread only; read it right after the call it
+// describes.
 unsigned HomeArt_lastGen(void);
 // pic drained (HomeArt_drain: grey at level/256), for an unselected picture drawn as a GPU sprite: a copy made once
 // per picture, its generation `gen` (HomeArt_lastGen of its lookup) and level, and kept in a small LRU (UI thread
