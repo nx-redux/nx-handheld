@@ -5,9 +5,9 @@
 
 #include "carousel_place.h"
 
-// A game list's Carousel with a cut-out Art type (3D box, 2D box, Wheel, Mix) in dp: the centred row (a slot the
-// box art is fitted whole into, each picture spaced by its drawn width, the side items fading and stepping down as
-// the Portrait cards do) and the left-anchored one (each picture in a place of its own shape). The main-menu tabs' slots
+// A game list's Carousel with a cut-out Art type (3D box, 2D box, Wheel, Mix) in dp: the centred row (a slot the box
+// art is fitted whole into, each picture spaced by its drawn width, the side items fading and stepping down as the
+// Portrait cards do) and the left-anchored one (each picture in a place of its own shape). The main-menu tabs' slots
 // (Consoles, Collections, Tools), their fades, counts and names, in dp. SDL-free, host-tested
 // (common/tests/test_cutout_place.c).
 

@@ -318,6 +318,21 @@ int main(void) {
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT, "Carousel: Home's Orientation reads back");
 
+	write_settings("menuStyleConsoles=2\nmenuOrientConsoles=1\nmenuStyleCollections=2\nmenuOrientCollections=1\n"
+				   "menuStyleTools=2\nmenuOrientTools=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getMenuOrientEffective(MENU_CAT_CONSOLES) == MENU_ORIENT_VERTICAL,
+		  "Orientation: a Vertical Consoles Carousel stands on end");
+	CHECK(CFG_getMenuOrientEffective(MENU_CAT_COLLECTIONS) == MENU_ORIENT_HORIZONTAL &&
+			  CFG_getMenuOrientEffective(MENU_CAT_TOOLS) == MENU_ORIENT_HORIZONTAL,
+		  "Orientation: a stored Vertical on Collections and Tools reads as Horizontal");
+	CHECK(CFG_getMenuOrient(MENU_CAT_COLLECTIONS) == MENU_ORIENT_VERTICAL,
+		  "Orientation: Collections' stored Vertical is still read as stored");
+	CFG_sync();
+	merged = slurp();
+	CHECK(count_key(merged, "menuOrientCollections=1") == 1 && count_key(merged, "menuOrientTools=1") == 1,
+		  "Orientation: Collections' and Tools' stored Vertical is not rewritten");
+
 	free(canon);
 	unlink(path);
 	rmdir(dir);

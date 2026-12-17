@@ -1,4 +1,4 @@
-// The Vertical orientation: render and D-pad input for the main-menu Carousel-Vertical and a game
+// The Vertical orientation: render and D-pad input for the Consoles Carousel-Vertical and a game
 // list's Carousel stood on end: its cards, or its cut-outs (box art, wheels, Mix pictures), at one side with the game
 // caption beside them (Vertical alignment Left: the stack at the left; Right: mirrored, the caption's text against
 // the stack). Geometry and the d-pad's rules come from stack_model.c (dp, host-tested); the items are rowview.c's
@@ -6,7 +6,7 @@
 // draws them, and the game caption, all cached there, so nothing is rendered per frame but blits (an item changing size
 // is its selected-size surface scaled, as on the row). The Backdrop picture (carousel_picture.c) is the row's own,
 // drawn under the body before RowView_render (RowView_renderPicture).
-// As on the row, the main menu's stacks and a game list's stacks are drawn as GPU sprites (RowView_beginSprites: the
+// As on the row, the Consoles stack and a game list's stacks are drawn as GPU sprites (RowView_beginSprites: the
 // same cached surfaces handed to the GPU, the edge fade as black strips, or over the picture the compositor's fade),
 // so a slide draws nothing into the screen's body; under a context menu they are drawn the software way.
 
@@ -28,7 +28,6 @@
 #include "menutabs.h"
 #include "rowview.h"
 #include "rowview_shared.h"
-#include "shortcuts.h"
 #include "stack_model.h"
 #include "controller_art_model.h"
 #include "ui_scroll_fade.h"
@@ -73,26 +72,14 @@ static float currentPos(void) {
 ///////////////////////////////////////
 // What the stack shows
 
+// Only the Consoles tab and the game lists stand on end (StackView_active): Collections and Tools never turn.
 static StackKind currentKind(void) {
-	int tab = GameList_lookTab(); // the root tab, or a hidden tab's list pushed over it
-	if (tab < 0) {				  // a game list in Carousel or Backdrop
-		if (GameList_currentStyle() == MENU_STYLE_CAROUSEL)
-			return STACK_GAME_CAROUSEL;
-		if (Shortcuts_isInToolsFolder(top->path))
-			return STACK_MAIN_TOOLS; // a Tools listing in Backdrop: its slots, centred, as the Tools tab's
-		return STACK_GAME_BACKDROP;
-	}
-	switch (tab) {
-	case MENU_TAB_CONSOLES:
+	if (GameList_lookTab() >= 0) // the root tab, or a hidden tab's list pushed over it
 		return STACK_MAIN_CONSOLES;
-	case MENU_TAB_COLLECTIONS:
-		return STACK_MAIN_COLLECTIONS;
-	default:
-		return STACK_MAIN_TOOLS;
-	}
+	return GameList_currentStyle() == MENU_STYLE_CAROUSEL ? STACK_GAME_CAROUSEL : STACK_GAME_BACKDROP;
 }
 
-// The game lists' stacks: at one side with the caption beside them (the others centre their slots, captionless).
+// The game lists' stacks: at one side with the caption beside them (Consoles centres its slots, captionless).
 static bool gameStack(StackKind k) {
 	return k == STACK_GAME_BACKDROP || k == STACK_GAME_CAROUSEL;
 }
@@ -158,17 +145,7 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 	sg->sel_y_dp = Stack_selectionY(sg->body_h_dp, sg->ss.cap);
 
 	RowGeo* g = &sg->g;
-	switch (kind) {
-	case STACK_MAIN_CONSOLES:
-		g->kind = ROW_BACKDROP_LOGO;
-		break;
-	case STACK_MAIN_COLLECTIONS:
-		g->kind = ROW_BACKDROP_COLL;
-		break;
-	default:
-		g->kind = ROW_BACKDROP_TOOL;
-		break;
-	}
+	g->kind = ROW_BACKDROP_LOGO;
 	g->cap = CAP_NONE;
 	g->vertical = true;
 	g->sz = (RowSizes){sg->ss.item_w, sg->ss.item_h, sg->ss.scale, sg->ss.gap, 1.0f}; // unscaled (no small-screen f)
@@ -178,9 +155,8 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 	g->full_h = Stack_round(sg->ss.item_h * pd);
 	g->side_w = Stack_round(sg->ss.item_w * sg->ss.scale * pd);
 	g->side_h = Stack_round(sg->ss.item_h * sg->ss.scale * pd);
-	// the slot content scale, as the row's: min(1, slot_w / spec slot_w); 1 on both screens (the slots aren't capped)
-	float spec_w = kind == STACK_MAIN_CONSOLES ? ROWVIEW_LOGO_SLOT_W_SPEC : ROWVIEW_TOOL_SLOT_W_SPEC;
-	g->k = fminf(1.0f, sg->ss.item_w / spec_w);
+	// the slot content scale, as the row's: min(1, slot_w / spec slot_w); 1 on both screens (the slot isn't capped)
+	g->k = fminf(1.0f, sg->ss.item_w / ROWVIEW_LOGO_SLOT_W_SPEC);
 }
 
 ///////////////////////////////////////
@@ -549,7 +525,7 @@ static bool prefetchGame(StackGeo* sg, int n, int sel, Uint32 deadline) {
 	return skipped;
 }
 
-// What a main-menu stack's next step either way draws first: the neighbours at the selected size (they grow into the
+// What the Consoles stack's next step either way draws first: the neighbours at the selected size (they grow into the
 // selection), and at a neighbour's size the items that step brings into the body. Builds until done or the deadline;
 // true when it stopped with more.
 static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
@@ -574,18 +550,17 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 		RowView_prefetchItem(&sg->g, e, RowView_kindFor(i, e), jobs[j].side);
 		RowView_jobDone(PF_JOB_ITEM, t0);
 	}
-	if (sg->kind == STACK_MAIN_CONSOLES) { // the neighbours' controllers, which show as soon as a step starts
-		PadSize box = Pad_stackBox(sg->ss.item_h);
-		float pd = pxPerDp();
-		for (int di = -1; di <= 1; di += 2) {
-			int i = sel + di;
-			if (i < 0 || i >= n)
-				continue;
-			if (RowView_pastDeadline(deadline))
-				return true;
-			Entry* e = top->entries->items[i];
-			RowView_prefetchPad(e, RowView_kindFor(i, e), Stack_round(box.w * pd), Stack_round(box.h * pd));
-		}
+	// the neighbours' controllers, which show as soon as a step starts
+	PadSize box = Pad_stackBox(sg->ss.item_h);
+	float pd = pxPerDp();
+	for (int di = -1; di <= 1; di += 2) {
+		int i = sel + di;
+		if (i < 0 || i >= n)
+			continue;
+		if (RowView_pastDeadline(deadline))
+			return true;
+		Entry* e = top->entries->items[i];
+		RowView_prefetchPad(e, RowView_kindFor(i, e), Stack_round(box.w * pd), Stack_round(box.h * pd));
 	}
 	return false;
 }
@@ -633,15 +608,14 @@ static void drawGameStack(SDL_Surface* screen, StackGeo* sg, int n, int sel, flo
 }
 
 bool StackView_active(void) {
-	// the main menu's Carousel, or a game list's Carousel or Backdrop (RowView_active: the style), stood on end
-	return top && stack && RowView_active() && GameList_currentOrientation() == MENU_ORIENT_VERTICAL;
+	// the Consoles Carousel, or a game list's Carousel or Backdrop (RowView_active: the style), stood on end; the Tools
+	// listing is the Tools tab's row, which never turns
+	return top && stack && RowView_active() && GameList_currentOrientation() == MENU_ORIENT_VERTICAL &&
+		   !RowView_toolSlotList();
 }
 
-// A main-menu stack at pos: its items far to near, Consoles' controller under the focused logo, the counts, the edge
-// fade.
-static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int sel, float pos, bool snap,
-						  bool sprites) {
-	StackKind kind = sg->kind;
+// The Consoles stack at pos: its items far to near, the controller under the focused logo, the counts, the edge fade.
+static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int sel, float pos, bool sprites) {
 	// far to near (the largest d first), so the nearer item lands on top where a grown name reaches a neighbour
 	int first, last;
 	visibleRange(sg, n, pos, &first, &last);
@@ -654,7 +628,7 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 			continue;
 		Entry* e = top->entries->items[i];
 		TileKind k = RowView_kindFor(i, e);
-		if (kind == STACK_MAIN_CONSOLES && it.d < 1.0f) { // the focused console's controller, under its logo
+		if (it.d < 1.0f) { // the focused console's controller, under its logo
 			StackPad p = padFor(sg, e, k);
 			if (p.id) {
 				float pd = pxPerDp();
@@ -665,24 +639,15 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 		drawItem(screen, sg, e, k, &it, i == sel);
 	}
 
-	// "N games". Consoles': on its own item, under that logo as drawn at the item's live place and scale, on the items
-	// within a step of the position (the outgoing selection's fading out as the incoming one's fades in), so a logo
-	// sliding through the selection never runs under a count left in the slot (device fix round 2). Collections': on
-	// the selected item itself (RowView_drawCount, fading in).
-	Entry* e = top->entries->items[sel];
-	if (kind == STACK_MAIN_CONSOLES) {
-		for (int i = first; i <= last; i++) {
-			StackItem it = Stack_item(&sg->ss, (float)i, pos);
-			if (it.d >= 1.0f)
-				continue;
-			Entry* ie = top->entries->items[i];
-			RowView_drawItemCount(screen, &sg->g, ie, RowView_kindFor(i, ie), sg->g.cx, itemCy(sg, &it), it.scale,
-								  it.d);
-		}
-	} else {
-		StackItem sit = Stack_item(&sg->ss, (float)sel, pos);
-		RowPlace at = {0, itemCy(sg, &sit) - sg->g.cy, sit.scale, sit.alpha, sit.visible};
-		RowView_drawCount(screen, &sg->g, e, RowView_kindFor(sel, e), sel, &at, snap);
+	// "N games": on its own item, under that logo as drawn at the item's live place and scale, on the items within a
+	// step of the position (the outgoing selection's fading out as the incoming one's fades in), so a logo sliding
+	// through the selection never runs under a count left in the slot
+	for (int i = first; i <= last; i++) {
+		StackItem it = Stack_item(&sg->ss, (float)i, pos);
+		if (it.d >= 1.0f)
+			continue;
+		Entry* ie = top->entries->items[i];
+		RowView_drawItemCount(screen, &sg->g, ie, RowView_kindFor(i, ie), sg->g.cx, itemCy(sg, &it), it.scale, it.d);
 	}
 	edgeFade(screen, sg, sprites);
 }
@@ -741,7 +706,7 @@ void StackView_render(SDL_Surface* screen, int lastScreen) {
 	SDL_GetClipRect(screen, &prev_clip);
 	SDL_SetClipRect(screen, &(SDL_Rect){0, sg.vis_top, screen->w, sg.vis_h});
 
-	// Consoles, Collections, Tools and a game list's Carousel and Backdrop: the pictures, counts, caption and edge fade
+	// Consoles and a game list's Carousel and Backdrop: the pictures, counts, caption and edge fade
 	// go to the GPU (RowView_beginSprites), the screen's body stays as RowView_render left it (not under a context menu:
 	// it draws over the body on the screen, under the sprites)
 	bool sprites = (!gameStack(kind) && !ContextMenu_isOpen()) || (gameStack(kind) && RowView_gameSprites());
@@ -750,7 +715,7 @@ void StackView_render(SDL_Surface* screen, int lastScreen) {
 	if (gameStack(kind))
 		drawGameStack(screen, &sg, n, sel, pos, snap, sprites);
 	else
-		drawMainStack(screen, &sg, n, sel, pos, snap, sprites);
+		drawMainStack(screen, &sg, n, sel, pos, sprites);
 	RowView_beginSprites(false);
 	SDL_SetClipRect(screen, &prev_clip);
 

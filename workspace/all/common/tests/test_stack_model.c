@@ -20,25 +20,23 @@ static int near(float a, float b, float e) {
 // The stack math cases below use the former fixed Consoles stack (330 x 100, s 0.5, gap 16, cap 26, no side fade) as
 // their example; the Consoles stack itself is now sized by the screen (slot_tables).
 static const StackSizes OLD_CONSOLES = {330, 100, 0.5f, 16, 26, 0, 0, 0};
+// Two more shapes for the same math: a wide slot with no room under it, and a tall one whose neighbours shrink to 0.6
+// (faded as Consoles').
+static const StackSizes WIDE = {400, 100, 0.5f, 14, 0, 0, 0, 0};
+static const StackSizes TALL = {150, 140, 0.6f, 10, 0, 0, 0, 0.65f};
 
 static int px(float dp, float pd) {
 	return Stack_round(dp * pd);
 }
 
 static void slot_tables(void) {
-	// both screens are wide enough: every slot keeps its spec size
+	// both screens are wide enough: the slot keeps its spec size
 	const float ws[2] = {BRICK_W, SPS_W};
 	for (int i = 0; i < 2; i++) {
 		StackSizes c = Stack_mainSizes(STACK_MAIN_CONSOLES, ws[i]); // by the screen: u = width / 960
 		float u = ws[i] / 960;
 		assert(near(c.item_w, 490 * u, 1e-3f) && near(c.item_h, 149 * u, 1e-3f) && near(c.scale, 0.5f, 1e-6f));
 		assert(near(c.gap, fmaxf(30 * u, 16), 1e-4f) && near(c.cap, 26, 1e-6f) && near(c.side_alpha, 0.65f, 1e-6f));
-		StackSizes l = Stack_mainSizes(STACK_MAIN_COLLECTIONS, ws[i]);
-		assert(near(l.item_w, 400, 1e-4f) && near(l.item_h, 100, 1e-4f) && near(l.scale, 0.5f, 1e-6f));
-		assert(near(l.gap, 14, 1e-6f) && near(l.cap, 0, 1e-6f));
-		StackSizes t = Stack_mainSizes(STACK_MAIN_TOOLS, ws[i]);
-		assert(near(t.item_w, 150, 1e-4f) && near(t.item_h, 140, 1e-4f) && near(t.scale, 0.6f, 1e-6f));
-		assert(near(t.gap, 10, 1e-6f) && near(t.cap, 0, 1e-6f));
 	}
 	// in px, selected and neighbour (Brick, then SPS): the same at any UI scale
 	StackSizes c = Stack_mainSizes(STACK_MAIN_CONSOLES, BRICK_W);
@@ -49,22 +47,10 @@ static void slot_tables(void) {
 	StackSizes cs = Stack_mainSizes(STACK_MAIN_CONSOLES, SPS_W);
 	assert(px(cs.item_w, SPS_PD) == 653 && px(cs.item_h, SPS_PD) == 199);
 	assert(px(cs.item_w * cs.scale, SPS_PD) == 327 && px(cs.item_h * cs.scale, SPS_PD) == 99);
-	StackSizes l = Stack_mainSizes(STACK_MAIN_COLLECTIONS, BRICK_W);
-	assert(px(l.item_w, BRICK_PD) == 857 && px(l.item_w * l.scale, BRICK_PD) == 429);
-	assert(px(l.item_w, SPS_PD) == 571 && px(l.item_w * l.scale, SPS_PD) == 286);
-	StackSizes t = Stack_mainSizes(STACK_MAIN_TOOLS, BRICK_W);
-	assert(px(t.item_w, BRICK_PD) == 321 && px(t.item_h, BRICK_PD) == 300);
-	assert(px(t.item_w * t.scale, BRICK_PD) == 193 && px(t.item_h * t.scale, BRICK_PD) == 180);
-	assert(px(t.item_w, SPS_PD) == 214 && px(t.item_h, SPS_PD) == 200);
-	assert(px(t.item_w * t.scale, SPS_PD) == 129 && px(t.item_h * t.scale, SPS_PD) == 120);
 	// a narrow window: the width is held to body − 2 · the side margin (the height and the rest stay)
 	StackSizes nc = Stack_mainSizes(STACK_MAIN_CONSOLES, 60);
 	assert(near(nc.item_w, 60 - 2 * STACK_GUTTER_DP, 1e-4f) && near(nc.item_h, 149 * 60 / 960.0f, 1e-4f));
-	StackSizes nl = Stack_mainSizes(STACK_MAIN_COLLECTIONS, 400);
-	assert(near(nl.item_w, 400 - 2 * STACK_GUTTER_DP, 1e-4f));
-	StackSizes nt = Stack_mainSizes(STACK_MAIN_TOOLS, 170);
-	assert(near(nt.item_w, 170 - 2 * STACK_GUTTER_DP, 1e-4f) && near(nt.item_h, 140, 1e-4f));
-	assert(Stack_mainSizes(STACK_MAIN_TOOLS, 20).item_w == 0);
+	assert(Stack_mainSizes(STACK_MAIN_CONSOLES, 20).item_w == 0);
 }
 
 static void offsets_on_y(void) {
@@ -82,12 +68,12 @@ static void offsets_on_y(void) {
 	assert(near(h.scale, 0.75f, 1e-6f) && near(h.dy, first / 2 + 13, 1e-3f));
 	StackItem hu = Stack_item(&c, 4.5f, 5);
 	assert(near(hu.dy, -first / 2, 1e-3f) && near(hu.scale, 0.75f, 1e-6f));
-	// Tools: h 140, s 0.6, g 10 → 122, then 94
-	StackSizes t = Stack_mainSizes(STACK_MAIN_TOOLS, BRICK_W);
+	// Tall: h 140, s 0.6, g 10 → 122, then 94
+	StackSizes t = TALL;
 	assert(near(Stack_item(&t, 1, 0).dy, 122, 1e-3f) && near(Stack_item(&t, 2, 0).dy, 216, 1e-3f));
 	assert(near(Stack_item(&t, 1, 0).scale, 0.6f, 1e-6f));
-	// Collections: h 100, s 0.5, g 14, no cap → 89, then 64
-	StackSizes l = Stack_mainSizes(STACK_MAIN_COLLECTIONS, BRICK_W);
+	// Wide: h 100, s 0.5, g 14, no cap → 89, then 64
+	StackSizes l = WIDE;
 	assert(near(Stack_item(&l, 3, 1).dy, 89 + 64, 1e-3f) && near(Stack_item(&l, 0, 1).dy, -89, 1e-3f));
 }
 
@@ -122,7 +108,7 @@ static void fades(void) {
 	assert(!Stack_item(&c, 4, 0).visible && !Stack_item(&c, -4, 0).visible); // hidden from 4 on
 	assert(Stack_item(&c, 3.99f, 0).visible);
 	assert(near(Stack_item(&c, 0, 2).alpha, Stack_item(&c, 4, 2).alpha, 1e-6f)); // the same both ways
-	StackSizes t = Stack_mainSizes(STACK_MAIN_TOOLS, SPS_W);
+	StackSizes t = TALL;
 	assert(near(Stack_item(&t, 6, 0).alpha, 0, 1e-6f) && !Stack_item(&t, 6, 0).visible); // d 6: hidden, alpha 0
 	// Consoles: its neighbours at 0.65 x the curve (0.325 one step out), the selection unchanged, eased in over the step
 	StackSizes cc = Stack_mainSizes(STACK_MAIN_CONSOLES, SPS_W);
@@ -138,7 +124,7 @@ static void selection_centre(void) {
 	StackSizes c = OLD_CONSOLES;
 	assert(84 + px(Stack_selectionY(BRICK_BODY, c.cap), BRICK_PD) == 356); // Brick: 84 + 272
 	assert(56 + px(Stack_selectionY(SPS_BODY, c.cap), SPS_PD) == 341);	   // SPS: 56 + 285
-	StackSizes t = Stack_mainSizes(STACK_MAIN_TOOLS, BRICK_W);
+	StackSizes t = TALL;
 	assert(84 + px(Stack_selectionY(BRICK_BODY, t.cap), BRICK_PD) == 384); // the body's middle
 	assert(56 + px(Stack_selectionY(SPS_BODY, t.cap), SPS_PD) == 360);
 	// Consoles, Brick: the neighbour under the selection at 127 + 91 + 26 = 244 dp → 84 + 523 px
@@ -164,8 +150,8 @@ static void visible_range(void) {
 	assert(f == 0 && l == 3);
 	Stack_visibleRange(&cs, 10, 9, SPS_BODY, &f, &l);
 	assert(f == 6 && l == 9);
-	// Tools, Brick: centre 140, neighbours at 18 and 262 (half 42: both reach in), 2 steps (−76, 356) don't
-	StackSizes t = Stack_mainSizes(STACK_MAIN_TOOLS, BRICK_W);
+	// Tall, Brick: centre 140, neighbours at 18 and 262 (half 42: both reach in), 2 steps (−76, 356) don't
+	StackSizes t = TALL;
 	Stack_visibleRange(&t, 10, 5, BRICK_BODY, &f, &l);
 	assert(f == 4 && l == 6);
 	// mid-slide the range follows pos

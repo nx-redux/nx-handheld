@@ -34,7 +34,12 @@ typedef enum { LP_ROW_LAYOUT,
 // Grid, Carousel, Minimal on every page. styles_out holds LP_MAX_CELLS. Returns the count.
 int LayoutPanel_layouts(LPPage page, int* styles_out);
 
-// The rows for the page in `style` (a value LayoutPanel_layouts gives), LAYOUT first: ORIENT under every Carousel; then
+// Whether the page's Carousel turns (has an Orientation): Consoles, the game lists and Home; Collections and Tools never
+// stand on end.
+bool LayoutPanel_hasOrient(LPPage page);
+
+// The rows for the page in `style` (a value LayoutPanel_layouts gives), LAYOUT first: ORIENT under the Carousel of a
+// page that turns (LayoutPanel_hasOrient); then
 // CAR_ART and BACKDROP under the game lists' Carousel, HOME_CAR_ART and HOME_BACKDROP under Home's; LIST_ART under
 // List on game lists; HOME_ART under Home's Grid; HOME_LIST_ART under Home's List.
 // rows_out holds LP_MAX_ROWS. Returns the count.

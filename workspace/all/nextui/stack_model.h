@@ -10,12 +10,10 @@
 // stack_model.h — the Vertical orientation's stack: the horizontal row (row_model.h) stood on end,
 // the same continuous position with offsets on Y. Geometry in dp, the d-pad's rules, and nothing else. SDL-free.
 //
-// The main-menu Carousel-Vertical centres its slots; the game lists' stacks put the stack at one side and
+// The Consoles Carousel-Vertical centres its slots; the game lists' stacks put the stack at one side and
 // the caption beside it (Stack_carouselGeom, Stack_boxGeom, Stack_wheelGeom).
 
-typedef enum { STACK_MAIN_CONSOLES, // the logo slot
-			   STACK_MAIN_COLLECTIONS,
-			   STACK_MAIN_TOOLS,				// also a Tools listing's slots in a game-list Backdrop
+typedef enum { STACK_MAIN_CONSOLES,				// the logo slot (the only main-menu tab that stands on end)
 			   STACK_GAME_BACKDROP,				// a game list's cut-outs (box art, wheels, Mix pictures)
 			   STACK_GAME_CAROUSEL } StackKind; // a game list's cards
 
@@ -34,10 +32,9 @@ typedef struct {
 	float side_alpha; // the neighbours' alpha × this, eased in over the first step (Consoles 0.65); 0: no extra fade
 } StackSizes;
 
-// The main-menu Carousel-Vertical's slots, the width held to body_w − 2 · the 20 dp side margin. Consoles is
-// sized by the screen alone, like the horizontal Carousel's logo slot (u = body_w / 960, so its px are the same at
-// every UI scale): 490 u × 149 u, s 0.5, gap max(30 u, 16), cap 26, neighbours at 0.65 × the frameless fade.
-// Collections min(400, ·) × 100, s 0.5, gap 14; Tools 150 × 140, s 0.6, gap 10 (dp, unscaled).
+// The Consoles Carousel-Vertical's slot, the width held to body_w − 2 · the 20 dp side margin, sized by the screen
+// alone like the horizontal Carousel's logo slot (u = body_w / 960, so its px are the same at every UI scale):
+// 490 u × 149 u, s 0.5, gap max(30 u, 16), cap 26, neighbours at 0.65 × the frameless fade.
 StackSizes Stack_mainSizes(StackKind k, float body_w);
 
 // The game lists' stacks (landscape family only: our screens), in dp on a body body_w wide and box tall: the selected

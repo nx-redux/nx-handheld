@@ -607,8 +607,9 @@ void CFG_setGameListOrient3(int v);
 // The Home tab's layout (HOME_STYLE_*), Layouts > Home > Layout. An out-of-range value reads as Grid.
 int CFG_getHomeStyle(void);
 void CFG_setHomeStyle(int style);
-// Effective orientation: Vertical only while the tab or the game lists are Carousel;
-// List and Grid always read Horizontal (menustyle_model.h).
+// Effective orientation: Vertical only while the tab or the game lists are Carousel; List and Grid always read
+// Horizontal (menustyle_model.h). Of the tabs only Consoles turns: Collections and Tools read Horizontal whatever is
+// stored (their stored value is kept, never rewritten).
 int CFG_getMenuOrientEffective(int category);
 int CFG_getGameListOrientEffective(void);
 // Show/hide folder names at root directory.

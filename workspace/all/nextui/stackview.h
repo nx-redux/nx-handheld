@@ -6,8 +6,8 @@
 
 // The Vertical orientation: the Carousel's row stood on end, over the current Directory `top`,
 // driven by one eased position (stack_model.c):
-// - the main-menu Carousel-Vertical: Consoles, Collections and Tools on plain black with the row's frameless
-//   slots (rowview_shared.h), centred, fading 20 dp to black at the body's edges;
+// - the Consoles Carousel-Vertical (Collections and Tools never turn) with the row's frameless slots
+//   (rowview_shared.h), centred, fading 20 dp to black at the body's edges;
 // - a game list's: its cards or its cut-outs at one side, the game caption beside them, over the Backdrop picture or
 //   black, fading 20 dp into it at the body's edges.
 //
@@ -15,8 +15,8 @@
 // of GameList treats it as the Carousel it is: the tab row, the hint bar and every button but the D-pad stay
 // GameList's.
 
-// A main-menu tab in Carousel, or a game list in Carousel or Backdrop, whose effective orientation is Vertical
-// (GameList_currentOrientation).
+// The Consoles tab in Carousel, or a game list in Carousel or Backdrop, whose effective orientation is Vertical
+// (GameList_currentOrientation); never the Tools listing (RowView_toolSlotList).
 bool StackView_active(void);
 // The body: the stack (far items first), the selection's "N games", the edge fade. Over the black RowView_render laid.
 void StackView_render(SDL_Surface* screen, int lastScreen);

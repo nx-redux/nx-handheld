@@ -1319,7 +1319,7 @@ void CFG_setHomeStyle(int style) {
 }
 
 int CFG_getMenuOrientEffective(int category) {
-	if (category < 0 || category >= MENU_CAT_COUNT)
+	if (category != MENU_CAT_CONSOLES) // Collections and Tools never stand on end, whatever is stored
 		return MENU_ORIENT_HORIZONTAL;
 	return MenuStyle_mainMenuOrient(settings.menuStyle[category], settings.menuOrient[category]);
 }

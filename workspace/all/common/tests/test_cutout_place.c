@@ -270,7 +270,16 @@ static bool breaks(const char* text, int max_w, int n, const char* a, const char
 	int got = Cut_balancedLines(text, max_w, tenPerByte, NULL, lines);
 	if (got != n)
 		return false;
-	return (n < 1 || !strcmp(lines[0], a)) && (n < 2 || !strcmp(lines[1], b));
+	// a line not returned is left empty
+	return (n < 1 ? !lines[0][0] : !strcmp(lines[0], a)) && (n < 2 ? !lines[1][0] : !strcmp(lines[1], b));
+}
+
+// count copies of the two-byte "é" into out, NUL-terminated.
+static char* eAcutes(char* out, int count) {
+	for (int i = 0; i < count; i++)
+		memcpy(out + 2 * i, "\xC3\xA9", 2);
+	out[2 * count] = 0;
+	return out;
 }
 
 static void balanced(void) {
@@ -285,6 +294,16 @@ static void balanced(void) {
 	assert(breaks("Supercalifragilistic", 100, 1, "Supercalifragilistic", NULL));
 	assert(breaks("  Two   Words ", 200, 1, "Two Words", NULL));
 	assert(breaks("", 100, 0, NULL, NULL));
+
+	char text[1024], want[512], lines[2][256];
+	// a line is cut to 255 bytes on a character's start: 200 "é" (400 bytes) keep 127 of them (254 bytes)
+	assert(breaks(eAcutes(text, 200), 100, 1, eAcutes(want, 127), NULL));
+	// the input is cut at 511 bytes on a character's start: 299 "a", a space, 150 "é" keep 105 "é" (510 bytes in all)
+	memset(text, 'a', 299);
+	text[299] = ' ';
+	eAcutes(text + 300, 150);
+	assert(Cut_balancedLines(text, 3000, tenPerByte, NULL, lines) == 2);
+	assert(strlen(lines[0]) == 255 && !strcmp(lines[1], eAcutes(want, 105)));
 }
 
 int main(void) {

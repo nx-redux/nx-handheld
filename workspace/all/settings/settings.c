@@ -302,8 +302,9 @@ static SettingItem* games_orient_item = NULL;
 static SettingItem* games_car_art_item = NULL;
 static SettingItem* games_backdrop_item = NULL;
 static SettingItem* games_list_art_item = NULL;
-static SettingItem* tab_carousel_label[MENU_CAT_COUNT] = {NULL}; // CAROUSEL over a tab's Orientation
-static SettingItem* tab_orient_item[MENU_CAT_COUNT] = {NULL};
+// CAROUSEL over the Consoles tab's Orientation: the only tab that stands on end
+static SettingItem* consoles_carousel_label = NULL;
+static SettingItem* consoles_orient_item = NULL;
 static SettingItem* consoles_bg_item = NULL; // the Consoles tab's Background: its List and Carousel draw it
 // Home's layout options: the label named after the layout (GRID / LIST / CAROUSEL), Grid's Art type, List's List art,
 // the Carousel's Orientation, Art type and Backdrop
@@ -703,15 +704,14 @@ static void sync_layouts_rows(void) {
 	if (games_list_art_item)
 		games_list_art_item->visible = list ? 1 : 0;
 
-	for (int c = 0; c < MENU_CAT_COUNT; c++) {
-		bool shown = layouts_tab_shown(c);
-		show_tab_rows(&layouts_tab_pages[c], shown);
-		bool carousel = shown && MenuStyle_mainMenuHasOrient(CFG_getMenuStyle(c));
-		if (tab_carousel_label[c])
-			tab_carousel_label[c]->visible = carousel ? 1 : 0;
-		if (tab_orient_item[c])
-			tab_orient_item[c]->visible = carousel ? 1 : 0;
-	}
+	for (int c = 0; c < MENU_CAT_COUNT; c++)
+		show_tab_rows(&layouts_tab_pages[c], layouts_tab_shown(c));
+	bool consoles_carousel =
+		layouts_tab_shown(MENU_CAT_CONSOLES) && MenuStyle_mainMenuHasOrient(CFG_getMenuStyle(MENU_CAT_CONSOLES));
+	if (consoles_carousel_label)
+		consoles_carousel_label->visible = consoles_carousel ? 1 : 0;
+	if (consoles_orient_item)
+		consoles_orient_item->visible = consoles_carousel ? 1 : 0;
 	if (consoles_bg_item) {
 		// the controller, background or nothing: only the List and the Carousel draw it (Grid and Minimal don't)
 		int st = CFG_getMenuStyle(MENU_CAT_CONSOLES);
@@ -772,7 +772,7 @@ static const char* summary_switcher(void) {
 	return label_for(switcher_layout_labels, switcher_layout_values, SWITCHER_LAYOUT_COUNT, CFG_getSwitcherLayout());
 }
 
-/* Main menu tab styles and orientations, getter/setter/reset triples per category */
+/* Main menu tab styles, getter/setter/reset triples per category */
 #define MENU_STYLE_CALLBACKS(_name, _cat)                        \
 	static int get_menu_style_##_name(void) {                    \
 		return CFG_getMenuStyle(_cat);                           \
@@ -784,19 +784,21 @@ static const char* summary_switcher(void) {
 	static void reset_menu_style_##_name(void) {                 \
 		CFG_setMenuStyle(_cat, CFG_DEFAULT_MENUSTYLE_FOR(_cat)); \
 		sync_layouts_rows();                                     \
-	}                                                            \
-	static int get_menu_orient_##_name(void) {                   \
-		return CFG_getMenuOrient(_cat);                          \
-	}                                                            \
-	static void set_menu_orient_##_name(int v) {                 \
-		CFG_setMenuOrient(_cat, v);                              \
-	}                                                            \
-	static void reset_menu_orient_##_name(void) {                \
-		CFG_setMenuOrient(_cat, CFG_DEFAULT_MENUORIENT);         \
 	}
 MENU_STYLE_CALLBACKS(consoles, MENU_CAT_CONSOLES)
 MENU_STYLE_CALLBACKS(collections, MENU_CAT_COLLECTIONS)
 MENU_STYLE_CALLBACKS(tools, MENU_CAT_TOOLS)
+
+/* The Consoles tab's Orientation: Collections and Tools never stand on end */
+static int get_menu_orient_consoles(void) {
+	return CFG_getMenuOrient(MENU_CAT_CONSOLES);
+}
+static void set_menu_orient_consoles(int v) {
+	CFG_setMenuOrient(MENU_CAT_CONSOLES, v);
+}
+static void reset_menu_orient_consoles(void) {
+	CFG_setMenuOrient(MENU_CAT_CONSOLES, CFG_DEFAULT_MENUORIENT);
+}
 
 /* Game list style and orientation */
 static int get_game_list_style(void) {
@@ -2175,32 +2177,24 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Play time", "A game's play time in the game lists.", games_info_time);
 	init_page(&layouts_games_page, "Layouts | Games", layouts_games_items, idx, 0);
 
-	// Consoles, Collections, Tools: Visible, Layout; CAROUSEL: Orientation; the Consoles' Background (no label)
+	// Consoles, Collections, Tools: Visible, Layout; the Consoles' CAROUSEL: Orientation, then its Background (no label)
 	{
 		static const struct {
 			int cat;
 			const char* title;
 			const char* visible_desc;
 			const char* layout_desc;
-			const char* orient_desc;
 			int (*get_style)(void);
 			void (*set_style)(int);
 			void (*reset_style)(void);
-			int (*get_orient)(void);
-			void (*set_orient)(int);
-			void (*reset_orient)(void);
 		} tabs[] = {
 			{MENU_CAT_CONSOLES, "Layouts | Consoles", "Show the Consoles tab.", "How the Consoles tab draws.",
-			 "Whether the Consoles carousel runs across or down.", get_menu_style_consoles, set_menu_style_consoles,
-			 reset_menu_style_consoles, get_menu_orient_consoles, set_menu_orient_consoles,
-			 reset_menu_orient_consoles},
+			 get_menu_style_consoles, set_menu_style_consoles, reset_menu_style_consoles},
 			{MENU_CAT_COLLECTIONS, "Layouts | Collections", "Show the Collections tab.",
-			 "How the Collections tab draws.", "Whether the Collections carousel runs across or down.",
-			 get_menu_style_collections, set_menu_style_collections, reset_menu_style_collections,
-			 get_menu_orient_collections, set_menu_orient_collections, reset_menu_orient_collections},
-			{MENU_CAT_TOOLS, "Layouts | Tools", "Show the Tools tab.", "How the Tools tab draws.",
-			 "Whether the Tools carousel runs across or down.", get_menu_style_tools, set_menu_style_tools,
-			 reset_menu_style_tools, get_menu_orient_tools, set_menu_orient_tools, reset_menu_orient_tools},
+			 "How the Collections tab draws.", get_menu_style_collections, set_menu_style_collections,
+			 reset_menu_style_collections},
+			{MENU_CAT_TOOLS, "Layouts | Tools", "Show the Tools tab.", "How the Tools tab draws.", get_menu_style_tools,
+			 set_menu_style_tools, reset_menu_style_tools},
 		};
 		for (int t = 0; t < (int)(sizeof(tabs) / sizeof(tabs[0])); t++) {
 			int c = tabs[t].cat;
@@ -2215,13 +2209,14 @@ static void build_menu_tree(const DeviceInfo* dev) {
 			LAYOUTS_ROW(items, "Layout", tabs[t].layout_desc, menu_style_labels, MENUSTYLE_MAIN_COUNT,
 						menu_style_values, tabs[t].get_style, tabs[t].set_style, tabs[t].reset_style);
 			LAYOUTS_HELP_ONLY(items);
-			tab_carousel_label[c] = &items[idx];
-			LAYOUTS_LABEL(items, "Carousel");
-			tab_orient_item[c] = &items[idx];
-			LAYOUTS_ROW(items, "Orientation", tabs[t].orient_desc, orient_labels, MENU_ORIENT_COUNT, orient_values,
-						tabs[t].get_orient, tabs[t].set_orient, tabs[t].reset_orient);
-			LAYOUTS_HELP_ONLY(items);
 			if (c == MENU_CAT_CONSOLES) {
+				consoles_carousel_label = &items[idx];
+				LAYOUTS_LABEL(items, "Carousel");
+				consoles_orient_item = &items[idx];
+				LAYOUTS_ROW(items, "Orientation", "Whether the Consoles carousel runs across or down.", orient_labels,
+							MENU_ORIENT_COUNT, orient_values, get_menu_orient_consoles, set_menu_orient_consoles,
+							reset_menu_orient_consoles);
+				LAYOUTS_HELP_ONLY(items);
 				consoles_bg_item = &items[idx];
 				LAYOUTS_ROW(items, "Background",
 							"What shows with the Consoles tab: each console's controller, your own background "

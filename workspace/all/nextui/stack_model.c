@@ -11,21 +11,12 @@ static float maxf(float a, float b) {
 }
 
 StackSizes Stack_mainSizes(StackKind k, float body_w) {
+	(void)k; // Consoles: the only main-menu stack
 	StackSizes s = {0, 0, 0.5f, 0, 0};
-	switch (k) {
-	case STACK_MAIN_CONSOLES: { // by the screen alone (u = body_w / 960 dp, px independent of the UI scale)
-		float u = body_w / 960.0f;
-		// the gap never under 16 dp: the "N games" line under each logo is UI-scale text and needs that room
-		s.item_w = 490 * u, s.item_h = 149 * u, s.gap = maxf(30 * u, 16), s.cap = 26, s.side_alpha = ROW_LOGO_SIDE_ALPHA;
-		break;
-	}
-	case STACK_MAIN_COLLECTIONS:
-		s.item_w = 400, s.item_h = 100, s.gap = 14;
-		break;
-	default:																							// Tools
-		s.item_w = 150, s.item_h = 140, s.scale = 0.6f, s.gap = 10, s.side_alpha = ROW_LOGO_SIDE_ALPHA; // as Consoles
-		break;
-	}
+	// by the screen alone (u = body_w / 960 dp, px independent of the UI scale); the gap never under 16 dp: the
+	// "N games" line under each logo is UI-scale text and needs that room
+	float u = body_w / 960.0f;
+	s.item_w = 490 * u, s.item_h = 149 * u, s.gap = maxf(30 * u, 16), s.cap = 26, s.side_alpha = ROW_LOGO_SIDE_ALPHA;
 	s.item_w = maxf(0.0f, minf(s.item_w, body_w - 2 * STACK_GUTTER_DP));
 	return s;
 }

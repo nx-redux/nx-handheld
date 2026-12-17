@@ -397,7 +397,8 @@ void LayoutPanel_render(SDL_Surface* screen) {
 	int ncells = LayoutPanel_layouts(lp.page, cells);
 	int style = getValue(lp.page, LP_ROW_LAYOUT);
 	bool sided = lp.page == LP_PAGE_GAMELISTS || lp.page == LP_PAGE_HOME; // their Orientation is a MENU_ORIENT3_*
-	int orient = getValue(lp.page, LP_ROW_ORIENT);
+	// a tab that never turns draws the horizontal glyph, whatever is stored
+	int orient = LayoutPanel_hasOrient(lp.page) ? getValue(lp.page, LP_ROW_ORIENT) : MENU_ORIENT_HORIZONTAL;
 
 	// 300 dp (the device profile's), within the screen less its side margins; the Brick's small screen takes the whole
 	// screen width less the margins; under the top bar at the right

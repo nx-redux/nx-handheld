@@ -300,7 +300,12 @@ static bool isGap(char c) {
 	return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-// The first n bytes of s (up to its end) into out, trimmed, each run of spaces one space.
+static bool isContinuation(char c) {
+	return ((unsigned char)c & 0xC0) == 0x80;
+}
+
+// The first n bytes of s (up to its end) into out, trimmed, each run of spaces one space; past CUT_TEXT_MAX - 1 bytes
+// cut on a character's start.
 static void squeeze(const char* s, size_t n, char* out) {
 	size_t o = 0;
 	bool gap = false;
@@ -309,8 +314,17 @@ static void squeeze(const char* s, size_t n, char* out) {
 			gap = o > 0;
 			continue;
 		}
-		if (o + (gap ? 2 : 1) >= CUT_TEXT_MAX)
+		if (o + (gap ? 2 : 1) >= CUT_TEXT_MAX) {
+			if (isContinuation(s[i])) { // the last character is cut short: drop what of it was copied
+				while (o > 0 && isContinuation(out[o - 1]))
+					o--;
+				if (o > 0)
+					o--; // its lead byte
+				while (o > 0 && out[o - 1] == ' ')
+					o--;
+			}
 			break;
+		}
 		if (gap)
 			out[o++] = ' ';
 		gap = false;
@@ -324,7 +338,7 @@ static void putLine(char line[256], const char* s) {
 	size_t n = strlen(s);
 	if (n > 255) {
 		n = 255;
-		while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80)
+		while (n > 0 && isContinuation(s[n]))
 			n--;
 	}
 	memcpy(line, s, n);
@@ -378,8 +392,13 @@ int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, v
 			best_diff = diff;
 		}
 	}
-	size_t at = best ? best : fill ? fill
-								   : (size_t)(strchr(all, ' ') - all);
+	size_t at;
+	if (best)
+		at = best;
+	else if (fill)
+		at = fill;
+	else
+		at = (size_t)(strchr(all, ' ') - all);
 	memcpy(head, all, at);
 	head[at] = 0;
 	return putLines(lines, head, all + at + 1);

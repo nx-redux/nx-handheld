@@ -202,6 +202,18 @@ static int textW(TTF_Font* f, const char* t) {
 ///////////////////////////////////////
 // What the row shows
 
+// Whether the list on screen is the Tools listing, once per list (a string test on its path, asked several times a
+// frame).
+static bool toolsListing(void) {
+	static unsigned tools_top = 0;
+	static bool tools_list = false;
+	if (top->serial != tools_top) {
+		tools_top = top->serial;
+		tools_list = Shortcuts_isInToolsFolder(top->path);
+	}
+	return tools_list;
+}
+
 static RowKind currentKind(void) {
 	// A main-menu tab is only ever Carousel here (CFG_getMenuStyle reads a stored Backdrop as Carousel; Home draws
 	// itself): the frameless row on black, never the card row.
@@ -218,16 +230,13 @@ static RowKind currentKind(void) {
 	}
 	if (GameList_currentStyle() == MENU_STYLE_CAROUSEL)
 		return ROW_CAROUSEL; // a game list's card row
-	// whether the list is the Tools listing, once per list (a string test on its path, asked several times a frame)
-	static unsigned tools_top = 0;
-	static bool tools_list = false;
-	if (top->serial != tools_top) {
-		tools_top = top->serial;
-		tools_list = Shortcuts_isInToolsFolder(top->path);
-	}
-	if (tools_list)
+	if (toolsListing())
 		return ROW_BACKDROP_TOOL; // the Tools listing
 	return ROW_BACKDROP_BOX;	  // a game list
+}
+
+bool RowView_toolSlotList(void) {
+	return top && GameList_lookTab() < 0 && GameList_currentStyle() == MENU_STYLE_BACKDROP && toolsListing();
 }
 
 // A main-menu row (Consoles, Collections, Tools) or the Tools listing: the frameless row, no caption (each item names
@@ -640,10 +649,9 @@ static TTF_Font* fitFont(float sp, float min_sp, const char* word, int avail) {
 
 // A collection item's text at w×h px, a side item at lvl of the selected size (k_full: the selected size's slot
 // content scale). The name size is worked out at the selected size, so a side item is the same item smaller: 30 sp ×
-// k_full (× ROW_COLL_NAME_VERTICAL in a Vertical stack), shrunk in whole sp until its longest word fits the slot less 8 dp each side, never below max(0.75 × that,
+// k_full, shrunk in whole sp until its longest word fits the slot less 8 dp each side, never below max(0.75 × that,
 // 1.25 × the count); then the count line (max(10, 14 × k_full) sp, 6 dp unscaled under the name; × lvl on a side
-// item) reserved under it. In a Vertical stack (fit) the slot holds it all: the name then shrinks on in whole sp, below
-// that floor if needed, until its block and the count line fit the slot's height (Row_collFitSlotSp).
+// item) reserved under it.
 typedef struct {
 	RowCollText t;
 	float sp;  // the name's size
@@ -662,55 +670,28 @@ static float rowCountSp(const RowGeo* g) {
 	return carouselSp(TEXT_CAROUSEL_COUNT, g->vertical || !row, Row_countSp(g->k));
 }
 
-// Row_collFitSlotSp's measure: the lines `name` wraps to at sp (× lvl) in avail px, with its 1.15 step.
-typedef struct {
-	const char* name;
-	int avail;
-	float lvl;
-} CollWrap;
-
-static int collLinesAt(float sp, void* ctx) {
-	const CollWrap* cw = ctx;
-	int step = Row_lineStep(NX_SP(sp * cw->lvl), ROW_COLL_LINE);
-	TTF_Font* f = UIFont_get(sp * cw->lvl, false);
-	int nh = Tiles_textBlockStep(NULL, f, cw->name, 0, 0, cw->avail, ROW_COLL_LINES, false, 255, 255, false, step);
-	return step > 0 && nh > 0 ? nh / step : 1;
-}
-
 // Row_collBreakFit's measure: text's width in the font ctx
 static int collMeasure(const char* text, void* ctx) {
 	return textW((TTF_Font*)ctx, text);
 }
 
-static CollLayout collLayout(const char* name, int w, int h, float k_full, float lvl, bool fit) {
+static CollLayout collLayout(const char* name, int w, int h, float k_full, float lvl) {
 	CollLayout c;
 	int full_avail = (int)(w / lvl + 0.5f) - 2 * NX_DPF(SLOT_PAD_DP);
-	float start = fit ? ROW_COLL_NAME_SP * k_full * ROW_COLL_NAME_VERTICAL
-					  : carouselSp(TEXT_CAROUSEL_COLL_NAME, false, ROW_COLL_NAME_SP * k_full);
-	float count_sp = carouselSp(TEXT_CAROUSEL_COUNT, fit, Row_countSp(k_full));
+	float start = carouselSp(TEXT_CAROUSEL_COLL_NAME, false, ROW_COLL_NAME_SP * k_full);
+	float count_sp = carouselSp(TEXT_CAROUSEL_COUNT, false, Row_countSp(k_full));
 	float sp = Tiles_collNameSp(name, start, count_sp, full_avail);
 	c.avail = w - 2 * NX_DPF(SLOT_PAD_DP * lvl);
 	TTF_Font* fc = UIFont_get(count_sp * lvl, false);
 	int count_h = fc ? TTF_FontHeight(fc) : 0;
-	if (fit) {
-		CollWrap cw = {name, c.avail, lvl};
-		sp = Row_collFitSlotSp(sp, ROW_COUNT_MIN_SP, pxPerSp() * lvl, h, NX_DPF(ROW_COLL_COUNT_GAP_DP * lvl), count_h,
-							   collLinesAt, &cw);
-	}
 	c.sp = sp * lvl;
 	c.step = Row_lineStep(NX_SP(c.sp), ROW_COLL_LINE);
-	int lines;
-	if (fit) {
-		TTF_Font* f = UIFont_get(c.sp, false);
-		int nh = Tiles_textBlockStep(NULL, f, name, 0, 0, c.avail, ROW_COLL_LINES, false, 255, 255, false, c.step);
-		lines = c.step > 0 && nh > 0 ? nh / c.step : 1;
-	} else { // a Horizontal row: a long word, or one the first line has no room for, starts the second line
-		char l[2][256];
-		TTF_Font* f = UIFont_get(c.sp, false);
-		lines = Row_collBreakFit(name, l, collMeasure, f, c.avail);
-		if (lines < 1)
-			lines = 1;
-	}
+	// a long word, or one the first line has no room for, starts the second line
+	char l[2][256];
+	TTF_Font* f = UIFont_get(c.sp, false);
+	int lines = Row_collBreakFit(name, l, collMeasure, f, c.avail);
+	if (lines < 1)
+		lines = 1;
 	c.t = Row_collText(h, lines, c.step, NX_DPF(ROW_COLL_COUNT_GAP_DP * lvl), count_h);
 	return c;
 }
@@ -800,7 +781,7 @@ static int slotContentPx(const RowGeo* g, Entry* e, TileKind tk) {
 		if ((tw < avail ? tw : avail) > w)
 			w = tw < avail ? tw : avail;
 	} else {
-		CollLayout c = collLayout(name, g->full_w, g->full_h, g->k, 1.0f, false);
+		CollLayout c = collLayout(name, g->full_w, g->full_h, g->k, 1.0f);
 		char l[2][256];
 		TTF_Font* f = UIFont_get(c.sp, false);
 		int n = Row_collBreakFit(name, l, collMeasure, f, c.avail);
@@ -929,21 +910,15 @@ static SDL_Surface* buildSlot(Entry* e, TileKind kind, int w, int h, float k, fl
 		break;
 	}
 	case TILE_COLLECTION: {
-		// the name (from 30 sp, line height 1.15, ≤ 2 lines with "…"; in a Horizontal row a word longer than 5
-		// characters starts the second) over the count line every item reserves, so
-		// names don't move; the count itself is drawn per frame on the selected item only (drawCount)
-		// (fit: a Vertical stack's slot holds the whole block)
-		CollLayout c = collLayout(name, w, h, k / lvl, lvl, fit);
+		// the name (from 30 sp, line height 1.15, ≤ 2 lines with "…"; a word longer than 5 characters starts the
+		// second) over the count line every item reserves, so names don't move; the count itself is drawn per frame on
+		// the selected item only (drawCount). Its lines as Row_collBreakFit sets them, each cut to the slot ("…").
+		CollLayout c = collLayout(name, w, h, k / lvl, lvl);
 		TTF_Font* f = UIFont_get(c.sp, false); // a font is only good until a later UIFont_get
-		if (fit) {
-			Tiles_textBlockStep(s, f, name, w / 2, c.t.name_y, c.avail, ROW_COLL_LINES, false, 255, 255, false, c.step);
-		} else { // a Horizontal row: its lines as Row_collBreakFit sets them, each cut to the slot ("…")
-			char l[2][256];
-			int n = Row_collBreakFit(name, l, collMeasure, f, c.avail);
-			for (int i = 0; i < n; i++)
-				Tiles_textBlockStep(s, f, l[i], w / 2, c.t.name_y + i * c.step, c.avail, 1, false, 255, 255, false,
-									c.step);
-		}
+		char l[2][256];
+		int n = Row_collBreakFit(name, l, collMeasure, f, c.avail);
+		for (int i = 0; i < n; i++)
+			Tiles_textBlockStep(s, f, l[i], w / 2, c.t.name_y + i * c.step, c.avail, 1, false, 255, 255, false, c.step);
 		break;
 	}
 	default: { // a game or a folder in a slot row (unusual): its name
@@ -1452,7 +1427,7 @@ static int collCountOff(const RowGeo* g, Entry* e) {
 			strcmp(side_offs[i].path, e->path) == 0)
 			return side_offs[i].off;
 	}
-	CollLayout c = collLayout(View_displayName(e), g->full_w, g->full_h, g->k, 1.0f, g->vertical);
+	CollLayout c = collLayout(View_displayName(e), g->full_w, g->full_h, g->k, 1.0f);
 	TTF_Font* fc = UIFont_get(rowCountSp(g), false);
 	int off = c.t.count_y + (fc ? TTF_FontHeight(fc) : 0) / 2 - g->full_h / 2;
 	int i = side_off_next;
@@ -1531,7 +1506,7 @@ static void placeCount(const RowGeo* g, Entry* e, TileKind kind, int sel, bool s
 	} else {
 		if (!snap && sel == cnt.sel)
 			return;
-		CollLayout c = collLayout(View_displayName(e), g->full_w, g->full_h, g->k, 1.0f, g->vertical);
+		CollLayout c = collLayout(View_displayName(e), g->full_w, g->full_h, g->k, 1.0f);
 		TTF_Font* fc = UIFont_get(rowCountSp(g), false);
 		int ch = fc ? TTF_FontHeight(fc) : 0;
 		cnt.off = c.t.count_y + ch / 2 - g->full_h / 2;

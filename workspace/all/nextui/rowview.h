@@ -14,6 +14,9 @@
 // band.
 
 bool RowView_active(void); // the style is Carousel or Backdrop (and not Home)
+// The list on screen is the Tools listing drawn in the tool slot (a game list whose drawn style is Backdrop, in a tools
+// folder): the Tools tab's row, never a stack.
+bool RowView_toolSlotList(void);
 // The Consoles tab's Carousel with Layouts > Consoles background: Background: the selected console's own
 // .media/bg.png (else the global bg.png) on the background layer, as the List, the row's body left transparent over
 // it.

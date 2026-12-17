@@ -50,7 +50,8 @@ static void test_rows(void) {
 	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "game lists Grid");
 	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_MINIMAL, (LPRow[]){LP_ROW_LAYOUT}, 1, "game lists Minimal");
 	rows_are(LP_PAGE_CONSOLES, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT}, 2, "Consoles Carousel");
-	rows_are(LP_PAGE_TOOLS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT}, 2, "Tools Carousel");
+	rows_are(LP_PAGE_TOOLS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT}, 1, "Tools Carousel (never turns)");
+	rows_are(LP_PAGE_COLLECTIONS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT}, 1, "Collections Carousel (never turns)");
 	rows_are(LP_PAGE_COLLECTIONS, MENU_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT}, 1, "Collections List (no List art)");
 	rows_are(LP_PAGE_CONSOLES, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "Consoles Grid");
 	rows_are(LP_PAGE_HOME, HOME_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_HOME_ART}, 2, "Home Grid");
@@ -58,6 +59,14 @@ static void test_rows(void) {
 	rows_are(LP_PAGE_HOME, HOME_STYLE_CAROUSEL,
 			 (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT, LP_ROW_HOME_CAR_ART, LP_ROW_HOME_BACKDROP}, 4, "Home Carousel");
 	rows_are(LP_PAGE_HOME, HOME_STYLE_MINIMAL, (LPRow[]){LP_ROW_LAYOUT}, 1, "Home Minimal");
+}
+
+static void test_has_orient(void) {
+	assert(LayoutPanel_hasOrient(LP_PAGE_CONSOLES));
+	assert(LayoutPanel_hasOrient(LP_PAGE_GAMELISTS));
+	assert(LayoutPanel_hasOrient(LP_PAGE_HOME));
+	assert(!LayoutPanel_hasOrient(LP_PAGE_COLLECTIONS));
+	assert(!LayoutPanel_hasOrient(LP_PAGE_TOOLS));
 }
 
 static void test_step(void) {
@@ -152,6 +161,7 @@ static void test_values(void) {
 int main(void) {
 	test_cells();
 	test_rows();
+	test_has_orient();
 	test_step();
 	test_values();
 	printf("test_layoutpanel_model: all passed\n");

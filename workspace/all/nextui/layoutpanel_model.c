@@ -48,6 +48,10 @@ int LayoutPanel_layouts(LPPage page, int* styles_out) {
 	return LayoutPanel_values(page, LP_ROW_LAYOUT, styles_out, NULL);
 }
 
+bool LayoutPanel_hasOrient(LPPage page) {
+	return page != LP_PAGE_COLLECTIONS && page != LP_PAGE_TOOLS;
+}
+
 int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out) {
 	int n = 0;
 	rows_out[n++] = LP_ROW_LAYOUT;
@@ -73,7 +77,7 @@ int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out) {
 			rows_out[n++] = LP_ROW_LIST_ART;
 		return n;
 	}
-	if (style == MENU_STYLE_CAROUSEL) // a tab's Carousel
+	if (style == MENU_STYLE_CAROUSEL && LayoutPanel_hasOrient(page)) // a tab's Carousel
 		rows_out[n++] = LP_ROW_ORIENT;
 	return n;
 }
