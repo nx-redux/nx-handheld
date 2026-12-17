@@ -34,22 +34,26 @@ static void collections_name_size(void) {
 	assert(near(Row_collNameSp(10, 400, 100, 10), 12.5f, 1e-4f));	 // a floor above the start still wins
 }
 
-// A Carousel slot's collection: the name's lines, then the gap, then the reserved count line, centred as one group.
+// A Carousel slot's collection: the name's lines (trimmed to their glyphs: the last line one font height), then the
+// gap, then the reserved count line, centred as one group.
 static void collections_text(void) {
 	assert(Row_lineStep(32, 1.15f) == 37 && Row_lineStep(38, 1.15f) == 44);
-	// slot px, line step, gap px, count line px, then the 2-line and 1-line name/count tops
+	// slot px, line step, the name font's height, gap px, count line px, then the 2-line and 1-line name/count tops
 	const struct {
-		int slot_h, step, gap, count_h, y2, c2, y1, c1;
-	} want[2] = {{171, 37, 13, 31, 26, 113, 45, 95}, {213, 44, 9, 26, 45, 142, 67, 120}};
+		int slot_h, step, fh, gap, count_h, y2, c2, y1, c1;
+	} want[2] = {{171, 37, 43, 13, 31, 23, 116, 42, 98}, {213, 44, 51, 9, 26, 41, 145, 63, 123}};
 	for (int s = 0; s < 2; s++) {
-		int slot_h = want[s].slot_h, step = want[s].step, gap = want[s].gap, count_h = want[s].count_h;
-		RowCollText two = Row_collText(slot_h, 2, step, gap, count_h);
-		assert(two.name_y == want[s].y2 && two.count_y == want[s].c2 && two.name_h == 2 * step);
-		assert(two.count_y == two.name_y + two.name_h + gap);		   // the gap under the name
+		int slot_h = want[s].slot_h, step = want[s].step, fh = want[s].fh, gap = want[s].gap;
+		int count_h = want[s].count_h;
+		RowCollText two = Row_collText(slot_h, 2, step, fh, gap, count_h);
+		assert(two.name_y == want[s].y2 && two.count_y == want[s].c2 && two.name_h == step + fh);
+		assert(two.count_y == two.name_y + two.name_h + gap);		   // the gap under the name's last glyph box
 		assert(two.name_y >= 0 && two.name_y + two.block_h <= slot_h); // the group fits the slot
-		RowCollText one = Row_collText(slot_h, 1, step, gap, count_h);
-		assert(one.name_y == want[s].y1 && one.count_y == want[s].c1);
-		RowCollText three = Row_collText(slot_h, 3, step, gap, count_h); // clamped to 2 lines
+		// the glyphs land where a block of whole steps, its glyphs centred in each step, put them (± 1 px)
+		assert(abs(two.name_y - ((slot_h - (2 * step + gap + count_h)) / 2 + (step - fh) / 2)) <= 1);
+		RowCollText one = Row_collText(slot_h, 1, step, fh, gap, count_h);
+		assert(one.name_y == want[s].y1 && one.count_y == want[s].c1 && one.name_h == fh);
+		RowCollText three = Row_collText(slot_h, 3, step, fh, gap, count_h); // clamped to 2 lines
 		assert(three.name_h == two.name_h && three.name_y == two.name_y);
 		// centred as one group: the space above the name equals the space under the reserved count (± 1 px)
 		int under = slot_h - (two.count_y + count_h);

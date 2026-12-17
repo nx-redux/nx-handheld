@@ -19,7 +19,7 @@ static int near(float a, float b, float e) {
 
 // The stack math cases below use a fixed stack (330 x 100, s 0.5, gap 16, cap 26) as their example; the Consoles stack
 // itself is sized by the logo slot (console_sizes) and placed by what each item draws (reach, reach_dy).
-static const StackSizes OLD_CONSOLES = {330, 100, 0.5f, 16, 26};
+static const StackSizes SAMPLE = {330, 100, 0.5f, 16, 26};
 // Two more shapes for the same math: a wide slot with no room under it, and a tall one whose neighbours shrink to 0.6.
 static const StackSizes WIDE = {400, 100, 0.5f, 14, 0};
 static const StackSizes TALL = {150, 140, 0.6f, 10, 0};
@@ -108,7 +108,7 @@ static void reach_dy(void) {
 }
 
 static void offsets_on_y(void) {
-	StackSizes c = OLD_CONSOLES;				// h 100, s 0.5, g 16, cap 26
+	StackSizes c = SAMPLE;						// h 100, s 0.5, g 16, cap 26
 	float first = 50 + 16 + 25, step = 50 + 16; // 91, then 66
 	StackItem a = Stack_item(&c, 5, 5);
 	assert(near(a.dy, 0, 1e-4f) && near(a.scale, 1, 1e-6f) && a.visible);
@@ -132,7 +132,7 @@ static void offsets_on_y(void) {
 }
 
 static void visibility(void) {
-	StackSizes c = OLD_CONSOLES;
+	StackSizes c = SAMPLE;
 	assert(!Stack_item(&c, 4, 0).visible && !Stack_item(&c, -4, 0).visible); // hidden from 4 on
 	assert(Stack_item(&c, 3.99f, 0).visible);
 	assert(near(Stack_item(&c, 3.5f, 0).d, 3.5f, 1e-6f) && near(Stack_item(&c, 0, 2).d, 2, 1e-6f));
@@ -144,7 +144,7 @@ static void selection_centre(void) {
 	// y = body/2 − cap/2 (dp from the body top), and its px on each screen (floor(v + 0.5))
 	assert(near(Stack_selectionY(280, 26), 127, 1e-4f));
 	assert(near(Stack_selectionY(280, 0), 140, 1e-4f));
-	StackSizes c = OLD_CONSOLES;
+	StackSizes c = SAMPLE;
 	assert(84 + px(Stack_selectionY(BRICK_BODY, c.cap), BRICK_PD) == 356); // Brick: 84 + 272
 	assert(56 + px(Stack_selectionY(SPS_BODY, c.cap), SPS_PD) == 341);	   // SPS: 56 + 285
 	StackSizes t = TALL;

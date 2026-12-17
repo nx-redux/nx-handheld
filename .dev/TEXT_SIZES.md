@@ -125,15 +125,17 @@ Sizes are the text's height in screen px (the TTF point size the font opens at).
 | 2026-12-16 | all | Home, Grid | Name line: name and reason | `TEXT_HOME_NAME`, `TEXT_HOME_REASON` (new) | none | 41 / 31 (Brick), 34 / 26 (Brick Pro), 31 / 23 (Smart Pro) | 16 and 12 sp through the UI scale, untuned |
 | 2026-12-16 | all | Home, Grid | Pinned games' caption, wide pins a row | `TEXT_HOME_PIN_NAME`, `TEXT_HOME_PIN_INFO`, `HOME_WIDE_PIN_COLS` removed | as above | none | the Grid's tiles show the picture alone (the name line names them) and its columns come from home_grid |
 | 2026-12-17 | all | Game lists and Home, Carousel | Caption, selected picture, stats strip, Continue card | `TEXT_CAROUSEL_GAME_NAME`, `TEXT_CAROUSEL_GAME_INFO`, `CAROUSEL_GAME_SEL_K`, `CAROUSEL_CAPTION_INFO_LINES`, `TEXT_HOME_STATS`, `TEXT_HOME_CONT_TITLE`, `TEXT_HOME_CONT_INFO` removed | as above | none | retired with the Carousel redesign: its cards and caption are sized in dp per layout profile (carousel_place.h, cutout_place.h), Home's stats are stat cards in its row; their earlier rows here and in the table below are history |
+| 2026-12-17 | all | Consoles, Collections and Tools, Carousel | Collection name, tool name, "N games", slot widths, gap between items | `TEXT_CAROUSEL_COUNT`, `TEXT_CAROUSEL_COLL_NAME`, `CAROUSEL_COLL_W_K`, `TEXT_CAROUSEL_TOOL`, `CAROUSEL_TOOL_W_K`, `CAROUSEL_ITEM_GAP_K` removed | as above | none | retired with the main-menu Carousel redesign: its items, names and counts are sized in dp × the content scale per layout profile (cutout_place.h); their earlier rows here and in the table below are history |
 
 Untuned devices keep their current sizes in each entry (what the UI scale gives
-them at Home's scale):
+them at Home's scale). Entries marked removed are gone from the code; their sizes
+are kept as history:
 
 | Entry | Brick Pro | Smart Pro |
 |---|---|---|
-| `TEXT_HOME_STATS` | 28 (tuned) | 26 (tuned) |
-| `TEXT_HOME_CONT_TITLE` | 28 (tuned) | 26 (tuned) |
-| `TEXT_HOME_CONT_INFO` | 28 (tuned) | 26 (tuned) |
+| `TEXT_HOME_STATS` (removed 2026-12-17) | 28 (tuned) | 26 (tuned) |
+| `TEXT_HOME_CONT_TITLE` (removed 2026-12-17) | 28 (tuned) | 26 (tuned) |
+| `TEXT_HOME_CONT_INFO` (removed 2026-12-17) | 28 (tuned) | 26 (tuned) |
 | `TEXT_HOME_NAME` | 34 | 31 |
 | `TEXT_HOME_REASON` | 26 | 23 |
 | `HOME_TOOL_ROWS` | 5 (tuned) | 5 (tuned) |
@@ -145,13 +147,13 @@ them at Home's scale):
 | `GRID_TOOLS_W_K` | 1.7× (as the Brick) | 1.7× (as the Brick) |
 | `GRID_GAMES_W_K` | 1.5× (as the Brick; two across set the width) | 2.25× (tuned) |
 | `GRID_GAME_COLS` | 2 (as the Brick) | 0 (as many as fit) |
-| `TEXT_CAROUSEL_COUNT` | 28 (tuned) | 26 (tuned) |
-| `TEXT_CAROUSEL_COLL_NAME` | 41 (tuned) | 0 |
-| `CAROUSEL_COLL_W_K` | 1.5× (as the Brick) | 1× |
-| `TEXT_CAROUSEL_TOOL` | 31 (tuned) | 0 |
-| `CAROUSEL_TOOL_W_K` | 1.5× (as the Brick) | 1× |
-| `CAROUSEL_ITEM_GAP_K` | 2× (as the Brick) | 1× |
-| `TEXT_CAROUSEL_GAME_NAME` | 34 (tuned) | 0 |
-| `TEXT_CAROUSEL_GAME_INFO` | 28 (tuned) | 26 (tuned) |
-| `CAROUSEL_GAME_SEL_K` | 1.4× (as the Brick) | 1× |
-| `CAROUSEL_CAPTION_INFO_LINES` | 2 (set with the Brick) | 1 |
+| `TEXT_CAROUSEL_COUNT` (removed 2026-12-17) | 28 (tuned) | 26 (tuned) |
+| `TEXT_CAROUSEL_COLL_NAME` (removed 2026-12-17) | 41 (tuned) | 0 |
+| `CAROUSEL_COLL_W_K` (removed 2026-12-17) | 1.5× (as the Brick) | 1× |
+| `TEXT_CAROUSEL_TOOL` (removed 2026-12-17) | 31 (tuned) | 0 |
+| `CAROUSEL_TOOL_W_K` (removed 2026-12-17) | 1.5× (as the Brick) | 1× |
+| `CAROUSEL_ITEM_GAP_K` (removed 2026-12-17) | 2× (as the Brick) | 1× |
+| `TEXT_CAROUSEL_GAME_NAME` (removed 2026-12-17) | 34 (tuned) | 0 |
+| `TEXT_CAROUSEL_GAME_INFO` (removed 2026-12-17) | 28 (tuned) | 26 (tuned) |
+| `CAROUSEL_GAME_SEL_K` (removed 2026-12-17) | 1.4× (as the Brick) | 1× |
+| `CAROUSEL_CAPTION_INFO_LINES` (removed 2026-12-17) | 2 (set with the Brick) | 1 |

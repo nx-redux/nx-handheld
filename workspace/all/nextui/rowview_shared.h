@@ -108,10 +108,11 @@ void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline);
 
 // The Consoles tab's controller art (Layouts > Consoles background): console e's pad fitted in box_w x box_h px,
-// centred on (cx, cy), scaled with its item, at Pad_alpha(d) (0.6 focused, gone a step away). Nothing for other kinds,
-// a console without a pad, or the setting off. Drawn just before the item's logo.
+// centred on (cx, cy), scaled with its item, at Pad_alpha(d) (0.6 focused, gone a step away) times the item's own
+// opacity item_a (0..1: the pad fades with its item). Nothing for other kinds, a console without a pad, or the setting
+// off. Drawn just before the item's logo.
 void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, int box_h, int cx, int cy, float scale,
-					 float d);
+					 float d, float item_a);
 // Console e's pad id (Pad_idForFolder), or NULL; for a stack's spacing.
 const char* RowView_padId(Entry* e, TileKind kind);
 // Consoles in sprite mode: its logo as a GPU sprite (the selection's crisp one once decoded, else the half/quarter level

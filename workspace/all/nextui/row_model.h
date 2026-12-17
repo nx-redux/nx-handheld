@@ -24,13 +24,14 @@ float Row_collNameFloor(float start_sp, float count_sp);
 float Row_collNameSp(float start_sp, float word_w, float avail, float count_sp);
 // A line step of `line` × the font size px, rounded.
 int Row_lineStep(int font_px, float line);
-// A Carousel slot's collection: a name of `lines` lines (clamped to 1..ROW_COLL_LINES) at line_h each, then gap, then
-// the count line's reserved count_h, as one group centred in a slot_h slot. The count line is reserved whether or not
-// it shows, so the name sits at the same y on every item (px; tops from the slot's top).
+// A Carousel slot's collection: a name of `lines` lines (clamped to 1..ROW_COLL_LINES) line_h apart in a font_h px
+// font, then gap, then the count line's reserved count_h, as one group centred in a slot_h slot. The name's block is
+// trimmed to its glyphs: (lines - 1) steps plus one font height, its first glyph box at its top. The count line is
+// reserved whether or not it shows, so the name sits at the same y on every item (px; tops from the slot's top).
 typedef struct {
 	int name_y, name_h, count_y, block_h;
 } RowCollText;
-RowCollText Row_collText(int slot_h, int lines, int line_h, int gap, int count_h);
+RowCollText Row_collText(int slot_h, int lines, int line_h, int font_h, int gap, int count_h);
 // Separable box blur of an 8-bit alpha buffer, `passes` times with radius r (in px). In place via tmp (same size).
 void Row_boxBlurAlpha(unsigned char* a, unsigned char* tmp, int w, int h, int r, int passes);
 

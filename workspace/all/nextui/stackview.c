@@ -709,7 +709,7 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 		if (it.d < 1.0f) { // the focused console's controller, centred on its logo and count, scaled with them
 			StackReach r = consoleReach(i, &at);
 			RowView_drawPad(screen, e, k, pad_w, pad_h, sg->g.cx, cy + Stack_round(Stack_padDy(&r) * it.scale * pd),
-							it.scale, it.d);
+							it.scale, it.d, alpha);
 		}
 		drawItem(screen, sg, e, k, &it, alpha, i == sel);
 		RowView_drawItemCount(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, alpha, i == sel);

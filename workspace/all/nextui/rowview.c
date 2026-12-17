@@ -617,10 +617,11 @@ static int countLineH(void) {
 // A slot's name as its item draws it in the full-size slot (px), bold, on at most two balanced lines (the last
 // ellipsized when they don't fit): a logo-less console's (CUT_LOGO_NAME_DP x k, CUT_SLOT_TEXT_PAD each side), a
 // tool's (Cut_toolNameDp, its tiles' two lines when it has them) or a collection's (Cut_collNameDp, then the count
-// line every item reserves under it, so a count arriving never moves the name).
+// line every item reserves under it, so a count arriving never moves the name). Its block is trimmed to the glyphs:
+// (n - 1) steps plus the font's height, line i's glyph box at i steps under its top.
 typedef struct {
-	int px, step, avail; // the font, its line step and a line's room
-	int n;				 // lines (0: no name)
+	int px, step, fh, avail; // the font, its line step, its height and a line's room
+	int n;					 // lines (0: no name)
 	char l[2][256];
 	int widest;		  // the widest line as drawn, a line that overflows avail ellipsized
 	RowCollText coll; // a collection's name and count line, one group centred in the slot
@@ -676,6 +677,7 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 	v.step = Row_lineStep(v.px, CUT_NAME_LINE);
 	v.avail = w - 2 * pad;
 	TTF_Font* f = UIFont_getPx(v.px, true);
+	v.fh = f ? TTF_FontHeight(f) : 0;
 	v.n = f ? Cut_balancedLines(text, v.avail, textMeasure, f, v.l) : 0;
 	for (int i = 0; i < v.n; i++) {
 		int lw = textW(f, v.l[i]);
@@ -687,7 +689,7 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 		v.widest = lw > v.widest ? lw : v.widest;
 	}
 	if (kind == TILE_COLLECTION) // fonts after the name's own: a font is only good until the next fetch
-		v.coll = Row_collText(h, v.n, v.step, dpToPx(CUT_COUNT_UNDER_NAME), countLineH());
+		v.coll = Row_collText(h, v.n, v.step, v.fh, dpToPx(CUT_COUNT_UNDER_NAME), countLineH());
 	int i = slot_name_next;
 	slot_name_next = (slot_name_next + 1) % SLOT_NAME_SLOTS;
 	snprintf(slot_names[i].name, sizeof(slot_names[i].name), "%s", name);
@@ -697,12 +699,17 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 	return &slot_names[i].v;
 }
 
-// A slot name's lines onto s from top, each centred, in grey level `grey`.
+// A slot name's block height (px): its trimmed lines, 0 without a name.
+static int slotNameH(const SlotName* nm) {
+	return nm->n ? (nm->n - 1) * nm->step + nm->fh : 0;
+}
+
+// A slot name's lines onto s, its block's top at top (line i's glyph box at top + i steps), each centred, in grey
+// level `grey`.
 static void drawSlotName(SDL_Surface* s, const SlotName* nm, int top, Uint8 grey) {
 	TTF_Font* f = UIFont_getPx(nm->px, true);
 	for (int i = 0; i < nm->n; i++)
-		Tiles_textBlockStep(s, f, nm->l[i], s->w / 2, top + i * nm->step, nm->avail, 1, false, grey, 255, false,
-							nm->step);
+		Tiles_textBlockStep(s, f, nm->l[i], s->w / 2, top + i * nm->step, nm->avail, 1, false, grey, 255, false, 0);
 }
 
 // A Horizontal Tools or Collections item's width at full size (dp), as it draws: the wider of a tool's icon and its
@@ -801,7 +808,7 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 			break;
 		// no logo: its name, centred
 		const SlotName* nm = slotName(g, name, kind);
-		drawSlotName(s, nm, (h - nm->n * nm->step) / 2, v);
+		drawSlotName(s, nm, (h - slotNameH(nm)) / 2, v);
 		break;
 	}
 	case TILE_TOOL: {
@@ -810,7 +817,7 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 		const char* file = toolIconFile(e, name);
 		SDL_Surface* icon = file ? MenuArt_get(file, icon_px, icon_px) : NULL;
 		const SlotName* nm = slotName(g, name, kind);
-		int th = nm->n * nm->step;
+		int th = slotNameH(nm);
 		int gap = icon && th > 0 ? dpToPx(CUT_TOOL_ICON_GAP * k) : 0;
 		int y = (h - ((icon ? icon->h : 0) + gap + th)) / 2;
 		if (icon) {
@@ -832,16 +839,18 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 		if (!f)
 			break;
 		char l[2][256];
-		int n = Cut_balancedLines(name, max_w, textMeasure, f, l);
-		if (n < 2 || textW(f, l[1]) <= max_w) { // balanced, as every slot name
+		int n = Cut_balancedLines(name, max_w, textMeasure, f, l), fh = TTF_FontHeight(f);
+		if (n < 2 || textW(f, l[1]) <= max_w) { // balanced, as every slot name; trimmed as slotNameH
+			int th = n ? (n - 1) * step + fh : 0;
 			for (int i = 0; i < n; i++)
-				Tiles_textBlockStep(s, f, l[i], w / 2, (h - n * step) / 2 + i * step, max_w, 1, false, 255, 255, false,
-									step);
+				Tiles_textBlockStep(s, f, l[i], w / 2, (h - th) / 2 + i * step, max_w, 1, false, 255, 255, false, 0);
 			break;
 		}
-		// longer than two lines: the breaker balances two at most, so the name wraps greedily over three
+		// longer than two lines: the breaker balances two at most, so the name wraps greedily over three, each line's
+		// glyphs centred in a step (lead (step - fh) / 2): taken back off so the trimmed block is the one centred
 		int th = Tiles_textBlockStep(NULL, f, name, w / 2, 0, max_w, 3, false, 255, 255, false, step);
-		Tiles_textBlockStep(s, f, name, w / 2, (h - th) / 2, max_w, 3, false, 255, 255, false, step);
+		th += fh - step;
+		Tiles_textBlockStep(s, f, name, w / 2, (h - th) / 2 - (step - fh) / 2, max_w, 3, false, 255, 255, false, step);
 		break;
 	}
 	}
@@ -1210,7 +1219,11 @@ bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 	if (selected) {	  // the crisp one once it lands (asked for here, first in line); the level until then
 		bool pending;
 		if (MenuArt_peek(file, g->full_w, g->full_h, &pending)) {
+			// the selection's texture whatever the frame's upload cap (a stack's caller doesn't set draw_selected)
+			bool was = draw_selected;
+			draw_selected = true;
 			blitCentred(screen, slotItem(g, e, kind, false), cx, cy, scale, a, 255);
+			draw_selected = was;
 			return true;
 		}
 		if (pending)
@@ -1503,13 +1516,14 @@ static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side) {
 		// the frame that first shows them
 		char logo[MAX_PATH];
 		bool pending = false;
-		LogoMip* m = k == TILE_LOGO && entryLogoFile(e, logo, sizeof(logo)) ? logoMip(logo, &pending) : NULL;
+		const char* file = k == TILE_LOGO ? entryLogoFile(e, logo, sizeof(logo)) : NULL;
+		LogoMip* m = file ? logoMip(file, &pending) : NULL;
 		if (m) {
 			PLAT_textureForSurface(m->level);
 			if (m->small)
 				PLAT_textureForSurface(m->small);
-		} else if (!pending && !side) {
-			prefetchTexture(slotItem(g, e, k, false), !ContextMenu_isOpen()); // a logo-less console's name slot
+		} else if (!file && !side) { // a logo-less console's name slot (a logo still decoding, or failed, has none)
+			prefetchTexture(slotItem(g, e, k, false), !ContextMenu_isOpen());
 		}
 	} else {
 		// Collections and Tools draw as GPU sprites outside a context menu (their full slot, scaled by the GPU at rest
@@ -1571,8 +1585,8 @@ void RowView_prefetchPad(Entry* e, TileKind kind, int box_w, int box_h) {
 }
 
 void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, int box_h, int cx, int cy, float scale,
-					 float d) {
-	float a = Pad_alpha(d);
+					 float d, float item_a) {
+	float a = Pad_alpha(d) * item_a;
 	const char* id = a > 0 ? RowView_padId(e, kind) : NULL;
 	if (!id)
 		return;
@@ -2789,7 +2803,7 @@ static void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float
 		float d = fabsf((float)i - pos);
 		int cx = g.cx + dpToPx(it.dx);
 		if (kind == ROW_BACKDROP_LOGO) // the focused console's controller, under its logo
-			RowView_drawPad(screen, e, k, pad_w, pad_h, cx, g.cy, it.scale, d);
+			RowView_drawPad(screen, e, k, pad_w, pad_h, cx, g.cy, it.scale, d, it.alpha);
 		draw_selected = i == sel;
 		drawBackdropItem(screen, &g, e, k, cx, g.cy, it.scale, it.alpha, d);
 		drawItemCount(screen, &g, e, k, cx, g.cy, it.scale, it.alpha);

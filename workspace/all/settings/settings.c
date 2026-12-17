@@ -662,13 +662,13 @@ static bool layouts_tab_shown(int cat) {
 										 : CFG_getShowTools();
 }
 
-/* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; Home's layout
-   label named after its layout (GRID, LIST or CAROUSEL; none for Minimal) over Art type for Grid, List art for List,
-   or Orientation, Art type and Backdrop for Carousel; a tab's Orientation and its CAROUSEL label only while it is a
-   Carousel; the game lists' layout label named after their layout (CAROUSEL or LIST; none for Grid and Minimal, which
-   have no options) over its rows (Orientation, Art type and Backdrop for Carousel, List art for List); the hint rows
-   while Button hints is Show. Each row sits under the row that shows it and a page's selection is a visible index, so
-   a row that appears or disappears under the row being cycled leaves the highlight on that row. */
+/* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; Home's layout label
+   named after its layout (GRID, LIST or CAROUSEL; none for Minimal) over Art type for Grid, List art for List, or
+   Orientation, Art type and Backdrop for Carousel; the Consoles tab's Orientation and its CAROUSEL label only while it
+   is a Carousel; the game lists' layout label named after their layout (CAROUSEL or LIST; none for Grid and Minimal,
+   which have no options) over its rows (Orientation, Art type and Backdrop for Carousel, List art for List); the hint
+   rows while Button hints is Show. Each row sits under the row that shows it and a page's selection is a visible index,
+   so a row that appears or disappears under the row being cycled leaves the highlight on that row. */
 static void sync_layouts_rows(void) {
 	if (!layouts_home_page.items)
 		return; // the pages are being built

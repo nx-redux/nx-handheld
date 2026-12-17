@@ -26,10 +26,10 @@ int Row_lineStep(int font_px, float line) {
 	return (int)floorf(font_px * line + 0.5f);
 }
 
-RowCollText Row_collText(int slot_h, int lines, int line_h, int gap, int count_h) {
+RowCollText Row_collText(int slot_h, int lines, int line_h, int font_h, int gap, int count_h) {
 	lines = lines < 1 ? 1 : (lines > ROW_COLL_LINES ? ROW_COLL_LINES : lines);
 	RowCollText t;
-	t.name_h = lines * line_h;
+	t.name_h = (lines - 1) * line_h + font_h;
 	t.block_h = t.name_h + gap + count_h;
 	t.name_y = (slot_h - t.block_h) / 2;
 	t.count_y = t.name_y + t.name_h + gap;
