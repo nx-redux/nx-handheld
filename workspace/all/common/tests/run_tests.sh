@@ -74,6 +74,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_minimal_body .
 /tmp/nx_test_minimal_body
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_carousel_place ../../nextui/carousel_place.c test_carousel_place.c -lm
 /tmp/nx_test_carousel_place
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_carousel_caption ../../nextui/carousel_caption.c ../../nextui/gameinfo_text.c test_carousel_caption.c
+/tmp/nx_test_carousel_caption
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_trigger_jump test_trigger_jump.c
 /tmp/nx_test_trigger_jump
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_scroll_fade test_scroll_fade.c
