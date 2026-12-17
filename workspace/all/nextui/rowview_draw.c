@@ -86,33 +86,22 @@ static SDL_Surface* stretchScratch(int w, int h) {
 // GPU sprite mode (RowView_beginSprites): the Consoles row's and the game lists' Carousel and Backdrop rows' pictures
 // go to the GPU as sprites (PLAT_spriteAdd) instead of being blended into the screen, so a slide neither blends them
 // on the CPU nor re-uploads the screen.
-bool sprite_mode = false;
+// The frame's sprite state (CarFrame): selected while the item drawn is the selection (its crisp logo, its texture
+// past the upload cap); waiting when a picture was left for a later frame's upload, or a Consoles logo or controller
+// was still on the art loader's thread in the last render: redraw until it lands. A frame that draws no sprites keeps
+// the last sprite frame's waiting and uploads.
+CarFrame rv_frame = {0};
 bool sprites_used = false;
-bool draw_selected = false; // the item RowView_render is drawing is the selection (its crisp logo)
 // The main-menu item being drawn: its mark's colour mod (white: as composed), RowView_setMarkLit
 SDL_Color mark_tint = {255, 255, 255, 255};
-// a Consoles logo or controller was still on the art loader's thread in the last render: redraw until it lands
-bool art_waiting = false;
-
-// Pictures given their texture this frame (sprite mode): one a frame at most, past the selection's. An upload costs
-// ~3-5 ms on the Brick, and a held D-pad lands several box arts or screenshots from the art thread at once: past the
-// first, each shows a frame or two later (art_waiting keeps the redraws).
-static int frame_uploads = 0;
 
 void RowView_beginSprites(bool on) {
-	sprite_mode = on;
 	if (on) {
 		sprites_used = true;
-		art_waiting = false;
-		frame_uploads = 0;
+		CarFrame_begin(&rv_frame, true);
+	} else {
+		rv_frame.sprites = false;
 	}
-}
-
-bool uploadAllowed(SDL_Surface* s, bool selected) {
-	if (CarDraw_uploadAllowed(s, selected, &frame_uploads))
-		return true;
-	art_waiting = true;
-	return false;
 }
 
 // A surface built ahead, and in sprite mode its texture too (between frames, not in the frame that first shows it)
@@ -152,8 +141,8 @@ void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor,
 	SDL_Rect r = {cx - w / 2, cy - h / 2, w, h};
 	// sprite mode: the GPU draws it, scaled (linear) and blended over the screen, clipped as the screen is (the body
 	// under it is black, or a Backdrop game list's picture)
-	if (sprite_mode) {
-		if (uploadAllowed(s, draw_selected))
+	if (rv_frame.sprites) {
+		if (CarFrame_allow(&rv_frame, s))
 			surfaceSprite(dst, s, NULL, r, a);
 		return;
 	}
@@ -192,12 +181,12 @@ void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor,
 	SDL_SetSurfaceBlendMode(s, bm);
 }
 
-// An item drawn from its two rest-size surfaces: 1:1 at a rest size, else the centre one scaled. In sprite mode the
+// An item drawn from its two rest-size surfaces: 1:1 at a rest size, else the centre one scaled. As sprites the
 // full surface scaled by the GPU, at rest too (no side copy to make and upload: a Backdrop row's neighbours are at
 // half size, where the GPU's linear filter averages as an area scale would).
 void drawRested(SDL_Surface* screen, SDL_Surface* (*get)(const RowGeo*, Entry*, TileKind, bool),
-				const RowGeo* g, Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a) {
-	if (sprite_mode)
+				const RowGeo* g, Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a, bool sprites) {
+	if (sprites)
 		blitCentred(screen, get(g, e, kind, false), cx, cy, s, a, 255);
 	else if (fabsf(s - g->sz.scale) < SCALE_EPS)
 		blitCentred(screen, get(g, e, kind, true), cx, cy, 1.0f, a, 255);
@@ -247,10 +236,4 @@ void RowView_setMarkLit(TileKind kind, float d) {
 		ch[i] = (Uint8)(c > 255 ? 255 : c);
 	}
 	mark_tint = (SDL_Color){ch[0], ch[1], ch[2], 255};
-}
-
-void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, bool selected) {
-	draw_selected = selected;
-	blitCentred(dst, s, cx, cy, factor, a, 255);
-	draw_selected = false;
 }

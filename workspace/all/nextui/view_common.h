@@ -11,6 +11,7 @@
 #include "sdl.h"
 #include "types.h"
 #include "utils.h"
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
@@ -56,6 +57,11 @@ static inline bool tweenTick(Tween* t, Uint32 ms) {
 
 static inline float pxPerDp(void) {
 	return FIXED_SCALE * 30.0f / 42.0f;
+}
+
+// dp as px, rounded half up: floored, so below -0.5 px it rounds down where a cast toward zero would round up.
+static inline int View_dpPx(float dp) {
+	return (int)floorf(dp * pxPerDp() + 0.5f);
 }
 
 static inline float pxPerSp(void) {

@@ -2,9 +2,9 @@
 #define CAROUSEL_DRAW_H
 
 // The Carousel's drawing pieces every Carousel shares (the game lists' row first): its text's line heights, its
-// caption composed once into a surface, the side edge fades, the 1-px fade strips and the black texture its sprites
-// stretch, and the two eases that run beside a row's slide (a card lighting up as the selection reaches it, the
-// caption's glide to a new height).
+// caption composed once into a surface, a sprite frame's upload cap, a game card's ink edge, the side edge fades, the
+// 1-px fade strips and the black texture its sprites stretch, and the two eases that run beside a row's slide (a card
+// lighting up as the selection reaches it, the caption's glide to a new height).
 
 #include "carousel_caption.h"
 #include "sdl.h"
@@ -60,11 +60,24 @@ void CarDraw_captionRefreshed(CarCaptionWait* w);
 // one is counted as it is asked).
 bool CarDraw_captionOwed(CarCaptionWait* w);
 
-// Whether s may get its texture in this sprite frame: it has one, it is the selection's, or none other has been made
-// this frame (*uploads counts them, reset by the caller each frame). An upload costs ~3-5 ms on the Brick, and a held
-// D-pad lands several pictures from the art thread at once: past the first, each shows a frame or two later (the
-// caller keeps the redraws coming while one waits).
-bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads);
+// One sprite frame's bookkeeping: whether it draws sprites, the selection's texture always allowed (selected: set
+// while the selection's item or caption is drawn), how many other textures it made (uploads, at most one), and whether
+// one waited (the caller keeps the redraws coming). An upload costs ~3-5 ms on the Brick, and a held D-pad lands
+// several pictures from the art thread at once: past the first, each shows a frame or two later.
+typedef struct {
+	bool sprites, selected, waiting;
+	int uploads;
+} CarFrame;
+// A frame starts: sprites or not, no upload made, none waiting (selected is the drawing code's, set and cleared
+// around each item).
+void CarFrame_begin(CarFrame* f, bool sprites);
+// Whether s may get its texture this frame: it has one, it is the selection's, or none other has been made (counted);
+// else waiting is set.
+bool CarFrame_allow(CarFrame* f, SDL_Surface* s);
+
+// A game card's ink edge at w x h px (Tiles_inkEdgeOverlay), one kept and made again at another size. NULL: no memory
+// (a later call tries again). Owned here: freed by CarDraw_quit.
+SDL_Surface* CarDraw_inkEdge(int w, int h);
 
 // The edge fades: CAR_EDGE_FADE_DP (CarDraw_edgeFadeW px) at the left and / or right screen edge over rows
 // [top, top + h) px, fading what is drawn there into the ground under it: a black gradient (transparent inside), or
@@ -74,7 +87,7 @@ int CarDraw_edgeFadeW(int screen_w);
 void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites);
 
 // A 1-px strip (1 x len vertical, len x 1 horizontal) of black at a per-pixel alpha, kept as a surface and its
-// texture: made again only when the alpha table's key or its length changes.
+// texture: made again when its key, length or orientation changes.
 typedef struct {
 	SDL_Surface* s;
 	int len;
@@ -107,7 +120,7 @@ typedef struct {
 void CarGlide_to(CarGlide* g, float target, bool snap);
 float CarGlide_value(const CarGlide* g);
 
-// Free the kept captions, the fades and the black texture.
+// Free the kept captions, the fades, the ink edge and the black texture.
 void CarDraw_quit(void);
 
 #endif

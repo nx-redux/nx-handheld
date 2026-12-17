@@ -34,8 +34,8 @@
 // A console's controller box under its logo (px), from the slot in dp so it rounds once.
 void rowPadBox(const RowGeo* g, int* w, int* h) {
 	CutPadBox b = Cut_padBox(g->sz.h);
-	*w = dpToPx(b.w);
-	*h = dpToPx(b.h);
+	*w = View_dpPx(b.w);
+	*h = View_dpPx(b.h);
 }
 
 // A console row's logo file (its own .media/logo.png, else its folder's bundled one), or NULL.
@@ -73,7 +73,7 @@ static int textMeasure(const char* text, void* ctx) {
 
 // The "N games" line's height (px): CUT_COUNT_DP regular, the size every count is rendered at.
 static int countLineH(void) {
-	TTF_Font* f = UIFont_getPx(dpToPx(CUT_COUNT_DP), false);
+	TTF_Font* f = UIFont_getPx(View_dpPx(CUT_COUNT_DP), false);
 	return f ? TTF_FontHeight(f) : 0;
 }
 
@@ -119,7 +119,7 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 	SlotName v;
 	memset(&v, 0, sizeof(v));
 	float slot_w = w / pd, size;
-	int pad = dpToPx(CUT_NAME_PAD);
+	int pad = View_dpPx(CUT_NAME_PAD);
 	const char* text = name;
 	if (kind == TILE_TOOL) {
 		size = Cut_toolNameDp(slot_w, g->k);
@@ -129,14 +129,14 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 	} else if (kind == TILE_COLLECTION) {
 		// the largest size (from 30 dp x k) its longest word fits at whole, so no word breaks inside
 		char word[256];
-		TTF_Font* f = UIFont_getPx(dpToPx(CUT_COLL_NAME_DP * g->k), true);
+		TTF_Font* f = UIFont_getPx(View_dpPx(CUT_COLL_NAME_DP * g->k), true);
 		Tiles_longestWord(f, name, word, sizeof(word));
 		size = Cut_collNameDp(textW(f, word) / pd, slot_w - 2 * CUT_NAME_PAD, g->k);
 	} else {
 		size = CUT_LOGO_NAME_DP * g->k;
-		pad = dpToPx(CUT_SLOT_TEXT_PAD);
+		pad = View_dpPx(CUT_SLOT_TEXT_PAD);
 	}
-	v.px = dpToPx(size);
+	v.px = View_dpPx(size);
 	v.step = Row_lineStep(v.px, CUT_NAME_LINE);
 	v.avail = w - 2 * pad;
 	TTF_Font* f = UIFont_getPx(v.px, true);
@@ -152,7 +152,7 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 		v.widest = lw > v.widest ? lw : v.widest;
 	}
 	if (kind == TILE_COLLECTION) // fonts after the name's own: a font is only good until the next fetch
-		v.coll = Row_collText(h, v.n, v.step, v.fh, dpToPx(CUT_COUNT_UNDER_NAME), countLineH());
+		v.coll = Row_collText(h, v.n, v.step, v.fh, View_dpPx(CUT_COUNT_UNDER_NAME), countLineH());
 	int i = slot_name_next;
 	slot_name_next = (slot_name_next + 1) % SLOT_NAME_SLOTS;
 	snprintf(slot_names[i].name, sizeof(slot_names[i].name), "%s", name);
@@ -188,7 +188,7 @@ static float slotContentDp(const RowGeo* g, Entry* e, TileKind tk) {
 		return Cut_contentW(CUT_TOOL_ICON_DP * g->k, name, slot_w);
 	char most[32];
 	GameInfo_gamesLabel(999, most, sizeof(most));
-	return Cut_contentW(name, textW(UIFont_getPx(dpToPx(CUT_COUNT_DP), false), most) / pd, slot_w);
+	return Cut_contentW(name, textW(UIFont_getPx(View_dpPx(CUT_COUNT_DP), false), most) / pd, slot_w);
 }
 
 // The slots' widths (dp) per index of the current list, worked out on first sight: Cut_dx reads every slot up to an
@@ -276,12 +276,12 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 	}
 	case TILE_TOOL: {
 		// the icon, the gap and the name centred as one group: a one-line name's icon sits lower
-		int icon_px = dpToPx(CUT_TOOL_ICON_DP * k);
+		int icon_px = View_dpPx(CUT_TOOL_ICON_DP * k);
 		const char* file = toolIconFile(e, name);
 		SDL_Surface* icon = file ? MenuArt_get(file, icon_px, icon_px) : NULL;
 		const SlotName* nm = slotName(g, name, kind);
 		int th = slotNameH(nm);
-		int gap = icon && th > 0 ? dpToPx(CUT_TOOL_ICON_GAP * k) : 0;
+		int gap = icon && th > 0 ? View_dpPx(CUT_TOOL_ICON_GAP * k) : 0;
 		int y = (h - ((icon ? icon->h : 0) + gap + th)) / 2;
 		if (icon) {
 			SDL_BlitSurface(icon, NULL, s, &(SDL_Rect){(w - icon->w) / 2, y, icon->w, icon->h});
@@ -296,8 +296,8 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 		break;
 	}
 	default: { // a game or a folder in a slot row (unusual): its name, on up to three lines
-		int px = dpToPx(CUT_TOOL_NAME_DP * k), step = Row_lineStep(px, CUT_NAME_LINE);
-		int max_w = w - 2 * dpToPx(CUT_SLOT_TEXT_PAD);
+		int px = View_dpPx(CUT_TOOL_NAME_DP * k), step = Row_lineStep(px, CUT_NAME_LINE);
+		int max_w = w - 2 * View_dpPx(CUT_SLOT_TEXT_PAD);
 		TTF_Font* f = UIFont_getPx(px, true);
 		if (!f)
 			break;
@@ -335,26 +335,13 @@ static SDL_Surface* slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side
 			if (entryLogoFile(e, logo, sizeof(logo)))
 				MenuArt_peek(logo, g->full_w, g->full_h, &pending);
 			if (pending) {
-				art_waiting = true;
+				rv_frame.waiting = true;
 				return NULL;
 			}
 		}
 		full = itemStore(key, buildSlot(g, e, kind));
 	}
 	return side ? sideCopy(key, full, g->sz.scale) : full;
-}
-
-///////////////////////////////////////
-// Drawing the row
-
-// A main-menu slot d items from the row's position, its mark lighting up as it reaches the selection.
-static void drawBackdropItem(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy,
-							 float scale, float alpha, float d) {
-	Uint8 a8 = (Uint8)(alpha * 255.0f + 0.5f);
-	RowView_setMarkLit(kind, d);
-	if (!RowView_drawConsoleLogo(screen, g, e, kind, cx, cy, scale, a8, draw_selected)) // else a GPU sprite
-		drawRested(screen, slotItem, g, e, kind, scale, cx, cy, a8);
-	RowView_setMarkLit(kind, -1.0f);
 }
 
 ///////////////////////////////////////
@@ -397,7 +384,7 @@ static LogoMip* logoMip(const char* file, bool* pending) {
 	if (!level && !failed) {
 		ArtLoader_request(file, 0, 0, 0);
 		*pending = true;
-		art_waiting = true;
+		rv_frame.waiting = true;
 		return NULL;
 	}
 	LogoMip* m = &mips[0];
@@ -464,9 +451,12 @@ float RowView_logoAspect(Entry* e, TileKind kind) {
 	return m->level->h > 0 ? (float)m->level->w / m->level->h : 0.0f;
 }
 
-bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-							 Uint8 a, bool selected) {
-	if (!sprite_mode || g->kind != ROW_BACKDROP_LOGO || kind != TILE_LOGO)
+// Consoles as sprites: its logo as a GPU sprite (the selection's crisp one once decoded, else the half/quarter level
+// scaled by the GPU). False when it is not that case: the caller draws the slot item. The selection's (selected, with
+// rv_frame.selected set) is given its texture whatever the frame's upload cap.
+static bool drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
+							Uint8 a, bool selected) {
+	if (!rv_frame.sprites || g->kind != ROW_BACKDROP_LOGO || kind != TILE_LOGO)
 		return false;
 	char logo[MAX_PATH];
 	const char* file = entryLogoFile(e, logo, sizeof(logo));
@@ -475,15 +465,11 @@ bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 	if (selected) {	  // the crisp one once it lands (asked for here, first in line); the level until then
 		bool pending;
 		if (MenuArt_peek(file, g->full_w, g->full_h, &pending)) {
-			// the selection's texture whatever the frame's upload cap (a stack's caller doesn't set draw_selected)
-			bool was = draw_selected;
-			draw_selected = true;
 			blitCentred(screen, slotItem(g, e, kind, false), cx, cy, scale, a, 255);
-			draw_selected = was;
 			return true;
 		}
 		if (pending)
-			art_waiting = true;
+			rv_frame.waiting = true;
 	}
 	bool pending;
 	LogoMip* m = logoMip(file, &pending);
@@ -518,7 +504,7 @@ static SDL_Surface* itemCountSurface(const char* text) {
 	if (!text || !text[0])
 		return NULL;
 	SDL_Color ink = UI_getListTextColor(false);
-	int px = dpToPx(CUT_COUNT_DP);
+	int px = View_dpPx(CUT_COUNT_DP);
 	char key[sizeof(item_counts[0].key)];
 	snprintf(key, sizeof(key), "%d|%02x%02x%02x|%s", px, ink.r, ink.g, ink.b, text);
 	int victim = 0;
@@ -594,7 +580,7 @@ static void drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKi
 static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side) {
 	if (g->kind == ROW_BACKDROP_LOGO) {
 		// Consoles draws as GPU sprites (RowView_beginSprites): its logos are the level and its half scaled by the
-		// GPU (RowView_drawConsoleLogo), so no slot or side copy; their textures are made here, between frames, not in
+		// GPU (drawConsoleLogo), so no slot or side copy; their textures are made here, between frames, not in
 		// the frame that first shows them
 		char logo[MAX_PATH];
 		bool pending = false;
@@ -651,7 +637,7 @@ void RowView_warmConsoleArt(int slot_w, int slot_h, int pad_w, int pad_h, int se
 			char logo[MAX_PATH];
 			if (entryLogoFile(e, logo, sizeof(logo))) {
 				if (!logoMipHas(logo))
-					ArtLoader_request(logo, 0, 0, 2 * d + 1);	  // the level (RowView_drawConsoleLogo)
+					ArtLoader_request(logo, 0, 0, 2 * d + 1);	  // the level (drawConsoleLogo)
 				if (d == 0 && !MenuArt_has(logo, slot_w, slot_h)) // and the selection's crisp one
 					ArtLoader_request(logo, slot_w, slot_h, 0);
 			}
@@ -679,7 +665,7 @@ void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, in
 	if (s)
 		blitCentred(screen, s, cx, cy, scale, (Uint8)(a * 255.0f + 0.5f), 255);
 	else if (ControllerArt_pending())
-		art_waiting = true;
+		rv_frame.waiting = true;
 }
 
 ///////////////////////////////////////
@@ -722,13 +708,13 @@ void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, i
 		Entry* e = top->entries->items[i];
 		TileKind k = kindFor(i, e);
 		float d = fabsf((float)i - pos);
-		int cx = g.cx + dpToPx(it.dx);
+		int cx = g.cx + View_dpPx(it.dx);
 		if (kind == ROW_BACKDROP_LOGO) // the focused console's controller, under its logo
 			RowView_drawPad(screen, e, k, pad_w, pad_h, cx, g.cy, it.scale, d, it.alpha);
-		draw_selected = i == sel;
-		drawBackdropItem(screen, &g, e, k, cx, g.cy, it.scale, it.alpha, d);
+		rv_frame.selected = i == sel;
+		RowView_drawSlot(screen, &g, e, k, cx, g.cy, it.scale, it.alpha, d, i == sel, rv_frame.sprites);
 		drawItemCount(screen, &g, e, k, cx, g.cy, it.scale, it.alpha);
-		draw_selected = false;
+		rv_frame.selected = false;
 	}
 }
 
@@ -770,8 +756,16 @@ bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 ///////////////////////////////////////
 // Shared with the Vertical orientation (rowview_shared.h)
 
-SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
-	return slotItem(g, e, kind, side);
+void RowView_drawSlot(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
+					  float alpha, float d, bool selected, bool sprites) {
+	Uint8 a8 = (Uint8)(alpha * 255.0f + 0.5f);
+	bool was = rv_frame.selected; // the row keeps it set for the item's count drawn next
+	rv_frame.selected = selected;
+	RowView_setMarkLit(kind, d);
+	if (!drawConsoleLogo(screen, g, e, kind, cx, cy, scale, a8, selected)) // else a GPU sprite
+		drawRested(screen, slotItem, g, e, kind, scale, cx, cy, a8, sprites);
+	RowView_setMarkLit(kind, -1.0f);
+	rv_frame.selected = was;
 }
 
 void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
@@ -780,7 +774,7 @@ void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
 
 void RowView_drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
 						   float alpha, bool selected) {
-	draw_selected = selected;
+	rv_frame.selected = selected;
 	drawItemCount(screen, g, e, kind, cx, cy, scale, alpha);
-	draw_selected = false;
+	rv_frame.selected = false;
 }

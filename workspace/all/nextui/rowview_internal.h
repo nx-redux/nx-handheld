@@ -15,22 +15,22 @@
 #define ITEM_KEY (2 * MAX_PATH + 96) // the path and the drawn name both fit
 
 // rowview_draw.c
-extern bool sprite_mode;
+extern CarFrame rv_frame;
 extern bool sprites_used;
-extern bool draw_selected;
 extern SDL_Color mark_tint;
-extern bool art_waiting;
 extern SDL_Surface* stretch_scratch;
 SDL_Surface* newSurface(int w, int h, bool white_ground);
 void overRect(SDL_Surface* s, int x, int y, int w, int h, Uint8 grey, Uint8 alpha);
-bool uploadAllowed(SDL_Surface* s, bool selected);
 void prefetchTexture(SDL_Surface* s, bool sprites);
 Uint8 spriteAlpha(int a);
 void surfaceSprite(SDL_Surface* screen, SDL_Surface* s, const SDL_Rect* src, SDL_Rect r, int a);
 void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, Uint8 c);
 void drawRested(SDL_Surface* screen, SDL_Surface* (*get)(const RowGeo*, Entry*, TileKind, bool), const RowGeo* g,
-				Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a);
+				Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a, bool sprites);
 void drawTileSurface(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a);
+// The main-menu marks drawn next in the ink easing to the Main color, lerp(ink, accent, 1 - d) by their distance d from
+// the position; a game's or a folder's name (the Tools listing) in the ink (d < 0: as composed).
+void RowView_setMarkLit(TileKind kind, float d);
 
 // rowview_items.c
 extern SDL_Surface* ph_shadow;
@@ -80,7 +80,6 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k);
 
 // rowview.c
-int dpToPx(float dp);
 int textW(TTF_Font* f, const char* t);
 CutMenuSlot menuSlot(RowKind kind);
 TileKind kindFor(int index, Entry* e);

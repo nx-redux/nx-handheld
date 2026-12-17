@@ -340,26 +340,6 @@ static int itemCy(const StackGeo* sg, const StackItem* it) {
 ///////////////////////////////////////
 // Drawing
 
-// A frameless slot from its two rest-size surfaces: the neighbour's 1:1 at that size, else the selected one's scaled,
-// at alpha. The selection's (selected) is given its texture whatever the frame's upload cap.
-static void drawItem(SDL_Surface* screen, const StackGeo* sg, Entry* e, TileKind kind, const StackItem* it, float alpha,
-					 bool selected) {
-	int cy = itemCy(sg, it);
-	Uint8 a = (Uint8)(alpha * 255.0f + 0.5f);
-	if (a == 0)
-		return;
-	RowView_setMarkLit(kind, it->d);															   // the mark in the Main color as it reaches the selection
-	if (!RowView_drawConsoleLogo(screen, &sg->g, e, kind, sg->g.cx, cy, it->scale, a, selected)) { // else a GPU sprite
-		if (!ContextMenu_isOpen())																   // GPU sprites (every frameless stack): the full surface, scaled by the GPU
-			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, false), sg->g.cx, cy, it->scale, a, selected);
-		else if (fabsf(it->scale - sg->ss.scale) < SCALE_EPS)
-			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, true), sg->g.cx, cy, 1.0f, a, selected);
-		else
-			RowView_blitItem(screen, RowView_slotItem(&sg->g, e, kind, false), sg->g.cx, cy, it->scale, a, selected);
-	}
-	RowView_setMarkLit(kind, -1.0f);
-}
-
 // The 20 dp fade to the black ground at the visible area's top and bottom, row by row. Across the screen's whole width
 // at the body's edges (a game list's caption fades with its items); grown into a hidden page title's row or hint bar,
 // only across the stack's column, so it never dims the status group. Over the Backdrop picture the items fade into it
@@ -624,7 +604,7 @@ static void drawGameStack(SDL_Surface* screen, StackGeo* sg, int n, int sel, flo
 	pictureFadeBegin(screen, sg, sprites);
 	int order[STACK_ORDER_MAX];
 	int count = Car_farToNear(pos, first, last, order, STACK_ORDER_MAX);
-	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true); // a game list's stack always holds the selection
+	bool greys = RowView_gameGreys();
 	float pd = pxPerDp();
 	GameAt at = {sg, n, pos};
 	for (int j = 0; j < count; j++) {
@@ -689,7 +669,8 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 			RowView_drawPad(screen, e, k, pad_w, pad_h, sg->g.cx, cy + Stack_round(Stack_padDy(&r) * it.scale * pd),
 							it.scale, it.d, alpha);
 		}
-		drawItem(screen, sg, e, k, &it, alpha, i == sel);
+		if ((Uint8)(alpha * 255.0f + 0.5f) > 0) // an item that rounds to clear asks for nothing
+			RowView_drawSlot(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, alpha, it.d, i == sel, sprites);
 		RowView_drawItemCount(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, alpha, i == sel);
 	}
 	edgeFade(screen, sg, sprites);

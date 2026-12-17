@@ -273,12 +273,12 @@ static void cardBottomFade(SDL_Surface* s, int w, int h) {
 // The stat cards' text at a size of theirs: on the Grid sp, in the regular face, as it always drew them; on the
 // Carousel the size read as dp, in the bold face, as its own cards beside them.
 static TTF_Font* cardSizeFont(float size) {
-	return carousel() ? UIFont_getPx(dpPx(size), true) : UIFont_get(size, false);
+	return carousel() ? UIFont_getPx(View_dpPx(size), true) : UIFont_get(size, false);
 }
 
 // A line box of the stat cards at a size of theirs (cardSizeFont's units), px.
 static int cardSizePx(float size) {
-	return carousel() ? dpPx(size) : NX_SP(size);
+	return carousel() ? View_dpPx(size) : NX_SP(size);
 }
 
 // A line of card text at size (cardSizeFont), its top at y, cut with "..." to max_w.
@@ -429,7 +429,7 @@ static const SDL_Color C_PANEL = {0x12, 0x12, 0x12, 255}; // a mosaic cell's gro
 
 // The font at dp's px, bold (the cards' weight); its height in *h when h is set.
 static TTF_Font* cardFont(float dp, bool bold, int* h) {
-	TTF_Font* f = UIFont_getPx(dpPx(dp), bold);
+	TTF_Font* f = UIFont_getPx(View_dpPx(dp), bold);
 	if (h)
 		*h = f ? TTF_FontHeight(f) : 0;
 	return f;
@@ -472,12 +472,12 @@ static void composeAll(SDL_Surface* s, int w, int h, int level) {
 	static const float t[] = {0.0f, 0.45f, 1.0f}, a[] = {1.0f, 0.6f, 0.0f};
 	cardGradient(s, w, art_top, (int)(CARD_TOP_FADE_DP * dp + 0.5f), t, a, 3);
 	cardBottomFade(s, w, h);
-	int pad = dpPx(ALL_PAD_DP), room = w - 2 * pad;
+	int pad = View_dpPx(ALL_PAD_DP), room = w - 2 * pad;
 	char line[LINE_MAX];
 	TTF_Font* f = cardFont(ALL_TITLE_DP, true, NULL);
 	if (f) {
 		ellipsize(f, "All games", line, room);
-		drawText(s, f, line, C_GREY, pad, dpPx(ALL_TITLE_TOP_DP), 255);
+		drawText(s, f, line, C_GREY, pad, View_dpPx(ALL_TITLE_TOP_DP), 255);
 	}
 	int games = 0, sub_h = 0;
 	char count[32], sub[64];
@@ -492,7 +492,7 @@ static void composeAll(SDL_Surface* s, int w, int h, int level) {
 		ellipsize(f, sub, line, room);
 		drawText(s, f, line, C_GREY, pad, bottom - sub_h, 255);
 	}
-	int count_h = 0, lh = dpPx(ALL_COUNT_LINE_DP);
+	int count_h = 0, lh = View_dpPx(ALL_COUNT_LINE_DP);
 	f = cardFont(ALL_COUNT_DP, true, &count_h);
 	if (f) { // in its line box over the line under it
 		ellipsize(f, count, line, room);
@@ -503,7 +503,7 @@ static void composeAll(SDL_Surface* s, int w, int h, int level) {
 // Pick a game (nothing played yet): "N games ready" and where the last game will wait, at the card's foot.
 static void composeWelcome(SDL_Surface* s, int w, int h) {
 	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
-	int pad = dpPx(WELCOME_PAD_DP), room = w - 2 * pad, sub_h = 0;
+	int pad = View_dpPx(WELCOME_PAD_DP), room = w - 2 * pad, sub_h = 0;
 	TTF_Font* f = cardFont(WELCOME_SUB_DP, true, &sub_h);
 	if (!f || room <= 0)
 		return;
@@ -512,7 +512,7 @@ static void composeWelcome(SDL_Surface* s, int w, int h) {
 	int y = h - pad - nl * sub_h;
 	for (int i = 0; i < nl; i++)
 		drawText(s, f, lines[i], C_GREY, pad, y + i * sub_h, 255);
-	int games = 0, title_h = 0, lh = dpPx(WELCOME_TITLE_LINE_DP);
+	int games = 0, title_h = 0, lh = View_dpPx(WELCOME_TITLE_LINE_DP);
 	char title[64], line[LINE_MAX];
 	if (libraryGames(&games))
 		snprintf(title, sizeof(title), "%d games ready", games);
@@ -520,7 +520,7 @@ static void composeWelcome(SDL_Surface* s, int w, int h) {
 		snprintf(title, sizeof(title), PENDING);
 	f = cardFont(WELCOME_TITLE_DP, true, &title_h);
 	if (f) {
-		int top = y - dpPx(WELCOME_GAP_DP) - lh;
+		int top = y - View_dpPx(WELCOME_GAP_DP) - lh;
 		ellipsize(f, title, line, room);
 		drawText(s, f, line, C_WHITE, pad, top + (lh - title_h) / 2, 255);
 	}

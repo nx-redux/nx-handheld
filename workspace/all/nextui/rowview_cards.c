@@ -137,8 +137,8 @@ void computeCardGeo(SDL_Surface* screen, RowGeo* g) {
 		w = c->place.g.w, h = c->place.g.h, side = c->place.g.scale, gap = c->place.g.gap;
 	}
 	g->sz = (CarGeom){w, h, side, gap, 1.0f};
-	g->full_w = dpToPx(w);
-	g->full_h = dpToPx(h);
+	g->full_w = View_dpPx(w);
+	g->full_h = View_dpPx(h);
 }
 
 // The caption e shows under (or beside) the card row. layout: the one the row is placed by instead, every Info
@@ -183,7 +183,7 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 		.rows = &out->rows,
 		.name_dp = c->text.name_dp,
 		.info_dp = c->text.info_dp,
-		.w = beside ? screen_w - dpToPx(NX_EDGE_DP) - dpToPx(beside_left) : screen_w - 2 * dpToPx(NX_EDGE_DP),
+		.w = beside ? screen_w - View_dpPx(NX_EDGE_DP) - View_dpPx(beside_left) : screen_w - 2 * View_dpPx(NX_EDGE_DP),
 		.align = c->left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE,
 		.shadow = pictureRow(), // readable over the Backdrop picture
 	};
@@ -221,16 +221,16 @@ static bool cardPlace(const RowGeo* g, float d, float shift, SDL_Rect* r, float*
 }
 
 // The overlays a game card's picture takes as sprites, made at the selected card's size: the GPU scales them with
-// the card, its corners and edge included, as the whole card scales.
+// the card, its corners and edge included, as the whole card scales. The ink edge is the Carousels' one
+// (CarDraw_inkEdge).
 static struct {
 	int w, h;
-	SDL_Surface *mask, *edge;
+	SDL_Surface* mask;
 	bool built; // made for w x h (NULL: a remembered failure, not made every frame)
 } card_ov;
 
 void cardOverlaysClear(void) {
 	GFX_freeSurfaceAndTexture(card_ov.mask);
-	GFX_freeSurfaceAndTexture(card_ov.edge);
 	memset(&card_ov, 0, sizeof(card_ov));
 }
 
@@ -240,9 +240,8 @@ static bool cardOverlays(int w, int h) {
 		card_ov.w = w, card_ov.h = h;
 		card_ov.built = true;
 		card_ov.mask = Tiles_cornerMask(w, h);
-		card_ov.edge = Tiles_inkEdgeOverlay(w, h);
 	}
-	return card_ov.mask && card_ov.edge;
+	return card_ov.mask && CarDraw_inkEdge(w, h);
 }
 
 // Over the Backdrop picture a card fades into the picture by its alpha and has clear corners (a game's picture comes
@@ -336,7 +335,7 @@ static void cardComposed(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKin
 																			   : NULL;
 	SDL_Surface* lit_s = two && lit > 0.0f ? cardTile(g, e, kind, true, greys) : NULL;
 	int lit_a = plain ? (int)(lit * 255.0f + 0.5f) : 255;
-	if (sprite_mode) {
+	if (rv_frame.sprites) {
 		cardSprite(screen, plain, r, a, shade);
 		cardSprite(screen, lit_s, r, lit_a * a / 255, shade);
 		return;
@@ -373,12 +372,12 @@ static bool cardSprites(SDL_Surface* screen, const RowGeo* g, Entry* e, SDL_Rect
 	// one new texture a frame past the selection's (each look's that shows): the black base and the edge meanwhile,
 	// as while it loads
 	bool drew = false;
-	if (grey && uploadAllowed(grey, draw_selected)) {
+	if (grey && CarFrame_allow(&rv_frame, grey)) {
 		surfaceSprite(screen, grey, NULL, r, a);
 		drew = true;
 	}
 	float ca = want_grey ? lit : 1.0f; // the colour one over the grey as it lights
-	if (ready && ca > 0.0f && uploadAllowed(pic, draw_selected)) {
+	if (ready && ca > 0.0f && CarFrame_allow(&rv_frame, pic)) {
 		surfaceSprite(screen, pic, NULL, r, (int)(ca * a + 0.5f));
 		drew = true;
 	}
@@ -387,7 +386,7 @@ static bool cardSprites(SDL_Surface* screen, const RowGeo* g, Entry* e, SDL_Rect
 	if (drew && rad == 0)
 		surfaceSprite(screen, card_ov.mask, NULL, r, 255); // black corners over the black ground
 	SDL_Color c = Tiles_inkEdgeColor();
-	SDL_Texture* t = PLAT_textureForSurface(card_ov.edge);
+	SDL_Texture* t = PLAT_textureForSurface(CarDraw_inkEdge(g->full_w, g->full_h));
 	if (t)
 		PLAT_spriteAddTinted(t, NULL, &r, spriteAlpha(c.a * a / 255), (SDL_Color){c.r, c.g, c.b, 255},
 							 &screen->clip_rect);
@@ -399,14 +398,13 @@ static bool cardSprites(SDL_Surface* screen, const RowGeo* g, Entry* e, SDL_Rect
 // is its own (grey or in colour, by Appearance > Unselected art), so nothing dims it.
 static void drawCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit, float alpha,
 					 float dim) {
-	// a game list's row always holds the selection
-	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
+	bool greys = RowView_gameGreys();
 	if (pictureRow()) {
 		int a = (int)(alpha * 255.0f + 0.5f);
 		if (a <= 0)
 			return;
 		Uint8 shade = kind == TILE_GAME ? 255 : (Uint8)((1.0f - dim) * 255.0f + 0.5f);
-		if (!(sprite_mode && kind == TILE_GAME && cardSprites(screen, g, e, r, lit, greys, a)))
+		if (!(rv_frame.sprites && kind == TILE_GAME && cardSprites(screen, g, e, r, lit, greys, a)))
 			cardComposed(screen, g, e, kind, r, lit, greys, a, shade);
 		return;
 	}
@@ -414,14 +412,14 @@ static void drawCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind ki
 	int dark = (int)((1.0f - keep) * 255.0f + 0.5f);
 	if (dark >= 255)
 		return; // black on black
-	if (!(sprite_mode && kind == TILE_GAME && cardSprites(screen, g, e, r, lit, greys, 255)))
+	if (!(rv_frame.sprites && kind == TILE_GAME && cardSprites(screen, g, e, r, lit, greys, 255)))
 		cardComposed(screen, g, e, kind, r, lit, greys, 255, 255);
 	if (dark <= 0)
 		return;
-	SDL_Texture* black = sprite_mode ? CarDraw_blackTexture() : NULL;
+	SDL_Texture* black = rv_frame.sprites ? CarDraw_blackTexture() : NULL;
 	if (black)
 		PLAT_spriteAdd(black, NULL, &r, (Uint8)dark, &screen->clip_rect);
-	else if (!sprite_mode)
+	else if (!rv_frame.sprites)
 		UI_dimRect(screen, &r, (Uint8)dark);
 }
 
@@ -430,22 +428,22 @@ static void drawCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind ki
 static void cardFades(SDL_Surface* screen, const RowGeo* g, int n, float pos, float shift) {
 	const CarRowGeo* c = &g->car;
 	if (c->left) {
-		int top = dpToPx(BAR_DP + CarLeft_rowTop(&c->lp)), bottom = dpToPx(BAR_DP + CarLeft_selBottom(&c->lp));
+		int top = View_dpPx(BAR_DP + CarLeft_rowTop(&c->lp)), bottom = View_dpPx(BAR_DP + CarLeft_selBottom(&c->lp));
 		CarDraw_edgeFades(screen, top, bottom - top, CarLeft_moreBefore(&c->lp, pos, n),
-						  CarLeft_moreAfter(&c->lp, pos, n), sprite_mode);
+						  CarLeft_moreAfter(&c->lp, pos, n), rv_frame.sprites);
 		return;
 	}
 	const CarPlace* p = &c->place;
 	float side = Car_cardTop(p, 1), far = Car_cardTop(p, CAR_TAPER_STEPS);
-	int top = dpToPx(BAR_DP + fminf(p->sel_top, side) + shift);
-	int bottom = dpToPx(BAR_DP + fmaxf(fmaxf(p->sel_top, side), far) + p->g.h + shift);
-	CarDraw_edgeFades(screen, top, bottom - top, true, true, sprite_mode);
+	int top = View_dpPx(BAR_DP + fminf(p->sel_top, side) + shift);
+	int bottom = View_dpPx(BAR_DP + fmaxf(fmaxf(p->sel_top, side), far) + p->g.h + shift);
+	CarDraw_edgeFades(screen, top, bottom - top, true, true, rv_frame.sprites);
 }
 
 // The selection's caption, made, or kept; in sprite mode an older one of it may stand in while prefetchCards makes
 // its own (CarDraw_captionOrStandIn).
 static SDL_Surface* cardCaptionSurface(const CardCaption* cc, int* h) {
-	return CarDraw_captionOrStandIn(&cc->spec, h, sprite_mode, &cap_wait);
+	return CarDraw_captionOrStandIn(&cc->spec, h, rv_frame.sprites, &cap_wait);
 }
 
 // The caption at its place: centred from top (dp in the box), left-anchored under the row or beside the selection
@@ -456,17 +454,17 @@ void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCaption* cc
 	if (!s)
 		return;
 	const CarRowGeo* c = &g->car;
-	int x = dpToPx(NX_EDGE_DP), y;
+	int x = View_dpPx(NX_EDGE_DP), y;
 	if (!c->left)
-		y = dpToPx(BAR_DP + top);
+		y = View_dpPx(BAR_DP + top);
 	else if (c->lp.under)
-		y = dpToPx(BAR_DP + c->lp.caption_top);
+		y = View_dpPx(BAR_DP + c->lp.caption_top);
 	else { // beside the selection, on the side items: it ends at its place
-		x = dpToPx(beside_left);
-		y = dpToPx(BAR_DP + CarLeft_captionBottom(&c->lp)) - h;
+		x = View_dpPx(beside_left);
+		y = View_dpPx(BAR_DP + CarLeft_captionBottom(&c->lp)) - h;
 	}
 	SDL_Rect r = {x, y, s->w, s->h};
-	if (sprite_mode)
+	if (rv_frame.sprites)
 		surfaceSprite(screen, s, NULL, r, 255);
 	else
 		SDL_BlitSurface(s, NULL, screen, &r);
@@ -509,9 +507,9 @@ void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, 
 		if (!cardPlace(g, (float)i - pos, shift, &r, &alpha, &dim))
 			continue;
 		Entry* e = top->entries->items[i];
-		draw_selected = i == sel;
+		rv_frame.selected = i == sel;
 		drawCard(screen, g, e, kindFor(i, e), r, CarLit_of(&car_lit, i), alpha, dim);
-		draw_selected = false;
+		rv_frame.selected = false;
 	}
 	cardFades(screen, g, n, pos, shift);
 	drawCardCaption(screen, g, &cap, c->place.caption_top + shift, c->lp.caption_left);
@@ -520,7 +518,7 @@ void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, 
 // One card ahead: its picture (and grey copy) with their textures in sprite mode, else its composed looks.
 void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 	bool sprites = RowView_gameSprites();
-	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
+	bool greys = RowView_gameGreys();
 	if (sprites && k == TILE_GAME) {
 		SDL_Surface* pic = NULL;
 		HomeArtState st = HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, cardRadius(g), &pic);
@@ -533,7 +531,7 @@ void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 		if (cardOverlays(g->full_w, g->full_h)) {
 			if (!cardRadius(g)) // (over the picture the corners come cut: no mask)
 				PLAT_textureForSurface(card_ov.mask);
-			PLAT_textureForSurface(card_ov.edge);
+			PLAT_textureForSurface(CarDraw_inkEdge(g->full_w, g->full_h));
 		}
 		if (st != HOMEART_NONE)
 			return; // else its composed title
@@ -625,8 +623,8 @@ void RowView_gameStackGeo(bool cut, float w, float h, float scale, float gap, Ro
 	g->vertical = true;
 	g->k = 1.0f;
 	g->sz = (CarGeom){w, h, scale, gap, 1.0f};
-	g->full_w = dpToPx(w);
-	g->full_h = dpToPx(h);
+	g->full_w = View_dpPx(w);
+	g->full_h = View_dpPx(h);
 	CarRowGeo* c = &g->car;
 	c->art = CFG_getCarouselArt();
 	c->cut = cut;
@@ -636,9 +634,9 @@ void RowView_gameStackGeo(bool cut, float w, float h, float scale, float gap, Ro
 
 void RowView_drawStackCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit,
 						   float alpha, bool selected) {
-	draw_selected = selected;
+	rv_frame.selected = selected;
 	drawCard(screen, g, e, kind, r, lit, alpha, 0); // no black layer on a game list's cards
-	draw_selected = false;
+	rv_frame.selected = false;
 }
 
 // The caption beside a stack: the line over the name, the name in up to 3 lines, then every info row the game has
@@ -686,7 +684,7 @@ void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 	if (y < body_top)
 		y = body_top;
 	SDL_Rect r = {x, y, s->w, s->h};
-	if (sprite_mode)
+	if (rv_frame.sprites)
 		surfaceSprite(screen, s, NULL, r, 255);
 	else
 		SDL_BlitSurface(s, NULL, screen, &r);

@@ -55,14 +55,15 @@ typedef struct {
 // Tile kinds per index of the current list (worked out on first sight, kept per list and tab generation).
 void RowView_syncKinds(int n);
 TileKind RowView_kindFor(int index, Entry* e);
-// A frameless slot item (Consoles, Collections, Tools) at a rest size: the selected one, or a neighbour (side). Cached.
-SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side);
-// The main-menu marks drawn next in the ink easing to the Main color, lerp(ink, accent, 1 - d) by their distance d from
-// the position; a game's or a folder's name (the Tools listing) in the ink (d < 0: as composed).
-void RowView_setMarkLit(TileKind kind, float d);
-// s centred on (cx, cy), scaled by factor (1:1 at 1), at alpha a, onto an opaque dst; the selection's (selected) is
-// given its texture whatever the frame's upload cap.
-void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, bool selected);
+// A frameless slot (Consoles, Collections, Tools) centred on (cx, cy) px at scale and alpha, d items from the position
+// (its mark lighting up as it reaches the selection): a console's logo as a GPU sprite in sprite mode, else its slot
+// item from the two rest-size surfaces (sprites: the full one scaled by the GPU, at rest too). The selection's
+// (selected) is given its texture whatever the frame's upload cap.
+void RowView_drawSlot(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
+					  float alpha, float d, bool selected, bool sprites);
+// Whether a game list's unlit pictures go grey (Appearance > Unselected art): its row or stack always holds the
+// selection.
+bool RowView_gameGreys(void);
 
 // Whether prefetch must wait: B's exit fade, or the picture's crossfade when it runs on the CPU (in sprite mode it is
 // the GPU's, and a held D-pad's steps keep it running).
@@ -108,10 +109,6 @@ void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, in
 					 float d, float item_a);
 // Console e's pad id (Pad_idForFolder), or NULL; for a stack's spacing.
 const char* RowView_padId(Entry* e, TileKind kind);
-// Consoles in sprite mode: its logo as a GPU sprite (the selection's crisp one once decoded, else the half/quarter level
-// scaled by the GPU). False when it is not that case: the caller draws the slot item.
-bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-							 Uint8 a, bool selected);
 // Consoles: queue the logos and controllers around sel on the art loader (artloader.h), nearest first.
 void RowView_warmConsoleArt(int slot_w, int slot_h, int pad_w, int pad_h, int sel);
 // Load ahead (a cache hit loads nothing) the pad RowView_drawPad would draw for console e in box_w x box_h px.

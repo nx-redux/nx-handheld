@@ -1,7 +1,7 @@
 // The Carousel's shared drawing: line heights measured in the UI font, the caption composed once per look into a
 // small cache (composing one is several ms on the Brick, so a frame mostly finds it made), the side edge fades as one
-// cached gradient each, the 1-px fade strips and the black texture every Carousel's sprites stretch, and the lit and
-// glide eases.
+// cached gradient each, a sprite frame's upload cap, a game card's ink edge, the 1-px fade strips and the black texture
+// every Carousel's sprites stretch, and the lit and glide eases.
 
 #include "carousel_draw.h"
 
@@ -30,12 +30,8 @@
 #define CAPTION_SLOTS 4						   // the selection's and its two neighbours' (made ahead), and one going out
 #define CAPTION_KEY 2048
 
-static int dpPx(float dp) {
-	return (int)(dp * pxPerDp() + 0.5f);
-}
-
 float CarDraw_lineH(float size_dp, bool bold) {
-	TTF_Font* f = UIFont_getPx(dpPx(size_dp), bold);
+	TTF_Font* f = UIFont_getPx(View_dpPx(size_dp), bold);
 	return f ? TTF_FontHeight(f) / pxPerDp() : 0;
 }
 
@@ -73,7 +69,7 @@ static int nameAlign(const CarCaptionSpec* c) {
 static int nameLines(const CarCaptionSpec* c) {
 	if (!hasText(c->name) || c->w <= 0)
 		return 0;
-	TTF_Font* f = UIFont_getPx(dpPx(c->name_dp), true);
+	TTF_Font* f = UIFont_getPx(View_dpPx(c->name_dp), true);
 	int fh = f ? TTF_FontHeight(f) : 0;
 	if (fh <= 0)
 		return 0;
@@ -131,10 +127,10 @@ static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, con
 	SDL_Surface* icon = NULL;
 	int icon_room = 0;
 	if (glyph) {
-		int size = dpPx(GLYPH_DP) < lh ? dpPx(GLYPH_DP) : lh;
+		int size = View_dpPx(GLYPH_DP) < lh ? View_dpPx(GLYPH_DP) : lh;
 		icon = MenuArt_get(glyph, size, size);
 		if (icon)
-			icon_room = icon->w + dpPx(GLYPH_GAP_DP);
+			icon_room = icon->w + View_dpPx(GLYPH_GAP_DP);
 	}
 	char cut[LINE_MAX];
 	ellipsize(f, text, cut, sizeof(cut), c->w - icon_room);
@@ -199,12 +195,12 @@ static CaptionSlot* findSlot(const char* key, Uint32 hash) {
 
 static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	*content_h = 0;
-	int gap = dpPx(CAR_ROW_GAP);
+	int gap = View_dpPx(CAR_ROW_GAP);
 	bool over_text = hasText(c->over), over = over_text || c->over_room;
 	int lines = nameLines(c);
-	TTF_Font* fi = UIFont_getPx(dpPx(c->info_dp), false);
+	TTF_Font* fi = UIFont_getPx(View_dpPx(c->info_dp), false);
 	int row_h = fi ? TTF_FontHeight(fi) : 0;
-	TTF_Font* fn = UIFont_getPx(dpPx(c->name_dp), true);
+	TTF_Font* fn = UIFont_getPx(View_dpPx(c->name_dp), true);
 	int name_h = fn ? lines * TTF_FontHeight(fn) : 0;
 	int parts = (over ? 1 : 0) + (lines > 0 ? 1 : 0) + rowCount(c);
 	int h = (over ? row_h : 0) + name_h + rowCount(c) * row_h + (parts > 1 ? (parts - 1) * gap : 0);
@@ -219,16 +215,16 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	int y = 0;
 	if (over) { // its room is an info row's: the bold face keeps the regular one's height
 		if (over_text)
-			drawLine(s, c, UIFont_getPx(dpPx(c->info_dp), true), c->over, NULL, COLOR_GRAY, y);
+			drawLine(s, c, UIFont_getPx(View_dpPx(c->info_dp), true), c->over, NULL, COLOR_GRAY, y);
 		y += row_h + gap;
 	}
 	if (lines > 0) {
-		fn = UIFont_getPx(dpPx(c->name_dp), true);
+		fn = UIFont_getPx(View_dpPx(c->name_dp), true);
 		y += Tiles_textBlockColor(s, fn, c->name, nameAnchor(c), nameAlign(c), y, c->w, c->name_lines, UI_accent(),
 								  c->shadow) +
 			 gap;
 	}
-	fi = UIFont_getPx(dpPx(c->info_dp), false);
+	fi = UIFont_getPx(View_dpPx(c->info_dp), false);
 	for (int r = 0; r < rowCount(c); r++) {
 		char text[LINE_MAX];
 		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
@@ -322,14 +318,36 @@ bool CarDraw_captionOwed(CarCaptionWait* w) {
 	return w->refresh || r;
 }
 
-bool CarDraw_uploadAllowed(SDL_Surface* s, bool selected, int* uploads) {
+void CarFrame_begin(CarFrame* f, bool sprites) {
+	f->sprites = sprites;
+	f->uploads = 0;
+	f->waiting = false;
+}
+
+bool CarFrame_allow(CarFrame* f, SDL_Surface* s) {
 	if (!s || s->userdata)
 		return true;
-	if (selected || *uploads == 0) {
-		(*uploads)++;
+	if (f->selected || f->uploads == 0) {
+		f->uploads++;
 		return true;
 	}
+	f->waiting = true;
 	return false;
+}
+
+///////////////////////////////////////
+// The ink edge
+
+static SDL_Surface* ink_edge = NULL;
+
+SDL_Surface* CarDraw_inkEdge(int w, int h) {
+	if (ink_edge && (ink_edge->w != w || ink_edge->h != h)) {
+		GFX_freeSurfaceAndTexture(ink_edge);
+		ink_edge = NULL;
+	}
+	if (!ink_edge)
+		ink_edge = Tiles_inkEdgeOverlay(w, h);
+	return ink_edge;
 }
 
 ///////////////////////////////////////
@@ -404,7 +422,7 @@ static void fadeFree(void) {
 }
 
 int CarDraw_edgeFadeW(int screen_w) {
-	int w = dpPx(CAR_EDGE_FADE_DP);
+	int w = View_dpPx(CAR_EDGE_FADE_DP);
 	if (w > screen_w / 2)
 		w = screen_w / 2;
 	if (w > (int)sizeof(fade.alpha))
@@ -577,6 +595,8 @@ void CarDraw_quit(void) {
 	memset(slots, 0, sizeof(slots));
 	slot_clock = 0;
 	fadeFree();
+	GFX_freeSurfaceAndTexture(ink_edge);
+	ink_edge = NULL;
 	GFX_freeSurfaceAndTexture(black_px);
 	black_px = NULL;
 }

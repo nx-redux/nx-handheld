@@ -239,10 +239,6 @@ int px(float bpx) {
 	return (int)floorf(bpx * unitPx() + 0.5f);
 }
 
-int dpPx(float dp) {
-	return (int)(dp * pxPerDp() + 0.5f);
-}
-
 // The List with no Continue (a fresh install) draws the Carousel instead, opening on its Pick a game.
 bool carousel(void) {
 	return built_style == HOME_STYLE_CAROUSEL || (built_style == HOME_STYLE_LIST && !cont);
@@ -1272,9 +1268,7 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 	}
 	int bar_h = barPx(), body_h = carBodyH(dst);
 	// sprites: not under a context menu (it draws on the screen, which they would cover)
-	car_sprites = !ContextMenu_isOpen();
-	car_uploads = 0;
-	car_upload_waiting = false;
+	CarFrame_begin(&car_frame, !ContextMenu_isOpen());
 	car_pf.armed = false; // armed again by a row drawn this frame
 	if (body_h > 0) {
 		// the screen under the band is still clear here (nextui.c drew only the bars, and the Backdrop picture under
@@ -1398,7 +1392,7 @@ bool Home_animating(void) {
 		bool focus = tweenTick(&focus_tw, CAR_LIT_MS);
 		bool pic = pic_mine && CarPicture_animating();
 		bool cap = CarDraw_captionOwed(&car_cap_wait); // the selection's caption being made between frames
-		car = lit || glide || focus || pic || cap || car_upload_waiting;
+		car = lit || glide || focus || pic || cap || car_frame.waiting;
 	}
 	return a || b || c || car || min_open.active || min_glide.dir;
 }

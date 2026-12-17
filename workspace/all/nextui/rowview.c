@@ -103,10 +103,6 @@ static float currentPos(void) {
 ///////////////////////////////////////
 // Units
 
-int dpToPx(float dp) {
-	return (int)floorf(dp * pxPerDp() + 0.5f);
-}
-
 int textW(TTF_Font* f, const char* t) {
 	int w = 0;
 	if (f && t && t[0])
@@ -172,9 +168,9 @@ static void computeGeo(SDL_Surface* screen, RowKind kind, RowGeo* g) {
 	g->vertical = false;
 	g->sz = r.g;
 	g->cx = screen->w / 2;
-	g->cy = dpToPx(BAR_DP + r.centre);
-	g->full_w = dpToPx(r.g.w);
-	g->full_h = dpToPx(r.g.h);
+	g->cy = View_dpPx(BAR_DP + r.centre);
+	g->full_w = View_dpPx(r.g.w);
+	g->full_h = View_dpPx(r.g.h);
 	g->k = r.k;
 }
 
@@ -304,6 +300,10 @@ bool RowView_gameSprites(void) {
 		return false;
 	RowKind k = currentKind(); // a game list's (a main-menu tab's kinds are the Consoles, Collections and Tools ones)
 	return k == ROW_CAROUSEL || k == ROW_BACKDROP_BOX;
+}
+
+bool RowView_gameGreys(void) {
+	return Car_unselectedGreys(CFG_getUnselectedArt(), true);
 }
 
 bool RowView_hasPicture(void) {
@@ -516,7 +516,7 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 		drawCuts(screen, &g, n, sel, pos, snap);
 	else
 		drawRow(screen, &g, n, sel, pos, pad_w, pad_h);
-	sprite_mode = false;
+	rv_frame.sprites = false;
 
 	SDL_SetClipRect(screen, &prev_clip);
 
@@ -575,7 +575,7 @@ bool RowView_animating(void) {
 		bool b = CarPicture_animating();
 		bool s = StackView_animating();
 		bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
-		return b || s || cap || art_waiting || RowView_exiting();
+		return b || s || cap || rv_frame.waiting || RowView_exiting();
 	}
 	bool a = tweenTick(&slide_tw, CAR_SLIDE_MS);
 	bool b = CarPicture_animating();					 // the picture's crossfade or settle, the rows' ground easing
@@ -584,7 +584,7 @@ bool RowView_animating(void) {
 	if (a && !slide_tw.active)
 		pos_from = pos_to;
 	bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
-	return a || b || lit || glide || cap || art_waiting || RowView_exiting();
+	return a || b || lit || glide || cap || rv_frame.waiting || RowView_exiting();
 }
 
 bool RowView_prefetchStep(Uint32 deadline) {

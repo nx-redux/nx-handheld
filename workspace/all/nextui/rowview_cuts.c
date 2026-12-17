@@ -136,8 +136,8 @@ void computeCutGeo(SDL_Surface* screen, RowGeo* g) {
 		w = c->slot.g.w, h = c->slot.g.h;
 	}
 	g->sz = (CarGeom){w, h, c->left ? c->lp.side : c->slot.g.scale, c->left ? CAR_LEFT_FIRST_GAP : c->slot.g.gap, 1.0f};
-	g->full_w = dpToPx(w);
-	g->full_h = dpToPx(h);
+	g->full_w = View_dpPx(w);
+	g->full_h = View_dpPx(h);
 }
 
 // Every item's drawn width at full size this frame, and the reach they give the row.
@@ -231,7 +231,7 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 	float pd = pxPerDp(), d = (float)i - pos;
 	Entry* e = top->entries->items[i];
 	TileKind kind = kindFor(i, e);
-	draw_selected = selected;
+	rv_frame.selected = selected;
 	unsigned gen;
 	int ox, oy, drawn;
 	bool loading;
@@ -260,11 +260,11 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 		cutPictureAt(screen, s, gen, (int)(cx * pd + 0.5f), (int)((cy + floor_dy * scale) * pd + 0.5f), k, alpha, sat);
 	} else if (!loading) { // the case of the placeholder's shape, fitted in the item's place, greying as a box
 		unsigned ph_gen;
-		SDL_Surface* ph = placeholderCase(e, dpToPx(c->left ? w : c->slot.g.w), dpToPx(h), &ph_gen);
+		SDL_Surface* ph = placeholderCase(e, View_dpPx(c->left ? w : c->slot.g.w), View_dpPx(h), &ph_gen);
 		if (ph)
 			cutPictureAt(screen, ph, ph_gen, (int)(cx * pd + 0.5f), (int)(cy * pd + 0.5f), scale, alpha, sat);
 	}
-	draw_selected = false;
+	rv_frame.selected = false;
 }
 
 // The edge fades over the cut-outs: centred, both sides always, over every item's band; left-anchored, over the side
@@ -272,17 +272,17 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 static void cutFades(SDL_Surface* screen, const RowGeo* g, int n, float pos, float sel_top) {
 	const CarRowGeo* c = &g->car;
 	if (c->left) {
-		int t = dpToPx(BAR_DP + CarLeft_rowTop(&c->lp)), b = dpToPx(BAR_DP + CarLeft_selBottom(&c->lp));
+		int t = View_dpPx(BAR_DP + CarLeft_rowTop(&c->lp)), b = View_dpPx(BAR_DP + CarLeft_selBottom(&c->lp));
 		CarDraw_edgeFades(screen, t, b - t, CarLeft_cutOutMoreBefore(&c->lp, pos, cut.extent, n),
-						  CarLeft_cutOutMoreAfter(&c->lp, pos, cut.extent, n), sprite_mode);
+						  CarLeft_cutOutMoreAfter(&c->lp, pos, cut.extent, n), rv_frame.sprites);
 		return;
 	}
 	const CutRow* r = &c->slot;
 	float side = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, 1));
 	float far = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, CAR_TAPER_STEPS));
-	int t = dpToPx(BAR_DP + fminf(sel_top, side));
-	int b = dpToPx(BAR_DP + fmaxf(fmaxf(sel_top, side), far) + r->row_h);
-	CarDraw_edgeFades(screen, t, b - t, true, true, sprite_mode);
+	int t = View_dpPx(BAR_DP + fminf(sel_top, side));
+	int b = View_dpPx(BAR_DP + fmaxf(fmaxf(sel_top, side), far) + r->row_h);
+	CarDraw_edgeFades(screen, t, b - t, true, true, rv_frame.sprites);
 }
 
 // The cut-out row at pos, the selection sel: the items far to near (the selection lands on top), the edge fades, the
@@ -320,8 +320,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 		CarGlide_to(&car_glide, CarDraw_captionH(&lay.spec), snap);
 		sel_top = Cut_selTop(c->box, c->slot.row_h, c->slot.cap_gap, CarGlide_value(&car_glide));
 	}
-	// a game list's row always holds the selection
-	bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
+	bool greys = RowView_gameGreys();
 	for (int j = 0; j < count; j++)
 		drawCut(screen, g, order[j], pos, sel_top, n, greys, order[j] == sel);
 	cutFades(screen, g, n, pos, sel_top);
@@ -341,7 +340,7 @@ void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
 	bool loading;
 	SDL_Surface* s = cutPicture(g, i, e, k, &gen, &ox, &oy, &drawn, &loading);
 	if (s) {
-		bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
+		bool greys = RowView_gameGreys();
 		SDL_Surface* grey = greys ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL;
 		prefetchTexture(s, sprites);
 		prefetchTexture(grey, sprites);
@@ -349,9 +348,9 @@ void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
 		float w, h;
 		unsigned ph_gen;
 		cutSize(g, i, &w, &h);
-		SDL_Surface* ph = placeholderCase(e, dpToPx(g->car.left ? w : g->car.slot.g.w), dpToPx(h), &ph_gen);
+		SDL_Surface* ph = placeholderCase(e, View_dpPx(g->car.left ? w : g->car.slot.g.w), View_dpPx(h), &ph_gen);
 		prefetchTexture(ph, sprites);
-		if (ph && Car_unselectedGreys(CFG_getUnselectedArt(), true))
+		if (ph && RowView_gameGreys())
 			prefetchTexture(HomeArt_drained(ph, ph_gen, HOMEART_GREY_LEVEL), sprites);
 	}
 }
@@ -389,7 +388,7 @@ void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, i
 		return;
 	Entry* e = top->entries->items[i];
 	TileKind kind = kindFor(i, e);
-	draw_selected = selected;
+	rv_frame.selected = selected;
 	unsigned gen;
 	int ox, oy, drawn;
 	bool loading;
@@ -401,11 +400,11 @@ void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, i
 		cutPictureAt(screen, s, gen, cx, cy, aw > 0 ? scale * w * pxPerDp() / aw : scale, alpha, sat);
 	} else if (!loading) { // the case of the placeholder's shape, fitted in the slot's width at its drawn height
 		unsigned ph_gen;
-		SDL_Surface* ph = placeholderCase(e, g->full_w, dpToPx(h), &ph_gen);
+		SDL_Surface* ph = placeholderCase(e, g->full_w, View_dpPx(h), &ph_gen);
 		if (ph)
 			cutPictureAt(screen, ph, ph_gen, cx, cy, scale, alpha, sat);
 	}
-	draw_selected = false;
+	rv_frame.selected = false;
 }
 
 void RowView_prefetchStackItem(const RowGeo* g, int i) {
@@ -423,16 +422,16 @@ void RowView_prefetchStackItem(const RowGeo* g, int i) {
 	bool loading;
 	SDL_Surface* s = cutPicture(g, i, e, k, &gen, &ox, &oy, &drawn, &loading);
 	if (s) {
-		bool greys = Car_unselectedGreys(CFG_getUnselectedArt(), true);
+		bool greys = RowView_gameGreys();
 		prefetchTexture(s, sprites);
 		prefetchTexture(greys ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL, sprites);
 	} else if (!loading) {
 		float w, h;
 		unsigned ph_gen;
 		stackCutSize(g, i, &w, &h);
-		SDL_Surface* ph = placeholderCase(e, g->full_w, dpToPx(h), &ph_gen);
+		SDL_Surface* ph = placeholderCase(e, g->full_w, View_dpPx(h), &ph_gen);
 		prefetchTexture(ph, sprites);
-		if (ph && Car_unselectedGreys(CFG_getUnselectedArt(), true))
+		if (ph && RowView_gameGreys())
 			prefetchTexture(HomeArt_drained(ph, ph_gen, HOMEART_GREY_LEVEL), sprites);
 	}
 }
