@@ -286,6 +286,10 @@ static int px(float bpx) {
 	return (int)floorf(bpx * unitPx() + 0.5f);
 }
 
+static int dpPx(float dp) {
+	return (int)(dp * pxPerDp() + 0.5f);
+}
+
 // The List with no Continue (a fresh install) draws the Carousel instead, opening on its Pick a game.
 static bool carousel(void) {
 	return built_style == HOME_STYLE_CAROUSEL || (built_style == HOME_STYLE_LIST && !cont);
@@ -1486,6 +1490,19 @@ static bool infoFor(const char* path, GameInfo* out) {
 	return true;
 }
 
+// infoFor for a caption made ahead (a neighbour's): asked behind the selection's request (GameInfo_prefetch), never
+// displacing it; false while it isn't there yet.
+static bool infoAhead(const char* path, GameInfo* out) {
+	if (!path || !GameInfo_pageShows(INFO_PAGE_HOME))
+		return false;
+	if (cont && path == cont->path && cont_info_ready)
+		*out = cont_info;
+	else if (!GameInfo_prefetch(path, out))
+		return false;
+	GameInfo_forPage(INFO_PAGE_HOME, out);
+	return true;
+}
+
 ///////////////////////////////////////
 // Tiles (each composed at 0,0 into its cached surface)
 
@@ -1502,6 +1519,8 @@ typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game, pins, shelf g
 #define GRID_RADIUS_DP 8.0f		  // the cards and the Grid's games
 #define GRID_WIDE_RADIUS_DP 12.0f // Continue (or Pick a game in its place): rounder than the tiles beside it
 #define GRID_EDGE_DP 1.0f
+// A Carousel card's look in greyscale as a whole: a cut-out row's side item greying with the boxes (or'd into a look).
+#define CARD_LOOK_GREY 0x10000
 #define TITLE_TILE_W_DP 140.0f // a title card's insets scale with its width over this (never above 1, tiles.c)
 
 // A title card is drawn whole by Tiles_draw, its corners and edge a game card's.
@@ -1735,9 +1754,20 @@ static void cardBottomFade(SDL_Surface* s, int w, int h) {
 	cardGradient(s, w, h - n, n, t, a, 3);
 }
 
-// A line of card text at sp, its top at y, cut with "..." to max_w.
-static void cardText(SDL_Surface* s, float sp, const char* text, SDL_Color c, int x, int y, int max_w) {
-	TTF_Font* f = UIFont_get(sp, false);
+// The stat cards' text at a size of theirs: on the Grid sp, in the regular face, as it always drew them; on the
+// Carousel the size read as dp, in the bold face, as its own cards beside them.
+static TTF_Font* cardSizeFont(float size) {
+	return carousel() ? UIFont_getPx(dpPx(size), true) : UIFont_get(size, false);
+}
+
+// A line box of the stat cards at a size of theirs (cardSizeFont's units), px.
+static int cardSizePx(float size) {
+	return carousel() ? dpPx(size) : NX_SP(size);
+}
+
+// A line of card text at size (cardSizeFont), its top at y, cut with "..." to max_w.
+static void cardText(SDL_Surface* s, float size, const char* text, SDL_Color c, int x, int y, int max_w) {
+	TTF_Font* f = cardSizeFont(size);
 	if (!f || !text || !text[0])
 		return;
 	char line[LINE_MAX];
@@ -1745,8 +1775,8 @@ static void cardText(SDL_Surface* s, float sp, const char* text, SDL_Color c, in
 	drawText(s, f, line, c, x, y, 255);
 }
 
-static int spHeight(float sp) {
-	TTF_Font* f = UIFont_get(sp, false);
+static int cardTextH(float size) {
+	TTF_Font* f = cardSizeFont(size);
 	return f ? TTF_FontHeight(f) : 0;
 }
 
@@ -1800,10 +1830,10 @@ static void composeMonth(SDL_Surface* s, int w, int h, bool lit) {
 	float value_sp = small ? 17 : 20;
 	int bottom = h - (int)(pad + 0.5f);
 	if (ach[0]) {
-		bottom -= spHeight(11);
+		bottom -= cardTextH(11);
 		cardText(s, 11, ach, C_GREY, x, bottom, room);
 	}
-	cardText(s, value_sp, value, played || !st.ready ? C_WHITE : C_GREY, x, bottom - spHeight(value_sp), room);
+	cardText(s, value_sp, value, played || !st.ready ? C_WHITE : C_GREY, x, bottom - cardTextH(value_sp), room);
 }
 
 // Most played this month: the title band, the game's picture from under it (greyed at the card's level, as any game
@@ -1838,12 +1868,12 @@ static void composeMost(SDL_Surface* s, int w, int h, int level) {
 	}
 	int bottom = h - pad;
 	if (when[0]) {
-		bottom -= spHeight(11);
+		bottom -= cardTextH(11);
 		cardText(s, 11, when, C_GREY, pad, bottom, room);
 	}
 	float name_sp = small ? 14 : 16;
-	int lh = NX_SP(small ? 17 : 19);
-	TTF_Font* f = UIFont_get(name_sp, false);
+	int lh = cardSizePx(small ? 17 : 19);
+	TTF_Font* f = cardSizeFont(name_sp);
 	if (f) {
 		char lines[2][LINE_MAX];
 		int nl = wrapLines(f, name, room, 2, lines);
@@ -1879,10 +1909,6 @@ static const char* toolIcon(Entry* e) {
 #define WELCOME_TITLE_LINE_DP 26.0f
 #define WELCOME_SUB_DP 13.0f
 static const SDL_Color C_PANEL = {0x12, 0x12, 0x12, 255}; // a mosaic cell's ground while its picture loads
-
-static int dpPx(float dp) {
-	return (int)(dp * pxPerDp() + 0.5f);
-}
 
 // The font at dp's px, bold (the cards' weight); its height in *h when h is set.
 static TTF_Font* cardFont(float dp, bool bold, int* h) {
@@ -1970,11 +1996,10 @@ static void composeWelcome(SDL_Surface* s, int w, int h) {
 	for (int i = 0; i < nl; i++)
 		drawText(s, f, lines[i], C_GREY, pad, y + i * sub_h, 255);
 	int games = 0, title_h = 0, lh = dpPx(WELCOME_TITLE_LINE_DP);
-	char title[64], label[48], line[LINE_MAX];
-	if (libraryGames(&games)) {
-		GameInfo_gamesLabel(games, label, sizeof(label));
-		snprintf(title, sizeof(title), "%s ready", label);
-	} else
+	char title[64], line[LINE_MAX];
+	if (libraryGames(&games))
+		snprintf(title, sizeof(title), "%d games ready", games);
+	else
 		snprintf(title, sizeof(title), PENDING);
 	f = cardFont(WELCOME_TITLE_DP, true, &title_h);
 	if (f) {
@@ -2061,7 +2086,7 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 	SDL_Surface* pic = NULL;
 	// the accent, where a look draws in it: This month's lit days, a title card's lit ink (Pick a game's picture stamps
 	// its own); the game levels never use it
-	if (look && (kind == CARD_MONTH || kind == CARD_TITLE)) {
+	if ((look & ~CARD_LOOK_GREY) && (kind == CARD_MONTH || kind == CARD_TITLE)) {
 		SDL_Color bg = cardBg(true), ink = cardInk(true);
 		hs = View_fnv(hs, &bg, sizeof(bg));
 		hs = View_fnv(hs, &ink, sizeof(ink));
@@ -2095,7 +2120,8 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 	case CARD_MOST: {
 		HomeStats st;
 		currentStats(&st);
-		int v[5] = {st.ready, st.today, st.total, st.unlocks, CFG_getRAEnable() && CFG_getRAAuthenticated()};
+		int v[6] = {st.ready, st.today, st.total, st.unlocks, CFG_getRAEnable() && CFG_getRAAuthenticated(),
+					carousel()}; // the text's units (cardSizeFont)
 		hs = View_fnv(hs, v, sizeof(v));
 		if (kind == CARD_MONTH) {
 			hs = View_fnv(hs, st.days, sizeof(st.days));
@@ -2158,9 +2184,10 @@ static void composeTitle(SDL_Surface* s, int w, int h, bool lit, int i) {
 	Tiles_draw(s, (SDL_Rect){0, 0, w, h}, &t, lit ? 1.0f : 0.0f);
 }
 
-static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int look, int ref) {
+static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int grey_look, int ref) {
 	PLAT_freeSurfaceTexture(s); // a Carousel card's sprite texture holds the old look: made again on its next use
 	SDL_SetClipRect(s, &(SDL_Rect){0, 0, w, h});
+	int look = grey_look & ~CARD_LOOK_GREY;
 	switch (kind) {
 	case CARD_CONTINUE:
 		composeContinue(s, w, h, look);
@@ -2194,6 +2221,8 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int loo
 		tileBorder(s, w, h, kind);
 		maskCorners(s, w, h, cardRadius(kind));
 	}
+	if (grey_look & CARD_LOOK_GREY) // the whole card in greyscale, its text and This month's accent included
+		HomeArt_drain(s->pixels, w, h, s->pitch / 4, HOMEGRID_ART_COLOUR);
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 }
 
@@ -2845,11 +2874,12 @@ static void looksDraw(SDL_Surface* dst, const CarLooks* k, SDL_Rect r, float alp
 // games and Most played their grey level with the bottom row focused, then with the row focused, then in colour as
 // it lights (homeArtTint: Greyscale greys every unselected one, Row focus the row's while the bottom row holds the
 // focus).
-static void carCardLooks(int i, int w, int h, CarLooks* k) {
+static void carCardLooks(int i, int w, int h, CarLooks* k, int* base) {
 	CardKind kind = carCardKind(i);
 	float rf = rowFocus(), lit = CarLit_of(&car_lit, i) * rf;
 	int mode = CFG_getUnselectedArt();
 	k->n = 0;
+	*base = 0;
 	if (kind == CARD_WELCOME) {
 		looksPush(k, cachedCard(kind, -1, w, h, 0), 1.0f);
 	} else if (kind == CARD_MONTH) {
@@ -2858,6 +2888,7 @@ static void carCardLooks(int i, int w, int h, CarLooks* k) {
 			looksPush(k, cachedCard(kind, -1, w, h, 1), lit);
 	} else {
 		int bar_lvl = HomeGrid_artLevel(mode, false, false), row_lvl = HomeGrid_artLevel(mode, false, true);
+		*base = bar_lvl;
 		looksPush(k, cachedCard(kind, -1, w, h, bar_lvl), 1.0f);
 		if (row_lvl != bar_lvl && rf > 0.004f)
 			looksPush(k, cachedCard(kind, -1, w, h, row_lvl), rf);
@@ -2911,7 +2942,8 @@ static HomeArtState carCardPicture(int i, SDL_Surface** pic, SDL_Surface** grey)
 static void carDrawCard(SDL_Surface* dst, int i, SDL_Rect r, float alpha, float dim) {
 	CarLooks k = {0};
 	if (carIsCard(i)) {
-		carCardLooks(i, cg.full_w, cg.full_h, &k);
+		int base;
+		carCardLooks(i, cg.full_w, cg.full_h, &k, &base);
 		looksDraw(dst, &k, r, alpha, (Uint8)(dim * 255.0f + 0.5f));
 		return;
 	}
@@ -3051,6 +3083,13 @@ static SDL_Surface* carBoxart(int i, unsigned* gen, int* ox, int* oy, int* drawn
 	return NULL;
 }
 
+// How much of a cut-out item's colour shows d steps out: Cut_saturation's while its row greys, the bottom row's and the
+// row's focus crossfading.
+static float carCutColour(float d) {
+	float rf = rowFocus(), sat = Cut_saturation(d);
+	return rf * (carGreys(false) ? sat : 1.0f) + (1.0f - rf) * (carGreys(true) ? sat : 1.0f);
+}
+
 // Cut-out item i, index - pos steps out, at the selected slot's top sel_top: its picture (or the placeholder case, or
 // Home's card) in its place, scaled and faded; a game's colour fading out toward its grey copy as it leaves the
 // selection while its row greys.
@@ -3072,11 +3111,16 @@ static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
 		// every item stepped down from the selection as the cards are, from the slot's centre
 		cy = BAR_DP + Car_sideTop(sel_top, cg.slot.row_h, scale) + cg.slot.row_h / 2;
 	}
-	if (carIsCard(i)) {
-		int fw = dpPx(w), fh = dpPx(h), dw = (int)(fw * scale + 0.5f), dh = (int)(fh * scale + 0.5f);
+	float colour = carCutColour(d);
+	if (carIsCard(i)) { // greying with the boxes: its colour looks over the whole card in greyscale
+		int fw = dpPx(w), fh = dpPx(h), dw = (int)(fw * scale + 0.5f), dh = (int)(fh * scale + 0.5f), base;
+		SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)(cy * pd + 0.5f) - dh / 2, dw, dh};
 		CarLooks k = {0};
-		carCardLooks(i, fw, fh, &k);
-		looksDraw(dst, &k, (SDL_Rect){(int)(cx * pd + 0.5f) - dw / 2, (int)(cy * pd + 0.5f) - dh / 2, dw, dh}, alpha, 0);
+		carCardLooks(i, fw, fh, &k, &base);
+		if (colour < 1.0f)
+			carLayer(dst, cachedCard(carCardKind(i), -1, fw, fh, base | CARD_LOOK_GREY), r, (int)(alpha * 255.0f + 0.5f),
+					 0);
+		looksDraw(dst, &k, r, alpha * colour, 0);
 		return;
 	}
 	unsigned gen;
@@ -3091,8 +3135,6 @@ static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
 		float k = aw > 0 ? scale * w * pd / aw : scale; // drawn at its place's width
 		int dw = (int)(s->w * k + 0.5f), dh = (int)(s->h * k + 0.5f);
 		SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)((cy + floor_dy * scale) * pd + 0.5f) - dh / 2, dw, dh};
-		float rf = rowFocus(), sat = Cut_saturation(d);
-		float colour = rf * (carGreys(false) ? sat : 1.0f) + (1.0f - rf) * (carGreys(true) ? sat : 1.0f);
 		SDL_Surface* grey = colour < 1.0f ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL;
 		CarLooks looks = {0};
 		looksPush(&looks, grey ? grey : s, 1.0f);
@@ -3143,8 +3185,9 @@ static bool shelfReasonHasTime(int ref) {
 
 // Item i's caption: its console over its name (Layouts > Home > Page title > Console), its name, then why it is on
 // Home with the game's facts by Home's Info toggles as rows (the reason the one row kept when there is room for one).
-// beside_left: where a caption beside a left-anchored item starts (dp).
-static void carCaption(int i, float beside_left, int screen_w, CarCaption* out) {
+// beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game info
+// asked behind the selection's).
+static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
 	HomeTile t = carTile(i);
 	char reason[160];
 	const char* path = NULL;
@@ -3156,7 +3199,7 @@ static void carCaption(int i, float beside_left, int screen_w, CarCaption* out) 
 	CarLine facts[CARCAP_MAX_LINES];
 	int n = 0;
 	GameInfo info;
-	if (path && infoFor(path, &info) && (info.has_time || info.has_ra)) {
+	if (path && (ahead ? infoAhead(path, &info) : infoFor(path, &info)) && (info.has_time || info.has_ra)) {
 		InfoSeg segs[3];
 		int ns = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
 								   info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
@@ -3244,10 +3287,13 @@ static int carItemLooks(int i, SDL_Surface* out[4]) {
 		float w = cg.full_w / pxPerDp(), h = cg.full_h / pxPerDp();
 		if (cg.cut)
 			carCutSize(i, &w, &h);
+		int fw = cg.cut ? dpPx(w) : cg.full_w, fh = cg.cut ? dpPx(h) : cg.full_h, base;
 		CarLooks k = {0};
-		carCardLooks(i, cg.cut ? dpPx(w) : cg.full_w, cg.cut ? dpPx(h) : cg.full_h, &k);
+		carCardLooks(i, fw, fh, &k, &base);
 		for (int j = 0; j < k.n; j++)
 			out[n++] = k.s[j];
+		if (cg.cut && (carGreys(true) || carGreys(false)))
+			out[n++] = cachedCard(carCardKind(i), -1, fw, fh, base | CARD_LOOK_GREY);
 		return n;
 	}
 	if (cg.cut) {
@@ -3287,6 +3333,37 @@ static void carWarm(int first, int last) {
 	}
 }
 
+// Where a caption beside left-anchored item i starts (dp): past the card, or past a cut-out's drawn edge.
+static float carBesideLeft(int i) {
+	return cg.cut ? CarLeft_cutOutCaptionLeft(&cg.lp, cg.extent[i]) : cg.lp.caption_left;
+}
+
+// At rest: the neighbours' captions made ahead with their textures, one a frame (made in the frame a step lands on
+// them, one was a late frame on the Brick); the caption cache keeps the selection's and both neighbours'. True when one
+// was made.
+static bool carWarmCaptions(SDL_Surface* dst) {
+	for (int di = 1; di >= -1; di -= 2) {
+		int i = car_sel + di;
+		if (i < 0 || i >= car_n)
+			continue;
+		CarCaption cc;
+		carCaption(i, carBesideLeft(i), dst->w, true, &cc);
+		SDL_Surface* s = NULL;
+		int h;
+		Uint32 look;
+		if (CarDraw_captionKept(&cc.spec, &s, &h, &look)) {
+			if (warmOne(s))
+				return true;
+			continue;
+		}
+		s = CarDraw_caption(&cc.spec, &h);
+		if (s)
+			PLAT_textureForSurface(s);
+		return true;
+	}
+	return false;
+}
+
 // The row: its items far to near (the selection lands on top), the edge fades, the caption.
 static void carRender(SDL_Surface* dst) {
 	if (car_n <= 0)
@@ -3307,9 +3384,9 @@ static void carRender(SDL_Surface* dst) {
 		}
 		carCutLayout();
 	}
-	float beside_left = !cg.cut ? cg.lp.caption_left : CarLeft_cutOutCaptionLeft(&cg.lp, cg.extent[car_sel]);
+	float beside_left = carBesideLeft(car_sel);
 	CarCaption cap;
-	carCaption(car_sel, beside_left, dst->w, &cap);
+	carCaption(car_sel, beside_left, dst->w, false, &cap);
 	// the caption's height places the centred row: it glides to each item's
 	float shift = 0, sel_top = 0;
 	if (!cg.left) {
@@ -3341,9 +3418,12 @@ static void carRender(SDL_Surface* dst) {
 		carDrawCaption(dst, &cap, cg.place.caption_top + shift, beside_left);
 	}
 	car_snap = false;
-	if (car_sprites && !slide_tw.active && !CarLit_animating(&car_lit) && !focus_tw.active)
-		carWarm(first, last);
-	else
+	if (car_sprites && !slide_tw.active && !CarLit_animating(&car_lit) && !focus_tw.active) {
+		if (carWarmCaptions(dst))
+			car_warming = true; // maybe more: the next frame looks again
+		else
+			carWarm(first, last);
+	} else
 		warm_nfailed = 0; // moving: a look that failed may get its texture now
 }
 
@@ -3763,8 +3843,9 @@ bool Home_renderPicture(SDL_Surface* dst) {
 		pic_mine = false;
 		return false;
 	}
-	// the item the row shows (kept while the bottom row holds the focus): a game's picture, none for Home's cards
-	Entry* e = carIsCard(car_sel) ? NULL : carEntry(car_sel);
+	// the selected game's picture; none for Home's cards, nor while the bottom row's tools hold the focus (the
+	// selection is a tool then: plain black)
+	Entry* e = bar_focus || carIsCard(car_sel) ? NULL : carEntry(car_sel);
 	CarPicture_set(e ? e->path : NULL, HOME_PIC_OWNER);
 	pic_mine = true;
 	CarPicture_render(dst, !ContextMenu_isOpen());

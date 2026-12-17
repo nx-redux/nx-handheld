@@ -5,9 +5,8 @@
 
 #include "../common/nx_edge.h"
 
-// What Home's layouts share: the tile and move types (home_grid.h's Grid, home_carousel_layout.h's row, the bottom
-// row's tools), Home's units and margins, and a caption's baselines. Pure, host-tested by
-// common/tests/test_home_layout.c.
+// What Home's layouts share: the tile and direction types (home_grid.h's Grid, home_carousel_layout.h's row, the
+// bottom row's tools), Home's units and margins. Header only.
 //
 // Home's units (home.c px()): HOME_UNITS_PER_DP a dp on every screen, so the Brick is 1536 x 1152 of them and the
 // Smart Pro S 2560 x 1440. The Grid places its tiles in screen px (home_grid.h), the Carousel its items in dp
@@ -42,14 +41,6 @@ typedef enum { HOME_DIR_UP,
 			   HOME_DIR_DOWN,
 			   HOME_DIR_LEFT,
 			   HOME_DIR_RIGHT } HomeDir;
-typedef enum { HOME_MOVE_STAY,
-			   HOME_MOVE_MOVED,
-			   HOME_MOVE_EDGE_PREV, // past the left edge: the caller switches tab (a fresh press only)
-			   HOME_MOVE_EDGE_NEXT } HomeMoveResult;
 
-// A card caption's baselines above its bottom (px) when its info line is sub_px instead of sub_px0: the info line's
-// offset and the gap up to the title both grow with it, so the lines keep their proportions.
-void HomeLayout_captionBaselines(float sub_up, float title_up, float sub_px0, float sub_px, float* sub_out,
-								 float* title_out);
 
 #endif

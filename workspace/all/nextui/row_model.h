@@ -21,9 +21,6 @@ typedef struct {
 	bool visible;
 } RowItem; // dx: centre offset from the row centre
 RowItem Row_item(const RowSizes* s, RowKind k, float index, float pos);
-// A Carousel game's darkening at distance d (items) from the row's position: none, its plain look's grey dims it
-// already (nx-mobile's drained row: no black layer over the neighbours), but the far fade toward black over 3..4.
-float Row_drainedDarken(float d);
 // Row_item's dx for content-sized slots (Horizontal Tools and Collections): item j is w(j, ctx) dp wide at full size
 // (s->scale of it off the selection), s->gap between neighbouring edges; at rest on k the selection is centred, and
 // between two rests the centres move linearly (equal widths: Row_item's dx exactly). n items.

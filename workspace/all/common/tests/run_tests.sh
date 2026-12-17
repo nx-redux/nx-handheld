@@ -104,8 +104,6 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_collname ../..
 /tmp/nx_test_collname
 sh test_launcher_logs_path.sh
 sh test_nx_launch_opts.sh
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_layout ../../nextui/home_layout.c test_home_layout.c -lm
-/tmp/nx_test_home_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_carousel_layout ../../nextui/home_carousel_layout.c test_home_carousel_layout.c
 /tmp/nx_test_home_carousel_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_list_layout ../../nextui/home_list_layout.c test_home_list_layout.c
@@ -124,7 +122,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_home_shel
 /tmp/nx_test_home_shelves_model
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_play_cands ../../nextui/play_cands.c test_play_cands.c
 /tmp/nx_test_play_cands
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_strip ../../nextui/home_strip.c ../../nextui/gameinfo_text.c test_home_strip.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_strip ../../nextui/home_strip.c test_home_strip.c
 /tmp/nx_test_home_strip
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_grid_layout ../../nextui/grid_layout.c ../../nextui/row_model.c test_grid_layout.c -lm
 /tmp/nx_test_grid_layout

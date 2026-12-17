@@ -16,17 +16,6 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 																	: t.smartpro;
 }
 
-// Home's stats strip (the "This month" and "Most played" lines). Was 27 on the Brick (2026-10-07: 30, then 33); the
-// Brick Pro and Smart Pro keep their sizes from the UI scale (STRIP_PX 27 at Home's scale) until tuned.
-#define TEXT_HOME_STATS ((TextPx){33, 28, 26})
-// Home's Continue card: the game's title and its info line (the time). Were 29 and 21 on the Brick (2026-10-07: both
-// the stats' 33, the caption's spacing growing with them); the Brick Pro and Smart Pro keep the UI scale's
-// (CONT_TITLE_PX 44 / CONT_SUB_PX 31 at Home's scale).
-#define TEXT_HOME_CONT_TITLE ((TextPx){33, 28, 26})
-#define TEXT_HOME_CONT_INFO ((TextPx){33, 28, 26})
-// Home's Continue card: its "Continue" badge, a pill top-left (2026-10-08, from the mockup's 12 sp beside the title's 17,
-// about 0.7 of the title)
-#define TEXT_HOME_CONT_BADGE ((TextPx){23, 20, 18})
 // Home Grid's name line: the name, and the reason under it on the Brick: 16 and 12 sp through NX_SP at each UI scale,
 // on rows of 20 and 16 sp (home_grid.h HOMEGRID_NAME_ROW_SP); not tuned on a device
 #define TEXT_HOME_NAME ((TextPx){41, 34, 31})
@@ -79,9 +68,6 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // The gap between neighbouring Horizontal Tools and Collections items (content-sized), times Row_sizes' (2026-10-07: 2x
 // on the Brick).
 #define CAROUSEL_ITEM_GAP_K ((TextPx){2, 2, 1})
-// A game list's Carousel: the selected game's picture times Row_sizes', its neighbours kept at their size
-// (2026-10-07: 1.4x on the Brick).
-#define CAROUSEL_GAME_SEL_K ((TextPx){1.4f, 1.4f, 1}) // 1.1, 1.2, then 1.4
 
 // Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
 // width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer

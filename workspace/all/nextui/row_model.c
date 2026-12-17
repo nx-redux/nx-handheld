@@ -78,10 +78,6 @@ RowItem Row_item(const RowSizes* s, RowKind k, float index, float pos) {
 	return it;
 }
 
-float Row_drainedDarken(float d) {
-	return clampf(fabsf(d) - 3, 0, 1);
-}
-
 // Item i's centre (dp from the row centre) with the selection resting on k: the selection full size, the others at
 // s->scale, s->gap between neighbouring edges.
 static float restDx(const RowSizes* s, int k, int i, float (*w)(int, void*), void* ctx) {
