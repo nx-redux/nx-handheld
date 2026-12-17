@@ -61,9 +61,10 @@ void CarDraw_captionRefreshed(CarCaptionWait* w);
 bool CarDraw_captionOwed(CarCaptionWait* w);
 
 // One sprite frame's bookkeeping: whether it draws sprites, the selection's texture always allowed (selected: set
-// while the selection's item or caption is drawn), how many other textures it made (uploads, at most one), and whether
-// one waited (the caller keeps the redraws coming). An upload costs ~3-5 ms on the Brick, and a held D-pad lands
-// several pictures from the art thread at once: past the first, each shows a frame or two later.
+// while the selection's item or caption is drawn), how many textures it made (uploads: past the first, only the
+// selection's are allowed), and whether one waited (the caller keeps the redraws coming). An upload costs ~3-5 ms on
+// the Brick, and a held D-pad lands several pictures from the art thread at once: past the first, each shows a frame
+// or two later.
 typedef struct {
 	bool sprites, selected, waiting;
 	int uploads;

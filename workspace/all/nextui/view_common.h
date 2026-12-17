@@ -1,13 +1,14 @@
 #ifndef VIEW_COMMON_H
 #define VIEW_COMMON_H
 
-// The timing, units and small entry helpers the main-menu views share: Grid (gridview.c), Carousel and Backdrop
-// (rowview.c, and through rowview_shared.h the Vertical stack, stackview.c) and Home (home.c). Header-only. Not for
-// any other module.
+// The timing, units, small entry helpers and position key the main-menu views share: Grid (gridview.c), Carousel
+// and Backdrop (rowview.c, and through rowview_shared.h the Vertical stack, stackview.c) and Home (home.c).
+// Header-only. Not for any other module.
 
 #include "config.h"
 #include "defines.h"
 #include "launcher.h"
+#include "menutabs.h"
 #include "sdl.h"
 #include "types.h"
 #include "utils.h"
@@ -103,6 +104,32 @@ static inline Uint32 View_fnv(Uint32 h, const void* data, size_t n) {
 
 static inline Uint32 View_fnvStr(Uint32 h, const char* s) {
 	return s ? View_fnv(h, s, strlen(s) + 1) : View_fnv(h, "\xff", 1); // NULL (no name while loading) differs from ""
+}
+
+///////////////////////////////////////
+// The position's key
+
+// What a view's position belongs to: the list (Directory serial top, 0 = none, and tab generation), its length, the
+// screen width, the scale and the view's kind. A change of any snaps the position. Each view keeps its own scale key.
+typedef struct {
+	unsigned top, gen;
+	int n, screen_w, scale, kind;
+} ViewSeen;
+
+// No change since the last record (records nothing). A forgotten list (top 0) is never the same: no Directory has
+// serial 0.
+static inline bool ViewSeen_same(const ViewSeen* s, int n, int screen_w, int scale_key, int kind) {
+	return s->top != 0 && top->serial == s->top && MenuTabs_generation() == s->gen && n == s->n &&
+		   screen_w == s->screen_w && scale_key == s->scale && kind == s->kind;
+}
+
+// Records the current key; true when it differs from the last one (snap). other_screen: the last frame showed another
+// screen (snap too).
+static inline bool ViewSeen_sync(ViewSeen* s, int n, int screen_w, int scale_key, int kind, bool other_screen) {
+	if (!other_screen && ViewSeen_same(s, n, screen_w, scale_key, kind))
+		return false;
+	*s = (ViewSeen){top->serial, MenuTabs_generation(), n, screen_w, scale_key, kind};
+	return true;
 }
 
 #endif

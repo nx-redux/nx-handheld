@@ -42,10 +42,8 @@
 static float pos_from = 0, pos_to = 0;
 static Tween slide_tw;
 static bool slide_retargeted = false; // the slide began while another ran (a held D-pad's repeats)
-// What the position belongs to: a change of any snaps it (the Directory serial and the tab generation, not the list).
-static unsigned seen_top = 0; // 0 = none (forgotten)
-static unsigned seen_gen = 0;
-static int seen_n = -1, seen_screen_w = 0, seen_scale = 0, seen_kind = -1;
+// What the position belongs to (the scale key: scaleKey(); top 0: forgotten)
+static ViewSeen seen;
 static CarLit lit; // a card stack's: which card is lit, easing as the selection moves
 
 // FIXED_SCALE in hundredths: a key that tells 2.25 from 2.5 (an (int) cast truncates both to 2)
@@ -477,18 +475,7 @@ static void pictureFadeEnd(SDL_Surface* screen) {
 
 // A list, tab, screen size, scale or kind change (or a forgotten list): start over with the stack snapped.
 static bool syncList(SDL_Surface* screen, int n, int lastScreen, StackKind kind) {
-	bool changed = seen_top == 0 || top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n ||
-				   screen->w != seen_screen_w || scaleKey() != seen_scale || (int)kind != seen_kind ||
-				   lastScreen != SCREEN_GAMELIST;
-	if (!changed)
-		return false;
-	seen_top = top->serial;
-	seen_gen = MenuTabs_generation();
-	seen_n = n;
-	seen_screen_w = screen->w;
-	seen_scale = scaleKey();
-	seen_kind = (int)kind;
-	return true;
+	return ViewSeen_sync(&seen, n, screen->w, scaleKey(), (int)kind, lastScreen != SCREEN_GAMELIST);
 }
 
 // A game stack's next step either way, made ahead: the selection's own caption when an older one stood in, the
@@ -670,7 +657,7 @@ static void drawMainStack(SDL_Surface* screen, const StackGeo* sg, int n, int se
 							it.scale, it.d, alpha);
 		}
 		if ((Uint8)(alpha * 255.0f + 0.5f) > 0) // an item that rounds to clear asks for nothing
-			RowView_drawSlot(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, alpha, it.d, i == sel, sprites);
+			RowView_drawSlot(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, alpha, it.d, i == sel);
 		RowView_drawItemCount(screen, &sg->g, e, k, sg->g.cx, cy, it.scale, alpha, i == sel);
 	}
 	edgeFade(screen, sg, sprites);
@@ -741,10 +728,11 @@ bool StackView_prefetchStep(Uint32 deadline) {
 	if (!pf.armed)
 		return false;
 	// the stack the geometry was worked out for is gone (a new list, tab, size, scale or kind not drawn yet, a moved
-	// selection, or a forgotten stack): nothing until the next render re-arms it
-	if (!StackView_active() || !screen || seen_top == 0 || top->serial != seen_top ||
-		MenuTabs_generation() != seen_gen || top->entries->count != pf.n || screen->w != seen_screen_w ||
-		scaleKey() != seen_scale || (int)currentKind() != seen_kind || View_selectedIndex(pf.n) != pf.sel) {
+	// selection, or a forgotten stack): nothing until the next render re-arms it (pf.n is the length it recorded in
+	// seen)
+	if (!StackView_active() || !screen ||
+		!ViewSeen_same(&seen, top->entries->count, screen->w, scaleKey(), (int)currentKind()) ||
+		View_selectedIndex(pf.n) != pf.sel) {
 		pf.armed = false;
 		return false;
 	}
@@ -843,7 +831,7 @@ void StackView_quit(void) {
 }
 
 void StackView_forget(void) {
-	seen_top = 0;
+	seen.top = 0;
 	slide_tw.active = false;
 	pos_from = pos_to;
 	pf.armed = false;

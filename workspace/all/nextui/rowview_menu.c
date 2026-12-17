@@ -712,7 +712,7 @@ void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, i
 		if (kind == ROW_BACKDROP_LOGO) // the focused console's controller, under its logo
 			RowView_drawPad(screen, e, k, pad_w, pad_h, cx, g.cy, it.scale, d, it.alpha);
 		rv_frame.selected = i == sel;
-		RowView_drawSlot(screen, &g, e, k, cx, g.cy, it.scale, it.alpha, d, i == sel, rv_frame.sprites);
+		RowView_drawSlot(screen, &g, e, k, cx, g.cy, it.scale, it.alpha, d, i == sel);
 		drawItemCount(screen, &g, e, k, cx, g.cy, it.scale, it.alpha);
 		rv_frame.selected = false;
 	}
@@ -757,13 +757,13 @@ bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 // Shared with the Vertical orientation (rowview_shared.h)
 
 void RowView_drawSlot(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-					  float alpha, float d, bool selected, bool sprites) {
+					  float alpha, float d, bool selected) {
 	Uint8 a8 = (Uint8)(alpha * 255.0f + 0.5f);
 	bool was = rv_frame.selected; // the row keeps it set for the item's count drawn next
 	rv_frame.selected = selected;
 	RowView_setMarkLit(kind, d);
 	if (!drawConsoleLogo(screen, g, e, kind, cx, cy, scale, a8, selected)) // else a GPU sprite
-		drawRested(screen, slotItem, g, e, kind, scale, cx, cy, a8, sprites);
+		drawRested(screen, slotItem, g, e, kind, scale, cx, cy, a8);
 	RowView_setMarkLit(kind, -1.0f);
 	rv_frame.selected = was;
 }

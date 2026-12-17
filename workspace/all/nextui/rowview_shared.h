@@ -57,10 +57,10 @@ void RowView_syncKinds(int n);
 TileKind RowView_kindFor(int index, Entry* e);
 // A frameless slot (Consoles, Collections, Tools) centred on (cx, cy) px at scale and alpha, d items from the position
 // (its mark lighting up as it reaches the selection): a console's logo as a GPU sprite in sprite mode, else its slot
-// item from the two rest-size surfaces (sprites: the full one scaled by the GPU, at rest too). The selection's
-// (selected) is given its texture whatever the frame's upload cap.
+// item from the two rest-size surfaces (in sprite mode, RowView_beginSprites: the full one scaled by the GPU, at rest
+// too). The selection's (selected) is given its texture whatever the frame's upload cap.
 void RowView_drawSlot(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-					  float alpha, float d, bool selected, bool sprites);
+					  float alpha, float d, bool selected);
 // Whether a game list's unlit pictures go grey (Appearance > Unselected art): its row or stack always holds the
 // selection.
 bool RowView_gameGreys(void);

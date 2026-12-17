@@ -181,12 +181,12 @@ void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor,
 	SDL_SetSurfaceBlendMode(s, bm);
 }
 
-// An item drawn from its two rest-size surfaces: 1:1 at a rest size, else the centre one scaled. As sprites the
-// full surface scaled by the GPU, at rest too (no side copy to make and upload: a Backdrop row's neighbours are at
+// An item drawn from its two rest-size surfaces: 1:1 at a rest size, else the centre one scaled. As sprites (rv_frame)
+// the full surface scaled by the GPU, at rest too (no side copy to make and upload: a Backdrop row's neighbours are at
 // half size, where the GPU's linear filter averages as an area scale would).
 void drawRested(SDL_Surface* screen, SDL_Surface* (*get)(const RowGeo*, Entry*, TileKind, bool),
-				const RowGeo* g, Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a, bool sprites) {
-	if (sprites)
+				const RowGeo* g, Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a) {
+	if (rv_frame.sprites)
 		blitCentred(screen, get(g, e, kind, false), cx, cy, s, a, 255);
 	else if (fabsf(s - g->sz.scale) < SCALE_EPS)
 		blitCentred(screen, get(g, e, kind, true), cx, cy, 1.0f, a, 255);

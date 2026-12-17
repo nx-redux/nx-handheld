@@ -26,7 +26,7 @@ Uint8 spriteAlpha(int a);
 void surfaceSprite(SDL_Surface* screen, SDL_Surface* s, const SDL_Rect* src, SDL_Rect r, int a);
 void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, Uint8 c);
 void drawRested(SDL_Surface* screen, SDL_Surface* (*get)(const RowGeo*, Entry*, TileKind, bool), const RowGeo* g,
-				Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a, bool sprites);
+				Entry* e, TileKind kind, float s, int cx, int cy, Uint8 a);
 void drawTileSurface(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a);
 // The main-menu marks drawn next in the ink easing to the Main color, lerp(ink, accent, 1 - d) by their distance d from
 // the position; a game's or a folder's name (the Tools listing) in the ink (d < 0: as composed).

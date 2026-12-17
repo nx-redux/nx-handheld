@@ -60,10 +60,8 @@
 static float pos_from = 0, pos_to = 0;
 static Tween slide_tw;
 static bool slide_retargeted = false; // the slide began while another ran (a held D-pad's repeats)
-// What the position belongs to: a change of any snaps it (keyed on `top` and the tab generation, not on the list).
-static unsigned seen_top = 0; // the Directory serial (0 = none)
-static unsigned seen_gen = 0;
-static int seen_n = -1, seen_screen_w = 0, seen_scale = 0, seen_kind = -1;
+// What the position belongs to (the scale key: (int)FIXED_SCALE)
+static ViewSeen seen;
 
 // Tile kinds per index of the current list, worked out on first sight (a folder game stats the disk).
 static signed char* kinds = NULL;
@@ -405,18 +403,7 @@ void RowView_renderExit(SDL_Surface* screen) {
 
 // A list, tab, screen size, scale or kind change: start over with the row snapped to the selection.
 static bool syncList(SDL_Surface* screen, int n, int lastScreen, RowKind kind) {
-	bool changed = top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n ||
-				   screen->w != seen_screen_w || (int)FIXED_SCALE != seen_scale || (int)kind != seen_kind ||
-				   lastScreen != SCREEN_GAMELIST;
-	if (!changed)
-		return false;
-	seen_top = top->serial;
-	seen_gen = MenuTabs_generation();
-	seen_n = n;
-	seen_screen_w = screen->w;
-	seen_scale = (int)FIXED_SCALE;
-	seen_kind = (int)kind;
-	return true;
+	return ViewSeen_sync(&seen, n, screen->w, (int)FIXED_SCALE, (int)kind, lastScreen != SCREEN_GAMELIST);
 }
 
 void RowView_render(SDL_Surface* screen, int lastScreen) {
@@ -455,7 +442,7 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 
 	// the Vertical orientation draws its own stack over the same black; the row snaps when it shows again
 	if (StackView_active()) {
-		seen_top = 0;
+		seen.top = 0;
 		pf.armed = false;
 		slide_tw.active = false;
 		pos_from = pos_to;
@@ -593,10 +580,10 @@ bool RowView_prefetchStep(Uint32 deadline) {
 	if (!pf.armed)
 		return false;
 	// the row the geometry was worked out for is gone (a new list, tab, size, scale or kind not drawn yet, or a moved
-	// selection): nothing until the next render re-arms it
-	if (!RowView_active() || !top || !screen || top->serial != seen_top || MenuTabs_generation() != seen_gen ||
-		top->entries->count != pf.n || screen->w != seen_screen_w || (int)FIXED_SCALE != seen_scale ||
-		(int)currentKind() != seen_kind || View_selectedIndex(pf.n) != pf.sel) {
+	// selection): nothing until the next render re-arms it (pf.n is the length it recorded in seen)
+	if (!RowView_active() || !top || !screen ||
+		!ViewSeen_same(&seen, top->entries->count, screen->w, (int)FIXED_SCALE, (int)currentKind()) ||
+		View_selectedIndex(pf.n) != pf.sel) {
 		pf.armed = false;
 		return false;
 	}
