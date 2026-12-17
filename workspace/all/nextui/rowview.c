@@ -622,7 +622,7 @@ typedef struct {
 	int px, step, avail; // the font, its line step and a line's room
 	int n;				 // lines (0: no name)
 	char l[2][256];
-	int widest;		  // the widest line as drawn (at most avail)
+	int widest;		  // the widest line as drawn, a line that overflows avail ellipsized
 	RowCollText coll; // a collection's name and count line, one group centred in the slot
 } SlotName;
 
@@ -679,7 +679,11 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 	v.n = f ? Cut_balancedLines(text, v.avail, textMeasure, f, v.l) : 0;
 	for (int i = 0; i < v.n; i++) {
 		int lw = textW(f, v.l[i]);
-		lw = lw < v.avail ? lw : v.avail;
+		if (lw > v.avail) { // ellipsized here as drawn, so the row's content width is the line's as drawn
+			char cut[sizeof(v.l[i])];
+			lw = GFX_truncateText(f, v.l[i], cut, sizeof(cut), v.avail, 0);
+			memcpy(v.l[i], cut, sizeof(cut));
+		}
 		v.widest = lw > v.widest ? lw : v.widest;
 	}
 	if (kind == TILE_COLLECTION) // fonts after the name's own: a font is only good until the next fetch
@@ -793,6 +797,8 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 			SDL_BlitSurface(art, NULL, s, &(SDL_Rect){(w - art->w) / 2, (h - art->h) / 2, art->w, art->h});
 			break;
 		}
+		if (file) // a logo that fails to decode draws nothing, its count kept (as the GPU sprite path)
+			break;
 		// no logo: its name, centred
 		const SlotName* nm = slotName(g, name, kind);
 		drawSlotName(s, nm, (h - nm->n * nm->step) / 2, v);
