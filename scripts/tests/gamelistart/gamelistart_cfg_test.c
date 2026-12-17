@@ -1,5 +1,5 @@
-// Host test for the Layouts > "List art" (gamelistart=) and "Backdrop art"
-// (backdropart=) settings round-trip through workspace/all/common/config.c: a
+// Host test for the Layouts > "List art" (gamelistart=) and the Carousel's "Art
+// type" (carouselArt=) settings round-trip through workspace/all/common/config.c: a
 // settings file WITHOUT the keys must load the defaults (Screenshot and 3D box
 // art, so existing installs are unchanged), every value must parse,
 // out-of-range values must fall back to the default like the other game list
@@ -66,39 +66,40 @@ int main(int argc, char** argv) {
 			  GAME_LIST_ART_WHEEL == 3 && GAME_LIST_ART_BOXART3D == 4 && GAME_LIST_ART_NONE == 5 &&
 			  GAME_LIST_ART_COUNT == 6,
 		  "List art: Screenshot 0, Mix 1, 2D box art 2, Wheel 3, 3D box art 4, None 5, count 6");
-	CHECK(BACKDROP_ART_BOXART3D == 0 && BACKDROP_ART_BOXART2D == 1 && BACKDROP_ART_WHEEL == 2 &&
-			  BACKDROP_ART_COUNT == 3,
-		  "Backdrop art: 3D box art 0, 2D box art 1, Wheel 2, count 3");
+	CHECK(CAROUSEL_ART_BOX3D == 0 && CAROUSEL_ART_BOX2D == 1 && CAROUSEL_ART_WHEEL == 2 && CAROUSEL_ART_MIX == 3 &&
+			  CAROUSEL_ART_SQUARE == 4 && CAROUSEL_ART_LANDSCAPE == 5 && CAROUSEL_ART_PORTRAIT == 6 &&
+			  CAROUSEL_ART_COUNT == 7,
+		  "Art type: 3D box 0, 2D box 1, Wheel 2, Mix 3, Square 4, Landscape 5, Portrait 6, count 7");
 	CHECK(CFG_DEFAULT_GAMELISTART == GAME_LIST_ART_SCREENSHOT, "List art default is Screenshot");
-	CHECK(CFG_DEFAULT_BACKDROPART == BACKDROP_ART_BOXART3D, "Backdrop art default is 3D box art");
+	CHECK(CFG_DEFAULT_CAROUSELART == CAROUSEL_ART_BOX3D, "Art type default is 3D box art");
 	CHECK(CFG_getGameListArt() == GAME_LIST_ART_SCREENSHOT, "missing gamelistart loads as Screenshot");
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_BOXART3D, "missing backdropart loads as 3D box art");
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D, "missing carouselArt loads as 3D box art");
 	CHECK(settings_contain(dir, "gamelistart=0\n"), "first sync writes gamelistart=0");
-	CHECK(settings_contain(dir, "backdropart=0\n"), "first sync writes backdropart=0");
+	CHECK(settings_contain(dir, "carouselArt=0\n"), "first sync writes carouselArt=0");
 
 	// 2. Every in-range value parses, and the two keys are independent.
 	char body[128];
 	char msg[128];
 	for (int v = 0; v < GAME_LIST_ART_COUNT; v++) {
-		snprintf(body, sizeof(body), "gamelistart=%i\nbackdropart=%i\n", v, (v + 1) % BACKDROP_ART_COUNT);
+		snprintf(body, sizeof(body), "gamelistart=%i\ncarouselArt=%i\n", v, (v + 1) % CAROUSEL_ART_COUNT);
 		write_settings(dir, body);
 		CFG_init(NULL, NULL);
 		snprintf(msg, sizeof(msg), "gamelistart=%i loads as %i", v, v);
 		CHECK(CFG_getGameListArt() == v, msg);
-		snprintf(msg, sizeof(msg), "backdropart=%i loads as %i", (v + 1) % BACKDROP_ART_COUNT,
-				 (v + 1) % BACKDROP_ART_COUNT);
-		CHECK(CFG_getBackdropArt() == (v + 1) % BACKDROP_ART_COUNT, msg);
+		snprintf(msg, sizeof(msg), "carouselArt=%i loads as %i", (v + 1) % CAROUSEL_ART_COUNT,
+				 (v + 1) % CAROUSEL_ART_COUNT);
+		CHECK(CFG_getCarouselArt() == (v + 1) % CAROUSEL_ART_COUNT, msg);
 	}
 
 	// 3. Out-of-range values fall back to the defaults.
-	write_settings(dir, "gamelistart=6\nbackdropart=3\n");
+	write_settings(dir, "gamelistart=6\ncarouselArt=7\n");
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getGameListArt() == GAME_LIST_ART_SCREENSHOT, "gamelistart=6 loads as Screenshot");
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_BOXART3D, "backdropart=3 loads as 3D box art");
-	write_settings(dir, "gamelistart=-1\nbackdropart=-1\n");
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D, "carouselArt=7 loads as 3D box art");
+	write_settings(dir, "gamelistart=-1\ncarouselArt=-1\n");
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getGameListArt() == GAME_LIST_ART_SCREENSHOT, "gamelistart=-1 loads as Screenshot");
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_BOXART3D, "backdropart=-1 loads as 3D box art");
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D, "carouselArt=-1 loads as 3D box art");
 
 	// 4. Setters persist, and the key lookup reports the live values.
 	char value[64] = {0};
@@ -107,21 +108,21 @@ int main(int argc, char** argv) {
 	CHECK(settings_contain(dir, "gamelistart=3\n"), "setter writes gamelistart=3");
 	CFG_get("gamelistart", value);
 	CHECK(strcmp(value, "3") == 0, "CFG_get(\"gamelistart\") reports 3");
-	CFG_setBackdropArt(BACKDROP_ART_WHEEL);
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_WHEEL, "setter sets Backdrop Wheel in memory");
-	CHECK(settings_contain(dir, "backdropart=2\n"), "setter writes backdropart=2");
-	CFG_get("backdropart", value);
-	CHECK(strcmp(value, "2") == 0, "CFG_get(\"backdropart\") reports 2");
+	CFG_setCarouselArt(CAROUSEL_ART_WHEEL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_WHEEL, "setter sets Art type Wheel in memory");
+	CHECK(settings_contain(dir, "carouselArt=2\n"), "setter writes carouselArt=2");
+	CFG_get("carouselArt", value);
+	CHECK(strcmp(value, "2") == 0, "CFG_get(\"carouselArt\") reports 2");
 
 	// 5. Reload from what was written.
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getGameListArt() == GAME_LIST_ART_WHEEL, "round-trip reload is Wheel");
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_WHEEL, "round-trip reload is Backdrop Wheel");
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_WHEEL, "round-trip reload is Art type Wheel");
 	CFG_setGameListArt(GAME_LIST_ART_BOXART2D);
-	CFG_setBackdropArt(BACKDROP_ART_BOXART2D);
+	CFG_setCarouselArt(CAROUSEL_ART_PORTRAIT);
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getGameListArt() == GAME_LIST_ART_BOXART2D, "round-trip reload is 2D box art");
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_BOXART2D, "round-trip reload is Backdrop 2D box art");
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_PORTRAIT, "round-trip reload is Art type Portrait");
 	CFG_setGameListArt(GAME_LIST_ART_BOXART3D);
 	CHECK(settings_contain(dir, "gamelistart=4\n"), "setter writes gamelistart=4");
 	CFG_init(NULL, NULL);
@@ -135,14 +136,14 @@ int main(int argc, char** argv) {
 	CFG_setGameListArt(6);
 	CHECK(CFG_getGameListArt() == GAME_LIST_ART_SCREENSHOT, "setter stores 6 as Screenshot");
 	CHECK(settings_contain(dir, "gamelistart=0\n"), "setter writes gamelistart=0");
-	CFG_setBackdropArt(3);
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_BOXART3D, "setter stores 3 as 3D box art");
-	CHECK(settings_contain(dir, "backdropart=0\n"), "setter writes backdropart=0");
-	CFG_setBackdropArt(-1);
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_BOXART3D, "setter stores -1 as 3D box art");
+	CFG_setCarouselArt(7);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D, "setter stores 7 as 3D box art");
+	CHECK(settings_contain(dir, "carouselArt=0\n"), "setter writes carouselArt=0");
+	CFG_setCarouselArt(-1);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D, "setter stores -1 as 3D box art");
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getGameListArt() == GAME_LIST_ART_SCREENSHOT, "round-trip reload is Screenshot");
-	CHECK(CFG_getBackdropArt() == BACKDROP_ART_BOXART3D, "round-trip reload is 3D box art");
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D, "round-trip reload is 3D box art");
 
 	// 7. Consoles art (menucontrollerart=): 0 Background, 1 Controller (default), 2 None; out of range ->
 	// Controller. CFG_getMenuControllerArt() is true only for Controller.

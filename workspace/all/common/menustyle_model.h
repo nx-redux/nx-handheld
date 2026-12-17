@@ -2,22 +2,26 @@
 #define MENUSTYLE_MODEL_H
 
 // Main menu tab and game list layout styles, their defaults and how a stored value reads.
-// Also the Carousel / Backdrop orientation (Horizontal or Vertical) and its effective value per style.
+// Also the Carousel orientation (Horizontal or Vertical) and its effective value per style, and the Carousel's Art type
+// and Backdrop with how a settings file without them reads.
 // Pure (no SDL, no settings file) so the mapping is host-tested (tests/test_menustyle.c).
+
+#include <stdbool.h>
 
 // Main menu tab and game list layout styles. The values are stored in minuisettings.txt, so never renumber.
 enum { MENU_STYLE_LIST = 0,
 	   MENU_STYLE_GRID,
 	   MENU_STYLE_CAROUSEL,
-	   MENU_STYLE_BACKDROP, // game lists only; a stored main-menu Backdrop reads as Carousel
+	   MENU_STYLE_BACKDROP, // only drawn: a game-list Carousel with a cut-out art (MenuStyle_drawnGameList); stored,
+							// it reads as Carousel
 	   MENU_STYLE_MINIMAL,	// just the names (Home's Minimal, minview.c)
 	   MENU_STYLE_COUNT };
 
 // Main-menu tabs (Consoles, Collections, Tools) choose List, Grid, Carousel or Minimal (the Layouts row's options).
 #define MENUSTYLE_MAIN_COUNT 4
 #define MENUSTYLE_MAIN_DEFAULT MENU_STYLE_CAROUSEL
-// Game lists choose List, Grid, Carousel, Backdrop or Minimal.
-#define MENUSTYLE_GAMELIST_COUNT MENU_STYLE_COUNT
+// Game lists choose the same four; the Carousel's Art type decides whether it draws cards or cut-outs.
+#define MENUSTYLE_GAMELIST_COUNT MENUSTYLE_MAIN_COUNT
 #define MENUSTYLE_GAMELIST_DEFAULT MENU_STYLE_CAROUSEL
 
 // The value to store for a main-menu tab: an out-of-range value becomes the default. A Backdrop (3) is kept as
@@ -35,20 +39,78 @@ static inline int MenuStyle_mainMenu(int stored) {
 	return stored;
 }
 
-// The value to store for game lists: an out-of-range value becomes the default.
+// The value to store for game lists: an out-of-range value becomes the default. A Backdrop (3) is kept as written, as
+// for the main-menu tabs; MenuStyle_gameList reads it as Carousel.
 static inline int MenuStyle_storeGameList(int style) {
-	if (style < MENU_STYLE_LIST || style >= MENUSTYLE_GAMELIST_COUNT)
+	if (style < MENU_STYLE_LIST || style >= MENU_STYLE_COUNT)
 		return MENUSTYLE_GAMELIST_DEFAULT;
 	return style;
 }
 
-// How a stored game list value reads: all five styles stay, an out-of-range value reads as the default.
+// How a stored game list value reads: Backdrop and out-of-range values read as Carousel (the default).
 static inline int MenuStyle_gameList(int stored) {
-	return MenuStyle_storeGameList(stored);
+	if (stored < MENU_STYLE_LIST || stored >= MENU_STYLE_COUNT || stored == MENU_STYLE_BACKDROP)
+		return MENUSTYLE_GAMELIST_DEFAULT;
+	return stored;
 }
 
-// Orientation of a Carousel (main-menu tab) or a Carousel / Backdrop (game lists). Stored in minuisettings.txt, so
-// never renumber. Stored per main-menu tab and once for game lists, independent of the style, so it is kept when the
+// What a Carousel shows for each game (Layouts > Art type), for the game lists and for Home's Carousel apart: the
+// cut-outs (3D box art, 2D box art, Wheel, Mix: pictures with no card) or the cards (Square, Landscape, Portrait).
+// Stored values (minuisettings.txt): never renumber. 0-2 are the values the old backdropart= key held.
+enum { CAROUSEL_ART_BOX3D = 0,
+	   CAROUSEL_ART_BOX2D,
+	   CAROUSEL_ART_WHEEL,
+	   CAROUSEL_ART_MIX,
+	   CAROUSEL_ART_SQUARE,
+	   CAROUSEL_ART_LANDSCAPE,
+	   CAROUSEL_ART_PORTRAIT,
+	   CAROUSEL_ART_COUNT };
+#define CAROUSEL_ART_DEFAULT CAROUSEL_ART_BOX3D
+// The selected game's picture behind a Carousel (Layouts > Backdrop) starts on.
+#define CAROUSEL_BACKDROP_DEFAULT true
+
+// The value to store (and how a stored value reads): an out-of-range value becomes the 3D box art.
+static inline int MenuStyle_storeCarouselArt(int art) {
+	if (art < CAROUSEL_ART_BOX3D || art >= CAROUSEL_ART_COUNT)
+		return CAROUSEL_ART_DEFAULT;
+	return art;
+}
+
+// Whether an Art type draws cards (Square, Landscape, Portrait) rather than cut-outs.
+static inline bool MenuStyle_carouselArtIsCard(int art) {
+	return art == CAROUSEL_ART_SQUARE || art == CAROUSEL_ART_LANDSCAPE || art == CAROUSEL_ART_PORTRAIT;
+}
+
+// The style a game list draws: a Carousel with a cut-out art is the box row (Backdrop), with a card art the tile row;
+// the other styles as they are.
+static inline int MenuStyle_drawnGameList(int style, int art) {
+	if (style == MENU_STYLE_CAROUSEL && !MenuStyle_carouselArtIsCard(MenuStyle_storeCarouselArt(art)))
+		return MENU_STYLE_BACKDROP;
+	return style;
+}
+
+// The game lists' Art type for a settings file without carouselArt=, from what it stored (seen_style: it had
+// gameListStyle=): a stored Backdrop keeps its backdropart= picture (only 3D box, 2D box and Wheel were ever stored;
+// anything else reads as the default), a stored Carousel the screenshot tiles it drew (Landscape); any other layout,
+// or none, the default.
+static inline int MenuStyle_carouselArtFor(bool seen_style, int stored_style, int backdrop_art) {
+	if (!seen_style)
+		return CAROUSEL_ART_DEFAULT;
+	if (stored_style == MENU_STYLE_BACKDROP)
+		return backdrop_art < CAROUSEL_ART_BOX3D || backdrop_art > CAROUSEL_ART_WHEEL ? CAROUSEL_ART_DEFAULT
+																					  : backdrop_art;
+	if (stored_style == MENU_STYLE_CAROUSEL)
+		return CAROUSEL_ART_LANDSCAPE;
+	return CAROUSEL_ART_DEFAULT;
+}
+
+// The game lists' Backdrop for a settings file without gameListBackdrop=: a stored Carousel drew on black (Off); a
+// stored Backdrop drew the picture, as does every other case (the default).
+static inline bool MenuStyle_backdropFor(bool seen_style, int stored_style) {
+	return !(seen_style && stored_style == MENU_STYLE_CAROUSEL);
+}
+
+// Orientation of a Carousel (a main-menu tab, the game lists, Home). Stored in minuisettings.txt, so never renumber. Stored per main-menu tab and once for game lists, independent of the style, so it is kept when the
 // style changes away and back.
 enum { MENU_ORIENT_HORIZONTAL = 0,
 	   MENU_ORIENT_VERTICAL,
@@ -62,7 +124,7 @@ static inline int MenuStyle_storeOrient(int orient) {
 	return orient;
 }
 
-// The game lists' Vertical alignment (Carousel and Backdrop, Vertical): Left, the stack left of centre with the caption
+// The game lists' and Home's Vertical alignment (their Carousel, Vertical): Left, the stack left of centre with the caption
 // on its right; Right, the same mirrored about the screen's centre (the caption's text still left-aligned). Stored values
 // (minuisettings.txt): never renumber. Kept whatever the style and orientation.
 enum { MENU_VALIGN_LEFT = 0,
@@ -77,8 +139,9 @@ static inline int MenuStyle_storeVAlign(int valign) {
 	return valign;
 }
 
-// The game lists' Orientation as Settings shows it (Layouts > Games): one row of three values over the stored pair
-// (gameListOrient, gameListVerticalAlign). Not stored itself; the order is the row's.
+// The game lists' and Home's Orientation as Settings shows it (Layouts > Games, > Home): one row of three values over
+// the stored pair (gameListOrient / gameListVerticalAlign, homeCarouselOrient / homeCarouselVerticalAlign). Not stored
+// itself; the order is the row's.
 enum { MENU_ORIENT3_HORIZONTAL = 0,
 	   MENU_ORIENT3_VLEFT,
 	   MENU_ORIENT3_VRIGHT,
@@ -126,10 +189,9 @@ static inline int MenuStyle_mainMenuHasOrient(int stored_style) {
 	return MenuStyle_mainMenu(stored_style) == MENU_STYLE_CAROUSEL;
 }
 
-// Whether the stored game-list style has an orientation: Carousel or Backdrop.
+// Whether the stored game-list style has an orientation: only Carousel (a stored Backdrop reads as Carousel).
 static inline int MenuStyle_gameListHasOrient(int stored_style) {
-	int style = MenuStyle_gameList(stored_style);
-	return style == MENU_STYLE_CAROUSEL || style == MENU_STYLE_BACKDROP;
+	return MenuStyle_gameList(stored_style) == MENU_STYLE_CAROUSEL;
 }
 
 // The effective orientation of a main-menu tab: List and Grid always read Horizontal, whatever is stored.

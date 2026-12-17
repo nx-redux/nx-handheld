@@ -37,11 +37,12 @@ int GameList_lookTab(void);
 // The root on screen is the Games tab's: a game list for its look, rows, art, buttons and MENU, a tab root for its
 // navigation (the tab row, L1/R1, LEFT/RIGHT) and geometry (the main menu's rows under the tab-less top bar).
 bool GameList_gamesRoot(void);
-// The current screen's main menu style (MENU_STYLE_*): a root tab's Layouts row, or the game lists' row. Home →
-// MENU_STYLE_LIST (Home draws itself).
+// The current screen's main menu style (MENU_STYLE_*): a root tab's Layouts row, or the game lists' row as it draws
+// (MenuStyle_drawnGameList: their Carousel with a cut-out Art type is MENU_STYLE_BACKDROP). Home → MENU_STYLE_LIST
+// (Home draws itself).
 int GameList_currentStyle(void);
 // The current screen's effective orientation (MENU_ORIENT_*), alongside GameList_currentStyle: a root tab's
-// orientation row while that tab is Carousel, the game lists' row while they are Carousel or Backdrop, otherwise
+// orientation row while that tab is Carousel, the game lists' row while they are Carousel, otherwise
 // (List, Grid, Home) Horizontal. Vertical draws the stack (stackview.h), on the main menu and in game lists.
 int GameList_currentOrientation(void);
 // A folder game: an ENTRY_DIR under Roms holding its folder-named .cue/.m3u (stats the disk: cache the answer).

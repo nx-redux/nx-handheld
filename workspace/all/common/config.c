@@ -72,6 +72,8 @@ void CFG_defaults(NextUISettings* cfg) {
 		.gameListOrient = CFG_DEFAULT_GAMELISTORIENT,
 		.gameListVAlign = CFG_DEFAULT_GAMELISTVALIGN,
 		.homeStyle = CFG_DEFAULT_HOMESTYLE,
+		.homeCarouselOrient = CFG_DEFAULT_HOMECAROUSELORIENT,
+		.homeCarouselVAlign = CFG_DEFAULT_HOMECAROUSELVALIGN,
 		.showFolderNamesAtRoot = CFG_DEFAULT_SHOWFOLDERNAMESATROOT,
 
 		.showClock = CFG_DEFAULT_SHOWCLOCK,
@@ -87,7 +89,6 @@ void CFG_defaults(NextUISettings* cfg) {
 		.showHome = CFG_DEFAULT_SHOWHOME,
 		.consoleArt = CFG_DEFAULT_CONSOLEART,
 		.gameListArt = CFG_DEFAULT_GAMELISTART,
-		.backdropArt = CFG_DEFAULT_BACKDROPART,
 		.buttonHints = CFG_DEFAULT_BUTTONHINTS,
 		.extraInfo = CFG_DEFAULT_EXTRAINFO,
 		.gridRing = CFG_DEFAULT_GRIDRING,
@@ -104,6 +105,12 @@ void CFG_defaults(NextUISettings* cfg) {
 		.homeStats = CFG_DEFAULT_HOMESTATS,
 		.homeGridArt = CFG_DEFAULT_HOMEGRIDART,
 		.homeListArt = CFG_DEFAULT_HOMELISTART,
+		.carouselArt = CFG_DEFAULT_CAROUSELART,
+		.gameListBackdrop = CFG_DEFAULT_GAMELISTBACKDROP,
+		.titleConsole = CFG_DEFAULT_TITLECONSOLE,
+		.homeCarouselArt = CFG_DEFAULT_HOMECAROUSELART,
+		.homeCarouselBackdrop = CFG_DEFAULT_HOMECAROUSELBACKDROP,
+		.homeTitleConsole = CFG_DEFAULT_HOMETITLECONSOLE,
 		.homeShelf = {CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF},
 		.unselectedArt = CFG_DEFAULT_UNSELECTEDART,
 		.infoAch = {CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH},
@@ -177,6 +184,10 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 		// The Layouts keys that carry over from an old key when the file lacks them (see after the loop).
 		bool seenTabsShow = false, seenTitleName = false, seenTitleCount = false, seenHomeStats = false;
 		bool seenInfoAch[INFO_PAGE_COUNT] = {false}, seenInfoTime[INFO_PAGE_COUNT] = {false};
+		// The game lists' layout as stored (a Backdrop is kept as written) and the old Backdrop art, read only for the
+		// Carousel's Art type and Backdrop when the file lacks them.
+		bool seenGameListStyle = false, seenCarouselArt = false, seenGameListBackdrop = false;
+		int storedGameListStyle = CFG_DEFAULT_GAMELISTSTYLE, storedBackdropArt = CAROUSEL_ART_DEFAULT;
 		char line[256];
 		while (fgets(line, sizeof(line), file)) {
 			int temp_value;
@@ -242,7 +253,41 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 				continue;
 			}
 			if (sscanf(line, "backdropart=%i", &temp_value) == 1) {
-				CFG_setBackdropArt(temp_value);
+				storedBackdropArt = temp_value;
+				continue;
+			}
+			if (sscanf(line, "carouselArt=%i", &temp_value) == 1) {
+				CFG_setCarouselArt(temp_value);
+				seenCarouselArt = true;
+				continue;
+			}
+			if (sscanf(line, "gameListBackdrop=%i", &temp_value) == 1) {
+				CFG_setGameListBackdrop((bool)temp_value);
+				seenGameListBackdrop = true;
+				continue;
+			}
+			if (sscanf(line, "gameListTitleConsole=%i", &temp_value) == 1) {
+				CFG_setTitleConsole((bool)temp_value);
+				continue;
+			}
+			if (sscanf(line, "homeCarouselArt=%i", &temp_value) == 1) {
+				CFG_setHomeCarouselArt(temp_value);
+				continue;
+			}
+			if (sscanf(line, "homeCarouselBackdrop=%i", &temp_value) == 1) {
+				CFG_setHomeCarouselBackdrop((bool)temp_value);
+				continue;
+			}
+			if (sscanf(line, "homeCarouselOrient=%i", &temp_value) == 1) {
+				settings.homeCarouselOrient = MenuStyle_storeOrient(temp_value);
+				continue;
+			}
+			if (sscanf(line, "homeCarouselVerticalAlign=%i", &temp_value) == 1) {
+				settings.homeCarouselVAlign = MenuStyle_storeVAlign(temp_value);
+				continue;
+			}
+			if (sscanf(line, "homeTitleConsole=%i", &temp_value) == 1) {
+				CFG_setHomeTitleConsole((bool)temp_value);
 				continue;
 			}
 			if (sscanf(line, "buttonhints=%i", &temp_value) == 1) {
@@ -334,6 +379,8 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			}
 			if (sscanf(line, "gameListStyle=%i", &temp_value) == 1) {
 				CFG_setGameListStyle(temp_value);
+				seenGameListStyle = true;
+				storedGameListStyle = temp_value;
 				continue;
 			}
 			{
@@ -593,6 +640,12 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			settings.homeStats = settings.pageTitle;
 		if (!seenTabsShow) // the bottom bar switch hid the tab row too
 			settings.tabsShow = settings.buttonHints;
+		// One Carousel with an Art type and a Backdrop: until they are written, a stored Backdrop or Carousel keeps the
+		// look it had (the stored layout is left as it is).
+		if (!seenCarouselArt)
+			settings.carouselArt = MenuStyle_carouselArtFor(seenGameListStyle, storedGameListStyle, storedBackdropArt);
+		if (!seenGameListBackdrop)
+			settings.gameListBackdrop = MenuStyle_backdropFor(seenGameListStyle, storedGameListStyle);
 	}
 
 	// load gfx related stuff until we drop the indirection
@@ -853,13 +906,69 @@ void CFG_setGameListArt(int art) {
 	CFG_sync();
 }
 
-int CFG_getBackdropArt(void) {
-	return settings.backdropArt;
+int CFG_getCarouselArt(void) {
+	return MenuStyle_storeCarouselArt(settings.carouselArt);
 }
 
-void CFG_setBackdropArt(int art) {
-	// out of range → the default, like the other game list keys (menustyle_model.h)
-	settings.backdropArt = (art < BACKDROP_ART_BOXART3D || art >= BACKDROP_ART_COUNT) ? CFG_DEFAULT_BACKDROPART : art;
+void CFG_setCarouselArt(int art) {
+	settings.carouselArt = MenuStyle_storeCarouselArt(art);
+	CFG_sync();
+}
+
+bool CFG_getGameListBackdrop(void) {
+	return settings.gameListBackdrop;
+}
+
+void CFG_setGameListBackdrop(bool on) {
+	settings.gameListBackdrop = on;
+	CFG_sync();
+}
+
+bool CFG_getTitleConsole(void) {
+	return settings.titleConsole;
+}
+
+void CFG_setTitleConsole(bool show) {
+	settings.titleConsole = show;
+	CFG_sync();
+}
+
+int CFG_getHomeCarouselArt(void) {
+	return MenuStyle_storeCarouselArt(settings.homeCarouselArt);
+}
+
+void CFG_setHomeCarouselArt(int art) {
+	settings.homeCarouselArt = MenuStyle_storeCarouselArt(art);
+	CFG_sync();
+}
+
+bool CFG_getHomeCarouselBackdrop(void) {
+	return settings.homeCarouselBackdrop;
+}
+
+void CFG_setHomeCarouselBackdrop(bool on) {
+	settings.homeCarouselBackdrop = on;
+	CFG_sync();
+}
+
+int CFG_getHomeOrient3(void) {
+	return MenuStyle_orient3(settings.homeCarouselOrient, settings.homeCarouselVAlign);
+}
+
+void CFG_setHomeOrient3(int v) {
+	int orient = settings.homeCarouselOrient, valign = settings.homeCarouselVAlign;
+	MenuStyle_fromOrient3(v, &orient, &valign);
+	settings.homeCarouselOrient = MenuStyle_storeOrient(orient);
+	settings.homeCarouselVAlign = MenuStyle_storeVAlign(valign);
+	CFG_sync();
+}
+
+bool CFG_getHomeTitleConsole(void) {
+	return settings.homeTitleConsole;
+}
+
+void CFG_setHomeTitleConsole(bool show) {
+	settings.homeTitleConsole = show;
 	CFG_sync();
 }
 
@@ -1576,8 +1685,22 @@ void CFG_get(const char* key, char* value) {
 		sprintf(value, "%i", CFG_getConsoleArt());
 	} else if (strcmp(key, "gamelistart") == 0) {
 		sprintf(value, "%i", CFG_getGameListArt());
-	} else if (strcmp(key, "backdropart") == 0) {
-		sprintf(value, "%i", CFG_getBackdropArt());
+	} else if (strcmp(key, "carouselArt") == 0) {
+		sprintf(value, "%i", CFG_getCarouselArt());
+	} else if (strcmp(key, "gameListBackdrop") == 0) {
+		sprintf(value, "%i", CFG_getGameListBackdrop());
+	} else if (strcmp(key, "gameListTitleConsole") == 0) {
+		sprintf(value, "%i", CFG_getTitleConsole());
+	} else if (strcmp(key, "homeCarouselArt") == 0) {
+		sprintf(value, "%i", CFG_getHomeCarouselArt());
+	} else if (strcmp(key, "homeCarouselBackdrop") == 0) {
+		sprintf(value, "%i", CFG_getHomeCarouselBackdrop());
+	} else if (strcmp(key, "homeCarouselOrient") == 0) {
+		sprintf(value, "%i", MenuStyle_storeOrient(settings.homeCarouselOrient));
+	} else if (strcmp(key, "homeCarouselVerticalAlign") == 0) {
+		sprintf(value, "%i", MenuStyle_storeVAlign(settings.homeCarouselVAlign));
+	} else if (strcmp(key, "homeTitleConsole") == 0) {
+		sprintf(value, "%i", CFG_getHomeTitleConsole());
 	} else if (strcmp(key, "buttonhints") == 0) {
 		sprintf(value, "%i", CFG_getButtonHints());
 	} else if (strcmp(key, "pagetitle") == 0) {
@@ -1718,7 +1841,14 @@ static int CFG_serialize(char* buf, size_t cap) {
 	EMIT("showhome=%i\n", settings.showHome);
 	EMIT("menucontrollerart=%i\n", settings.consoleArt);
 	EMIT("gamelistart=%i\n", settings.gameListArt);
-	EMIT("backdropart=%i\n", settings.backdropArt);
+	EMIT("carouselArt=%i\n", settings.carouselArt);
+	EMIT("gameListBackdrop=%i\n", settings.gameListBackdrop);
+	EMIT("gameListTitleConsole=%i\n", settings.titleConsole);
+	EMIT("homeCarouselArt=%i\n", settings.homeCarouselArt);
+	EMIT("homeCarouselBackdrop=%i\n", settings.homeCarouselBackdrop);
+	EMIT("homeCarouselOrient=%i\n", settings.homeCarouselOrient);
+	EMIT("homeCarouselVerticalAlign=%i\n", settings.homeCarouselVAlign);
+	EMIT("homeTitleConsole=%i\n", settings.homeTitleConsole);
 	EMIT("buttonhints=%i\n", settings.buttonHints);
 	EMIT("pagetitle=%i\n", settings.pageTitle);
 	EMIT("collections=%i\n", settings.showCollections);
@@ -1991,7 +2121,14 @@ void CFG_print(void) {
 	printf("\t\"showhome\": %i,\n", settings.showHome);
 	printf("\t\"menucontrollerart\": %i,\n", settings.consoleArt);
 	printf("\t\"gamelistart\": %i,\n", settings.gameListArt);
-	printf("\t\"backdropart\": %i,\n", settings.backdropArt);
+	printf("\t\"carouselArt\": %i,\n", settings.carouselArt);
+	printf("\t\"gameListBackdrop\": %i,\n", settings.gameListBackdrop);
+	printf("\t\"gameListTitleConsole\": %i,\n", settings.titleConsole);
+	printf("\t\"homeCarouselArt\": %i,\n", settings.homeCarouselArt);
+	printf("\t\"homeCarouselBackdrop\": %i,\n", settings.homeCarouselBackdrop);
+	printf("\t\"homeCarouselOrient\": %i,\n", settings.homeCarouselOrient);
+	printf("\t\"homeCarouselVerticalAlign\": %i,\n", settings.homeCarouselVAlign);
+	printf("\t\"homeTitleConsole\": %i,\n", settings.homeTitleConsole);
 	printf("\t\"buttonhints\": %i,\n", settings.buttonHints);
 	printf("\t\"pagetitle\": %i,\n", settings.pageTitle);
 	printf("\t\"collections\": %i,\n", settings.showCollections);

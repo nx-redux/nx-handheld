@@ -2516,8 +2516,10 @@ int GameList_currentStyle(void) {
 	int cat = lookCategory();
 	if (cat == MENU_TAB_CAT_HOME)
 		return MENU_STYLE_LIST; // Home draws itself
-	// a main-menu tab's List, Grid or Carousel (a stored Backdrop reads as Carousel), or the game lists' layout
-	int style = cat == MENU_TAB_CAT_GAME_LISTS ? CFG_getGameListStyle() : CFG_getMenuStyle(cat);
+	// a main-menu tab's List, Grid or Carousel (a stored Backdrop reads as Carousel), or the game lists' layout as it
+	// draws: their Carousel with a cut-out art is the box row (Backdrop)
+	int style = cat == MENU_TAB_CAT_GAME_LISTS ? MenuStyle_drawnGameList(CFG_getGameListStyle(), CFG_getCarouselArt())
+											   : CFG_getMenuStyle(cat);
 	switch (style) {
 	case MENU_STYLE_GRID:
 	case MENU_STYLE_CAROUSEL:

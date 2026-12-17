@@ -1,6 +1,7 @@
 // Host test for config.c CFG_sync: the settings-file merge keeps every known key (no fixed line-table cap: one used to
 // stop saving keys past line 96), keeps unknown lines verbatim and collapses duplicate known keys. Also CFG_init's
-// carry-over of the per-page Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them.
+// carry-over of the per-page Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them, and its
+// reading of the Carousel's Art type and Backdrop from the stored layout when the file lacks those.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,7 +62,9 @@ static void write_settings(const char* body) {
 
 static const char* new_keys[] = {"games=", "tabsShow=", "titleName=", "titleCount=",
 								 "homeInfoAch=", "homeInfoTime=", "homeStats=", "gamesInfoAch=",
-								 "gamesInfoTime=", "switcherInfoAch=", "switcherInfoTime=", "aResumes="};
+								 "gamesInfoTime=", "switcherInfoAch=", "switcherInfoTime=", "aResumes=",
+								 "gameListBackdrop=", "gameListTitleConsole=", "homeCarouselBackdrop=",
+								 "homeTitleConsole="};
 #define NEW_KEY_COUNT ((int)(sizeof(new_keys) / sizeof(new_keys[0])))
 
 // Every INFO toggle (Achievements, Play time) on every page reads `want`.
@@ -190,6 +193,10 @@ int main(void) {
 	CFG_setTitleCount(false);
 	CFG_setHomeStats(false);
 	CFG_setAResumes(false);
+	CFG_setGameListBackdrop(false);
+	CFG_setTitleConsole(false);
+	CFG_setHomeCarouselBackdrop(false);
+	CFG_setHomeTitleConsole(false);
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
 		CFG_setInfoAch((InfoPage)p, false);
 		CFG_setInfoTime((InfoPage)p, false);
@@ -253,6 +260,63 @@ int main(void) {
 	write_settings("homeListArt=9\n");
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getHomeListArt() == GAME_LIST_ART_SCREENSHOT, "Home List art: out of range reads as Screenshot");
+
+	// One Carousel: a file without the Art type / Backdrop keys reads them from the layout it stored, nothing migrated.
+	CHECK(count_key(canon, "backdropart=") == 0, "Carousel: backdropart= is no longer written");
+	write_settings("gameListStyle=3\nbackdropart=2\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListStyle() == MENU_STYLE_CAROUSEL && CFG_getCarouselArt() == CAROUSEL_ART_WHEEL &&
+			  CFG_getGameListBackdrop(),
+		  "Carousel: a stored Backdrop reads as Carousel, its art, Backdrop On");
+	CFG_setShowClock(true);
+	merged = slurp();
+	CHECK(count_key(merged, "gameListStyle=3") == 1, "Carousel: the stored Backdrop layout is left as written");
+	CHECK(count_key(merged, "backdropart=2") == 1 && count_key(merged, "backdropart=") == 1,
+		  "Carousel: the old backdropart= line is only kept, not rewritten");
+	CHECK(count_key(merged, "carouselArt=2") == 1 && count_key(merged, "gameListBackdrop=1") == 1,
+		  "Carousel: the read values are written under their own keys");
+	write_settings("gameListStyle=2\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_LANDSCAPE && !CFG_getGameListBackdrop(),
+		  "Carousel: a stored Carousel keeps its screenshot tiles on black");
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getGameListBackdrop(), "Carousel: empty file 3D box, On");
+	CHECK(CFG_getTitleConsole() && CFG_getHomeTitleConsole() && CFG_getHomeCarouselBackdrop() &&
+			  CFG_getHomeCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getHomeOrient3() == MENU_ORIENT3_HORIZONTAL,
+		  "Carousel: empty file, the Console titles On, Home's Carousel 3D box, On, Horizontal");
+	write_settings("gameListStyle=0\nbackdropart=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getGameListBackdrop(),
+		  "Carousel: a stored List takes the defaults");
+	write_settings("gameListStyle=2\ncarouselArt=6\ngameListBackdrop=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_PORTRAIT && CFG_getGameListBackdrop(), "Carousel: written keys win");
+	write_settings("gameListStyle=3\nbackdropart=1\ncarouselArt=5\ngameListBackdrop=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_LANDSCAPE && !CFG_getGameListBackdrop(),
+		  "Carousel: written keys win over a stored Backdrop");
+	write_settings("homeCarouselOrient=1\nhomeCarouselVerticalAlign=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT, "Carousel: Home's Orientation from its stored pair");
+	write_settings("homeCarouselArt=4\nhomeCarouselBackdrop=0\nhomeTitleConsole=0\ngameListTitleConsole=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeCarouselArt() == CAROUSEL_ART_SQUARE && !CFG_getHomeCarouselBackdrop() &&
+			  !CFG_getHomeTitleConsole() && !CFG_getTitleConsole(),
+		  "Carousel: Home's keys and the Console titles read from the file");
+	CFG_setCarouselArt(9);
+	CFG_setHomeCarouselArt(-1);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getHomeCarouselArt() == CAROUSEL_ART_BOX3D,
+		  "Carousel: out-of-range arts are stored as the 3D box art");
+	CFG_setHomeOrient3(MENU_ORIENT3_VLEFT);
+	CFG_setHomeOrient3(MENU_ORIENT3_HORIZONTAL);
+	merged = slurp();
+	CHECK(CFG_getHomeOrient3() == MENU_ORIENT3_HORIZONTAL && count_key(merged, "homeCarouselOrient=0") == 1 &&
+			  count_key(merged, "homeCarouselVerticalAlign=0") == 1,
+		  "Carousel: Home's Orientation written as the pair, Horizontal keeping the side");
+	CFG_setHomeOrient3(MENU_ORIENT3_VRIGHT);
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT, "Carousel: Home's Orientation reads back");
 
 	free(canon);
 	unlink(path);

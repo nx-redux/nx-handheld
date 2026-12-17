@@ -76,13 +76,6 @@ enum { CONSOLE_ART_BACKGROUND = 0,
 	   CONSOLE_ART_NONE = 2,
 	   CONSOLE_ART_COUNT };
 
-// The Backdrop game list's row item pictures (Layouts > Games > Backdrop art): 3D box art, or the scraper's
-// optional 2D box art or wheel (Artwork Manager > Settings). Stored as backdropart=; never renumber.
-enum { BACKDROP_ART_BOXART3D = 0,
-	   BACKDROP_ART_BOXART2D = 1,
-	   BACKDROP_ART_WHEEL = 2,
-	   BACKDROP_ART_COUNT };
-
 // How Home's Grid draws the game pictures that are not selected (Appearance > Unselected art): Row focus, the
 // selection's row in colour and the others in grey; Full colour, every picture in colour; Greyscale, every picture but
 // the selected one in grey. Stored as unselectedArt=; never renumber.
@@ -168,6 +161,8 @@ typedef struct
 	int gameListOrient;				// MENU_ORIENT_* for game lists, stored whatever the style
 	int gameListVAlign;				// MENU_VALIGN_* for game lists' vertical stacks, stored whatever the style
 	int homeStyle;					// HOME_STYLE_* for the Home tab
+	int homeCarouselOrient;			// MENU_ORIENT_* for Home's Carousel, stored whatever the style
+	int homeCarouselVAlign;			// MENU_VALIGN_* for Home's vertical Carousel, stored whatever the style
 
 	// font loading/unloading callback
 	FontLoad_callback_t onFontChange;
@@ -189,7 +184,6 @@ typedef struct
 	bool showHome;		// the Home tab (Layouts > Home > Visible)
 	int consoleArt;		// CONSOLE_ART_*: what the Consoles tab's List and Carousel draw (Layouts > Consoles > Background)
 	int gameListArt;	// GAME_LIST_ART_*: the List game list's picture (Layouts > Games > List art)
-	int backdropArt;	// BACKDROP_ART_*: the Backdrop game list's item pictures (Layouts > Games > Backdrop art)
 	bool buttonHints;	// the launcher's button hint bars (Layouts > Button hints)
 	bool pageTitle;		// the page titles (Layouts > Top row > Page title)
 	bool extraInfo;		// the old single switch for play time and achievements (extraInfo=): read only to carry it over
@@ -210,6 +204,12 @@ typedef struct
 	bool homeStats;					  // Home's stats strip (Layouts > Home > INFO: Stats)
 	int homeGridArt;				  // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
 	int homeListArt;				  // GAME_LIST_ART_*: Home List's picture (Layouts > Home > List art)
+	int carouselArt;				  // CAROUSEL_ART_*: the game lists' Carousel (Layouts > Games > Art type)
+	bool gameListBackdrop;			  // the selected game's picture behind it (Layouts > Games > Backdrop)
+	bool titleConsole;				  // the game's console over its name, Games tab (Layouts > Games > PAGE TITLE)
+	int homeCarouselArt;			  // CAROUSEL_ART_*: Home's Carousel (Layouts > Home > Art type)
+	bool homeCarouselBackdrop;		  // the selected game's picture behind it (Layouts > Home > Backdrop)
+	bool homeTitleConsole;			  // a game's console over its name on it (Layouts > Home > PAGE TITLE)
 	bool homeShelf[HOME_SHELF_COUNT]; // per HOME_SHELF_*, the shelf shows on Home's Grid and List (Layouts > Home)
 	int unselectedArt;				  // UNSELECTED_ART_*: the Grid's unselected pictures (Appearance > Unselected art)
 	bool infoAch[INFO_PAGE_COUNT];	  // per page (InfoPage), the achievements info (INFO: Achievements)
@@ -330,7 +330,6 @@ typedef struct
 #define CFG_DEFAULT_SHOWHOME true
 #define CFG_DEFAULT_CONSOLEART CONSOLE_ART_CONTROLLER
 #define CFG_DEFAULT_GAMELISTART GAME_LIST_ART_SCREENSHOT
-#define CFG_DEFAULT_BACKDROPART BACKDROP_ART_BOXART3D
 #define CFG_DEFAULT_BUTTONHINTS true
 #define CFG_DEFAULT_PAGETITLE true
 #define CFG_DEFAULT_EXTRAINFO true
@@ -343,6 +342,16 @@ typedef struct
 #define CFG_DEFAULT_TITLECOUNT true
 #define CFG_DEFAULT_HOMESTATS true
 #define CFG_DEFAULT_HOMEGRIDART HOME_GRID_ART_SQUARE
+// The Carousel's Art type and Backdrop, the game lists' and Home's apart. A file without the game lists' keys reads
+// them from the layout it stored (MenuStyle_carouselArtFor / MenuStyle_backdropFor, while it is read: CFG_init).
+#define CFG_DEFAULT_CAROUSELART CAROUSEL_ART_DEFAULT		   // 3D box art
+#define CFG_DEFAULT_GAMELISTBACKDROP CAROUSEL_BACKDROP_DEFAULT // On
+#define CFG_DEFAULT_TITLECONSOLE true
+#define CFG_DEFAULT_HOMECAROUSELART CAROUSEL_ART_DEFAULT
+#define CFG_DEFAULT_HOMECAROUSELBACKDROP CAROUSEL_BACKDROP_DEFAULT
+#define CFG_DEFAULT_HOMECAROUSELORIENT MENUSTYLE_ORIENT_DEFAULT // Horizontal
+#define CFG_DEFAULT_HOMECAROUSELVALIGN MENUSTYLE_VALIGN_DEFAULT // Left
+#define CFG_DEFAULT_HOMETITLECONSOLE true
 #define CFG_DEFAULT_HOMELISTART GAME_LIST_ART_SCREENSHOT
 #define CFG_DEFAULT_HOMESHELF true
 #define CFG_DEFAULT_UNSELECTEDART UNSELECTED_ART_ROW_FOCUS
@@ -456,10 +465,29 @@ bool CFG_getMenuControllerArt(void);
 // value as the default.
 int CFG_getGameListArt(void);
 void CFG_setGameListArt(int art);
-// The Backdrop game list's item pictures, BACKDROP_ART_* (Layouts > Games > Backdrop art); the setter stores an
-// out-of-range value as the default.
-int CFG_getBackdropArt(void);
-void CFG_setBackdropArt(int art);
+// The game lists' Carousel: what it shows for each game, CAROUSEL_ART_* (Layouts > Games > Art type; key carouselArt=),
+// and the selected game's picture behind it (Layouts > Games > Backdrop; key gameListBackdrop=). A file without them
+// reads them from its gameListStyle= (and backdropart=): MenuStyle_carouselArtFor / MenuStyle_backdropFor. The setter
+// stores an out-of-range art as the 3D box art.
+int CFG_getCarouselArt(void);
+void CFG_setCarouselArt(int art);
+bool CFG_getGameListBackdrop(void);
+void CFG_setGameListBackdrop(bool on);
+// The game's console over its name on the Games tab (Layouts > Games > PAGE TITLE: Console; key gameListTitleConsole=).
+bool CFG_getTitleConsole(void);
+void CFG_setTitleConsole(bool show);
+// Home's Carousel, apart from the game lists': its Art type (CAROUSEL_ART_*, key homeCarouselArt=; out of range stored
+// as the 3D box art), its Backdrop (key homeCarouselBackdrop=), its three-value Orientation (MENU_ORIENT3_*, stored as
+// the pair homeCarouselOrient= / homeCarouselVerticalAlign=, Horizontal keeping the stored side as the game lists'
+// does) and a game's console over its name (Layouts > Home > PAGE TITLE: Console; key homeTitleConsole=).
+int CFG_getHomeCarouselArt(void);
+void CFG_setHomeCarouselArt(int art);
+bool CFG_getHomeCarouselBackdrop(void);
+void CFG_setHomeCarouselBackdrop(bool on);
+int CFG_getHomeOrient3(void);
+void CFG_setHomeOrient3(int v);
+bool CFG_getHomeTitleConsole(void);
+void CFG_setHomeTitleConsole(bool show);
 // Show/hide the button hint bars on the launcher's Home, tab and game list screens (Layouts > Button hints). The tab
 // row has its own switch (CFG_getTabsShow).
 bool CFG_getButtonHints(void);
@@ -557,7 +585,8 @@ void CFG_setFnLEDs(bool);
 // older build) reads as Carousel without rewriting the stored value; an out-of-range category reads as List.
 int CFG_getMenuStyle(int category);
 void CFG_setMenuStyle(int category, int style);
-// Game list layout (MENU_STYLE_*: List, Grid, Carousel or Backdrop), whichever tab opened the list.
+// Game list layout (MENU_STYLE_*: List, Grid, Carousel or Minimal), whichever tab opened the list. A stored Backdrop
+// reads as Carousel without rewriting the stored value.
 int CFG_getGameListStyle(void);
 void CFG_setGameListStyle(int style);
 // Stored orientation (MENU_ORIENT_*) per main menu tab (MENU_CAT_*) and for game lists, kept whatever the style
@@ -576,7 +605,7 @@ void CFG_setGameListOrient3(int v);
 // The Home tab's layout (HOME_STYLE_*), Layouts > Home > Layout. An out-of-range value reads as Grid.
 int CFG_getHomeStyle(void);
 void CFG_setHomeStyle(int style);
-// Effective orientation: Vertical only while the tab is Carousel, or the game lists are Carousel or Backdrop;
+// Effective orientation: Vertical only while the tab or the game lists are Carousel;
 // List and Grid always read Horizontal (menustyle_model.h).
 int CFG_getMenuOrientEffective(int category);
 int CFG_getGameListOrientEffective(void);

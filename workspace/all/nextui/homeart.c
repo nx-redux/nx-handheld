@@ -33,7 +33,7 @@
 
 enum { KIND_CONTINUE,
 	   KIND_PIN,
-	   KIND_BOXART,	   // the Backdrop row's items: 3D box art (Layouts > Backdrop art's default)
+	   KIND_BOXART,	   // the Backdrop row's items: 3D box art (Layouts > Art type's default)
 	   KIND_BOXART_2D, // ... 2D box art, else the 3D box art (its own kind: an art type never reuses another's picture)
 	   KIND_WHEEL,	   // ... the wheel, else the 3D box art
 	   KIND_BACKDROP,
@@ -602,8 +602,8 @@ HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, 
 }
 
 HomeArtState HomeArt_boxart(const char* rom_path, int art, int w, int h, SDL_Surface** out, int* ox, int* oy) {
-	int kind = art == BACKDROP_ART_BOXART2D ? KIND_BOXART_2D : art == BACKDROP_ART_WHEEL ? KIND_WHEEL
-																						 : KIND_BOXART;
+	int kind = art == CAROUSEL_ART_BOX2D ? KIND_BOXART_2D : art == CAROUSEL_ART_WHEEL ? KIND_WHEEL
+																					  : KIND_BOXART;
 	return lookup(kind, rom_path, NULL, w, h, 0, out, ox, oy);
 }
 

@@ -30,8 +30,9 @@ typedef enum { HOMEART_TILE_SQUARE,
 // Grid tile's picture goes through here, so a kind's own art is looked up in this one place. Same ownership.
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out);
 // A Backdrop row item: box art (.media/boxart) fitted (contain, aspect kept) into w×h px with its soft shadow baked in.
-// `art` (BACKDROP_ART_*, Layouts > Backdrop art) picks the picture: 3D box art, or the scraped 2D box art
-// (.media/boxart2d) or wheel (.media/wheel), each falling back to the 3D box art when the game has none. The returned
+// `art` (CAROUSEL_ART_*, Layouts > Art type) picks the picture: the scraped 2D box art (.media/boxart2d) or wheel
+// (.media/wheel) for those two, each falling back to the 3D box art when the game has none; the 3D box art for every
+// other value. The returned
 // surface is the fitted art plus the same padding `pad` on every side (room for the 4 dp offset and the 8 dp blur), and
 // *ox = *oy = pad is where the art's own top-left sits: art size = (surface->w - 2 * *ox) × (surface->h - 2 * *oy).
 // NONE when the game has none of them. ox/oy may be NULL; they are 0 unless READY.
