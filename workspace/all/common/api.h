@@ -172,9 +172,9 @@ typedef struct GFX_Fonts {
 	TTF_Font* xlarge; // extra large heading
 	TTF_Font* title;  // title / heading
 	TTF_Font* large;  // menu
-	TTF_Font* medium; // single char button label
-	TTF_Font* small;  // button hint
-	TTF_Font* tiny;	  // multi char button label
+	TTF_Font* medium; // body text (the apps' list rows)
+	TTF_Font* small;  // secondary text, option labels
+	TTF_Font* tiny;	  // captions, option values
 	TTF_Font* micro;  // icon overlay text
 	TTF_Font* hint;	  // a button hint's label (HINT_LABEL_DP)
 	TTF_Font* badge;  // the letters on a hint's drawn disc or pill (HINT_BADGE_DP)

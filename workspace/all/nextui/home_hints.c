@@ -203,8 +203,12 @@ void renderHints(SDL_Surface* dst) {
 		GridDraw_overPremul(hint_bar, dst, 0, dst->h - bar_h);
 		return;
 	}
-	// copied (the screen is clear under it), but blended over a Backdrop picture drawn into the screen
-	bool over = pic_shown && !carSprites();
-	SDL_SetSurfaceBlendMode(hint_bar, over ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+	// copied (the screen is clear under it), but laid over a Backdrop picture drawn into the screen: premultiplied, as
+	// SDL's blend leaves the row's translucent ground and hints on its clear surface
+	if (pic_shown && !carSprites()) {
+		GridDraw_overPremul(hint_bar, dst, 0, dst->h - bar_h);
+		return;
+	}
+	SDL_SetSurfaceBlendMode(hint_bar, SDL_BLENDMODE_NONE);
 	SDL_BlitSurface(hint_bar, NULL, dst, &(SDL_Rect){0, dst->h - bar_h});
 }

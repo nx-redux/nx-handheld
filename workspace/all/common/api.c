@@ -1983,7 +1983,8 @@ static int hintBadgeWidth(const char* button, SDL_Surface** text) {
 	*text = GFX_getCachedText(font.badge, button, COLOR_BLACK);
 	if (strlen(button) == 1)
 		return disc;
-	return disc / 2 + (*text ? (*text)->w : 0);
+	int w = disc / 2 + (*text ? (*text)->w : 0);
+	return w > disc ? w : disc; // never narrower than its two end caps, which would overlap and blend twice
 }
 
 int GFX_getButtonWidth(char* hint, char* button) {
