@@ -81,6 +81,10 @@ static void reach(void) {
 	assert(near(Stack_reachDown(&r[1], 1), 56.564f, 1e-3f));	// 30 + 8 + the line
 	assert(near(Stack_reachDown(&r[1], 0.5f), 33.586f, 1e-3f)); // 15 + 4 + the line grown back to 11 dp
 	assert(near(Stack_reachDown(&r[2], 0.5f), 26, 1e-4f));		// a logo-less console: its slot, no count
+	// a logo that failed to decode (aspect 0) is spaced as half its slot: 52 of the 104, then its count
+	StackReach fail = Stack_logoReach(Cut_logoDrawnH(264, 104, 0), LINE_H);
+	assert(near(fail.up, 26, 1e-6f) && near(fail.down, 26, 1e-6f) && near(fail.line, LINE_H, 1e-6f));
+	assert(near(Stack_reachDown(&fail, 0.5f), 31.586f, 1e-3f)); // 13 + 4 + the line grown back to 11 dp
 	// the pad centred on the logo and its count: half the count's room below the slot's centre
 	assert(near(Stack_padDy(&r[1]), 13.282f, 1e-3f) && near(Stack_padDy(&r[2]), 0, 1e-6f));
 	// a 0.6-tall pad fitted in the 2.8 h x 1.8 h box (291.2 x 187.2): 174.72 tall, 10 dp clear each way
