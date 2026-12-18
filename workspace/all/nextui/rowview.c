@@ -31,7 +31,6 @@
 #include "api.h"
 #include "config.h"
 #include "defines.h"
-#include "ui_ease.h"
 #include "ui_message.h"
 
 #include "carousel_draw.h"
@@ -57,10 +56,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The row's position (items): eases from pos_from to pos_to.
-static float pos_from = 0, pos_to = 0;
-static Tween slide_tw;
-static bool slide_retargeted = false; // the slide began while another ran (a held D-pad's repeats)
+// The row's position (items)
+static CarSlide slide;
 // What the position belongs to (the scale key: (int)FIXED_SCALE)
 static ViewSeen seen;
 
@@ -89,15 +86,6 @@ static struct {
 	RowGeo g;
 	int n, sel;
 } pf;
-
-///////////////////////////////////////
-// Timing
-
-static float currentPos(void) {
-	if (!slide_tw.active)
-		return pos_to;
-	return pos_from + (pos_to - pos_from) * UI_easeStandard(tweenProgress(&slide_tw, CAR_SLIDE_MS));
-}
 
 ///////////////////////////////////////
 // Units
@@ -431,8 +419,7 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	if (StackView_active()) {
 		seen.top = 0;
 		pf.armed = false;
-		slide_tw.active = false;
-		pos_from = pos_to;
+		CarSlide_to(&slide, slide.to, true);
 		StackView_render(screen, lastScreen);
 		return;
 	}
@@ -442,24 +429,17 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	syncKinds(n);
 	bool snap = syncList(screen, n, lastScreen, kind);
 	if (n <= 0 || body_h <= 0) {
-		slide_tw.active = false;
-		pos_from = pos_to = 0;
+		CarSlide_to(&slide, 0, true);
 		UI_renderCenteredMessage(screen, GameList_emptyText());
 		return;
 	}
 
 	int sel = View_selectedIndex(n);
 	// the slide toward the selection, retargeted from where the row is now
-	if (snap || !animationsOn()) {
-		pos_from = pos_to = (float)sel;
-		slide_tw.active = false;
-	} else if ((float)sel != pos_to) {
-		slide_retargeted = slide_tw.active && tweenProgress(&slide_tw, CAR_SLIDE_MS) < 1.0f;
-		pos_from = currentPos();
-		pos_to = (float)sel;
-		tweenStart(&slide_tw);
-	}
-	float pos = currentPos();
+	bool at_once = snap || !animationsOn();
+	if (at_once || (float)sel != slide.to)
+		CarSlide_to(&slide, (float)sel, at_once);
+	float pos = CarSlide_pos(&slide);
 
 	RowGeo g;
 	if (kind == ROW_CAROUSEL || kind == ROW_BACKDROP_BOX)
@@ -534,28 +514,24 @@ bool RowView_handleInput(unsigned long now, bool* dirty) {
 bool RowView_animating(void) {
 	if (!RowView_active()) {
 		pf.armed = false;
-		slide_tw.active = false;
-		pos_from = pos_to;
+		CarSlide_to(&slide, slide.to, true);
 		StackView_forget();
 		return false;
 	}
 	if (StackView_active()) {
 		// the stack's own slide, lit card and prefetch, and a game list's picture: its crossfade and B's fade out (the
 		// picture is the row's, whichever orientation draws over it)
-		slide_tw.active = false;
-		pos_from = pos_to;
+		CarSlide_to(&slide, slide.to, true);
 		bool b = CarPicture_animating();
 		bool s = StackView_animating();
 		bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
 		return b || s || cap || rv_frame.waiting || RowView_exiting();
 	}
-	bool a = tweenTick(&slide_tw, CAR_SLIDE_MS);
+	bool a = CarSlide_tick(&slide);
 	bool b = CarPicture_animating();					 // the picture's crossfade or settle, the rows' ground easing
 	bool lit = tweenTick(&car_lit.tw, CAR_LIT_MS);		 // a card lighting up and the one it left going out
 	bool glide = tweenTick(&car_glide.tw, CAR_GLIDE_MS); // the card row following its caption's new height
-	if (a && !slide_tw.active)
-		pos_from = pos_to;
-	bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
+	bool cap = CarDraw_captionOwed(&cap_wait);			 // the selection's caption being made between frames
 	return a || b || lit || glide || cap || rv_frame.waiting || RowView_exiting();
 }
 
@@ -575,8 +551,7 @@ bool RowView_prefetchStep(Uint32 deadline) {
 	// not while the picture crossfades or fades out (a build would stall its frames), nor through the first part of a
 	// single step's slide; past CAR_PREFETCH_SLIDE_SHARE, or on a held D-pad (its repeats retarget the slide before it
 	// ever gets that far), the target's neighbours are built so the next steps land on cached items
-	if (RowView_prefetchBlocked() ||
-		(slide_tw.active && !slide_retargeted && tweenProgress(&slide_tw, CAR_SLIDE_MS) < CAR_PREFETCH_SLIDE_SHARE))
+	if (RowView_prefetchBlocked() || !CarSlide_gate(&slide, CAR_PREFETCH_SLIDE_SHARE))
 		return true;
 	bool car_row = pf.g.kind == ROW_CAROUSEL || pf.g.kind == ROW_BACKDROP_BOX;
 	if (car_row ? prefetchCards(&pf.g, pf.n, pf.sel, deadline) : prefetchItems(&pf.g, pf.n, pf.sel, deadline))

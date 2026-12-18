@@ -877,7 +877,7 @@ bool Home_prefetchStep(Uint32 deadline) {
 		return false;
 	}
 	// not through the first part of a single step's slide (a held D-pad's retargets build the target's neighbours)
-	if (slide_tw.active && !car_retargeted && tweenProgress(&slide_tw, slide_ms) < CAR_PREFETCH_SLIDE_SHARE)
+	if (!CarSlide_gate(&home_slide, CAR_PREFETCH_SLIDE_SHARE))
 		return true;
 	int sel = car_pf.sel;
 	// the selection's own caption first when the frame showed an older one of it

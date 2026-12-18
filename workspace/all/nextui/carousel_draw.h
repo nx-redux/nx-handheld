@@ -4,7 +4,7 @@
 // The Carousel's drawing pieces every Carousel shares (the game lists' row first): its text's line heights, its
 // caption composed once into a surface (its spec's shared tail, and made ahead between frames), a sprite frame's
 // upload cap, a game card's ink edge, the side edge fades, the 1-px fade strips and the black texture its sprites
-// stretch, and the two eases that run beside a row's slide (a card lighting up as the selection reaches it, the
+// stretch, a row's slide and the two eases that run beside it (a card lighting up as the selection reaches it, the
 // caption's glide to a new height).
 
 #include "carousel_caption.h"
@@ -149,6 +149,29 @@ typedef struct {
 } CarGlide;
 void CarGlide_to(CarGlide* g, float target, bool snap);
 float CarGlide_value(const CarGlide* g);
+
+// A row's position (items, the selection's index) easing from one selection to the next over ms (CAR_SLIDE_MS,
+// UI_easeStandard; decel: the Minimal's decelerating settle, HomeMin_easeOut), retargeted from where it is by a held
+// D-pad's repeats. Zeroed: at rest on 0.
+typedef struct {
+	float from, to;
+	Tween tw;
+	bool retargeted; // the slide began while another ran (a held D-pad's repeats)
+	bool decel;
+	Uint32 ms;
+} CarSlide;
+// The slide toward sel from the position reached (CAR_SLIDE_MS, UI_easeStandard; retargeted when one was still
+// running); snap: at rest on sel at once.
+void CarSlide_to(CarSlide* s, float sel, bool snap);
+// The Minimal's settle: from `from` into `to` over ms, decelerating; at rest at once with Menu animations off or
+// nowhere to go.
+void CarSlide_settle(CarSlide* s, float from, float to, Uint32 ms);
+float CarSlide_pos(const CarSlide* s);
+// The frame's tick: true while the slide runs and on one settled frame as it clears (tweenTick), at rest on its target.
+bool CarSlide_tick(CarSlide* s);
+// Whether work between frames may run: not through the first share of a single step's slide (a held D-pad's
+// retargeted slide never gets that far, so it builds for its target).
+bool CarSlide_gate(const CarSlide* s, float share);
 
 // Free the kept captions, the fades, the ink edge and the black texture.
 void CarDraw_quit(void);

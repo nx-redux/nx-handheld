@@ -9,7 +9,8 @@
 #include "carousel_picture.h"
 #include "carousel_place.h"
 #include "defines.h"
-#include "infoband.h" // InfoBand_blitShadowed
+#include "home_list_layout.h" // HomeMin_easeOut
+#include "infoband.h"		  // InfoBand_blitShadowed
 #include "menuart.h"
 #include "stack_model.h" // STACK_CAPTION_NAME_LINES
 #include "tiles.h"
@@ -344,7 +345,7 @@ CarAhead CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 d
 		return CAR_AHEAD_DONE;
 	if (warm)
 		return CarWarm_texture(warm, s, deadline) ? CAR_AHEAD_DONE : CAR_AHEAD_NO_UPLOAD;
-	if (!s || s->userdata) // (one with its texture asks no room)
+	if (!s || s->userdata) // none, or one with its texture: no upload room asked
 		return CAR_AHEAD_DONE;
 	if (!CarJob_fits(deadline, CAR_JOB_ITEM))
 		return CAR_AHEAD_NO_UPLOAD;
@@ -665,6 +666,51 @@ float CarGlide_value(const CarGlide* g) {
 	if (!g->tw.active)
 		return g->to;
 	return g->from + (g->to - g->from) * UI_easeStandard(tweenProgress(&g->tw, CAR_GLIDE_MS));
+}
+
+void CarSlide_to(CarSlide* s, float sel, bool snap) {
+	if (snap) {
+		s->from = s->to = sel;
+		s->tw.active = false;
+		return;
+	}
+	s->retargeted = s->tw.active && tweenProgress(&s->tw, s->ms) < 1.0f;
+	s->from = CarSlide_pos(s);
+	s->to = sel;
+	s->ms = CAR_SLIDE_MS;
+	s->decel = false;
+	tweenStart(&s->tw);
+	if (!s->tw.active)
+		s->from = s->to;
+}
+
+void CarSlide_settle(CarSlide* s, float from, float to, Uint32 ms) {
+	s->from = from;
+	s->to = to;
+	s->ms = ms;
+	s->decel = true;
+	tweenStart(&s->tw);
+	if (!s->tw.active || s->from == s->to)
+		s->tw.active = false, s->from = s->to;
+}
+
+float CarSlide_pos(const CarSlide* s) {
+	if (!s->tw.active)
+		return s->to;
+	float t = tweenProgress(&s->tw, s->ms);
+	float e = s->decel ? HomeMin_easeOut(t) : UI_easeStandard(t);
+	return s->from + (s->to - s->from) * e;
+}
+
+bool CarSlide_tick(CarSlide* s) {
+	bool on = tweenTick(&s->tw, s->ms);
+	if (on && !s->tw.active)
+		s->from = s->to;
+	return on;
+}
+
+bool CarSlide_gate(const CarSlide* s, float share) {
+	return !(s->tw.active && !s->retargeted && tweenProgress(&s->tw, s->ms) < share);
 }
 
 void CarDraw_quit(void) {

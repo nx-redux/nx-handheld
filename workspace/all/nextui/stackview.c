@@ -16,7 +16,6 @@
 #include "api.h"
 #include "config.h"
 #include "defines.h"
-#include "ui_ease.h"
 #include "ui_fade.h"
 #include "ui_message.h"
 
@@ -39,10 +38,8 @@
 
 #define STACK_PREFETCH_NEW 2 // a game stack's items a step may bring into view, made ahead each way
 
-// The stack's position (items): eases from pos_from to pos_to (STACK_SLIDE_MS, UI_easeStandard).
-static float pos_from = 0, pos_to = 0;
-static Tween slide_tw;
-static bool slide_retargeted = false; // the slide began while another ran (a held D-pad's repeats)
+// The stack's position (items)
+static CarSlide slide;
 // What the position belongs to (the scale key: scaleKey(); top 0: forgotten)
 static ViewSeen seen;
 static CarLit lit; // a card stack's: which card is lit, easing as the selection moves
@@ -50,22 +47,6 @@ static CarLit lit; // a card stack's: which card is lit, easing as the selection
 // FIXED_SCALE in hundredths: a key that tells 2.25 from 2.5 (an (int) cast truncates both to 2)
 static int scaleKey(void) {
 	return (int)lroundf(FIXED_SCALE * 100.0f);
-}
-
-///////////////////////////////////////
-// Timing
-
-static float slideProgress(void) {
-	if (!slide_tw.active)
-		return 1.0f;
-	Uint32 elapsed = SDL_GetTicks() - slide_tw.start;
-	return elapsed >= STACK_SLIDE_MS ? 1.0f : (float)elapsed / (float)STACK_SLIDE_MS;
-}
-
-static float currentPos(void) {
-	if (!slide_tw.active)
-		return pos_to;
-	return pos_from + (pos_to - pos_from) * UI_easeStandard(slideProgress());
 }
 
 ///////////////////////////////////////
@@ -652,25 +633,17 @@ void StackView_render(SDL_Surface* screen, int lastScreen) {
 	RowView_syncKinds(n);
 	bool snap = syncList(screen, n, lastScreen, kind);
 	if (n <= 0 || screen->h - 2 * barPx() <= 0) {
-		slide_tw.active = false;
-		pos_from = pos_to = 0;
+		CarSlide_to(&slide, 0, true);
 		UI_renderCenteredMessage(screen, GameList_emptyText());
 		return;
 	}
 
 	int sel = View_selectedIndex(n);
 	// the slide toward the selection, retargeted from where the stack is now
-	if (snap || !animationsOn()) {
-		pos_from = pos_to = (float)sel;
-		slide_tw.active = false;
-	} else if ((float)sel != pos_to) {
-		slide_retargeted = slideProgress() < 1.0f;
-		pos_from = currentPos();
-		pos_to = (float)sel;
-		slide_tw.active = true;
-		slide_tw.start = SDL_GetTicks();
-	}
-	float pos = currentPos();
+	bool at_once = snap || !animationsOn();
+	if (at_once || (float)sel != slide.to)
+		CarSlide_to(&slide, (float)sel, at_once);
+	float pos = CarSlide_pos(&slide);
 
 	StackGeo sg;
 	computeGeo(screen, kind, &sg);
@@ -718,7 +691,7 @@ bool StackView_prefetchStep(Uint32 deadline) {
 	}
 	// as the row's (RowView_prefetchStep): not while the picture is busy, nor through the first part of a single
 	// step's slide; a held D-pad's retargeted slide builds for its target
-	if (RowView_prefetchBlocked() || (slide_tw.active && !slide_retargeted && slideProgress() < CAR_PREFETCH_SLIDE_SHARE))
+	if (RowView_prefetchBlocked() || !CarSlide_gate(&slide, CAR_PREFETCH_SLIDE_SHARE))
 		return true;
 	if (gameStack(pf.sg.kind) ? prefetchGame(&pf.sg, pf.n, pf.sel, deadline)
 							  : prefetchItems(&pf.sg, pf.n, pf.sel, deadline))
@@ -765,12 +738,7 @@ bool StackView_handleInput(bool* dirty) {
 }
 
 bool StackView_animating(void) {
-	bool sliding = slide_tw.active || CarLit_animating(&lit);
-	if (sliding && SDL_GetTicks() - slide_tw.start >= STACK_SLIDE_MS) {
-		slide_tw.active = false; // one settled frame as it clears
-		pos_from = pos_to;
-	}
-	return sliding;
+	return CarSlide_tick(&slide) || CarLit_animating(&lit); // the slide (one settled frame after it), a card lighting up
 }
 
 static struct {
@@ -812,7 +780,6 @@ void StackView_quit(void) {
 
 void StackView_forget(void) {
 	seen.top = 0;
-	slide_tw.active = false;
-	pos_from = pos_to;
+	CarSlide_to(&slide, slide.to, true);
 	pf.armed = false;
 }

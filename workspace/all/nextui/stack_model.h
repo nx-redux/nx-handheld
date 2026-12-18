@@ -20,7 +20,6 @@ typedef enum { STACK_MAIN_CONSOLES,				// the logo slot (the only main-menu tab 
 
 #define STACK_GUTTER_DP NX_EDGE_DP // a slot's width is held to body width − 2 · this (the side margin, 20 dp)
 #define STACK_EDGE_FADE_DP 20.0f   // to transparent at the body's top and bottom
-#define STACK_SLIDE_MS 300		   // the position's tween (UI_easeStandard), as the row's
 #define STACK_HIDE_D 4.0f		   // items fade out over 3..4 steps and are hidden from 4 on
 
 // One stack's sizes (dp): the selected slot w × h, the neighbour scale, the gap between slots, and cap, the room kept

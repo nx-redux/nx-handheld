@@ -65,7 +65,7 @@ static MinName* minName(int i, SDL_Surface** tag, MinBodyTag* t) {
 
 // The names hold still on the selection, lit, as sprites: the selected one's marquee may run.
 static bool minStill(void) {
-	return min_sprites && !bar_focus && !slide_tw.active && !min_glide.dir && !min_open.active;
+	return min_sprites && !bar_focus && !home_slide.tw.active && !min_glide.dir && !min_open.active;
 }
 
 // Row i's name went to the marquee: selected, still and cut (a name that fits never scrolls: the grown font measures
@@ -154,13 +154,7 @@ bool minOpenStart(void) {
 
 // A new selection: the names slide there from wherever they are (a held D-pad retargets the slide).
 void minSetSel(int sel) {
-	pos_from = currentPos();
-	pos_to = (float)sel;
-	slide_ms = SLIDE_MS;
-	slide_decel = false;
-	tweenStart(&slide_tw);
-	if (!slide_tw.active)
-		pos_from = pos_to;
+	CarSlide_to(&home_slide, (float)sel, false);
 	min_sel = sel;
 	readyFocus();
 }
@@ -168,19 +162,17 @@ void minSetSel(int sel) {
 // The held glide begins (on UP/DOWN's first repeat), from wherever the names are.
 void minGlideStart(int dir) {
 	HomeMin_glideStart(&min_glide, dir, currentPos(), SDL_GetTicks());
-	slide_tw.active = false;
+	home_slide.tw.active = false;
 }
 
 // Let go: the names ease out into the next name the glide was heading for, from its speed.
 static void minGlideRelease(void) {
-	pos_from = min_glide.pos;
-	pos_to = (float)HomeMin_glideSettle(&min_glide, minCount(), &slide_ms);
-	slide_decel = true;
-	tweenStart(&slide_tw);
-	if (!slide_tw.active || pos_from == pos_to)
-		slide_tw.active = false, pos_from = pos_to;
-	if ((int)pos_to != min_sel) {
-		min_sel = (int)pos_to;
+	float from = min_glide.pos;
+	unsigned ms;
+	int to = HomeMin_glideSettle(&min_glide, minCount(), &ms);
+	CarSlide_settle(&home_slide, from, (float)to, ms);
+	if (to != min_sel) {
+		min_sel = to;
 		readyFocus();
 	}
 }

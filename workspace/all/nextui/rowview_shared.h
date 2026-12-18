@@ -14,7 +14,7 @@
 #include "defines.h"
 #include "sdl.h"
 #include "row_model.h"
-#include "rowview.h"
+#include "rowview.h" // RowView_beginSprites, RowView_gameSprites (the frame's sprite mode)
 #include "tiles.h"
 #include "types.h"
 #include "view_common.h" // the timing and units both views use

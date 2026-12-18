@@ -27,8 +27,7 @@
 #include "ui_accent.h"
 #include "view_common.h"
 
-#define SEL_MS 120			  // selection crossfade
-#define SLIDE_MS CAR_SLIDE_MS // the Carousel row's slide, UI_easeStandard (as the game lists' Carousel)
+#define SEL_MS 120 // selection crossfade
 
 #define LINE_MAX MIN_LINE_MAX
 #define PENDING "\xE2\x80\xA6" // U+2026: a card's or the name line's value before the stats arrive
@@ -112,11 +111,7 @@ extern Tween focus_tw;
 extern char mosaic[4][MAX_PATH];
 extern int nmosaic;
 extern bool pic_shown;
-extern float pos_from, pos_to;
-extern Tween slide_tw;
-extern unsigned slide_ms;
-extern bool slide_decel;
-extern bool car_retargeted;
+extern CarSlide home_slide;
 extern HomeMinGlide min_glide;
 extern bool focus_can_resume;
 extern ListTag list_tags[LIST_TAGS];

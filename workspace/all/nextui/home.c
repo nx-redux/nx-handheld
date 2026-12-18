@@ -170,13 +170,9 @@ bool car_snap = true;			// the next frame places the row and its caption at once
 Tween focus_tw = {0};			// the row's greying easing in or out as the bar takes or gives the focus
 char mosaic[4][MAX_PATH] = {0}; // the All games card's pictures: the most recent games
 int nmosaic = 0;
-static bool pic_mine = false;	// Home set the Backdrop picture's owner
-bool pic_shown = false;			// the last Home_renderPicture showed a picture
-float pos_from = 0, pos_to = 0; // the row's position: the selection's index, tweened between
-Tween slide_tw = {0};
-unsigned slide_ms = SLIDE_MS; // the slide's length: SLIDE_MS, or the Minimal's settle (minGlideRelease)
-bool slide_decel = false;	  // the slide eases out (the Minimal's settle) rather than UI_easeStandard
-bool car_retargeted = false;  // the Carousel's slide began while another ran (a held D-pad's repeats)
+static bool pic_mine = false; // Home set the Backdrop picture's owner
+bool pic_shown = false;		  // the last Home_renderPicture showed a picture
+CarSlide home_slide = {0};	  // the Carousel's row and the Minimal's names: the selection's index, tweened between
 HomeMinGlide min_glide = {0}; // the Minimal's held glide (minGlideStep)
 bool focus_can_resume = false;
 
@@ -196,7 +192,7 @@ unsigned list_tags_tick = 0;
 // shelves' games) as big names on the Minimal body every Minimal page shares (minimal_body.h: the band under the top
 // row, the selection's line a third of the way down, the others outlined on the distance ladder), each with the List's
 // tag after it. Only the names near the selection are composed (MinNames). The row's slide is the
-// Carousel's (pos_from / pos_to); the look (the font, the outline, the open band) is minimal_draw's.
+// Carousel's (home_slide); the look (the font, the outline, the open band) is minimal_draw's.
 int min_sel = 0; // the selected row, in HomeList order
 MinBody min_body = {0};
 MinNames min_names = {0};
@@ -289,11 +285,7 @@ bool gridMode(void) {
 float currentPos(void) {
 	if (min_glide.dir)
 		return min_glide.pos;
-	if (!slide_tw.active)
-		return pos_to;
-	float t = tweenProgress(&slide_tw, slide_ms);
-	float e = slide_decel ? HomeMin_easeOut(t) : UI_easeStandard(t);
-	return pos_from + (pos_to - pos_from) * e;
+	return CarSlide_pos(&home_slide);
 }
 
 float currentScroll(void) {
@@ -741,8 +733,8 @@ static void carBuild(bool to_initial) {
 	car_sel = at >= 0 ? at : HomeCar_initial(car_rows, car_n);
 	if (at >= 0 && at != old_sel) {
 		float d = (float)(at - old_sel);
-		pos_from += d;
-		pos_to += d;
+		home_slide.from += d;
+		home_slide.to += d;
 		home_car_lit.from += at - old_sel;
 		home_car_lit.to += at - old_sel;
 	}
@@ -750,8 +742,7 @@ static void carBuild(bool to_initial) {
 
 // The Carousel's row placed at once on its selection (a rebuild: no slide, no glide).
 static void carRelayout(void) {
-	pos_from = pos_to = (float)car_sel;
-	slide_tw.active = false;
+	CarSlide_to(&home_slide, (float)car_sel, true);
 	sel_tw.active = false;
 	scroll_from = scroll_to = 0;
 	scroll_tw.active = false;
@@ -865,9 +856,8 @@ static void minRelayout(void) {
 					bottomRow() ? BAR_HEIGHT : 0, &min_body);
 	minFonts();
 	min_sel = HomeList_clampSel(min_sel, ngames, nshelf);
-	pos_from = pos_to = (float)min_sel;
+	CarSlide_to(&home_slide, (float)min_sel, true);
 	min_glide.dir = 0;
-	slide_tw.active = false;
 	scroll_from = scroll_to = 0; // the Grid's scroll stays with it: the Minimal doesn't scroll
 	scroll_tw.active = false;
 	MinNames_clear(&min_names);
@@ -1369,20 +1359,18 @@ void Home_renderListHints(SDL_Surface* dst) {
 
 bool Home_animating(void) {
 	if (!Home_active()) {
-		scroll_tw.active = sel_tw.active = slide_tw.active = false;
+		scroll_tw.active = sel_tw.active = false;
 		scroll_from = scroll_to;
 		if (min_glide.dir) // left Home mid-glide: settled on its name
-			pos_to = (float)min_sel, min_glide.dir = 0;
-		pos_from = pos_to;
+			home_slide.to = (float)min_sel, min_glide.dir = 0;
+		CarSlide_to(&home_slide, home_slide.to, true);
 		return false;
 	}
 	bool a = tweenTick(&scroll_tw, SCROLL_MS);
 	bool b = tweenTick(&sel_tw, SEL_MS);
-	bool c = tweenTick(&slide_tw, slide_ms);
+	bool c = CarSlide_tick(&home_slide);
 	if (a && !scroll_tw.active)
 		scroll_from = scroll_to;
-	if (c && !slide_tw.active)
-		pos_from = pos_to;
 	// the Carousel: an item lighting up, the row following its caption's height, the row greying as the bottom row
 	// takes the focus, the Backdrop picture's crossfade and the rows' ground easing
 	bool car = false;
@@ -1422,15 +1410,8 @@ static void gridSetFocus(int i, bool from_bar) {
 // the game lists' Carousel).
 static void setCarFocus(int i) {
 	if (i != car_sel) {
-		car_retargeted = slide_tw.active && tweenProgress(&slide_tw, slide_ms) < 1.0f;
 		CarWarm_reset(&car_warm, (Uint32)i); // moved: a texture that failed may be made now
-		pos_from = currentPos();
-		pos_to = (float)i;
-		slide_ms = SLIDE_MS;
-		slide_decel = false;
-		tweenStart(&slide_tw);
-		if (!slide_tw.active)
-			pos_from = pos_to;
+		CarSlide_to(&home_slide, (float)i, false);
 	}
 	car_sel = i;
 	readyFocus();
