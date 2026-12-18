@@ -35,7 +35,7 @@ static int car_art_values[] = {CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D, CAROUSEL_
 // A Carousel's Backdrop
 static const char* backdrop_labels[] = {"Off", "On"};
 static int backdrop_values[] = {0, 1};
-// Home Grid's art type
+// A Grid's Art type (Home's and the game lists')
 static const char* home_art_labels[] = {"Square", "Landscape"};
 static int home_art_values[] = {HOME_GRID_ART_SQUARE, HOME_GRID_ART_LANDSCAPE};
 

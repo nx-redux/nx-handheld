@@ -92,6 +92,8 @@ static int getValue(LPPage page, LPRow row) {
 		return CFG_getHomeCarouselArt();
 	case LP_ROW_HOME_BACKDROP:
 		return CFG_getHomeCarouselBackdrop() ? 1 : 0;
+	case LP_ROW_GRID_ART:
+		return CFG_getGameListGridArt();
 	}
 	return 0;
 }
@@ -137,6 +139,9 @@ static void setValue(LPPage page, LPRow row, int v) {
 		break;
 	case LP_ROW_HOME_BACKDROP:
 		CFG_setHomeCarouselBackdrop(v != 0);
+		break;
+	case LP_ROW_GRID_ART:
+		CFG_setGameListGridArt(v);
 		break;
 	}
 }

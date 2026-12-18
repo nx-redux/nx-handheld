@@ -261,6 +261,26 @@ int main(void) {
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getHomeListArt() == GAME_LIST_ART_SCREENSHOT, "Home List art: out of range reads as Screenshot");
 
+	// The game lists' Grid art: Square without it, apart from Home's, an out-of-range value reads as Square
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListGridArt() == HOME_GRID_ART_SQUARE, "Game list Grid art: default");
+	write_settings("homeGridArt=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_LANDSCAPE && CFG_getGameListGridArt() == HOME_GRID_ART_SQUARE,
+		  "Game list Grid art: apart from Home's");
+	write_settings("gameListGridArt=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE && CFG_getHomeGridArt() == HOME_GRID_ART_SQUARE,
+		  "Game list Grid art: read from the file");
+	CFG_setShowClock(false);
+	merged = slurp();
+	CHECK(count_key(merged, "gameListGridArt=1") == 1 && count_key(merged, "gameListGridArt=") == 1,
+		  "Game list Grid art: written back once");
+	write_settings("gameListGridArt=5\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListGridArt() == HOME_GRID_ART_SQUARE, "Game list Grid art: out of range reads as Square");
+
 	// One Carousel: a file without the Art type / Backdrop keys reads them from the layout it stored, nothing migrated.
 	CHECK(count_key(canon, "backdropart=") == 0, "Carousel: backdropart= is no longer written");
 	write_settings("gameListStyle=3\nbackdropart=2\n");

@@ -76,9 +76,9 @@ enum { CONSOLE_ART_BACKGROUND = 0,
 	   CONSOLE_ART_NONE = 2,
 	   CONSOLE_ART_COUNT };
 
-// How Home's Grid draws the game pictures that are not selected (Appearance > Unselected art): Row focus, the
-// selection's row in colour and the others in grey; Full colour, every picture in colour; Greyscale, every picture but
-// the selected one in grey. Stored as unselectedArt=; never renumber.
+// How every Grid and Carousel draws the game pictures that are not selected (Appearance > Unselected art): Row focus,
+// the selection's row in colour and the others in grey; Full colour, every picture in colour; Greyscale, every picture
+// but the selected one in grey. Stored as unselectedArt=; never renumber.
 enum { UNSELECTED_ART_ROW_FOCUS = 0,
 	   UNSELECTED_ART_FULL_COLOUR,
 	   UNSELECTED_ART_GREYSCALE,
@@ -91,8 +91,8 @@ enum { HOME_SHELF_MOST_PLAYED = 0,
 	   HOME_SHELF_NOT_STARTED,
 	   HOME_SHELF_PICK_UP,
 	   HOME_SHELF_COUNT };
-// Home Grid's game pictures (Layouts > Home > Art type): square tiles, or landscape ones two to a square's width.
-// Stored as homeGridArt=; never renumber.
+// A Grid's game pictures, Home's and the game lists' apart (Layouts > Home / Games > Art type): square tiles, or
+// landscape ones two to a square's width. Stored as homeGridArt= and gameListGridArt=; never renumber.
 enum { HOME_GRID_ART_SQUARE = 0,
 	   HOME_GRID_ART_LANDSCAPE,
 	   HOME_GRID_ART_COUNT };
@@ -204,6 +204,7 @@ typedef struct
 	bool homeStats;					  // Home's stat cards (Layouts > Home > INFO: Stats)
 	int homeGridArt;				  // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
 	int homeListArt;				  // GAME_LIST_ART_*: Home List's picture (Layouts > Home > List art)
+	int gameListGridArt;			  // HOME_GRID_ART_*: the game lists' Grid's pictures (Layouts > Games > Art type)
 	int carouselArt;				  // CAROUSEL_ART_*: the game lists' Carousel (Layouts > Games > Art type)
 	bool gameListBackdrop;			  // the selected game's picture behind it (Layouts > Games > Backdrop)
 	bool titleConsole;				  // the game's console over its name, Games tab (Layouts > Games > PAGE TITLE)
@@ -211,7 +212,7 @@ typedef struct
 	bool homeCarouselBackdrop;		  // the selected game's picture behind it (Layouts > Home > Backdrop)
 	bool homeTitleConsole;			  // a game's console over its name on it (Layouts > Home > PAGE TITLE)
 	bool homeShelf[HOME_SHELF_COUNT]; // per HOME_SHELF_*, the shelf shows on Home, every layout (Layouts > Home)
-	int unselectedArt;				  // UNSELECTED_ART_*: Home's Grid's and every Carousel's unselected pictures
+	int unselectedArt;				  // UNSELECTED_ART_*: every Grid's and Carousel's unselected pictures
 									  // (Appearance > Unselected art)
 	bool infoAch[INFO_PAGE_COUNT];	  // per page (InfoPage), the achievements info (INFO: Achievements)
 	bool infoTime[INFO_PAGE_COUNT];	  // per page (InfoPage), the play time info (INFO: Play time)
@@ -343,6 +344,7 @@ typedef struct
 #define CFG_DEFAULT_TITLECOUNT true
 #define CFG_DEFAULT_HOMESTATS true
 #define CFG_DEFAULT_HOMEGRIDART HOME_GRID_ART_SQUARE
+#define CFG_DEFAULT_GAMELISTGRIDART HOME_GRID_ART_SQUARE
 // The Carousel's Art type and Backdrop, the game lists' and Home's apart. A file without the game lists' keys reads
 // them from the layout it stored (MenuStyle_carouselArtFor / MenuStyle_backdropFor, while it is read: CFG_init).
 #define CFG_DEFAULT_CAROUSELART CAROUSEL_ART_DEFAULT		   // 3D box art
@@ -518,6 +520,10 @@ void CFG_setHomeStats(bool show);
 // reads as Square.
 int CFG_getHomeGridArt(void);
 void CFG_setHomeGridArt(int art);
+// The game lists' Grid's game pictures, HOME_GRID_ART_* (Layouts > Games > Art type; key gameListGridArt=), apart from
+// Home's (homeGridArt=). An out-of-range value reads as Square.
+int CFG_getGameListGridArt(void);
+void CFG_setGameListGridArt(int art);
 // Home List's picture, GAME_LIST_ART_* (Layouts > Home > List art; key homeListArt=), apart from the game lists'
 // (gamelistart=). An out-of-range value reads as Screenshot.
 int CFG_getHomeListArt(void);
@@ -526,8 +532,8 @@ void CFG_setHomeListArt(int art);
 // homeShelfNotStarted=, homeShelfPickUp=). An out-of-range shelf reads as hidden.
 bool CFG_getHomeShelf(int shelf);
 void CFG_setHomeShelf(int shelf, bool show);
-// How Home's Grid and every Carousel draw the pictures that are not selected, UNSELECTED_ART_* (Appearance >
-// Unselected art; key unselectedArt=). An out-of-range value reads as Row focus.
+// How every Grid and Carousel draws the pictures that are not selected, UNSELECTED_ART_* (Appearance > Unselected art;
+// key unselectedArt=). An out-of-range value reads as Row focus.
 int CFG_getUnselectedArt(void);
 void CFG_setUnselectedArt(int mode);
 // A page's INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Achievements, Play time; keys homeInfoAch=,
@@ -540,7 +546,8 @@ void CFG_setInfoTime(InfoPage page, bool show);
 bool CFG_getAResumes(void);
 void CFG_setAResumes(bool on);
 // Ring the selected item in the Grid layouts (Home's Grid, the tabs' and the game lists') in the Main color
-// (Appearance > Grid selection ring); off, the colour alone marks it.
+// (Appearance > Grid selection ring); off, the colour alone marks it. Home's and the game lists' Grids ring it whatever
+// this says, unless Unselected art is Greyscale.
 bool CFG_getGridRing(void);
 void CFG_setGridRing(bool show);
 // The Game Switcher's layout (SWITCHER_LAYOUT_*). An out-of-range value reads as Full screen.

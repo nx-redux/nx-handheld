@@ -37,6 +37,7 @@ int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** lab
 	case LP_ROW_HOME_BACKDROP:
 		return copyOut(backdrop_values, backdrop_labels, COUNT(backdrop_values), values_out, labels_out);
 	case LP_ROW_HOME_ART:
+	case LP_ROW_GRID_ART:
 		return copyOut(home_art_values, home_art_labels, COUNT(home_art_values), values_out, labels_out);
 	case LP_ROW_HOME_LIST_ART:
 		return copyOut(list_art_values, list_art_labels, COUNT(list_art_values), values_out, labels_out);
@@ -75,6 +76,8 @@ int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out) {
 		}
 		if (style == MENU_STYLE_LIST)
 			rows_out[n++] = LP_ROW_LIST_ART;
+		if (style == MENU_STYLE_GRID)
+			rows_out[n++] = LP_ROW_GRID_ART;
 		return n;
 	}
 	if (style == MENU_STYLE_CAROUSEL && LayoutPanel_hasOrient(page)) // a tab's Carousel
@@ -110,6 +113,7 @@ const char* LayoutPanel_rowLabel(LPRow row) {
 	case LP_ROW_CAR_ART:
 	case LP_ROW_HOME_CAR_ART:
 	case LP_ROW_HOME_ART:
+	case LP_ROW_GRID_ART:
 		return "Art type";
 	case LP_ROW_BACKDROP:
 	case LP_ROW_HOME_BACKDROP:

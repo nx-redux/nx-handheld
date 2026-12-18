@@ -280,7 +280,6 @@ static const char* hide_show_labels[] = {"Hide", "Show"};
 /* Game Switcher layout */
 static const char* switcher_layout_labels[] = {"Full screen", "List"};
 static int switcher_layout_values[] = {SWITCHER_LAYOUT_FULL, SWITCHER_LAYOUT_LIST};
-/* Home Grid's Art type */
 /* Appearance's Unselected art */
 static const char* unselected_art_labels[] = {"Row focus", "Full colour", "Greyscale"};
 static int unselected_art_values[] = {UNSELECTED_ART_ROW_FOCUS, UNSELECTED_ART_FULL_COLOUR, UNSELECTED_ART_GREYSCALE};
@@ -297,11 +296,12 @@ static SettingsPage layouts_toprow_page;
 static SettingsPage layouts_hints_page;
 static SettingsPage layouts_switcher_page;
 /* The rows sync_layouts_rows shows and hides */
-static SettingItem* games_style_label = NULL; // CAROUSEL / LIST over the game lists' layout options
+static SettingItem* games_style_label = NULL; // CAROUSEL / LIST / GRID over the game lists' layout options
 static SettingItem* games_orient_item = NULL;
 static SettingItem* games_car_art_item = NULL;
 static SettingItem* games_backdrop_item = NULL;
 static SettingItem* games_list_art_item = NULL;
+static SettingItem* games_grid_art_item = NULL;
 // CAROUSEL over the Consoles tab's Orientation: the only tab that stands on end
 static SettingItem* consoles_carousel_label = NULL;
 static SettingItem* consoles_orient_item = NULL;
@@ -665,10 +665,10 @@ static bool layouts_tab_shown(int cat) {
 /* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; Home's layout label
    named after its layout (GRID, LIST or CAROUSEL; none for Minimal) over Art type for Grid, List art for List, or
    Orientation, Art type and Backdrop for Carousel; the Consoles tab's Orientation and its CAROUSEL label only while it
-   is a Carousel; the game lists' layout label named after their layout (CAROUSEL or LIST; none for Grid and Minimal,
-   which have no options) over its rows (Orientation, Art type and Backdrop for Carousel, List art for List); the hint
-   rows while Button hints is Show. Each row sits under the row that shows it and a page's selection is a visible index,
-   so a row that appears or disappears under the row being cycled leaves the highlight on that row. */
+   is a Carousel; the game lists' layout label named after their layout (CAROUSEL, LIST or GRID; none for Minimal,
+   which has no options) over its rows (Orientation, Art type and Backdrop for Carousel, List art for List, Art type for
+   Grid); the hint rows while Button hints is Show. Each row sits under the row that shows it and a page's selection is
+   a visible index, so a row that appears or disappears under the row being cycled leaves the highlight on that row. */
 static void sync_layouts_rows(void) {
 	if (!layouts_home_page.items)
 		return; // the pages are being built
@@ -692,10 +692,11 @@ static void sync_layouts_rows(void) {
 			home_carousel_rows[i]->visible = home_carousel;
 
 	int style = CFG_getGameListStyle();
-	bool list = style == MENU_STYLE_LIST, carousel = style == MENU_STYLE_CAROUSEL;
+	bool list = style == MENU_STYLE_LIST, carousel = style == MENU_STYLE_CAROUSEL, grid = style == MENU_STYLE_GRID;
 	if (games_style_label) {
-		games_style_label->visible = carousel || list ? 1 : 0;
-		games_style_label->name = list ? "List" : "Carousel";
+		games_style_label->visible = carousel || list || grid ? 1 : 0;
+		games_style_label->name = list ? "List" : grid ? "Grid"
+													   : "Carousel";
 	}
 	SettingItem* games_carousel_rows[] = {games_orient_item, games_car_art_item, games_backdrop_item};
 	for (int i = 0; i < 3; i++)
@@ -703,6 +704,8 @@ static void sync_layouts_rows(void) {
 			games_carousel_rows[i]->visible = carousel ? 1 : 0;
 	if (games_list_art_item)
 		games_list_art_item->visible = list ? 1 : 0;
+	if (games_grid_art_item)
+		games_grid_art_item->visible = grid ? 1 : 0;
 
 	for (int c = 0; c < MENU_CAT_COUNT; c++)
 		show_tab_rows(&layouts_tab_pages[c], layouts_tab_shown(c));
@@ -831,6 +834,15 @@ static void set_list_art(int v) {
 }
 static void reset_list_art(void) {
 	CFG_setGameListArt(CFG_DEFAULT_GAMELISTART);
+}
+static int get_game_list_grid_art(void) {
+	return CFG_getGameListGridArt();
+}
+static void set_game_list_grid_art(int v) {
+	CFG_setGameListGridArt(v);
+}
+static void reset_game_list_grid_art(void) {
+	CFG_setGameListGridArt(CFG_DEFAULT_GAMELISTGRIDART);
 }
 static int get_car_art(void) {
 	return CFG_getCarouselArt();
@@ -2166,6 +2178,10 @@ static void build_menu_tree(const DeviceInfo* dev) {
 				"shows a plain list with no picture or background.",
 				list_art_labels, GAME_LIST_ART_COUNT, list_art_values, get_list_art, set_list_art, reset_list_art);
 	LAYOUTS_SHORT(layouts_games_items, "The picture behind the List.");
+	games_grid_art_item = &layouts_games_items[idx];
+	LAYOUTS_ROW(layouts_games_items, "Art type", "The games' pictures on Grid: Square, or Landscape, twice as wide.",
+				home_art_labels, HOME_GRID_ART_COUNT, home_art_values, get_game_list_grid_art, set_game_list_grid_art,
+				reset_game_list_grid_art);
 	LAYOUTS_LABEL(layouts_games_items, "Page title");
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Console", "The game's console over its name on the Games tab.",
 					 title_console);
@@ -2348,16 +2364,16 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		on_off_labels, 2, on_off_values, get_clock24h, set_clock24h, reset_clock24h);
 	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
 		"Grid selection ring",
-		"A ring in the Main color around the selected item in every Grid layout. Home's Grid rings it whatever this says, unless Unselected art is Greyscale: in colour, nothing else marks the selection.",
+		"A ring in the Main color around the selected item in every Grid layout. Home's and the game lists' Grids ring it whatever this says, unless Unselected art is Greyscale: in colour, nothing else marks the selection.",
 		on_off_labels, 2, on_off_values, get_grid_ring, set_grid_ring, reset_grid_ring);
 	appearance_items[idx].desc_short = "A ring in the Main color around the selected item.";
 	idx++;
 	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
 		"Unselected art",
-		"How Home's Grid and every Carousel draw the game pictures that are not selected. Row focus: the row you are on in colour, the others in grey. Full colour: every picture in colour. Greyscale: every picture but the selected one in grey. Tools, stats and text always stay in colour.",
+		"How every Grid and Carousel draws the game pictures that are not selected. Row focus: the row you are on in colour, the others in grey. Full colour: every picture in colour. Greyscale: every picture but the selected one in grey. Tools, stats and text always stay in colour.",
 		unselected_art_labels, UNSELECTED_ART_COUNT, unselected_art_values, get_unselected_art, set_unselected_art,
 		reset_unselected_art);
-	appearance_items[idx].desc_short = "How Home's Grid and Carousels draw the pictures not selected.";
+	appearance_items[idx].desc_short = "How Grids and Carousels draw the pictures not selected.";
 	idx++;
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show menu animations", "Enable or disable menu animations",

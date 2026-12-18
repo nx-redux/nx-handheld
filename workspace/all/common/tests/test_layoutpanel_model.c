@@ -47,13 +47,15 @@ static void test_rows(void) {
 	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT, LP_ROW_CAR_ART, LP_ROW_BACKDROP},
 			 4, "game lists Carousel");
 	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_LIST_ART}, 2, "game lists List");
-	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "game lists Grid");
+	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_GRID_ART}, 2, "game lists Grid");
 	rows_are(LP_PAGE_GAMELISTS, MENU_STYLE_MINIMAL, (LPRow[]){LP_ROW_LAYOUT}, 1, "game lists Minimal");
 	rows_are(LP_PAGE_CONSOLES, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_ORIENT}, 2, "Consoles Carousel");
 	rows_are(LP_PAGE_TOOLS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT}, 1, "Tools Carousel (never turns)");
 	rows_are(LP_PAGE_COLLECTIONS, MENU_STYLE_CAROUSEL, (LPRow[]){LP_ROW_LAYOUT}, 1, "Collections Carousel (never turns)");
 	rows_are(LP_PAGE_COLLECTIONS, MENU_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT}, 1, "Collections List (no List art)");
 	rows_are(LP_PAGE_CONSOLES, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "Consoles Grid");
+	rows_are(LP_PAGE_COLLECTIONS, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "Collections Grid");
+	rows_are(LP_PAGE_TOOLS, MENU_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT}, 1, "Tools Grid");
 	rows_are(LP_PAGE_HOME, HOME_STYLE_GRID, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_HOME_ART}, 2, "Home Grid");
 	rows_are(LP_PAGE_HOME, HOME_STYLE_LIST, (LPRow[]){LP_ROW_LAYOUT, LP_ROW_HOME_LIST_ART}, 2, "Home List");
 	rows_are(LP_PAGE_HOME, HOME_STYLE_CAROUSEL,
@@ -125,6 +127,11 @@ static void test_values(void) {
 	assert(!strcmp(l[0], "Square") && !strcmp(l[1], "Landscape"));
 	assert(LayoutPanel_indexOf(LP_PAGE_HOME, LP_ROW_HOME_ART, HOME_GRID_ART_LANDSCAPE) == 1);
 	assert(LayoutPanel_indexOf(LP_PAGE_HOME, LP_ROW_HOME_ART, 7) == 0);
+	n = LayoutPanel_values(LP_PAGE_GAMELISTS, LP_ROW_GRID_ART, v, l);
+	ints_are(v, n, (int[]){HOME_GRID_ART_SQUARE, HOME_GRID_ART_LANDSCAPE}, 2, "the game lists' Grid Art type");
+	assert(!strcmp(l[0], "Square") && !strcmp(l[1], "Landscape"));
+	assert(LayoutPanel_indexOf(LP_PAGE_GAMELISTS, LP_ROW_GRID_ART, HOME_GRID_ART_LANDSCAPE) == 1);
+	assert(LayoutPanel_indexOf(LP_PAGE_GAMELISTS, LP_ROW_GRID_ART, 7) == 0);
 	n = LayoutPanel_values(LP_PAGE_HOME, LP_ROW_HOME_LIST_ART, v, l);
 	ints_are(v, n,
 			 (int[]){GAME_LIST_ART_SCREENSHOT, GAME_LIST_ART_MIX, GAME_LIST_ART_BOXART3D, GAME_LIST_ART_BOXART2D,
@@ -149,6 +156,7 @@ static void test_values(void) {
 	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_BACKDROP), "Backdrop"));
 	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_HOME_BACKDROP), "Backdrop"));
 	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_HOME_ART), "Art type"));
+	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_GRID_ART), "Art type"));
 	assert(!strcmp(LayoutPanel_rowLabel(LP_ROW_HOME_LIST_ART), "List art"));
 
 	assert(LayoutPanel_glyphStyle(LP_PAGE_HOME, HOME_STYLE_LIST) == MENU_STYLE_LIST);
