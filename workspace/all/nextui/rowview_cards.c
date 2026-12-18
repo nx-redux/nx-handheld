@@ -237,12 +237,16 @@ static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit,
 }
 
 // Whether a card's lit look differs from its unlit one: a game's picture only when it greys unlit, a title (a game's
-// without a picture too) and every other card's content always, its ink lighting up.
+// without a picture too) and every other card's content always, its ink lighting up. A game still loading is its black
+// base and edge alone, the same lit or not: one look.
 static bool cardTwoLooks(const RowGeo* g, Entry* e, TileKind kind, bool greys) {
-	if (kind != TILE_GAME || greys)
+	if (kind != TILE_GAME)
 		return true;
 	SDL_Surface* pic = NULL;
-	return !(HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, cardRadius(g), &pic) == HOMEART_READY && pic);
+	HomeArtState st = HomeArt_card(e->path, g->car.art, g->full_w, g->full_h, cardRadius(g), &pic);
+	if (st == HOMEART_LOADING)
+		return false;
+	return greys || !(st == HOMEART_READY && pic);
 }
 
 // One layer of a card as a sprite into r at alpha a, darkened toward black by shade (a colour mod: clear corners stay
@@ -257,8 +261,8 @@ static void cardSprite(SDL_Surface* screen, SDL_Surface* s, SDL_Rect r, int a, U
 		PLAT_spriteAddShaded(t, NULL, &r, spriteAlpha(a), shade, &screen->clip_rect);
 }
 
-// A card from its composed looks into r at alpha a, darkened by shade: a game's single look unless it greys unlit,
-// else the plain one with the lit one fading in over it.
+// A card from its composed looks into r at alpha a, darkened by shade: a game's single look (cardTwoLooks), else the
+// plain one with the lit one fading in over it.
 static void cardComposed(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit,
 						 bool greys, int a, Uint8 shade) {
 	bool two = cardTwoLooks(g, e, kind, greys);
