@@ -12,6 +12,7 @@
 #include "carousel_place.h"
 #include "carousel_prefetch.h"
 #include "defines.h"
+#include "game_grid.h"
 #include "gameinfo.h"
 #include "grid_draw.h"
 #include "home_bar.h"
@@ -84,9 +85,6 @@ extern int ngames;
 extern Entry* tools[HOME_MAX_PINS];
 extern int ntools;
 extern HomeGrid grid;
-extern int grid_sel;
-extern int grid_prev;
-extern bool grid_prev_bar;
 extern HomeShelfCands shelf_cands;
 extern unsigned shelf_gen;
 extern HomeShelfItem shelf_items[HOMESHELF_ITEMS];
@@ -117,7 +115,6 @@ extern MinMetrics min_m;
 extern bool min_have_m;
 extern MinOpen min_open;
 extern bool min_sprites;
-extern Tween sel_tw;
 extern SDL_Surface* hint_bar;
 extern char hint_key[256];
 extern bool stamp_waiting;
@@ -129,7 +126,6 @@ bool carousel(void);
 HomeTile carTile(int i);
 bool gridMode(void);
 float currentPos(void);
-float currentScroll(void);
 bool bottomRow(void);
 const HomeTile* focusedTile(void);
 Entry* tileEntry(const HomeTile* t);
@@ -155,11 +151,32 @@ Uint32 fnvStr(Uint32 h, const char* s);
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look);
 
 // home_gridview.c
+// A Grid page's look crossfade and scroll: Home's, and a game list's
+typedef struct {
+	Tween look;		// SEL_MS: the tiles' looks crossfade from the last focus
+	float from, to; // the page's scroll, screen px
+	Tween scroll;	// HOMEGRID_SCROLL_MS on UI_easeStandard; a held D-pad's repeats retarget it
+} GridMotion;
+// The looks crossfade from the last focus, and the scroll eases from where it is to target (no tween when it is there)
+void gridMotionFocus(GridMotion* m, float target);
+void gridMotionSnap(GridMotion* m, float target); // settled at target, both tweens off
+float gridMotionScroll(const GridMotion* m);
+// The frame's tick: true while either tween runs and on the settled frame as it clears
+bool gridMotionTick(GridMotion* m);
+// What a frame of a Grid page draws
+typedef struct {
+	HomeGridBands b;
+	float scroll_end;
+	const GameGrid* list; // NULL: Home's items (grid); else a game list's entries
+	int sel, prev;		  // the focus and the tile the looks crossfade from; -1: none (Home's bar holds it)
+	const GridMotion* m;
+	bool bottom_row; // false: black at 90 % under the view
+} GridPage;
 void shelfNameIn(int ref, HomeNameIn* in);
 void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize,
 			  const char** path_out);
 void gridSurfacesFree(void);
-void gridRender(SDL_Surface* dst);
+void gridRender(SDL_Surface* dst, const GridPage* pg);
 
 // home_hints.c
 bool allOpens(void);

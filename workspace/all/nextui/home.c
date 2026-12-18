@@ -72,7 +72,6 @@
 #include "recents.h"
 #include "rowview.h" // RowView_hasPicture
 #include "ui_contextmenu.h"
-#include "ui_ease.h"
 #include "ui_fade.h"
 #include "ui_layout_profile.h"
 #include "view_common.h"
@@ -123,9 +122,9 @@ int ntools = 0;
 // crossfade comes from (every tile whose look changed with the move fades from that one to its new one).
 HomeGrid grid = {0};
 static HomeGridItem grid_items[HOMEGRID_MAX];
-int grid_sel = 0;
-int grid_prev = 0;
-bool grid_prev_bar = false;
+static int grid_sel = 0;
+static int grid_prev = 0;
+static bool grid_prev_bar = false;
 // The shelves' candidates, copied only when HomeShelves_gen() moves (about 68 KB: kept static, never on the stack),
 // and the games picked from them on each relayout, owned here (MENU's context menu copies the one it acts on).
 HomeShelfCands shelf_cands = {0};
@@ -201,9 +200,7 @@ bool min_have_m = false; // the names' fonts are there
 MinOpen min_open = {0};
 bool min_sprites = false; // this frame draws the names as GPU sprites (not under a context menu: as the Carousel)
 
-Tween sel_tw = {0};
-static float scroll_from = 0, scroll_to = 0; // the Grid's page scroll, screen px (the other layouts don't scroll)
-static Tween scroll_tw;
+static GridMotion grid_motion = {0}; // the Grid's looks crossfade and page scroll (the other layouts don't scroll)
 
 SDL_Surface* hint_bar = NULL; // the rendered hint bar (see renderHints)
 char hint_key[256] = {0};
@@ -288,10 +285,8 @@ float currentPos(void) {
 	return CarSlide_pos(&home_slide);
 }
 
-float currentScroll(void) {
-	if (!scroll_tw.active)
-		return scroll_to;
-	return scroll_from + (scroll_to - scroll_from) * UI_easeStandard(tweenProgress(&scroll_tw, HOMEGRID_SCROLL_MS));
+static float currentScroll(void) {
+	return gridMotionScroll(&grid_motion);
 }
 
 ///////////////////////////////////////
@@ -532,9 +527,9 @@ static void listRelayout(void) {
 	int n = hl_entries ? hl_entries->count : 0;
 	hl_dir.selected = ListWindow_reload(n, GameList_homeRows(), hl_dir.selected, &hl_dir.start,
 										&hl_dir.end);
-	sel_tw.active = false;
-	scroll_from = scroll_to = 0;
-	scroll_tw.active = false;
+	grid_motion.look.active = false;
+	grid_motion.from = grid_motion.to = 0;
+	grid_motion.scroll.active = false;
 }
 
 // The shelves' games for this build: each shown shelf's picks (Continue, the pins and, for Not started, the recents
@@ -741,9 +736,9 @@ static void carBuild(bool to_initial) {
 // The Carousel's row placed at once on its selection (a rebuild: no slide, no glide).
 static void carRelayout(void) {
 	CarSlide_to(&home_slide, (float)car_sel, true);
-	sel_tw.active = false;
-	scroll_from = scroll_to = 0;
-	scroll_tw.active = false;
+	grid_motion.look.active = false;
+	grid_motion.from = grid_motion.to = 0;
+	grid_motion.scroll.active = false;
 	car_snap = true;
 }
 
@@ -753,13 +748,13 @@ static bool grid_data_relayout = false;
 // The scroll that shows the focused row, set at once (a rebuild doesn't animate); a bar tool keeps the scroll there was.
 static void gridSnapScroll(void) {
 	if (!bar_focus)
-		scroll_to = HomeGrid_scrollFor(&grid, grid_sel);
-	else if (scroll_to > grid.scroll_end)
-		scroll_to = grid.scroll_end;
-	if (scroll_to < 0)
-		scroll_to = 0;
-	scroll_from = scroll_to;
-	scroll_tw.active = false;
+		grid_motion.to = HomeGrid_scrollFor(&grid, grid_sel);
+	else if (grid_motion.to > grid.scroll_end)
+		grid_motion.to = grid.scroll_end;
+	if (grid_motion.to < 0)
+		grid_motion.to = 0;
+	grid_motion.from = grid_motion.to;
+	grid_motion.scroll.active = false;
 }
 
 // The Grid's items in page order (Continue or Pick a game, the cards, the pins, the shelves' games) placed on its units;
@@ -812,27 +807,27 @@ static void gridRelayout(void) {
 	if (!keep || grid_prev >= grid.n) {
 		grid_prev = grid_sel;
 		grid_prev_bar = bar_focus;
-		sel_tw.active = false;
+		grid_motion.look.active = false;
 	}
 	HomeRect nr = grid.n > 0 ? grid.tiles[grid_sel].r : old_r;
 	bool same_place = fabsf(nr.x - old_r.x) < 0.5f && fabsf(nr.y - old_r.y) < 0.5f && fabsf(nr.w - old_r.w) < 0.5f &&
 					  fabsf(nr.h - old_r.h) < 0.5f;
 	if (keep && same_place) {
 		float end = grid.scroll_end > 0 ? grid.scroll_end : 0;
-		if (scroll_to > end)
-			scroll_to = end;
-		if (!scroll_tw.active)
-			scroll_from = scroll_to;
+		if (grid_motion.to > end)
+			grid_motion.to = end;
+		if (!grid_motion.scroll.active)
+			grid_motion.from = grid_motion.to;
 		return;
 	}
-	if (keep && scroll_tw.active && !bar_focus) {
+	if (keep && grid_motion.scroll.active && !bar_focus) {
 		float target = HomeGrid_scrollFor(&grid, grid_sel);
-		if (fabsf(target - scroll_to) >= 0.5f) { // the row moved: on from where the page is now
-			scroll_from = currentScroll();
-			scroll_to = target;
-			tweenStart(&scroll_tw);
-			if (!scroll_tw.active)
-				scroll_from = scroll_to;
+		if (fabsf(target - grid_motion.to) >= 0.5f) { // the row moved: on from where the page is now
+			grid_motion.from = currentScroll();
+			grid_motion.to = target;
+			tweenStart(&grid_motion.scroll);
+			if (!grid_motion.scroll.active)
+				grid_motion.from = grid_motion.to;
 		}
 		return;
 	}
@@ -856,8 +851,8 @@ static void minRelayout(void) {
 	min_sel = HomeList_clampSel(min_sel, ngames, nshelf);
 	CarSlide_to(&home_slide, (float)min_sel, true);
 	min_glide.dir = 0;
-	scroll_from = scroll_to = 0; // the Grid's scroll stays with it: the Minimal doesn't scroll
-	scroll_tw.active = false;
+	grid_motion.from = grid_motion.to = 0; // the Grid's scroll stays with it: the Minimal doesn't scroll
+	grid_motion.scroll.active = false;
 	MinNames_clear(&min_names);
 }
 
@@ -1233,6 +1228,20 @@ bool infoAhead(const char* path, GameInfo* out) {
 ///////////////////////////////////////
 // Drawing: each layout's page over the bottom row, and the Carousel's Backdrop picture
 
+// Home's Grid page: its items' bands, the focus and the tile the looks crossfade from (none while the bar holds them)
+static GridPage homePage(void) {
+	GridPage pg = {
+		.scroll_end = grid.scroll_end,
+		.list = NULL,
+		.sel = bar_focus ? -1 : grid_sel,
+		.prev = grid_prev_bar ? -1 : grid_prev,
+		.m = &grid_motion,
+		.bottom_row = bottomRow(),
+	};
+	HomeGrid_bands(&grid, &pg.b);
+	return pg;
+}
+
 void Home_render(SDL_Surface* dst, int lastScreen) {
 	(void)lastScreen;
 	if (!dst || !Home_active())
@@ -1250,7 +1259,8 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 		return;
 	}
 	if (gridMode()) {
-		gridRender(dst);
+		GridPage pg = homePage();
+		gridRender(dst, &pg);
 		renderHints(dst);
 		return;
 	}
@@ -1362,20 +1372,16 @@ void Home_renderListHints(SDL_Surface* dst) {
 
 bool Home_animating(void) {
 	if (!Home_active()) {
-		scroll_tw.active = sel_tw.active = false;
-		scroll_from = scroll_to;
+		gridMotionSnap(&grid_motion, grid_motion.to);
 		if (min_glide.dir) // left Home mid-glide: settled on its name
 			home_slide.to = (float)min_sel, min_glide.dir = 0;
 		CarSlide_to(&home_slide, home_slide.to, true);
 		return false;
 	}
-	bool a = tweenTick(&scroll_tw, HOMEGRID_SCROLL_MS);
-	bool b = tweenTick(&sel_tw, SEL_MS);
+	bool grid_moving = gridMotionTick(&grid_motion);
 	bool c = CarSlide_tick(&home_slide);
-	if (a && !scroll_tw.active)
-		scroll_from = scroll_to;
 	bool car = carousel() && carAnimating(pic_mine);
-	return a || b || c || car || min_open.active || min_glide.dir;
+	return grid_moving || c || car || min_open.active || min_glide.dir;
 }
 
 ///////////////////////////////////////
@@ -1387,15 +1393,7 @@ static void gridSetFocus(int i, bool from_bar) {
 	grid_prev = grid_sel;
 	grid_prev_bar = from_bar;
 	grid_sel = i;
-	tweenStart(&sel_tw);
-	float target = HomeGrid_scrollFor(&grid, grid_sel);
-	if (fabsf(target - scroll_to) > 0.001f) {
-		scroll_from = currentScroll();
-		scroll_to = target;
-		tweenStart(&scroll_tw);
-		if (!scroll_tw.active)
-			scroll_from = scroll_to;
-	}
+	gridMotionFocus(&grid_motion, HomeGrid_scrollFor(&grid, grid_sel));
 	readyFocus();
 }
 
@@ -1539,11 +1537,11 @@ static void barEnter(int x) {
 	bar_place = HomeBar_nearest(&bar, x);
 	if (bar_place < 0)
 		bar_place = 0;
-	sel_tw.active = false;
+	grid_motion.look.active = false;
 	if (gridMode()) {
 		grid_prev = grid_sel;
 		grid_prev_bar = false;
-		tweenStart(&sel_tw);
+		tweenStart(&grid_motion.look);
 	}
 	readyFocus();
 }

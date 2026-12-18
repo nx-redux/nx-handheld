@@ -83,7 +83,7 @@ static void setBands(HomeGrid* g, const HomeGridBands* b) {
 	g->ring_out = b->ring_out;
 }
 
-static void bandsOf(const HomeGrid* g, HomeGridBands* b) {
+void HomeGrid_bands(const HomeGrid* g, HomeGridBands* b) {
 	b->cols = g->cols;
 	b->unit = g->unit;
 	b->gap = g->gap;
@@ -206,7 +206,7 @@ float HomeGrid_scrollFor(const HomeGrid* g, int index) {
 	if (index < 0 || index >= g->n)
 		return 0;
 	HomeGridBands b;
-	bandsOf(g, &b);
+	HomeGrid_bands(g, &b);
 	return HomeGrid_rowScroll(&b, g->row[index], g->scroll_end);
 }
 

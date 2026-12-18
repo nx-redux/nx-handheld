@@ -1,7 +1,8 @@
-// Home's Grid drawn (home.c builds it: the items, the focus, the page's scroll): each tile's cached card at the
-// scroll, crossfading between looks, with the selection ring; the name line under the top row, rendered into a
-// surface of its own when its text changes; the grounds and fades laid over the tiles. tileText, an item's name and
-// reason, is the Carousel caption's too.
+// Home's Grid drawn from a page (home.c builds Home's: the items' bands, the focus, the page's motion): each tile's
+// cached card at the scroll, crossfading between looks, with the selection ring; the name line under the top row,
+// rendered into a surface of its own when its text changes; the grounds and fades laid over the tiles. The page's
+// motion (the looks' crossfade and the scroll) is stepped here too. tileText, an item's name and reason, is the
+// Carousel caption's too.
 
 #include "home_internal.h"
 
@@ -21,6 +22,7 @@
 #include "home_shelves.h"
 #include "home_stats.h"
 #include "home_strip.h"
+#include "ui_ease.h"
 #include "ui_fade.h"
 #include "ui_font.h"
 #include "ui_scale.h"
@@ -43,16 +45,29 @@ static CardKind gridCardKind(const HomeTile* t) {
 	}
 }
 
-// Tile i's look with the selection on sel (on_bar: the bar's tools hold the focus, so no grid row does): a game
+// The page's tile count, tile i's rect (page px, unscrolled) and its row
+static int tileCount(const GridPage* pg) {
+	return pg->list ? pg->list->n : grid.n;
+}
+
+static HomeRect tileRect(const GridPage* pg, int i) {
+	return pg->list ? GameGrid_rect(pg->list, i) : grid.tiles[i].r;
+}
+
+static int tileRow(const GridPage* pg, int i) {
+	return pg->list ? GameGrid_row(pg->list, i) : grid.row[i];
+}
+
+// Tile i's look with the selection on sel (-1: none, the bar's tools hold the focus, so no grid row does): a game
 // picture's grey level (Appearance > Unselected art; game art only), This month lit while selected, Pick a game lit.
-static int gridLook(int i, int sel, bool on_bar) {
+static int gridLook(const GridPage* pg, int i, int sel) {
 	CardKind k = gridCardKind(&grid.tiles[i]);
-	bool selected = !on_bar && i == sel;
+	bool selected = i == sel;
 	if (k == CARD_PICK)
 		return 1;
 	if (k == CARD_MONTH)
 		return selected;
-	bool in_row = !on_bar && sel >= 0 && sel < grid.n && grid.row[i] == grid.row[sel];
+	bool in_row = sel >= 0 && sel < tileCount(pg) && tileRow(pg, i) == tileRow(pg, sel);
 	return HomeGrid_artLevel(CFG_getUnselectedArt(), selected, in_row);
 }
 
@@ -60,8 +75,8 @@ static int gridLook(int i, int sel, bool on_bar) {
 // move while that fades (every tile whose look changed: the one selected, the one left, the rows gaining or losing
 // the selection's row), and the ring on the selection. The size is rounded unscrolled, so a scroll never changes it
 // (a new size would be composed again).
-static void drawGridTile(SDL_Surface* dst, int i, float scroll, bool ring_on) {
-	HomeRect pr = grid.tiles[i].r;
+static void drawGridTile(SDL_Surface* dst, const GridPage* pg, int i, float scroll, bool ring_on) {
+	HomeRect pr = tileRect(pg, i);
 	int x0 = (int)lroundf(pr.x), w = (int)lroundf(pr.x + pr.w) - x0;
 	int h = (int)lroundf(pr.y + pr.h) - (int)lroundf(pr.y);
 	SDL_Rect r = {x0, (int)lroundf(pr.y - scroll), w, h};
@@ -71,10 +86,11 @@ static void drawGridTile(SDL_Surface* dst, int i, float scroll, bool ring_on) {
 		return;
 	CardKind kind = gridCardKind(&grid.tiles[i]);
 	int ref = grid.tiles[i].ref;
-	float p = sel_tw.active ? tweenProgress(&sel_tw, SEL_MS) : 1.0f;
-	int look = gridLook(i, grid_sel, bar_focus);
-	int old = p < 1.0f ? gridLook(i, grid_prev, grid_prev_bar) : look;
-	bool sel_now = !bar_focus && i == grid_sel, sel_was = p < 1.0f && !grid_prev_bar && i == grid_prev;
+	const Tween* look_tw = &pg->m->look;
+	float p = look_tw->active ? tweenProgress(look_tw, SEL_MS) : 1.0f;
+	int look = gridLook(pg, i, pg->sel);
+	int old = p < 1.0f ? gridLook(pg, i, pg->prev) : look;
+	bool sel_now = i == pg->sel, sel_was = p < 1.0f && i == pg->prev;
 	float ring_a = sel_now && sel_was ? 1.0f : sel_now ? p
 										   : sel_was   ? 1.0f - p
 													   : 0.0f;
@@ -250,22 +266,52 @@ void gridSurfacesFree(void) {
 	GridName_free(&name_line);
 }
 
-// The Grid: the tiles at the page's scroll, running on under the top and bottom rows to the screen's edges. Scrolled,
+void gridMotionFocus(GridMotion* m, float target) {
+	tweenStart(&m->look);
+	if (fabsf(target - m->to) > 0.001f) {
+		m->from = gridMotionScroll(m);
+		m->to = target;
+		tweenStart(&m->scroll);
+		if (!m->scroll.active)
+			m->from = m->to;
+	}
+}
+
+void gridMotionSnap(GridMotion* m, float target) {
+	m->scroll.active = m->look.active = false;
+	m->from = m->to = target;
+}
+
+float gridMotionScroll(const GridMotion* m) {
+	if (!m->scroll.active)
+		return m->to;
+	return m->from + (m->to - m->from) * UI_easeStandard(tweenProgress(&m->scroll, HOMEGRID_SCROLL_MS));
+}
+
+bool gridMotionTick(GridMotion* m) {
+	bool scrolled = tweenTick(&m->scroll, HOMEGRID_SCROLL_MS);
+	bool looked = tweenTick(&m->look, SEL_MS);
+	if (scrolled && !m->scroll.active)
+		m->from = m->to;
+	return scrolled || looked;
+}
+
+// A Grid page: the tiles at its scroll, running on under the top and bottom rows to the screen's edges. Scrolled,
 // black at 90% over everything above the name line's foot (the top row's words laid back over it) and the smoothstep
 // top fade under it; with more below, the bottom fade over the view's end; with the bottom row dropped, black at 90%
 // under the view (the bottom row's own ground is renderHints').
-void gridRender(SDL_Surface* dst) {
-	float scroll = currentScroll();
+void gridRender(SDL_Surface* dst, const GridPage* pg) {
+	float scroll = gridMotionScroll(pg->m);
 	bool scrolled = scroll > 0.5f;
-	int name_top = (int)lroundf(grid.name_top), name_foot = (int)lroundf(grid.name_foot);
-	int view_bottom = (int)lroundf(grid.view_bottom), fade = (int)lroundf(grid.fade);
+	int name_top = (int)lroundf(pg->b.name_top), name_foot = (int)lroundf(pg->b.name_foot);
+	int view_bottom = (int)lroundf(pg->b.view_bottom), fade = (int)lroundf(pg->b.fade);
 	if (scrolled)
 		topRowSave(dst, name_top);
 	int clip_top = scrolled ? 0 : name_top; // at rest nothing reaches above the name line
 	SDL_SetClipRect(dst, &(SDL_Rect){0, clip_top, dst->w, dst->h - clip_top});
 	bool ring_on = HomeGrid_ringShown(CFG_getUnselectedArt(), CFG_getGridRing());
-	for (int i = 0; i < grid.n; i++)
-		drawGridTile(dst, i, scroll, ring_on);
+	for (int i = 0, n = tileCount(pg); i < n; i++)
+		drawGridTile(dst, pg, i, scroll, ring_on);
 	SDL_SetClipRect(dst, NULL);
 	if (scrolled) {
 		UI_dimRect(dst, &(SDL_Rect){0, 0, dst->w, name_foot}, GRIDDRAW_GROUND_ALPHA);
@@ -276,11 +322,11 @@ void gridRender(SDL_Surface* dst) {
 			UI_blitFade(f, NULL, dst, 0, name_foot);
 	}
 	drawNameLine(dst);
-	if (HomeGrid_moreBelow(&grid, scroll) && fade > 0) {
+	if (HomeGrid_moreBelowEnd(scroll, pg->scroll_end) && fade > 0) {
 		SDL_Surface* f = UI_smoothFadeSurface(dst->w, fade, GRIDDRAW_FADE_EDGE, false);
 		if (f)
 			UI_blitFade(f, NULL, dst, 0, view_bottom - fade);
 	}
-	if (!bottomRow() && view_bottom < dst->h)
+	if (!pg->bottom_row && view_bottom < dst->h)
 		UI_dimRect(dst, &(SDL_Rect){0, view_bottom, dst->w, dst->h - view_bottom}, GRIDDRAW_GROUND_ALPHA);
 }
