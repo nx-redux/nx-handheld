@@ -47,9 +47,8 @@ static int rowCount(const CarCaptionSpec* c) {
 	return c->rows ? c->rows->n : 0;
 }
 
-// The glyph before a row (its first line's: the trophy before the achievement count, the clock before the play
-// time), or NULL.
-static const char* rowGlyph(const CarRow* r) {
+// The glyph before a row: its first line's (the trophy before the achievement count, the clock before the play time).
+const char* CarDraw_rowGlyph(const CarRow* r) {
 	if (r->n <= 0)
 		return NULL;
 	return r->line[0].kind == CARLINE_ACH ? GLYPH_ACH : r->line[0].kind == CARLINE_TIME ? GLYPH_TIME
@@ -118,6 +117,18 @@ static void blitTinted(SDL_Surface* s, SDL_Surface* dst, int x, int y, SDL_Color
 	SDL_SetSurfaceColorMod(s, r, g, b);
 }
 
+int CarDraw_glyph(SDL_Surface* dst, const char* glyph, int x, int y, int lh, SDL_Color c, bool shadow) {
+	if (!hasText(glyph))
+		return 0;
+	int size = View_dpPx(GLYPH_DP) < lh ? View_dpPx(GLYPH_DP) : lh;
+	SDL_Surface* icon = MenuArt_get(glyph, size, size);
+	if (!icon)
+		return 0;
+	if (dst)
+		blitTinted(icon, dst, x, y + (lh - icon->h) / 2, c, shadow);
+	return icon->w + View_dpPx(GLYPH_GAP_DP);
+}
+
 // One line of text in c, ellipsized to the column, its top at y and aligned as the caption; the glyph before it
 // when asked.
 static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, const char* text, const char* glyph,
@@ -125,14 +136,7 @@ static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, con
 	if (!f || !hasText(text))
 		return;
 	int lh = TTF_FontHeight(f);
-	SDL_Surface* icon = NULL;
-	int icon_room = 0;
-	if (glyph) {
-		int size = View_dpPx(GLYPH_DP) < lh ? View_dpPx(GLYPH_DP) : lh;
-		icon = MenuArt_get(glyph, size, size);
-		if (icon)
-			icon_room = icon->w + View_dpPx(GLYPH_GAP_DP);
-	}
+	int icon_room = CarDraw_glyph(NULL, glyph, 0, 0, lh, col, false);
 	char cut[LINE_MAX];
 	ellipsize(f, text, cut, sizeof(cut), c->w - icon_room);
 	if (!cut[0])
@@ -142,10 +146,8 @@ static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, con
 	int total = icon_room + tw;
 	int x = c->align == CAR_ALIGN_START ? 0 : c->align == CAR_ALIGN_END ? c->w - total
 																		: (c->w - total) / 2;
-	if (icon) {
-		blitTinted(icon, dst, x, y + (lh - icon->h) / 2, col, c->shadow);
-		x += icon_room;
-	}
+	if (icon_room > 0)
+		x += CarDraw_glyph(dst, glyph, x, y, lh, col, c->shadow);
 	SDL_Surface* s = GFX_renderText(f, cut, col);
 	if (!s)
 		return;
@@ -178,7 +180,7 @@ static void keyOf(const CarCaptionSpec* c, char* key, size_t size, Uint32* look)
 	for (int r = 0; r < rowCount(c) && n > 0 && (size_t)n < size; r++) {
 		char text[LINE_MAX];
 		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
-		const char* glyph = rowGlyph(&c->rows->row[r]);
+		const char* glyph = CarDraw_rowGlyph(&c->rows->row[r]);
 		n += snprintf(key + n, size - n, "%s:%s\x1f", glyph ? glyph : "", text);
 	}
 }
@@ -229,7 +231,7 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	for (int r = 0; r < rowCount(c); r++) {
 		char text[LINE_MAX];
 		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
-		drawLine(s, c, fi, text, rowGlyph(&c->rows->row[r]), COLOR_GRAY, y);
+		drawLine(s, c, fi, text, CarDraw_rowGlyph(&c->rows->row[r]), COLOR_GRAY, y);
 		y += row_h + gap;
 	}
 	return s;

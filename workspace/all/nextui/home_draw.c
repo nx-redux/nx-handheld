@@ -169,6 +169,12 @@ void drawText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int 
 	SDL_FreeSurface(surf);
 }
 
+// Text in a line box of lh px whose top is y, centred in it.
+void drawInLine(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int lh) {
+	if (f)
+		drawText(s, f, text, c, x, y + (lh - TTF_FontHeight(f)) / 2, 255);
+}
+
 // `in` cut to max_w with "..." (out: MIN_LINE_MAX); empty when nothing fits (MinDraw_ellipsize)
 void ellipsize(TTF_Font* f, const char* in, char* out, int max_w) {
 	MinDraw_ellipsize(f, in, out, max_w);

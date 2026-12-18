@@ -40,6 +40,11 @@ SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h);
 // same game and look whose rows differ (*out NULL: none), to stand in while c's own is made between frames. *look: a
 // hash of c but its rows, so the caller can tell one game's wait from the next.
 bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look);
+// The glyph before a row (the trophy before the achievement count, the clock before the play time), or NULL.
+const char* CarDraw_rowGlyph(const CarRow* r);
+// The glyph at (x, y) on a line lh px tall, min(GLYPH_DP, lh) square, tinted c (shadowed when asked): its room (width +
+// GLYPH_GAP_DP), 0 for none. dst NULL: only measured.
+int CarDraw_glyph(SDL_Surface* dst, const char* glyph, int x, int y, int lh, SDL_Color c, bool shadow);
 // The caption's height (dp) for a spec, as laid out (no surface): the reserve and the glide's target.
 float CarDraw_captionH(const CarCaptionSpec* c);
 // What CarDraw_prefetchCaption got done before the deadline (the caller decides whether to skip on or stop; a later

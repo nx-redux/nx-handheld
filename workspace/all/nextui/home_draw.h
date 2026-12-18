@@ -17,6 +17,8 @@ static inline int textW(TTF_Font* f, const char* text) {
 	return MinDraw_textW(f, text);
 }
 void drawText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int alpha);
+// Text in a line box of lh px whose top is y, centred in it.
+void drawInLine(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int lh);
 void ellipsize(TTF_Font* f, const char* in, char* out, int max_w);
 int wrapLines(TTF_Font* f, const char* text, int max_w, int max_lines, char lines[][MIN_LINE_MAX]);
 void drawCentredLines(SDL_Surface* s, TTF_Font* f, char lines[][MIN_LINE_MAX], int n, int lh, SDL_Color c, int a, int w,

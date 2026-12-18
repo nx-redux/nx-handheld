@@ -50,12 +50,6 @@ static void drainCard(SDL_Surface* s, int w, int h) {
 #define DIM_NAME_A 97
 #define DIM_SUB_A 68
 
-// Text in a line box of lh px whose top is y, centred in it.
-void drawInLine(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int lh) {
-	if (f)
-		drawText(s, f, text, c, x, y + (lh - TTF_FontHeight(f)) / 2, 255);
-}
-
 // The accent as 0xRRGGBB (the theme's alpha dropped).
 Uint32 accentRgb(void) {
 	SDL_Color a = UI_accent();

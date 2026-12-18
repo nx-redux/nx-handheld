@@ -13,6 +13,7 @@
 #include "api.h"
 #include "config.h"
 #include "defines.h"
+#include "grid_nameline.h"
 #include "home_bar.h"
 #include "home_grid.h"
 #include "home_layout.h"
@@ -207,81 +208,46 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 		tileText(t, name, nsize, reason, rsize, console, csize, &path);
 }
 
-static SDL_Surface* name_surf = NULL;
-static Uint32 name_key = 0;
+static GridNameCache name_line;
 
-// The name line under the top row, rendered into its own surface when its text changes. Two lines (the small screen):
-// the name in the accent on its row over the reason in grey; one line: the name, then " · " and the console and the
-// reason in grey at the name's size, the name keeping at least half the room when both don't fit (HomeName_fit), the
-// facts then whole or the reason alone.
+// The name line under the top row (grid_nameline.h). Two rows (the small screen): the name in the accent over the
+// reason in grey; one row: the name, then " · " and the console and the reason in grey at the name's size, or the
+// reason alone when both don't fit.
 static void drawNameLine(SDL_Surface* dst) {
-	char name[256], reason[128], console[128];
+	char name[256], reason[128], console[128], facts[256];
 	nameLineText(name, sizeof(name), reason, sizeof(reason), console, sizeof(console));
+	if (console[0] && reason[0])
+		snprintf(facts, sizeof(facts), "%s%s%s", console, HOMENAME_SEP, reason);
+	else
+		snprintf(facts, sizeof(facts), "%s", console[0] ? console : reason);
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	int name_px = (int)TextPx_for(TEXT_HOME_NAME, dev), reason_px = (int)TextPx_for(TEXT_HOME_REASON, dev);
-	bool two = grid.reason_row > 0;
-	int top = (int)lroundf(grid.name_top), h = (int)lroundf(grid.name_foot) - top;
-	int x = Home_edgePx(), room = dst->w - 2 * x;
-	if (h <= 0 || room <= 0)
-		return;
-	SDL_Color acc = cardBg(true);
-	Uint32 key = 2166136261u;
-	key = fnvStr(key, name);
-	key = fnvStr(key, reason);
-	key = fnvStr(key, console);
-	int v[6] = {name_px, reason_px, dst->w, h, two, (int)accentRgb()};
-	key = View_fnv(key, v, sizeof(v));
-	if (!name_surf || name_key != key || name_surf->w != dst->w || name_surf->h != h) {
-		if (name_surf && (name_surf->w != dst->w || name_surf->h != h)) {
-			SDL_FreeSurface(name_surf);
-			name_surf = NULL;
-		}
-		if (!name_surf)
-			name_surf = SDL_CreateRGBSurfaceWithFormat(0, dst->w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-		if (!name_surf)
-			return;
-		SDL_FillRect(name_surf, NULL, 0);
-		char line[LINE_MAX];
-		int name_row = (int)lroundf(grid.name_row);
-		TTF_Font* f = UIFont_getPx(name_px, false);
-		if (two) {
-			ellipsize(f, name, line, room);
-			drawInLine(name_surf, f, line, acc, x, 0, name_row);
-			f = UIFont_getPx(reason_px, false);
-			ellipsize(f, reason, line, room);
-			drawInLine(name_surf, f, line, C_GREY, x, name_row, (int)lroundf(grid.reason_row));
-		} else if (f) {
-			char facts[256];
-			if (console[0] && reason[0])
-				snprintf(facts, sizeof(facts), "%s%s%s", console, HOMENAME_SEP, reason);
-			else
-				snprintf(facts, sizeof(facts), "%s", console[0] ? console : reason);
-			const char* short_facts = reason[0] ? reason : facts;
-			int sep_w = textW(f, HOMENAME_SEP);
-			HomeNameFit fit = HomeName_fit(textW(f, name), sep_w, facts[0] ? textW(f, facts) : 0,
-										   short_facts[0] ? textW(f, short_facts) : 0, room);
-			ellipsize(f, name, line, fit.name_w);
-			drawInLine(name_surf, f, line, acc, x, 0, name_row);
-			int nx = x + textW(f, line);
-			if (fit.facts_w > 0 && facts[0]) {
-				drawInLine(name_surf, f, HOMENAME_SEP, C_GREY, nx, 0, name_row);
-				ellipsize(f, fit.whole ? facts : short_facts, line, fit.facts_w);
-				drawInLine(name_surf, f, line, C_GREY, nx + sep_w, 0, name_row);
-			}
-		}
-		name_key = key;
-	}
-	GridDraw_overPremul(name_surf, dst, 0, top);
+	int top = (int)lroundf(grid.name_top), x = Home_edgePx();
+	GridNameSpec spec = {
+		.two_rows = grid.reason_row > 0,
+		.head = name,
+		.body = reason,
+		.facts = facts,
+		.facts_short = reason,
+		.head_px = (int)TextPx_for(TEXT_HOME_NAME, dev),
+		.body_px = (int)TextPx_for(TEXT_HOME_REASON, dev),
+		.row1_h = (int)lroundf(grid.name_row),
+		.row2_h = (int)lroundf(grid.reason_row),
+		.x = x,
+		.room = dst->w - 2 * x,
+		.w = dst->w,
+		.h = (int)lroundf(grid.name_foot) - top,
+		.accent = cardBg(true),
+	};
+	SDL_Surface* s = GridName_surface(&name_line, &spec);
+	if (s)
+		GridDraw_overPremul(s, dst, 0, top);
 }
 
 void gridSurfacesFree(void) {
 	if (top_row)
 		SDL_FreeSurface(top_row);
 	top_row = NULL;
-	if (name_surf)
-		SDL_FreeSurface(name_surf);
-	name_surf = NULL;
-	name_key = 0;
+	GridName_free(&name_line);
 }
 
 // The Grid: the tiles at the page's scroll, running on under the top and bottom rows to the screen's edges. Scrolled,

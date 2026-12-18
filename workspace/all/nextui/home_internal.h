@@ -147,7 +147,6 @@ bool infoAhead(const char* path, GameInfo* out);
 
 // home_cards.c
 int cardRadius(CardKind kind);
-void drawInLine(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int lh);
 Uint32 accentRgb(void);
 void pickArtFree(void);
 const char* toolIcon(Entry* e);
