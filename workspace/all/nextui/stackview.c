@@ -120,7 +120,6 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 	// the horizontal row's logo slot on this body, so a console, its name and its pad are the same size either way
 	float body_w = screen->w / pd;
 	bool small = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).small_screen;
-	float k = Cut_menuRow(CUT_MENU_LOGO, sg->body_h_dp, body_w, small).k; // the slot's content scale, as the row's
 	sg->line_h = CarDraw_lineH(CUT_COUNT_DP, false);
 	sg->ss = Stack_consoleSizes(sg->body_h_dp, body_w, small, sg->line_h);
 	sg->sel_y_dp = Stack_selectionY(sg->body_h_dp, sg->ss.cap);
@@ -133,7 +132,7 @@ static void computeGeo(SDL_Surface* screen, StackKind kind, StackGeo* sg) {
 	g->cy = sg->body_top + Stack_round(sg->sel_y_dp * pd);
 	g->full_w = Stack_round(sg->ss.item_w * pd);
 	g->full_h = Stack_round(sg->ss.item_h * pd);
-	g->k = k;
+	g->k = sg->ss.k;
 }
 
 ///////////////////////////////////////

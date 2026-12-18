@@ -154,7 +154,8 @@ StackItem Stack_item(const StackSizes* s, float index, float pos) {
 StackSizes Stack_consoleSizes(float box, float body_w, bool small, float line_h) {
 	CutMenuRow r = Cut_menuRow(CUT_MENU_LOGO, box, body_w, small);
 	float w = maxf(0.0f, minf(r.g.w, body_w - 2 * STACK_GUTTER_DP));
-	return (StackSizes){w, r.g.h, STACK_MENU_SCALE, STACK_MENU_GAP, Cut_countRoom(1.0f, line_h)};
+	return (StackSizes){w, r.g.h, STACK_MENU_SCALE, STACK_MENU_GAP, Cut_countRoom(1.0f, line_h),
+						minf(1.0f, w / CUT_LOGO_SPEC_W)};
 }
 
 StackReach Stack_logoReach(float drawn_h, float line_h) {

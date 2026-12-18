@@ -22,16 +22,18 @@ typedef enum { STACK_MAIN_CONSOLES,				// the logo slot (the only main-menu tab 
 #define STACK_EDGE_FADE_DP 20.0f   // to transparent at the body's top and bottom
 #define STACK_HIDE_D 4.0f		   // items fade out over 3..4 steps and are hidden from 4 on
 
-// One stack's sizes (dp): the selected slot w × h, the neighbour scale, the gap between slots, and cap, the room kept
-// under the selection (the selection and what hangs under it centred as one block).
+// One stack's sizes (dp): the selected slot w × h, the neighbour scale, the gap between slots, cap, the room kept
+// under the selection (the selection and what hangs under it centred as one block), and k, the slot's content scale
+// (the Consoles stack's; 0 in the others).
 typedef struct {
-	float item_w, item_h, scale, gap, cap;
+	float item_w, item_h, scale, gap, cap, k;
 } StackSizes;
 
 // The Consoles Carousel-Vertical: the horizontal row's logo slot on the same body (Cut_menuRow, so a console and its
 // pad are the same size whichever way the Carousel runs), its width held to body_w − 2 · STACK_GUTTER_DP, the
-// neighbours at STACK_MENU_SCALE, STACK_MENU_GAP between what the items draw, and cap the room of a count line line_h
-// tall (dp, measured; 0: none) under the selection.
+// neighbours at STACK_MENU_SCALE, STACK_MENU_GAP between what the items draw, cap the room of a count line line_h
+// tall (dp, measured; 0: none) under the selection, and k the held width over CUT_LOGO_SPEC_W (at most 1), so what the
+// slot holds shrinks with it.
 #define STACK_MENU_SCALE 0.5f
 #define STACK_MENU_GAP 16.0f
 StackSizes Stack_consoleSizes(float box, float body_w, bool small, float line_h);

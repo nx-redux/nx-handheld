@@ -49,6 +49,16 @@ static void console_sizes(void) {
 	// a narrow body: the width held to body - 2 x the side margin
 	StackSizes nb = Stack_consoleSizes(351.68f, 200, false, LINE_H);
 	assert(nb.item_w <= 200 - 2 * STACK_GUTTER_DP + 1e-3f);
+	// the content scale: the held width over the full logo slot's, so on the targets the horizontal row's
+	assert(near(b.k, 0.66954f, 1e-4f) && near(b.k, Cut_menuRow(CUT_MENU_LOGO, 280, 477.867f, true).k, 1e-6f));
+	assert(near(p.k, 0.8f, 1e-5f) && near(p.k, Cut_menuRow(CUT_MENU_LOGO, 351.68f, 573.44f, false).k, 1e-6f));
+	assert(near(s.k, 0.8f, 1e-5f) && near(s.k, Cut_menuRow(CUT_MENU_LOGO, 369.6f, 796.444f, false).k, 1e-6f));
+	// on a narrow body the held width's, so the logo and its pad shrink with the slot: at 80 dp the side margins hold
+	// the slot to 40 dp, narrower than the row's 43.5 dp
+	assert(near(nb.k, nb.item_w / CUT_LOGO_SPEC_W, 1e-6f));
+	StackSizes tiny = Stack_consoleSizes(351.68f, 80, false, LINE_H);
+	assert(near(tiny.item_w, 40, 1e-4f) && near(tiny.k, 40 / CUT_LOGO_SPEC_W, 1e-6f));
+	assert(tiny.k < Cut_menuRow(CUT_MENU_LOGO, 351.68f, 80, false).k);
 }
 
 // The sample stack (Brick Pro slot 264 x 104): logos drawn 40 and 60 tall, a logo-less console, a logo filling the slot.
