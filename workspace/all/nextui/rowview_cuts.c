@@ -8,6 +8,7 @@
 #include "config.h"
 
 #include "carousel_draw.h"
+#include "carousel_items.h"
 #include "carousel_place.h"
 #include "carousel_row.h"
 #include "cutout_place.h"
@@ -144,29 +145,12 @@ void cutViewEnds(const RowGeo* g, float pos, int n, int* first, int* last) {
 		(*last)--;
 }
 
-// Item i's picture: its box art (READY, *drawn the kind found) or NULL (the placeholder case; *loading: none yet,
-// nothing drawn). Its shape is noted as it becomes known.
-static SDL_Surface* cutPicture(const RowGeo* g, int i, Entry* e, TileKind kind, unsigned* gen, int* ox, int* oy,
-							   int* drawn, bool* loading) {
-	*loading = false;
-	*gen = 0;
-	*ox = *oy = 0;
-	*drawn = CAROUSEL_ART_BOX3D;
-	SDL_Surface* s = NULL;
-	HomeArtState st = kind == TILE_GAME ? HomeArt_boxart(e->path, g->car.art, g->full_w, g->full_h, &s, ox, oy)
-										: HOMEART_NONE;
-	if (st == HOMEART_READY && s) {
-		*gen = HomeArt_lastGen();
-		*drawn = HomeArt_boxartKind();
-		int aw = s->w - 2 * *ox, ah = s->h - 2 * *oy;
-		if (aw > 0 && ah > 0)
-			cutKnown(g, i, e, (float)aw / ah);
-		return s;
-	}
-	*loading = st == HOMEART_LOADING;
-	if (!*loading)
-		cutKnown(g, i, e, CUT_PLACEHOLDER_ASPECT);
-	return NULL;
+// Item i's picture: its box art, a game's only (pic->drawn the kind found), or NULL (the placeholder case;
+// pic->loading: none yet, nothing drawn). Its shape is noted as it becomes known.
+static SDL_Surface* cutPicture(const RowGeo* g, int i, Entry* e, TileKind kind, CutPic* pic) {
+	SDL_Surface* s = CarArt_cutPicture(kind == TILE_GAME ? e->path : NULL, g->car.art, g->full_w, g->full_h, pic);
+	cutKnown(g, i, e, pic->aspect);
+	return s;
 }
 
 // A stack's item i at full size (dp): its picture (or its kind's usual shape until it loads) fitted whole in the slot.
@@ -176,50 +160,49 @@ static void stackCutSize(const RowGeo* g, int i, float* w, float* h) {
 	*h = a > 0 ? *w / a : g->sz.h;
 }
 
-// What a cut-out draws: its box art, else the placeholder case in its room; k its scale from the picture's px to the
-// drawn size, floor_dy its drop to the slot's floor (dp at full size), w x h its place at full size (dp). s NULL:
-// nothing to draw yet (loading, or the case's plate being made).
-typedef struct {
-	SDL_Surface* s;
-	unsigned gen;
-	float k, floor_dy, w, h;
-} CutLook;
-
-// Item i's look at scale, in the row or in the stack (stacked). Its picture is asked for before its place is sized, so
-// a shape it notes places it at once. A wheel in the centred row sits on the slot's floor; the case fills its place's
-// width (the slot's in the centred row, the stack's full width).
-static bool cutLook(const RowGeo* g, int i, Entry* e, TileKind kind, bool stacked, float scale, CutLook* out) {
-	const CarRowGeo* c = &g->car;
-	int ox, oy, drawn;
-	bool loading;
-	out->s = cutPicture(g, i, e, kind, &out->gen, &ox, &oy, &drawn, &loading);
+// Item i's place at full size (dp), in the row or in the stack (stacked).
+static void cutPlace(const RowGeo* g, int i, bool stacked, float* w, float* h) {
 	if (stacked)
-		stackCutSize(g, i, &out->w, &out->h);
+		stackCutSize(g, i, w, h);
 	else
-		cutSize(g, i, &out->w, &out->h);
-	out->k = scale;
-	out->floor_dy = 0;
-	if (out->s) {
-		float pd = pxPerDp(), aw = (float)(out->s->w - 2 * ox);
-		// a wheel on the slot's floor, so its caption is the row's gap away whatever its shape
-		if (!stacked && !c->left && drawn == CAROUSEL_ART_WHEEL)
-			out->floor_dy = (c->slot.g.h - (out->s->h - 2 * oy) / pd) / 2;
-		if (aw > 0)
-			out->k = scale * out->w * pd / aw; // drawn at its place's width
-	} else if (!loading) {
-		// the case of the placeholder's shape, fitted in the item's place, greying as a box
-		int room = stacked ? g->full_w : View_dpPx(c->left ? out->w : c->slot.g.w);
-		out->s = placeholderCase(e, room, View_dpPx(out->h), &out->gen);
-	}
-	return out->s != NULL;
+		cutSize(g, i, w, h);
 }
 
-// A cut-out's look made ahead: its texture, and its grey copy's while the games grey, in sprite mode.
-static void prefetchLook(const CutLook* look) {
+// The room the placeholder case of a place w dp wide fills (px): the slot's width in the centred row, its place's
+// left-anchored, the stack's full width.
+static int caseRoom(const RowGeo* g, bool stacked, float w) {
+	return stacked ? g->full_w : View_dpPx(g->car.left ? w : g->car.slot.g.w);
+}
+
+// Item i's look at scale, in the row or in the stack (stacked), its place w x h at full size (dp). Its picture is asked
+// for before its place is sized, so a shape it notes places it at once. A wheel in the centred row sits on the slot's
+// floor.
+static bool cutLook(const RowGeo* g, int i, Entry* e, TileKind kind, bool stacked, float scale, CutLook* out, float* w,
+					float* h) {
+	CutPic pic;
+	SDL_Surface* s = cutPicture(g, i, e, kind, &pic);
+	cutPlace(g, i, stacked, w, h);
+	float floor_h = !stacked && !g->car.left ? g->car.slot.g.h : 0;
+	return CarItems_cutLook(s, &pic, e->path, *w, *h, caseRoom(g, stacked, *w), floor_h, scale, out);
+}
+
+// Item i made ahead: its picture asked for (its shape noted), else, none to come, its placeholder case (its place sized
+// only then); its texture, and its grey copy's while the games grey, in sprite mode.
+static void cutAhead(const RowGeo* g, int i, Entry* e, TileKind kind, bool stacked) {
+	CutPic pic;
+	SDL_Surface* s = cutPicture(g, i, e, kind, &pic);
+	unsigned gen = pic.gen;
+	if (!s && !pic.loading) {
+		float w, h;
+		cutPlace(g, i, stacked, &w, &h);
+		s = CarItems_cutCase(e->path, caseRoom(g, stacked, w), h, &gen);
+	}
+	if (!s)
+		return;
 	bool sprites = RowView_gameSprites();
-	prefetchTexture(look->s, sprites);
+	prefetchTexture(s, sprites);
 	if (RowView_gameGreys())
-		prefetchTexture(HomeArt_drained(look->s, look->gen, HOMEART_GREY_LEVEL), sprites);
+		prefetchTexture(HomeArt_drained(s, gen, HOMEART_GREY_LEVEL), sprites);
 }
 
 // A picture centred on (cx, cy) at scale and alpha, greying by its saturation sat: its grey copy under the colour one
@@ -252,11 +235,11 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 	rv_frame.selected = selected;
 	float scale = c->left ? CarLeft_scale(&c->lp, d) : Car_sideScale(&c->slot.g, fabsf(d));
 	CutLook look;
-	if (!cutLook(g, i, e, kind, false, scale, &look)) {
+	float w, h, alpha, cx, cy; // dp: the item's place and its centre
+	if (!cutLook(g, i, e, kind, false, scale, &look, &w, &h)) {
 		rv_frame.selected = false;
 		return;
 	}
-	float w = look.w, h = look.h, alpha, cx, cy; // dp: the item's place and its centre
 	if (c->left) {
 		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
 		cx = CarLeft_cutOutLeft(&c->lp, i, pos, cut.extent, n) + w * scale / 2;
@@ -287,13 +270,12 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	// the pictures asked for: those in view
 	int count = Car_windowOrder(pos, n, c->reach, CAR_ORDER_MAX, order, CAR_ORDER_MAX, NULL, NULL);
 	for (int j = 0; j < count; j++) {
-		int i = order[j], ox, oy, drawn;
-		unsigned gen;
-		bool loading;
+		int i = order[j];
 		if (!cutInView(g, i, pos, n))
 			continue; // a place within reach but out of the body: never asked for
 		Entry* e = top->entries->items[i];
-		cutPicture(g, i, e, kindFor(i, e), &gen, &ox, &oy, &drawn, &loading);
+		CutPic pic;
+		cutPicture(g, i, e, kindFor(i, e), &pic);
 	}
 	cutLayout(g, n);
 	count = Car_windowOrder(pos, n, c->reach, CAR_ORDER_MAX, order, CAR_ORDER_MAX, NULL, NULL);
@@ -323,9 +305,7 @@ void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k) {
 	float back = (float)(sel > 0 ? sel - 1 : 0), on = (float)(sel + 1 < n ? sel + 1 : sel);
 	if (!cutInView(g, i, back, n) && !cutInView(g, i, on, n))
 		return;
-	CutLook look;
-	if (cutLook(g, i, e, k, false, 1.0f, &look))
-		prefetchLook(&look);
+	cutAhead(g, i, e, k, false);
 }
 
 ///////////////////////////////////////
@@ -336,10 +316,8 @@ const float* RowView_stackCutHeights(const RowGeo* g, int n, int ask_first, int 
 		return NULL;
 	for (int i = ask_first < 0 ? 0 : ask_first; i <= ask_last && i < n; i++) {
 		Entry* e = top->entries->items[i];
-		unsigned gen;
-		int ox, oy, drawn;
-		bool loading;
-		cutPicture(g, i, e, kindFor(i, e), &gen, &ox, &oy, &drawn, &loading);
+		CutPic pic;
+		cutPicture(g, i, e, kindFor(i, e), &pic);
 	}
 	for (int i = 0; i < n; i++) {
 		float w;
@@ -356,7 +334,8 @@ void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, i
 	TileKind kind = kindFor(i, e);
 	rv_frame.selected = selected;
 	CutLook look;
-	if (cutLook(g, i, e, kind, true, scale, &look))
+	float w, h;
+	if (cutLook(g, i, e, kind, true, scale, &look, &w, &h))
 		cutPictureAt(screen, look.s, look.gen, cx, cy, look.k, alpha, sat);
 	rv_frame.selected = false;
 }
@@ -370,7 +349,5 @@ void RowView_prefetchStackItem(const RowGeo* g, int i) {
 	}
 	if (!cut.aspect || i >= cut.n)
 		return;
-	CutLook look;
-	if (cutLook(g, i, e, k, true, 1.0f, &look))
-		prefetchLook(&look);
+	cutAhead(g, i, e, k, true);
 }

@@ -38,7 +38,6 @@ bool itemFind(const char* key, SDL_Surface** out);
 SDL_Surface* itemStore(const char* key, SDL_Surface* s);
 void itemsClear(void);
 SDL_Surface* sideCopy(const char* full_key, SDL_Surface* full, float scale);
-SDL_Surface* placeholderCase(Entry* e, int w, int h, unsigned* gen);
 
 // rowview_menu.c
 void rowPadBox(const RowGeo* g, int* w, int* h);

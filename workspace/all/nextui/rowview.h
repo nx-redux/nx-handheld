@@ -85,7 +85,8 @@ bool RowView_takeSpritesUsed(void);
 bool RowView_takeBodyChanged(void);
 // The placeholder case of a game without box art in a cut-out's place w x h px, cached by the row's items (valid until
 // a later RowView_* call evicts it: use it within the frame); NULL while its abstract plate is being made. *gen (NULL:
-// not wanted): the case's generation for HomeArt_drained, its grey copy as a box's. Home's Carousel draws the same.
+// not wanted): the case's generation for HomeArt_drained, its grey copy as a box's. Every Carousel's cut-outs draw it
+// (CarItems_cutCase).
 SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h, unsigned* gen);
 // Free the cached surfaces and the per-list item kinds.
 void RowView_quit(void);

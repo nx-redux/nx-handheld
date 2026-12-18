@@ -238,7 +238,3 @@ SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h, unsigne
 		full = itemStore(key, buildPlaceholder(w, h, 1.0f, NULL));
 	return full;
 }
-
-SDL_Surface* placeholderCase(Entry* e, int w, int h, unsigned* gen) {
-	return RowView_placeholderCase(e->path, w, h, gen);
-}

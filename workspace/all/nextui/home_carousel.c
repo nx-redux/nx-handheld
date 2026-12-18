@@ -16,6 +16,7 @@
 
 #include "carousel_caption.h"
 #include "carousel_draw.h"
+#include "carousel_items.h"
 #include "carousel_picture.h"
 #include "carousel_place.h"
 #include "carousel_row.h"
@@ -382,28 +383,19 @@ static bool carCutInView(int i, float pos) {
 	return CarRow_cutInView(&cg.row, cg.extent, car_n, i, pos, cg.body_w);
 }
 
-// Game i's box art (READY, *drawn the kind found) or NULL (the placeholder case; *loading: none yet, nothing drawn).
-// Its shape is noted as it becomes known.
-static SDL_Surface* carBoxart(int i, unsigned* gen, int* ox, int* oy, int* drawn, bool* loading) {
-	*loading = false;
-	*gen = 0;
-	*ox = *oy = 0;
-	*drawn = CAROUSEL_ART_BOX3D;
+// The path of game i (NULL: Home's card or no game).
+static const char* carPath(int i) {
 	Entry* e = carEntry(i);
-	SDL_Surface* s = NULL;
-	HomeArtState st = e ? HomeArt_boxart(e->path, cg.row.art, cg.full_w, cg.full_h, &s, ox, oy) : HOMEART_NONE;
-	if (st == HOMEART_READY && s) {
-		*gen = HomeArt_lastGen();
-		*drawn = HomeArt_boxartKind();
-		int aw = s->w - 2 * *ox, ah = s->h - 2 * *oy;
-		if (aw > 0 && ah > 0)
-			car_aspect[i] = (float)aw / ah;
-		return s;
-	}
-	*loading = st == HOMEART_LOADING;
-	if (!*loading)
-		car_aspect[i] = CUT_PLACEHOLDER_ASPECT;
-	return NULL;
+	return e ? e->path : NULL;
+}
+
+// Game i's box art (pic->drawn the kind found) or NULL (the placeholder case; pic->loading: none yet, nothing drawn).
+// Its shape is noted as it becomes known.
+static SDL_Surface* carBoxart(int i, CutPic* pic) {
+	SDL_Surface* s = CarArt_cutPicture(carPath(i), cg.row.art, cg.full_w, cg.full_h, pic);
+	if (pic->aspect > 0)
+		car_aspect[i] = pic->aspect;
+	return s;
 }
 
 // How much of a cut-out item's colour shows d steps out: Cut_saturation's while its row greys, the bottom row's and the
@@ -422,7 +414,9 @@ static float carCaseRoomW(float w) {
 
 // Cut-out item i in its place w x h dp (at full size) centred on (cx, cy) dp at scale and alpha: its picture (or the
 // placeholder case, or Home's card), colour how much of its colour shows over its grey copy (as it leaves the
-// selection while its row greys). floor_h: a wheel set on the floor of a slot that tall (0: centred).
+// selection while its row greys). floor_h: a wheel set on the floor of a slot that tall (0: centred). Its place is
+// sized before its picture is asked for here: the row and the stack ask for their pictures first, so a shape found
+// then places it this frame.
 static void carCutAt(SDL_Surface* dst, int i, float w, float h, float floor_h, float cx, float cy, float scale,
 					 float alpha, float colour) {
 	float pd = pxPerDp();
@@ -437,31 +431,17 @@ static void carCutAt(SDL_Surface* dst, int i, float w, float h, float floor_h, f
 		looksDraw(dst, &k, r, alpha * colour, 0);
 		return;
 	}
-	unsigned gen;
-	int ox, oy, drawn;
-	bool loading;
-	SDL_Surface* s = carBoxart(i, &gen, &ox, &oy, &drawn, &loading);
-	float k = scale, floor_dy = 0; // the drawn size over the surface's
-	if (s) {
-		float aw = (float)(s->w - 2 * ox);
-		// a wheel on the slot's floor, so its caption is the row's gap away whatever its shape
-		if (floor_h > 0 && drawn == CAROUSEL_ART_WHEEL)
-			floor_dy = (floor_h - (s->h - 2 * oy) / pd) / 2;
-		if (aw > 0)
-			k = scale * w * pd / aw; // drawn at its place's width
-	} else if (!loading) {
-		// the case of the placeholder's shape, fitted in the item's place, greying as a box
-		Entry* e = carEntry(i);
-		s = e ? RowView_placeholderCase(e->path, View_dpPx(carCaseRoomW(w)), View_dpPx(h), &gen) : NULL;
-	}
-	if (!s)
+	CutPic pic;
+	CutLook look;
+	SDL_Surface* s = carBoxart(i, &pic);
+	if (!CarItems_cutLook(s, &pic, carPath(i), w, h, View_dpPx(carCaseRoomW(w)), floor_h, scale, &look))
 		return;
-	int dw = (int)(s->w * k + 0.5f), dh = (int)(s->h * k + 0.5f);
-	SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)((cy + floor_dy * scale) * pd + 0.5f) - dh / 2, dw, dh};
-	SDL_Surface* grey = colour < 1.0f ? HomeArt_drained(s, gen, HOMEART_GREY_LEVEL) : NULL;
+	int dw = (int)(look.s->w * look.k + 0.5f), dh = (int)(look.s->h * look.k + 0.5f);
+	SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)((cy + look.floor_dy * scale) * pd + 0.5f) - dh / 2, dw, dh};
+	SDL_Surface* grey = colour < 1.0f ? HomeArt_drained(look.s, look.gen, HOMEART_GREY_LEVEL) : NULL;
 	CarLooks looks = {0};
-	looksPush(&looks, grey ? grey : s, 1.0f);
-	looksPush(&looks, s, colour);
+	looksPush(&looks, grey ? grey : look.s, 1.0f);
+	looksPush(&looks, look.s, colour);
 	looksDraw(dst, &looks, r, alpha, 0);
 }
 
@@ -620,15 +600,13 @@ static int carItemLooks(int i, SDL_Surface* out[4]) {
 		return n;
 	}
 	if (cg.row.cut) {
-		unsigned gen;
-		int ox, oy, drawn;
-		bool loading;
-		SDL_Surface* s = carBoxart(i, &gen, &ox, &oy, &drawn, &loading);
-		if (!s && !loading) { // its placeholder case
-			Entry* e = carEntry(i);
+		CutPic pic;
+		SDL_Surface* s = carBoxart(i, &pic);
+		unsigned gen = pic.gen;
+		if (!s && !pic.loading) { // its placeholder case
 			float w, h;
 			carCutSize(i, &w, &h);
-			s = e ? RowView_placeholderCase(e->path, View_dpPx(carCaseRoomW(w)), View_dpPx(h), &gen) : NULL;
+			s = CarItems_cutCase(carPath(i), View_dpPx(carCaseRoomW(w)), h, &gen);
 		}
 		if (s) {
 			out[n++] = s;
@@ -660,11 +638,9 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 		carCutLayout();
 		Car_window(pos, car_n, cg.row.reach, first, last);
 		for (int i = *first; i <= *last; i++) {
-			unsigned gen;
-			int ox, oy, drawn;
-			bool loading;
+			CutPic pic;
 			if (carCutInView(i, pos) && !carIsCard(i))
-				carBoxart(i, &gen, &ox, &oy, &drawn, &loading);
+				carBoxart(i, &pic);
 		}
 		carCutLayout();
 	}
@@ -756,11 +732,9 @@ static void carStackLayout(float pos, int* first, int* last) {
 	if (!cg.row.cut)
 		return;
 	for (int i = *first; i <= *last; i++) {
-		unsigned gen;
-		int ox, oy, drawn;
-		bool loading;
+		CutPic pic;
 		if (!carIsCard(i))
-			carBoxart(i, &gen, &ox, &oy, &drawn, &loading);
+			carBoxart(i, &pic);
 	}
 	carStackHeights();
 	carStackRange(pos, first, last);
