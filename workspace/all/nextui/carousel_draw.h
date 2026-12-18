@@ -109,12 +109,14 @@ SDL_Surface* CarDraw_inkEdge(int w, int h);
 // mode, else blended into the screen.
 int CarDraw_edgeFadeW(int screen_w);
 void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites);
-// A game row's edge fades (carousel_row.h, the box under the top row): centred, both sides always, over every item's
-// band (cards: the row shifted down by shift, Car_shift; cut-outs: the selected slot's top at sel_top, dp in the box);
-// left-anchored, over the side items only, each side while a game lies past it (cut-outs: by their n widths extent).
-void CarDraw_cardFades(SDL_Surface* screen, const CarRowGeo* c, int n, float pos, float shift, bool sprites);
-void CarDraw_cutFades(SDL_Surface* screen, const CarRowGeo* c, const float* extent, int n, float pos, float sel_top,
-					  bool sprites);
+// A game row's edge fades (carousel_row.h, the box's top box_y dp under the screen's): centred, both sides always, over
+// every item's band (cards: the row shifted down by shift, Car_shift; cut-outs: the selected slot's top at sel_top, dp
+// in the box); left-anchored, over the side items only, each side while a game lies past it (cut-outs: by their n
+// widths extent).
+void CarDraw_cardFades(SDL_Surface* screen, const CarRowGeo* c, float box_y, int n, float pos, float shift,
+					   bool sprites);
+void CarDraw_cutFades(SDL_Surface* screen, const CarRowGeo* c, float box_y, const float* extent, int n, float pos,
+					  float sel_top, bool sprites);
 
 // A 1-px strip (1 x len vertical, len x 1 horizontal) of black at a per-pixel alpha, kept as a surface and its
 // texture: made again when its key, length or orientation changes.

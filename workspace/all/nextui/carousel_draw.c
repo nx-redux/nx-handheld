@@ -571,24 +571,25 @@ void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool righ
 		UI_darkenColumns(screen, r.x, r.y, r.w, r.h, cols);
 	}
 }
-void CarDraw_cardFades(SDL_Surface* screen, const CarRowGeo* c, int n, float pos, float shift, bool sprites) {
+void CarDraw_cardFades(SDL_Surface* screen, const CarRowGeo* c, float box_y, int n, float pos, float shift,
+					   bool sprites) {
 	if (c->left) {
-		int top = View_dpPx(BAR_DP + CarLeft_rowTop(&c->lp)), bottom = View_dpPx(BAR_DP + CarLeft_selBottom(&c->lp));
+		int top = View_dpPx(box_y + CarLeft_rowTop(&c->lp)), bottom = View_dpPx(box_y + CarLeft_selBottom(&c->lp));
 		CarDraw_edgeFades(screen, top, bottom - top, CarLeft_moreBefore(&c->lp, pos, n), CarLeft_moreAfter(&c->lp, pos, n),
 						  sprites);
 		return;
 	}
 	const CarPlace* p = &c->place;
 	float side = Car_cardTop(p, 1), far = Car_cardTop(p, CAR_TAPER_STEPS);
-	int top = View_dpPx(BAR_DP + fminf(p->sel_top, side) + shift);
-	int bottom = View_dpPx(BAR_DP + fmaxf(fmaxf(p->sel_top, side), far) + p->g.h + shift);
+	int top = View_dpPx(box_y + fminf(p->sel_top, side) + shift);
+	int bottom = View_dpPx(box_y + fmaxf(fmaxf(p->sel_top, side), far) + p->g.h + shift);
 	CarDraw_edgeFades(screen, top, bottom - top, true, true, sprites);
 }
 
-void CarDraw_cutFades(SDL_Surface* screen, const CarRowGeo* c, const float* extent, int n, float pos, float sel_top,
-					  bool sprites) {
+void CarDraw_cutFades(SDL_Surface* screen, const CarRowGeo* c, float box_y, const float* extent, int n, float pos,
+					  float sel_top, bool sprites) {
 	if (c->left) {
-		int t = View_dpPx(BAR_DP + CarLeft_rowTop(&c->lp)), b = View_dpPx(BAR_DP + CarLeft_selBottom(&c->lp));
+		int t = View_dpPx(box_y + CarLeft_rowTop(&c->lp)), b = View_dpPx(box_y + CarLeft_selBottom(&c->lp));
 		CarDraw_edgeFades(screen, t, b - t, CarLeft_cutOutMoreBefore(&c->lp, pos, extent, n),
 						  CarLeft_cutOutMoreAfter(&c->lp, pos, extent, n), sprites);
 		return;
@@ -596,8 +597,8 @@ void CarDraw_cutFades(SDL_Surface* screen, const CarRowGeo* c, const float* exte
 	const CutRow* r = &c->slot;
 	float side = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, 1));
 	float far = Car_sideTop(sel_top, r->row_h, Car_sideScale(&r->g, CAR_TAPER_STEPS));
-	int t = View_dpPx(BAR_DP + fminf(sel_top, side));
-	int b = View_dpPx(BAR_DP + fmaxf(fmaxf(sel_top, side), far) + r->row_h);
+	int t = View_dpPx(box_y + fminf(sel_top, side));
+	int b = View_dpPx(box_y + fmaxf(fmaxf(sel_top, side), far) + r->row_h);
 	CarDraw_edgeFades(screen, t, b - t, true, true, sprites);
 }
 

@@ -149,7 +149,7 @@ void cutViewEnds(const RowGeo* g, float pos, int n, int* first, int* last) {
 // Item i's picture: its box art, a game's only (pic->drawn the kind found), or NULL (the placeholder case;
 // pic->loading: none yet, nothing drawn). Its shape is noted as it becomes known.
 static SDL_Surface* cutPicture(const RowGeo* g, int i, Entry* e, TileKind kind, CutPic* pic) {
-	SDL_Surface* s = CarArt_cutPicture(kind == TILE_GAME ? e->path : NULL, g->car.art, g->full_w, g->full_h, pic);
+	SDL_Surface* s = CarItems_cutPicture(kind == TILE_GAME ? e->path : NULL, g->car.art, g->full_w, g->full_h, pic);
 	cutKnown(g, i, e, pic->aspect);
 	return s;
 }
@@ -289,7 +289,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	bool greys = RowView_gameGreys();
 	for (int j = 0; j < count; j++)
 		drawCut(screen, g, order[j], pos, sel_top, n, greys, order[j] == sel);
-	CarDraw_cutFades(screen, c, cut.extent, n, pos, sel_top, rv_frame.sprites);
+	CarDraw_cutFades(screen, c, BAR_DP, cut.extent, n, pos, sel_top, rv_frame.sprites);
 	drawCardCaption(screen, g, &cap, sel_top + c->slot.row_h + c->slot.cap_gap, besideLeft(g, sel));
 }
 

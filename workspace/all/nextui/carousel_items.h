@@ -21,7 +21,7 @@ typedef struct {
 
 // path's cut-out picture for Art type art at full_w x full_h px (HomeArt_boxart), READY, else NULL (path NULL: none
 // looked up). Its shape in out: the picture's, CUT_PLACEHOLDER_ASPECT when it has none, 0 while it loads.
-SDL_Surface* CarArt_cutPicture(const char* path, int art, int full_w, int full_h, CutPic* out);
+SDL_Surface* CarItems_cutPicture(const char* path, int art, int full_w, int full_h, CutPic* out);
 
 // What a cut-out draws: its picture or the placeholder case, gen the surface's (for its grey copy), k its scale from
 // the surface's px to the drawn size, floor_dy its drop to the slot's floor (dp at full size).

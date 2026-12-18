@@ -8,7 +8,7 @@
 #include "rowview.h"
 #include "view_common.h"
 
-SDL_Surface* CarArt_cutPicture(const char* path, int art, int full_w, int full_h, CutPic* out) {
+SDL_Surface* CarItems_cutPicture(const char* path, int art, int full_w, int full_h, CutPic* out) {
 	out->loading = false;
 	out->gen = 0;
 	out->ox = out->oy = 0;

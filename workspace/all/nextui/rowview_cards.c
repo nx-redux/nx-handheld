@@ -432,7 +432,7 @@ void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, 
 		drawCard(screen, g, e, kindFor(i, e), (SDL_Rect){p.x, p.y, p.w, p.h}, CarLit_of(&car_lit, i), alpha, dim);
 		rv_frame.selected = false;
 	}
-	CarDraw_cardFades(screen, c, n, pos, shift, rv_frame.sprites);
+	CarDraw_cardFades(screen, c, BAR_DP, n, pos, shift, rv_frame.sprites);
 	drawCardCaption(screen, g, &cap, c->place.caption_top + shift, c->lp.caption_left);
 }
 

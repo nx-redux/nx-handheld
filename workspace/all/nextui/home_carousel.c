@@ -408,7 +408,7 @@ static const char* carPath(int i) {
 // Game i's box art (path: its carPath; pic->drawn the kind found) or NULL (the placeholder case; pic->loading: none
 // yet, nothing drawn). Its shape is noted as it becomes known.
 static SDL_Surface* carBoxart(int i, const char* path, CutPic* pic) {
-	SDL_Surface* s = CarArt_cutPicture(path, cg.row.art, cg.full_w, cg.full_h, pic);
+	SDL_Surface* s = CarItems_cutPicture(path, cg.row.art, cg.full_w, cg.full_h, pic);
 	if (pic->aspect > 0)
 		car_aspect[i] = pic->aspect;
 	return s;
@@ -664,10 +664,10 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 		car_frame.selected = false;
 	}
 	if (cg.row.cut) {
-		CarDraw_cutFades(dst, &cg.row, cg.extent, car_n, pos, sel_top, car_frame.sprites);
+		CarDraw_cutFades(dst, &cg.row, BAR_DP, cg.extent, car_n, pos, sel_top, car_frame.sprites);
 		carDrawCaption(dst, &cap, sel_top + cg.row.slot.row_h + cg.row.slot.cap_gap, beside_left);
 	} else {
-		CarDraw_cardFades(dst, &cg.row, car_n, pos, shift, car_frame.sprites);
+		CarDraw_cardFades(dst, &cg.row, BAR_DP, car_n, pos, shift, car_frame.sprites);
 		carDrawCaption(dst, &cap, cg.row.place.caption_top + shift, beside_left);
 	}
 }
