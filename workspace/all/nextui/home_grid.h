@@ -27,7 +27,6 @@
 #define HOMEGRID_MIN_WIDE_ACROSS 2					// landscape tiles across at least, so a narrow grid still pairs them
 #define HOMEGRID_MAX 32								// Continue, two cards, 16 pins and three shelves of 4 fit
 #define HOMEGRID_SCROLL_MS 320						// the page's scroll to a new row (UI_easeStandard)
-#define HOMEGRID_LOOK_MS 120						// a tile's look crossfading to its new grey level, the ring with it
 
 typedef struct {
 	int screen_w, screen_h;
@@ -88,7 +87,7 @@ float HomeGrid_rowScroll(const HomeGridBands* b, int row, float end);
 // Whether rows lie below a view at `scroll` that ends at `end`: scroll < end - 0.5 (closer is at the end).
 bool HomeGrid_moreBelowEnd(float scroll, float end);
 // A computed grid's units, bands and view (as HomeGrid_frame gave them).
-void HomeGrid_bands(const HomeGrid* g, HomeGridBands* out);
+void HomeGrid_bands(const HomeGrid* g, HomeGridBands* b);
 // HomeGrid_frame's units and bands, items packed in order (an item that doesn't fit the row's rest starts the next),
 // scroll_end. n is clamped to HOMEGRID_MAX.
 void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, HomeGrid* out);
@@ -101,7 +100,6 @@ float HomeGrid_centreX(const HomeGrid* g, int index);
 HomeGridMove HomeGrid_step(const HomeGrid* g, int* index, HomeDir dir, bool tools, bool fresh);
 // Row 0 (and index < 0): 0. Else the row centred in the view, clamped to [0, scroll_end].
 float HomeGrid_scrollFor(const HomeGrid* g, int index);
-bool HomeGrid_moreBelow(const HomeGrid* g, float scroll); // scroll < scroll_end - 0.5
 // The first item of that kind and ref (CONTINUE, MONTH, MOST: any ref); -1 when none.
 int HomeGrid_find(const HomeGrid* g, HomeTileKind kind, int ref);
 // HomeGrid_artLevel's answer for a picture left in colour: the caller does not drain it (HomeArt_drain at 256 would

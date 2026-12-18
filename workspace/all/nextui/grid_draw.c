@@ -104,10 +104,8 @@ void GridDraw_overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy) {
 }
 
 // The four corner squares (the only pixels with alpha, see maskCorners) through SDL's blend, the opaque rest through
-// UI_blitOpaque (under, if any, in the same pass). The dim reaches the corners through a colour mod, so the clear
-// around them stays clear.
-void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, Uint8 dim,
-					   int radius) {
+// UI_blitOpaque (under, if any, in the same pass).
+void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, int radius) {
 	if (!surf || alpha <= 0)
 		return;
 	if (under && (under->w != surf->w || under->h != surf->h))
@@ -116,25 +114,19 @@ void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, 
 		alpha = 255;
 	int w = surf->w, h = surf->h;
 	int rad = clampRadius(radius, w, h);
-	Uint8 cm = (Uint8)(255 - dim);
 	if (rad > 0) {
-		if (under) {
-			SDL_SetSurfaceColorMod(under, cm, cm, cm);
+		if (under)
 			for (int j = 0; j < 2; j++)
 				for (int i = 0; i < 2; i++) {
 					int x = i ? w - rad : 0, y = j ? h - rad : 0;
 					SDL_BlitSurface(under, &(SDL_Rect){x, y, rad, rad}, dst, &(SDL_Rect){r.x + x, r.y + y});
 				}
-			SDL_SetSurfaceColorMod(under, 255, 255, 255);
-		}
 		SDL_SetSurfaceAlphaMod(surf, (Uint8)alpha);
-		SDL_SetSurfaceColorMod(surf, cm, cm, cm);
 		int xs[2] = {0, w - rad}, ys[2] = {0, h - rad};
 		for (int j = 0; j < 2; j++)
 			for (int i = 0; i < 2; i++)
 				SDL_BlitSurface(surf, &(SDL_Rect){xs[i], ys[j], rad, rad}, dst, &(SDL_Rect){r.x + xs[i], r.y + ys[j]});
 		SDL_SetSurfaceAlphaMod(surf, 255);
-		SDL_SetSurfaceColorMod(surf, 255, 255, 255);
 	}
 	SDL_Rect parts[3] = {{rad, 0, w - 2 * rad, rad},		// top, between the corners
 						 {0, rad, w, h - 2 * rad},			// the full-width middle
@@ -142,11 +134,9 @@ void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, 
 	for (int i = 0; i < 3; i++) {
 		SDL_Rect p = parts[i];
 		UI_blitOpaque(surf, under, p.x, p.y, p.w, p.h, dst, r.x + p.x, r.y + p.y, alpha);
-		if (dim)
-			UI_dimRect(dst, &(SDL_Rect){r.x + p.x, r.y + p.y, p.w, p.h}, dim);
 	}
 }
 
 void GridDraw_blit(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha, int radius) {
-	GridDraw_blitOver(dst, surf, NULL, r, alpha, 0, radius);
+	GridDraw_blitOver(dst, surf, NULL, r, alpha, radius);
 }

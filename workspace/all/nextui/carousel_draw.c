@@ -39,10 +39,6 @@ float CarDraw_lineH(float size_dp, bool bold) {
 ///////////////////////////////////////
 // The caption
 
-static bool hasText(const char* s) {
-	return s && s[0];
-}
-
 static int rowCount(const CarCaptionSpec* c) {
 	return c->rows ? c->rows->n : 0;
 }
@@ -67,7 +63,7 @@ static int nameAlign(const CarCaptionSpec* c) {
 
 // The name's lines as it wraps in the column (at most name_lines); 0 without a name.
 static int nameLines(const CarCaptionSpec* c) {
-	if (!hasText(c->name) || c->w <= 0)
+	if (!View_hasText(c->name) || c->w <= 0)
 		return 0;
 	TTF_Font* f = UIFont_getPx(View_dpPx(c->name_dp), true);
 	int fh = f ? TTF_FontHeight(f) : 0;
@@ -81,7 +77,7 @@ float CarDraw_captionH(const CarCaptionSpec* c) {
 	float row_h = CarDraw_lineH(c->info_dp, false);
 	int parts = 0;
 	float h = 0;
-	if (hasText(c->over) || c->over_room)
+	if (View_hasText(c->over) || c->over_room)
 		h += row_h, parts++;
 	int lines = nameLines(c);
 	if (lines > 0)
@@ -94,7 +90,7 @@ float CarDraw_captionH(const CarCaptionSpec* c) {
 // text cut with "..." to max_w (GFX_truncateText's, as every cut list text); empty when nothing fits
 static void ellipsize(TTF_Font* f, const char* in, char* out, size_t size, int max_w) {
 	out[0] = '\0';
-	if (!f || max_w <= 0 || !hasText(in))
+	if (!f || max_w <= 0 || !View_hasText(in))
 		return;
 	int w = 0;
 	GFX_measureText(f, in, &w, NULL);
@@ -118,7 +114,7 @@ static void blitTinted(SDL_Surface* s, SDL_Surface* dst, int x, int y, SDL_Color
 }
 
 int CarDraw_glyph(SDL_Surface* dst, const char* glyph, int x, int y, int lh, SDL_Color c, bool shadow) {
-	if (!hasText(glyph))
+	if (!View_hasText(glyph))
 		return 0;
 	int size = View_dpPx(GLYPH_DP) < lh ? View_dpPx(GLYPH_DP) : lh;
 	SDL_Surface* icon = MenuArt_get(glyph, size, size);
@@ -133,7 +129,7 @@ int CarDraw_glyph(SDL_Surface* dst, const char* glyph, int x, int y, int lh, SDL
 // when asked.
 static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, const char* text, const char* glyph,
 					 SDL_Color col, int y) {
-	if (!f || !hasText(text))
+	if (!f || !View_hasText(text))
 		return;
 	int lh = TTF_FontHeight(f);
 	int icon_room = CarDraw_glyph(NULL, glyph, 0, 0, lh, col, false);
@@ -199,7 +195,7 @@ static CaptionSlot* findSlot(const char* key, Uint32 hash) {
 static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	*content_h = 0;
 	int gap = View_dpPx(CAR_ROW_GAP);
-	bool over_text = hasText(c->over), over = over_text || c->over_room;
+	bool over_text = View_hasText(c->over), over = over_text || c->over_room;
 	int lines = nameLines(c);
 	TTF_Font* fi = UIFont_getPx(View_dpPx(c->info_dp), false);
 	int row_h = fi ? TTF_FontHeight(fi) : 0;

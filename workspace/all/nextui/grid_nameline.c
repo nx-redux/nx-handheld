@@ -10,10 +10,6 @@
 #include "ui_font.h"
 #include "view_common.h"
 
-static bool hasText(const char* s) {
-	return s && s[0];
-}
-
 static Uint32 keyStr(Uint32 h, const char* s) {
 	return View_fnvStr(h, s ? s : "");
 }
@@ -33,14 +29,14 @@ static Uint32 keyOf(const GridNameSpec* p) {
 static void composeTwoRows(SDL_Surface* s, const GridNameSpec* p) {
 	char line[MIN_LINE_MAX];
 	TTF_Font* f = UIFont_getPx(p->head_px, false);
-	int tail_w = hasText(p->tail) ? textW(f, p->tail) : 0;
-	ellipsize(f, hasText(p->head) ? p->head : "", line, p->room - tail_w);
+	int tail_w = View_hasText(p->tail) ? textW(f, p->tail) : 0;
+	ellipsize(f, View_hasText(p->head) ? p->head : "", line, p->room - tail_w);
 	drawInLine(s, f, line, p->accent, p->x, 0, p->row1_h);
 	if (tail_w > 0)
 		drawInLine(s, f, p->tail, COLOR_GRAY, p->x + textW(f, line), 0, p->row1_h);
 	f = UIFont_getPx(p->body_px, false);
 	int bx = p->x;
-	if (hasText(p->lead)) {
+	if (View_hasText(p->lead)) {
 		ellipsize(f, p->lead, line, p->room);
 		drawInLine(s, f, line, COLOR_GRAY, bx, p->row1_h, p->row2_h);
 		bx += textW(f, line);
@@ -48,8 +44,8 @@ static void composeTwoRows(SDL_Surface* s, const GridNameSpec* p) {
 	if (!f)
 		return;
 	int fh = TTF_FontHeight(f), gy = p->row1_h + (p->row2_h - fh) / 2;
-	int glyph_room = hasText(p->glyph) ? CarDraw_glyph(NULL, p->glyph, 0, 0, fh, COLOR_GRAY, false) : 0;
-	ellipsize(f, hasText(p->body) ? p->body : "", line, p->x + p->room - bx - glyph_room);
+	int glyph_room = View_hasText(p->glyph) ? CarDraw_glyph(NULL, p->glyph, 0, 0, fh, COLOR_GRAY, false) : 0;
+	ellipsize(f, View_hasText(p->body) ? p->body : "", line, p->x + p->room - bx - glyph_room);
 	if (!line[0])
 		return;
 	if (glyph_room > 0)
@@ -64,9 +60,9 @@ static void composeOneRow(SDL_Surface* s, const GridNameSpec* p) {
 	if (!f)
 		return;
 	char line[MIN_LINE_MAX];
-	const char* head = hasText(p->head) ? p->head : "";
-	const char* facts = hasText(p->facts) ? p->facts : "";
-	const char* short_facts = hasText(p->facts_short) ? p->facts_short : facts;
+	const char* head = View_hasText(p->head) ? p->head : "";
+	const char* facts = View_hasText(p->facts) ? p->facts : "";
+	const char* short_facts = View_hasText(p->facts_short) ? p->facts_short : facts;
 	int sep_w = textW(f, HOMENAME_SEP);
 	HomeNameFit fit = HomeName_fit(textW(f, head), sep_w, facts[0] ? textW(f, facts) : 0,
 								   short_facts[0] ? textW(f, short_facts) : 0, p->room);

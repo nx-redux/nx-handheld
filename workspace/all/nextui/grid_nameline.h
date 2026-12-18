@@ -1,9 +1,10 @@
 #ifndef GRID_NAMELINE_H
 #define GRID_NAMELINE_H
 
-// The Grid's name line under the top row: Home's (home_gridview.c), its parts shaped for a game list's too (a place
-// after the name, a console and a glyph before the facts). One surface (w x h, clear ground) made again only when its
-// key (every field, the accent) changes, so a frame only blits it. Nothing here reads Home's state.
+// The Grid's name line under the top row, drawn by Home's Grid code (home_gridview.c) for Home's page and a game
+// list's: its parts shaped for both (a place after the name, a console and a glyph before the facts). One surface
+// (w x h, clear ground) made again only when its key (every field, the accent) changes, so a frame only blits it.
+// Nothing here reads Home's state.
 
 #include "sdl.h"
 #include <stdbool.h>

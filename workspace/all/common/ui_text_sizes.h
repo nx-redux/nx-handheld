@@ -44,12 +44,8 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // fits the tile.
 #define TEXT_GRID_TOOL ((TextPx){33, 28, 26})
 #define GRID_TOOLS_W_K ((TextPx){1.7f, 1.7f, 1.7f}) // 1.5 until 2026-10-24 (a little wider)
-// A game list's Grid tiles as wide as the spec shape times this (their screenshots; the 4:3 panels' two across set
-// their own width, GRID_GAME_COLS). 2026-10-24: the Smart Pro S 1.5x wider (was 1.5 there too).
-#define GRID_GAMES_W_K ((TextPx){1.5f, 1.5f, 2.25f})
-// Game lists', Consoles' and Collections' Grid: columns across (0: as many as the tile shape fits). On the 4:3 panels
-// all three take two across at one size (games were 2 1/2, the main menu's 0.85x tiles smaller), the selected column
-// centred while it slides (GridLayout_computeFit)
+// Consoles' and Collections' Grid: columns across (0: as many as the tile shape fits). On the 4:3 panels both take two
+// across at one size, the selected column centred while it slides (GridLayout_computeFit)
 #define GRID_GAME_COLS ((TextPx){2, 2, 0})
 // Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
 // width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer

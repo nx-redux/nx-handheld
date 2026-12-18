@@ -98,6 +98,14 @@ static inline int View_selectedIndex(int n) {
 }
 
 ///////////////////////////////////////
+// Text
+
+// A text field that shows something: neither NULL nor "".
+static inline bool View_hasText(const char* s) {
+	return s && s[0];
+}
+
+///////////////////////////////////////
 // Cache stamps (FNV-1a, 32-bit; in-memory keys only, never persisted)
 
 static inline Uint32 View_fnv(Uint32 h, const void* data, size_t n) {

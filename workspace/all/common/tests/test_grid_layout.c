@@ -131,8 +131,7 @@ static float rowsCentre(const GridLayout* g) {
 	return g->rows_top + (g->rows * g->tile_h + (g->rows - 1) * g->gap) / 2;
 }
 
-// Sub-project 8: a still grid centres the rows it uses; a sliding grid keeps both rows as before. The same geometry
-// serves the main menu and the game lists (GridView_render computes every Grid through GridLayout_compute).
+// A still grid centres the rows it uses; a sliding grid keeps both rows, the ring's room above them.
 static void still_centring(void) {
 	GridLayout g;
 	float brick_mid = BAR + (BRICK_H - 2 * BAR) / 2, sps_mid = BAR + (SPS_H - 2 * BAR) / 2; // 179.2, 252.0
@@ -241,21 +240,21 @@ static void collection_text(void) {
 	assert(GridLayout_collMaxLines(40, 39, 6, 24) == 1);
 }
 
-// A game list's Grid centres in the body under the game-list header (the strip
-// SCALE1(BUTTON_SIZE + 2 × BUTTON_MARGIN) = 28 logical px, in dp at each device scale), not only under BAR/BAR: the
-// rows' centre follows body_top + body_h / 2 for any body, symmetric or not.
-static void game_list_centring(void) {
+// The rows centre on the body's own middle (body_top + body_h / 2) for any body, symmetric or not: a body under a
+// header (the strip SCALE1(BUTTON_SIZE + 2 × BUTTON_MARGIN) = 28 logical px, in dp at each device scale), or one that
+// ends well above the screen's foot.
+static void body_centring(void) {
 	GridLayout g;
 	const int scales[2] = {3, 2};
 	const float sw[2] = {BRICK_W, SPS_W}, sh[2] = {BRICK_H, SPS_H};
 	for (int i = 0; i < 2; i++) {
 		float px_per_dp = scales[i] * 30.0f / 42.0f;
-		float header = (16 + 2 * 6) * scales[i] / px_per_dp; // the game-list header strip, dp
+		float header = (16 + 2 * 6) * scales[i] / px_per_dp; // the header strip, dp
 		assert(near(header, BAR));
 		float body_h = sh[i] - header - BAR; // header above, hint bar below
 		make(sw[i], sh[i], 2, &g);
 		GridLayout h;
-		GridLayout_compute(sw[i], header, body_h, 2, &h); // one still row of two games
+		GridLayout_compute(sw[i], header, body_h, 2, &h); // one still row of two tiles
 		assert(h.rows == 1 && near(rowsCentre(&h), header + body_h / 2) && near(h.rows_top, g.rows_top));
 		GridLayout_compute(sw[i], header, body_h, h.cols + 1, &h); // two still rows
 		assert(h.rows == 2 && near(rowsCentre(&h), header + body_h / 2));
@@ -317,24 +316,20 @@ static void logo_block_centred(void) {
 	assert(ly >= 43 - 0.01f && cy + 30 <= 230 - 43 + 0.01f);
 }
 
-// Game lists on the 4:3 panels (GRID_GAME_COLS 2): two columns across, the tiles widened at their height, flush with
-// the margins, the rows scrolling; without fit_cols the shape's columns, stretched to the margins too (dp).
+// Consoles and Collections on the 4:3 panels (GRID_GAME_COLS 2): their shape (2x wide) set to two columns across at
+// its height, flush with the margins, the rows scrolling; without fit_cols the shape's columns, stretched to the
+// margins too (dp).
 static void fit_two_columns(void) {
 	GridLayout a, f;
 	float body = 358 - 2 * BAR; // Brick 3x
-	GridLayout_computeSized(478, BAR, body, 40, 1.5f, 1.0f, 1.0f, &a);
-	GridLayout_computeFit(478, BAR, body, 40, 1.5f, 1.0f, 1.0f, 2, &f);
-	assert(a.cols == 2 && near(a.tile_w, (478 - 2 * E - 14) / 2.0f)); // the shape's 2 across, stretched to the margins
+	GridLayout_computeSized(478, BAR, body, 40, 2.0f, 1.0f, 1.0f, &a);
+	GridLayout_computeFit(478, BAR, body, 40, 2.0f, 1.0f, 1.0f, 2, &f);
 	assert(f.centred && f.cols == 2 && near(f.tile_h, a.tile_h) && near(f.tile_w, (478 - 2 * E - 14) / 2.0f));
 	assert(f.sliding && f.rows == 2 && f.nrows == 20);
 	assert(near(GridLayout_columnX(&f, 0), E) && near(GridLayout_columnX(&f, 1) + f.tile_w, 478 - E)); // flush
-	// Consoles' shape (2x wide) narrowed to the same two across, at the same height as a game list's
-	GridLayout c;
-	GridLayout_computeFit(478, BAR, body, 40, 2.0f, 1.0f, 1.0f, 2, &c);
-	assert(c.centred && c.cols == 2 && near(c.tile_w, f.tile_w) && near(c.tile_h, f.tile_h));
 	// none asked: the shape's columns, stretched the same way
-	GridLayout_computeFit(896, BAR, 504 - 2 * BAR, 40, 1.5f, 1.0f, 1.0f, 0, &f);
-	GridLayout_computeSized(896, BAR, 504 - 2 * BAR, 40, 1.5f, 1.0f, 1.0f, &a);
+	GridLayout_computeFit(896, BAR, 504 - 2 * BAR, 40, 2.0f, 1.0f, 1.0f, 0, &f);
+	GridLayout_computeSized(896, BAR, 504 - 2 * BAR, 40, 2.0f, 1.0f, 1.0f, &a);
 	assert(f.cols == a.cols && near(f.tile_w, a.tile_w) && near(GridLayout_columnX(&f, 0), E));
 }
 
@@ -347,7 +342,7 @@ int main(void) {
 	logoless_console();
 	consoles_wide();
 	collection_text();
-	game_list_centring();
+	body_centring();
 	count_fits_tile();
 	rows_placement();
 	scroll_offset();

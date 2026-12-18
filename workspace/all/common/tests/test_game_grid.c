@@ -93,7 +93,7 @@ static void scroll(void) {
 	assert(near(GameGrid_scrollFor(&g, 11), 883.476f));
 	assert(near(GameGrid_scrollFor(&g, 14), 1156.619f)); // clamped to the end
 	assert(near(GameGrid_scrollFor(&g, -1), 0) && near(GameGrid_scrollFor(&g, 15), 0));
-	assert(GameGrid_moreBelow(&g, 0) && !GameGrid_moreBelow(&g, 1156.619f));
+	assert(HomeGrid_moreBelowEnd(0, g.scroll_end) && !HomeGrid_moreBelowEnd(1156.619f, g.scroll_end));
 
 	GameGrid_compute(&BRICK_WIDE, 15, &g);
 	assert(near(GameGrid_scrollFor(&g, 2), 120.536f) && near(GameGrid_scrollFor(&g, 4), 361.464f));
@@ -207,7 +207,7 @@ static void huge(void) {
 	GameGrid_compute(&BRICK, n, &g);
 	assert(g.n == n && g.rows == 33334 && GameGrid_row(&g, last) == 33333 && GameGrid_col(&g, last) == 0);
 	assert(GameGrid_scrollFor(&g, last) == g.scroll_end && g.scroll_end > 0);
-	assert(GameGrid_moreBelow(&g, 0) && !GameGrid_moreBelow(&g, g.scroll_end));
+	assert(HomeGrid_moreBelowEnd(0, g.scroll_end) && !HomeGrid_moreBelowEnd(g.scroll_end, g.scroll_end));
 	int first_row, last_row;
 	GameGrid_rows(&g, g.scroll_end, 84, 684, &first_row, &last_row);
 	assert(first_row > 0 && last_row == g.rows - 1);

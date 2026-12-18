@@ -25,7 +25,6 @@ int GameGrid_col(const GameGrid* g, int i);
 HomeRect GameGrid_rect(const GameGrid* g, int i); // page px, unscrolled
 // The scroll that shows tile i: row 0 at rest, a later row centred in the view, clamped to scroll_end; 0 out of range.
 float GameGrid_scrollFor(const GameGrid* g, int i);
-bool GameGrid_moreBelow(const GameGrid* g, float scroll); // scroll < scroll_end - 0.5
 // The rows whose tile, its ring's reach included, crosses [y0, y1) at scroll: the rows a frame draws. *first > *last
 // when none.
 void GameGrid_rows(const GameGrid* g, float scroll, float y0, float y1, int* first, int* last);

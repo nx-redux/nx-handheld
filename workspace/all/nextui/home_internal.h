@@ -3,8 +3,9 @@
 
 // Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers (declared in
 // home_draw.h, which other modules share), home_cards.c the card composers and their cache, home_gridview.c the Grid's
-// draw, home_carousel.c the Carousel's draw, its animation and build state and its cached surfaces, home_minimal.c the
-// Minimal's and the reason tags, home_hints.c the bottom row. Not for any other module.
+// draw and its page's motion (Home's page and a game list's), home_carousel.c the Carousel's draw, its animation and
+// build state and its cached surfaces, home_minimal.c the Minimal's and the reason tags, home_hints.c the bottom row.
+// Not for any other module.
 
 #include "home.h"
 
@@ -179,7 +180,8 @@ typedef struct {
 void shelfNameIn(int ref, HomeNameIn* in);
 void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize,
 			  const char** path_out);
-// A game list's entry's name as the List shows it (no console tag on the Games tab), into buf when it is cut from it
+// A game list entry's name as its List row shows it (on the Games tab without the console tag): the entry's own
+// string, or buf holding the name cut from its label.
 const char* listEntryName(Entry* e, char* buf, size_t size);
 void gridSurfacesFree(void);
 void gridRender(SDL_Surface* dst, const GridPage* pg);

@@ -214,10 +214,6 @@ bool HomeGrid_moreBelowEnd(float scroll, float end) {
 	return scroll < end - HOMEGRID_TIE;
 }
 
-bool HomeGrid_moreBelow(const HomeGrid* g, float scroll) {
-	return HomeGrid_moreBelowEnd(scroll, g->scroll_end);
-}
-
 int HomeGrid_find(const HomeGrid* g, HomeTileKind kind, int ref) {
 	bool any_ref = kind == HOME_TILE_CONTINUE || kind == HOME_TILE_MONTH || kind == HOME_TILE_MOST;
 	for (int k = 0; k < g->n; k++) {

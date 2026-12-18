@@ -83,8 +83,8 @@ static void brick_scroll(void) {
 	assert(near(HomeGrid_scrollFor(&g, 2), 250.000f));
 	assert(near(HomeGrid_scrollFor(&g, 4), 250.000f));
 	assert(near(HomeGrid_scrollFor(&g, 5), 532.143f)); // the last row: clamped to the end
-	assert(HomeGrid_moreBelow(&g, 0));
-	assert(!HomeGrid_moreBelow(&g, 532.143f));
+	assert(HomeGrid_moreBelowEnd(0, g.scroll_end));
+	assert(!HomeGrid_moreBelowEnd(532.143f, g.scroll_end));
 	// Continue alone: clear of the bottom fade, no scroll
 	HomeGrid_compute(&BRICK, ITEMS6, 1, &g);
 	assert(g.rows == 1 && near(g.scroll_end, 0));
@@ -206,7 +206,7 @@ static void empty_and_clamp(void) {
 	HomeGrid_compute(&BRICK, ITEMS6, 0, &g);
 	assert(g.n == 0 && g.rows == 0 && near(g.scroll_end, 0));
 	assert(near(HomeGrid_scrollFor(&g, -1), 0));
-	assert(!HomeGrid_moreBelow(&g, 0));
+	assert(!HomeGrid_moreBelowEnd(0, g.scroll_end));
 	int index = 0;
 	assert(HomeGrid_step(&g, &index, HOME_DIR_DOWN, false, true) == HOMEGRID_STAY);
 	HomeGridItem many[40];

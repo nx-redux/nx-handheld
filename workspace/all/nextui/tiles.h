@@ -1,8 +1,8 @@
 #ifndef TILES_H
 #define TILES_H
 
-#include "gameinfo_text.h"
 #include "sdl.h"
+#include <stdbool.h>
 
 // The main menu's Grid tiles (logo, icon, name and count) and the Carousel's console logos and count: a fixed
 // off-white (#E0E0E0), not the theme or accent colours
@@ -22,23 +22,17 @@ typedef enum { TILE_LOGO,
 			   TILE_TITLE } TileKind;
 typedef struct {
 	TileKind kind;
-	const char* name;	   // display name (logo fallback, tool/collection/title text, lit game caption)
+	const char* name;	   // display name (logo fallback, tool/collection/title text)
 	const char* logo_file; // TILE_LOGO: MenuLogo_fileFor's (a user's logo.png or "menu_logo_<id>.png"), NULL → name
 	const char* icon_file; // TILE_TOOL: "menu_icon_*.png" or NULL (→ name only)
 	SDL_Surface* picture;  // TILE_GAME: screenshot already cropped to the tile (owned by the caller's cache)
-	unsigned picture_gen;  // HomeArt_lastGen() of picture's lookup: the caller's cache key (Tiles_draw ignores it)
-	const InfoSeg* info;   // lit game/title caption info (count-only segments), may be NULL
-	int ninfo;
-	float scale; // tile_w / 140: insets and text scale with the tile (never above 1)
+	float scale;		   // tile_w / 140: insets and text scale with the tile (never above 1)
 	// The Grid's selected console or collection: "N games" in the accent (NULL or "" = no line). Only the lit look
 	// draws it; a collection reserves its line either way.
 	const char* count;
 	// The Carousel's look: a tool's icon at 30% of the tile height and its name at 20 sp × tile_w / 340
-	// (capped so "Achievements" fits); a lit game shows only its ring (the caption sits under the row instead).
+	// (capped so "Achievements" fits).
 	bool carousel;
-	// Leave out the lit caption (the fade, the name and the info): the Grid caches a tile's lit look without it, so
-	// the info arriving later doesn't recompose the tile, and draws it per frame with Tiles_drawCaption.
-	bool no_caption;
 	// a console's "N games" left off (its line too: the logo alone, centred): the Consoles Grid shows the selection's
 	// in its header (gridview.c)
 	bool no_count;
@@ -54,13 +48,10 @@ typedef struct {
 #define TILE_RING_DP 3.0f // the Grid's selection ring, outside the tile (and the room every Grid tile keeps for it)
 
 // lit 0..1 crossfades plain → lit: GAME/TITLE their picture grey at 25% plain and in colour lit (no ring), their
-// edge on both, the caption lit; LOGO/TOOL/COLLECTION their content (icon, logo, name) dimmed plain and in the Main
+// edge on both; LOGO/TOOL/COLLECTION their content (icon, logo, name) dimmed plain and in the Main
 // color (Color 1) lit, no outline or fill, their 1 dp edge on both (the Grid's with the count).
 // Everything is blitted, so it honours dst's clip rect.
 void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit);
-// Only the lit caption of a game or title tile (not the Carousel's) at r, at the lit amount: the cached caption
-// surface blended over dst, which must be opaque under r (UI_blitBlendOpaque). Nothing for other kinds.
-void Tiles_drawCaption(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit);
 // GPU pieces of a game tile drawn as sprites (no composed look): a w x h mask, black where the rounded tile isn't (its
 // corners, over a picture drawn square). The caller owns it.
 SDL_Surface* Tiles_cornerMask(int w, int h);
@@ -69,13 +60,6 @@ int Tiles_cornerRadius(int w, int h);
 // s's (ARGB8888) four corners cut into its alpha, anti-aliased as the mask's: a picture that is itself the rounded
 // tile, clear round its corners (over a ground that isn't black). Pure pixel work: safe off the UI thread.
 void Tiles_roundCorners(SDL_Surface* s, int rad);
-// The selection ring as it shows around a w x h tile: the colour c's rounded rect TILE_RING_DP px bigger each side, less
-// the tile's own rounded rect ((w + 2 ring) x (h + 2 ring)), its coverage in the alpha. The caller owns it.
-SDL_Surface* Tiles_ringOverlay(int w, int h, SDL_Color c);
-// A game tile's 2 dp edge at full alpha (draw it at Tiles_borderAlpha(), over the picture, on both looks), w x h; the
-// caller owns it.
-SDL_Surface* Tiles_borderOverlay(int w, int h);
-Uint8 Tiles_borderAlpha(void);
 // A drained card's edge (TileSpec.drained): CAR_INK_EDGE_DP wide on the card's rounded shape, white at full alpha,
 // w x h, to draw in Tiles_inkEdgeColor (its alpha included). The caller owns it.
 SDL_Surface* Tiles_inkEdgeOverlay(int w, int h);
@@ -90,8 +74,6 @@ SDL_Surface* Tiles_toolIconSized(const char* file, int ink_h, SDL_Rect* ink);
 void Tiles_logoBox(int tile_w, int tile_h, float s, int* box_w, int* box_h);
 // The Grid's console logo box: Tiles_logoBox less its "N games" line (the logo and count are centred as one block).
 void Tiles_gridLogoBox(int tile_w, int tile_h, float s, int* box_w, int* box_h);
-// The caption surface Tiles_drawCaption blends at r (tile-sized, cached; do not free), or NULL when it draws none.
-SDL_Surface* Tiles_captionSurface(SDL_Rect r, const TileSpec* t, float lit);
 // The bundled icon for a tool name ("Settings", "Settings.pak", "Artwork-Manager", ...): the four bundled mappings,
 // matched on letters and digits only, case-insensitive (a trailing ".pak" ignored); else NULL. The single mapping
 // (Home and the tiles).
@@ -115,7 +97,7 @@ int Tiles_textBlockStep(SDL_Surface* dst, TTF_Font* f, const char* text, int cx,
 // x, 0 centred on x, 1 its right edge at x (a Carousel caption's name in the accent).
 int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,
 						 int max_lines, SDL_Color c, bool shadow);
-// Free the cached shape masks, captions and scratch surface.
+// Free the cached shape masks and scratch surface.
 void Tiles_quit(void);
 
 #endif // TILES_H

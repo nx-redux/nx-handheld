@@ -1,4 +1,4 @@
-// The Grid style (§8): render and D-pad input over the current Directory `top`. The main-menu tabs' Grid (Consoles,
+// The Grid style: render and D-pad input over the current Directory `top`. The main-menu tabs' Grid (Consoles,
 // Collections, Tools) is drawn here: geometry and moves from grid_layout.c (dp, host-tested), the tile look from
 // tiles.c. A game list's Grid (the Games tab's too) is handed to Home's Grid code (home.h Home_listGrid*): its tiles,
 // name line, motion and the D-pad on its grid (game_grid.h). Everything else (A, B, X, Y, L1/R1, MENU, SELECT, START,
@@ -50,8 +50,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SLIDE_MS 260
-#define LIT_MS 120
+#define SLIDE_MS 260			  // the rows' scroll to the selection's row (UI_easeStandard)
+#define LIT_MS 120				  // the selection's lit look crossfading in, the last one's out
 #define PREFETCH_TWEEN_SHARE 0.6f // a single move's slide and crossfade this far through let prefetch run
 #define GRID_ROOT_SHRINK 0.85f	  // the main menu's tiles (computeLayout)
 
@@ -226,8 +226,9 @@ static const char* plainCount(int i, char* out, size_t size, bool* asked) {
 ///////////////////////////////////////
 // The tile cache
 
-#define TILE_CACHE_MAX 112 // a sliding screen's columns (+1 each side) in both rows, the lit looks around the selection,
-						   // and (a main-menu tab) every tile's plain and lit look, composed while the grid is still
+// Every tile's plain and lit look on a tab of up to MAIN_MENU_PRECOMPOSE tiles (composed while the grid is still), and
+// on a longer one the shown rows' looks with the rows just off them
+#define TILE_CACHE_MAX 112
 
 typedef struct {
 	bool used, lit;
@@ -250,17 +251,18 @@ static struct {
 	int n, sel;
 } pf;
 
-// The room around a tile for its selection ring (TILE_RING_DP) and an anti-aliased edge's px.
-// GPU sprite mode (the frame's tiles, captions and edge shade drawn by the GPU over a black body, RowView_beginSprites):
-// on for every Grid frame but one under a context menu (it draws over the body on the screen, under the sprites)
+// GPU sprite mode (the frame's tiles, the Consoles header and the edge fades drawn by the GPU over a black body,
+// RowView_beginSprites): on for every Grid frame but one under a context menu (it draws over the body on the screen,
+// under the sprites)
 static bool grid_sprites = false;
 
+// The room around a tile for its selection ring (TILE_RING_DP) and an anti-aliased edge's px.
 static int ringRoom(void) {
 	return NX_DPF(TILE_RING_DP) + 1;
 }
 
-// Everything Tiles_draw reads for a cached look (the lit caption, with the info, is drawn per frame instead). The lit
-// look also shows the accent (the Logo look's outline and content) and the count.
+// Everything Tiles_draw reads for a cached look. The lit look also shows the accent (the Logo look's outline and
+// content), the selection ring setting and the count.
 static Uint32 tileStamp(const TileSpec* t, bool lit) {
 	Uint32 h = 2166136261u;
 	h = View_fnv(h, &t->kind, sizeof(t->kind));
@@ -268,8 +270,6 @@ static Uint32 tileStamp(const TileSpec* t, bool lit) {
 	h = View_fnvStr(h, t->name);
 	h = View_fnvStr(h, t->logo_file);
 	h = View_fnvStr(h, t->icon_file);
-	h = View_fnv(h, &t->picture, sizeof(t->picture));
-	h = View_fnv(h, &t->picture_gen, sizeof(t->picture_gen)); // a re-decoded art may reuse the old pointer
 	h = View_fnv(h, &t->no_count, sizeof(t->no_count));
 	if (lit) {
 		SDL_Color ac = UI_accent();
@@ -288,9 +288,6 @@ static void composeTile(SDL_Surface* s, int w, int h, const TileSpec* t, bool li
 	SDL_SetClipRect(s, NULL);
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 0, 0, 0, 255)); // the Grid's black ground: the whole surface opaque
 	TileSpec look = *t;
-	look.no_caption = true;
-	look.info = NULL;
-	look.ninfo = 0;
 	look.ring = CFG_getGridRing(); // in the room around the tile
 	if (!lit && t->kind != TILE_COLLECTION && t->kind != TILE_LOGO)
 		look.count = NULL; // a console's and a collection's count is on both looks
@@ -399,9 +396,8 @@ static void fillBlack(SDL_Surface* screen, int x, int y, int w, int h) {
 		SDL_FillRect(screen, &(SDL_Rect){x, y, w, h}, SDL_MapRGBA(screen->format, 0, 0, 0, 255));
 }
 
-// One tile at its px rect r: a copy of the cached look, or for a crossfade lit over plain in one pass, then the lit
-// caption over it. Returns whether it painted its whole rect with the ring room (opaque); off screen it paints
-// nothing.
+// One tile at its px rect r: a copy of the cached look, or for a crossfade lit over plain in one pass. Returns whether
+// it painted its whole rect with the ring room (opaque); off screen it paints nothing.
 static bool drawTile(SDL_Surface* screen, const char* path, SDL_Rect r, const TileSpec* t, float lit) {
 	int room = ringRoom();
 	int x = r.x - room, y = r.y - room, sw = r.w + 2 * room, sh = r.h + 2 * room;
@@ -410,7 +406,7 @@ static bool drawTile(SDL_Surface* screen, const char* path, SDL_Rect r, const Ti
 		return false;
 	SDL_Surface* plain = lit < 1.0f ? cachedTile(path, r.w, r.h, t, false) : NULL;
 	SDL_Surface* lit_s = lit > 0.0f ? cachedTile(path, r.w, r.h, t, true) : NULL;
-	if (grid_sprites) { // the GPU: plain, the lit look over it at the crossfade, the caption over that
+	if (grid_sprites) { // the GPU: plain, the lit look over it at the crossfade
 		Uint8 full = 255, lit_a = (Uint8)(255.0f * (lit > 1.0f ? 1.0f : lit) + 0.5f);
 		SDL_Rect where = {x, y, sw, sh};
 		if (!plain && !lit_s)
@@ -419,9 +415,6 @@ static bool drawTile(SDL_Surface* screen, const char* path, SDL_Rect r, const Ti
 			PLAT_spriteAdd(PLAT_textureForSurface(plain), NULL, &where, full, clip);
 		if (lit_s)
 			PLAT_spriteAdd(PLAT_textureForSurface(lit_s), NULL, &where, plain ? lit_a : full, clip);
-		SDL_Surface* cap = lit > 0.0f ? Tiles_captionSurface(r, t, lit) : NULL;
-		if (cap)
-			PLAT_spriteAdd(PLAT_textureForSurface(cap), NULL, &r, lit_a, clip);
 		return true;
 	}
 	if ((lit < 1.0f && !plain) || (lit > 0.0f && !lit_s)) {
@@ -436,8 +429,6 @@ static bool drawTile(SDL_Surface* screen, const char* path, SDL_Rect r, const Ti
 		UI_blitOpaque(lit_s, NULL, 0, 0, sw, sh, screen, x, y, 255);
 	else
 		UI_blitOpaque(lit_s, plain, 0, 0, sw, sh, screen, x, y, (int)(lit * 255.0f + 0.5f));
-	if (lit > 0.0f)
-		Tiles_drawCaption(screen, r, t, lit);
 	return true;
 }
 
@@ -666,8 +657,8 @@ static bool pastDeadline(Uint32 deadline) {
 }
 
 // Compose ahead what the next move needs, so it starts on cached tiles: the rows just off the body above and below at
-// the scroll's target (plain) and the selection's neighbours (lit; the caption isn't part of the cached look). Until
-// done or the deadline; true when it stopped with more.
+// the scroll's target (plain) and the selection's neighbours (lit). Until done or the deadline; true when it stopped
+// with more.
 #define MAIN_MENU_PRECOMPOSE 48 // a main-menu tab this long or shorter has all its plain tiles composed ahead
 
 static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) {

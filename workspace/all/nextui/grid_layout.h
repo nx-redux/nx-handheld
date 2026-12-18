@@ -7,7 +7,8 @@
 typedef struct {
 	float screen_w, body_top, body_h; // body = between the top bar and the bottom bar
 	float tile_w, tile_h, gap, gutter;
-	float width_mul; // tile_w over the spec shape's (Consoles and Collections 2, game lists 1.5); text scales by the spec
+	// tile_w over the spec shape's (Consoles and Collections 2, Tools GRID_TOOLS_W_K); text scales by the spec
+	float width_mul;
 	int cols, n;
 	int nrows;		// ceil(n / cols): the rows, row-major
 	bool sliding;	// more rows than the body shows: the rows scroll up and down, a whole row at a time
@@ -18,7 +19,7 @@ typedef struct {
 } GridLayout;
 
 // The tiles fill the body two rows high (row-major, the columns centred across); with more rows than that the rows
-// scroll vertically (nx-mobile's Grid: rows fill the band, snap to a row, columns follow the width).
+// scroll vertically (the rows fill the band and snap to a row, the columns follow the width).
 void GridLayout_compute(float screen_w, float body_top, float body_h, int n, GridLayout* out);
 // The same with tiles width_mul times the spec shape's width (height unchanged).
 void GridLayout_computeWide(float screen_w, float body_top, float body_h, int n, float width_mul, GridLayout* out);
@@ -56,8 +57,8 @@ typedef enum { GRID_MOVE_STAY,
 GridMove GridLayout_move(const GridLayout* g, int* index, GridDir dir);
 // Past a row's end with no tab to switch to: the other end of the same row. 0 with no tiles.
 int GridLayout_wrap(const GridLayout* g, int index, GridMove edge);
-// The main-menu tiles' selected look (sub-project 8, "Logo"): the tile stays dark with a 1.5 dp outline at 70% of the
-// accent, its logo / tool icon / name in the accent; no fill. Game tiles keep their 3 dp accent ring.
+// The main-menu tiles' selected look ("Logo"): the tile stays dark with a 1.5 dp outline at 70% of the accent, its
+// logo / tool icon / name in the accent; no fill.
 #define GRID_SEL_OUTLINE_DP 1.5f
 // "N games" on the selected tile, in the accent: Consoles 13 sp, 6 dp under the logo as drawn; Collections 14 sp, 4 dp
 // under the name. Sizes × the tile scale (GridLayout_countSp); the gaps are unscaled (as the Carousel's).

@@ -42,10 +42,6 @@ float GameGrid_scrollFor(const GameGrid* g, int i) {
 	return HomeGrid_rowScroll(&g->b, GameGrid_row(g, i), g->scroll_end);
 }
 
-bool GameGrid_moreBelow(const GameGrid* g, float scroll) {
-	return HomeGrid_moreBelowEnd(scroll, g->scroll_end);
-}
-
 void GameGrid_rows(const GameGrid* g, float scroll, float y0, float y1, int* first, int* last) {
 	// row r spans [top + r * pitch - scroll - ring, + tile_h + 2 * ring) on screen
 	const HomeGridBands* b = &g->b;

@@ -1,10 +1,11 @@
 #ifndef GRID_DRAW_H
 #define GRID_DRAW_H
 
-// The Grid's card look, selection ring and grounds, one look for both Grids: Home's (home_cards.c, home_gridview.c) and
-// the game lists'. Software on ARGB8888 surfaces: a card is composed once into a surface of its own and cached (drawn
-// again only when what it shows changes), so its picture, title, hairline and corners cost nothing per frame; the
-// blits lay a cached card or a premultiplied layer over a software screen. Nothing here reads Home's state.
+// The Grid's card look, selection ring and grounds: Home's Grid draws with them (home_cards.c, home_gridview.c), and
+// the game lists' Grid is drawn by Home's Grid code, so both share one look. Software on ARGB8888 surfaces: a card is
+// composed once into a surface of its own and cached (drawn again only when what it shows changes), so its picture,
+// title, hairline and corners cost nothing per frame; the blits lay a cached card or a premultiplied layer over a
+// software screen. Nothing here reads Home's state.
 
 #include "sdl.h"
 #include <stdbool.h>
@@ -34,13 +35,12 @@ void GridDraw_finish(SDL_Surface* s, int w, int h, int radius);
 // The selection ring outside r, as the bottom row's: black next to the card, then the accent (HOMEGRID_RING_OUT_DP in
 // all), at alpha; radius is the card's.
 void GridDraw_ring(SDL_Surface* dst, SDL_Rect r, int alpha, int radius);
-// Premultiplied src over dst at (dx, dy), the whole of dst (no clip): words drawn on clear and laid back over the tiles
-// keep their edges.
+// Premultiplied src over dst at (dx, dy): words drawn on clear and laid back over the tiles keep their edges. dst's
+// clip rect is ignored; src's rows outside dst and its columns past dst's right edge are skipped, but dx must be >= 0.
 void GridDraw_overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy);
 // A cached card at (r.x, r.y), only its four corners blended. under (optional): the card's other look, drawn in the same
-// pass with surf at alpha over it; dim: black at that alpha over the card; radius: the corners it was composed with.
-void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, Uint8 dim,
-					   int radius);
+// pass with surf at alpha over it (a look crossfade); radius: the corners it was composed with.
+void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, int radius);
 void GridDraw_blit(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha, int radius);
 
 #endif // GRID_DRAW_H

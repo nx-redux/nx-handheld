@@ -117,7 +117,7 @@ static void drawGridTile(SDL_Surface* dst, const GridPage* pg, int i, float scro
 		GridDraw_ring(dst, r, (int)(ring_a * 255 + 0.5f), cardRadius(kind));
 	if (old != look) {
 		GridDraw_blitOver(dst, cachedCard(kind, ref, w, h, look), cachedCard(kind, ref, w, h, old), r, (int)(p * 255 + 0.5f),
-						  0, cardRadius(kind));
+						  cardRadius(kind));
 		return;
 	}
 	GridDraw_blit(dst, cachedCard(kind, ref, w, h, look), r, 255, cardRadius(kind));
@@ -303,7 +303,9 @@ static void listNameText(const GridPage* pg, GameGridName* out, const char** gly
 
 // The name line under the top row (grid_nameline.h). Two rows (the small screen, and every game list): the name in the
 // accent over the reason in grey (a game list's: the name and its place over the console and the facts); one row: the
-// name, then " · " and the console and the reason in grey at the name's size, or the reason alone when both don't fit.
+// name, then " · " and the console and the reason in grey at the name's size. When they don't all fit, the name keeps
+// at least half the room (HomeName_fit) and the console and reason follow whole if they fit what is left, else the
+// reason alone.
 static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 	if (pg->b.name_row <= 0) // the frame dropped the line
 		return;

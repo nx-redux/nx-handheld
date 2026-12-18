@@ -30,8 +30,9 @@
 // the shelves, the stats' cards), the game info, the Home_* API and the input. home_gridview.c draws the Grid,
 // home_carousel.c the Carousel (and builds its textures ahead, Home_prefetchStep), home_minimal.c the Minimal and the
 // reason tags, home_hints.c the bottom row; home_cards.c composes the tiles and keeps their cache, home_draw.c holds
-// the pixel and text helpers they draw with, grid_draw.c the Grid's card look, ring and blits (the game lists' Grid
-// draws with it too); home_internal.h is what Home's files share.
+// the pixel and text helpers they draw with, grid_draw.c the Grid's card look, ring and blits. A game list on Grid
+// is drawn by the same Grid code (home.h Home_listGrid*: home_gridview.c builds its page over the list's entries,
+// home_cards.c composes its cards); home_internal.h is what Home's files share.
 
 #include "home.h"
 #include "home_internal.h"
@@ -527,9 +528,7 @@ static void listRelayout(void) {
 	int n = hl_entries ? hl_entries->count : 0;
 	hl_dir.selected = ListWindow_reload(n, GameList_homeRows(), hl_dir.selected, &hl_dir.start,
 										&hl_dir.end);
-	grid_motion.look.active = false;
-	grid_motion.from = grid_motion.to = 0;
-	grid_motion.scroll.active = false;
+	gridMotionSnap(&grid_motion, 0);
 }
 
 // The shelves' games for this build: each shown shelf's picks (Continue, the pins and, for Not started, the recents
@@ -736,9 +735,7 @@ static void carBuild(bool to_initial) {
 // The Carousel's row placed at once on its selection (a rebuild: no slide, no glide).
 static void carRelayout(void) {
 	CarSlide_to(&home_slide, (float)car_sel, true);
-	grid_motion.look.active = false;
-	grid_motion.from = grid_motion.to = 0;
-	grid_motion.scroll.active = false;
+	gridMotionSnap(&grid_motion, 0);
 	car_snap = true;
 }
 
