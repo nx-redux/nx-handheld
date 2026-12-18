@@ -42,11 +42,19 @@ SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h);
 bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look);
 // The caption's height (dp) for a spec, as laid out (no surface): the reserve and the glide's target.
 float CarDraw_captionH(const CarCaptionSpec* c);
+// What CarDraw_prefetchCaption got done before the deadline (the caller decides whether to skip on or stop; a later
+// step finds the caption kept and uploads it).
+typedef enum {
+	CAR_AHEAD_DONE,		 // the caption and, in sprite mode, its texture
+	CAR_AHEAD_NO_ROOM,	 // the caption's cost did not fit: none made
+	CAR_AHEAD_NO_UPLOAD, // the caption made or kept, its texture's cost did not fit
+} CarAhead;
 // c's caption made ahead (a kept one costs nothing), then in sprite mode its texture as a job of its own: the two
-// together rarely fit what's left of a frame. False when either did not fit before the deadline (the caller decides
-// whether to skip on or stop; a later step finds the caption kept and uploads it). warm: the texture through it
-// (CarWarm_texture); NULL: made when an upload's cost still fits, with no failed list and no job accounting.
-bool CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 deadline, CarWarm* warm);
+// together rarely fit what's left of a frame. warm: Home's, a kept caption or its same-look stand-in looked up first
+// (CarDraw_captionKept) and the texture through the list (CarWarm_texture). NULL (a game list's): only c's own kept
+// caption counts as kept (no stand-in is touched, so the cache keeps its eviction order), and its texture is made when
+// an upload's cost still fits, with no failed list and no job accounting.
+CarAhead CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 deadline, CarWarm* warm);
 // The spec tail every game caption shares, on c's row (screen_w px wide): across, its width under the row or beside a
 // left-anchored selection from beside_left (dp) to the screen's edge inset, the name's lines and the alignment; stood
 // on end (vertical), the stack's caption column stack_w px wide, STACK_CAPTION_NAME_LINES, the text against the stack

@@ -7,13 +7,14 @@
 // cached the same way, and the game caption beside a stack. Not for any other module.
 
 #include "api.h"
-#include "carousel_row.h" // a game list's row across
+#include "carousel_draw.h" // CarAhead
+#include "carousel_row.h"  // a game list's row across
 #include "cutout_place.h"
 #include "config.h"
 #include "defines.h"
 #include "sdl.h"
 #include "row_model.h"
-#include "rowview.h" // the prefetch budget
+#include "rowview.h"
 #include "tiles.h"
 #include "types.h"
 #include "view_common.h" // the timing and units both views use
@@ -81,8 +82,8 @@ void RowView_prefetchStackItem(const RowGeo* g, int i);
 void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
 							 int body_top, int body_h, bool right);
 // The same caption made ahead (stackview's prefetch), then in sprite mode its texture (CarDraw_prefetchCaption, no
-// failed list): false when either did not fit before the deadline.
-bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline);
+// failed list): what it got done before the deadline.
+CarAhead RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline);
 
 // The Consoles tab's controller art (Layouts > Consoles background): console e's pad fitted in box_w x box_h px,
 // centred on (cx, cy), scaled with its item, at Pad_alpha(d) (0.6 focused, gone a step away) times the item's own

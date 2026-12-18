@@ -319,26 +319,37 @@ bool CarDraw_captionOwed(CarCaptionWait* w) {
 	return w->refresh || r;
 }
 
-bool CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 deadline, CarWarm* warm) {
+// c's own kept caption, a hit counting as a use (no stand-in looked for); false: none kept.
+static bool captionHit(const CarCaptionSpec* c, SDL_Surface** out) {
+	char key[CAPTION_KEY];
+	Uint32 look;
+	keyOf(c, key, sizeof(key), &look);
+	CaptionSlot* hit = findSlot(key, View_fnvStr(2166136261u, key));
+	*out = hit ? hit->s : NULL;
+	return hit != NULL;
+}
+
+CarAhead CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 deadline, CarWarm* warm) {
 	SDL_Surface* s = NULL;
 	int h;
 	Uint32 look;
-	if (!CarDraw_captionKept(c, &s, &h, &look)) {
+	if (!(warm ? CarDraw_captionKept(c, &s, &h, &look) : captionHit(c, &s))) {
 		if (!CarJob_fits(deadline, CAR_JOB_CAPTION))
-			return false;
+			return CAR_AHEAD_NO_ROOM;
 		Uint32 t0 = SDL_GetTicks();
 		s = CarDraw_caption(c, &h);
 		CarJob_done(CAR_JOB_CAPTION, t0);
 	}
 	if (!sprites)
-		return true;
+		return CAR_AHEAD_DONE;
 	if (warm)
-		return CarWarm_texture(warm, s, deadline);
-	if (!s || s->userdata)
-		return true;
+		return CarWarm_texture(warm, s, deadline) ? CAR_AHEAD_DONE : CAR_AHEAD_NO_UPLOAD;
+	if (!s || s->userdata) // (one with its texture asks no room)
+		return CAR_AHEAD_DONE;
 	if (!CarJob_fits(deadline, CAR_JOB_ITEM))
-		return false;
-	return CarWarm_texture(NULL, s, deadline);
+		return CAR_AHEAD_NO_UPLOAD;
+	CarWarm_texture(NULL, s, 0);
+	return CAR_AHEAD_DONE;
 }
 
 void CarDraw_gameCaptionTail(CarCaptionSpec* out, const CarRowGeo* c, int screen_w, float beside_left, bool vertical,

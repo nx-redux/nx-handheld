@@ -465,9 +465,10 @@ static bool prefetchGame(StackGeo* sg, int n, int sel, Uint32 deadline) {
 		if (!CarJob_fits(deadline, CAR_JOB_CAPTION))
 			return true;
 		Entry* e = top->entries->items[sel];
-		bool done = RowView_prefetchSideCaption(&sg->g, e, RowView_kindFor(sel, e), sg->cap_w, sg->right, deadline);
-		RowView_captionRefreshed();
-		if (!done)
+		CarAhead r = RowView_prefetchSideCaption(&sg->g, e, RowView_kindFor(sel, e), sg->cap_w, sg->right, deadline);
+		if (r != CAR_AHEAD_NO_ROOM) // made: one more frame shows it (its texture, if late, comes with a later step)
+			RowView_captionRefreshed();
+		if (r != CAR_AHEAD_DONE)
 			return true;
 	}
 	for (int di = 1; di >= -1; di -= 2) {
@@ -479,7 +480,8 @@ static bool prefetchGame(StackGeo* sg, int n, int sel, Uint32 deadline) {
 			break;
 		}
 		Entry* e = top->entries->items[i];
-		if (!RowView_prefetchSideCaption(&sg->g, e, RowView_kindFor(i, e), sg->cap_w, sg->right, deadline)) {
+		if (RowView_prefetchSideCaption(&sg->g, e, RowView_kindFor(i, e), sg->cap_w, sg->right, deadline) !=
+			CAR_AHEAD_DONE) {
 			skipped = true;
 			break;
 		}

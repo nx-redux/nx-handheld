@@ -1,7 +1,7 @@
 // The Carousel and Backdrop styles' view over the current Directory `top`: which row the list shows (a main-menu tab's
 // frameless row, a game list's card row or cut-out row) and its geometry, the eased slide to the selection, LEFT/RIGHT
 // input, the tile kinds per index, the screen's body fill, the Backdrop picture's owner (carousel_picture.c) and B's
-// fade out of a Backdrop game list, the prefetch budget, and the render that hands each frame to the Vertical stack
+// fade out of a Backdrop game list, the prefetch step, and the render that hands each frame to the Vertical stack
 // (stackview.c) or to the row's own draw. Everything else (A, B, X, Y, L1/R1, MENU, SELECT, START, the F keys) stays
 // on GameList_handleInput's own paths, as on Grid.
 //

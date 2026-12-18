@@ -827,7 +827,7 @@ void carRender(SDL_Surface* dst) {
 static bool carPrefetchCaption(int i, bool ahead, Uint32 deadline) {
 	CarCaption cc;
 	carCaption(i, carBesideLeft(i), car_pf.screen_w, ahead, &cc);
-	return CarDraw_prefetchCaption(&cc.spec, true, deadline, &car_warm);
+	return CarDraw_prefetchCaption(&cc.spec, true, deadline, &car_warm) == CAR_AHEAD_DONE;
 }
 
 // Item i's looks made ahead (carItemLooks: its pictures asked for, its grey copy and Home's cards composed), then their

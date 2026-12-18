@@ -458,9 +458,10 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		Entry* e = top->entries->items[sel];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(sel, e), false, besideLeft(g, sel), &cc);
-		bool done = CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL);
-		RowView_captionRefreshed();
-		if (!done)
+		CarAhead r = CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL);
+		if (r != CAR_AHEAD_NO_ROOM) // made: one more frame shows it (its texture, if late, comes with a later step)
+			RowView_captionRefreshed();
+		if (r != CAR_AHEAD_DONE)
 			return true;
 	}
 	for (int di = 1; screen && di >= -1; di -= 2) {
@@ -474,7 +475,7 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		Entry* e = top->entries->items[i];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(i, e), false, besideLeft(g, i), &cc);
-		if (!CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL)) {
+		if (CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL) != CAR_AHEAD_DONE) {
 			skipped = true;
 			break;
 		}
@@ -579,7 +580,7 @@ void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 		SDL_BlitSurface(s, NULL, screen, &r);
 }
 
-bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline) {
+CarAhead RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline) {
 	CardCaption cc;
 	stackCaption(g, e, kind, w, right, &cc);
 	return CarDraw_prefetchCaption(&cc.spec, RowView_gameSprites(), deadline, NULL);
