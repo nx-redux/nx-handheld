@@ -84,6 +84,7 @@ static CarStrip ground_strips[2];
 void carSurfacesFree(void) {
 	for (int k = 0; k < 2; k++)
 		CarStrip_free(&ground_strips[k]);
+	CarWarm_reset(&car_warm, 0);
 }
 
 // The Carousel's body under the top row (px): down to the bottom bar, or without it to where the page ends (the
@@ -555,7 +556,8 @@ static void carDrawCaption(SDL_Surface* dst, CarCaption* cc, float top, float be
 ///////////////////////////////////////
 // The Carousel: drawing, building ahead
 
-// Textures made ahead (Home_prefetchStep) that the GPU refused: skipped until the selection moves.
+// Textures made ahead (Home_prefetchStep) that the GPU refused: skipped while the row stays the one they failed on
+// (carRender), so a freed surface's address never stays listed past its row.
 CarWarm car_warm = {0};
 
 // Item i's surfaces a slide may draw: a game's picture and its grey copy (or its title card's looks), Home's card's
@@ -820,6 +822,11 @@ void carRender(SDL_Surface* dst) {
 	car_snap = false;
 	// sprite frames only: what it builds is their textures, and a frame on the CPU draws under a context menu
 	car_pf = (CarPrefetch){car_frame.sprites, car_sel, car_n, dst->w, first, last};
+	// another row (its selection, its items, the screen's width or the bar's focus): a texture that failed may be made
+	int row[4] = {car_sel, car_n, dst->w, bar_focus};
+	Uint32 epoch = View_fnv(2166136261u, row, sizeof(row));
+	if (epoch != car_warm.epoch)
+		CarWarm_reset(&car_warm, epoch);
 }
 
 // Item i's caption made ahead (ahead: a neighbour's, its game info asked behind the selection's), then its texture

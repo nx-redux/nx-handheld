@@ -1142,6 +1142,7 @@ static void ensureBuilt(void) {
 
 void Home_reset(void) {
 	need_rebuild = true;
+	CarWarm_reset(&car_warm, 0); // the rebuilt row's surfaces may sit where a failed one was
 }
 
 void Home_frameHold(bool hold) {
@@ -1409,10 +1410,8 @@ static void gridSetFocus(int i, bool from_bar) {
 // The Carousel's selection on item i: the row slides there from wherever it is (a held D-pad retargets the slide, as
 // the game lists' Carousel).
 static void setCarFocus(int i) {
-	if (i != car_sel) {
-		CarWarm_reset(&car_warm, (Uint32)i); // moved: a texture that failed may be made now
+	if (i != car_sel)
 		CarSlide_to(&home_slide, (float)i, false);
-	}
 	car_sel = i;
 	readyFocus();
 }

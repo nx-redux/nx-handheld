@@ -22,8 +22,8 @@ typedef enum { CAR_JOB_CAPTION,
 bool CarJob_fits(Uint32 deadline, CarJob job);
 void CarJob_done(CarJob job, Uint32 t0);
 
-// The textures made ahead whose upload the GPU refused this selection: skipped until it changes (each gets its own
-// when drawn), so one that keeps failing doesn't keep the building going. epoch: what the list was last cleared for
+// The textures made ahead whose upload the GPU refused on this row: skipped until it changes (each gets its own when
+// drawn), so one that keeps failing doesn't keep the building going. epoch: the row the list was last cleared for
 // (the caller's key).
 #define CAR_WARM_FAILED_MAX 8
 typedef struct {
@@ -31,7 +31,7 @@ typedef struct {
 	int n;
 	Uint32 epoch;
 } CarWarm;
-// A new selection or row: a texture that failed may be made now.
+// Another row (epoch, the caller's key for it): a texture that failed may be made now.
 void CarWarm_reset(CarWarm* w, Uint32 epoch);
 // s's texture made ahead (none for NULL, or one it has), a job of its own: false when its cost didn't fit before the
 // deadline. A refused one is listed and skipped while w's list holds it (a full list skips every one). w NULL: made at
