@@ -681,8 +681,9 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 			shift = Car_shift(&cg.row.place, CarGlide_value(&home_car_glide));
 	}
 	int order[CAR_ORDER_MAX];
-	// cards: no more pictures than the pool holds; cut-outs: every item within reach (a window never holds more than
-	// CAR_ORDER_MAX), as they ask only for those in view (carCutInView)
+	// cards: no more pictures than the pool holds; cut-outs: every item within reach, as they ask only for those in view
+	// (carCutInView). A reach is at most CAR_REACH_MAX + 1, and the items less than a reach from pos number at most
+	// twice it: CAR_ORDER_MAX holds them all.
 	int count = Car_windowOrder(pos, car_n, cg.row.reach, cg.row.cut ? CAR_ORDER_MAX : HOMEART_CARD_ROW_MAX, order,
 								CAR_ORDER_MAX, first, last);
 	for (int j = 0; j < count; j++) {

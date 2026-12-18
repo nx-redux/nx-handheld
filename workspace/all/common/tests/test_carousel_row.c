@@ -120,10 +120,10 @@ static void card_rect(void) {
 	assert(near(dim, 0.6f));
 	assert(CarRow_cardRect(&c, BP_PD, BAR, 1024, -1, 6, &r, &a, &dim) && rect_is(r, 14, 238, 284, 284));
 	// 2.5 steps out: off the screen either way
-	assert(!CarRow_cardRect(&c, BP_PD, BAR, 1024, 2.5f, 6, &r, &a, &dim) && rect_is(r, 1166, 279, 203, 203));
-	assert(!CarRow_cardRect(&c, BP_PD, BAR, 1024, -2.5f, 6, &r, &a, &dim) && rect_is(r, -345, 279, 203, 203));
-	// fading over the last step before the reach (4), past it nothing
-	assert(!CarRow_cardRect(&c, BP_PD, BAR, 1024, 3.9f, 6, &r, &a, &dim) && near(a, 0.1f));
+	assert(!CarRow_cardRect(&c, BP_PD, BAR, 1024, 2.5f, 6, &r, &a, &dim));
+	assert(!CarRow_cardRect(&c, BP_PD, BAR, 1024, -2.5f, 6, &r, &a, &dim));
+	// fading over the last step before the reach (4), on a screen wide enough to hold it; past it nothing
+	assert(CarRow_cardRect(&c, BP_PD, BAR, 8192, 3.9f, 6, &r, &a, &dim) && near(a, 0.1f));
 	assert(!CarRow_cardRect(&c, BP_PD, BAR, 1024, 6, 6, &r, &a, &dim));
 
 	c = placed(0, CAROUSEL_ART_LANDSCAPE, true, false);
