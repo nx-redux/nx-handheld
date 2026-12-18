@@ -18,7 +18,6 @@
 #include "homeart.h"
 #include "menuart.h"
 #include "placeholder_art.h"
-#include "rowview_shared.h" // RowView_kindFor: a game list's entry is a game or not
 #include "tiles.h"
 #include "ui_accent.h"
 #include "ui_fade.h"
@@ -155,11 +154,6 @@ static Entry* listEntry(int ref) {
 	return top && ref >= 0 && ref < top->entries->count ? top->entries->items[ref] : NULL;
 }
 
-// The entry has a picture to look up: a game (a folder game too), not a plain folder, which shows its name.
-static bool listPictured(int ref, Entry* e) {
-	return RowView_kindFor(ref, e) == TILE_GAME;
-}
-
 // The Most played card's picture kind: the Grid's Art type's on the Grid, else square.
 static HomeArtTile mostArtKind(void) {
 	return gridMode() ? gridArtKind() : HOMEART_TILE_SQUARE;
@@ -181,11 +175,11 @@ static void composeContinue(SDL_Surface* s, int w, int h, int level) {
 		drawTitleCard(s, w, h, cont);
 }
 
-// A pinned or shelf game on the Grid, or a game list's entry: its picture alone (HomeArt_tile, the Art type's kind);
-// none at all, or nothing to look up (pictured false: a plain folder in a list), the title card.
-static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e, HomeArtTile art, bool pictured) {
+// A pinned or shelf game on the Grid, or a game list's entry: its picture alone (HomeArt_tile, the Art type's kind; a
+// plain folder's is its abstract picture, as a pinned folder's on Home); none at all, the title card.
+static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e, HomeArtTile art) {
 	SDL_Surface* pic = NULL;
-	HomeArtState st = e && pictured ? HomeArt_tile(e->path, art, w, h, &pic) : HOMEART_NONE;
+	HomeArtState st = e ? HomeArt_tile(e->path, art, w, h, &pic) : HOMEART_NONE;
 	GridDraw_picture(s, w, h, pic, level);
 	if (!pic && st == HOMEART_NONE && e)
 		drawTitleCard(s, w, h, e);
@@ -617,12 +611,10 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 	}
 	case CARD_ENTRY: {
 		Entry* e = listEntry(ref); // cachedCard draws no card without one
-		if (listPictured(ref, e)) {
-			HomeArtTile art = listArtKind();
-			HomeArtState as = HomeArt_tile(e->path, art, w, h, &pic);
-			hs = artStamp(hs, as, pic, HomeArt_lastGen()); // right after the lookup it describes
-			hs = View_fnv(hs, &art, sizeof(art));
-		}
+		HomeArtTile art = listArtKind();
+		HomeArtState as = HomeArt_tile(e->path, art, w, h, &pic);
+		hs = artStamp(hs, as, pic, HomeArt_lastGen()); // right after the lookup it describes
+		hs = View_fnv(hs, &art, sizeof(art));
 		hs = fnvStr(hs, e->path);
 		hs = fnvStr(hs, View_displayName(e));
 		break;
@@ -707,13 +699,13 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int gre
 		composePick(s, w, h, look != 0);
 		break;
 	case CARD_GAME:
-		composeGame(s, w, h, look, games[ref], gridArtKind(), true);
+		composeGame(s, w, h, look, games[ref], gridArtKind());
 		break;
 	case CARD_SHELF:
-		composeGame(s, w, h, look, shelf_games[ref], gridArtKind(), true);
+		composeGame(s, w, h, look, shelf_games[ref], gridArtKind());
 		break;
 	case CARD_ENTRY:
-		composeGame(s, w, h, look, listEntry(ref), listArtKind(), listPictured(ref, listEntry(ref)));
+		composeGame(s, w, h, look, listEntry(ref), listArtKind());
 		break;
 	case CARD_MONTH:
 		composeMonth(s, w, h, look != 0);
