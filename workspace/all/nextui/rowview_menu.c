@@ -246,8 +246,8 @@ static const float* slotWidths(const RowGeo* g, int n, int lo, int hi) {
 }
 
 // A frameless slot at g's full size on a transparent white ground, its marks made white (a tool's icon and name, a
-// collection's name) or in the logos' off-white (TILE_MENU_GREY: a logo as baked, a logo-less console's name), so the
-// mark's tint (RowView_setMarkLit) treats every Consoles item alike. A collection's count is drawn on it per frame
+// collection's name, a logo-less console's name, a logo whitened from its baked off-white as its levels are), so the
+// mark's tint (RowView_setMarkLit) takes every item to its colour alike. A collection's count is drawn on it per frame
 // (RowView_drawItemCount), on the line its name group reserves.
 static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 	int w = g->full_w, h = g->full_h;
@@ -257,22 +257,24 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 		return NULL;
 	const char* name = View_displayName(e);
 	char logo[MAX_PATH];
-	const Uint8 v = TILE_MENU_GREY;
 	switch (kind) {
 	case TILE_LOGO: {
 		const char* file = entryLogoFile(e, logo, sizeof(logo));
 		SDL_Surface* art = file ? MenuArt_get(file, w, h) : NULL;
-		// the off-white ground: the anti-aliased edges keep that grey
-		SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, v, v, v, 0));
 		if (art) {
+			// on the off-white ground (the anti-aliased edges keep that grey), then the slot whitened: MenuArt's
+			// shared surface keeps its off-white
+			const Uint8 v = TILE_MENU_GREY;
+			SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, v, v, v, 0));
 			SDL_BlitSurface(art, NULL, s, &(SDL_Rect){(w - art->w) / 2, (h - art->h) / 2, art->w, art->h});
+			MenuArt_whiten(s, v);
 			break;
 		}
 		if (file) // a logo that fails to decode draws nothing, its count kept (as the GPU sprite path)
 			break;
 		// no logo: its name, centred
 		const SlotName* nm = slotName(g, name, kind);
-		drawSlotName(s, nm, (h - slotNameH(nm)) / 2, v);
+		drawSlotName(s, nm, (h - slotNameH(nm)) / 2, 255);
 		break;
 	}
 	case TILE_TOOL: {
@@ -342,7 +344,8 @@ static SDL_Surface* slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side
 
 // Consoles' logos as GPU sprites (sprite mode): each logo decoded at its own size on the art loader's thread
 // (MenuArt_loadLevel: the files ship pre-baked at the largest size any view draws them, so no resampling) and a
-// half-size level halved from that here, the GPU scaling whichever is the smallest still as big as the drawn logo. Only
+// half-size level halved from that here, the GPU scaling whichever is the smallest still as big as the drawn logo. Both
+// are whitened from the baked off-white once, here, so the mark's tint reaches a Main color brighter than it. Only
 // the selected console's logo is the area-averaged one (MenuArt_peek at the slot's size, decoded when it is selected);
 // the rest are in the background, where the softer edge doesn't show.
 #define LOGO_MIPS 24
@@ -393,6 +396,8 @@ static LogoMip* logoMip(const char* file, bool* pending) {
 	GFX_freeSurfaceAndTexture(m->small);
 	memset(m, 0, sizeof(*m));
 	snprintf(m->file, sizeof(m->file), "%s", file);
+	if (level)
+		MenuArt_whiten(level, TILE_MENU_GREY);
 	m->level = level;
 	m->small = level ? MenuArt_halve(level) : NULL;
 	m->failed = !level;
@@ -475,7 +480,7 @@ static bool drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, Tile
 		return true;
 	SDL_Surface* src = m->small && m->small->w >= dw && m->small->h >= dh ? m->small : m->level;
 	SDL_Texture* t = PLAT_textureForSurface(src);
-	if (t) // the off-white is in the PNG; clipped as the screen is
+	if (t) // whitened (logoMip): the tint gives its colour; clipped as the screen is
 		PLAT_spriteAddTinted(t, NULL, &(SDL_Rect){cx - dw / 2, cy - dh / 2, dw, dh}, a, mark_tint, &screen->clip_rect);
 	return true;
 }

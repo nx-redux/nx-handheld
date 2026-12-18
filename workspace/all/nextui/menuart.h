@@ -22,5 +22,9 @@ bool MenuArt_has(const char* file, int box_w, int box_h);
 // for the smaller level.
 SDL_Surface* MenuArt_loadLevel(const char* file);
 SDL_Surface* MenuArt_halve(const SDL_Surface* src);
+// An ARGB8888 surface's colour channels scaled in place so the grey level grey becomes white (x 255 / grey, rounded;
+// at most 255), its alpha kept: a logo baked in an off-white made white, so a colour mod can take it to any colour.
+// Anything else is left as it is.
+void MenuArt_whiten(SDL_Surface* s, Uint8 grey);
 void MenuArt_quit(void); // free the cache
 #endif

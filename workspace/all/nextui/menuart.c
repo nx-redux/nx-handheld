@@ -124,6 +124,23 @@ SDL_Surface* MenuArt_halve(const SDL_Surface* src) {
 	return out;
 }
 
+void MenuArt_whiten(SDL_Surface* s, Uint8 grey) {
+	if (!s || !grey || s->format->format != SDL_PIXELFORMAT_ARGB8888)
+		return;
+	Uint32 to[256];
+	for (int i = 0; i < 256; i++) {
+		int v = (i * 255 + grey / 2) / grey;
+		to[i] = (Uint32)(v > 255 ? 255 : v);
+	}
+	for (int y = 0; y < s->h; y++) {
+		Uint32* row = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
+		for (int x = 0; x < s->w; x++) {
+			Uint32 p = row[x];
+			row[x] = (p & 0xFF000000) | to[(p >> 16) & 0xFF] << 16 | to[(p >> 8) & 0xFF] << 8 | to[p & 0xFF];
+		}
+	}
+}
+
 SDL_Surface* MenuArt_loadLevel(const char* file) {
 	return MenuArt_load(file, 0, 0);
 }
