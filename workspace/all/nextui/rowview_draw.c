@@ -211,7 +211,7 @@ void drawTileSurface(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a) {
 
 // The main-menu Carousel's marks (a console's logo or name, a collection's name, a tool's icon and name) in the ink
 // (the list text colour), easing to the Main color as they slide into the selection: d items from the row's position,
-// the colour mod for the items drawn next over the marks, which are white (a logo whitened from its baked off-white);
+// the colour mod for the items drawn next over the marks' base (a logo's baked off-white, TILE_MENU_GREY, else white);
 // d < 0 sets it back to as composed (counts are rendered in the ink).
 void RowView_setMarkLit(TileKind kind, float d) {
 	if (d < 0.0f) {
@@ -222,13 +222,12 @@ void RowView_setMarkLit(TileKind kind, float d) {
 	bool lights = kind == TILE_LOGO || kind == TILE_TOOL || kind == TILE_COLLECTION;
 	float lit = lights && d < 1.0f ? 1.0f - d : 0.0f;
 	SDL_Color ink = UI_getListTextColor(false), ac = UI_accent();
-	// a logo unlit is at most its baked off-white, lit it reaches the Main color
-	int most = kind == TILE_LOGO ? TILE_MENU_GREY : 255;
+	int base = kind == TILE_LOGO ? TILE_MENU_GREY : 255;
 	const Uint8 from[3] = {ink.r, ink.g, ink.b}, to[3] = {ac.r, ac.g, ac.b};
 	Uint8 ch[3];
 	for (int i = 0; i < 3; i++) {
-		int f = from[i] < most ? from[i] : most;
-		ch[i] = (Uint8)(f + (to[i] - f) * lit + 0.5f);
+		int c = (int)((from[i] + (to[i] - from[i]) * lit) * 255.0f / base + 0.5f);
+		ch[i] = (Uint8)(c > 255 ? 255 : c);
 	}
 	mark_tint = (SDL_Color){ch[0], ch[1], ch[2], 255};
 }
