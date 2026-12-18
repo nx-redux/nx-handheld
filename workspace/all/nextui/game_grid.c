@@ -1,11 +1,9 @@
 #include "game_grid.h"
 
 #include <math.h>
-#include <stdio.h>
+#include <string.h>
 
-#include "carousel_caption.h" // CARCAP_SEP
-
-#define GAMEGRID_TIE 0.5f // px: a scroll this close to the end has nothing more below
+#include "carousel_caption.h" // CARCAP_SEP, GameInfo_utf8Cut (gameinfo_text.h)
 
 void GameGrid_compute(const HomeGridFrame* f, int n, GameGrid* g) {
 	HomeGrid_frame(f, &g->b);
@@ -44,7 +42,7 @@ float GameGrid_scrollFor(const GameGrid* g, int i) {
 }
 
 bool GameGrid_moreBelow(const GameGrid* g, float scroll) {
-	return scroll < g->scroll_end - GAMEGRID_TIE;
+	return HomeGrid_moreBelowEnd(scroll, g->scroll_end);
 }
 
 void GameGrid_rows(const GameGrid* g, float scroll, float y0, float y1, int* first, int* last) {
@@ -115,13 +113,26 @@ static const char* orNone(const char* s) {
 	return s ? s : "";
 }
 
+// a then b into out (size bytes), each cut without splitting a UTF-8 sequence: a long name never ends in half a
+// character, a separator never in half the dot
+static void join(char* out, size_t size, const char* a, const char* b) {
+	size_t len = 0;
+	const char* parts[] = {a, b};
+	for (int i = 0; i < 2; i++) {
+		size_t keep = GameInfo_utf8Cut(parts[i], size - 1 - len);
+		memcpy(out + len, parts[i], keep);
+		len += keep;
+	}
+	out[len] = '\0';
+}
+
 void GameGrid_name(const GameGridNameIn* in, GameGridName* out) {
 	const char* name = orNone(in->name);
 	const char* place = orNone(in->place);
 	const char* console = orNone(in->console);
 	const char* facts = orNone(in->facts);
-	snprintf(out->head, sizeof(out->head), "%s", name);
-	snprintf(out->tail, sizeof(out->tail), "%s%s", name[0] && place[0] ? CARCAP_SEP : "", place);
-	snprintf(out->lead, sizeof(out->lead), "%s%s", console, console[0] && facts[0] ? CARCAP_SEP : "");
-	snprintf(out->facts, sizeof(out->facts), "%s", facts);
+	join(out->head, sizeof(out->head), name, "");
+	join(out->tail, sizeof(out->tail), name[0] && place[0] ? CARCAP_SEP : "", place);
+	join(out->lead, sizeof(out->lead), console, console[0] && facts[0] ? CARCAP_SEP : "");
+	join(out->facts, sizeof(out->facts), facts, "");
 }

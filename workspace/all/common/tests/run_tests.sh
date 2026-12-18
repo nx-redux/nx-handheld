@@ -114,7 +114,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_bar ../..
 /tmp/nx_test_home_bar
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_home_grid ../../nextui/home_grid.c test_home_grid.c -lm
 /tmp/nx_test_home_grid
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_game_grid ../../nextui/game_grid.c ../../nextui/home_grid.c test_game_grid.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_game_grid ../../nextui/game_grid.c ../../nextui/home_grid.c ../../nextui/gameinfo_text.c test_game_grid.c -lm
 /tmp/nx_test_game_grid
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_name ../../nextui/home_name.c ../../nextui/gameinfo_text.c test_home_name.c
 /tmp/nx_test_home_name

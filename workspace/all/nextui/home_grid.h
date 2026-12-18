@@ -85,6 +85,8 @@ void HomeGrid_frame(const HomeGridFrame* f, HomeGridBands* out);
 float HomeGrid_endFor(const HomeGridBands* b, int rows);
 // Row 0 (and before it): 0. Else the row centred in the view, clamped to [0, end].
 float HomeGrid_rowScroll(const HomeGridBands* b, int row, float end);
+// Whether rows lie below a view at `scroll` that ends at `end`: scroll < end - 0.5 (closer is at the end).
+bool HomeGrid_moreBelowEnd(float scroll, float end);
 // HomeGrid_frame's units and bands, items packed in order (an item that doesn't fit the row's rest starts the next),
 // scroll_end. n is clamped to HOMEGRID_MAX.
 void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, HomeGrid* out);

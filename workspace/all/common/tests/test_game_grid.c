@@ -125,6 +125,11 @@ static void rows(void) {
 	assert(first == 0 && last == 1);
 	GameGrid_rows(&g, 241, 84, 684, &first, &last);
 	assert(first == 0 && last == 2);
+	// mid-scroll: row 0 is gone above the top row
+	GameGrid_rows(&g, 562.238f, 84, 684, &first, &last);
+	assert(first == 1 && last == 3);
+	GameGrid_rows(&g, g.scroll_end, 84, 684, &first, &last);
+	assert(first == 3 && last == 4);
 	GameGrid_compute(&BRICK, 0, &g);
 	GameGrid_rows(&g, 0, 84, 684, &first, &last);
 	assert(first > last);
@@ -195,6 +200,22 @@ static void step(void) {
 	step_is(&g, 0, HOME_DIR_DOWN, GAMEGRID_ENDS_WRAP, true, GAMEGRID_STAY, 0);
 }
 
+// No cap on the count: a list of any length keeps its rows, its scroll end and its wrap.
+static void huge(void) {
+	GameGrid g;
+	int n = 100000, last = n - 1;
+	GameGrid_compute(&BRICK, n, &g);
+	assert(g.n == n && g.rows == 33334 && GameGrid_row(&g, last) == 33333 && GameGrid_col(&g, last) == 0);
+	assert(GameGrid_scrollFor(&g, last) == g.scroll_end && g.scroll_end > 0);
+	assert(GameGrid_moreBelow(&g, 0) && !GameGrid_moreBelow(&g, g.scroll_end));
+	int first_row, last_row;
+	GameGrid_rows(&g, g.scroll_end, 84, 684, &first_row, &last_row);
+	assert(first_row > 0 && last_row == g.rows - 1);
+	step_is(&g, last, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, 0);
+	step_is(&g, last, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, false, GAMEGRID_STAY, last);
+	step_is(&g, 2, HOME_DIR_UP, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, last); // the last row's empty spot
+}
+
 static void name_shown(void) {
 	assert(!GameGrid_nameShown(false, false, false, false, false, false));
 	assert(GameGrid_nameShown(true, false, false, false, false, false));
@@ -220,6 +241,21 @@ static void name(void) {
 	GameGrid_name(&console, &out);
 	assert(!strcmp(out.tail, "") && !strcmp(out.lead, "Game Boy"));
 
+	// a long name is cut on a whole character: 254 bytes then a two-byte e-acute leaves it out
+	char longname[300];
+	memset(longname, 'a', 254);
+	strcpy(longname + 254, "\xc3\xa9tail");
+	GameGridNameIn cut = {longname, "", "", ""};
+	GameGrid_name(&cut, &out);
+	assert(strlen(out.head) == 254 && out.head[253] == 'a');
+	// the separator is cut on a whole character too: a console filling lead keeps its space, not half the dot
+	char longconsole[200];
+	memset(longconsole, 'c', 157);
+	longconsole[157] = '\0';
+	GameGridNameIn sep = {"", "", longconsole, "1h"};
+	GameGrid_name(&sep, &out);
+	assert(strlen(out.lead) == 158 && !strcmp(out.lead + 157, " "));
+
 	GameGridNameIn none = {NULL, NULL, NULL, NULL};
 	GameGrid_name(&none, &out);
 	assert(!out.head[0] && !out.tail[0] && !out.lead[0] && !out.facts[0]);
@@ -232,6 +268,7 @@ int main(void) {
 	rows();
 	bands();
 	step();
+	huge();
 	name_shown();
 	name();
 	printf("test_game_grid: ok\n");

@@ -2,7 +2,7 @@
 
 #include "config.h" // UNSELECTED_ART_*
 
-#define HOMEGRID_TIE 0.5f	   // px: centres this close are as near, and the left one wins
+#define HOMEGRID_TIE 0.5f	   // px: closer is a tie (centres as near, the left one wins; a scroll at the end)
 #define HOMEGRID_LEVEL_ROW 154 // 60%: a game picture outside the selection's row (Row focus)
 #define HOMEGRID_LEVEL_ALL 115 // 45%: every unselected picture (Greyscale)
 
@@ -210,8 +210,12 @@ float HomeGrid_scrollFor(const HomeGrid* g, int index) {
 	return HomeGrid_rowScroll(&b, g->row[index], g->scroll_end);
 }
 
+bool HomeGrid_moreBelowEnd(float scroll, float end) {
+	return scroll < end - HOMEGRID_TIE;
+}
+
 bool HomeGrid_moreBelow(const HomeGrid* g, float scroll) {
-	return scroll < g->scroll_end - HOMEGRID_TIE;
+	return HomeGrid_moreBelowEnd(scroll, g->scroll_end);
 }
 
 int HomeGrid_find(const HomeGrid* g, HomeTileKind kind, int ref) {
