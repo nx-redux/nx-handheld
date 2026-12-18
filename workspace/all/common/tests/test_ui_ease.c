@@ -29,6 +29,16 @@ static void bezier_known_points(void) {
 		assert(near(UI_cubicBezier(0.25f, 0.25f, 0.75f, 0.75f, i / 10.0f), i / 10.0f, 1e-3f));
 }
 
+static void ease_out_cubic(void) {
+	assert(near(UI_easeOutCubic(0.0f), 0.0f, 1e-6f));
+	assert(near(UI_easeOutCubic(1.0f), 1.0f, 1e-6f));
+	assert(near(UI_easeOutCubic(0.5f), 0.875f, 1e-6f)); // 1 - 0.5^3
+	assert(near(UI_easeOutCubic(-1.0f), 0.0f, 1e-6f));	// clamped
+	assert(near(UI_easeOutCubic(2.0f), 1.0f, 1e-6f));
+	// its start speed: 3 x the distance / its length
+	assert(near(UI_easeOutCubic(0.001f) / 0.001f, 3.0f, 1e-2f));
+}
+
 static void eased_fade(void) {
 	assert(near(UI_easedFadeAlpha(0.9f, 0.0f, 3.5f), 0.9f, 1e-5f));
 	assert(near(UI_easedFadeAlpha(0.9f, 1.0f, 3.5f), 0.0f, 1e-5f));
@@ -58,6 +68,7 @@ static void smooth_fade(void) {
 int main(void) {
 	bezier_endpoints_and_monotone();
 	bezier_known_points();
+	ease_out_cubic();
 	eased_fade();
 	linear_hold_fade();
 	smooth_fade();

@@ -104,7 +104,6 @@ static void minimal_glide(void) {
 	assert(HomeMin_glideSettle(&g, 10, &ms) == 4 && ms == MIN_SETTLE_MIN_MS);
 	g = (HomeMinGlide){1, 9.0f, 24.0f, 0, 0};
 	assert(HomeMin_glideSettle(&g, 10, &ms) == 9);
-	assert(near(HomeMin_easeOut(0), 0.0f) && near(HomeMin_easeOut(1), 1.0f) && HomeMin_easeOut(0.5f) > 0.5f);
 }
 
 int main(void) {

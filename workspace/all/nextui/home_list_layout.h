@@ -35,7 +35,7 @@ HomeListOutlineTag HomeList_outlineTag(float px_per_dp, int th, int text_w);
 
 // The Minimal's glide (Home's and the tabs' and game lists'): a held UP/DOWN, from its first repeat, moves the names
 // at a speed rising from the repeat's (MIN_GLIDE_V0 names/s) to MIN_GLIDE_MAX over MIN_GLIDE_RAMP_MS; let go, they ease
-// out (HomeMin_easeOut) into the next name the glide was heading for, never coasting past it, the ease starting at the
+// out (UI_easeOutCubic) into the next name the glide was heading for, never coasting past it, the ease starting at the
 // glide's speed (MIN_SETTLE_MIN_MS to MIN_SETTLE_MAX_MS long).
 #define MIN_GLIDE_V0 10.0f // PAD_REPEAT_INTERVAL's rate
 #define MIN_GLIDE_MAX 24.0f
@@ -53,7 +53,5 @@ void HomeMin_glideStart(HomeMinGlide* g, int dir, float pos, unsigned now);
 float HomeMin_glideStep(HomeMinGlide* g, unsigned now, int n);
 // Let go: the name it settles on (the next whole one ahead, within the n) and the ease's length (*ms); the glide ends.
 int HomeMin_glideSettle(HomeMinGlide* g, int n, unsigned* ms);
-// Cubic ease out (its start speed 3 x the distance / its length).
-float HomeMin_easeOut(float t);
 
 #endif

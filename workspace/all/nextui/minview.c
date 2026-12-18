@@ -87,7 +87,7 @@ static float currentPos(void) {
 	if (glide.dir)
 		return glide.pos;
 	float t = tweenProgress(&slide_tw, slide_ms);
-	return pos_from + (pos_to - pos_from) * (slide_decel ? HomeMin_easeOut(t) : UI_easeStandard(t));
+	return pos_from + (pos_to - pos_from) * (slide_decel ? UI_easeOutCubic(t) : UI_easeStandard(t));
 }
 
 // The names' fonts fetched again from the body's sizes: each frame and each input-side use starts here, since the

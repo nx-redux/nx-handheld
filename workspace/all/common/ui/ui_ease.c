@@ -45,6 +45,11 @@ float UI_easeStandard(float t) {
 	return UI_cubicBezier(0.2f, 0.8f, 0.2f, 1.0f, t);
 }
 
+float UI_easeOutCubic(float t) {
+	float u = 1 - clamp01(t);
+	return 1 - u * u * u;
+}
+
 float UI_easedFadeAlpha(float edge, float t, float power) {
 	float k = 1 - powf(clamp01(t), power);
 	return edge * k * k * k;

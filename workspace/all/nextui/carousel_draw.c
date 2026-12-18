@@ -1,7 +1,7 @@
 // The Carousel's shared drawing: line heights measured in the UI font, the caption composed once per look into a
 // small cache (composing one is several ms on the Brick, so a frame mostly finds it made), the side edge fades as one
 // cached gradient each, a sprite frame's upload cap, a game card's ink edge, the 1-px fade strips and the black texture
-// every Carousel's sprites stretch, and the lit and glide eases.
+// every Carousel's sprites stretch, a row's slide and the lit and glide eases that run beside it.
 
 #include "carousel_draw.h"
 
@@ -9,8 +9,7 @@
 #include "carousel_picture.h"
 #include "carousel_place.h"
 #include "defines.h"
-#include "home_list_layout.h" // HomeMin_easeOut
-#include "infoband.h"		  // InfoBand_blitShadowed
+#include "infoband.h" // InfoBand_blitShadowed
 #include "menuart.h"
 #include "stack_model.h" // STACK_CAPTION_NAME_LINES
 #include "tiles.h"
@@ -698,7 +697,7 @@ float CarSlide_pos(const CarSlide* s) {
 	if (!s->tw.active)
 		return s->to;
 	float t = tweenProgress(&s->tw, s->ms);
-	float e = s->decel ? HomeMin_easeOut(t) : UI_easeStandard(t);
+	float e = s->decel ? UI_easeOutCubic(t) : UI_easeStandard(t);
 	return s->from + (s->to - s->from) * e;
 }
 

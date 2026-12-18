@@ -151,7 +151,7 @@ void CarGlide_to(CarGlide* g, float target, bool snap);
 float CarGlide_value(const CarGlide* g);
 
 // A row's position (items, the selection's index) easing from one selection to the next over ms (CAR_SLIDE_MS,
-// UI_easeStandard; decel: the Minimal's decelerating settle, HomeMin_easeOut), retargeted from where it is by a held
+// UI_easeStandard; decel: the Minimal's decelerating settle, UI_easeOutCubic), retargeted from where it is by a held
 // D-pad's repeats. Zeroed: at rest on 0.
 typedef struct {
 	float from, to;

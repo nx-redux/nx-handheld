@@ -81,8 +81,3 @@ int HomeMin_glideSettle(HomeMinGlide* g, int n, unsigned* ms) {
 	g->dir = 0;
 	return to;
 }
-
-float HomeMin_easeOut(float t) {
-	float u = 1.0f - t;
-	return 1.0f - u * u * u;
-}
