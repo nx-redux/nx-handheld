@@ -204,7 +204,7 @@ void renderHints(SDL_Surface* dst) {
 		return;
 	}
 	// copied (the screen is clear under it), but blended over a Backdrop picture drawn into the screen
-	bool over = pic_shown && !car_frame.sprites;
+	bool over = pic_shown && !carSprites();
 	SDL_SetSurfaceBlendMode(hint_bar, over ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
 	SDL_BlitSurface(hint_bar, NULL, dst, &(SDL_Rect){0, dst->h - bar_h});
 }

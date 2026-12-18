@@ -712,10 +712,6 @@ static void mosaicBuild(void) {
 // selection stays on its item (a shelf game by its path), else (or to_initial) it goes to Continue / Pick a game; an
 // item kept at another index takes the row's position and its lit look along, so nothing slides.
 static void carBuild(bool to_initial) {
-	// the rebuilt row's surfaces may sit where a failed one was and its neighbours may be other games, though its size
-	// and selection can match: epoch 0 is another row to the next render, which tries every texture and asks the
-	// neighbours' info again
-	CarWarm_reset(&car_warm, 0);
 	HomeTile was = carTile(car_sel);
 	char path[MAX_PATH] = "";
 	if (was.kind == HOME_TILE_SHELF && was.ref < nshelf && shelf_games[was.ref])
@@ -732,16 +728,14 @@ static void carBuild(bool to_initial) {
 	car_n = HomeCar_rows(&in, car_rows, HOMECAR_MAX);
 	car_built_cards = cards;
 	mosaicBuild();
-	memset(car_aspect, 0, sizeof(car_aspect));
 	int at = had ? carFind(was.kind, was.ref, path) : -1;
 	car_sel = at >= 0 ? at : HomeCar_initial(car_rows, car_n);
 	if (at >= 0 && at != old_sel) {
 		float d = (float)(at - old_sel);
 		home_slide.from += d;
 		home_slide.to += d;
-		home_car_lit.from += at - old_sel;
-		home_car_lit.to += at - old_sel;
 	}
+	carRebuilt(at, old_sel);
 }
 
 // The Carousel's row placed at once on its selection (a rebuild: no slide, no glide).
@@ -1262,8 +1256,7 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 	}
 	int bar_h = barPx(), body_h = carBodyH(dst);
 	// sprites: not under a context menu (it draws on the screen, which they would cover)
-	CarFrame_begin(&car_frame, !ContextMenu_isOpen());
-	car_pf.armed = false; // armed again by a row drawn this frame
+	carFrameBegin(!ContextMenu_isOpen());
 	if (body_h > 0) {
 		// the screen under the band is still clear here (nextui.c drew only the bars, and the Backdrop picture under
 		// them), so the items go straight on
@@ -1375,17 +1368,7 @@ bool Home_animating(void) {
 	bool c = CarSlide_tick(&home_slide);
 	if (a && !scroll_tw.active)
 		scroll_from = scroll_to;
-	// the Carousel: an item lighting up, the row following its caption's height, the row greying as the bottom row
-	// takes the focus, the Backdrop picture's crossfade and the rows' ground easing
-	bool car = false;
-	if (carousel()) {
-		bool lit = tweenTick(&home_car_lit.tw, CAR_LIT_MS);
-		bool glide = tweenTick(&home_car_glide.tw, CAR_GLIDE_MS);
-		bool focus = tweenTick(&focus_tw, CAR_LIT_MS);
-		bool pic = pic_mine && CarPicture_animating();
-		bool cap = CarDraw_captionOwed(&car_cap_wait); // the selection's caption being made between frames
-		car = lit || glide || focus || pic || cap || car_frame.waiting;
-	}
+	bool car = carousel() && carAnimating(pic_mine);
 	return a || b || c || car || min_open.active || min_glide.dir;
 }
 

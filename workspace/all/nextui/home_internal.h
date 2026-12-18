@@ -73,14 +73,6 @@ typedef struct {
 	unsigned lru;
 } ListTag;
 
-// What Home_prefetchStep builds ahead for (car_pf in home_carousel.c: armed by the Carousel's render, disarmed by
-// Home_render each frame)
-typedef struct {
-	bool armed;
-	int sel, n, screen_w;
-	int first, last; // the items the frame drew within reach
-} CarPrefetch;
-
 // home.c
 extern unsigned card_epoch;
 extern Entry* cont;
@@ -190,14 +182,16 @@ bool allOpens(void);
 void renderHints(SDL_Surface* dst);
 
 // home_carousel.c
-extern CarLit home_car_lit;
-extern CarGlide home_car_glide;
-extern float car_aspect[HOMECAR_MAX];
-extern CarFrame car_frame;
-extern CarCaptionWait car_cap_wait;
-extern CarWarm car_warm;
-extern CarPrefetch car_pf;
 void carSurfacesFree(void);
+void carRebuilt(int at, int old_sel);
+// This frame draws the Carousel as GPU sprites (set by carFrameBegin)
+bool carSprites(void);
+// A frame's start (Home_render): sprites or not, the prefetch disarmed until a row drawn this frame arms it again
+void carFrameBegin(bool sprites);
+// The Carousel still moving (Home's tick): an item lighting up, the row following its caption's height, the row greying
+// as the bottom row takes the focus, the Backdrop picture's crossfade (pic_mine: Home owns it) and the rows' ground
+// easing, the selection's caption owed or a texture left for a later frame
+bool carAnimating(bool pic_mine);
 int carBodyH(SDL_Surface* dst);
 bool carIsCard(int i);
 float rowFocus(void);

@@ -65,19 +65,22 @@ typedef struct {
 	float body_top, body_h; // the stack's body: the box between the rows it is clipped to
 } CarGeo;
 static CarGeo cg;
-CarLit home_car_lit = {0};			 // which item is lit, easing as the selection moves
-CarGlide home_car_glide = {0};		 // the caption height the row is placed by
-float car_aspect[HOMECAR_MAX] = {0}; // a cut-out row's pictures' shapes once known (0: the Art type's usual)
-static int car_aspect_art = -1;		 // the Art type car_aspect holds shapes for
+static CarLit home_car_lit = {0};			// which item is lit, easing as the selection moves
+static CarGlide home_car_glide = {0};		// the caption height the row is placed by
+static float car_aspect[HOMECAR_MAX] = {0}; // a cut-out row's pictures' shapes once known (0: the Art type's usual)
+static int car_aspect_art = -1;				// the Art type car_aspect holds shapes for
 
 // This frame's sprite state: whether it draws the row as GPU sprites; textures made in a sprite frame, the
 // selection's whenever it needs them (selected while carLayer draws the selection's item or the caption), one other a
 // frame (CarFrame_allow); a look left without one is drawn a frame or two later (waiting keeps the redraws coming) or
 // made between frames first (Home_prefetchStep).
-CarFrame car_frame = {0};
+static CarFrame car_frame = {0};
 // The selection's caption: in a sprite frame an older one of it may stand in while its own is made between frames
 // (CarDraw_captionOrStandIn)
-CarCaptionWait car_cap_wait = {0};
+static CarCaptionWait car_cap_wait = {0};
+// Textures made ahead (Home_prefetchStep) that the GPU refused: skipped while the row stays the one they failed on
+// (carRender), so a freed surface's address never stays listed past its row.
+static CarWarm car_warm = {0};
 // The rows' grounds over the stack's ends (top, bottom), keyed on the ground's alpha (carStackGrounds)
 static CarStrip ground_strips[2];
 
@@ -85,6 +88,24 @@ void carSurfacesFree(void) {
 	for (int k = 0; k < 2; k++)
 		CarStrip_free(&ground_strips[k]);
 	CarWarm_reset(&car_warm, 0);
+}
+
+// The row carBuild (home.c) just built for new data: at is the index the selection's item was kept at (-1: it was not
+// kept), old_sel the selection's index before; a kept item at another index takes its lit look along.
+void carRebuilt(int at, int old_sel) {
+	// the rebuilt row's surfaces may sit where a failed one was and its neighbours may be other games, though its size
+	// and selection can match: epoch 0 is another row to the next render, which tries every texture and asks the
+	// neighbours' info again
+	CarWarm_reset(&car_warm, 0);
+	memset(car_aspect, 0, sizeof(car_aspect));
+	if (at >= 0 && at != old_sel) {
+		home_car_lit.from += at - old_sel;
+		home_car_lit.to += at - old_sel;
+	}
+}
+
+bool carSprites(void) {
+	return car_frame.sprites;
 }
 
 // The Carousel's body under the top row (px): down to the bottom bar, or without it to where the page ends (the
@@ -558,10 +579,6 @@ static void carDrawCaption(SDL_Surface* dst, CarCaption* cc, float top, float be
 ///////////////////////////////////////
 // The Carousel: drawing, building ahead
 
-// Textures made ahead (Home_prefetchStep) that the GPU refused: skipped while the row stays the one they failed on
-// (carRender), so a freed surface's address never stays listed past its row.
-CarWarm car_warm = {0};
-
 // Item i's surfaces a slide may draw: a game's picture and its grey copy (or its title card's looks), Home's card's
 // looks.
 static int carItemLooks(int i, SDL_Surface* out[4]) {
@@ -806,8 +823,14 @@ static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
 // The Carousel's render, and the textures it builds ahead between frames (Home_prefetchStep)
 
 // Prefetch (Home_prefetchStep) works for the last sprite frame's row: its selection and the items it drew, armed by
-// each render and disarmed once everything ahead is built (or the row it was for is gone).
-CarPrefetch car_pf = {0};
+// each render (carRender), disarmed at each frame's start (carFrameBegin) and once everything ahead is built (or the
+// row it was for is gone).
+typedef struct {
+	bool armed;
+	int sel, n, screen_w;
+	int first, last; // the items the frame drew within reach
+} CarPrefetch;
+static CarPrefetch car_pf = {0};
 // The selection's neighbours (sel - 1, sel + 1) whose caption made ahead came without their game info, as of GameInfo's
 // generation gen: not made again on this row until GameInfo has another result, so a row at rest doesn't ask the
 // worker for the same info again on every frame.
@@ -815,6 +838,20 @@ static struct {
 	bool lacks[2];
 	unsigned gen;
 } car_ahead_info;
+
+void carFrameBegin(bool sprites) {
+	CarFrame_begin(&car_frame, sprites);
+	car_pf.armed = false; // armed again by a row drawn this frame
+}
+
+bool carAnimating(bool pic_mine) {
+	bool lit = tweenTick(&home_car_lit.tw, CAR_LIT_MS);
+	bool glide = tweenTick(&home_car_glide.tw, CAR_GLIDE_MS);
+	bool focus = tweenTick(&focus_tw, CAR_LIT_MS);
+	bool pic = pic_mine && CarPicture_animating();
+	bool cap = CarDraw_captionOwed(&car_cap_wait); // the selection's caption being made between frames
+	return lit || glide || focus || pic || cap || car_frame.waiting;
+}
 
 // The Carousel, across or stood on end; what a step shows next is made between frames (Home_prefetchStep).
 void carRender(SDL_Surface* dst) {

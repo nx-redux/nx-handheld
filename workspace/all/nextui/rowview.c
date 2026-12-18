@@ -524,15 +524,13 @@ bool RowView_animating(void) {
 		CarSlide_to(&slide, slide.to, true);
 		bool b = CarPicture_animating();
 		bool s = StackView_animating();
-		bool cap = CarDraw_captionOwed(&cap_wait); // the selection's caption being made between frames
+		bool cap = captionOwed(); // the selection's caption being made between frames
 		return b || s || cap || rv_frame.waiting || RowView_exiting();
 	}
 	bool a = CarSlide_tick(&slide);
-	bool b = CarPicture_animating();					 // the picture's crossfade or settle, the rows' ground easing
-	bool lit = tweenTick(&car_lit.tw, CAR_LIT_MS);		 // a card lighting up and the one it left going out
-	bool glide = tweenTick(&car_glide.tw, CAR_GLIDE_MS); // the card row following its caption's new height
-	bool cap = CarDraw_captionOwed(&cap_wait);			 // the selection's caption being made between frames
-	return a || b || lit || glide || cap || rv_frame.waiting || RowView_exiting();
+	bool b = CarPicture_animating(); // the picture's crossfade or settle, the rows' ground easing
+	bool cards = cardsAnimating();
+	return a || b || cards || rv_frame.waiting || RowView_exiting();
 }
 
 bool RowView_prefetchStep(Uint32 deadline) {

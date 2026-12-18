@@ -293,8 +293,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	if (!c->left) {
 		CardCaption lay;
 		cardCaption(g, se, sk, true, 0, &lay);
-		CarGlide_to(&car_glide, CarDraw_captionH(&lay.spec), snap);
-		sel_top = Cut_selTop(c->box, c->slot.row_h, c->slot.cap_gap, CarGlide_value(&car_glide));
+		sel_top = Cut_selTop(c->box, c->slot.row_h, c->slot.cap_gap, captionGlide(CarDraw_captionH(&lay.spec), snap));
 	}
 	bool greys = RowView_gameGreys();
 	for (int j = 0; j < count; j++)

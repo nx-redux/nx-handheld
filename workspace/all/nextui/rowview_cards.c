@@ -41,7 +41,7 @@
 
 // The selection's caption in sprite mode: a kept one of the same game and look whose info rows are older stands in
 // while its own is made between frames (CarDraw_captionOrStandIn).
-CarCaptionWait cap_wait = {0};
+static CarCaptionWait cap_wait = {0};
 
 void captionsClear(void) { // the captions themselves are carousel_draw.c's
 	cap_wait = (CarCaptionWait){0};
@@ -78,8 +78,24 @@ void RowView_captionRefreshed(void) {
 // side cards taper step by step, so no two rest sizes would cover them. The whole card scales, its corners and edge
 // with it.
 
-CarLit car_lit = {0};	  // which card is lit, easing as the selection moves
-CarGlide car_glide = {0}; // the caption height the centred row is placed by
+static CarLit car_lit = {0};	 // which card is lit, easing as the selection moves
+static CarGlide car_glide = {0}; // the caption height the centred row is placed by (a card or a cut-out row)
+
+float captionGlide(float cap_h, bool snap) {
+	CarGlide_to(&car_glide, cap_h, snap);
+	return CarGlide_value(&car_glide);
+}
+
+bool captionOwed(void) {
+	return CarDraw_captionOwed(&cap_wait);
+}
+
+bool cardsAnimating(void) {
+	bool lit = tweenTick(&car_lit.tw, CAR_LIT_MS);		 // a card lighting up and the one it left going out
+	bool glide = tweenTick(&car_glide.tw, CAR_GLIDE_MS); // the row following its caption's new height
+	bool cap = captionOwed();
+	return lit || glide || cap;
+}
 
 // The all-games list's line over the name (the Games tab's, or its list pushed over Home): the game's console, while
 // its Page title shows the console.
@@ -399,8 +415,7 @@ void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, 
 	if (!c->left) {
 		CardCaption lay;
 		cardCaption(g, se, sk, true, 0, &lay);
-		CarGlide_to(&car_glide, CarDraw_captionH(&lay.spec), snap);
-		shift = Car_shift(&c->place, CarGlide_value(&car_glide));
+		shift = Car_shift(&c->place, captionGlide(CarDraw_captionH(&lay.spec), snap));
 	}
 
 	int order[CAR_ORDER_MAX];

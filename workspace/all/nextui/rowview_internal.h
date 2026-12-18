@@ -49,9 +49,13 @@ void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, i
 bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline);
 
 // rowview_cards.c
-extern CarCaptionWait cap_wait;
-extern CarLit car_lit;
-extern CarGlide car_glide;
+// The caption height the row (cards or cut-outs) is placed by, gliding toward cap_h (snap: at once)
+float captionGlide(float cap_h, bool snap);
+// The selection's caption being made between frames (CarDraw_captionOwed)
+bool captionOwed(void);
+// The game list's row still moving: a card lighting up and the one it left going out, the row following its caption's
+// new height, the selection's caption owed
+bool cardsAnimating(void);
 // A card's caption: its spec, with the rows and the line over the name it points to.
 typedef struct {
 	CarCaptionSpec spec;
