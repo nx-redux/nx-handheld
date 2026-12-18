@@ -47,9 +47,10 @@ typedef struct {
 
 #define TILE_RING_DP 3.0f // the Grid's selection ring, outside the tile (and the room every Grid tile keeps for it)
 
-// lit 0..1 crossfades plain → lit: GAME/TITLE their picture grey at 25% plain and in colour lit (no ring), their
-// edge on both; LOGO/TOOL/COLLECTION their content (icon, logo, name) dimmed plain and in the Main
-// color (Color 1) lit, no outline or fill, their 1 dp edge on both (the Grid's with the count).
+// lit 0..1 crossfades plain → lit: GAME (a drained Carousel card) its picture as the caller passes each look's, the
+// ink edge on both; TITLE its name, dimmed plain and white lit, its edge (a drained card's: the ink edge) on both;
+// LOGO/TOOL/COLLECTION their content (icon, logo, name) dimmed plain and in the Main color (Color 1) lit, no outline or
+// fill, their 1 dp edge on both (the Grid's with the count).
 // Everything is blitted, so it honours dst's clip rect.
 void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit);
 // GPU pieces of a game tile drawn as sprites (no composed look): a w x h mask, black where the rounded tile isn't (its

@@ -2562,8 +2562,8 @@ static bool infoLineInBar(void) {
 }
 
 static void renderInfoBand(void) {
-	// Home, Grid, Carousel and Backdrop have no info band (Grid's game info sits in the lit tile, the rows'
-	// in the caption under the row)
+	// Home, Grid, Carousel and Backdrop have no info band (a game list's Grid has its game info on the name line,
+	// the rows' in the caption under the row)
 	if (ContextMenu_isOpen() || (Home_active() && !Home_isList()) || GridView_active() || RowView_active() ||
 		MinView_active()) {
 		overlay.valid = false;

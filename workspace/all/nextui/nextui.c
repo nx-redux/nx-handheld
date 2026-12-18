@@ -480,9 +480,10 @@ int main(int argc, char* argv[]) {
 				if (tmpOldScreen)
 					SDL_SetSurfaceBlendMode(tmpOldScreen, SDL_BLENDMODE_BLEND);
 			}
-			// the GPU sprites are this frame's to add (the Consoles carousel, a game list's Grid, Carousel and Backdrop:
-			// RowView_beginSprites), those under the screen too (the Backdrop picture); a frame that adds none leaves
-			// none. After the capture above: the outgoing frame keeps its sprites.
+			// the GPU sprites are this frame's to add (the main-menu tabs' Grid, the Consoles carousel, Minimal, a game
+			// list's Carousel and Backdrop: RowView_beginSprites; a game list's Grid, as Home's, is a software frame),
+			// those under the screen too (the Backdrop picture); a frame that adds none leaves none. After the capture
+			// above: the outgoing frame keeps its sprites.
 			PLAT_spritesClear();
 
 			if (lastScreen == SCREEN_GAME || lastScreen == SCREEN_OFF) {
@@ -750,10 +751,11 @@ int main(int argc, char* argv[]) {
 				LayoutPanel_renderNotice(screen);
 			if (!startgame) {								  // dont flip if game gonna start
 				unsigned long work_ms = SDL_GetTicks() - now; // this frame's input and render
-				// The Consoles carousel, a game list's Grid, Carousel or Backdrop drew its pictures as GPU sprites and
-				// nothing into the screen's body: only the bars' rows need uploading. Not on the first such frame (the
-				// texture's body may hold the last screen), nor one whose row filled the body anew (another kind of
-				// sprite frame left it otherwise), nor under a context menu or a transition (both draw over the body).
+				// The main-menu tabs' Grid, the Consoles carousel, Minimal, a game list's Carousel or Backdrop drew its
+				// pictures as GPU sprites and nothing into the screen's body: only the bars' rows need uploading (a
+				// game list's Grid, as Home's, draws into the screen). Not on the first such frame (the texture's body
+				// may hold the last screen), nor one whose row filled the body anew (another kind of sprite frame left
+				// it otherwise), nor under a context menu or a transition (both draw over the body).
 				bool sprites_now = RowView_takeSpritesUsed() && drawScreen == SCREEN_GAMELIST;
 				bool body_changed = RowView_takeBodyChanged();
 				int bar_ys[2] = {0, screen->h - BAR_HEIGHT}, bar_hs[2] = {BAR_HEIGHT, BAR_HEIGHT};

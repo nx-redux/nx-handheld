@@ -316,8 +316,8 @@ static void logo_block_centred(void) {
 	assert(ly >= 43 - 0.01f && cy + 30 <= 230 - 43 + 0.01f);
 }
 
-// Consoles and Collections on the 4:3 panels (GRID_GAME_COLS 2): their shape (2x wide) set to two columns across at
-// its height, flush with the margins, the rows scrolling; without fit_cols the shape's columns, stretched to the
+// Consoles and Collections on the 4:3 panels (GRID_MENU_TABS_COLS 2): their shape (2x wide) set to two columns across
+// at its height, flush with the margins, the rows scrolling; without fit_cols the shape's columns, stretched to the
 // margins too (dp).
 static void fit_two_columns(void) {
 	GridLayout a, f;

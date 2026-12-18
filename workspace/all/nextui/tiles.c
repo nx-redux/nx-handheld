@@ -9,7 +9,6 @@
 #include "defines.h"
 #include "ui_text_sizes.h"
 #include "grid_layout.h"
-#include "homeart_model.h" // HomeArt_drain
 #include "infoband.h"
 #include "menuart.h"
 #include "row_model.h"
@@ -210,8 +209,8 @@ int Tiles_cornerRadius(int w, int h) {
 	return clampRadius(NX_DPF(TILE_RADIUS_DP), w, h);
 }
 
-// The picture, drained (grey at 25%: the plain look) or in colour.
-static void drawPicture(SDL_Surface* dst, SDL_Rect r, int rad, SDL_Surface* pic, bool drained) {
+// The picture as given, its corners cut to the tile's.
+static void drawPicture(SDL_Surface* dst, SDL_Rect r, int rad, SDL_Surface* pic) {
 	if (!scratch || scratch->w != r.w || scratch->h != r.h) {
 		if (scratch)
 			GFX_freeSurfaceAndTexture(scratch);
@@ -226,8 +225,6 @@ static void drawPicture(SDL_Surface* dst, SDL_Rect r, int rad, SDL_Surface* pic,
 		SDL_BlitSurface(pic, NULL, scratch, NULL);
 	else
 		SDL_BlitScaled(pic, NULL, scratch, NULL); // the caller should pass it pre-cropped; never leave a gap
-	if (drained)
-		HomeArt_drain(scratch->pixels, r.w, r.h, scratch->pitch / 4, HOMEART_DRAIN_LEVEL);
 	cutCorners(scratch, rad);
 	SDL_SetSurfaceBlendMode(scratch, SDL_BLENDMODE_BLEND);
 	SDL_BlitSurface(scratch, NULL, dst, &(SDL_Rect){r.x, r.y, r.w, r.h});
@@ -818,14 +815,10 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 		drawNameTile(dst, r, t, s, c, a, GRID_COLL_COUNT_SP, count_a, NULL);
 		break;
 	case TILE_GAME:
-		if (t->picture) {
-			// plain, grey (no ring: the colour marks the selection); a crossfade is the caller's, between the two
-			// composed looks. A drained card's caller passes each look's own picture.
-			drawPicture(dst, r, rad, t->picture, !t->drained && lit < 0.5f);
-			break;
-		}
-		// no screenshot: a title tile
-		drawWord(dst, r, t->name, s, c, a, 0, 0);
+		// a Carousel card (drained): its caller passes each look's own picture, a crossfade is the caller's between
+		// the two composed looks
+		if (t->picture)
+			drawPicture(dst, r, rad, t->picture);
 		break;
 	case TILE_TITLE:
 		drawWord(dst, r, t->name, s, c, a, 0, 0);

@@ -173,10 +173,10 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 	int tab = GameList_lookTab(); // the root tab, or a hidden tab's list pushed over it
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
 	float mul = tab == MENU_TAB_TOOLS ? TextPx_for(GRID_TOOLS_W_K, dev) : 2.0f;
-	// GRID_GAME_COLS (the 4:3 panels): Consoles and Collections two across at one tile size, the Tools tab its own
-	// width at that same height. The other panels' main menu keeps its shape at GRID_ROOT_SHRINK (its logos, icons and
-	// names with it)
-	int panel_cols = (int)TextPx_for(GRID_GAME_COLS, dev);
+	// GRID_MENU_TABS_COLS (the 4:3 panels): Consoles and Collections two across at one tile size, the Tools tab its
+	// own width at that same height. The other panels' main menu keeps its shape at GRID_ROOT_SHRINK (its logos, icons
+	// and names with it)
+	int panel_cols = (int)TextPx_for(GRID_MENU_TABS_COLS, dev);
 	int fit_cols = tab == MENU_TAB_TOOLS ? 0 : panel_cols;
 	float size = !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
 	float top_dp = headerLayout(NULL, NULL) / pd; // under the Consoles header, else the bar
@@ -189,11 +189,12 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 ///////////////////////////////////////
 // Tiles (their kinds: rowview.c's per-list cache, RowView_syncKinds / RowView_kindFor)
 
-// "N games" for the main menu's Consoles or Collections tile i ("" while unknown, and on other kinds or lists). A
-// collection's count is requested when it isn't known (latest request wins: call it for the selection last).
+// "N games" for the main menu's Consoles or Collections tile i ("" while unknown, and on other kinds). A collection's
+// count is requested when it isn't known (latest request wins: call it for the selection last). Only the main-menu
+// tabs' Grid draws tiles (a game list's is Home's Grid code's).
 static void tileCount(int i, char* out, size_t size) {
 	out[0] = '\0';
-	if (GameList_lookTab() < 0 || i < 0 || i >= top->entries->count)
+	if (i < 0 || i >= top->entries->count)
 		return;
 	Entry* e = top->entries->items[i];
 	TileKind k = RowView_kindFor(i, e);
@@ -206,7 +207,7 @@ static void tileCount(int i, char* out, size_t size) {
 // A console or collection tile's count for its plain look (NULL for other kinds). *asked is set when a collection
 // queued a count, so the caller can re-ask for the selection last (CollCount's queue keeps the latest request).
 static const char* plainCount(int i, char* out, size_t size, bool* asked) {
-	if (GameList_lookTab() < 0 || i < 0 || i >= top->entries->count)
+	if (i < 0 || i >= top->entries->count)
 		return NULL;
 	Entry* e = top->entries->items[i];
 	TileKind k = RowView_kindFor(i, e);
@@ -725,8 +726,7 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 	}
 	// A main-menu tab at the root (a short list): every tile's plain look, then its lit one (with its count), nearest
 	// first, while the grid is still, so a move only ever reuses composed tiles (a compose costs about a frame).
-	if (!more && stack->count == 1 && GameList_lookTab() >= 0 && n <= MAIN_MENU_PRECOMPOSE && !slide_tw.active &&
-		!lit_tw.active) {
+	if (!more && stack->count == 1 && n <= MAIN_MENU_PRECOMPOSE && !slide_tw.active && !lit_tw.active) {
 		for (int lit = 0; lit <= 1 && !more; lit++) {
 			for (int d = 0; d < n && !more; d++) {
 				for (int side = -1; side <= 1 && !more; side += 2) {
