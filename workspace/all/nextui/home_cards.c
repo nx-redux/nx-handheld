@@ -11,6 +11,7 @@
 #include "content.h"
 #include "defines.h"
 #include "gameinfo_text.h"
+#include "gamelist.h" // GameList_entryName
 #include "home_grid.h"
 #include "home_name.h"
 #include "home_stats.h"
@@ -184,7 +185,7 @@ static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e, bool 
 	GridDraw_picture(s, w, h, pic, level);
 	char name[256];
 	if (!pic && st == HOMEART_NONE && e)
-		drawTitleCard(s, w, h, list ? listEntryName(e, name, sizeof(name)) : View_displayName(e));
+		drawTitleCard(s, w, h, list ? GameList_entryName(e, name, sizeof(name)) : View_displayName(e));
 }
 
 ///////////////////////////////////////
@@ -619,7 +620,7 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 		hs = View_fnv(hs, &art, sizeof(art));
 		hs = fnvStr(hs, e->path);
 		char name[256];
-		hs = fnvStr(hs, listEntryName(e, name, sizeof(name))); // its title card's
+		hs = fnvStr(hs, GameList_entryName(e, name, sizeof(name))); // its title card's
 		break;
 	}
 	case CARD_MONTH:

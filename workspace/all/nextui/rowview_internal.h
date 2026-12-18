@@ -56,11 +56,12 @@ bool captionOwed(void);
 // The game list's row still moving: a card lighting up and the one it left going out, the row following its caption's
 // new height, the selection's caption owed
 bool cardsAnimating(void);
-// A card's caption: its spec, with the rows and the line over the name it points to.
+// A card's caption: its spec, with the rows, the line over the name and the name it points to.
 typedef struct {
 	CarCaptionSpec spec;
 	CarRows rows;
 	char over[MAX_PATH];
+	char name[256];
 } CardCaption;
 void captionsClear(void);
 void computeGameRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind);

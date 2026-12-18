@@ -156,7 +156,7 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 	out->spec = (CarCaptionSpec){
 		.path = e->path,
 		.over = out->over,
-		.name = View_displayName(e),
+		.name = GameList_entryName(e, out->name, sizeof(out->name)),
 		.rows = &out->rows,
 		.name_dp = c->text.name_dp,
 		.info_dp = c->text.info_dp,
@@ -218,10 +218,12 @@ static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit,
 	SDL_Color ac = lit ? UI_accent() : (SDL_Color){0, 0, 0, 0};
 	SDL_Color ink = lit ? UI_onAccent() : (SDL_Color){0, 0, 0, 0};
 	SDL_Color edge = Tiles_inkEdgeColor();
+	char name[256];
+	const char* shown = GameList_entryName(e, name, sizeof(name)); // a title card's as its caption has it
 	char key[ITEM_KEY];
 	snprintf(key, sizeof(key), "K|%d|%d|%d|%d|%d|%d|%d|%02x%02x%02x%02x%02x%02x%02x%02x%02x|%d|%u|%s|%s", w, h,
 			 (int)kind, lit, grey, g->car.art, clear, ac.r, ac.g, ac.b, ink.r, ink.g, ink.b, edge.r, edge.g, edge.b,
-			 state, gen, e->path, View_displayName(e));
+			 state, gen, e->path, shown);
 	SDL_Surface* s;
 	if (itemFind(key, &s))
 		return s;
@@ -234,7 +236,7 @@ static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit,
 			SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
 		}
 		float tile_dp = w / pxPerDp();
-		TileSpec t = {.kind = kind, .name = View_displayName(e), .carousel = true, .drained = kind == TILE_GAME};
+		TileSpec t = {.kind = kind, .name = shown, .carousel = true, .drained = kind == TILE_GAME};
 		t.scale = tile_dp / TILE_W_SPEC > 1.0f ? 1.0f : tile_dp / TILE_W_SPEC;
 		if (kind == TILE_TOOL)
 			t.icon_file = toolIconFile(e, t.name);
@@ -577,7 +579,7 @@ static void stackCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool r
 	out->spec = (CarCaptionSpec){
 		.path = e->path,
 		.over = out->over,
-		.name = View_displayName(e),
+		.name = GameList_entryName(e, out->name, sizeof(out->name)),
 		.rows = &out->rows,
 		.name_dp = t.name_dp,
 		.info_dp = t.info_dp,

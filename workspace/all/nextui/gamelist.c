@@ -2499,6 +2499,16 @@ bool GameList_allGamesList(void) {
 	return stack && top && stack->count == 2 && exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_GAMES));
 }
 
+const char* GameList_entryName(Entry* e, char* buf, size_t size) {
+	char* name = e->name;
+	char* unique = e->unique;
+	trimSortingMeta(&name);
+	if (unique)
+		trimSortingMeta(&unique);
+	GameRowsKind kind = GameList_allGamesList() ? GAME_ROWS_GAMES : GAME_ROWS_OTHER;
+	return Content_listRowName(kind, name, unique, NULL, buf, size, NULL, 0);
+}
+
 // The style category the current screen takes (MENU_CAT_*, MENU_TAB_CAT_HOME or MENU_TAB_CAT_GAME_LISTS).
 static int lookCategory(void) {
 	int tab = GameList_lookTab();

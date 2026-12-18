@@ -19,7 +19,6 @@
 #include "game_grid.h"
 #include "gameinfo.h"
 #include "gamelist.h"
-#include "games_sort.h"
 #include "grid_nameline.h"
 #include "home_bar.h"
 #include "home_grid.h"
@@ -261,17 +260,6 @@ static ListNameParts listNameParts(void) {
 	};
 }
 
-// On the Games tab without the console tag the index puts in its rows' names; a same-named run's label as it is.
-const char* listEntryName(Entry* e, char* buf, size_t size) {
-	char* name = e->name;
-	char* unique = e->unique;
-	trimSortingMeta(&name);
-	if (unique)
-		trimSortingMeta(&unique);
-	GameRowsKind kind = GameList_allGamesList() ? GAME_ROWS_GAMES : GAME_ROWS_OTHER;
-	return Content_listRowName(kind, name, unique, NULL, buf, size, NULL, 0);
-}
-
 // A game list's name line, GameGrid_name's runs: the selection's name and place ("3 / 15"), then its console and its
 // facts (the play time, else the achievements and the next goal, as the Carousel caption's header row) after their
 // glyph (*glyph; NULL: none). A plain folder: its name alone.
@@ -297,7 +285,7 @@ static void listNameText(const GridPage* pg, GameGridName* out, const char** gly
 		CarCap_rowText(&row, facts, sizeof(facts));
 		*glyph = CarDraw_rowGlyph(&row);
 	}
-	GameGridNameIn in = {show.name && e ? listEntryName(e, name, sizeof(name)) : NULL, place, console, facts};
+	GameGridNameIn in = {show.name && e ? GameList_entryName(e, name, sizeof(name)) : NULL, place, console, facts};
 	GameGrid_name(&in, out);
 }
 

@@ -40,6 +40,11 @@ bool GameList_gamesRoot(void);
 // The all-games list (every console's games, mixed) is on screen however it was reached: the Games tab's root, or its
 // list pushed over a tab while the tab is hidden (Home's All games).
 bool GameList_allGamesList(void);
+// A game list entry's name as its pictures and captions show it (the Grid's name line and title cards, the Carousel's
+// and the Stack's captions and title cards): on the all-games list the List row's name, without the console tag; on
+// any other its whole label (on Search the tag stays part of the name, where the List row cuts it off and draws it
+// grey after the name). The entry's own string, or buf holding the name cut from its label.
+const char* GameList_entryName(Entry* e, char* buf, size_t size);
 // The current screen's main menu style (MENU_STYLE_*): a root tab's Layouts row, or the game lists' row as it draws
 // (MenuStyle_drawnGameList: their Carousel with a cut-out Art type is MENU_STYLE_BACKDROP). Home → MENU_STYLE_LIST
 // (Home draws itself).

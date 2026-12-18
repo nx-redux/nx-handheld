@@ -180,10 +180,6 @@ typedef struct {
 void shelfNameIn(int ref, HomeNameIn* in);
 void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize,
 			  const char** path_out);
-// A game list entry's name for its Grid name line and title card: on the Games tab the List row's name, without the
-// console tag; on any other list its whole label (on Search the tag stays part of the name, where the List row cuts
-// it off and draws it grey after the name). The entry's own string, or buf holding the name cut from its label.
-const char* listEntryName(Entry* e, char* buf, size_t size);
 void gridSurfacesFree(void);
 void gridRender(SDL_Surface* dst, const GridPage* pg);
 
