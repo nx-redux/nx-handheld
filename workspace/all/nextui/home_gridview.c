@@ -12,8 +12,13 @@
 #include <time.h>
 
 #include "api.h"
+#include "carousel_caption.h"
+#include "carousel_draw.h"
 #include "config.h"
 #include "defines.h"
+#include "game_grid.h"
+#include "gameinfo.h"
+#include "gamelist.h"
 #include "grid_nameline.h"
 #include "home_bar.h"
 #include "home_grid.h"
@@ -22,6 +27,7 @@
 #include "home_shelves.h"
 #include "home_stats.h"
 #include "home_strip.h"
+#include "list_title.h"
 #include "menutabs.h"
 #include "ui_ease.h"
 #include "ui_fade.h"
@@ -238,33 +244,82 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 
 static GridNameCache name_line, list_name;
 
-// A game list's name line: the selected entry's name
-static void listNameText(const GridPage* pg, char* name, size_t nsize) {
-	Entry* e = pg->sel >= 0 && pg->sel < top->entries->count ? top->entries->items[pg->sel] : NULL;
-	snprintf(name, nsize, "%s", e ? View_displayName(e) : "");
+// A game list's entry is a game (a ROM, or a folder game), not a plain folder. Kept for the last entry asked (a folder
+// game's check stats the disk, and the name line is built every frame drawn), keyed as gamelist.c's selectedIsGame.
+static bool listIsGame(const Entry* e) {
+	static char last_path[MAX_PATH];
+	static unsigned last_list, last_gen;
+	static bool last_game;
+	if (e->type == ENTRY_ROM)
+		return true;
+	if (e->type != ENTRY_DIR)
+		return false;
+	if (top->serial != last_list || MenuTabs_generation() != last_gen || strcmp(last_path, e->path) != 0) {
+		last_list = top->serial;
+		last_gen = MenuTabs_generation();
+		snprintf(last_path, sizeof(last_path), "%s", e->path);
+		last_game = GameList_entryIsFolderGame((Entry*)e);
+	}
+	return last_game;
+}
+
+// The page title's parts as the game lists' name line shows them (Layouts > Top row > Page title; Games > PAGE TITLE:
+// Name, Count, Console): the place only on the Games tab's root (the top row shows it elsewhere), the console only on
+// the Games tab (its lists mix consoles).
+typedef struct {
+	bool name, place, console;
+} ListNameParts;
+
+static ListNameParts listNameParts(void) {
+	bool title = CFG_getPageTitle();
+	return (ListNameParts){
+		.name = title && CFG_getTitleName(),
+		.place = title && CFG_getTitleCount() && GameList_gamesRoot(),
+		.console = CFG_getTitleConsole() && GameList_allGamesList(),
+	};
+}
+
+// A game list's name line, GameGrid_name's runs: the selection's name and place ("3 / 15"), then its console and its
+// facts (the play time, else the achievements and the next goal, as the Carousel caption's header row) after their
+// glyph (*glyph; NULL: none). A plain folder: its name alone.
+static void listNameText(const GridPage* pg, GameGridName* out, const char** glyph) {
+	int n = top->entries->count;
+	Entry* e = pg->sel >= 0 && pg->sel < n ? top->entries->items[pg->sel] : NULL;
+	bool game = e && listIsGame(e);
+	ListNameParts show = listNameParts();
+	char place[32] = "", console[128] = "", facts[256] = "";
+	*glyph = NULL;
+	if (game && show.place)
+		GameList_titleParts(NULL, 0, place, sizeof(place), NULL, pg->sel + 1, n, false, true);
+	if (game && show.console)
+		HomeName_console(e->path, ROMS_PATH, console, sizeof(console));
+	GameInfo info;
+	if (game && GameInfo_pageShows(INFO_PAGE_GAMES) && GameInfo_get(e->path, &info) && // the latest request wins
+		GameInfo_forPage(INFO_PAGE_GAMES, &info)) {
+		InfoSeg segs[3];
+		int ns = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
+								   info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
+								   info.has_ra ? info.next : NULL, true, segs);
+		CarLine lines[CARCAP_MAX_LINES];
+		CarRow row;
+		row.n = CarCap_headerLine(lines, CarCap_fromSegs(segs, ns, lines), row.line);
+		CarCap_rowText(&row, facts, sizeof(facts));
+		*glyph = CarDraw_rowGlyph(&row);
+	}
+	GameGridNameIn in = {show.name && e ? View_displayName(e) : NULL, place, console, facts};
+	GameGrid_name(&in, out);
 }
 
 // The name line under the top row (grid_nameline.h). Two rows (the small screen, and every game list): the name in the
-// accent over the reason in grey; one row: the name, then " · " and the console and the reason in grey at the name's
-// size, or the reason alone when both don't fit.
+// accent over the reason in grey (a game list's: the name and its place over the console and the facts); one row: the
+// name, then " · " and the console and the reason in grey at the name's size, or the reason alone when both don't fit.
 static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
-	char name[256], reason[128] = "", console[128] = "", facts[256];
-	if (pg->list)
-		listNameText(pg, name, sizeof(name));
-	else
-		nameLineText(name, sizeof(name), reason, sizeof(reason), console, sizeof(console));
-	if (console[0] && reason[0])
-		snprintf(facts, sizeof(facts), "%s%s%s", console, HOMENAME_SEP, reason);
-	else
-		snprintf(facts, sizeof(facts), "%s", console[0] ? console : reason);
+	if (pg->b.name_row <= 0) // the frame dropped the line
+		return;
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
 	int line_top = (int)lroundf(pg->b.name_top), x = Home_edgePx();
 	GridNameSpec spec = {
 		.two_rows = pg->b.reason_row > 0,
-		.head = name,
-		.body = reason,
-		.facts = facts,
-		.facts_short = reason,
 		.head_px = (int)TextPx_for(TEXT_HOME_NAME, dev),
 		.body_px = (int)TextPx_for(TEXT_HOME_REASON, dev),
 		.row1_h = (int)lroundf(pg->b.name_row),
@@ -275,6 +330,24 @@ static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 		.h = (int)lroundf(pg->b.name_foot) - line_top,
 		.accent = cardBg(true),
 	};
+	char name[256], reason[128], console[128], facts[256];
+	GameGridName list_text;
+	if (pg->list) {
+		listNameText(pg, &list_text, &spec.glyph);
+		spec.head = list_text.head;
+		spec.tail = list_text.tail;
+		spec.lead = list_text.lead;
+		spec.body = list_text.facts;
+	} else {
+		nameLineText(name, sizeof(name), reason, sizeof(reason), console, sizeof(console));
+		if (console[0] && reason[0])
+			snprintf(facts, sizeof(facts), "%s%s%s", console, HOMENAME_SEP, reason);
+		else
+			snprintf(facts, sizeof(facts), "%s", console[0] ? console : reason);
+		spec.head = name;
+		spec.body = spec.facts_short = reason;
+		spec.facts = facts;
+	}
 	SDL_Surface* s = GridName_surface(pg->list ? &list_name : &name_line, &spec);
 	if (s)
 		GridDraw_overPremul(s, dst, 0, line_top);
@@ -370,9 +443,14 @@ static GridMotion list_motion;
 static int list_sel = -1, list_prev = -1; // the focus and the tile the looks crossfade from; -1: none drawn yet
 
 void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out) {
+	// by the settings alone, never the selection's facts, so a move never shifts the tiles
+	ListNameParts show = listNameParts();
+	bool games_tab = GameList_allGamesList();
+	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console, CFG_getInfoTime(INFO_PAGE_GAMES),
+									CFG_getInfoAch(INFO_PAGE_GAMES));
 	HomeGridFrame f = {dst->w, dst->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
 					   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, true, CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE,
-					   false};
+					   !shown};
 	GameGrid_compute(&f, n, out);
 }
 
