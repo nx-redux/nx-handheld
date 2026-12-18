@@ -4,8 +4,9 @@
 #include <stdbool.h>
 #include <time.h>
 
-#include "config.h"		// InfoPage
-#include "play_cands.h" // PlayCands_visit
+#include "config.h"		   // InfoPage
+#include "gameinfo_text.h" // InfoSeg
+#include "play_cands.h"	   // PlayCands_visit
 
 typedef struct {
 	bool has_time;
@@ -37,6 +38,9 @@ unsigned GameInfo_generation(void);
 // Whether a page shows any of a game's info: its INFO Achievements or Play time (Layouts > Home / Games / Game
 // Switcher). Neither: callers ask GameInfo for nothing.
 bool GameInfo_pageShows(InfoPage page);
+// *info's segments now, the next goal included (GameInfo_segments): the play time with has_time, the achievements with
+// has_ra. Returns the count (0..3).
+int GameInfo_segmentsOf(const GameInfo* info, InfoSeg segs[3]);
 // *info as the page shows it: the play time dropped (has_time false) with its INFO Play time hidden, the achievements
 // (has_ra false) with its INFO Achievements hidden. True when anything is left.
 bool GameInfo_forPage(InfoPage page, GameInfo* info);

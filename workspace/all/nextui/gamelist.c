@@ -480,7 +480,7 @@ static void reloadDirectoryAt(int idx, int keep_selected) {
 // or .m3u (multi-disc game); opening it auto-launches disc 1, so the context
 // menu treats it like a ROM. Fills game_file_out (>= MAX_PATH) with the
 // resolved cue/m3u — the entry's effective ROM file for all actions.
-static bool entryFolderGame(Entry* entry, char* game_file_out) {
+static bool entryFolderGame(const Entry* entry, char* game_file_out) {
 	if (!entry || entry->type != ENTRY_DIR)
 		return false;
 	if (!prefixMatch(ROMS_PATH, entry->path))
@@ -2336,10 +2336,7 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 	return result;
 }
 
-// True when the selected entry is a game (a ROM or a folder game) that gets info lines. The folder-game
-// check stats the disk, so it is remembered for the selected path of the current list (a reload or another
-// list starts over) instead of rerun every frame.
-static bool selectedIsGame(Entry* entry) {
+bool GameList_selectedIsGame(const Entry* entry) {
 	static char last_path[MAX_PATH];
 	static unsigned last_list; // the Directory serial
 	static unsigned last_gen;
@@ -2558,7 +2555,7 @@ static bool infoLineInBar(void) {
 	if (!list || list->entries->count <= 0 || list->selected < 0 || list->selected >= list->entries->count)
 		return false;
 	Entry* entry = list->entries->items[list->selected];
-	if (!selectedIsGame(entry))
+	if (!GameList_selectedIsGame(entry))
 		return false;
 	GameInfo info;
 	return GameInfo_get(entry->path, &info) && GameInfo_forPage(INFO_PAGE_SWITCHER, &info);
@@ -2584,16 +2581,14 @@ static void renderInfoBand(void) {
 	unsigned gen;
 	// the Game Switcher's games: their play time and achievements show only while the button hints are hidden
 	// (Layouts > Button hints), each part as its INFO toggle says; every other List has no line (its band is empty)
-	if (sw_list && entry && selectedIsGame(entry)) {
+	if (sw_list && entry && GameList_selectedIsGame(entry)) {
 		GameInfo info;
 		InfoSeg segs[3];
 		int n = 0;
 		InfoPage page = INFO_PAGE_SWITCHER;
 		if (!bottomRowShown() && GameInfo_pageShows(page) && GameInfo_get(entry->path, &info) &&
 			GameInfo_forPage(page, &info))
-			n = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0,
-								  info.has_time ? info.seconds : -1, info.has_ra ? info.unlocked : 0,
-								  info.has_ra ? info.total : 0, info.has_ra ? info.next : NULL, true, segs);
+			n = GameInfo_segmentsOf(&info, segs);
 		// the hint bar's row is empty (only its scrim): the info line moves down into it, centred
 		if (n > 0) {
 			int bar_top = UI_buttonHintBarTop(screen->h);

@@ -159,10 +159,10 @@ static HomeArtTile mostArtKind(void) {
 	return gridMode() ? gridArtKind() : HOMEART_TILE_SQUARE;
 }
 
-// A game with no picture at all: Home's title card.
-static void drawTitleCard(SDL_Surface* s, int w, int h, Entry* e) {
+// A game with no picture at all: Home's title card with its name.
+static void drawTitleCard(SDL_Surface* s, int w, int h, const char* name) {
 	GridDrawTitle t = Home_gridTitleText();
-	GridDraw_title(s, w, h, View_displayName(e), &t);
+	GridDraw_title(s, w, h, name, &t);
 }
 
 // Continue on the Grid: its picture alone (the name line names it): the resume frame, else the screenshot, else the
@@ -172,17 +172,19 @@ static void composeContinue(SDL_Surface* s, int w, int h, int level) {
 	HomeArtState st = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, 0, &pic);
 	GridDraw_picture(s, w, h, pic, level);
 	if (!pic && st == HOMEART_NONE)
-		drawTitleCard(s, w, h, cont);
+		drawTitleCard(s, w, h, View_displayName(cont));
 }
 
-// A pinned or shelf game on the Grid, or a game list's entry: its picture alone (HomeArt_tile, the Art type's kind; a
-// plain folder's is its abstract picture, as a pinned folder's on Home); none at all, the title card.
-static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e, HomeArtTile art) {
+// A pinned or shelf game on the Grid, or a game list's entry (list): its picture alone (HomeArt_tile, its Grid's Art
+// type's kind; a plain folder's is its abstract picture, as a pinned folder's on Home); none at all, the title card
+// with its name as its name line has it.
+static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e, bool list) {
 	SDL_Surface* pic = NULL;
-	HomeArtState st = e ? HomeArt_tile(e->path, art, w, h, &pic) : HOMEART_NONE;
+	HomeArtState st = e ? HomeArt_tile(e->path, list ? listArtKind() : gridArtKind(), w, h, &pic) : HOMEART_NONE;
 	GridDraw_picture(s, w, h, pic, level);
+	char name[256];
 	if (!pic && st == HOMEART_NONE && e)
-		drawTitleCard(s, w, h, e);
+		drawTitleCard(s, w, h, list ? listEntryName(e, name, sizeof(name)) : View_displayName(e));
 }
 
 ///////////////////////////////////////
@@ -616,7 +618,8 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 		hs = artStamp(hs, as, pic, HomeArt_lastGen()); // right after the lookup it describes
 		hs = View_fnv(hs, &art, sizeof(art));
 		hs = fnvStr(hs, e->path);
-		hs = fnvStr(hs, View_displayName(e));
+		char name[256];
+		hs = fnvStr(hs, listEntryName(e, name, sizeof(name))); // its title card's
 		break;
 	}
 	case CARD_MONTH:
@@ -699,13 +702,13 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int gre
 		composePick(s, w, h, look != 0);
 		break;
 	case CARD_GAME:
-		composeGame(s, w, h, look, games[ref], gridArtKind());
+		composeGame(s, w, h, look, games[ref], false);
 		break;
 	case CARD_SHELF:
-		composeGame(s, w, h, look, shelf_games[ref], gridArtKind());
+		composeGame(s, w, h, look, shelf_games[ref], false);
 		break;
 	case CARD_ENTRY:
-		composeGame(s, w, h, look, listEntry(ref), listArtKind());
+		composeGame(s, w, h, look, listEntry(ref), true);
 		break;
 	case CARD_MONTH:
 		composeMonth(s, w, h, look != 0);

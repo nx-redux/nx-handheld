@@ -245,25 +245,6 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 
 static GridNameCache name_line, list_name;
 
-// A game list's entry is a game (a ROM, or a folder game), not a plain folder. Kept for the last entry asked (a folder
-// game's check stats the disk, and the name line is built every frame drawn), keyed as gamelist.c's selectedIsGame.
-static bool listIsGame(const Entry* e) {
-	static char last_path[MAX_PATH];
-	static unsigned last_list, last_gen;
-	static bool last_game;
-	if (e->type == ENTRY_ROM)
-		return true;
-	if (e->type != ENTRY_DIR)
-		return false;
-	if (top->serial != last_list || MenuTabs_generation() != last_gen || strcmp(last_path, e->path) != 0) {
-		last_list = top->serial;
-		last_gen = MenuTabs_generation();
-		snprintf(last_path, sizeof(last_path), "%s", e->path);
-		last_game = GameList_entryIsFolderGame((Entry*)e);
-	}
-	return last_game;
-}
-
 // The page title's parts as the game lists' name line shows them (Layouts > Top row > Page title; Games > PAGE TITLE:
 // Name, Count, Console): the place only on the Games tab's root (the top row shows it elsewhere), the console only on
 // the Games tab (its lists mix consoles).
@@ -280,9 +261,8 @@ static ListNameParts listNameParts(void) {
 	};
 }
 
-// An entry's name as the List shows it: on the Games tab without the console tag the index puts in its rows' names, a
-// same-named run's label as it is.
-static const char* listEntryName(Entry* e, char* buf, size_t size) {
+// On the Games tab without the console tag the index puts in its rows' names; a same-named run's label as it is.
+const char* listEntryName(Entry* e, char* buf, size_t size) {
 	char* name = e->name;
 	char* unique = e->unique;
 	trimSortingMeta(&name);
@@ -298,7 +278,7 @@ static const char* listEntryName(Entry* e, char* buf, size_t size) {
 static void listNameText(const GridPage* pg, GameGridName* out, const char** glyph) {
 	int n = top->entries->count;
 	Entry* e = pg->sel >= 0 && pg->sel < n ? top->entries->items[pg->sel] : NULL;
-	bool game = e && listIsGame(e);
+	bool game = e && GameList_selectedIsGame(e);
 	ListNameParts show = listNameParts();
 	char name[256], place[32] = "", console[128] = "", facts[256] = "";
 	*glyph = NULL;
@@ -310,9 +290,7 @@ static void listNameText(const GridPage* pg, GameGridName* out, const char** gly
 	if (game && GameInfo_pageShows(INFO_PAGE_GAMES) && GameInfo_get(e->path, &info) && // the latest request wins
 		GameInfo_forPage(INFO_PAGE_GAMES, &info)) {
 		InfoSeg segs[3];
-		int ns = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
-								   info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
-								   info.has_ra ? info.next : NULL, true, segs);
+		int ns = GameInfo_segmentsOf(&info, segs);
 		CarLine lines[CARCAP_MAX_LINES];
 		CarRow row;
 		row.n = CarCap_headerLine(lines, CarCap_fromSegs(segs, ns, lines), row.line);

@@ -402,9 +402,7 @@ static void drawInfo(const char* rom_path) {
 		!GameInfo_forPage(INFO_PAGE_SWITCHER, &info))
 		return;
 	InfoSeg segs[3];
-	int n = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
-							  info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
-							  info.has_ra ? info.next : NULL, true, segs);
+	int n = GameInfo_segmentsOf(&info, segs);
 	if (n <= 0)
 		return;
 	bool in_bar = !CFG_getButtonHints();

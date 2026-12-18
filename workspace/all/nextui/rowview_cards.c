@@ -58,9 +58,7 @@ static int gameSegments(Entry* e, InfoSeg segs[3]) {
 	if (!(sel ? GameInfo_get(e->path, &info) : GameInfo_prefetch(e->path, &info)) ||
 		!GameInfo_forPage(INFO_PAGE_GAMES, &info))
 		return 0;
-	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
-							 info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
-							 info.has_ra ? info.next : NULL, true, segs);
+	return GameInfo_segmentsOf(&info, segs);
 }
 
 bool RowView_captionStale(void) {

@@ -334,6 +334,12 @@ bool GameInfo_pageShows(InfoPage page) {
 	return CFG_getInfoAch(page) || CFG_getInfoTime(page);
 }
 
+int GameInfo_segmentsOf(const GameInfo* info, InfoSeg segs[3]) {
+	return GameInfo_segments(time(NULL), info->has_time ? info->last_played : 0, info->has_time ? info->seconds : -1,
+							 info->has_ra ? info->unlocked : 0, info->has_ra ? info->total : 0,
+							 info->has_ra ? info->next : NULL, true, segs);
+}
+
 bool GameInfo_forPage(InfoPage page, GameInfo* info) {
 	if (!CFG_getInfoTime(page))
 		info->has_time = false;

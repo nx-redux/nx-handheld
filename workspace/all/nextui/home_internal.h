@@ -179,6 +179,8 @@ typedef struct {
 void shelfNameIn(int ref, HomeNameIn* in);
 void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize,
 			  const char** path_out);
+// A game list's entry's name as the List shows it (no console tag on the Games tab), into buf when it is cut from it
+const char* listEntryName(Entry* e, char* buf, size_t size);
 void gridSurfacesFree(void);
 void gridRender(SDL_Surface* dst, const GridPage* pg);
 

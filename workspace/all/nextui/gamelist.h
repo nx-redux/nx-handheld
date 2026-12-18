@@ -50,6 +50,10 @@ int GameList_currentStyle(void);
 int GameList_currentOrientation(void);
 // A folder game: an ENTRY_DIR under Roms holding its folder-named .cue/.m3u (stats the disk: cache the answer).
 bool GameList_entryIsFolderGame(Entry* entry);
+// The selected entry is a game (a ROM or a folder game), so it has a console and info. The folder-game check stats the
+// disk, so it is remembered for the selected path of the current list (a reload or another list starts over) instead
+// of rerun every frame.
+bool GameList_selectedIsGame(const Entry* entry);
 // The List rows' text start: the screen's side margin (nx_edge.h NX_EDGE_DP).
 int GameList_textX(void);
 // The List style is on screen (Home's List, a tab's or a game list's; not the Game Switcher's): its rows' text start
