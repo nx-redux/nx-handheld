@@ -275,7 +275,8 @@ bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* conten
 		*content_h = hit->content_h;
 		return true;
 	}
-	// the newest of them: the rows nearest c's (a play time or trophies that landed since an older one was made)
+	// else a kept one of c's look stands in, the newest: its rows nearest c's (a play time or trophies that landed
+	// since an older one was made)
 	CaptionSlot* kept = NULL;
 	for (int i = 0; i < CAPTION_SLOTS; i++) {
 		CaptionSlot* sl = &slots[i];

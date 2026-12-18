@@ -712,6 +712,10 @@ static void mosaicBuild(void) {
 // selection stays on its item (a shelf game by its path), else (or to_initial) it goes to Continue / Pick a game; an
 // item kept at another index takes the row's position and its lit look along, so nothing slides.
 static void carBuild(bool to_initial) {
+	// the rebuilt row's surfaces may sit where a failed one was and its neighbours may be other games, though its size
+	// and selection can match: epoch 0 is another row to the next render, which tries every texture and asks the
+	// neighbours' info again
+	CarWarm_reset(&car_warm, 0);
 	HomeTile was = carTile(car_sel);
 	char path[MAX_PATH] = "";
 	if (was.kind == HOME_TILE_SHELF && was.ref < nshelf && shelf_games[was.ref])
@@ -1142,7 +1146,6 @@ static void ensureBuilt(void) {
 
 void Home_reset(void) {
 	need_rebuild = true;
-	CarWarm_reset(&car_warm, 0); // the rebuilt row's surfaces may sit where a failed one was
 }
 
 void Home_frameHold(bool hold) {
