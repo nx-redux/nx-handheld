@@ -79,10 +79,6 @@ static float clamp01(float v) {
 	return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
-static int scaleKey(void) {
-	return (int)lroundf(FIXED_SCALE * 100.0f);
-}
-
 static float currentPos(void) {
 	if (glide.dir)
 		return glide.pos;
@@ -104,7 +100,7 @@ static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	Uint32 accent = (Uint32)a.r << 16 | (Uint32)a.g << 8 | a.b;
 	bool bottom_bar = MenuTabs_bottomBar();
 	bool changed = top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n || dst->w != seen_w ||
-				   scaleKey() != seen_scale || bottom_bar != seen_bottom_bar || accent != seen_accent ||
+				   View_scaleKey() != seen_scale || bottom_bar != seen_bottom_bar || accent != seen_accent ||
 				   lastScreen != SCREEN_GAMELIST;
 	if (!changed)
 		return false;
@@ -112,7 +108,7 @@ static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	seen_gen = MenuTabs_generation();
 	seen_n = n;
 	seen_w = dst->w;
-	seen_scale = scaleKey();
+	seen_scale = View_scaleKey();
 	seen_bottom_bar = bottom_bar;
 	seen_accent = accent;
 	MinBody_compute(dst->w, dst->h, pxPerDp(), UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp,

@@ -40,14 +40,9 @@
 
 // The stack's position (items)
 static CarSlide slide;
-// What the position belongs to (the scale key: scaleKey(); top 0: forgotten)
+// What the position belongs to (top 0: forgotten)
 static ViewSeen seen;
 static CarLit lit; // a card stack's: which card is lit, easing as the selection moves
-
-// FIXED_SCALE in hundredths: a key that tells 2.25 from 2.5 (an (int) cast truncates both to 2)
-static int scaleKey(void) {
-	return (int)lroundf(FIXED_SCALE * 100.0f);
-}
 
 ///////////////////////////////////////
 // What the stack shows
@@ -434,7 +429,7 @@ static void pictureFadeEnd(SDL_Surface* screen) {
 
 // A list, tab, screen size, scale or kind change (or a forgotten list): start over with the stack snapped.
 static bool syncList(SDL_Surface* screen, int n, int lastScreen, StackKind kind) {
-	return ViewSeen_sync(&seen, n, screen->w, scaleKey(), (int)kind, lastScreen != SCREEN_GAMELIST);
+	return ViewSeen_sync(&seen, n, screen->w, View_scaleKey(), (int)kind, lastScreen != SCREEN_GAMELIST);
 }
 
 // A game stack's next step either way, made ahead: the selection's own caption when an older one stood in, the
@@ -684,7 +679,7 @@ bool StackView_prefetchStep(Uint32 deadline) {
 	// selection, or a forgotten stack): nothing until the next render re-arms it (pf.n is the length it recorded in
 	// seen)
 	if (!StackView_active() || !screen ||
-		!ViewSeen_same(&seen, top->entries->count, screen->w, scaleKey(), (int)currentKind()) ||
+		!ViewSeen_same(&seen, top->entries->count, screen->w, View_scaleKey(), (int)currentKind()) ||
 		View_selectedIndex(pf.n) != pf.sel) {
 		pf.armed = false;
 		return false;

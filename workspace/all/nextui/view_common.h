@@ -65,6 +65,11 @@ static inline int View_dpPx(float dp) {
 	return (int)floorf(dp * pxPerDp() + 0.5f);
 }
 
+// FIXED_SCALE in hundredths: a key that tells 2.25 from 2.5 (an (int) cast truncates both to 2).
+static inline int View_scaleKey(void) {
+	return (int)lroundf(FIXED_SCALE * 100.0f);
+}
+
 static inline float pxPerSp(void) {
 	return FIXED_SCALE * 12.0f / 14.0f;
 }
@@ -110,7 +115,7 @@ static inline Uint32 View_fnvStr(Uint32 h, const char* s) {
 // The position's key
 
 // What a view's position belongs to: the list (Directory serial top, 0 = none, and tab generation), its length, the
-// screen width, the scale and the view's kind. A change of any snaps the position. Each view keeps its own scale key.
+// screen width, the scale (View_scaleKey) and the view's kind. A change of any snaps the position.
 typedef struct {
 	unsigned top, gen;
 	int n, screen_w, scale, kind;

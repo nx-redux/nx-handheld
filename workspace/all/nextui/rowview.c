@@ -58,7 +58,7 @@
 
 // The row's position (items)
 static CarSlide slide;
-// What the position belongs to (the scale key: (int)FIXED_SCALE)
+// What the position belongs to
 static ViewSeen seen;
 
 // Tile kinds per index of the current list, worked out on first sight (a folder game stats the disk).
@@ -378,7 +378,7 @@ void RowView_renderExit(SDL_Surface* screen) {
 
 // A list, tab, screen size, scale or kind change: start over with the row snapped to the selection.
 static bool syncList(SDL_Surface* screen, int n, int lastScreen, RowKind kind) {
-	return ViewSeen_sync(&seen, n, screen->w, (int)FIXED_SCALE, (int)kind, lastScreen != SCREEN_GAMELIST);
+	return ViewSeen_sync(&seen, n, screen->w, View_scaleKey(), (int)kind, lastScreen != SCREEN_GAMELIST);
 }
 
 void RowView_render(SDL_Surface* screen, int lastScreen) {
@@ -543,7 +543,7 @@ bool RowView_prefetchStep(Uint32 deadline) {
 	// the row the geometry was worked out for is gone (a new list, tab, size, scale or kind not drawn yet, or a moved
 	// selection): nothing until the next render re-arms it (pf.n is the length it recorded in seen)
 	if (!RowView_active() || !top || !screen ||
-		!ViewSeen_same(&seen, top->entries->count, screen->w, (int)FIXED_SCALE, (int)currentKind()) ||
+		!ViewSeen_same(&seen, top->entries->count, screen->w, View_scaleKey(), (int)currentKind()) ||
 		View_selectedIndex(pf.n) != pf.sel) {
 		pf.armed = false;
 		return false;

@@ -71,12 +71,6 @@ static unsigned seen_gen = 0;
 static int seen_n = -1;
 static int seen_screen_w = 0, seen_scale = 0;
 
-// FIXED_SCALE in hundredths: a key that tells 2.25 from 2.5 (an (int) cast truncates both to 2)
-static int scaleKey(void) {
-	return (int)lroundf(FIXED_SCALE * 100.0f);
-}
-
-
 ///////////////////////////////////////
 // Timing
 
@@ -357,7 +351,7 @@ static const char* plainCount(int i, char* out, size_t size, bool* asked) {
 
 typedef struct {
 	bool used, lit;
-	int w, h, scale; // the tile (px, without the ring room) and scaleKey()
+	int w, h, scale; // the tile (px, without the ring room) and View_scaleKey()
 	char path[MAX_PATH];
 	Uint32 stamp;	// what the tile shows (tileStamp)
 	char count[32]; // the lit look's "N games" when it was composed ("" none or unknown)
@@ -436,7 +430,7 @@ static SDL_Surface* cachedTile(const char* path, int w, int h, const TileSpec* t
 				victim = c;
 			continue;
 		}
-		if (c->lit == lit && c->w == w && c->h == h && c->scale == scaleKey() && strcmp(c->path, path) == 0) {
+		if (c->lit == lit && c->w == w && c->h == h && c->scale == View_scaleKey() && strcmp(c->path, path) == 0) {
 			if (c->stamp != stamp) {
 				c->stamp = stamp;
 				snprintf(c->count, sizeof(c->count), "%s", lit && t->count ? t->count : "");
@@ -468,7 +462,7 @@ static SDL_Surface* cachedTile(const char* path, int w, int h, const TileSpec* t
 	victim->lit = lit;
 	victim->w = w;
 	victim->h = h;
-	victim->scale = scaleKey();
+	victim->scale = View_scaleKey();
 	snprintf(victim->path, sizeof(victim->path), "%s", path);
 	victim->stamp = stamp;
 	snprintf(victim->count, sizeof(victim->count), "%s", lit && t->count ? t->count : "");
@@ -481,7 +475,7 @@ static SDL_Surface* cachedTile(const char* path, int w, int h, const TileSpec* t
 static const char* litCount(const char* path, int w, int h) {
 	for (int i = 0; i < TILE_CACHE_MAX; i++) {
 		const TileSlot* c = &tile_cache[i];
-		if (c->used && c->lit && c->w == w && c->h == h && c->scale == scaleKey() && c->count[0] &&
+		if (c->used && c->lit && c->w == w && c->h == h && c->scale == View_scaleKey() && c->count[0] &&
 			strcmp(c->path, path) == 0)
 			return c->count;
 	}
@@ -724,14 +718,14 @@ static bool syncList(SDL_Surface* screen, int n, int lastScreen) {
 	// on every frame (a no-op while they're this list's), not only when the Grid's own key changes
 	RowView_syncKinds(n);
 	bool changed = top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n ||
-				   screen->w != seen_screen_w || scaleKey() != seen_scale || lastScreen != SCREEN_GAMELIST;
+				   screen->w != seen_screen_w || View_scaleKey() != seen_scale || lastScreen != SCREEN_GAMELIST;
 	if (!changed)
 		return false;
 	seen_top = top->serial;
 	seen_gen = MenuTabs_generation();
 	seen_n = n;
 	seen_screen_w = screen->w;
-	seen_scale = scaleKey();
+	seen_scale = View_scaleKey();
 	return true;
 }
 
@@ -1000,7 +994,7 @@ bool GridView_prefetchStep(Uint32 deadline) {
 	// the grid the layout was worked out for is gone (a new list, tab, size or scale not drawn yet, or a moved
 	// selection): nothing until the next render re-arms it
 	if (!GridView_active() || !top || !screen || top->serial != seen_top || MenuTabs_generation() != seen_gen ||
-		top->entries->count != pf.n || screen->w != seen_screen_w || scaleKey() != seen_scale ||
+		top->entries->count != pf.n || screen->w != seen_screen_w || View_scaleKey() != seen_scale ||
 		View_selectedIndex(pf.n) != pf.sel) {
 		pf.armed = false;
 		return false;
