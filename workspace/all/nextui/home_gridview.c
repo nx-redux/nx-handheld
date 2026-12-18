@@ -15,7 +15,6 @@
 #include "config.h"
 #include "defines.h"
 #include "grid_nameline.h"
-#include "gridview.h" // GridView_gameList
 #include "home_bar.h"
 #include "home_grid.h"
 #include "home_layout.h"
@@ -23,7 +22,6 @@
 #include "home_shelves.h"
 #include "home_stats.h"
 #include "home_strip.h"
-#include "imgloader.h" // screen
 #include "menutabs.h"
 #include "ui_ease.h"
 #include "ui_fade.h"
@@ -371,8 +369,8 @@ void gridRender(SDL_Surface* dst, const GridPage* pg) {
 static GridMotion list_motion;
 static int list_sel = -1, list_prev = -1; // the focus and the tile the looks crossfade from; -1: none drawn yet
 
-void Home_listGrid(int n, GameGrid* out) {
-	HomeGridFrame f = {screen->w, screen->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
+void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out) {
+	HomeGridFrame f = {dst->w, dst->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
 					   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, true, CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE,
 					   false};
 	GameGrid_compute(&f, n, out);
@@ -383,16 +381,21 @@ void Home_listGridRender(SDL_Surface* dst, bool snap) {
 		return;
 	int n = top->entries->count;
 	GameGrid g;
-	Home_listGrid(n, &g);
+	Home_listGrid(dst, n, &g);
 	int sel = View_selectedIndex(n);
 	float target = GameGrid_scrollFor(&g, sel);
 	if (snap || list_sel < 0) {
 		list_sel = list_prev = sel;
 		gridMotionSnap(&list_motion, target);
 	} else if (sel != list_sel) { // the D-pad, L1/R1, a search jump
-		list_prev = list_sel;
+		// a jump past a view's height lands at once: a tween would compose and look up every tile flying past
+		bool jump = fabsf(target - gridMotionScroll(&list_motion)) > g.b.view_bottom - g.b.view_top;
+		list_prev = jump ? sel : list_sel;
 		list_sel = sel;
-		gridMotionFocus(&list_motion, target);
+		if (jump)
+			gridMotionSnap(&list_motion, target);
+		else
+			gridMotionFocus(&list_motion, target);
 	} else if (fabsf(target - list_motion.to) > 0.001f) { // the page laid out again (Art type, the bottom row)
 		gridMotionSnap(&list_motion, target);
 	}
@@ -408,10 +411,12 @@ void Home_listGridRender(SDL_Surface* dst, bool snap) {
 	gridRender(dst, &pg);
 }
 
-bool Home_listGridAnimating(void) {
-	if (!GridView_gameList()) { // not drawn: settled, and the next list drawn starts on its own focus
+bool Home_listGridAnimating(bool drawn) {
+	if (!drawn) { // settled, and the next list drawn starts on its own focus
 		gridMotionSnap(&list_motion, list_motion.to);
 		list_sel = list_prev = -1;
+		if (CFG_getGameListStyle() != MENU_STYLE_GRID) // kept while it is (Home over it comes back to the same tiles)
+			cardCacheListFree();
 		return false;
 	}
 	return gridMotionTick(&list_motion);

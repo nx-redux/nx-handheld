@@ -566,11 +566,12 @@ int main(int argc, char* argv[]) {
 				int fade_h = drawScreen == SCREEN_GAMESWITCHER
 								 ? GameSwitcher_headerBottom() + NX_DP(64) // 64 dp below the subtitle
 								 : bar_h + NX_DP(48);
-				// none on Home but its Carousel: its Grid (a game list's Grid too) draws its own ground and fade under the
-				// top row, its other layouts don't scroll (its List: always, as every List)
+				// none on Home but its Carousel: its Grid (and a game list's Grid with any entries; an empty one keeps
+				// the fade over its message) draws its own ground and fade under the top row, its other layouts don't
+				// scroll (its List: always, as every List)
 				bool home_car = drawScreen == SCREEN_GAMELIST && Home_isCarousel();
-				bool home = drawScreen == SCREEN_GAMELIST &&
-							((Home_active() && !Home_isList() && !home_car) || GridView_gameList());
+				bool home = drawScreen == SCREEN_GAMELIST && ((Home_active() && !Home_isList() && !home_car) ||
+															  (GridView_gameList() && top->entries->count > 0));
 				// a Carousel's fade starts at the rows' ground (CarPicture_rowAlpha: lighter over its Backdrop picture,
 				// so the picture shows through the top row). It eases, so only the strip drawn is made, in a surface of
 				// its own refilled as it changes: the shared fade cache would store a full fade each frame of the ease.

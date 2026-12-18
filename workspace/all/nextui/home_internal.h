@@ -148,8 +148,9 @@ Uint32 accentRgb(void);
 void pickArtFree(void);
 const char* toolIcon(Entry* e);
 void cardCacheClear(void);
-// The tiles a game list's Grid page draws this frame (its cards' room in the cache); 0: Home's own pages
+// The tiles a game list's Grid page draws this frame: its cards' room in the cache (a share apart from Home's)
 void cardCacheListTiles(int n);
+void cardCacheListFree(void); // a game list's cards, once the game lists are no longer on Grid
 Uint32 fnvStr(Uint32 h, const char* s);
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look);
 

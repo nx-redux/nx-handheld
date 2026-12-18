@@ -845,7 +845,7 @@ bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
 	unsigned gen = MenuTabs_generation();
 	if (GridView_gameList()) { // on the grid Home's Grid code draws
 		GameGrid gg;
-		Home_listGrid(n, &gg);
+		Home_listGrid(screen, n, &gg);
 		GameGridMove m = GameGrid_step(&gg, &index, hdir, listEnds(), PAD_justPressed(btn));
 		if (m == GAMEGRID_MOVED) {
 			selectTile(index, n);
@@ -887,8 +887,8 @@ bool GridView_gameList(void) {
 }
 
 bool GridView_animating(void) {
-	bool list = Home_listGridAnimating();			 // settled while no game list's Grid is drawn
-	if (!GridView_active() || GridView_gameList()) { // the main-menu tabs' Grid is not drawn
+	bool list = Home_listGridAnimating(GridView_gameList()); // settled while no game list's Grid is drawn
+	if (!GridView_active() || GridView_gameList()) {		 // the main-menu tabs' Grid is not drawn
 		pf.armed = false;
 		slide_tw.active = lit_tw.active = false;
 		off_from = off_to;

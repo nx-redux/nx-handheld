@@ -488,7 +488,11 @@ static void composeWelcome(SDL_Surface* s, int w, int h) {
 ///////////////////////////////////////
 // Card cache
 
-#define CARD_CACHE_MAX 48
+// Home's cards and a game list's (CARD_ENTRY) each keep a share of their own, so neither evicts the other's: Home comes
+// back to its composed cards, and a list always finds room for the tiles it draws (at most 20 a frame, two looks each).
+#define CARD_HOME_MAX 48
+#define CARD_LIST_MAX 48
+#define CARD_CACHE_MAX (CARD_HOME_MAX + CARD_LIST_MAX)
 
 typedef struct {
 	bool used;
@@ -515,19 +519,29 @@ void cardCacheClear(void) {
 	}
 }
 
-// The tiles a game list's Grid page draws (cardCacheListTiles); 0 on Home's pages
+// The tiles a game list's Grid page draws (cardCacheListTiles)
 static int list_tiles = 0;
 
 void cardCacheListTiles(int n) {
 	list_tiles = n > 0 ? n : 0;
 }
 
-// Every tile drawn in two looks (a crossfade's). The Carousel composes only its own cards and the games with no
-// picture.
-static int cardCacheLimit(void) {
-	int n = list_tiles > 0 ? 2 * list_tiles + 2 : carousel() ? 2 * car_n + 4
-															 : 2 * grid.n + 2;
-	return n < CARD_CACHE_MAX ? n : CARD_CACHE_MAX;
+void cardCacheListFree(void) {
+	for (int i = 0; i < CARD_CACHE_MAX; i++) {
+		if (card_cache[i].used && card_cache[i].kind == CARD_ENTRY) {
+			GFX_freeSurfaceAndTexture(card_cache[i].surf);
+			card_cache[i] = (CardSlot){0};
+		}
+	}
+}
+
+// A share's room: every tile drawn in two looks (a crossfade's). The Carousel composes only its own cards and the games
+// with no picture.
+static int cardCacheLimit(bool list) {
+	int n = list ? 2 * list_tiles + 2 : carousel() ? 2 * car_n + 4
+												   : 2 * grid.n + 2;
+	int max = list ? CARD_LIST_MAX : CARD_HOME_MAX;
+	return n < max ? n : max;
 }
 
 // Home's stamps hash a NULL string as "" (View_fnvStr's Grid rule hashes it apart): kept, so the card stamps don't
@@ -752,16 +766,18 @@ SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 	if (kind == CARD_ENTRY && !listEntry(ref))
 		return NULL;
 	Uint32 epoch = stampEpoch();
-	CardSlot* victim = NULL;
-	int used = 0;
+	bool list = kind == CARD_ENTRY;
+	CardSlot *free_slot = NULL, *lru = NULL; // a free slot, and the least recently used card of this card's share
+	int used = 0;							 // the cards of this card's share
 	for (int i = 0; i < CARD_CACHE_MAX; i++) {
 		CardSlot* c = &card_cache[i];
 		if (!c->used) {
-			if (!victim || victim->used)
-				victim = c;
+			if (!free_slot)
+				free_slot = c;
 			continue;
 		}
-		used++;
+		bool mine = (c->kind == CARD_ENTRY) == list;
+		used += mine;
 		if (c->kind == kind && c->ref == ref && c->w == w && c->h == h && c->scale == homeScale() && c->look == look) {
 			// a list's entry ref may name another game since (another list, a rename): its game is looked at again
 			if (!c->settled || c->epoch != epoch || (kind == CARD_ENTRY && c->ident != cardIdent(kind, ref))) {
@@ -782,16 +798,12 @@ SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 			c->lru = ++card_lru;
 			return c->surf;
 		}
-		if (!victim || (victim->used && c->lru < victim->lru))
-			victim = c;
+		if (mine && (!lru || c->lru < lru->lru))
+			lru = c;
 	}
-	// a free slot while under the limit, else the least recently used card
-	if (victim && !victim->used && used >= cardCacheLimit()) {
-		victim = NULL;
-		for (int i = 0; i < CARD_CACHE_MAX; i++)
-			if (card_cache[i].used && (!victim || card_cache[i].lru < victim->lru))
-				victim = &card_cache[i];
-	}
+	// a free slot while the share is under its limit, else the share's least recently used card (the shares add up to
+	// the cache, so a share under its limit always finds a free slot)
+	CardSlot* victim = free_slot && used < cardCacheLimit(list) ? free_slot : lru;
 	if (!victim)
 		return NULL;
 	if (victim->surf && (victim->surf->w != w || victim->surf->h != h)) {

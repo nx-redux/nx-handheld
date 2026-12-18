@@ -68,10 +68,11 @@ void Home_quit(void); // free the drawing surfaces and Continue's entry
 // A game list on Grid (gridview.c hands every game list's Grid here): Home's Grid page over the current Directory's
 // entries at Layouts > Games > Art type, with its own focus and motion. What differs from Home's page: no pinned tools
 // (no bar to move to, the bottom row is the list's hints) and the name line's text.
-void Home_listGrid(int n, GameGrid* out); // this screen's grid for n entries (the D-pad steps on it)
+void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out); // dst's grid for n entries (the D-pad steps on it)
 // The focus is View_selectedIndex(n); snap: a new list, tab, size or scale
 void Home_listGridRender(SDL_Surface* dst, bool snap);
-bool Home_listGridAnimating(void); // its motion's tick; false (settled) when not drawn
+// Its motion's tick while drawn; not drawn: false (settled), and its cards freed once the game lists leave Grid
+bool Home_listGridAnimating(bool drawn);
 
 // Home's bottom row shows: the button hints (Layouts > Button hints) or, with them hidden, the pinned tools that live on
 // it (the last build's). False while Home is not shown.
