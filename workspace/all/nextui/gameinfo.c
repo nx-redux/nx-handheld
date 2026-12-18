@@ -200,6 +200,7 @@ static char computing[MAX_PATH]; // the request the worker is on; empty = idle
 static GameInfoSlot cache[GAMEINFO_CACHE_SIZE];
 static unsigned cache_clock = 0;
 static SDL_atomic_t loaded;
+static SDL_atomic_t generation; // the worker's results so far (GameInfo_generation)
 
 static void cacheInsert(const char* path, const GameInfo* info) {
 	GameInfoSlot* slot = &cache[0];
@@ -235,6 +236,7 @@ static void* workerMain(void* arg) {
 		if (complete)
 			cacheInsert(path, &info);
 		computing[0] = '\0';
+		SDL_AtomicAdd(&generation, 1);
 		SDL_AtomicSet(&loaded, 1);
 	}
 	pthread_mutex_unlock(&lock);
@@ -322,6 +324,10 @@ bool GameInfo_prefetch(const char* path, GameInfo* out) {
 
 bool GameInfo_checkAsyncLoaded(void) {
 	return SDL_AtomicSet(&loaded, 0) != 0;
+}
+
+unsigned GameInfo_generation(void) {
+	return (unsigned)SDL_AtomicGet(&generation);
 }
 
 bool GameInfo_pageShows(InfoPage page) {

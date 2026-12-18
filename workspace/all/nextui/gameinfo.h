@@ -31,6 +31,8 @@ bool GameInfo_get(const char* path, GameInfo* out);
 bool GameInfo_prefetch(const char* path, GameInfo* out);
 // True once after the worker produced a new result (main loop: redraw).
 bool GameInfo_checkAsyncLoaded(void);
+// How many results the worker has produced: a lookup that missed may hit once it moves (read before the lookup).
+unsigned GameInfo_generation(void);
 
 // Whether a page shows any of a game's info: its INFO Achievements or Play time (Layouts > Home / Games / Game
 // Switcher). Neither: callers ask GameInfo for nothing.

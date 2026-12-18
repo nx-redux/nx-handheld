@@ -491,8 +491,8 @@ static bool carPictureFor(int i) {
 // Stood on end, beside the stack: the name in up to STACK_CAPTION_NAME_LINES lines and every row, in the column from
 // the stack's caption edge, its text against the stack, shadowed over a cut-out stack's picture side as a game list's.
 // beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game
-// info asked behind the selection's).
-static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
+// info asked behind the selection's). True when item i is a game whose info gave nothing (on its way, or hidden).
+static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
 	HomeTile t = carTile(i);
 	char reason[160];
 	const char* path = NULL;
@@ -504,7 +504,8 @@ static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	CarLine facts[CARCAP_MAX_LINES];
 	int n = 0;
 	GameInfo info;
-	if (path && (ahead ? infoAhead(path, &info) : infoFor(path, &info)) && (info.has_time || info.has_ra)) {
+	bool got = path && (ahead ? infoAhead(path, &info) : infoFor(path, &info));
+	if (got && (info.has_time || info.has_ra)) {
 		InfoSeg segs[3];
 		int ns = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
 								   info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
@@ -538,6 +539,7 @@ static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	float pd = pxPerDp();
 	int stack_w = cg.vert ? Stack_round((cg.body_w - cg.sg.cap_right) * pd) - Stack_round(cg.sg.cap_x * pd) : 0;
 	CarDraw_gameCaptionTail(&out->spec, &cg.row, screen_w, beside_left, cg.vert, cg.right, stack_w);
+	return path && !got;
 }
 
 // The caption at its place: centred from top (dp in the box), left-anchored under the row or beside the selection
@@ -806,6 +808,13 @@ static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
 // Prefetch (Home_prefetchStep) works for the last sprite frame's row: its selection and the items it drew, armed by
 // each render and disarmed once everything ahead is built (or the row it was for is gone).
 CarPrefetch car_pf = {0};
+// The selection's neighbours (sel - 1, sel + 1) whose caption made ahead came without their game info, as of GameInfo's
+// generation gen: not made again on this row until GameInfo has another result, so a row at rest doesn't ask the
+// worker for the same info again on every frame.
+static struct {
+	bool lacks[2];
+	unsigned gen;
+} car_ahead_info;
 
 // The Carousel, across or stood on end; what a step shows next is made between frames (Home_prefetchStep).
 void carRender(SDL_Surface* dst) {
@@ -822,19 +831,25 @@ void carRender(SDL_Surface* dst) {
 	car_snap = false;
 	// sprite frames only: what it builds is their textures, and a frame on the CPU draws under a context menu
 	car_pf = (CarPrefetch){car_frame.sprites, car_sel, car_n, dst->w, first, last};
-	// another row (its selection, its items, the screen's width or the bar's focus): a texture that failed may be made
+	// another row (its selection, its items, the screen's width or the bar's focus): a texture that failed may be made,
+	// and the neighbours' info is asked again
 	int row[4] = {car_sel, car_n, dst->w, bar_focus};
 	Uint32 epoch = View_fnv(2166136261u, row, sizeof(row));
-	if (epoch != car_warm.epoch)
+	if (epoch != car_warm.epoch) {
 		CarWarm_reset(&car_warm, epoch);
+		car_ahead_info.lacks[0] = car_ahead_info.lacks[1] = false;
+	}
 }
 
 // Item i's caption made ahead (ahead: a neighbour's, its game info asked behind the selection's), then its texture
-// (armed in sprite frames only); false when it stopped at the deadline.
-static bool carPrefetchCaption(int i, bool ahead, Uint32 deadline) {
+// (armed in sprite frames only); false when it stopped at the deadline. *lacks (when done): carCaption's.
+static bool carPrefetchCaption(int i, bool ahead, Uint32 deadline, bool* lacks) {
 	CarCaption cc;
-	carCaption(i, carBesideLeft(i), car_pf.screen_w, ahead, &cc);
-	return CarDraw_prefetchCaption(&cc.spec, true, deadline, &car_warm) == CAR_AHEAD_DONE;
+	bool no_info = carCaption(i, carBesideLeft(i), car_pf.screen_w, ahead, &cc);
+	if (CarDraw_prefetchCaption(&cc.spec, true, deadline, &car_warm) != CAR_AHEAD_DONE)
+		return false;
+	*lacks = no_info;
+	return true;
 }
 
 // Item i's looks made ahead (carItemLooks: its pictures asked for, its grey copy and Home's cards composed), then their
@@ -888,14 +903,26 @@ bool Home_prefetchStep(Uint32 deadline) {
 		return true;
 	int sel = car_pf.sel;
 	// the selection's own caption first when the frame showed an older one of it
+	bool lacks;
 	if (car_cap_wait.refresh) {
-		if (!carPrefetchCaption(sel, false, deadline))
+		if (!carPrefetchCaption(sel, false, deadline, &lacks))
 			return true;
 		CarDraw_captionRefreshed(&car_cap_wait);
 	}
-	for (int di = 1; di >= -1; di -= 2)
-		if (sel + di >= 0 && sel + di < car_n && !carPrefetchCaption(sel + di, true, deadline))
+	// read before the neighbours ask: a result landing after their miss moves it
+	unsigned gen = GameInfo_generation();
+	if (gen != car_ahead_info.gen) {
+		car_ahead_info.gen = gen;
+		car_ahead_info.lacks[0] = car_ahead_info.lacks[1] = false;
+	}
+	for (int di = 1; di >= -1; di -= 2) {
+		int k = di > 0;
+		if (sel + di < 0 || sel + di >= car_n || car_ahead_info.lacks[k])
+			continue;
+		if (!carPrefetchCaption(sel + di, true, deadline, &lacks))
 			return true;
+		car_ahead_info.lacks[k] = lacks;
+	}
 	// the items nearest first, out to those a step brings into view
 	for (int d = 0; d < car_n; d++) {
 		bool any = false;
