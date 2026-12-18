@@ -1,7 +1,7 @@
 // Home's cards, each composed at 0,0 into a surface of its own: Continue (or Pick a game), the Grid's games, This
 // month, Most played, the Carousel's All games and Pick a game, and the title card of a game with no picture. The card
 // cache (cachedCard) keeps each under a key of its kind, size, look and a stamp of what it shows, and recomposes it only
-// when that changes; blitCard and blitCardOver lay a cached card on the screen, only its four corners blended.
+// when that changes. The Grid's look (pictures, title cards, the hairline and corners, their blits) is grid_draw's.
 
 #include "home_internal.h"
 
@@ -28,28 +28,16 @@
 #include <string.h>
 #include <time.h>
 
-#define BORDER_ALPHA 36	 // white at 14%: a subtle grey edge on every card (as the Grid's tiles)
-#define CONT_INSET 29.0f // a title card's side inset (Brick px at Home's scale)
-
 ///////////////////////////////////////
 // Tiles (each composed at 0,0 into its cached surface)
 
-#define GRID_RADIUS_DP 8.0f		  // the cards and the Grid's games
-#define GRID_WIDE_RADIUS_DP 12.0f // Continue (or Pick a game in its place): rounder than the tiles beside it
-#define GRID_EDGE_DP 1.0f
 #define TITLE_TILE_W_DP 140.0f // a title card's insets scale with its width over this (never above 1, tiles.c)
 
 // A title card is drawn whole by Tiles_draw, its corners and edge a game card's.
 int cardRadius(CardKind kind) {
 	if (kind == CARD_TITLE)
 		return 0;
-	float dp = kind == CARD_CONTINUE || kind == CARD_PICK || kind == CARD_WELCOME ? GRID_WIDE_RADIUS_DP : GRID_RADIUS_DP;
-	return (int)(dp * pxPerDp() + 0.5f);
-}
-
-static void tileBorder(SDL_Surface* s, int w, int h, CardKind kind) {
-	int t = (int)(GRID_EDGE_DP * pxPerDp() + 0.5f);
-	strokeRounded(s, 0, 0, w, h, cardRadius(kind), t > 0 ? t : 1, C_WHITE, BORDER_ALPHA);
+	return GridDraw_radius(kind == CARD_CONTINUE || kind == CARD_PICK || kind == CARD_WELCOME);
 }
 
 // A plain (unselected) card's picture, already on s: grey at 25%, as over black, so the lit card stands out.
@@ -61,18 +49,6 @@ static void drainCard(SDL_Surface* s, int w, int h) {
 // card; the lines under a name at 70% of that).
 #define DIM_NAME_A 97
 #define DIM_SUB_A 68
-
-// Lines of lh px centred as a block in (0, top, w, h), each line centred across.
-static void drawCentredLines(SDL_Surface* s, TTF_Font* f, char lines[][LINE_MAX], int n, int lh, SDL_Color c, int a,
-							 int w, int top, int h) {
-	if (!f || n <= 0)
-		return;
-	int y = top + (h - n * lh) / 2;
-	for (int i = 0; i < n; i++, y += lh) {
-		int lw = textW(f, lines[i]);
-		drawText(s, f, lines[i], c, (w - lw) / 2, y + (lh - TTF_FontHeight(f)) / 2, a);
-	}
-}
 
 // Text in a line box of lh px whose top is y, centred in it.
 void drawInLine(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int lh) {
@@ -178,58 +154,30 @@ static HomeArtTile mostArtKind(void) {
 	return gridMode() ? gridArtKind() : HOMEART_TILE_SQUARE;
 }
 
-// A Grid picture already on s at (x, y, w, h), at its look: HOMEGRID_ART_COLOUR leaves it as it is (HomeArt_drain at
-// 256 would turn it grey at full brightness), any other level greys it.
-static void gridGrey(SDL_Surface* s, int x, int y, int w, int h, int level) {
-	if (level == HOMEGRID_ART_COLOUR || w <= 0 || h <= 0)
-		return;
-	HomeArt_drain((unsigned*)((Uint8*)s->pixels + y * s->pitch) + x, w, h, s->pitch / 4, level);
-}
-
-// A game with no picture at all: its name centred, 15 sp, smaller (to 11) until its longest word fits, up to 3 lines.
+// A game with no picture at all: Home's title card.
 static void drawTitleCard(SDL_Surface* s, int w, int h, Entry* e) {
-	int side = px(CONT_INSET);
-	float sp = Tiles_fitWordsSp(View_displayName(e), homeSp(15), homeSp(11), false, w - 2 * side);
-	TTF_Font* f = UIFont_get(sp, false);
-	if (!f)
-		return;
-	float lh = NX_SP(sp) * 1.15f;
-	int max_lines = (int)floorf(h / lh);
-	if (max_lines > 3)
-		max_lines = 3;
-	if (max_lines < 1)
-		max_lines = 1;
-	char lines[3][LINE_MAX];
-	int nl = wrapLines(f, View_displayName(e), w - 2 * side, max_lines, lines);
-	drawCentredLines(s, f, lines, nl, (int)(lh + 0.5f), C_WHITE, 255, w, 0, h);
+	GridDrawTitle t = Home_gridTitleText();
+	GridDraw_title(s, w, h, View_displayName(e), &t);
 }
 
 // Continue on the Grid: its picture alone (the name line names it): the resume frame, else the screenshot, else the
 // abstract picture; none at all, the title card.
 static void composeContinue(SDL_Surface* s, int w, int h, int level) {
-	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
 	SDL_Surface* pic = NULL;
 	HomeArtState st = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, 0, &pic);
-	if (pic) {
-		SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){0, 0});
-		gridGrey(s, 0, 0, w, h, level);
-	} else if (st == HOMEART_NONE) {
+	GridDraw_picture(s, w, h, pic, level);
+	if (!pic && st == HOMEART_NONE)
 		drawTitleCard(s, w, h, cont);
-	}
 }
 
 // A pinned or shelf game on the Grid: its picture alone (HomeArt_tile, the Art type's kind); none at all, the title
 // card.
 static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e) {
-	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
 	SDL_Surface* pic = NULL;
 	HomeArtState st = e ? HomeArt_tile(e->path, gridArtKind(), w, h, &pic) : HOMEART_NONE;
-	if (pic) {
-		SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){0, 0});
-		gridGrey(s, 0, 0, w, h, level);
-	} else if (st == HOMEART_NONE && e) {
+	GridDraw_picture(s, w, h, pic, level);
+	if (!pic && st == HOMEART_NONE && e)
 		drawTitleCard(s, w, h, e);
-	}
 }
 
 ///////////////////////////////////////
@@ -368,7 +316,7 @@ static void composeMost(SDL_Surface* s, int w, int h, int level) {
 		HomeArt_tile(most_entry->path, mostArtKind(), w, h - art_top, &pic);
 	if (pic) {
 		SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){0, art_top});
-		gridGrey(s, 0, art_top, w, h - art_top, level);
+		GridDraw_grey(s, 0, art_top, w, h - art_top, level);
 		static const float t[] = {0.0f, 0.45f, 1.0f}, a[] = {1.0f, 0.6f, 0.0f};
 		cardGradient(s, w, art_top, (int)(CARD_TOP_FADE_DP * dp + 0.5f), t, a, 3);
 	}
@@ -468,7 +416,7 @@ static void composeAll(SDL_Surface* s, int w, int h, int level) {
 			SDL_BlitSurface(pic, NULL, s, &(SDL_Rect){r.x, r.y});
 	}
 	if (h > art_top)
-		gridGrey(s, 0, art_top, w, h - art_top, level);
+		GridDraw_grey(s, 0, art_top, w, h - art_top, level);
 	static const float t[] = {0.0f, 0.45f, 1.0f}, a[] = {1.0f, 0.6f, 0.0f};
 	cardGradient(s, w, art_top, (int)(CARD_TOP_FADE_DP * dp + 0.5f), t, a, 3);
 	cardBottomFade(s, w, h);
@@ -734,10 +682,8 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int gre
 		composeTitle(s, w, h, look != 0, ref);
 		break;
 	}
-	if (kind != CARD_TITLE) { // a title card has a game card's own
-		tileBorder(s, w, h, kind);
-		maskCorners(s, w, h, cardRadius(kind));
-	}
+	if (kind != CARD_TITLE) // a title card has a game card's own
+		GridDraw_finish(s, w, h, cardRadius(kind));
 	if (grey_look & CARD_LOOK_GREY) // the whole card in greyscale, its text and This month's accent included
 		HomeArt_drain(s->pixels, w, h, s->pitch / 4, HOMEGRID_ART_COLOUR);
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
@@ -824,54 +770,4 @@ SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 	*victim = (CardSlot){.used = true, .kind = kind, .ref = ref, .w = w, .h = h, .scale = homeScale(), .look = look, .stamp = stamp, .epoch = epoch, .settled = !stamp_waiting, .full = !stamp_waiting, .ident = cardIdent(kind, ref), .lru = ++card_lru, .surf = surf};
 	composeCardKind(surf, kind, w, h, look, ref);
 	return surf;
-}
-
-// A cached card at (r.x, r.y): the four corner squares (the only pixels with alpha, see maskCorners) through SDL's
-// blend, the opaque rest through UI_blitOpaque. under (optional, see UI_blitOpaque): the card's other look, drawn in the
-// same pass with surf at alpha over it. dim: black at that alpha over the card (the Carousel's neighbours), the corners
-// through a colour mod so the clear around them stays clear. radius: the corners the card was composed with
-// (cardRadius).
-void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, Uint8 dim,
-				  int radius) {
-	if (!surf || alpha <= 0)
-		return;
-	if (under && (under->w != surf->w || under->h != surf->h))
-		under = NULL;
-	if (alpha > 255)
-		alpha = 255;
-	int w = surf->w, h = surf->h;
-	int rad = clampRadius(radius, w, h);
-	Uint8 cm = (Uint8)(255 - dim);
-	if (rad > 0) {
-		if (under) {
-			SDL_SetSurfaceColorMod(under, cm, cm, cm);
-			for (int j = 0; j < 2; j++)
-				for (int i = 0; i < 2; i++) {
-					int x = i ? w - rad : 0, y = j ? h - rad : 0;
-					SDL_BlitSurface(under, &(SDL_Rect){x, y, rad, rad}, dst, &(SDL_Rect){r.x + x, r.y + y});
-				}
-			SDL_SetSurfaceColorMod(under, 255, 255, 255);
-		}
-		SDL_SetSurfaceAlphaMod(surf, (Uint8)alpha);
-		SDL_SetSurfaceColorMod(surf, cm, cm, cm);
-		int xs[2] = {0, w - rad}, ys[2] = {0, h - rad};
-		for (int j = 0; j < 2; j++)
-			for (int i = 0; i < 2; i++)
-				SDL_BlitSurface(surf, &(SDL_Rect){xs[i], ys[j], rad, rad}, dst, &(SDL_Rect){r.x + xs[i], r.y + ys[j]});
-		SDL_SetSurfaceAlphaMod(surf, 255);
-		SDL_SetSurfaceColorMod(surf, 255, 255, 255);
-	}
-	SDL_Rect parts[3] = {{rad, 0, w - 2 * rad, rad},		// top, between the corners
-						 {0, rad, w, h - 2 * rad},			// the full-width middle
-						 {rad, h - rad, w - 2 * rad, rad}}; // bottom
-	for (int i = 0; i < 3; i++) {
-		SDL_Rect p = parts[i];
-		UI_blitOpaque(surf, under, p.x, p.y, p.w, p.h, dst, r.x + p.x, r.y + p.y, alpha);
-		if (dim)
-			UI_dimRect(dst, &(SDL_Rect){r.x + p.x, r.y + p.y, p.w, p.h}, dim);
-	}
-}
-
-void blitCard(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha, int radius) {
-	blitCardOver(dst, surf, NULL, r, alpha, 0, radius);
 }

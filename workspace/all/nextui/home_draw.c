@@ -1,8 +1,9 @@
-// Home's pixel and text helpers, for the ARGB8888 surfaces its parts compose in software (the cards, the Grid's ring
-// and grounds): a source-over blend per pixel, alpha fills, anti-aliased rounded fills and outlines, the corner mask
-// that leaves a card's only alpha in its four corners, and text drawn, cut with "..." and word-wrapped.
+// Pixel and text helpers (home_draw.h), for the ARGB8888 surfaces Home's parts and the Grid's drawing (grid_draw.c)
+// compose in software (the cards, the Grid's ring and grounds): a source-over blend per pixel, alpha fills,
+// anti-aliased rounded fills and outlines, the corner mask that leaves a card's only alpha in its four corners, and
+// text drawn, cut with "..." and word-wrapped.
 
-#include "home_internal.h"
+#include "home_draw.h"
 
 #include "api.h"
 #include "minimal_draw.h"
@@ -12,7 +13,7 @@
 #include <string.h>
 
 ///////////////////////////////////////
-// Pixels (ARGB8888 surfaces Home creates; software, no locking)
+// Pixels (ARGB8888 software surfaces, no locking)
 
 // Source-over of (r, g, b) at coverage a (0..1) onto one pixel, inside the clip rect.
 static inline void blendPx(SDL_Surface* s, int x, int y, Uint8 r, Uint8 g, Uint8 b, float a) {
@@ -168,14 +169,14 @@ void drawText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int 
 	SDL_FreeSurface(surf);
 }
 
-// `in` cut to max_w with "..." (out: LINE_MAX); empty when nothing fits (MinDraw_ellipsize)
+// `in` cut to max_w with "..." (out: MIN_LINE_MAX); empty when nothing fits (MinDraw_ellipsize)
 void ellipsize(TTF_Font* f, const char* in, char* out, int max_w) {
 	MinDraw_ellipsize(f, in, out, max_w);
 }
 
 // Greedy word wrap into at most max_lines lines; the last line takes the rest, ellipsized. Returns the count.
-int wrapLines(TTF_Font* f, const char* text, int max_w, int max_lines, char lines[][LINE_MAX]) {
-	char work[LINE_MAX];
+int wrapLines(TTF_Font* f, const char* text, int max_w, int max_lines, char lines[][MIN_LINE_MAX]) {
+	char work[MIN_LINE_MAX];
 	snprintf(work, sizeof(work), "%s", text ? text : "");
 	int n = 0;
 	const char* p = work;
@@ -189,14 +190,14 @@ int wrapLines(TTF_Font* f, const char* text, int max_w, int max_lines, char line
 			break;
 		}
 		// take words while they fit; a single word too wide is cut on its own line
-		char line[LINE_MAX] = "";
+		char line[MIN_LINE_MAX] = "";
 		const char* q = p;
 		const char* taken_end = p;
 		while (*q) {
 			const char* word_end = strchr(q, ' ');
 			if (!word_end)
 				word_end = q + strlen(q);
-			char cand[LINE_MAX];
+			char cand[MIN_LINE_MAX];
 			snprintf(cand, sizeof(cand), "%.*s", (int)(word_end - p), p);
 			if (line[0] && textW(f, cand) > max_w)
 				break;
@@ -214,4 +215,16 @@ int wrapLines(TTF_Font* f, const char* text, int max_w, int max_lines, char line
 			p++;
 	}
 	return n;
+}
+
+// Lines of lh px centred as a block in (0, top, w, h), each line centred across.
+void drawCentredLines(SDL_Surface* s, TTF_Font* f, char lines[][MIN_LINE_MAX], int n, int lh, SDL_Color c, int a, int w,
+					  int top, int h) {
+	if (!f || n <= 0)
+		return;
+	int y = top + (h - n * lh) / 2;
+	for (int i = 0; i < n; i++, y += lh) {
+		int lw = textW(f, lines[i]);
+		drawText(s, f, lines[i], c, (w - lw) / 2, y + (lh - TTF_FontHeight(f)) / 2, a);
+	}
 }

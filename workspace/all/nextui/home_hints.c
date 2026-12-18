@@ -200,7 +200,7 @@ void renderHints(SDL_Surface* dst) {
 		snprintf(hint_key, sizeof(hint_key), "%s", key);
 	}
 	if (grid_row) {
-		overPremul(hint_bar, dst, 0, dst->h - bar_h);
+		GridDraw_overPremul(hint_bar, dst, 0, dst->h - bar_h);
 		return;
 	}
 	// copied (the screen is clear under it), but blended over a Backdrop picture drawn into the screen

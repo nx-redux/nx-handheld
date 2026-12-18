@@ -1,10 +1,10 @@
 #ifndef HOME_INTERNAL_H
 #define HOME_INTERNAL_H
 
-// Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers,
-// home_cards.c the card composers and their cache, home_gridview.c the Grid's draw, home_carousel.c the Carousel's
-// draw, its animation and build state and its cached surfaces, home_minimal.c the Minimal's and the reason tags,
-// home_hints.c the bottom row. Not for any other module.
+// Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers (declared in
+// home_draw.h, which other modules share), home_cards.c the card composers and their cache, home_gridview.c the Grid's
+// draw, home_carousel.c the Carousel's draw, its animation and build state and its cached surfaces, home_minimal.c the
+// Minimal's and the reason tags, home_hints.c the bottom row. Not for any other module.
 
 #include "home.h"
 
@@ -13,8 +13,10 @@
 #include "carousel_prefetch.h"
 #include "defines.h"
 #include "gameinfo.h"
+#include "grid_draw.h"
 #include "home_bar.h"
 #include "home_carousel_layout.h"
+#include "home_draw.h"
 #include "home_grid.h"
 #include "home_layout.h"
 #include "home_list_layout.h"
@@ -143,19 +145,6 @@ bool minFonts(void);
 bool infoFor(const char* path, GameInfo* out);
 bool infoAhead(const char* path, GameInfo* out);
 
-// home_draw.c
-float clamp01(float v);
-int clampRadius(int r, int w, int h);
-void fillRounded(SDL_Surface* s, int x, int y, int w, int h, int r, SDL_Color c, int alpha);
-void strokeRounded(SDL_Surface* s, int x, int y, int w, int h, int r, int t, SDL_Color c, int alpha);
-void maskCorners(SDL_Surface* s, int w, int h, int r);
-static inline int textW(TTF_Font* f, const char* text) {
-	return MinDraw_textW(f, text);
-}
-void drawText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int alpha);
-void ellipsize(TTF_Font* f, const char* in, char* out, int max_w);
-int wrapLines(TTF_Font* f, const char* text, int max_w, int max_lines, char lines[][LINE_MAX]);
-
 // home_cards.c
 int cardRadius(CardKind kind);
 void drawInLine(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int lh);
@@ -165,12 +154,8 @@ const char* toolIcon(Entry* e);
 void cardCacheClear(void);
 Uint32 fnvStr(Uint32 h, const char* s);
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look);
-void blitCardOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, Uint8 dim,
-				  int radius);
-void blitCard(SDL_Surface* dst, SDL_Surface* surf, SDL_Rect r, int alpha, int radius);
 
 // home_gridview.c
-void overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy);
 void shelfNameIn(int ref, HomeNameIn* in);
 void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize,
 			  const char** path_out);

@@ -55,14 +55,6 @@ static int gridLook(int i, int sel, bool on_bar) {
 	return HomeGrid_artLevel(CFG_getUnselectedArt(), selected, in_row);
 }
 
-// The selection ring outside the tile, as the bar's: black next to it, then the accent (HOMEGRID_RING_OUT_DP in all).
-static void gridRing(SDL_Surface* dst, SDL_Rect r, int alpha, int radius) {
-	float dp = pxPerDp();
-	int g = (int)(3.0f * dp + 0.5f), w = (int)((HOMEGRID_RING_OUT_DP - 3.0f) * dp + 0.5f), o = g + w;
-	strokeRounded(dst, r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o, radius + o, w, cardBg(true), alpha);
-	strokeRounded(dst, r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g, radius + g, g, C_BLACK, alpha);
-}
-
 // Tile i at the page's scroll, inside dst's clip rect: its look, crossfading from the look it had before the last
 // move while that fades (every tile whose look changed: the one selected, the one left, the rows gaining or losing
 // the selection's row), and the ring on the selection. The size is rounded unscrolled, so a scroll never changes it
@@ -86,44 +78,13 @@ static void drawGridTile(SDL_Surface* dst, int i, float scroll, bool ring_on) {
 										   : sel_was   ? 1.0f - p
 													   : 0.0f;
 	if (ring_on && ring_a > 0.0f)
-		gridRing(dst, r, (int)(ring_a * 255 + 0.5f), cardRadius(kind));
+		GridDraw_ring(dst, r, (int)(ring_a * 255 + 0.5f), cardRadius(kind));
 	if (old != look) {
-		blitCardOver(dst, cachedCard(kind, ref, w, h, look), cachedCard(kind, ref, w, h, old), r, (int)(p * 255 + 0.5f),
-					 0, cardRadius(kind));
+		GridDraw_blitOver(dst, cachedCard(kind, ref, w, h, look), cachedCard(kind, ref, w, h, old), r, (int)(p * 255 + 0.5f),
+						  0, cardRadius(kind));
 		return;
 	}
-	blitCard(dst, cachedCard(kind, ref, w, h, look), r, 255, cardRadius(kind));
-}
-
-// Premultiplied src over dst at (dx, dy), the whole of dst (no clip): the screen holds premultiplied colour (what
-// SDL's blend leaves on clear pixels), so the top row's words and the bottom row's hints, drawn on clear and laid
-// back over the grid, keep their edges. Clear source pixels cost a test.
-void overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy) {
-	if (!src || !dst || src->format->BytesPerPixel != 4 || dst->format->BytesPerPixel != 4)
-		return;
-	for (int y = 0; y < src->h; y++) {
-		int ty = dy + y;
-		if (ty < 0 || ty >= dst->h)
-			continue;
-		const Uint32* s = (const Uint32*)((const Uint8*)src->pixels + y * src->pitch);
-		Uint32* d = (Uint32*)((Uint8*)dst->pixels + ty * dst->pitch) + dx;
-		int n = src->w < dst->w - dx ? src->w : dst->w - dx;
-		for (int x = 0; x < n; x++) {
-			Uint32 c = s[x], a = c >> 24;
-			if (!a)
-				continue;
-			if (a == 255) {
-				d[x] = c;
-				continue;
-			}
-			Uint32 o = d[x], ia = 255 - a, out = 0;
-			for (int sh = 0; sh < 32; sh += 8) {
-				Uint32 v = ((c >> sh) & 0xFF) + (((o >> sh) & 0xFF) * ia + 127) / 255;
-				out |= (v > 255 ? 255 : v) << sh;
-			}
-			d[x] = out;
-		}
-	}
+	GridDraw_blit(dst, cachedCard(kind, ref, w, h, look), r, 255, cardRadius(kind));
 }
 
 // The top row as nextui drew it this frame (its words and icons on clear pixels), kept to lay back over the scrolled
@@ -310,7 +271,7 @@ static void drawNameLine(SDL_Surface* dst) {
 		}
 		name_key = key;
 	}
-	overPremul(name_surf, dst, 0, top);
+	GridDraw_overPremul(name_surf, dst, 0, top);
 }
 
 void gridSurfacesFree(void) {
@@ -341,19 +302,19 @@ void gridRender(SDL_Surface* dst) {
 		drawGridTile(dst, i, scroll, ring_on);
 	SDL_SetClipRect(dst, NULL);
 	if (scrolled) {
-		UI_dimRect(dst, &(SDL_Rect){0, 0, dst->w, name_foot}, 230);
+		UI_dimRect(dst, &(SDL_Rect){0, 0, dst->w, name_foot}, GRIDDRAW_GROUND_ALPHA);
 		if (top_row)
-			overPremul(top_row, dst, 0, 0);
-		SDL_Surface* f = fade > 0 ? UI_smoothFadeSurface(dst->w, fade, 0.9f, true) : NULL;
+			GridDraw_overPremul(top_row, dst, 0, 0);
+		SDL_Surface* f = fade > 0 ? UI_smoothFadeSurface(dst->w, fade, GRIDDRAW_FADE_EDGE, true) : NULL;
 		if (f)
 			UI_blitFade(f, NULL, dst, 0, name_foot);
 	}
 	drawNameLine(dst);
 	if (HomeGrid_moreBelow(&grid, scroll) && fade > 0) {
-		SDL_Surface* f = UI_smoothFadeSurface(dst->w, fade, 0.9f, false);
+		SDL_Surface* f = UI_smoothFadeSurface(dst->w, fade, GRIDDRAW_FADE_EDGE, false);
 		if (f)
 			UI_blitFade(f, NULL, dst, 0, view_bottom - fade);
 	}
 	if (!bottomRow() && view_bottom < dst->h)
-		UI_dimRect(dst, &(SDL_Rect){0, view_bottom, dst->w, dst->h - view_bottom}, 230);
+		UI_dimRect(dst, &(SDL_Rect){0, view_bottom, dst->w, dst->h - view_bottom}, GRIDDRAW_GROUND_ALPHA);
 }

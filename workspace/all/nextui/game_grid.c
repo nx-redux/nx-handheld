@@ -3,7 +3,8 @@
 #include <math.h>
 #include <string.h>
 
-#include "carousel_caption.h" // CARCAP_SEP, GameInfo_utf8Cut (gameinfo_text.h)
+#include "carousel_caption.h" // CARCAP_SEP
+#include "gameinfo_text.h"	  // GameInfo_utf8Cut
 
 void GameGrid_compute(const HomeGridFrame* f, int n, GameGrid* g) {
 	HomeGrid_frame(f, &g->b);
@@ -114,7 +115,7 @@ static const char* orNone(const char* s) {
 }
 
 // a then b into out (size bytes), each cut without splitting a UTF-8 sequence: a long name never ends in half a
-// character, a separator never in half the dot
+// character, a separator never in half the dot. A cut a ends out: b's first bytes never fill the room it left.
 static void join(char* out, size_t size, const char* a, const char* b) {
 	size_t len = 0;
 	const char* parts[] = {a, b};
@@ -122,6 +123,8 @@ static void join(char* out, size_t size, const char* a, const char* b) {
 		size_t keep = GameInfo_utf8Cut(parts[i], size - 1 - len);
 		memcpy(out + len, parts[i], keep);
 		len += keep;
+		if (parts[i][keep])
+			break;
 	}
 	out[len] = '\0';
 }

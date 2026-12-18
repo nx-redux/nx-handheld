@@ -24,13 +24,14 @@
 // tile goes through it only for its four anti-aliased corners. Everything else in a tile is opaque and is copied, or
 // for a crossfade lerped, by UI_blitOpaque; the fades use UI_blitFade. On the Grid the rows' grounds are drawn over
 // the tiles each frame (UI_dimRect at 90%), and the name line and the bottom row (and, scrolled, the top row nextui
-// drew) laid over them with a premultiplied "over" that only blends their edge pixels (overPremul).
+// drew) laid over them with a premultiplied "over" that only blends their edge pixels (GridDraw_overPremul).
 //
 // Files: this one holds Home's state, its units and timing, the data each layout is built from (the pins, Continue,
 // the shelves, the stats' cards), the game info, the Home_* API and the input. home_gridview.c draws the Grid,
 // home_carousel.c the Carousel (and builds its textures ahead, Home_prefetchStep), home_minimal.c the Minimal and the
 // reason tags, home_hints.c the bottom row; home_cards.c composes the tiles and keeps their cache, home_draw.c holds
-// the pixel and text helpers they draw with; home_internal.h is what Home's files share.
+// the pixel and text helpers they draw with, grid_draw.c the Grid's card look, ring and blits (the game lists' Grid
+// draws with it too); home_internal.h is what Home's files share.
 
 #include "home.h"
 #include "home_internal.h"
@@ -1343,6 +1344,12 @@ bool Home_listArtPath(char* out, size_t size) {
 
 int Home_edgePx(void) {
 	return px(HOME_EDGE);
+}
+
+#define CONT_INSET 29.0f // a title card's side inset (Brick px at Home's scale)
+
+GridDrawTitle Home_gridTitleText(void) {
+	return (GridDrawTitle){homeSp(15), homeSp(11), px(CONT_INSET)};
 }
 
 void Home_renderListHints(SDL_Surface* dst) {

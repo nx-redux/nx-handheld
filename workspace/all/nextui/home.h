@@ -1,6 +1,7 @@
 #ifndef HOME_H
 #define HOME_H
 
+#include "grid_draw.h"
 #include "sdl.h"
 #include "types.h"
 #include <stdbool.h>
@@ -72,5 +73,7 @@ bool Home_barFocused(void);
 // The shared side margin (nx_edge.h NX_EDGE_DP, Home's HOME_EDGE) in px as Home rounds it: the Continue card's left
 // edge, the bottom row's first tool, the tab row's first label.
 int Home_edgePx(void);
+// A pictureless game's title card at Home's scale (15 sp down to 11, Home's side inset): both Grids show it alike.
+GridDrawTitle Home_gridTitleText(void);
 
 #endif // HOME_H

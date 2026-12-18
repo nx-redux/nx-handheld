@@ -255,6 +255,12 @@ static void name(void) {
 	GameGridNameIn sep = {"", "", longconsole, "1h"};
 	GameGrid_name(&sep, &out);
 	assert(strlen(out.lead) == 158 && !strcmp(out.lead + 157, " "));
+	// a console cut short of a whole character ends lead: the separator's space never follows the cut
+	memset(longconsole, 'c', 158);
+	strcpy(longconsole + 158, "\xc3\xa9x");
+	GameGridNameIn cutsep = {"", "", longconsole, "1h"};
+	GameGrid_name(&cutsep, &out);
+	assert(strlen(out.lead) == 158 && out.lead[157] == 'c');
 
 	GameGridNameIn none = {NULL, NULL, NULL, NULL};
 	GameGrid_name(&none, &out);
