@@ -238,26 +238,17 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 	Entry* e = top->entries->items[i];
 	TileKind kind = kindFor(i, e);
 	rv_frame.selected = selected;
-	float scale = c->left ? CarLeft_scale(&c->lp, d) : Car_sideScale(&c->slot.g, fabsf(d));
+	float scale = CarRow_cutScale(c, d);
 	CutLook look;
-	float w, h, alpha, cx, cy; // dp: the item's place and its centre
+	float w, h; // dp: the item's full size
 	if (!cutLook(g, i, e, kind, false, scale, &look, &w, &h)) {
 		rv_frame.selected = false;
 		return;
 	}
-	if (c->left) {
-		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
-		cx = CarLeft_cutOutLeft(&c->lp, i, pos, cut.extent, n) + w * scale / 2;
-		cy = BAR_DP + CarLeft_cutOutTop(&c->lp, d, h) + h * scale / 2;
-	} else {
-		alpha = Cut_alpha(d, c->reach);
-		cx = g->cx / pd + Cut_dx(&c->slot.g, i, pos, cut.extent, n);
-		// every item stepped down from the selection as the cards are, from the slot's centre
-		cy = BAR_DP + Car_sideTop(sel_top, c->slot.row_h, scale) + c->slot.row_h / 2;
-	}
+	CarRowCut p = CarRow_cutCentre(c, cut.extent, n, i, pos, w, h, scale, BAR_DP, g->cx / pd, sel_top);
 	float sat = greys ? Cut_saturation(d) : 1.0f;
-	cutPictureAt(screen, look.s, look.gen, (int)(cx * pd + 0.5f), (int)((cy + look.floor_dy * scale) * pd + 0.5f),
-				 look.k, alpha, sat);
+	cutPictureAt(screen, look.s, look.gen, (int)(p.cx * pd + 0.5f), (int)((p.cy + look.floor_dy * scale) * pd + 0.5f),
+				 look.k, p.alpha, sat);
 	rv_frame.selected = false;
 }
 

@@ -119,6 +119,27 @@ bool CarRow_cutInView(const CarRowGeo* c, const float* extent, int n, int i, flo
 	return cx + half > 0 && cx - half < body_w;
 }
 
+float CarRow_cutScale(const CarRowGeo* c, float d) {
+	return c->left ? CarLeft_scale(&c->lp, d) : Car_sideScale(&c->slot.g, fabsf(d));
+}
+
+CarRowCut CarRow_cutCentre(const CarRowGeo* c, const float* extent, int n, int i, float pos, float w, float h,
+						   float scale, float box_y, float mid_x, float sel_top) {
+	float d = (float)i - pos;
+	CarRowCut p;
+	if (c->left) {
+		p.alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
+		p.cx = CarLeft_cutOutLeft(&c->lp, i, pos, extent, n) + w * scale / 2;
+		p.cy = box_y + CarLeft_cutOutTop(&c->lp, d, h) + h * scale / 2;
+	} else {
+		p.alpha = Cut_alpha(d, c->reach);
+		p.cx = mid_x + Cut_dx(&c->slot.g, i, pos, extent, n);
+		// every item stepped down from the selection as the cards are, from the slot's centre
+		p.cy = box_y + Car_sideTop(sel_top, c->slot.row_h, scale) + c->slot.row_h / 2;
+	}
+	return p;
+}
+
 CarRowRect CarRow_captionRect(const CarRowGeo* c, float pd, float box_y, float top, float beside_left, int w,
 							  int content_h) {
 	int x = dpPx(NX_EDGE_DP, pd), y;

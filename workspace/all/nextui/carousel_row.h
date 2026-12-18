@@ -56,6 +56,19 @@ float CarRow_cutReach(const CarRowGeo* c, const float* extent, int n, float body
 // Whether cut-out i of n (extent: their widths at full size) lies in view with the row at pos: any of its place inside
 // the body's width (body_w dp), within the reach.
 bool CarRow_cutInView(const CarRowGeo* c, const float* extent, int n, int i, float pos, float body_w);
+// A cut-out's place on the screen (dp, its centre) and its alpha.
+typedef struct {
+	float cx, cy, alpha;
+} CarRowCut;
+// A cut-out's scale d steps from the row's position (index - pos): left-anchored, easing to the side scale over the
+// first step; centred, the side items' taper.
+float CarRow_cutScale(const CarRowGeo* c, float d);
+// Cut-out i of n (extent: their widths at full size) with the row at pos, w x h dp at full size (CarRow_cutSize) drawn
+// at scale (CarRow_cutScale): its centre (the box's top box_y dp under the screen's; centred, the body's middle mid_x
+// dp from the left and the selected slot's top sel_top dp in the box) and its alpha (left-anchored, half gone a step
+// out; centred, Cut_alpha). The caller rounds the centre to px.
+CarRowCut CarRow_cutCentre(const CarRowGeo* c, const float* extent, int n, int i, float pos, float w, float h,
+						   float scale, float box_y, float mid_x, float sel_top);
 // Where a caption content_h px tall and w px wide sits (pd px per dp, the box's top box_y dp under the screen's):
 // centred, from top (dp in the box); left-anchored, under the row, or beside the selection from beside_left (dp),
 // ending on the side items. Its h is content_h.

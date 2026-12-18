@@ -469,21 +469,11 @@ static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
 	if (!carCutInView(i, pos))
 		return;
 	float d = (float)i - pos;
-	float w, h, scale, alpha, cx, cy; // dp: the item's place and its centre
+	float w, h; // dp: the item's full size
 	carCutSize(i, &w, &h);
-	if (cg.row.left) {
-		scale = CarLeft_scale(&cg.row.lp, d);
-		alpha = 1.0f - 0.5f * fminf(fabsf(d), 1.0f);
-		cx = CarLeft_cutOutLeft(&cg.row.lp, i, pos, cg.extent, car_n) + w * scale / 2;
-		cy = BAR_DP + CarLeft_cutOutTop(&cg.row.lp, d, h) + h * scale / 2;
-	} else {
-		alpha = Cut_alpha(d, cg.row.reach);
-		scale = Car_sideScale(&cg.row.slot.g, fabsf(d));
-		cx = cg.body_w / 2 + Cut_dx(&cg.row.slot.g, i, pos, cg.extent, car_n);
-		// every item stepped down from the selection as the cards are, from the slot's centre
-		cy = BAR_DP + Car_sideTop(sel_top, cg.row.slot.row_h, scale) + cg.row.slot.row_h / 2;
-	}
-	carCutAt(dst, i, w, h, cg.row.left ? 0 : cg.row.slot.g.h, cx, cy, scale, alpha, carCutColour(d));
+	float scale = CarRow_cutScale(&cg.row, d);
+	CarRowCut p = CarRow_cutCentre(&cg.row, cg.extent, car_n, i, pos, w, h, scale, BAR_DP, cg.body_w / 2, sel_top);
+	carCutAt(dst, i, w, h, cg.row.left ? 0 : cg.row.slot.g.h, p.cx, p.cy, scale, p.alpha, carCutColour(d));
 }
 
 ///////////////////////////////////////

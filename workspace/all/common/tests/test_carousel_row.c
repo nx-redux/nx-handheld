@@ -164,6 +164,50 @@ static void cut_out(void) {
 	assert(CarRow_cutReach(&c, NULL, 0, body[1]) == CAR_REACH_MIN);
 }
 
+static bool cut_is(CarRowCut p, float cx, float cy, float alpha) {
+	return near(p.cx, cx) && near(p.cy, cy) && near(p.alpha, alpha);
+}
+
+// The Brick Pro's 3D box row (pictures of shapes 1, 0.75 and 1.33): a cut-out's scale, centre and alpha, centred (the
+// body's middle 286.72 dp, the selected slot's top 20 dp in the box) and left-anchored.
+static void cut_centre(void) {
+	const float aspect[3] = {1, 0.75f, 1.33f};
+	float extent[3], h[3];
+	CarRowGeo c = placed(1, CAROUSEL_ART_BOX3D, false, false);
+	for (int i = 0; i < 3; i++)
+		CarRow_cutSize(&c, aspect[i], &extent[i], &h[i]);
+	c.reach = CarRow_cutReach(&c, extent, 3, body[1]);
+	// the selection: full size, in the middle, its slot's centre 97.5 dp under the slot's top
+	assert(near(CarRow_cutScale(&c, 0), 1));
+	assert(cut_is(CarRow_cutCentre(&c, extent, 3, 1, 1, extent[1], h[1], 1, BAR, 286.72f, 20), 286.72f, 156.7f, 1));
+	// a step right: 0.75, half its width, the gap (240/17) and half the side item's out, its centre on the drop line
+	assert(near(CarRow_cutScale(&c, 1), 0.75f));
+	assert(cut_is(CarRow_cutCentre(&c, extent, 3, 2, 1, extent[2], h[2], 0.75f, BAR, 286.72f, 20), 438.4747f, 171.325f,
+				  0.5f));
+	// a step and a half left, between two rests: the taper's 0.75 * 0.8^0.5, the receded 0.44
+	float s = CarRow_cutScale(&c, -1.5f);
+	assert(near(s, 0.670820f));
+	assert(cut_is(CarRow_cutCentre(&c, extent, 3, 0, 1.5f, extent[0], h[0], s, BAR, 286.72f, 20), 73.0685f, 171.325f,
+				  0.44f));
+
+	c = placed(1, CAROUSEL_ART_BOX3D, true, false);
+	for (int i = 0; i < 3; i++)
+		CarRow_cutSize(&c, aspect[i], &extent[i], &h[i]);
+	c.reach = CarRow_cutReach(&c, extent, 3, body[1]);
+	// the selection at the row's left (20 dp), standing on the selection's bottom; the body's middle and the slot's top
+	// are a centred row's only
+	assert(near(CarRow_cutScale(&c, 0), 1));
+	assert(cut_is(CarRow_cutCentre(&c, extent, 3, 1, 1, extent[1], h[1], 1, BAR, 0, 0), 127.8044f, 215.04f, 1));
+	// a step right: past the selection and the first gap (16), at the side scale 0.555, half faded
+	assert(near(CarRow_cutScale(&c, 1), 0.555f));
+	assert(cut_is(CarRow_cutCentre(&c, extent, 3, 2, 1, extent[2], h[2], 0.555f, BAR, 0, 0), 331.1736f, 298.9560f,
+				  0.5f));
+	// half a step left, between two rests: halfway to the side scale and alpha
+	s = CarRow_cutScale(&c, -0.5f);
+	assert(near(s, 0.7775f));
+	assert(cut_is(CarRow_cutCentre(&c, extent, 3, 0, 0.5f, extent[0], h[0], s, BAR, 0, 0), 45.8976f, 247.3168f, 0.75f));
+}
+
 // The caption: centred from its top; left-anchored under the row (wide cards) or beside the selection, ending on the
 // side items.
 static void caption_rect(void) {
@@ -181,6 +225,7 @@ int main(void) {
 	place();
 	card_rect();
 	cut_out();
+	cut_centre();
 	caption_rect();
 	printf("test_carousel_row: all passed\n");
 	return 0;
