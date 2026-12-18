@@ -26,6 +26,8 @@
 #define HOMEGRID_WIDE_UNITS 4						// a landscape tile, and Continue on both
 #define HOMEGRID_MIN_WIDE_ACROSS 2					// landscape tiles across at least, so a narrow grid still pairs them
 #define HOMEGRID_MAX 32								// Continue, two cards, 16 pins and three shelves of 4 fit
+#define HOMEGRID_SCROLL_MS 320						// the page's scroll to a new row (UI_easeStandard)
+#define HOMEGRID_LOOK_MS 120						// a tile's look crossfading to its new grey level, the ring with it
 
 typedef struct {
 	int screen_w, screen_h;
@@ -35,7 +37,19 @@ typedef struct {
 	int bottom_row; // the bottom row's height; 0 when it is dropped
 	bool two_line;	// the name over its reason (UILayout_profile small_screen)
 	bool landscape; // Art type Landscape
+	bool no_name;	// nothing on the name line: its rows and pad 0, the first row the ring's room under the top row
 } HomeGridFrame;
+
+// The frame's unit grid, bands and view: what Home's Grid and the game lists' Grid share (fields as HomeGrid's).
+typedef struct {
+	int cols;
+	float unit, gap;
+	float name_top, name_row, reason_row, name_foot;
+	float top;
+	float view_top, view_bottom;
+	float tile_h, pitch;
+	float fade, ring_out;
+} HomeGridBands;
 
 typedef struct {
 	HomeTileKind kind; // CONTINUE (or Pick a game), MONTH, MOST, GAME (a pin), SHELF
@@ -65,8 +79,14 @@ typedef enum { HOMEGRID_STAY,
 // Continue 4; the cards and games 2, or 4 when landscape.
 int HomeGrid_units(HomeTileKind kind, bool landscape);
 // Units (the most even columns, 4 at least, whose unit is >= 56 dp; landscape: max(2, ceil(cols / 4)) * 4 columns
-// over the same width), the frame's bands, items packed in order (an item that doesn't fit the row's rest starts the
-// next), scroll_end. n is clamped to HOMEGRID_MAX.
+// over the same width), the name line's bands and the view between the top and bottom rows.
+void HomeGrid_frame(const HomeGridFrame* f, HomeGridBands* out);
+// The scroll that ends the last of `rows` rows, its ring too, clear of the bottom fade; 0 when they all fit.
+float HomeGrid_endFor(const HomeGridBands* b, int rows);
+// Row 0 (and before it): 0. Else the row centred in the view, clamped to [0, end].
+float HomeGrid_rowScroll(const HomeGridBands* b, int row, float end);
+// HomeGrid_frame's units and bands, items packed in order (an item that doesn't fit the row's rest starts the next),
+// scroll_end. n is clamped to HOMEGRID_MAX.
 void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, HomeGrid* out);
 // The item of `row` whose centre x is nearest x (within 0.5 px a tie, to the left one); -1 for no such row.
 int HomeGrid_nearestInRow(const HomeGrid* g, int row, float x);

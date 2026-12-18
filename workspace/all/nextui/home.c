@@ -76,7 +76,6 @@
 #include "ui_layout_profile.h"
 #include "view_common.h"
 
-#define SCROLL_MS 320			   // page scroll, UI_easeStandard
 #define HOME_PIC_OWNER 0x7FFFFFFFu // Home's Carousel as the Backdrop picture's owner (a list's serial counts up from 1)
 
 ///////////////////////////////////////
@@ -291,7 +290,7 @@ float currentPos(void) {
 float currentScroll(void) {
 	if (!scroll_tw.active)
 		return scroll_to;
-	return scroll_from + (scroll_to - scroll_from) * UI_easeStandard(tweenProgress(&scroll_tw, SCROLL_MS));
+	return scroll_from + (scroll_to - scroll_from) * UI_easeStandard(tweenProgress(&scroll_tw, HOMEGRID_SCROLL_MS));
 }
 
 ///////////////////////////////////////
@@ -1363,7 +1362,7 @@ bool Home_animating(void) {
 		CarSlide_to(&home_slide, home_slide.to, true);
 		return false;
 	}
-	bool a = tweenTick(&scroll_tw, SCROLL_MS);
+	bool a = tweenTick(&scroll_tw, HOMEGRID_SCROLL_MS);
 	bool b = tweenTick(&sel_tw, SEL_MS);
 	bool c = CarSlide_tick(&home_slide);
 	if (a && !scroll_tw.active)
