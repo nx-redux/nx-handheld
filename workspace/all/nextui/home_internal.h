@@ -10,6 +10,7 @@
 
 #include "carousel_draw.h"
 #include "carousel_place.h"
+#include "carousel_prefetch.h"
 #include "defines.h"
 #include "gameinfo.h"
 #include "home_bar.h"
@@ -199,7 +200,7 @@ extern CarGlide home_car_glide;
 extern float car_aspect[HOMECAR_MAX];
 extern CarFrame car_frame;
 extern CarCaptionWait car_cap_wait;
-extern int warm_nfailed;
+extern CarWarm car_warm;
 extern CarPrefetch car_pf;
 void carSurfacesFree(void);
 int carBodyH(SDL_Surface* dst);

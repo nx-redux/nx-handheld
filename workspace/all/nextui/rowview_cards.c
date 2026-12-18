@@ -16,6 +16,7 @@
 #include "carousel_caption.h"
 #include "carousel_draw.h"
 #include "carousel_place.h"
+#include "carousel_prefetch.h"
 #include "carousel_row.h"
 #include "cutout_place.h"
 #include "gameinfo.h"
@@ -60,18 +61,6 @@ static int gameSegments(Entry* e, InfoSeg segs[3]) {
 	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
 							 info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
 							 info.has_ra ? info.next : NULL, true, segs);
-}
-
-// A caption made ahead, then its texture as a job of its own (sprite mode): the two together rarely fit what's left of
-// a frame. Returns false when the texture didn't fit (the caller stops for this frame; a later one finds the caption
-// kept and uploads it).
-static bool captionTexture(SDL_Surface* c, Uint32 deadline) {
-	if (!c || !RowView_gameSprites() || c->userdata)
-		return true;
-	if (!RowView_jobFits(deadline, PF_JOB_ITEM))
-		return false;
-	PLAT_textureForSurface(c);
-	return true;
 }
 
 bool RowView_captionStale(void) {
@@ -150,20 +139,16 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 	out->over[0] = '\0';
 	if (overLineShown())
 		HomeName_console(e->path, ROMS_PATH, out->over, sizeof(out->over));
-	int screen_w = g->cx * 2;
-	bool beside = c->left && !c->lp.under;
 	out->spec = (CarCaptionSpec){
 		.path = e->path,
 		.over = out->over,
 		.name = View_displayName(e),
-		.name_lines = beside ? c->lp.name_lines : 1,
 		.rows = &out->rows,
 		.name_dp = c->text.name_dp,
 		.info_dp = c->text.info_dp,
-		.w = beside ? screen_w - View_dpPx(NX_EDGE_DP) - View_dpPx(beside_left) : screen_w - 2 * View_dpPx(NX_EDGE_DP),
-		.align = c->left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE,
 		.shadow = pictureRow(), // readable over the Backdrop picture
 	};
+	CarDraw_gameCaptionTail(&out->spec, c, g->cx * 2, beside_left, false, false, 0);
 }
 
 // The overlays a game card's picture takes as sprites, made at the selected card's size: the GPU scales them with
@@ -449,9 +434,14 @@ void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 			return; // else its composed title
 	}
 	bool two = cardTwoLooks(g, e, k, greys);
-	prefetchTexture(cardTile(g, e, k, !two, greys), sprites);
-	if (two)
-		prefetchTexture(cardTile(g, e, k, true, greys), sprites);
+	SDL_Surface* tile = cardTile(g, e, k, !two, greys);
+	if (sprites)
+		CarWarm_texture(NULL, tile, 0);
+	if (two) {
+		tile = cardTile(g, e, k, true, greys);
+		if (sprites)
+			CarWarm_texture(NULL, tile, 0);
+	}
 }
 
 // What the next step in either direction shows first (cards and cut-outs): the selection's own caption when an older
@@ -459,37 +449,32 @@ void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 // Builds until done or the deadline; true when it stopped with more to build.
 bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 	bool skipped = false;
-	// the selection's own caption first when the frame showed an older one of it
+	bool sprites = RowView_gameSprites();
+	// each caption's room is asked for first, a kept one's too: a step this close to the next frame leaves the captions
+	// to a roomier one. The selection's own caption first when the frame showed an older one of it.
 	if (cap_wait.refresh && screen && sel >= 0 && sel < n) {
-		if (!RowView_jobFits(deadline, PF_JOB_CAPTION))
+		if (!CarJob_fits(deadline, CAR_JOB_CAPTION))
 			return true;
-		Uint32 t0 = SDL_GetTicks();
 		Entry* e = top->entries->items[sel];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(sel, e), false, besideLeft(g, sel), &cc);
-		int h;
-		SDL_Surface* c = CarDraw_caption(&cc.spec, &h);
-		RowView_jobDone(PF_JOB_CAPTION, t0);
+		bool done = CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL);
 		RowView_captionRefreshed();
-		if (!captionTexture(c, deadline))
+		if (!done)
 			return true;
 	}
 	for (int di = 1; screen && di >= -1; di -= 2) {
 		int i = sel + di;
 		if (i < 0 || i >= n)
 			continue;
-		if (!RowView_jobFits(deadline, PF_JOB_CAPTION)) {
+		if (!CarJob_fits(deadline, CAR_JOB_CAPTION)) {
 			skipped = true; // the cards still get their turn: the caption waits for a roomier frame
 			break;
 		}
-		Uint32 t0 = SDL_GetTicks();
 		Entry* e = top->entries->items[i];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(i, e), false, besideLeft(g, i), &cc);
-		int h;
-		SDL_Surface* c = CarDraw_caption(&cc.spec, &h);
-		RowView_jobDone(PF_JOB_CAPTION, t0);
-		if (!captionTexture(c, deadline)) {
+		if (!CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL)) {
 			skipped = true;
 			break;
 		}
@@ -512,7 +497,7 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		int i = jobs[j];
 		if (i < 0 || i >= n)
 			continue;
-		if (!RowView_jobFits(deadline, PF_JOB_ITEM))
+		if (!CarJob_fits(deadline, CAR_JOB_ITEM))
 			return true;
 		Uint32 t0 = SDL_GetTicks();
 		Entry* e = top->entries->items[i];
@@ -520,7 +505,7 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 			prefetchCut(g, i, sel, e, kindFor(i, e));
 		else
 			prefetchCard(g, e, kindFor(i, e));
-		RowView_jobDone(PF_JOB_ITEM, t0);
+		CarJob_done(CAR_JOB_ITEM, t0);
 	}
 	return skipped;
 }
@@ -570,14 +555,11 @@ static void stackCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool r
 		.path = e->path,
 		.over = out->over,
 		.name = View_displayName(e),
-		.name_lines = STACK_CAPTION_NAME_LINES,
 		.rows = &out->rows,
 		.name_dp = t.name_dp,
 		.info_dp = t.info_dp,
-		.w = w,
-		.align = right ? CAR_ALIGN_END : CAR_ALIGN_START,
-		.shadow = g->car.cut,
 	};
+	CarDraw_gameCaptionTail(&out->spec, &g->car, g->cx * 2, 0, true, right, w);
 }
 
 void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
@@ -598,11 +580,7 @@ void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, Til
 }
 
 bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline) {
-	Uint32 t0 = SDL_GetTicks();
 	CardCaption cc;
 	stackCaption(g, e, kind, w, right, &cc);
-	int h;
-	SDL_Surface* c = CarDraw_caption(&cc.spec, &h);
-	RowView_jobDone(PF_JOB_CAPTION, t0);
-	return captionTexture(c, deadline);
+	return CarDraw_prefetchCaption(&cc.spec, RowView_gameSprites(), deadline, NULL);
 }

@@ -10,6 +10,7 @@
 #include "carousel_draw.h"
 #include "carousel_items.h"
 #include "carousel_place.h"
+#include "carousel_prefetch.h"
 #include "carousel_row.h"
 #include "cutout_place.h"
 #include "homeart.h"
@@ -200,9 +201,13 @@ static void cutAhead(const RowGeo* g, int i, Entry* e, TileKind kind, bool stack
 	if (!s)
 		return;
 	bool sprites = RowView_gameSprites();
-	prefetchTexture(s, sprites);
-	if (RowView_gameGreys())
-		prefetchTexture(HomeArt_drained(s, gen, HOMEART_GREY_LEVEL), sprites);
+	if (sprites)
+		CarWarm_texture(NULL, s, 0);
+	if (RowView_gameGreys()) {
+		SDL_Surface* grey = HomeArt_drained(s, gen, HOMEART_GREY_LEVEL);
+		if (sprites)
+			CarWarm_texture(NULL, grey, 0);
+	}
 }
 
 // A picture centred on (cx, cy) at scale and alpha, greying by its saturation sat: its grey copy under the colour one

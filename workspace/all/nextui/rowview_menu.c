@@ -9,6 +9,7 @@
 #include "api.h"
 #include "artloader.h"
 #include "carousel_place.h"
+#include "carousel_prefetch.h"
 #include "collcount.h"
 #include "content.h"
 #include "controller_art.h"
@@ -591,16 +592,22 @@ static void prefetchOne(const RowGeo* g, Entry* e, TileKind k, bool side) {
 			if (m->small)
 				PLAT_textureForSurface(m->small);
 		} else if (!file && !side) { // a logo-less console's name slot (a logo still decoding, or failed, has none)
-			prefetchTexture(slotItem(g, e, k, false), !ContextMenu_isOpen());
+			SDL_Surface* slot = slotItem(g, e, k, false);
+			if (!ContextMenu_isOpen())
+				CarWarm_texture(NULL, slot, 0);
 		}
 	} else {
 		// Collections and Tools draw as GPU sprites outside a context menu (their full slot, scaled by the GPU at rest
 		// too: drawRested): that slot and its texture, not a side copy
 		bool sprites = (g->kind == ROW_BACKDROP_COLL || g->kind == ROW_BACKDROP_TOOL) && !ContextMenu_isOpen();
-		prefetchTexture(slotItem(g, e, k, side && !sprites), sprites);
+		SDL_Surface* slot = slotItem(g, e, k, side && !sprites);
+		if (sprites)
+			CarWarm_texture(NULL, slot, 0);
 	}
 	float top; // its count too, so a step never renders one
-	prefetchTexture(itemCount(g, e, k, &top), !ContextMenu_isOpen());
+	SDL_Surface* count = itemCount(g, e, k, &top);
+	if (!ContextMenu_isOpen())
+		CarWarm_texture(NULL, count, 0);
 }
 
 // Consoles: the logos and controllers within ART_WARM_RADIUS of the selection, queued on the art loader's thread
@@ -730,12 +737,12 @@ bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		int i = sel + jobs[j].di;
 		if (i < 0 || i >= n)
 			continue;
-		if (!RowView_jobFits(deadline, PF_JOB_ITEM))
+		if (!CarJob_fits(deadline, CAR_JOB_ITEM))
 			return true;
 		Uint32 t0 = SDL_GetTicks();
 		Entry* e = top->entries->items[i];
 		prefetchOne(g, e, kindFor(i, e), jobs[j].side);
-		RowView_jobDone(PF_JOB_ITEM, t0);
+		CarJob_done(CAR_JOB_ITEM, t0);
 	}
 	if (g->kind == ROW_BACKDROP_LOGO) { // the neighbours' controllers, which show as soon as a step starts
 		int pad_w, pad_h;
@@ -744,7 +751,7 @@ bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline) {
 			int i = sel + di;
 			if (i < 0 || i >= n)
 				continue;
-			if (RowView_pastDeadline(deadline))
+			if (CarJob_pastDeadline(deadline))
 				return true;
 			Entry* e = top->entries->items[i];
 			RowView_prefetchPad(e, kindFor(i, e), pad_w, pad_h);

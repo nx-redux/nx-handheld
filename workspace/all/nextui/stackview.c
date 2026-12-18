@@ -21,6 +21,7 @@
 #include "ui_message.h"
 
 #include "carousel_draw.h"
+#include "carousel_prefetch.h"
 #include "gamelist.h"
 #include "imgloader.h" // screen
 #include "launcher.h"
@@ -461,7 +462,7 @@ static bool syncList(SDL_Surface* screen, int n, int lastScreen, StackKind kind)
 static bool prefetchGame(StackGeo* sg, int n, int sel, Uint32 deadline) {
 	bool skipped = false;
 	if (RowView_captionStale() && sel >= 0 && sel < n) {
-		if (!RowView_jobFits(deadline, PF_JOB_CAPTION))
+		if (!CarJob_fits(deadline, CAR_JOB_CAPTION))
 			return true;
 		Entry* e = top->entries->items[sel];
 		bool done = RowView_prefetchSideCaption(&sg->g, e, RowView_kindFor(sel, e), sg->cap_w, sg->right, deadline);
@@ -473,7 +474,7 @@ static bool prefetchGame(StackGeo* sg, int n, int sel, Uint32 deadline) {
 		int i = sel + di;
 		if (i < 0 || i >= n)
 			continue;
-		if (!RowView_jobFits(deadline, PF_JOB_CAPTION)) {
+		if (!CarJob_fits(deadline, CAR_JOB_CAPTION)) {
 			skipped = true; // the items still get their turn: the caption waits for a roomier frame
 			break;
 		}
@@ -506,11 +507,11 @@ static bool prefetchGame(StackGeo* sg, int n, int sel, Uint32 deadline) {
 		int i = jobs[j];
 		if (i < 0 || i >= n)
 			continue;
-		if (!RowView_jobFits(deadline, PF_JOB_ITEM))
+		if (!CarJob_fits(deadline, CAR_JOB_ITEM))
 			return true;
 		Uint32 t0 = SDL_GetTicks();
 		RowView_prefetchStackItem(&sg->g, i);
-		RowView_jobDone(PF_JOB_ITEM, t0);
+		CarJob_done(CAR_JOB_ITEM, t0);
 	}
 	return skipped;
 }
@@ -523,7 +524,7 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 		int di;
 		bool side;
 	} jobs[] = {{1, false}, {-1, false}, {2, true}, {-2, true}, {3, true}, {-3, true}, {4, true}, {-4, true}};
-	if (RowView_pastDeadline(deadline)) // the ranges below ask for logos' shapes, which can take a decoded logo
+	if (CarJob_pastDeadline(deadline)) // the ranges below ask for logos' shapes, which can take a decoded logo
 		return true;
 	int f[2], l[2]; // the items in view a step up (0) and a step down (1)
 	for (int dir = 0; dir < 2; dir++) {
@@ -537,12 +538,12 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 			continue;
 		if (jobs[j].side && (i < f[dir] || i > l[dir]))
 			continue;
-		if (!RowView_jobFits(deadline, PF_JOB_ITEM))
+		if (!CarJob_fits(deadline, CAR_JOB_ITEM))
 			return true;
 		Uint32 t0 = SDL_GetTicks();
 		Entry* e = top->entries->items[i];
 		RowView_prefetchItem(&sg->g, e, RowView_kindFor(i, e), jobs[j].side);
-		RowView_jobDone(PF_JOB_ITEM, t0);
+		CarJob_done(CAR_JOB_ITEM, t0);
 	}
 	// the neighbours' controllers, which show as soon as a step starts
 	CutPadBox box = Cut_padBox(sg->ss.item_h);
@@ -551,7 +552,7 @@ static bool prefetchItems(const StackGeo* sg, int n, int sel, Uint32 deadline) {
 		int i = sel + di;
 		if (i < 0 || i >= n)
 			continue;
-		if (RowView_pastDeadline(deadline))
+		if (CarJob_pastDeadline(deadline))
 			return true;
 		Entry* e = top->entries->items[i];
 		RowView_prefetchPad(e, RowView_kindFor(i, e), Stack_round(box.w * pd), Stack_round(box.h * pd));
@@ -715,7 +716,7 @@ bool StackView_prefetchStep(Uint32 deadline) {
 	}
 	// as the row's (RowView_prefetchStep): not while the picture is busy, nor through the first part of a single
 	// step's slide; a held D-pad's retargeted slide builds for its target
-	if (RowView_prefetchBlocked() || (slide_tw.active && !slide_retargeted && slideProgress() < PREFETCH_SLIDE_SHARE))
+	if (RowView_prefetchBlocked() || (slide_tw.active && !slide_retargeted && slideProgress() < CAR_PREFETCH_SLIDE_SHARE))
 		return true;
 	if (gameStack(pf.sg.kind) ? prefetchGame(&pf.sg, pf.n, pf.sel, deadline)
 							  : prefetchItems(&pf.sg, pf.n, pf.sel, deadline))

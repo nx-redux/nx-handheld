@@ -21,7 +21,6 @@ extern SDL_Color mark_tint;
 extern SDL_Surface* stretch_scratch;
 SDL_Surface* newSurface(int w, int h, bool white_ground);
 void overRect(SDL_Surface* s, int x, int y, int w, int h, Uint8 grey, Uint8 alpha);
-void prefetchTexture(SDL_Surface* s, bool sprites);
 Uint8 spriteAlpha(int a);
 void surfaceSprite(SDL_Surface* screen, SDL_Surface* s, const SDL_Rect* src, SDL_Rect r, int a);
 void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, Uint8 c);

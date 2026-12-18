@@ -80,8 +80,8 @@ void RowView_prefetchStackItem(const RowGeo* g, int i);
 // against the column's end), centred on cy and kept inside the body (body_top, body_h). One cached surface.
 void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
 							 int body_top, int body_h, bool right);
-// The same caption made ahead (stackview's prefetch), then (sprite mode) its texture if that still fits before the
-// deadline: false when it didn't (stop for this frame).
+// The same caption made ahead (stackview's prefetch), then in sprite mode its texture (CarDraw_prefetchCaption, no
+// failed list): false when either did not fit before the deadline.
 bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline);
 
 // The Consoles tab's controller art (Layouts > Consoles background): console e's pad fitted in box_w x box_h px,

@@ -1423,7 +1423,7 @@ static void gridSetFocus(int i, bool from_bar) {
 static void setCarFocus(int i) {
 	if (i != car_sel) {
 		car_retargeted = slide_tw.active && tweenProgress(&slide_tw, slide_ms) < 1.0f;
-		warm_nfailed = 0; // moved: a texture that failed may be made now
+		CarWarm_reset(&car_warm, (Uint32)i); // moved: a texture that failed may be made now
 		pos_from = currentPos();
 		pos_to = (float)i;
 		slide_ms = SLIDE_MS;

@@ -104,12 +104,6 @@ void RowView_beginSprites(bool on) {
 	}
 }
 
-// A surface built ahead, and in sprite mode its texture too (between frames, not in the frame that first shows it)
-void prefetchTexture(SDL_Surface* s, bool sprites) {
-	if (s && sprites)
-		PLAT_textureForSurface(s);
-}
-
 // A sprite's alpha: a, clamped to 0..255
 Uint8 spriteAlpha(int a) {
 	return (Uint8)(a <= 0 ? 0 : a > 255 ? 255

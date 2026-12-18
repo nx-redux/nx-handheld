@@ -2,11 +2,13 @@
 #define CAROUSEL_DRAW_H
 
 // The Carousel's drawing pieces every Carousel shares (the game lists' row first): its text's line heights, its
-// caption composed once into a surface, a sprite frame's upload cap, a game card's ink edge, the side edge fades, the
-// 1-px fade strips and the black texture its sprites stretch, and the two eases that run beside a row's slide (a card
-// lighting up as the selection reaches it, the caption's glide to a new height).
+// caption composed once into a surface (its spec's shared tail, and made ahead between frames), a sprite frame's
+// upload cap, a game card's ink edge, the side edge fades, the 1-px fade strips and the black texture its sprites
+// stretch, and the two eases that run beside a row's slide (a card lighting up as the selection reaches it, the
+// caption's glide to a new height).
 
 #include "carousel_caption.h"
+#include "carousel_prefetch.h" // CarWarm
 #include "carousel_row.h"
 #include "sdl.h"
 #include "view_common.h" // Tween
@@ -40,6 +42,18 @@ SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h);
 bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look);
 // The caption's height (dp) for a spec, as laid out (no surface): the reserve and the glide's target.
 float CarDraw_captionH(const CarCaptionSpec* c);
+// c's caption made ahead (a kept one costs nothing), then in sprite mode its texture as a job of its own: the two
+// together rarely fit what's left of a frame. False when either did not fit before the deadline (the caller decides
+// whether to skip on or stop; a later step finds the caption kept and uploads it). warm: the texture through it
+// (CarWarm_texture); NULL: made when an upload's cost still fits, with no failed list and no job accounting.
+bool CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 deadline, CarWarm* warm);
+// The spec tail every game caption shares, on c's row (screen_w px wide): across, its width under the row or beside a
+// left-anchored selection from beside_left (dp) to the screen's edge inset, the name's lines and the alignment; stood
+// on end (vertical), the stack's caption column stack_w px wide, STACK_CAPTION_NAME_LINES, the text against the stack
+// (right: the column's end) and a shadow beside cut-outs (their pictures have no card ground under the caption's
+// side). Across, the shadow stays the caller's.
+void CarDraw_gameCaptionTail(CarCaptionSpec* out, const CarRowGeo* c, int screen_w, float beside_left, bool vertical,
+							 bool right, int stack_w);
 
 // The selection's caption in a sprite frame. A kept caption of the same game and look whose rows are older (its play
 // time or trophies landed after the selection did) stands in for up to CAR_CAPTION_STALE_MS while the frames between

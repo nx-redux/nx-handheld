@@ -18,6 +18,7 @@
 #include "carousel_draw.h"
 #include "carousel_items.h"
 #include "carousel_picture.h"
+#include "carousel_prefetch.h"
 #include "carousel_place.h"
 #include "carousel_row.h"
 #include "cutout_place.h"
@@ -29,7 +30,6 @@
 #include "homeart.h"
 #include "imgloader.h" // screen
 #include "menustyle_model.h"
-#include "rowview.h"
 #include "stack_model.h"
 #include "stackview.h"
 #include "tiles.h"
@@ -38,12 +38,6 @@
 #include "ui_layout_profile.h"
 #include "ui_scale.h"
 #include "view_common.h"
-
-// A place on the screen (dp) as px, rounded half up and cast toward zero: a place can lie above the screen's top (the
-// caption's glide shifts the centred row), where View_dpPx's floor would land it a pixel higher. Sizes take View_dpPx.
-static int placePx(float dp) {
-	return (int)(dp * pxPerDp() + 0.5f);
-}
 
 ///////////////////////////////////////
 // The Carousel row
@@ -389,10 +383,10 @@ static const char* carPath(int i) {
 	return e ? e->path : NULL;
 }
 
-// Game i's box art (pic->drawn the kind found) or NULL (the placeholder case; pic->loading: none yet, nothing drawn).
-// Its shape is noted as it becomes known.
-static SDL_Surface* carBoxart(int i, CutPic* pic) {
-	SDL_Surface* s = CarArt_cutPicture(carPath(i), cg.row.art, cg.full_w, cg.full_h, pic);
+// Game i's box art (path: its carPath; pic->drawn the kind found) or NULL (the placeholder case; pic->loading: none
+// yet, nothing drawn). Its shape is noted as it becomes known.
+static SDL_Surface* carBoxart(int i, const char* path, CutPic* pic) {
+	SDL_Surface* s = CarArt_cutPicture(path, cg.row.art, cg.full_w, cg.full_h, pic);
 	if (pic->aspect > 0)
 		car_aspect[i] = pic->aspect;
 	return s;
@@ -433,8 +427,10 @@ static void carCutAt(SDL_Surface* dst, int i, float w, float h, float floor_h, f
 	}
 	CutPic pic;
 	CutLook look;
-	SDL_Surface* s = carBoxart(i, &pic);
-	if (!CarItems_cutLook(s, &pic, carPath(i), w, h, View_dpPx(carCaseRoomW(w)), floor_h, scale, &look))
+	const char* path = carPath(i);
+	SDL_Surface* s = carBoxart(i, path, &pic);
+	int room = !s && !pic.loading ? View_dpPx(carCaseRoomW(w)) : 0; // only the placeholder case fills it
+	if (!CarItems_cutLook(s, &pic, path, w, h, room, floor_h, scale, &look))
 		return;
 	int dw = (int)(look.s->w * look.k + 0.5f), dh = (int)(look.s->h * look.k + 0.5f);
 	SDL_Rect r = {(int)(cx * pd + 0.5f) - dw / 2, (int)((cy + look.floor_dy * scale) * pd + 0.5f) - dh / 2, dw, dh};
@@ -528,29 +524,19 @@ static void carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 		out->rows = all;
 	else
 		CarCap_cut(&all, line, nline, cg.row.left ? cg.row.lp.caption_rows : cg.row.rows, &out->rows);
-	bool beside = cg.row.left && !cg.row.lp.under;
-	int w = beside ? screen_w - View_dpPx(NX_EDGE_DP) - placePx(beside_left) : screen_w - 2 * View_dpPx(NX_EDGE_DP);
-	int name_lines = beside ? cg.row.lp.name_lines : 1;
-	CarAlign align = cg.row.left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE;
-	if (cg.vert) {
-		float pd = pxPerDp();
-		w = Stack_round((cg.body_w - cg.sg.cap_right) * pd) - Stack_round(cg.sg.cap_x * pd);
-		name_lines = STACK_CAPTION_NAME_LINES;
-		align = cg.right ? CAR_ALIGN_END : CAR_ALIGN_START;
-	}
 	out->spec = (CarCaptionSpec){
 		.path = path ? path : out->name,
 		.over = out->over,
 		.over_room = CFG_getHomeTitleConsole(), // the name stays put on the cards with no console
 		.name = out->name,
-		.name_lines = name_lines,
 		.rows = &out->rows,
 		.name_dp = cg.row.text.name_dp,
 		.info_dp = cg.row.text.info_dp,
-		.w = w,
-		.align = align,
-		.shadow = cg.vert ? cg.row.cut : carPictureFor(i), // readable over the Backdrop picture
+		.shadow = carPictureFor(i), // readable over the Backdrop picture
 	};
+	float pd = pxPerDp();
+	int stack_w = cg.vert ? Stack_round((cg.body_w - cg.sg.cap_right) * pd) - Stack_round(cg.sg.cap_x * pd) : 0;
+	CarDraw_gameCaptionTail(&out->spec, &cg.row, screen_w, beside_left, cg.vert, cg.right, stack_w);
 }
 
 // The caption at its place: centred from top (dp in the box), left-anchored under the row or beside the selection
@@ -569,18 +555,8 @@ static void carDrawCaption(SDL_Surface* dst, CarCaption* cc, float top, float be
 ///////////////////////////////////////
 // The Carousel: drawing, building ahead
 
-// Textures made ahead (Home_prefetchStep) that the GPU refused: skipped until the selection moves (each gets its own
-// when drawn), so one that keeps failing doesn't keep the building going.
-#define WARM_FAILED_MAX 8
-static SDL_Surface* warm_failed[WARM_FAILED_MAX];
-int warm_nfailed = 0;
-
-static bool warmFailed(SDL_Surface* s) {
-	for (int i = 0; i < warm_nfailed; i++)
-		if (warm_failed[i] == s)
-			return true;
-	return false;
-}
+// Textures made ahead (Home_prefetchStep) that the GPU refused: skipped until the selection moves.
+CarWarm car_warm = {0};
 
 // Item i's surfaces a slide may draw: a game's picture and its grey copy (or its title card's looks), Home's card's
 // looks.
@@ -601,12 +577,13 @@ static int carItemLooks(int i, SDL_Surface* out[4]) {
 	}
 	if (cg.row.cut) {
 		CutPic pic;
-		SDL_Surface* s = carBoxart(i, &pic);
+		const char* path = carPath(i);
+		SDL_Surface* s = carBoxart(i, path, &pic);
 		unsigned gen = pic.gen;
 		if (!s && !pic.loading) { // its placeholder case
 			float w, h;
 			carCutSize(i, &w, &h);
-			s = CarItems_cutCase(carPath(i), View_dpPx(carCaseRoomW(w)), h, &gen);
+			s = CarItems_cutCase(path, View_dpPx(carCaseRoomW(w)), h, &gen);
 		}
 		if (s) {
 			out[n++] = s;
@@ -640,7 +617,7 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 		for (int i = *first; i <= *last; i++) {
 			CutPic pic;
 			if (carCutInView(i, pos) && !carIsCard(i))
-				carBoxart(i, &pic);
+				carBoxart(i, carPath(i), &pic);
 		}
 		carCutLayout();
 	}
@@ -734,7 +711,7 @@ static void carStackLayout(float pos, int* first, int* last) {
 	for (int i = *first; i <= *last; i++) {
 		CutPic pic;
 		if (!carIsCard(i))
-			carBoxart(i, &pic);
+			carBoxart(i, carPath(i), &pic);
 	}
 	carStackHeights();
 	carStackRange(pos, first, last);
@@ -845,49 +822,25 @@ void carRender(SDL_Surface* dst) {
 	car_pf = (CarPrefetch){car_frame.sprites, car_sel, car_n, dst->w, first, last};
 }
 
-// s's texture made ahead, a job of its own; false when it didn't fit before the deadline. One the GPU refuses is
-// remembered (warmFailed) and not tried again until the selection moves.
-static bool carPrefetchTexture(SDL_Surface* s, Uint32 deadline) {
-	if (!s || s->userdata || warm_nfailed >= WARM_FAILED_MAX || warmFailed(s))
-		return true;
-	if (!RowView_jobFits(deadline, PF_JOB_ITEM))
-		return false;
-	Uint32 t0 = SDL_GetTicks();
-	if (!PLAT_textureForSurface(s))
-		warm_failed[warm_nfailed++] = s;
-	RowView_jobDone(PF_JOB_ITEM, t0);
-	return true;
-}
-
-// Item i's caption made ahead (ahead: a neighbour's, its game info asked behind the selection's), then its texture;
-// false when it stopped at the deadline.
+// Item i's caption made ahead (ahead: a neighbour's, its game info asked behind the selection's), then its texture
+// (armed in sprite frames only); false when it stopped at the deadline.
 static bool carPrefetchCaption(int i, bool ahead, Uint32 deadline) {
 	CarCaption cc;
 	carCaption(i, carBesideLeft(i), car_pf.screen_w, ahead, &cc);
-	SDL_Surface* s = NULL;
-	int h;
-	Uint32 look;
-	if (!CarDraw_captionKept(&cc.spec, &s, &h, &look)) {
-		if (!RowView_jobFits(deadline, PF_JOB_CAPTION))
-			return false;
-		Uint32 t0 = SDL_GetTicks();
-		s = CarDraw_caption(&cc.spec, &h);
-		RowView_jobDone(PF_JOB_CAPTION, t0);
-	}
-	return carPrefetchTexture(s, deadline);
+	return CarDraw_prefetchCaption(&cc.spec, true, deadline, &car_warm);
 }
 
 // Item i's looks made ahead (carItemLooks: its pictures asked for, its grey copy and Home's cards composed), then their
 // textures; false when it stopped at the deadline.
 static bool carPrefetchItem(int i, Uint32 deadline) {
-	if (!RowView_jobFits(deadline, PF_JOB_ITEM))
+	if (!CarJob_fits(deadline, CAR_JOB_ITEM))
 		return false;
 	Uint32 t0 = SDL_GetTicks();
 	SDL_Surface* looks[4];
 	int n = carItemLooks(i, looks);
-	RowView_jobDone(PF_JOB_ITEM, t0);
+	CarJob_done(CAR_JOB_ITEM, t0);
 	for (int k = 0; k < n; k++)
-		if (!carPrefetchTexture(looks[k], deadline))
+		if (!CarWarm_texture(&car_warm, looks[k], deadline))
 			return false;
 	return true;
 }
@@ -924,7 +877,7 @@ bool Home_prefetchStep(Uint32 deadline) {
 		return false;
 	}
 	// not through the first part of a single step's slide (a held D-pad's retargets build the target's neighbours)
-	if (slide_tw.active && !car_retargeted && tweenProgress(&slide_tw, slide_ms) < PREFETCH_SLIDE_SHARE)
+	if (slide_tw.active && !car_retargeted && tweenProgress(&slide_tw, slide_ms) < CAR_PREFETCH_SLIDE_SHARE)
 		return true;
 	int sel = car_pf.sel;
 	// the selection's own caption first when the frame showed an older one of it

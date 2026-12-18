@@ -37,6 +37,7 @@
 #include "carousel_draw.h"
 #include "carousel_picture.h"
 #include "carousel_place.h"
+#include "carousel_prefetch.h"
 #include "gamelist.h"
 #include "home.h"
 #include "imgloader.h" // screen
@@ -362,20 +363,6 @@ bool RowView_exiting(void) {
 	return exit_fade.active;
 }
 
-// a first guess per kind, then what the jobs ahead took (only theirs: a caption made in a frame, under its input and
-// render and the art threads' load, runs up to twice as long and would lock prefetch out)
-static float job_cost_ms[PF_JOB_COUNT] = {5.0f, 3.0f};
-
-bool RowView_jobFits(Uint32 deadline, PrefetchJob job) {
-	return (Sint32)(deadline - SDL_GetTicks()) >= (Sint32)(job_cost_ms[job] + 0.5f);
-}
-
-void RowView_jobDone(PrefetchJob job, Uint32 t0) {
-	Uint32 d = SDL_GetTicks() - t0;
-	if (d >= 1) // built something (a hit costs nothing): a moving average of what they took
-		job_cost_ms[job] = 0.75f * job_cost_ms[job] + 0.25f * d;
-}
-
 bool RowView_prefetchBlocked(void) {
 	return exit_fade.active || (pic_busy && !RowView_gameSprites());
 }
@@ -586,10 +573,10 @@ bool RowView_prefetchStep(Uint32 deadline) {
 		return false;
 	}
 	// not while the picture crossfades or fades out (a build would stall its frames), nor through the first part of a
-	// single step's slide; past PREFETCH_SLIDE_SHARE, or on a held D-pad (its repeats retarget the slide before it
+	// single step's slide; past CAR_PREFETCH_SLIDE_SHARE, or on a held D-pad (its repeats retarget the slide before it
 	// ever gets that far), the target's neighbours are built so the next steps land on cached items
 	if (RowView_prefetchBlocked() ||
-		(slide_tw.active && !slide_retargeted && tweenProgress(&slide_tw, CAR_SLIDE_MS) < PREFETCH_SLIDE_SHARE))
+		(slide_tw.active && !slide_retargeted && tweenProgress(&slide_tw, CAR_SLIDE_MS) < CAR_PREFETCH_SLIDE_SHARE))
 		return true;
 	bool car_row = pf.g.kind == ROW_CAROUSEL || pf.g.kind == ROW_BACKDROP_BOX;
 	if (car_row ? prefetchCards(&pf.g, pf.n, pf.sel, deadline) : prefetchItems(&pf.g, pf.n, pf.sel, deadline))

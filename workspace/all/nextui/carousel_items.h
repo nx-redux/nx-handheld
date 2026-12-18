@@ -35,7 +35,7 @@ typedef struct {
 // A cut-out's look at scale from its picture s as asked for (pic its state), in its place w_dp x h_dp at full size:
 // the picture drawn at its place's width, a wheel on the floor of a slot floor_h_dp tall (0: centred); without one,
 // path's placeholder case in a room room_w_px wide (CarItems_cutCase). False while there is nothing to draw (loading,
-// or the case's plate being made).
+// the case's plate being made, or no game: path NULL and no picture).
 bool CarItems_cutLook(SDL_Surface* s, const CutPic* pic, const char* path, float w_dp, float h_dp, int room_w_px,
 					  float floor_h_dp, float scale, CutLook* out);
 

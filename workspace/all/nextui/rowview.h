@@ -50,20 +50,6 @@ bool RowView_animating(void);
 // builds its own. True while more remains; false once done, or when the row it was for is gone (the next render
 // starts it again).
 bool RowView_prefetchStep(Uint32 deadline);
-// Prefetch (built between frames, never forcing one; Home's Carousel shares the budget): it may run through a single
-// step's slide once the slide is this far through, and stops at the caller's deadline (SDL ticks, wrap-safe).
-#define PREFETCH_SLIDE_SHARE 0.6f
-static inline bool RowView_pastDeadline(Uint32 deadline) {
-	return (Sint32)(SDL_GetTicks() - deadline) >= 0;
-}
-// A job ahead is only started when what it usually costs still fits before the deadline: a caption (its text, ~5-8 ms
-// on the Brick) or a texture upload begun with 2 ms left ran past the next frame's start, a late frame. Costs are
-// learned per kind (RowView_jobDone with the job's start ticks; a cache hit, under a ms, teaches nothing).
-typedef enum { PF_JOB_CAPTION,
-			   PF_JOB_ITEM,
-			   PF_JOB_COUNT } PrefetchJob;
-bool RowView_jobFits(Uint32 deadline, PrefetchJob job);
-void RowView_jobDone(PrefetchJob job, Uint32 t0);
 
 // B out of a game list with the Backdrop picture (menu_transition.h): the outgoing screen, its last picture included,
 // fades to black over 0.35 s, then the list closes. RowView_beginExit starts it when a picture is on screen and

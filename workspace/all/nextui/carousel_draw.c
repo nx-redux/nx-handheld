@@ -11,6 +11,7 @@
 #include "defines.h"
 #include "infoband.h" // InfoBand_blitShadowed
 #include "menuart.h"
+#include "stack_model.h" // STACK_CAPTION_NAME_LINES
 #include "tiles.h"
 #include "ui_accent.h"
 #include "ui_ease.h"
@@ -316,6 +317,43 @@ bool CarDraw_captionOwed(CarCaptionWait* w) {
 	bool r = w->redraw;
 	w->redraw = false;
 	return w->refresh || r;
+}
+
+bool CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 deadline, CarWarm* warm) {
+	SDL_Surface* s = NULL;
+	int h;
+	Uint32 look;
+	if (!CarDraw_captionKept(c, &s, &h, &look)) {
+		if (!CarJob_fits(deadline, CAR_JOB_CAPTION))
+			return false;
+		Uint32 t0 = SDL_GetTicks();
+		s = CarDraw_caption(c, &h);
+		CarJob_done(CAR_JOB_CAPTION, t0);
+	}
+	if (!sprites)
+		return true;
+	if (warm)
+		return CarWarm_texture(warm, s, deadline);
+	if (!s || s->userdata)
+		return true;
+	if (!CarJob_fits(deadline, CAR_JOB_ITEM))
+		return false;
+	return CarWarm_texture(NULL, s, deadline);
+}
+
+void CarDraw_gameCaptionTail(CarCaptionSpec* out, const CarRowGeo* c, int screen_w, float beside_left, bool vertical,
+							 bool right, int stack_w) {
+	if (vertical) {
+		out->w = stack_w;
+		out->name_lines = STACK_CAPTION_NAME_LINES;
+		out->align = right ? CAR_ALIGN_END : CAR_ALIGN_START;
+		out->shadow = c->cut;
+		return;
+	}
+	bool beside = c->left && !c->lp.under;
+	out->w = beside ? screen_w - View_dpPx(NX_EDGE_DP) - View_dpPx(beside_left) : screen_w - 2 * View_dpPx(NX_EDGE_DP);
+	out->name_lines = beside ? c->lp.name_lines : 1;
+	out->align = c->left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE;
 }
 
 void CarFrame_begin(CarFrame* f, bool sprites) {
