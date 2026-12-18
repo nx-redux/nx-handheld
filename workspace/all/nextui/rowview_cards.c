@@ -198,6 +198,8 @@ static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit,
 		gen = HomeArt_lastGen();
 		state = st == HOMEART_READY && pic ? 2 : (st == HOMEART_LOADING ? 1 : 0);
 	}
+	if (state == 1) // still loading: the same lit or not (cardTwoLooks), one cached look
+		lit = true;
 	bool grey = kind == TILE_GAME && state == 2 && greys && !lit; // the unlit look's grey picture
 	SDL_Color ac = lit ? UI_accent() : (SDL_Color){0, 0, 0, 0};
 	SDL_Color ink = lit ? UI_onAccent() : (SDL_Color){0, 0, 0, 0};
@@ -266,8 +268,11 @@ static void cardSprite(SDL_Surface* screen, SDL_Surface* s, SDL_Rect r, int a, U
 static void cardComposed(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit,
 						 bool greys, int a, Uint8 shade) {
 	bool two = cardTwoLooks(g, e, kind, greys);
-	SDL_Surface* plain = !two ? cardTile(g, e, kind, true, greys) : lit < 1.0f ? cardTile(g, e, kind, false, greys)
-																			   : NULL;
+	// a greying card's one look asks for the unlit one while it is mostly unlit: a picture landing since cardTwoLooks
+	// then shows grey, not in colour
+	SDL_Surface* plain = !two		  ? cardTile(g, e, kind, lit >= 0.5f || !greys, greys)
+						 : lit < 1.0f ? cardTile(g, e, kind, false, greys)
+									  : NULL;
 	SDL_Surface* lit_s = two && lit > 0.0f ? cardTile(g, e, kind, true, greys) : NULL;
 	int lit_a = plain ? (int)(lit * 255.0f + 0.5f) : 255;
 	if (rv_frame.sprites) {
@@ -438,7 +443,7 @@ void prefetchCard(const RowGeo* g, Entry* e, TileKind k) {
 			return; // else its composed title
 	}
 	bool two = cardTwoLooks(g, e, k, greys);
-	SDL_Surface* tile = cardTile(g, e, k, !two, greys);
+	SDL_Surface* tile = cardTile(g, e, k, !two && !greys, greys);
 	if (sprites)
 		CarWarm_texture(NULL, tile, 0);
 	if (two) {
