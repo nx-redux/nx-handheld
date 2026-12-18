@@ -37,15 +37,12 @@ InfoBandLayout InfoBand_rowLayout(int screen_h, int bar_h, int line_h);
 // rather than lose a row to a pixel-level shortfall (it grows as needed otherwise). Returns n.
 int InfoBand_listFit(int slot, int pitch, int* row_h);
 
-// The hint glyphs' transparent margin above their ink, in px: none. The nav_*.png glyphs (SYSTEM/res, one set per FIXED_SCALE)
-// are cropped to their discs and labels, with ink on their first row, and drawn BUTTON_SIZE tall (no centring offset).
-#define INFOBAND_HINT_GLYPH_INK_MARGIN 0
-
 // The hint bar's ink top, what the band may overlap without touching a hint: from the bar's top edge (bar_h tall) to
-// the top of its glyphs' drawn ink.
-// The bar centres its icon_h icons (UI_hintBarIconOffset, shared with UI_renderButtonHintBarEx and
-// UI_buttonHintIconTop: SCALE1(BUTTON_MARGIN) above them), plus the glyph art's own margin. 18 px at 3x, 12 px at 2x.
-int InfoBand_hintInkTop(int bar_h, int icon_h);
+// the top of its glyphs' drawn ink. The bar centres its icon_h slot (UI_hintBarIconOffset, shared with
+// UI_renderButtonHintBarEx and UI_buttonHintIconTop: SCALE1(BUTTON_MARGIN) above it), and GFX_blitButton centres
+// its ink_h glyphs in the slot (the nav_*.png art is cropped to its ink, HINT_DISC_DP tall; a label's ink sits
+// lower). 27 px on the Brick (18 + (48 - 29) / 2).
+int InfoBand_hintInkTop(int bar_h, int icon_h, int ink_h);
 
 // How far the band's bottom reaches into the hint bar: min(max (12 dp), the bar's ink top), the ink top being the y
 // distance from the bar's top edge to the top of its glyphs' drawn ink (InfoBand_hintInkTop).

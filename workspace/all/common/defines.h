@@ -106,7 +106,6 @@
 #define PILL_SIZE 30
 #define BUTTON_SIZE 16
 #define BUTTON_MARGIN 6
-#define BUTTON_TEXT_GAP 3
 #define BUTTON_PADDING 10
 #define SETTINGS_SIZE 4
 #define SETTINGS_WIDTH 80
@@ -168,6 +167,22 @@ enum {
 // captions, the Minimal's names, the game lists' page titles (a List's rows, title, hints and tab labels start at
 // UI_listTextX, the same margin)
 #define NX_MENU_GUTTER_DP NX_EDGE_DP
+// The bottom button hints (GFX_blitButton): the same physical size on every device, smaller and dimmer than the page's
+// own text so the selection is what stands out. A hint is an 18 dp glyph box, its disc the middle 3/4 (13.5 dp, room
+// of 2.25 dp round it), then its label at 0.6 of the box, 3 dp past the box; 18 dp between two hints' boxes. The disc
+// is drawn from its edge (no room before the first one, so it sits on the page's text edge), the box's room going into
+// the gaps instead. The row keeps BAR_HEIGHT and its BUTTON_SIZE slot, each hint centred in it.
+#define HINT_BOX_DP 18.0f
+#define HINT_DISC_DP (HINT_BOX_DP * 0.75f)
+#define HINT_ROOM_DP ((HINT_BOX_DP - HINT_DISC_DP) / 2)
+#define HINT_LABEL_DP (HINT_BOX_DP * 0.6f)
+#define HINT_LABEL_GAP_DP (HINT_ROOM_DP + 3.0f) // the disc to its label
+#define HINT_GAP_DP (HINT_ROOM_DP + 18.0f)		// a label to the next hint's disc
+#define HINT_BADGE_DP (HINT_DISC_DP * 0.6f)		// the letters on a drawn disc or pill (a button with no glyph art)
+// The disc white at 38% over the bar's ground, its letter cut through to the ground; the label the user's Hint info
+// colour (THEME_COLOR6) at 55%.
+#define HINT_GLYPH_ALPHA 97
+#define HINT_LABEL_ALPHA 140
 
 ///////////////////////////////
 

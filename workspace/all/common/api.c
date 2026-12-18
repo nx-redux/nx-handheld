@@ -129,6 +129,10 @@ TTF_Font* GFX_fallbackFontFor(TTF_Font* primary) {
 		return font_ar.tiny;
 	if (primary == font.micro)
 		return font_ar.micro;
+	if (primary == font.hint)
+		return font_ar.hint;
+	if (primary == font.badge)
+		return font_ar.badge;
 	return fallback_resolver ? fallback_resolver(primary) : NULL;
 }
 
@@ -525,6 +529,8 @@ int GFX_loadSystemFont(const char* fontPath) {
 	TTF_CloseFont(font.small);
 	TTF_CloseFont(font.tiny);
 	TTF_CloseFont(font.micro);
+	TTF_CloseFont(font.hint);
+	TTF_CloseFont(font.badge);
 
 	font.xlarge = TTF_OpenFont(fontPath, SCALE1(FONT_XLARGE));
 	font.title = TTF_OpenFont(fontPath, SCALE1(FONT_TITLE));
@@ -533,6 +539,8 @@ int GFX_loadSystemFont(const char* fontPath) {
 	font.small = TTF_OpenFont(fontPath, SCALE1(FONT_SMALL));
 	font.tiny = TTF_OpenFont(fontPath, SCALE1(FONT_TINY));
 	font.micro = TTF_OpenFont(fontPath, SCALE1(FONT_MICRO));
+	font.hint = TTF_OpenFont(fontPath, NX_DP(HINT_LABEL_DP));
+	font.badge = TTF_OpenFont(fontPath, NX_DP(HINT_BADGE_DP));
 
 	// Secondary Arabic font (fixed path — independent of the primary UI font).
 	// Missing file => NULL entries => Arabic falls back to primary (tofu), no crash.
@@ -544,6 +552,8 @@ int GFX_loadSystemFont(const char* fontPath) {
 	TTF_CloseFont(font_ar.small);
 	TTF_CloseFont(font_ar.tiny);
 	TTF_CloseFont(font_ar.micro);
+	TTF_CloseFont(font_ar.hint);
+	TTF_CloseFont(font_ar.badge);
 	font_ar.xlarge = TTF_OpenFont(arPath, SCALE1(FONT_XLARGE));
 	font_ar.title = TTF_OpenFont(arPath, SCALE1(FONT_TITLE));
 	font_ar.large = TTF_OpenFont(arPath, SCALE1(FONT_LARGE));
@@ -551,6 +561,8 @@ int GFX_loadSystemFont(const char* fontPath) {
 	font_ar.small = TTF_OpenFont(arPath, SCALE1(FONT_SMALL));
 	font_ar.tiny = TTF_OpenFont(arPath, SCALE1(FONT_TINY));
 	font_ar.micro = TTF_OpenFont(arPath, SCALE1(FONT_MICRO));
+	font_ar.hint = TTF_OpenFont(arPath, NX_DP(HINT_LABEL_DP));
+	font_ar.badge = TTF_OpenFont(arPath, NX_DP(HINT_BADGE_DP));
 
 	return 0;
 }
@@ -880,6 +892,8 @@ void GFX_quit(void) {
 	TTF_CloseFont(font.small);
 	TTF_CloseFont(font.tiny);
 	TTF_CloseFont(font.micro);
+	TTF_CloseFont(font.hint);
+	TTF_CloseFont(font.badge);
 	memset(&font, 0, sizeof(font));
 	TTF_CloseFont(font_ar.xlarge);
 	TTF_CloseFont(font_ar.title);
@@ -888,6 +902,8 @@ void GFX_quit(void) {
 	TTF_CloseFont(font_ar.small);
 	TTF_CloseFont(font_ar.tiny);
 	TTF_CloseFont(font_ar.micro);
+	TTF_CloseFont(font_ar.hint);
+	TTF_CloseFont(font_ar.badge);
 	memset(&font_ar, 0, sizeof(font_ar));
 
 	SDL_FreeSurface(gfx.assets);
@@ -1905,18 +1921,13 @@ void GFX_assetRect(int asset, SDL_Rect* dst_rect) {
 }
 
 
-// Nav-button glyphs replace the hand-drawn circle/pill in the hint bar with the
-// pre-scaled, anti-aliased art in RES_PATH (nav_*@<scale>x.png, white alpha
-// masks, each authored at the button height). Two visual styles (START and SELECT
-// are discs too, a triangle and a rounded bar knocked out: their names are too small to read at a hint's size):
-//   NAV_DISC  - a filled disc/shoulder with the symbol knocked out. Drawn in two
-//               layers: the light symbol colour is filled underneath, then the
-//               dark disc laid over, so the knocked-out symbol reads light on a
-//               dark disc (matching the old drawn button).
-//   NAV_IMAGE - a full-colour glyph (the d-pad, white cross with the active axis
-//               in red); blitted as authored, never tinted.
-// Any button without art (or a missing asset on device) returns NULL and falls
-// back to the drawn circle/pill in GFX_blitButton.
+// Nav-button glyphs: the hint's button as pre-scaled, anti-aliased art in RES_PATH (nav_*@<scale>x.png, white alpha
+// masks cropped to their ink, baked HINT_DISC_DP tall per device scale by scripts/gen-nav-icons.py). START and SELECT
+// are discs too, a triangle and a rounded bar knocked out: their names are too small to read at a hint's size.
+//   NAV_DISC  - a white disc or shoulder with the symbol knocked out, so the bar's ground shows through it.
+//   NAV_IMAGE - a full-colour glyph (the d-pad, white cross with the active axis in red).
+// Both are drawn at HINT_GLYPH_ALPHA. Any button without art (or a missing asset on device) returns NULL and falls
+// back to the drawn disc or pill in GFX_blitButton.
 typedef enum { NAV_DISC,
 			   NAV_IMAGE } NavGlyphStyle;
 static struct NavGlyph {
@@ -1957,39 +1968,32 @@ static SDL_Surface* GFX_getNavGlyph(const char* button) {
 			return NULL; // asset absent on device — use the drawn fallback
 		g->tried = 1;
 		g->surf = GFX_loadScaledSheet(g->file, FIXED_SCALE);
-		if (g->surf)
+		if (g->surf) { // drawn only as a hint, so its dimming lives on the surface
 			SDL_SetSurfaceBlendMode(g->surf, SDL_BLENDMODE_BLEND);
+			SDL_SetSurfaceAlphaMod(g->surf, HINT_GLYPH_ALPHA);
+		}
 		return g->surf;
 	}
 	return NULL;
 }
-// A button hint drawn at `scale` (FIXED_SCALE): its glyphs, sizes and label font
-// (`tiny`, FONT_TINY at that scale).
-static int GFX_getButtonWidthAt(char* hint, char* button, float scale, TTF_Font* tiny) {
-	int button_width = 0;
-	int width;
-	int btn_sz = (int)(scale * BUTTON_SIZE + 0.5f);
-
-	button = (char*)PAD_buttonLabel(button);
-
-	SDL_Surface* glyph = GFX_getNavGlyph(button);
-	if (glyph) {
-		button_width += glyph->w; // both styles advance by the glyph width
-	} else if (strlen(button) == 1) {
-		button_width += btn_sz;
-	} else {
-		button_width += btn_sz / 2;
-		GFX_measureText(tiny, button, &width, NULL);
-		button_width += width;
-	}
-	button_width += (int)(scale * BUTTON_TEXT_GAP + 0.5f);
-
-	GFX_measureText(tiny, hint, &width, NULL);
-	button_width += width;
-	return button_width;
+// The drawn stand-in for a button with no glyph art: one character on a disc, more on a pill of the disc's height that
+// widens to fit them. Its letters in font.badge, black (the bar's dark); NULL text when they can't be rendered.
+static int hintBadgeWidth(const char* button, SDL_Surface** text) {
+	int disc = NX_DP(HINT_DISC_DP);
+	*text = GFX_getCachedText(font.badge, button, COLOR_BLACK);
+	if (strlen(button) == 1)
+		return disc;
+	return disc / 2 + (*text ? (*text)->w : 0);
 }
+
 int GFX_getButtonWidth(char* hint, char* button) {
-	return GFX_getButtonWidthAt(hint, button, FIXED_SCALE, font.tiny);
+	button = (char*)PAD_buttonLabel(button);
+	SDL_Surface* glyph = GFX_getNavGlyph(button);
+	SDL_Surface* badge = NULL;
+	int w = glyph ? glyph->w : hintBadgeWidth(button, &badge);
+	int label = 0;
+	GFX_measureText(font.hint, hint, &label, NULL);
+	return w + NX_DP(HINT_LABEL_GAP_DP) + label;
 }
 static uint32_t gfx_px_get(SDL_Surface* s, int x, int y) {
 	uint8_t* p = (uint8_t*)s->pixels + y * s->pitch + x * s->format->BytesPerPixel;
@@ -2016,21 +2020,22 @@ static void gfx_px_put(SDL_Surface* s, int x, int y, uint32_t pixel) {
 		break;
 	}
 }
-// Blend colour (cr,cg,cb) into pixel (x,y) by coverage cov in [0,1] — the shared
-// per-pixel step behind the anti-aliased circle/capsule below.
+// Blend colour (cr,cg,cb) into pixel (x,y) at opacity cov in [0,1] (coverage times the shape's alpha), as SDL's own
+// blend does: the colour over the pixel's, and the alpha too, so a clear surface takes it as an SDL blit would leave it.
 static void gfx_px_blend(SDL_Surface* s, int x, int y, uint8_t cr, uint8_t cg, uint8_t cb, float cov) {
 	if (x < 0 || y < 0 || x >= s->w || y >= s->h || cov <= 0.0f)
 		return;
-	if (cov >= 1.0f) {
-		gfx_px_put(s, x, y, SDL_MapRGB(s->format, cr, cg, cb));
-		return;
-	}
-	uint8_t dr, dg, db;
-	SDL_GetRGB(gfx_px_get(s, x, y), s->format, &dr, &dg, &db);
-	gfx_px_put(s, x, y, SDL_MapRGB(s->format, (uint8_t)(cr * cov + dr * (1.0f - cov) + 0.5f), (uint8_t)(cg * cov + dg * (1.0f - cov) + 0.5f), (uint8_t)(cb * cov + db * (1.0f - cov) + 0.5f)));
+	if (cov > 1.0f)
+		cov = 1.0f;
+	uint8_t dr, dg, db, da;
+	SDL_GetRGBA(gfx_px_get(s, x, y), s->format, &dr, &dg, &db, &da);
+	float k = 1.0f - cov;
+	gfx_px_put(s, x, y,
+			   SDL_MapRGBA(s->format, (uint8_t)(cr * cov + dr * k + 0.5f), (uint8_t)(cg * cov + dg * k + 0.5f),
+						   (uint8_t)(cb * cov + db * k + 0.5f), (uint8_t)(255.0f * cov + da * k + 0.5f)));
 }
-// Anti-aliased filled circle: per-pixel coverage from distance to the centre.
-static void GFX_drawFilledCircle(SDL_Surface* sur, int cx, int cy, int radius, Uint32 color) {
+// Anti-aliased filled circle at opacity a: per-pixel coverage from distance to the centre.
+static void GFX_drawFilledCircle(SDL_Surface* sur, int cx, int cy, int radius, Uint32 color, float a) {
 	uint8_t cr, cg, cb;
 	SDL_GetRGB(color, sur->format, &cr, &cg, &cb);
 	if (SDL_MUSTLOCK(sur))
@@ -2039,89 +2044,71 @@ static void GFX_drawFilledCircle(SDL_Surface* sur, int cx, int cy, int radius, U
 		for (int x = cx - radius; x <= cx + radius; x++) {
 			float dx = (float)(x - cx), dy = (float)(y - cy);
 			float cov = (float)radius - (float)SDL_sqrt((double)(dx * dx + dy * dy)) + 0.5f;
-			gfx_px_blend(sur, x, y, cr, cg, cb, cov);
+			gfx_px_blend(sur, x, y, cr, cg, cb, (cov < 1.0f ? cov : 1.0f) * a);
 		}
 	}
 	if (SDL_MUSTLOCK(sur))
 		SDL_UnlockSurface(sur);
 }
-// Anti-aliased horizontal capsule (radius = h/2): solid centre + AA'd end caps.
-static void GFX_drawFilledRoundedRect(SDL_Surface* sur, int x, int y, int w, int h, Uint32 color) {
+// Anti-aliased horizontal capsule (radius = h/2) at opacity a: solid centre + AA'd end caps.
+static void GFX_drawFilledRoundedRect(SDL_Surface* sur, int x, int y, int w, int h, Uint32 color, float a) {
 	int r = h / 2;
-	if (w - h > 0)
-		SDL_FillRect(sur, &(SDL_Rect){x + r, y, w - h, h}, color);
-
 	uint8_t cr, cg, cb;
 	SDL_GetRGB(color, sur->format, &cr, &cg, &cb);
 	if (SDL_MUSTLOCK(sur))
 		SDL_LockSurface(sur);
 	for (int py = y; py < y + h; py++) {
+		for (int px = x + r; px < x + w - r; px++)
+			gfx_px_blend(sur, px, py, cr, cg, cb, a);
 		for (int i = 0; i < r; i++) {
 			int lx = x + i; // left cap, centred on (x+r, y+r)
 			float ldx = (lx + 0.5f) - (x + r), ldy = (py + 0.5f) - (y + r);
-			gfx_px_blend(sur, lx, py, cr, cg, cb, (float)r - (float)SDL_sqrt((double)(ldx * ldx + ldy * ldy)) + 0.5f);
+			float lcov = (float)r - (float)SDL_sqrt((double)(ldx * ldx + ldy * ldy)) + 0.5f;
+			gfx_px_blend(sur, lx, py, cr, cg, cb, (lcov < 1.0f ? lcov : 1.0f) * a);
 			int rx = x + w - r + i; // right cap, centred on (x+w-r, y+r)
 			float rdx = (rx + 0.5f) - (x + w - r), rdy = (py + 0.5f) - (y + r);
-			gfx_px_blend(sur, rx, py, cr, cg, cb, (float)r - (float)SDL_sqrt((double)(rdx * rdx + rdy * rdy)) + 0.5f);
+			float rcov = (float)r - (float)SDL_sqrt((double)(rdx * rdx + rdy * rdy)) + 0.5f;
+			gfx_px_blend(sur, rx, py, cr, cg, cb, (rcov < 1.0f ? rcov : 1.0f) * a);
 		}
 	}
 	if (SDL_MUSTLOCK(sur))
 		SDL_UnlockSurface(sur);
 }
-static void GFX_blitButtonAt(char* hint, char* button, SDL_Surface* dst, SDL_Rect* dst_rect, float scale,
-							 TTF_Font* tiny) {
-	SDL_Surface* text;
-	int ox = 0;
-	int btn_sz = (int)(scale * BUTTON_SIZE + 0.5f);
-
-	button = (char*)PAD_buttonLabel(button);
-	// Drawn fallback (any button with no nav_*.png glyph, e.g. "L1/R1" combo
-	// pills): white disc/pill with black lettering, matching the white glyph
-	// discs beside it, instead of the old THEME_COLOR1 fill whose contrast
-	// depended on the theme (user feedback 2026-08-10).
-	Uint32 btn_color = SDL_MapRGB(dst->format, TRIAD_WHITE);
-
-	// button
-	SDL_Surface* glyph = GFX_getNavGlyph(button);
-	if (glyph) {
-		// Show every glyph in its native colours (white masks; the d-pad's
-		// white + red) with no tint, so the button hint matches the white
-		// description text. Disc glyphs read as a white disc with the symbol
-		// knocked out; the .style field is kept for reference only.
-		int gy = dst_rect->y + (btn_sz - glyph->h) / 2;
-		GFX_blitSurfaceColor(glyph, NULL, dst, &(SDL_Rect){dst_rect->x, gy}, RGB_WHITE);
-		ox += glyph->w;
-	} else if (strlen(button) == 1) {
-		GFX_drawFilledCircle(dst, dst_rect->x + btn_sz / 2, dst_rect->y + btn_sz / 2, btn_sz / 2, btn_color);
-
-		// label (cached — hint bars redraw every frame during list animation)
-		text = GFX_getCachedText(tiny, button, COLOR_BLACK);
-		if (text)
-			SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){dst_rect->x + (btn_sz - text->w) / 2, dst_rect->y + (btn_sz - text->h) / 2});
-		ox += btn_sz;
-	} else {
-		text = GFX_getCachedText(tiny, button, COLOR_BLACK);
-		int pill_w = btn_sz / 2 + (text ? text->w : 0);
-		GFX_drawFilledRoundedRect(dst, dst_rect->x, dst_rect->y, pill_w, btn_sz, btn_color);
-		ox += btn_sz / 4;
-
-		if (text) {
-			SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){ox + dst_rect->x, dst_rect->y + (btn_sz - text->h) / 2, text->w, text->h});
-			ox += text->w;
-		}
-		ox += btn_sz / 4;
-	}
-
-	ox += (int)(scale * BUTTON_TEXT_GAP + 0.5f);
-
-	// hint text (cached; colour is part of the cache key so theme changes are safe)
-	SDL_Color text_color = uintToColour(THEME_COLOR6_255);
-	text = GFX_getCachedText(tiny, hint, text_color);
-	if (text)
-		SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){ox + dst_rect->x, dst_rect->y + (btn_sz - text->h) / 2, text->w, text->h});
-}
+// A hint at dst_rect's x, centred in the BUTTON_SIZE slot whose top is dst_rect's y: its glyph (HINT_DISC_DP), then its
+// label (font.hint). Hint bars redraw every frame during list animation, so the text comes from the text cache.
 void GFX_blitButton(char* hint, char* button, SDL_Surface* dst, SDL_Rect* dst_rect) {
-	GFX_blitButtonAt(hint, button, dst, dst_rect, FIXED_SCALE, font.tiny);
+	int slot = SCALE1(BUTTON_SIZE);
+	int x = dst_rect->x, y = dst_rect->y;
+	button = (char*)PAD_buttonLabel(button);
+
+	SDL_Surface* glyph = GFX_getNavGlyph(button);
+	int ox;
+	if (glyph) {
+		SDL_BlitSurface(glyph, NULL, dst, &(SDL_Rect){x, y + (slot - glyph->h) / 2});
+		ox = glyph->w;
+	} else {
+		// white at the glyphs' alpha with black letters, as the glyph art's knocked-out symbols read
+		SDL_Surface* text;
+		int disc = NX_DP(HINT_DISC_DP);
+		int dy = y + (slot - disc) / 2;
+		float a = HINT_GLYPH_ALPHA / 255.0f;
+		Uint32 white = SDL_MapRGB(dst->format, TRIAD_WHITE);
+		ox = hintBadgeWidth(button, &text);
+		if (strlen(button) == 1)
+			GFX_drawFilledCircle(dst, x + disc / 2, dy + disc / 2, disc / 2, white, a);
+		else
+			GFX_drawFilledRoundedRect(dst, x, dy, ox, disc, white, a);
+		if (text)
+			SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){x + (ox - text->w) / 2, dy + (disc - text->h) / 2});
+	}
+	ox += NX_DP(HINT_LABEL_GAP_DP);
+
+	// the label: the colour (and its alpha) is part of the cache key, so theme changes are safe
+	SDL_Color color = uintToColour(THEME_COLOR6_255);
+	color.a = HINT_LABEL_ALPHA;
+	SDL_Surface* text = GFX_getCachedText(font.hint, hint, color);
+	if (text)
+		SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){x + ox, y + (slot - text->h) / 2});
 }
 
 void GFX_blitMessage(TTF_Font* font, char* msg, SDL_Surface* dst, SDL_Rect* dst_rect) {

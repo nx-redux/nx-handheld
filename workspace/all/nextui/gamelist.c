@@ -2390,8 +2390,9 @@ static InfoBandLayout switcherLayout(void) {
 	// no bottom bar and the page's INFO all hidden: nothing ever sits in its row, so the List runs to the bottom edge
 	bool no_bar = !MenuTabs_bottomBar() && !listInfoShown();
 	int bar_h = no_bar ? 0 : BAR_HEIGHT;
-	// the bar's ink top: the padding over its centred BUTTON_SIZE icons, plus the glyphs' margin (host-tested)
-	int overlap = no_bar ? 0 : InfoBand_overlap(NX_DP(12), InfoBand_hintInkTop(bar_h, SCALE1(BUTTON_SIZE)));
+	// the bar's ink top: the padding over its BUTTON_SIZE slot, and the hint discs centred in it (host-tested)
+	int overlap =
+		no_bar ? 0 : InfoBand_overlap(NX_DP(12), InfoBand_hintInkTop(bar_h, SCALE1(BUTTON_SIZE), NX_DP(HINT_DISC_DP)));
 	InfoBandLayout l =
 		InfoBand_fixedLayout(screen_h, bar_h, BAR_HEIGHT, SCALE1(PILL_SIZE), NX_DP(18), NX_DP(4), overlap);
 	l.fill_bottom = l.band_top;

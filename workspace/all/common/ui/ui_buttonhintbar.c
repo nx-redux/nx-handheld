@@ -22,15 +22,15 @@ struct Hint {
 #define HINT_CANDIDATES 8
 
 // The hints to draw, into hints: hardware hints first (always kept), then the caller's pairs; over max (all of them)
-// or max_own (the caller's), or wider than room (with a BUTTON_MARGIN before each and after the last), the least
-// needed are dropped (UI_hintDropRank), never a hardware hint. Returns the count; *total_w their width with the
-// margins.
+// or max_own (the caller's), or wider than room (with HINT_GAP_DP between two), the least needed are dropped
+// (UI_hintDropRank), never a hardware hint. Returns the count; *total_w their width with the gaps.
 static int fitHints(char** pairs, int max, int max_own, int room, struct Hint* hints, int* total_w) {
 	IndicatorType show_setting = PWR_getShowSetting();
 	char** hw_pairs = show_setting ? GFX_getHardwareHintPairs(show_setting) : NULL;
 
 	const char* buttons[HINT_CANDIDATES];
 	int keep[HINT_CANDIDATES];
+	int gap = NX_DP(HINT_GAP_DP);
 	int count = 0;
 	int nkeep = 0;
 	*total_w = 0;
@@ -49,14 +49,13 @@ static int fitHints(char** pairs, int max, int max_own, int room, struct Hint* h
 			buttons[count] = button;
 			keep[count] = g == 0;
 			nkeep += g == 0;
+			*total_w += (count > 0 ? gap : 0) + w;
 			hints[count++] = (struct Hint){hint, button, w};
-			*total_w += SCALE1(BUTTON_MARGIN) + w;
 		}
 	}
 
 	if (count == 0)
 		return 0;
-	*total_w += SCALE1(BUTTON_MARGIN);
 
 	// Too many, or too wide: the least needed go first (UI_hintDropRank: B, A, MENU, Y, X, START, SELECT, ...),
 	// never a hardware hint
@@ -64,7 +63,7 @@ static int fitHints(char** pairs, int max, int max_own, int room, struct Hint* h
 		int d = UI_hintDropPick(buttons, keep, count);
 		if (d < 0)
 			break;
-		*total_w -= SCALE1(BUTTON_MARGIN) + hints[d].ow;
+		*total_w -= gap + hints[d].ow;
 		for (int k = d; k + 1 < count; k++)
 			hints[k] = hints[k + 1], buttons[k] = buttons[k + 1], keep[k] = keep[k + 1];
 		count--;
@@ -75,8 +74,7 @@ static int fitHints(char** pairs, int max, int max_own, int room, struct Hint* h
 int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, int left) {
 	struct Hint hints[HINT_CANDIDATES];
 	int total_w;
-	// the hints between the side margins (fitHints' room counts a BUTTON_MARGIN before the first and after the last)
-	int room = dst->w - 2 * (left >= 0 ? left : UI_listTextX()) + 2 * SCALE1(BUTTON_MARGIN);
+	int room = dst->w - 2 * (left >= 0 ? left : UI_listTextX()); // between the side margins
 	int count = fitHints(pairs, UI_HINTBAR_MAX, UI_HINTBAR_MAX, room, hints, &total_w);
 	if (count == 0)
 		return 0;
@@ -102,12 +100,12 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 	SDL_BlitSurface(button_bar, NULL, dst, &(SDL_Rect){0, oy});
 
 	// Render all buttons from the left, the first glyph's disc on `left`, else in line with the list rows' text
-	// (UI_listTextX): the baked glyph sheets (and the drawn fallback) fill their whole box, no inset to pull in
+	// (UI_listTextX): a hint starts at its disc's edge (GFX_blitButton), no inset to pull in
 	int by = oy + UI_hintBarIconOffset(bar_h, btn_sz);
 	int ox = left >= 0 ? left : UI_listTextX();
 	for (int i = 0; i < count; i++) {
 		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, by});
-		ox += hints[i].ow + SCALE1(BUTTON_MARGIN);
+		ox += hints[i].ow + NX_DP(HINT_GAP_DP);
 	}
 
 	return total_w;
@@ -116,20 +114,17 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 // The hints start their width left of `right`: a hint's width ends with its label's text, so the text ends on `right`.
 int UI_renderButtonHintsEnd(SDL_Surface* dst, char** pairs, int right, int room, int max_hints) {
 	struct Hint hints[HINT_CANDIDATES];
-	int total_w;
-	// fitHints counts a BUTTON_MARGIN on either side; only the gaps between the hints are drawn here
-	int margins = 2 * SCALE1(BUTTON_MARGIN);
-	int count = fitHints(pairs, HINT_CANDIDATES, max_hints, room + margins, hints, &total_w);
+	int w;
+	int count = fitHints(pairs, HINT_CANDIDATES, max_hints, room, hints, &w);
 	if (count == 0)
 		return 0;
 
-	int w = total_w - margins;
 	int btn_sz = SCALE1(BUTTON_SIZE);
 	int by = dst->h - BAR_HEIGHT + UI_hintBarIconOffset(BAR_HEIGHT, btn_sz);
 	int ox = right - w;
 	for (int i = 0; i < count; i++) {
 		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, by});
-		ox += hints[i].ow + SCALE1(BUTTON_MARGIN);
+		ox += hints[i].ow + NX_DP(HINT_GAP_DP);
 	}
 	return w;
 }

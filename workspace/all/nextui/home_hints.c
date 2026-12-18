@@ -44,7 +44,7 @@ static Uint32 barStamp(void) {
 }
 
 // The bar's places into s, the screen's y moved by dy: a tool's icon white at full strength, fitted into HOMEBAR_ICON
-// of its square either way and centred; "+N" in the hint labels' font, white at 70%. The focused place ringed outside
+// of its square either way and centred; "+N" in font.tiny, white at 70%. The focused place ringed outside
 // its square: black, then the accent.
 static void drawBar(SDL_Surface* s, int dy) {
 	int box = (int)(bar.sq * HOMEBAR_ICON + 0.5f);

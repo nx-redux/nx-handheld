@@ -18,7 +18,8 @@ static void brick_3x(void) { // 768 px tall, bar 84, rows 90 px, text 36 px, dp2
 #define BAR(s) ((16 + 6 * 2) * (s))		// the hint bar and the tab row: SCALE1(BUTTON_SIZE + BUTTON_MARGIN * 2)
 #define GLYPH_TOP(s) (BAR(s) - 6 * (s)) // the hint glyphs' top, from the screen bottom (UI_buttonHintIconTop)
 
-#define INK_TOP(s) InfoBand_hintInkTop(BAR(s), 16 * (s)) // the real helper, as gamelist.c calls it
+#define DISC(s) DP(13.5f, s)									  // a hint's disc: NX_DP(HINT_DISC_DP)
+#define INK_TOP(s) InfoBand_hintInkTop(BAR(s), 16 * (s), DISC(s)) // the real helper, as gamelist.c calls it
 
 // nxListFit: n = max(2, floor(slot / (0.95 * pitch))), rows of floor(slot / n) whole px, the leftover below the last
 // row. A row shrinks by up to 5% rather than lose a row to a pixel-level shortfall, and grows as needed otherwise.
@@ -49,17 +50,19 @@ static void list_fit(void) {
 
 // The band's bottom reaches into the bar only down to the glyphs' ink: min(12 dp, ink top).
 static void overlap_from_ink_top(void) {
-	// the ink top is the bar's padding over its centred BUTTON_SIZE icons, plus the glyphs' (zero) margin
-	assert(INFOBAND_HINT_GLYPH_INK_MARGIN == 0);
-	// one centring for the bar's icons (UI_hintBarIconOffset): the ink top and UI_buttonHintIconTop agree by construction
+	// the ink top is the bar's padding over its centred BUTTON_SIZE slot, plus the disc's centring in the slot
+	// one centring for the bar's slot (UI_hintBarIconOffset): the ink top and UI_buttonHintIconTop agree by construction
 	assert(UI_hintBarIconOffset(BAR(3), 16 * 3) == BAR(3) - GLYPH_TOP(3));
 	assert(UI_hintBarIconOffset(BAR(2), 16 * 2) == BAR(2) - GLYPH_TOP(2));
-	assert(InfoBand_hintInkTop(BAR(3), 16 * 3) == UI_hintBarIconOffset(BAR(3), 16 * 3) + INFOBAND_HINT_GLYPH_INK_MARGIN);
-	assert(InfoBand_hintInkTop(84, 48) == 18 && InfoBand_hintInkTop(56, 32) == 12);
-	assert(InfoBand_hintInkTop(BAR(3), 16 * 3) == 6 * 3 && InfoBand_hintInkTop(BAR(2), 16 * 2) == 6 * 2); // BUTTON_MARGIN
-	assert(INK_TOP(3) == 18 && InfoBand_overlap(DP(12, 3), INK_TOP(3)) == 18);							  // Brick: ink 18 px < 12 dp (26 px)
-	assert(INK_TOP(2) == 12 && InfoBand_overlap(DP(12, 2), INK_TOP(2)) == 12);							  // Smart Pro S: ink 12 px < 12 dp (17)
-	assert(InfoBand_overlap(26, 40) == 26);																  // a deep bar: the 12 dp cap
+	assert(InfoBand_hintInkTop(84, 48, 48) == 18 && InfoBand_hintInkTop(56, 32, 32) == 12); // a slot-tall glyph: the slot's top
+	assert(InfoBand_hintInkTop(84, 48, 29) == 18 + 9 && InfoBand_hintInkTop(84, 48, 30) == 18 + 9);
+	// the three devices' discs (NX_DP(13.5)): 29, 24 and 22 px in slots of 48, 40 and 36
+	assert(DISC(3) == 29 && DISC(2.5f) == 24 && DISC(2.25f) == 22);
+	assert(INK_TOP(3) == 27 && InfoBand_overlap(DP(12, 3), INK_TOP(3)) == 26);			   // Brick: ink 27 px > 12 dp (26 px)
+	assert(INK_TOP(2.5f) == 23 && InfoBand_overlap(DP(12, 2.5f), INK_TOP(2.5f)) == 21);	   // Brick Pro: 23 > 12 dp (21)
+	assert(INK_TOP(2.25f) == 20 && InfoBand_overlap(DP(12, 2.25f), INK_TOP(2.25f)) == 19); // Smart Pro S: 20 > 19
+	assert(INK_TOP(2) == 18 && InfoBand_overlap(DP(12, 2), INK_TOP(2)) == 17);			   // at 2x: 18 > 12 dp (17)
+	assert(InfoBand_overlap(26, 40) == 26);												   // a deep bar: the 12 dp cap
 	assert(InfoBand_overlap(26, -3) == 0);
 }
 
@@ -76,7 +79,7 @@ static InfoBandLayout list_screen(const char* what, int screen_h, int s, int lis
 	assert(l.band_bottom == screen_h - bar + overlap);				// the band reaches into the bar to the ink top
 	assert(l.band_bottom - l.band_top == DP(18, s) + 2 * DP(4, s)); // 26 dp tall
 	assert(l.text_top == l.band_top + DP(4, s) && l.text_h == DP(18, s));
-	assert(l.band_bottom <= screen_h - GLYPH_TOP(s)); // never past the glyphs' ink
+	assert(l.band_bottom <= screen_h - bar + INK_TOP(s)); // never past the discs' ink
 	// whole px rows filling the slot down to the band's top, the leftover (under one px per row) below the last
 	int slot = l.band_top - l.list_top;
 	assert(l.rows >= 2 && l.rows == slot * 20 / (pitch * 19));
@@ -94,17 +97,17 @@ static InfoBandLayout list_screen(const char* what, int screen_h, int s, int lis
 }
 
 static void list_screens(void) {
-	// Brick 1024x768 at 3x: bar 84, ink 18, band 645..702 (text 654..693, glyphs from 702)
-	InfoBandLayout bm = list_screen("main menu", 768, 3, BAR(3) + DP(12, 3), 6, 6, 89); // slot 535: 6.26 at 95%
-	assert(bm.band_top == 645 && bm.band_bottom == 702 && bm.text_top == 654 && bm.list_top == 110);
-	InfoBandLayout bg = list_screen("game list", 768, 3, BAR(3), 6, 6, 93); // slot 561
-	assert(bg.band_top == 645 && bg.list_top == 84);
-	// Smart Pro S 1280x720 at 2x: bar 56, ink 12, band 638..676 (text 644..670, glyphs from 676)
-	InfoBandLayout sm = list_screen("main menu", 720, 2, BAR(2) + DP(12, 2), 9, 9, 62); // slot 565
-	assert(sm.band_top == 638 && sm.band_bottom == 676 && sm.text_top == 644 && sm.list_top == 73);
-	list_screen("game list", 720, 2, BAR(2), 9, 10, 58); // slot 582: 10.21 at 95%
+	// Brick 1024x768 at 3x: bar 84, ink 27, band 653..710 (text 662..701, the 12 dp cap: discs from 711)
+	InfoBandLayout bm = list_screen("main menu", 768, 3, BAR(3) + DP(12, 3), 6, 6, 90); // slot 543: 6.35 at 95%
+	assert(bm.band_top == 653 && bm.band_bottom == 710 && bm.text_top == 662 && bm.list_top == 110);
+	InfoBandLayout bg = list_screen("game list", 768, 3, BAR(3), 6, 6, 94); // slot 569
+	assert(bg.band_top == 653 && bg.list_top == 84);
+	// 1280x720 at 2x: bar 56, ink 18, band 643..681 (text 649..675, the 12 dp cap: discs from 682)
+	InfoBandLayout sm = list_screen("main menu", 720, 2, BAR(2) + DP(12, 2), 9, 10, 57); // slot 570: 10.0 at 95%
+	assert(sm.band_top == 643 && sm.band_bottom == 681 && sm.text_top == 649 && sm.list_top == 73);
+	list_screen("game list", 720, 2, BAR(2), 9, 10, 58); // slot 587: 10.29 at 95%
 	// the band never depends on the list length: the same inputs, the same band (no count argument at all)
-	InfoBandLayout again = InfoBand_fixedLayout(720, 56, 73, 60, 26, 6, 12);
+	InfoBandLayout again = InfoBand_fixedLayout(720, 56, 73, 60, 26, 6, 17);
 	assert(again.band_top == sm.band_top && again.rows == sm.rows && again.row_h == sm.row_h);
 	// at least two rows on a cramped screen
 	assert(InfoBand_fixedLayout(200, 56, 73, 60, 26, 6, 12).rows == 2);

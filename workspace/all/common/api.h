@@ -176,6 +176,8 @@ typedef struct GFX_Fonts {
 	TTF_Font* small;  // button hint
 	TTF_Font* tiny;	  // multi char button label
 	TTF_Font* micro;  // icon overlay text
+	TTF_Font* hint;	  // a button hint's label (HINT_LABEL_DP)
+	TTF_Font* badge;  // the letters on a hint's drawn disc or pill (HINT_BADGE_DP)
 } GFX_Fonts;
 extern GFX_Fonts font;
 extern GFX_Fonts font_ar; // secondary Arabic font (MiSans Arabic), same sizes

@@ -60,8 +60,8 @@ int InfoBand_listFit(int slot, int pitch, int* row_h) {
 	return n;
 }
 
-int InfoBand_hintInkTop(int bar_h, int icon_h) {
-	return UI_hintBarIconOffset(bar_h, icon_h) + INFOBAND_HINT_GLYPH_INK_MARGIN;
+int InfoBand_hintInkTop(int bar_h, int icon_h, int ink_h) {
+	return UI_hintBarIconOffset(bar_h, icon_h) + (icon_h - ink_h) / 2;
 }
 
 int InfoBand_overlap(int max, int ink_top) {
