@@ -681,7 +681,7 @@ static void warmLogos(int n, int sel, int tw, int th, float scale) {
 }
 
 // A scrolling grid's edges: the rows peeking into the body's margins above and below the shown two (they're centred)
-// fade out toward the bars, black at the body's edge (nx-mobile's Grid). Only on a side with more rows that way.
+// fade out toward the bars, black at the body's edge. Only on a side with more rows that way.
 static void edgeFades(SDL_Surface* screen, const GridLayout* g, float off, int bar, int body_h) {
 	if (!g->sliding)
 		return;

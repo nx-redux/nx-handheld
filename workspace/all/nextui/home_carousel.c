@@ -240,8 +240,8 @@ static void looksDraw(SDL_Surface* dst, const CarLooks* k, SDL_Rect r, float alp
 }
 
 // Home's card i in its looks at w x h px (the card's full size): This month plain then lit; Pick a game one look; All
-// games and Most played their grey level with the bottom row focused, then with the row focused, then in colour as
-// it lights (homeArtTint: Greyscale greys every unselected one, Row focus the row's while the bottom row holds the
+// games and Most played their grey level with the bottom row focused, then with the row focused, then in colour as it
+// lights (HomeGrid_artLevel: Greyscale greys every unselected one, Row focus the row's while the bottom row holds the
 // focus). *base (NULL: not wanted): the first look's grey level.
 static void carCardLooks(int i, int w, int h, CarLooks* k, int* base) {
 	CardKind kind = carCardKind(i);

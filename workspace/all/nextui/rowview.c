@@ -12,12 +12,12 @@
 //
 // GPU sprites (RowView_beginSprites): the Consoles row and the game lists' Carousel and Backdrop rows (both
 // orientations) hand those same cached surfaces to the GPU instead of blending them into the screen. Each surface gets
-// its texture once (PLAT_textureForSurface, freed with it: freeSurf), the GPU scales it while it changes size (linear)
-// and fades it (a card's last-step fade is the black ground over it, or its alpha over the picture), and the caption is
-// a sprite too. The Backdrop picture's layers are textures under the screen (PLAT_spriteAddUnder), seen through its
-// transparent body, and B's fade out is a black sprite over everything. So a frame in steady motion draws nothing into
-// the screen's body, and the host uploads only the bars' rows (nextui.c). Under a context menu (it draws over the body
-// on the screen) a frame is drawn the software way.
+// its texture once (PLAT_textureForSurface, freed with it: GFX_freeSurfaceAndTexture), the GPU scales it while it
+// changes size (linear) and fades it (a card's last-step fade is the black ground over it, or its alpha over the
+// picture), and the caption is a sprite too. The Backdrop picture's layers are textures under the screen
+// (PLAT_spriteAddUnder), seen through its transparent body, and B's fade out is a black sprite over everything. So a
+// frame in steady motion draws nothing into the screen's body, and the host uploads only the bars' rows (nextui.c).
+// Under a context menu (it draws over the body on the screen) a frame is drawn the software way.
 //
 // Its parts, shared through rowview_internal.h: the blit and sprite primitives and this frame's sprite flags
 // are rowview_draw.c's, the item cache and the placeholder case rowview_items.c's, the main-menu rows rowview_menu.c's,

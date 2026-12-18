@@ -1,6 +1,6 @@
 // The Carousel's blit and sprite primitives, for every row rowview.c draws (the main-menu slots, the game lists' cards
 // and cut-outs) and the stacks that share its items: item surfaces, the grey "over" fill, a centred blit (CPU, or a GPU
-// sprite in sprite mode), the black texture, and this frame's sprite flags with the per-frame upload cap. Apart from
+// sprite in sprite mode), CarDraw_blackTexture, and this frame's sprite flags with the per-frame upload cap. Apart from
 // the row's layout and input, so how a surface reaches the screen is in one place.
 
 #include "rowview_internal.h"
@@ -79,13 +79,6 @@ static SDL_Surface* stretchScratch(int w, int h) {
 	return stretch_scratch;
 }
 
-// Blit s centred on (cx, cy), scaled by factor (1:1 when it is 1), at alpha a and grey level c, onto an opaque dst
-// (every caller's is: the screen's body is the picture or plain black, and the from picture is opaque). At grey 255
-// it is UI_blitBlendOpaque (scaled: SDL's fast nearest stretch into a scratch first, no blending); a grey level goes
-// through SDL. The surface's mods and blend mode are restored (HomeArt's and the cache's surfaces are shared).
-// GPU sprite mode (RowView_beginSprites): the Consoles row's and the game lists' Carousel and Backdrop rows' pictures
-// go to the GPU as sprites (PLAT_spriteAdd) instead of being blended into the screen, so a slide neither blends them
-// on the CPU nor re-uploads the screen.
 // The frame's sprite state (CarFrame): selected while the item drawn is the selection (its crisp logo, its texture
 // past the upload cap); waiting when a picture was left for a later frame's upload, or a Consoles logo or controller
 // was still on the art loader's thread in the last render: redraw until it lands. A frame that draws no sprites keeps
@@ -124,6 +117,13 @@ void surfaceSprite(SDL_Surface* screen, SDL_Surface* s, const SDL_Rect* src, SDL
 		PLAT_spriteAddTinted(t, src, &r, sa, mark_tint, &screen->clip_rect);
 }
 
+// Blit s centred on (cx, cy), scaled by factor (1:1 when it is 1), at alpha a and grey level c, onto an opaque dst
+// (every caller's is: the screen's body is the picture or plain black, and the from picture is opaque). At grey 255
+// it is UI_blitBlendOpaque (scaled: SDL's fast nearest stretch into a scratch first, no blending); a grey level goes
+// through SDL. The surface's mods and blend mode are restored (HomeArt's and the cache's surfaces are shared).
+// GPU sprite mode (RowView_beginSprites): the Consoles row's and the game lists' Carousel and Backdrop rows' pictures
+// go to the GPU as sprites (PLAT_spriteAdd) instead of being blended into the screen, so a slide neither blends them
+// on the CPU nor re-uploads the screen.
 void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, Uint8 c) {
 	if (!s || a == 0 || !(factor > 0.0f))
 		return;
