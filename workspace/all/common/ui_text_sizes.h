@@ -45,7 +45,8 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 #define TEXT_GRID_TOOL ((TextPx){33, 28, 26})
 #define GRID_TOOLS_W_K ((TextPx){1.7f, 1.7f, 1.7f}) // 1.5 until 2026-10-24 (a little wider)
 // Consoles' and Collections' Grid: columns across (0: as many as the tile shape fits). On the 4:3 panels both take two
-// across at one size, the selected column centred while it slides (GridLayout_computeFit)
+// across at one size, the selected column centred while it slides (GridLayout_computeFit). A non-zero value also sets
+// the Tools tab's tile size: full size, where 0 shrinks every tab by GRID_ROOT_SHRINK (gridview.c computeLayout)
 #define GRID_GAME_COLS ((TextPx){2, 2, 0})
 // Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
 // width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer

@@ -324,6 +324,7 @@ static void fit_two_columns(void) {
 	float body = 358 - 2 * BAR; // Brick 3x
 	GridLayout_computeSized(478, BAR, body, 40, 2.0f, 1.0f, 1.0f, &a);
 	GridLayout_computeFit(478, BAR, body, 40, 2.0f, 1.0f, 1.0f, 2, &f);
+	assert(a.cols == 2 && near(a.tile_w, (478 - 2 * E - 14) / 2.0f)); // the shape's 2 across, stretched to the margins
 	assert(f.centred && f.cols == 2 && near(f.tile_h, a.tile_h) && near(f.tile_w, (478 - 2 * E - 14) / 2.0f));
 	assert(f.sliding && f.rows == 2 && f.nrows == 20);
 	assert(near(GridLayout_columnX(&f, 0), E) && near(GridLayout_columnX(&f, 1) + f.tile_w, 478 - E)); // flush
