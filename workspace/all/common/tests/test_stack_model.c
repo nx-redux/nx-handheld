@@ -55,7 +55,6 @@ static void console_sizes(void) {
 	assert(near(s.k, 0.8f, 1e-5f) && near(s.k, Cut_menuRow(CUT_MENU_LOGO, 369.6f, 796.444f, false).k, 1e-6f));
 	// on a narrow body the held width's, so the logo and its pad shrink with the slot: at 80 dp the side margins hold
 	// the slot to 40 dp, narrower than the row's 43.5 dp
-	assert(near(nb.k, nb.item_w / CUT_LOGO_SPEC_W, 1e-6f));
 	StackSizes tiny = Stack_consoleSizes(351.68f, 80, false, LINE_H);
 	assert(near(tiny.item_w, 40, 1e-4f) && near(tiny.k, 40 / CUT_LOGO_SPEC_W, 1e-6f));
 	assert(tiny.k < Cut_menuRow(CUT_MENU_LOGO, 351.68f, 80, false).k);

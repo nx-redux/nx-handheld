@@ -434,7 +434,7 @@ static int logoHeight(const RowGeo* g, Entry* e, TileKind kind, bool* pending) {
 	*pending = false;
 	LogoMip* m = file ? logoMip(file, pending) : NULL;
 	if (!m)
-		return file && !*pending ? g->full_h / 2 : -1;
+		return file && !*pending ? (int)Cut_logoDrawnH(g->full_w, g->full_h, 0) : -1;
 	int w, h;
 	logoFit(m, g->full_w, g->full_h, &w, &h);
 	return h;

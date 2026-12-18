@@ -131,11 +131,6 @@ static int nameY(int i, float p) {
 	return (int)lroundf(MinBody_nameY(&body, i, p, true));
 }
 
-static float easeOut(float t) {
-	t = clamp01(t);
-	return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-}
-
 // What a name keeps of its alpha (and how far below its place it is) in the transitions: the others fading out on A,
 // the new list's names rising in after a list opened (k: its place from the top of the screen), the parent's fading
 // back in around the name dropping into its row.
@@ -151,7 +146,7 @@ static float transitionAlpha(int i, int sel, int k, int* rise) {
 				return 0.0f;
 			a *= clamp01((t - RISE_DELAY_MS) / (float)RISE_MS);
 		} else {
-			float e = easeOut((t - RISE_DELAY_MS - k * RISE_STAGGER_MS) / (float)RISE_MS);
+			float e = UI_easeOutCubic((t - RISE_DELAY_MS - k * RISE_STAGGER_MS) / (float)RISE_MS);
 			*rise = (int)lroundf((1.0f - e) * NX_DP(RISE_DP));
 			a *= e;
 		}
