@@ -264,14 +264,28 @@ static int tenPerByte(const char* text, void* ctx) {
 	return 10 * (int)strlen(text);
 }
 
-// text broken in max_w: n lines, a and b.
-static bool breaks(const char* text, int max_w, int n, const char* a, const char* b) {
-	char lines[2][256];
-	int got = Cut_balancedLines(text, max_w, tenPerByte, NULL, lines);
+// text broken in max_w on at most max_lines: n lines, a, b and c.
+static bool breaksIn(int max_lines, const char* text, int max_w, int n, const char* a, const char* b, const char* c) {
+	char lines[CUT_LINES_MAX][256];
+	int got = Cut_balancedLines(text, max_w, tenPerByte, NULL, lines, max_lines);
 	if (got != n)
 		return false;
 	// a line not returned is left empty
-	return (n < 1 ? !lines[0][0] : !strcmp(lines[0], a)) && (n < 2 ? !lines[1][0] : !strcmp(lines[1], b));
+	const char* want[CUT_LINES_MAX] = {a, b, c};
+	for (int i = 0; i < CUT_LINES_MAX; i++)
+		if (i < n ? strcmp(lines[i], want[i]) : lines[i][0])
+			return false;
+	return true;
+}
+
+// text broken in max_w on at most two lines: n lines, a and b.
+static bool breaks(const char* text, int max_w, int n, const char* a, const char* b) {
+	return breaksIn(2, text, max_w, n, a, b, NULL);
+}
+
+// text broken in max_w on at most three lines: n lines, a, b and c.
+static bool breaks3(const char* text, int max_w, int n, const char* a, const char* b, const char* c) {
+	return breaksIn(3, text, max_w, n, a, b, c);
 }
 
 // count copies of the two-byte "é" into out, NUL-terminated.
@@ -295,20 +309,50 @@ static void balanced(void) {
 	assert(breaks("  Two   Words ", 200, 1, "Two Words", NULL));
 	assert(breaks("", 100, 0, NULL, NULL));
 
-	char text[1024], want[512], lines[2][256];
+	char text[1024], want[512], lines[CUT_LINES_MAX][256];
 	// a line is cut to 255 bytes on a character's start: 200 "é" (400 bytes) keep 127 of them (254 bytes)
 	assert(breaks(eAcutes(text, 200), 100, 1, eAcutes(want, 127), NULL));
 	// the input is cut at 511 bytes on a character's start: 299 "a", a space, 150 "é" keep 105 "é" (510 bytes in all)
 	memset(text, 'a', 299);
 	text[299] = ' ';
 	eAcutes(text + 300, 150);
-	assert(Cut_balancedLines(text, 3000, tenPerByte, NULL, lines) == 2);
+	assert(Cut_balancedLines(text, 3000, tenPerByte, NULL, lines, 2) == 2);
 	assert(strlen(lines[0]) == 255 && !strcmp(lines[1], eAcutes(want, 105)));
 	// a stray continuation byte after a space at the cut: the word before it stays whole (299 "a", 210 "b")
 	memset(text + 300, 'b', 210);
 	memcpy(text + 510, " \xA9", 3);
-	assert(Cut_balancedLines(text, 3000, tenPerByte, NULL, lines) == 2);
+	assert(Cut_balancedLines(text, 3000, tenPerByte, NULL, lines, 2) == 2);
 	assert(strlen(lines[1]) == 210 && lines[1][209] == 'b');
+}
+
+static void balanced3(void) {
+	// fewest lines first: a name that fits one or two keeps them
+	assert(breaks3("Mario", 100, 1, "Mario", NULL, NULL));
+	assert(breaks3("Super Mario Collection", 150, 2, "Super Mario", "Collection", NULL));
+	assert(breaks3("Kirby Super Star", 100, 2, "Kirby", "Super Star", NULL));
+	assert(breaks3("aa bb cc dd ee", 100, 2, "aa bb", "cc dd ee", NULL));
+	// three lines, the longest shortest (a greedy wrap gives "A Very Long Utility" / "Script Name That Wraps" / "Onto
+	// Three Lines"); ties on the longest: the earlier pair of breaks
+	const char* name = "A Very Long Utility Script Name That Wraps Onto Three Lines";
+	assert(breaks3(name, 220, 3, "A Very Long Utility", "Script Name That", "Wraps Onto Three Lines"));
+	assert(breaks3("Alpha Beta Gamma Delta Epsilon", 120, 3, "Alpha Beta", "Gamma Delta", "Epsilon"));
+	assert(breaks3("aa bb cc dd ee ff", 50, 3, "aa bb", "cc dd", "ee ff"));
+	// ties on the longest: the more even before the earlier ("aa" / "b c d" / "ee ff" spreads 30)
+	assert(breaks3("aa b c d ee ff", 50, 3, "aa b", "c d", "ee ff"));
+	// no three fit: each line but the last as many words as fit, the rest the caller's to cut
+	assert(breaks3(name, 150, 3, "A Very Long", "Utility Script", "Name That Wraps Onto Three Lines"));
+	assert(breaks3("Supercalifragilistic Expialidocious Words", 100, 3, "Supercalifragilistic", "Expialidocious",
+				   "Words"));
+	assert(breaks3("Supercalifragilistic", 100, 1, "Supercalifragilistic", NULL, NULL));
+	// a forced break: its first line, the rest balanced on the two left (moved up when the first is empty)
+	assert(breaks3("Retro\nAchievements", 200, 2, "Retro", "Achievements", NULL));
+	assert(breaks3("Alpha\nBeta Gamma Delta", 100, 3, "Alpha", "Beta Gamma", "Delta"));
+	assert(breaks("Alpha\nBeta Gamma Delta", 100, 2, "Alpha", "Beta Gamma Delta"));
+	assert(breaks3("\nBeta Gamma Delta", 100, 2, "Beta Gamma", "Delta", NULL));
+	assert(breaks3("A\nB\nC\nD", 100, 3, "A", "B", "C D"));
+	assert(breaks3("", 100, 0, NULL, NULL, NULL));
+	// one line asked for: the whole name, the caller's to cut
+	assert(breaksIn(1, "Super Mario Collection", 150, 1, "Super Mario Collection", NULL, NULL));
 }
 
 int main(void) {
@@ -323,6 +367,7 @@ int main(void) {
 	logo();
 	names();
 	balanced();
+	balanced3();
 	printf("test_cutout_place: all passed\n");
 	return 0;
 }

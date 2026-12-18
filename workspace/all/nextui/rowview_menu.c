@@ -86,7 +86,7 @@ static int countLineH(void) {
 typedef struct {
 	int px, step, fh, avail; // the font, its line step, its height and a line's room
 	int n;					 // lines (0: no name)
-	char l[2][256];
+	char l[CUT_LINES_MAX][256];
 	int widest;		  // the widest line as drawn, a line that overflows avail ellipsized
 	RowCollText coll; // a collection's name and count line, one group centred in the slot
 } SlotName;
@@ -142,7 +142,7 @@ static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind
 	v.avail = w - 2 * pad;
 	TTF_Font* f = UIFont_getPx(v.px, true);
 	v.fh = f ? TTF_FontHeight(f) : 0;
-	v.n = f ? Cut_balancedLines(text, v.avail, textMeasure, f, v.l) : 0;
+	v.n = f ? Cut_balancedLines(text, v.avail, textMeasure, f, v.l, 2) : 0;
 	for (int i = 0; i < v.n; i++) {
 		int lw = textW(f, v.l[i]);
 		if (lw > v.avail) { // ellipsized here as drawn, so the row's content width is the line's as drawn
@@ -296,25 +296,17 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 		drawSlotName(s, nm, nm->coll.name_y, 255);
 		break;
 	}
-	default: { // a game or a folder in a slot row (unusual): its name, on up to three lines
+	default: { // a game or a folder in a slot row (unusual): its name on up to three lines, trimmed as slotNameH
 		int px = View_dpPx(CUT_TOOL_NAME_DP * k), step = Row_lineStep(px, CUT_NAME_LINE);
 		int max_w = w - 2 * View_dpPx(CUT_SLOT_TEXT_PAD);
 		TTF_Font* f = UIFont_getPx(px, true);
 		if (!f)
 			break;
-		char l[2][256];
-		int n = Cut_balancedLines(name, max_w, textMeasure, f, l), fh = TTF_FontHeight(f);
-		if (n < 2 || textW(f, l[1]) <= max_w) { // balanced, as every slot name; trimmed as slotNameH
-			int th = n ? (n - 1) * step + fh : 0;
-			for (int i = 0; i < n; i++)
-				Tiles_textBlockStep(s, f, l[i], w / 2, (h - th) / 2 + i * step, max_w, 1, false, 255, 255, false, 0);
-			break;
-		}
-		// longer than two lines: the breaker balances two at most, so the name wraps greedily over three, each line's
-		// glyphs centred in a step (lead (step - fh) / 2): taken back off so the trimmed block is the one centred
-		int th = Tiles_textBlockStep(NULL, f, name, w / 2, 0, max_w, 3, false, 255, 255, false, step);
-		th += fh - step;
-		Tiles_textBlockStep(s, f, name, w / 2, (h - th) / 2 - (step - fh) / 2, max_w, 3, false, 255, 255, false, step);
+		char l[CUT_LINES_MAX][256];
+		int n = Cut_balancedLines(name, max_w, textMeasure, f, l, 3), fh = TTF_FontHeight(f);
+		int th = n ? (n - 1) * step + fh : 0;
+		for (int i = 0; i < n; i++)
+			Tiles_textBlockStep(s, f, l[i], w / 2, (h - th) / 2 + i * step, max_w, 1, false, 255, 255, false, 0);
 		break;
 	}
 	}

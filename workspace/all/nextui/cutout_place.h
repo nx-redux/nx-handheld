@@ -167,10 +167,13 @@ typedef struct {
 CutPadBox Cut_padBox(float slot_h); // a console's pad box, the row and the stack alike
 // A tool name's two lines as the tiles fix them ("Retro\nAchievements"); else NULL (the name breaks balanced).
 const char* Cut_toolLines(const char* name);
-// A slot name on at most two lines in max_w: fewest lines, then the split whose longer line is shortest (ties: the more
-// even, then the earlier); a '\n' a forced break; when no split fits, the first line as many words as fit and the
-// second the rest (the caller ellipsizes it). Runs of spaces count as one. measure(text, ctx): its width in the
-// caller's font. Lines into lines[0..1] (each cut to 255 bytes); returns the count (0: empty).
-int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, void*), void* ctx, char lines[2][256]);
+// A slot name on at most max_lines (1 to CUT_LINES_MAX) lines in max_w: fewest lines, then the split whose longest
+// line is shortest (ties: the more even, then the earlier); a '\n' a forced break, the rest on the lines left; when no
+// split fits, each line but the last as many words as fit and the last the rest (the caller ellipsizes it). Runs of
+// spaces count as one. measure(text, ctx): its width in the caller's font. Lines into lines[0..] (each cut to 255
+// bytes, the unused ones empty); returns the count (0: empty).
+#define CUT_LINES_MAX 3
+int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, void*), void* ctx,
+					  char lines[CUT_LINES_MAX][256], int max_lines);
 
 #endif

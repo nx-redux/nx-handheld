@@ -347,44 +347,55 @@ static void putLine(char line[256], const char* s) {
 	line[n] = 0;
 }
 
-static int putLines(char lines[2][256], const char* a, const char* b) {
-	if (!*a) {
-		putLine(lines[0], b);
-		return *b ? 1 : 0;
+// The most words from p that fit max_w, at least one: the bytes to its break (p has a space).
+static size_t fillWords(const char* p, int max_w, int (*measure)(const char*, void*), void* ctx) {
+	char head[CUT_TEXT_MAX];
+	size_t at = (size_t)(strchr(p, ' ') - p);
+	for (const char* sp = strchr(p + at + 1, ' '); sp; sp = strchr(sp + 1, ' ')) {
+		memcpy(head, p, (size_t)(sp - p));
+		head[sp - p] = 0;
+		if (measure(head, ctx) > max_w)
+			break;
+		at = (size_t)(sp - p);
 	}
-	putLine(lines[0], a);
-	putLine(lines[1], b);
-	return *b ? 2 : 1;
+	return at;
 }
 
-int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, void*), void* ctx, char lines[2][256]) {
-	lines[0][0] = lines[1][0] = 0;
-	if (!text)
-		return 0;
+// p's bytes [a, b) into a line.
+static void putSpan(char line[256], const char* p, size_t a, size_t b) {
+	char part[CUT_TEXT_MAX];
+	memcpy(part, p + a, b - a);
+	part[b - a] = 0;
+	putLine(line, part);
+}
+
+// text into at most max_lines (1 to CUT_LINES_MAX) lines from lines[0], as Cut_balancedLines.
+static int breakLines(const char* text, int max_w, int (*measure)(const char*, void*), void* ctx,
+					  char (*lines)[256], int max_lines) {
 	char all[CUT_TEXT_MAX], head[CUT_TEXT_MAX];
-	const char* forced = strchr(text, '\n');
-	if (forced) {
+	const char* forced = max_lines > 1 ? strchr(text, '\n') : NULL;
+	if (forced) { // its first line, the rest broken on the lines left (moved up when the first is empty)
 		squeeze(text, (size_t)(forced - text), head);
-		squeeze(forced + 1, SIZE_MAX, all);
-		return putLines(lines, head, all);
+		int n = *head ? 1 : 0;
+		if (n)
+			putLine(lines[0], head);
+		return n + breakLines(forced + 1, max_w, measure, ctx, lines + n, max_lines - 1);
 	}
 	squeeze(text, SIZE_MAX, all);
 	if (!*all)
 		return 0;
-	if (!strchr(all, ' ') || measure(all, ctx) <= max_w)
-		return putLines(lines, all, "");
-	// each break is at a space; best: the even split that fits, fill: the most words that fit the first line
-	size_t best = 0, fill = 0;
+	if (max_lines == 1 || !strchr(all, ' ') || measure(all, ctx) <= max_w) {
+		putLine(lines[0], all);
+		return 1;
+	}
+	// two lines: each break is at a space, the even split that fits
+	size_t best = 0;
 	int best_long = 0, best_diff = 0;
-	bool filling = true;
 	for (const char* sp = strchr(all, ' '); sp; sp = strchr(sp + 1, ' ')) {
 		size_t at = (size_t)(sp - all);
 		memcpy(head, all, at);
 		head[at] = 0;
 		int w1 = measure(head, ctx), w2 = measure(sp + 1, ctx);
-		filling = filling && w1 <= max_w;
-		if (filling)
-			fill = at;
 		if (w1 > max_w || w2 > max_w)
 			continue;
 		int longer = w1 > w2 ? w1 : w2, diff = abs(w1 - w2);
@@ -394,14 +405,64 @@ int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, v
 			best_diff = diff;
 		}
 	}
-	size_t at;
-	if (best)
-		at = best;
-	else if (fill)
-		at = fill;
-	else
-		at = (size_t)(strchr(all, ' ') - all);
-	memcpy(head, all, at);
-	head[at] = 0;
-	return putLines(lines, head, all + at + 1);
+	if (best) {
+		putSpan(lines[0], all, 0, best);
+		putLine(lines[1], all + best + 1);
+		return 2;
+	}
+	// three lines: the pair of breaks that fits, the longest line shortest, then the least spread
+	size_t best_a = 0, best_b = 0;
+	int best_spread = 0;
+	for (const char* sa = max_lines > 2 ? strchr(all, ' ') : NULL; sa; sa = strchr(sa + 1, ' ')) {
+		size_t a = (size_t)(sa - all);
+		memcpy(head, all, a);
+		head[a] = 0;
+		int w1 = measure(head, ctx);
+		if (w1 > max_w)
+			break;
+		for (const char* sb = strchr(sa + 1, ' '); sb; sb = strchr(sb + 1, ' ')) {
+			size_t b = (size_t)(sb - all);
+			memcpy(head, sa + 1, b - a - 1);
+			head[b - a - 1] = 0;
+			int w2 = measure(head, ctx);
+			if (w2 > max_w)
+				break;
+			int w3 = measure(sb + 1, ctx);
+			if (w3 > max_w)
+				continue;
+			int longest = w1, least = w1;
+			longest = w2 > longest ? w2 : longest, least = w2 < least ? w2 : least;
+			longest = w3 > longest ? w3 : longest, least = w3 < least ? w3 : least;
+			if (!best_a || longest < best_long || (longest == best_long && longest - least < best_spread)) {
+				best_a = a, best_b = b;
+				best_long = longest;
+				best_spread = longest - least;
+			}
+		}
+	}
+	if (best_a) {
+		putSpan(lines[0], all, 0, best_a);
+		putSpan(lines[1], all, best_a + 1, best_b);
+		putLine(lines[2], all + best_b + 1);
+		return 3;
+	}
+	// no split fits: each line but the last as many words as fit, the last the rest
+	const char* p = all;
+	int n = 0;
+	while (n < max_lines - 1 && strchr(p, ' ') && measure(p, ctx) > max_w) {
+		size_t at = fillWords(p, max_w, measure, ctx);
+		putSpan(lines[n++], p, 0, at);
+		p += at + 1;
+	}
+	putLine(lines[n++], p);
+	return n;
+}
+
+int Cut_balancedLines(const char* text, int max_w, int (*measure)(const char*, void*), void* ctx,
+					  char lines[CUT_LINES_MAX][256], int max_lines) {
+	for (int i = 0; i < CUT_LINES_MAX; i++)
+		lines[i][0] = 0;
+	if (!text || max_lines < 1)
+		return 0;
+	return breakLines(text, max_w, measure, ctx, lines, max_lines < CUT_LINES_MAX ? max_lines : CUT_LINES_MAX);
 }
