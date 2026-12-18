@@ -1246,6 +1246,7 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 	(void)lastScreen;
 	if (!dst || !Home_active())
 		return;
+	cardCacheListTiles(0); // Home's own cards: the cache's room by its pages
 	ensureBuilt();
 	if (!minimalMode()) // no marquee on Home's other layouts
 		GameList_minimalMarquee(NULL, NULL, 0, 0, 0, (SDL_Color){0}, NULL);

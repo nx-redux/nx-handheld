@@ -1,7 +1,8 @@
 // Home's cards, each composed at 0,0 into a surface of its own: Continue (or Pick a game), the Grid's games, This
-// month, Most played, the Carousel's All games and Pick a game, and the title card of a game with no picture. The card
-// cache (cachedCard) keeps each under a key of its kind, size, look and a stamp of what it shows, and recomposes it only
-// when that changes. The Grid's look (pictures, title cards, the hairline and corners, their blits) is grid_draw's.
+// month, Most played, the Carousel's All games and Pick a game, the title card of a game with no picture, and a game
+// list's entries on its Grid (Home's game card). The card cache (cachedCard) keeps each under a key of its kind, size,
+// look and a stamp of what it shows, and recomposes it only when that changes. The Grid's look (pictures, title cards,
+// the hairline and corners, their blits) is grid_draw's.
 
 #include "home_internal.h"
 
@@ -17,6 +18,7 @@
 #include "homeart.h"
 #include "menuart.h"
 #include "placeholder_art.h"
+#include "rowview_shared.h" // RowView_kindFor: a game list's entry is a game or not
 #include "tiles.h"
 #include "ui_accent.h"
 #include "ui_fade.h"
@@ -143,6 +145,21 @@ static HomeArtTile gridArtKind(void) {
 	return built_art == HOME_GRID_ART_LANDSCAPE ? HOMEART_TILE_LANDSCAPE : HOMEART_TILE_SQUARE;
 }
 
+// A game list's Grid's picture kind (Layouts > Games > Art type).
+static HomeArtTile listArtKind(void) {
+	return CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE ? HOMEART_TILE_LANDSCAPE : HOMEART_TILE_SQUARE;
+}
+
+// A game list's entry ref (CARD_ENTRY); NULL out of range.
+static Entry* listEntry(int ref) {
+	return top && ref >= 0 && ref < top->entries->count ? top->entries->items[ref] : NULL;
+}
+
+// The entry has a picture to look up: a game (a folder game too), not a plain folder, which shows its name.
+static bool listPictured(int ref, Entry* e) {
+	return RowView_kindFor(ref, e) == TILE_GAME;
+}
+
 // The Most played card's picture kind: the Grid's Art type's on the Grid, else square.
 static HomeArtTile mostArtKind(void) {
 	return gridMode() ? gridArtKind() : HOMEART_TILE_SQUARE;
@@ -164,11 +181,11 @@ static void composeContinue(SDL_Surface* s, int w, int h, int level) {
 		drawTitleCard(s, w, h, cont);
 }
 
-// A pinned or shelf game on the Grid: its picture alone (HomeArt_tile, the Art type's kind); none at all, the title
-// card.
-static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e) {
+// A pinned or shelf game on the Grid, or a game list's entry: its picture alone (HomeArt_tile, the Art type's kind);
+// none at all, or nothing to look up (pictured false: a plain folder in a list), the title card.
+static void composeGame(SDL_Surface* s, int w, int h, int level, Entry* e, HomeArtTile art, bool pictured) {
 	SDL_Surface* pic = NULL;
-	HomeArtState st = e ? HomeArt_tile(e->path, gridArtKind(), w, h, &pic) : HOMEART_NONE;
+	HomeArtState st = e && pictured ? HomeArt_tile(e->path, art, w, h, &pic) : HOMEART_NONE;
 	GridDraw_picture(s, w, h, pic, level);
 	if (!pic && st == HOMEART_NONE && e)
 		drawTitleCard(s, w, h, e);
@@ -498,9 +515,18 @@ void cardCacheClear(void) {
 	}
 }
 
-// Every tile in two looks (a crossfade's). The Carousel composes only its own cards and the games with no picture.
+// The tiles a game list's Grid page draws (cardCacheListTiles); 0 on Home's pages
+static int list_tiles = 0;
+
+void cardCacheListTiles(int n) {
+	list_tiles = n > 0 ? n : 0;
+}
+
+// Every tile drawn in two looks (a crossfade's). The Carousel composes only its own cards and the games with no
+// picture.
 static int cardCacheLimit(void) {
-	int n = carousel() ? 2 * car_n + 4 : 2 * grid.n + 2;
+	int n = list_tiles > 0 ? 2 * list_tiles + 2 : carousel() ? 2 * car_n + 4
+															 : 2 * grid.n + 2;
 	return n < CARD_CACHE_MAX ? n : CARD_CACHE_MAX;
 }
 
@@ -571,6 +597,18 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 		HomeArtState as = HomeArt_tile(e->path, art, w, h, &pic);
 		hs = artStamp(hs, as, pic, HomeArt_lastGen()); // right after the lookup it describes
 		hs = View_fnv(hs, &art, sizeof(art));
+		hs = fnvStr(hs, e->path);
+		hs = fnvStr(hs, View_displayName(e));
+		break;
+	}
+	case CARD_ENTRY: {
+		Entry* e = listEntry(ref); // cachedCard draws no card without one
+		if (listPictured(ref, e)) {
+			HomeArtTile art = listArtKind();
+			HomeArtState as = HomeArt_tile(e->path, art, w, h, &pic);
+			hs = artStamp(hs, as, pic, HomeArt_lastGen()); // right after the lookup it describes
+			hs = View_fnv(hs, &art, sizeof(art));
+		}
 		hs = fnvStr(hs, e->path);
 		hs = fnvStr(hs, View_displayName(e));
 		break;
@@ -655,10 +693,13 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int gre
 		composePick(s, w, h, look != 0);
 		break;
 	case CARD_GAME:
-		composeGame(s, w, h, look, games[ref]);
+		composeGame(s, w, h, look, games[ref], gridArtKind(), true);
 		break;
 	case CARD_SHELF:
-		composeGame(s, w, h, look, shelf_games[ref]);
+		composeGame(s, w, h, look, shelf_games[ref], gridArtKind(), true);
+		break;
+	case CARD_ENTRY:
+		composeGame(s, w, h, look, listEntry(ref), listArtKind(), listPictured(ref, listEntry(ref)));
 		break;
 	case CARD_MONTH:
 		composeMonth(s, w, h, look != 0);
@@ -694,6 +735,8 @@ static Uint32 cardIdent(CardKind kind, int ref) {
 		path = carEntry(ref) ? carEntry(ref)->path : NULL;
 	else if (kind == CARD_SHELF)
 		path = shelf_games[ref]->path;
+	else if (kind == CARD_ENTRY)
+		path = listEntry(ref) ? listEntry(ref)->path : NULL;
 	else if (kind == CARD_MOST)
 		path = most_entry ? most_entry->path : NULL;
 	return path ? fnvStr(2166136261u, path) : 0;
@@ -706,6 +749,8 @@ static Uint32 cardIdent(CardKind kind, int ref) {
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 	if (kind == CARD_PICK || kind == CARD_MONTH || kind == CARD_MOST || kind == CARD_ALL || kind == CARD_WELCOME)
 		ref = -1;
+	if (kind == CARD_ENTRY && !listEntry(ref))
+		return NULL;
 	Uint32 epoch = stampEpoch();
 	CardSlot* victim = NULL;
 	int used = 0;
@@ -718,7 +763,8 @@ SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 		}
 		used++;
 		if (c->kind == kind && c->ref == ref && c->w == w && c->h == h && c->scale == homeScale() && c->look == look) {
-			if (!c->settled || c->epoch != epoch) {
+			// a list's entry ref may name another game since (another list, a rename): its game is looked at again
+			if (!c->settled || c->epoch != epoch || (kind == CARD_ENTRY && c->ident != cardIdent(kind, ref))) {
 				stamp_waiting = false;
 				Uint32 stamp = cardStamp(kind, ref, w, h, look);
 				bool waiting = stamp_waiting;

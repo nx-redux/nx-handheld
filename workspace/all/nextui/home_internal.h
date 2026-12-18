@@ -60,7 +60,8 @@ typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game, pins, shelf g
 			   CARD_MOST,
 			   CARD_ALL,			  // the Carousel's All games
 			   CARD_WELCOME,		  // the Carousel's Pick a game
-			   CARD_TITLE } CardKind; // a Carousel game with no picture at all: its name (ref: its item)
+			   CARD_TITLE,			  // a Carousel game with no picture at all: its name (ref: its item)
+			   CARD_ENTRY } CardKind; // a game list's entry on its Grid (ref: its index in top->entries)
 
 // A Carousel card's look in greyscale as a whole: a cut-out row's side item greying with the boxes (or'd into a look).
 #define CARD_LOOK_GREY 0x10000
@@ -147,6 +148,8 @@ Uint32 accentRgb(void);
 void pickArtFree(void);
 const char* toolIcon(Entry* e);
 void cardCacheClear(void);
+// The tiles a game list's Grid page draws this frame (its cards' room in the cache); 0: Home's own pages
+void cardCacheListTiles(int n);
 Uint32 fnvStr(Uint32 h, const char* s);
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look);
 

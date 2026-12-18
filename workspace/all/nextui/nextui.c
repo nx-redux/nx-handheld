@@ -504,14 +504,15 @@ int main(int argc, char* argv[]) {
 			// a Backdrop game row's picture drawn the software way paints every pixel: no clear under it. After a sprite
 			// frame the screen's body still holds what that frame left there (it drew it nowhere but on the GPU; a
 			// Backdrop's transparent over its picture, else black, and the row refills it when another kind of frame
-			// left it): only the bars' rows need clearing. Only when this frame is a Grid, Carousel or Backdrop one too
-			// (they fill their body themselves): any other (a List, Home's) is drawn over a clear body, or the
-			// sprite frame's black stays in it, over the art under the screen (Home's List back from Consoles).
+			// left it): only the bars' rows need clearing. Only when this frame is a main-menu tab's Grid, a Carousel or
+			// Backdrop one too (they fill their body themselves): any other (a List, Home's, a game list's Grid) is drawn
+			// over a clear body, or the sprite frame's black stays in it, over the art under the screen (Home's List back
+			// from Consoles).
 			bool screen_clear = false; // the whole screen is clear (0,0,0,0) here: the top fade can be written, not blended
 			if (!(drawScreen == SCREEN_GAMELIST && !startgame && RowView_paintsScreen())) {
 				bool body_kept = sprites_last && GFX_flipCount() == last_frame_flip && drawScreen == SCREEN_GAMELIST &&
 								 !startgame &&
-								 (GridView_active() || RowView_active() || MinView_active());
+								 ((GridView_active() && !GridView_gameList()) || RowView_active() || MinView_active());
 				if (body_kept && screen->h > 2 * BAR_HEIGHT) {
 					SDL_FillRect(screen, &(SDL_Rect){0, 0, screen->w, BAR_HEIGHT}, 0);
 					SDL_FillRect(screen, &(SDL_Rect){0, screen->h - BAR_HEIGHT, screen->w, BAR_HEIGHT}, 0);
@@ -551,8 +552,6 @@ int main(int argc, char* argv[]) {
 				menu_title = sw_list ? "Recent" : NULL; // Full screen draws the game's name itself, larger
 			else if (!CFG_getPageTitle())
 				menu_title = NULL; // Layouts > Top row > Page title: Hide (no title or header); the status icons stay
-			else if (stack->count > 1 && drawScreen == SCREEN_GAMELIST && GridView_headerHidesTitle())
-				menu_title = NULL; // the Grid's header has the selected game's info on the title's line
 			else if (stack->count > 1)
 				// its name and place, made again every frame (the place follows the selection)
 				menu_title = listTitle(list_title, sizeof(list_title), list_count, sizeof(list_count));
@@ -567,10 +566,11 @@ int main(int argc, char* argv[]) {
 				int fade_h = drawScreen == SCREEN_GAMESWITCHER
 								 ? GameSwitcher_headerBottom() + NX_DP(64) // 64 dp below the subtitle
 								 : bar_h + NX_DP(48);
-				// none on Home but its Carousel: its Grid draws its own ground and fade under the top row, its other
-				// layouts don't scroll (its List: always, as every List)
+				// none on Home but its Carousel: its Grid (a game list's Grid too) draws its own ground and fade under the
+				// top row, its other layouts don't scroll (its List: always, as every List)
 				bool home_car = drawScreen == SCREEN_GAMELIST && Home_isCarousel();
-				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList() && !home_car;
+				bool home = drawScreen == SCREEN_GAMELIST &&
+							((Home_active() && !Home_isList() && !home_car) || GridView_gameList());
 				// a Carousel's fade starts at the rows' ground (CarPicture_rowAlpha: lighter over its Backdrop picture,
 				// so the picture shows through the top row). It eases, so only the strip drawn is made, in a surface of
 				// its own refilled as it changes: the shared fade cache would store a full fade each frame of the ease.

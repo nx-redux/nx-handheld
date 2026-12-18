@@ -1,8 +1,8 @@
-// Home's Grid drawn from a page (home.c builds Home's: the items' bands, the focus, the page's motion): each tile's
-// cached card at the scroll, crossfading between looks, with the selection ring; the name line under the top row,
-// rendered into a surface of its own when its text changes; the grounds and fades laid over the tiles. The page's
-// motion (the looks' crossfade and the scroll) is stepped here too. tileText, an item's name and reason, is the
-// Carousel caption's too.
+// Home's Grid drawn from a page (home.c builds Home's: the items' bands, the focus, the page's motion; a game list's is
+// built here, over the current Directory's entries): each tile's cached card at the scroll, crossfading between looks,
+// with the selection ring; the name line under the top row, rendered into a surface of its own when its text changes;
+// the grounds and fades laid over the tiles. The page's motion (the looks' crossfade and the scroll) is stepped here
+// too. tileText, an item's name and reason, is the Carousel caption's too.
 
 #include "home_internal.h"
 
@@ -15,6 +15,7 @@
 #include "config.h"
 #include "defines.h"
 #include "grid_nameline.h"
+#include "gridview.h" // GridView_gameList
 #include "home_bar.h"
 #include "home_grid.h"
 #include "home_layout.h"
@@ -22,6 +23,8 @@
 #include "home_shelves.h"
 #include "home_stats.h"
 #include "home_strip.h"
+#include "imgloader.h" // screen
+#include "menutabs.h"
 #include "ui_ease.h"
 #include "ui_fade.h"
 #include "ui_font.h"
@@ -45,6 +48,16 @@ static CardKind gridCardKind(const HomeTile* t) {
 	}
 }
 
+// Tile i's card and its ref: Home's item, or a game list's entry i
+static CardKind tileCard(const GridPage* pg, int i, int* ref) {
+	if (pg->list) {
+		*ref = i;
+		return CARD_ENTRY;
+	}
+	*ref = grid.tiles[i].ref;
+	return gridCardKind(&grid.tiles[i]);
+}
+
 // The page's tile count, tile i's rect (page px, unscrolled) and its row
 static int tileCount(const GridPage* pg) {
 	return pg->list ? pg->list->n : grid.n;
@@ -61,7 +74,8 @@ static int tileRow(const GridPage* pg, int i) {
 // Tile i's look with the selection on sel (-1: none, the bar's tools hold the focus, so no grid row does): a game
 // picture's grey level (Appearance > Unselected art; game art only), This month lit while selected, Pick a game lit.
 static int gridLook(const GridPage* pg, int i, int sel) {
-	CardKind k = gridCardKind(&grid.tiles[i]);
+	int ref;
+	CardKind k = tileCard(pg, i, &ref);
 	bool selected = i == sel;
 	if (k == CARD_PICK)
 		return 1;
@@ -84,8 +98,8 @@ static void drawGridTile(SDL_Surface* dst, const GridPage* pg, int i, float scro
 	const SDL_Rect* clip = &dst->clip_rect;
 	if (w <= 0 || h <= 0 || r.y + h + reach <= clip->y || r.y - reach >= clip->y + clip->h)
 		return;
-	CardKind kind = gridCardKind(&grid.tiles[i]);
-	int ref = grid.tiles[i].ref;
+	int ref;
+	CardKind kind = tileCard(pg, i, &ref);
 	const Tween* look_tw = &pg->m->look;
 	float p = look_tw->active ? tweenProgress(look_tw, SEL_MS) : 1.0f;
 	int look = gridLook(pg, i, pg->sel);
@@ -224,39 +238,48 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 		tileText(t, name, nsize, reason, rsize, console, csize, &path);
 }
 
-static GridNameCache name_line;
+static GridNameCache name_line, list_name;
 
-// The name line under the top row (grid_nameline.h). Two rows (the small screen): the name in the accent over the
-// reason in grey; one row: the name, then " · " and the console and the reason in grey at the name's size, or the
-// reason alone when both don't fit.
-static void drawNameLine(SDL_Surface* dst) {
-	char name[256], reason[128], console[128], facts[256];
-	nameLineText(name, sizeof(name), reason, sizeof(reason), console, sizeof(console));
+// A game list's name line: the selected entry's name
+static void listNameText(const GridPage* pg, char* name, size_t nsize) {
+	Entry* e = pg->sel >= 0 && pg->sel < top->entries->count ? top->entries->items[pg->sel] : NULL;
+	snprintf(name, nsize, "%s", e ? View_displayName(e) : "");
+}
+
+// The name line under the top row (grid_nameline.h). Two rows (the small screen, and every game list): the name in the
+// accent over the reason in grey; one row: the name, then " · " and the console and the reason in grey at the name's
+// size, or the reason alone when both don't fit.
+static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
+	char name[256], reason[128] = "", console[128] = "", facts[256];
+	if (pg->list)
+		listNameText(pg, name, sizeof(name));
+	else
+		nameLineText(name, sizeof(name), reason, sizeof(reason), console, sizeof(console));
 	if (console[0] && reason[0])
 		snprintf(facts, sizeof(facts), "%s%s%s", console, HOMENAME_SEP, reason);
 	else
 		snprintf(facts, sizeof(facts), "%s", console[0] ? console : reason);
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	int top = (int)lroundf(grid.name_top), x = Home_edgePx();
+	int line_top = (int)lroundf(pg->b.name_top), x = Home_edgePx();
 	GridNameSpec spec = {
-		.two_rows = grid.reason_row > 0,
+		.two_rows = pg->b.reason_row > 0,
 		.head = name,
 		.body = reason,
 		.facts = facts,
 		.facts_short = reason,
 		.head_px = (int)TextPx_for(TEXT_HOME_NAME, dev),
 		.body_px = (int)TextPx_for(TEXT_HOME_REASON, dev),
-		.row1_h = (int)lroundf(grid.name_row),
-		.row2_h = (int)lroundf(grid.reason_row),
+		.row1_h = (int)lroundf(pg->b.name_row),
+		.row2_h = (int)lroundf(pg->b.reason_row),
 		.x = x,
 		.room = dst->w - 2 * x,
 		.w = dst->w,
-		.h = (int)lroundf(grid.name_foot) - top,
+		.h = (int)lroundf(pg->b.name_foot) - line_top,
 		.accent = cardBg(true),
 	};
-	SDL_Surface* s = GridName_surface(&name_line, &spec);
+	SDL_Surface* s = GridName_surface(pg->list ? &list_name : &name_line, &spec);
 	if (s)
-		GridDraw_overPremul(s, dst, 0, top);
+		GridDraw_overPremul(s, dst, 0, line_top);
 }
 
 void gridSurfacesFree(void) {
@@ -264,6 +287,7 @@ void gridSurfacesFree(void) {
 		SDL_FreeSurface(top_row);
 	top_row = NULL;
 	GridName_free(&name_line);
+	GridName_free(&list_name);
 }
 
 void gridMotionFocus(GridMotion* m, float target) {
@@ -310,7 +334,17 @@ void gridRender(SDL_Surface* dst, const GridPage* pg) {
 	int clip_top = scrolled ? 0 : name_top; // at rest nothing reaches above the name line
 	SDL_SetClipRect(dst, &(SDL_Rect){0, clip_top, dst->w, dst->h - clip_top});
 	bool ring_on = HomeGrid_ringShown(CFG_getUnselectedArt(), CFG_getGridRing());
-	for (int i = 0, n = tileCount(pg); i < n; i++)
+	int n = tileCount(pg), first = 0, last = n - 1;
+	if (pg->list) { // a list of any length: only the rows in view
+		int r0, r1;
+		GameGrid_rows(pg->list, scroll, 0, (float)dst->h, &r0, &r1);
+		first = r0 * pg->list->across;
+		last = (r1 + 1) * pg->list->across - 1;
+		if (last > n - 1)
+			last = n - 1;
+		cardCacheListTiles(last - first + 1);
+	}
+	for (int i = first; i <= last; i++)
 		drawGridTile(dst, pg, i, scroll, ring_on);
 	SDL_SetClipRect(dst, NULL);
 	if (scrolled) {
@@ -321,7 +355,7 @@ void gridRender(SDL_Surface* dst, const GridPage* pg) {
 		if (f)
 			UI_blitFade(f, NULL, dst, 0, name_foot);
 	}
-	drawNameLine(dst);
+	drawNameLine(dst, pg);
 	if (HomeGrid_moreBelowEnd(scroll, pg->scroll_end) && fade > 0) {
 		SDL_Surface* f = UI_smoothFadeSurface(dst->w, fade, GRIDDRAW_FADE_EDGE, false);
 		if (f)
@@ -329,4 +363,56 @@ void gridRender(SDL_Surface* dst, const GridPage* pg) {
 	}
 	if (!pg->bottom_row && view_bottom < dst->h)
 		UI_dimRect(dst, &(SDL_Rect){0, view_bottom, dst->w, dst->h - view_bottom}, GRIDDRAW_GROUND_ALPHA);
+}
+
+///////////////////////////////////////
+// A game list's page
+
+static GridMotion list_motion;
+static int list_sel = -1, list_prev = -1; // the focus and the tile the looks crossfade from; -1: none drawn yet
+
+void Home_listGrid(int n, GameGrid* out) {
+	HomeGridFrame f = {screen->w, screen->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
+					   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, true, CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE,
+					   false};
+	GameGrid_compute(&f, n, out);
+}
+
+void Home_listGridRender(SDL_Surface* dst, bool snap) {
+	if (!dst || !top)
+		return;
+	int n = top->entries->count;
+	GameGrid g;
+	Home_listGrid(n, &g);
+	int sel = View_selectedIndex(n);
+	float target = GameGrid_scrollFor(&g, sel);
+	if (snap || list_sel < 0) {
+		list_sel = list_prev = sel;
+		gridMotionSnap(&list_motion, target);
+	} else if (sel != list_sel) { // the D-pad, L1/R1, a search jump
+		list_prev = list_sel;
+		list_sel = sel;
+		gridMotionFocus(&list_motion, target);
+	} else if (fabsf(target - list_motion.to) > 0.001f) { // the page laid out again (Art type, the bottom row)
+		gridMotionSnap(&list_motion, target);
+	}
+	GridPage pg = {
+		.b = g.b,
+		.scroll_end = g.scroll_end,
+		.list = &g,
+		.sel = list_sel,
+		.prev = list_prev,
+		.m = &list_motion,
+		.bottom_row = MenuTabs_bottomBar(),
+	};
+	gridRender(dst, &pg);
+}
+
+bool Home_listGridAnimating(void) {
+	if (!GridView_gameList()) { // not drawn: settled, and the next list drawn starts on its own focus
+		gridMotionSnap(&list_motion, list_motion.to);
+		list_sel = list_prev = -1;
+		return false;
+	}
+	return gridMotionTick(&list_motion);
 }

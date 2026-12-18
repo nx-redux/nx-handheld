@@ -1,7 +1,9 @@
-// The Grid style (§8): render and D-pad input over the current Directory `top`. Geometry and moves come from
-// grid_layout.c (dp, host-tested), the tile look from tiles.c. Everything else (A, B, X, Y, L1/R1, MENU, SELECT,
-// START, the F keys) stays on GameList_handleInput's own paths, so a Grid screen opens, resumes, netplays and
-// shows the same context menu as a List one.
+// The Grid style (§8): render and D-pad input over the current Directory `top`. The main-menu tabs' Grid (Consoles,
+// Collections, Tools) is drawn here: geometry and moves from grid_layout.c (dp, host-tested), the tile look from
+// tiles.c. A game list's Grid (the Games tab's too) is handed to Home's Grid code (home.h Home_listGrid*): its tiles,
+// name line, motion and the D-pad on its grid (game_grid.h). Everything else (A, B, X, Y, L1/R1, MENU, SELECT, START,
+// the F keys) stays on GameList_handleInput's own paths, so a Grid screen opens, resumes, netplays and shows the same
+// context menu as a List one.
 //
 // Drawing (the Brick's A133 draws the UI in software, where SDL's per-pixel-alpha blit costs ~20 ns a pixel): each
 // tile is composed once per look (plain, lit) into its own opaque surface, on the Grid's plain black ground with the
@@ -19,19 +21,16 @@
 #include "ui_ease.h"
 #include "ui_accent.h"
 #include "ui_font.h"
-#include "ui_menubar.h" // UI_pageTitleFont, UI_statusWidth
+#include "ui_menubar.h" // UI_pageTitleFont
 #include "ui_message.h"
 #include "utils.h"
 
 #include "collcount.h"
 #include "content.h"
-#include "gameinfo.h"
 #include "gameinfo_text.h"
 #include "gamelist.h"
 #include "grid_layout.h"
 #include "home.h"
-#include "infoband.h"
-#include "homeart.h"
 #include "imgloader.h" // screen
 #include "launcher.h"
 #include "list_window.h"
@@ -50,7 +49,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #define SLIDE_MS 260
 #define LIT_MS 120
@@ -113,41 +111,6 @@ static TTF_Font* headerCountFont(void) {
 
 // The header's lines (px): the name's top (centred on the top bar, as a page title), the count's top under it, and the
 // body's top under the count (never above the bar's bottom). Without the header: the bar's bottom.
-// A game list's Grid (Layouts > Top row > Page title shown, and Games > INFO Achievements or Play time): the selected
-// game's play time and achievements move off its tile into the top bar's rows, two lines at most (kept whether or not
-// the game fills them, so the tiles don't move): with achievements, "Today - 1h 27m · 0 of 92" then "Next: …" in place
-// of the page title (the console's name); without, the title then the time. Each part follows its own INFO toggle.
-static bool gameHeader(void) {
-	return stack && stack->count > 1 && GameList_lookTab() < 0 && CFG_getPageTitle() &&
-		   GameInfo_pageShows(INFO_PAGE_GAMES);
-}
-
-// The selected game's segments for the header (time, "n of m", "Next: …"; 0 without any), *ra when it has
-// achievements (the header then takes the title's line too; without play time yet, the title leads its first line).
-static int headerSegments(int sel, InfoSeg segs[3], bool* ra) {
-	*ra = false;
-	if (!gameHeader() || !top || sel < 0 || sel >= top->entries->count)
-		return 0;
-	Entry* e = top->entries->items[sel];
-	GameInfo info;
-	if (RowView_kindFor(sel, e) != TILE_GAME || !GameInfo_get(e->path, &info) ||
-		!GameInfo_forPage(INFO_PAGE_GAMES, &info))
-		return 0;
-	*ra = info.has_ra && info.total > 0;
-	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
-							 info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
-							 info.has_ra ? info.next : NULL, true, segs);
-}
-
-bool GridView_headerHidesTitle(void) {
-	if (!gameHeader() || !GridView_active() || !top)
-		return false;
-	InfoSeg segs[3];
-	bool ra;
-	int n = top->entries->count;
-	return headerSegments(n > 0 ? View_selectedIndex(n) : -1, segs, &ra) > 0 && ra;
-}
-
 static int headerLayout(int* name_y, int* count_y) {
 	int bar = barPx();
 	TTF_Font* f = UI_pageTitleFont();
@@ -160,79 +123,10 @@ static int headerLayout(int* name_y, int* count_y) {
 	if (name_y)
 		*name_y = ny;
 	if (count_y)
-		*count_y = cy;									 // the line under the title (the console's count, a game's first info line)
-	int lines = consoleHeader() || gameHeader() ? 1 : 0; // under the title, each the title font's height (two in all)
+		*count_y = cy;					 // the line under the title (the console's count)
+	int lines = consoleHeader() ? 1 : 0; // under the title, the title font's height (two in all)
 	int bottom = cy + (lines > 0 ? (lines - 1) * fh + ch : 0) + NX_DP(HEADER_GAP_DP);
 	return lines > 0 && bottom > bar ? bottom : bar;
-}
-
-// The selected game's info under the page title (gameHeader): its segments drawn once into a surface (the trophy and
-// separators as on the tiles, InfoBand's), made again only when its text changes.
-static void drawGameHeader(SDL_Surface* screen, int sel) {
-	if (!gameHeader() || sel < 0 || sel >= top->entries->count)
-		return;
-	static SDL_Surface* lines_surf = NULL;
-	static Uint32 lines_key = 0;
-	InfoSeg segs[4];
-	bool ra;
-	int n = headerSegments(sel, segs, &ra);
-	if (n <= 0)
-		return; // the title alone (nextui.c draws it)
-	// no play time yet: the console's name leads the first line (Layouts > Games > PAGE TITLE: Name shown)
-	if (ra && segs[0].kind != INFO_SEG_TIME && CFG_getTitleName()) {
-		char* name = top->name;
-		trimSortingMeta(&name);
-		memmove(segs + 1, segs, n * sizeof(InfoSeg));
-		segs[0].kind = INFO_SEG_TIME; // in the time's tone, where the time would be ("Game Boy Advance · 0 of 59")
-		snprintf(segs[0].text, sizeof(segs[0].text), "%s", name ? name : "");
-		n++;
-	}
-	int name_y, line_y;
-	headerLayout(&name_y, &line_y);
-	TTF_Font* f = UI_pageTitleFont();
-	int fh = f ? TTF_FontHeight(f) : 0;
-	int x = NX_DP(NX_MENU_GUTTER_DP), max_w = screen->w - 2 * x;
-	// with achievements both lines are the info's, from the title's line (GridView_headerHidesTitle); without, the
-	// time alone on the line under the title
-	int top_y = ra ? name_y : line_y, nlines = ra ? 2 : 1;
-	if (ra) // the title's line is clear of the status icons
-		max_w = screen->w - x - UI_statusWidth() - x;
-	Uint32 key = 2166136261u;
-	key = View_fnv(key, &screen->w, sizeof(screen->w));
-	key = View_fnv(key, &fh, sizeof(fh));
-	key = View_fnv(key, &max_w, sizeof(max_w));
-	for (int i = 0; i < n; i++) {
-		key = View_fnv(key, &segs[i].kind, sizeof(segs[i].kind));
-		key = View_fnvStr(key, segs[i].text);
-	}
-	if (!lines_surf || key != lines_key || lines_surf->w != screen->w || lines_surf->h != nlines * fh) {
-		GFX_freeSurfaceAndTexture(lines_surf);
-		lines_surf =
-			fh > 0 ? SDL_CreateRGBSurfaceWithFormat(0, screen->w, nlines * fh, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
-		lines_key = key;
-		if (!lines_surf)
-			return;
-		SDL_FillRect(lines_surf, NULL, 0);
-		SDL_SetSurfaceBlendMode(lines_surf, SDL_BLENDMODE_BLEND);
-		int row0 = 0; // the segments before Next on the first line, Next on the second
-		while (row0 < n && segs[row0].kind != INFO_SEG_NEXT)
-			row0++;
-		if (row0 > 0)
-			InfoBand_drawSegments(lines_surf, segs, row0, x, false, 0, max_w, f);
-		if (n > row0 && nlines > 1)
-			InfoBand_drawSegments(lines_surf, segs + row0, n - row0, x, false, row0 > 0 ? fh : 0, max_w,
-								  UI_pageTitleFont());
-	}
-	SDL_Rect dst = {0, top_y, lines_surf->w, lines_surf->h};
-	if (grid_sprites) // a sprite frame uploads only the bars: the lines reach under the top one
-		PLAT_spriteAdd(PLAT_textureForSurface(lines_surf), NULL, &dst, 255, NULL);
-	else {
-		SDL_Rect clip;
-		SDL_GetClipRect(screen, &clip);
-		SDL_SetClipRect(screen, NULL);
-		SDL_BlitSurface(lines_surf, NULL, screen, &dst);
-		SDL_SetClipRect(screen, &clip);
-	}
 }
 
 // The selection's name and, after a dot, its "N games" (grey; nothing while unknown), from the side margin.
@@ -275,17 +169,16 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 	float pd = pxPerDp();
 	float sw = screen->w / pd, sh = screen->h / pd;
 	// wider tiles than the spec shape: the Consoles and Collections tabs twice as wide (wide logos 4-8:1, long names),
-	// game lists and the Tools tab per device (ui_text_sizes.h GRID_GAMES_W_K, GRID_TOOLS_W_K)
-	int tab = GameList_lookTab(); // the root tab, or a hidden tab's list pushed over it (-1: a game list)
-	bool root = tab >= 0;
+	// the Tools tab per device (ui_text_sizes.h GRID_TOOLS_W_K)
+	int tab = GameList_lookTab(); // the root tab, or a hidden tab's list pushed over it
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	float mul = !root ? TextPx_for(GRID_GAMES_W_K, dev) : (tab == MENU_TAB_TOOLS ? TextPx_for(GRID_TOOLS_W_K, dev) : 2.0f);
-	// GRID_GAME_COLS (the 4:3 panels): game lists, Consoles and Collections two across at one tile size, the Tools tab
-	// its own width at that same height. The other panels' main menu keeps its shape at GRID_ROOT_SHRINK (its logos,
-	// icons and names with it), else the tiles take most of the body
+	float mul = tab == MENU_TAB_TOOLS ? TextPx_for(GRID_TOOLS_W_K, dev) : 2.0f;
+	// GRID_GAME_COLS (the 4:3 panels): Consoles and Collections two across at one tile size, the Tools tab its own
+	// width at that same height. The other panels' main menu keeps its shape at GRID_ROOT_SHRINK (its logos, icons and
+	// names with it)
 	int panel_cols = (int)TextPx_for(GRID_GAME_COLS, dev);
-	int fit_cols = root && tab == MENU_TAB_TOOLS ? 0 : panel_cols;
-	float size = root && !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
+	int fit_cols = tab == MENU_TAB_TOOLS ? 0 : panel_cols;
+	float size = !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
 	float top_dp = headerLayout(NULL, NULL) / pd; // under the Consoles header, else the bar
 	// No bottom bar (MenuTabs_bottomBar): the rows run down to the empty-row edge (the layout keeps its own
 	// NX_BOTTOM_GAP_DP under them: NX_EMPTY_ROW_EDGE_DP in all, as the List body ends)
@@ -295,19 +188,6 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 
 ///////////////////////////////////////
 // Tiles (their kinds: rowview.c's per-list cache, RowView_syncKinds / RowView_kindFor)
-
-// The count-only info (time, "n of m") of a game tile. Requests it when it isn't ready (latest request wins: call
-// it for the tile that matters most last). Each part follows Layouts > Games > INFO (Play time, Achievements); both
-// hidden: the name alone.
-static int gameInfo(Entry* e, InfoSeg segs[3]) {
-	GameInfo info;
-	if (!GameInfo_pageShows(INFO_PAGE_GAMES) || !GameInfo_get(e->path, &info) ||
-		!GameInfo_forPage(INFO_PAGE_GAMES, &info))
-		return 0;
-	return GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
-							 info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
-							 info.has_ra ? info.next : NULL, false, segs);
-}
 
 // "N games" for the main menu's Consoles or Collections tile i ("" while unknown, and on other kinds or lists). A
 // collection's count is requested when it isn't known (latest request wins: call it for the selection last).
@@ -519,51 +399,6 @@ static void fillBlack(SDL_Surface* screen, int x, int y, int w, int h) {
 		SDL_FillRect(screen, &(SDL_Rect){x, y, w, h}, SDL_MapRGBA(screen->format, 0, 0, 0, 255));
 }
 
-// A game tile with a picture, or one still loading it, as GPU sprites, no composed look (a game list is too long to
-// compose ahead): the picture square, grey (its drained copy) with the colour one fading in over it as it lights, the
-// black corner mask rounding it on the black body and the edge over that (loading: just the edge), then the caption.
-// The selection ring around it when Layouts > Grid selection ring is on. The overlays are made once per tile size.
-static void drawGameSprites(SDL_Rect r, const TileSpec* t, float lit, const SDL_Rect* clip) {
-	static SDL_Surface *mask, *border, *ring;
-	static SDL_Color ring_c;
-	if (!mask || mask->w != r.w || mask->h != r.h) {
-		GFX_freeSurfaceAndTexture(mask);
-		mask = Tiles_cornerMask(r.w, r.h);
-		GFX_freeSurfaceAndTexture(border);
-		border = Tiles_borderOverlay(r.w, r.h);
-	}
-	// the selection ring (Layouts > Grid selection ring), made again when the tile's size or the Main color changes
-	SDL_Color ac = UI_accent();
-	int room = ringRoom() - 1; // TILE_RING_DP's px: the ring overlay's margin
-	bool ringed = CFG_getGridRing() && lit > 0.0f;
-	if (ringed && (!ring || ring->w != r.w + 2 * room || ring->h != r.h + 2 * room || ring_c.r != ac.r ||
-				   ring_c.g != ac.g || ring_c.b != ac.b)) {
-		GFX_freeSurfaceAndTexture(ring);
-		ring = Tiles_ringOverlay(r.w, r.h, ac);
-		ring_c = ac;
-	}
-	if (lit > 1.0f)
-		lit = 1.0f;
-	Uint8 full = 255, lit_a = (Uint8)(255.0f * lit + 0.5f);
-	if (t->picture) { // the square picture, rounded by the mask
-		SDL_Surface* grey = lit < 1.0f ? HomeArt_drained(t->picture, t->picture_gen, HOMEART_DRAIN_LEVEL) : NULL;
-		if (grey)
-			PLAT_spriteAdd(PLAT_textureForSurface(grey), NULL, &r, full, clip);
-		if (lit > 0.0f || !grey)
-			PLAT_spriteAdd(PLAT_textureForSurface(t->picture), NULL, &r, grey ? lit_a : full, clip);
-		if (mask)
-			PLAT_spriteAdd(PLAT_textureForSurface(mask), NULL, &r, full, clip);
-	}
-	if (border) // the edge, on both looks (still loading: on the body's own black)
-		PLAT_spriteAdd(PLAT_textureForSurface(border), NULL, &r, Tiles_borderAlpha(), clip);
-	if (ringed && ring)
-		PLAT_spriteAdd(PLAT_textureForSurface(ring), NULL,
-					   &(SDL_Rect){r.x - room, r.y - room, r.w + 2 * room, r.h + 2 * room}, lit_a, clip);
-	SDL_Surface* cap = lit > 0.0f ? Tiles_captionSurface(r, t, lit) : NULL;
-	if (cap)
-		PLAT_spriteAdd(PLAT_textureForSurface(cap), NULL, &r, lit_a, clip);
-}
-
 // One tile at its px rect r: a copy of the cached look, or for a crossfade lit over plain in one pass, then the lit
 // caption over it. Returns whether it painted its whole rect with the ring room (opaque); off screen it paints
 // nothing.
@@ -573,11 +408,6 @@ static bool drawTile(SDL_Surface* screen, const char* path, SDL_Rect r, const Ti
 	const SDL_Rect* clip = &screen->clip_rect;
 	if (x >= clip->x + clip->w || x + sw <= clip->x || y >= clip->y + clip->h || y + sh <= clip->y)
 		return false;
-	// a game's picture, or a game tile still loading one (an empty title tile): sprites, no composed look
-	if (grid_sprites && ((t->kind == TILE_GAME && t->picture) || (t->kind == TILE_TITLE && !t->name))) {
-		drawGameSprites(r, t, lit, clip);
-		return true;
-	}
 	SDL_Surface* plain = lit < 1.0f ? cachedTile(path, r.w, r.h, t, false) : NULL;
 	SDL_Surface* lit_s = lit > 0.0f ? cachedTile(path, r.w, r.h, t, true) : NULL;
 	if (grid_sprites) { // the GPU: plain, the lit look over it at the crossfade, the caption over that
@@ -611,8 +441,8 @@ static bool drawTile(SDL_Surface* screen, const char* path, SDL_Rect r, const Ti
 	return true;
 }
 
-// What tile i shows (its art requested at tw×th). logo: the caller's buffer for the logo file (MAX_PATH).
-static void tileSpec(int i, int tw, int th, float scale, TileSpec* t, char logo[MAX_PATH]) {
+// What tile i shows. logo: the caller's buffer for the logo file (MAX_PATH).
+static void tileSpec(int i, float scale, TileSpec* t, char logo[MAX_PATH]) {
 	Entry* e = top->entries->items[i];
 	TileKind kind = RowView_kindFor(i, e);
 	*t = (TileSpec){.kind = kind, .name = View_displayName(e), .scale = scale};
@@ -627,18 +457,6 @@ static void tileSpec(int i, int tw, int th, float scale, TileSpec* t, char logo[
 		}
 		if (!t->icon_file)
 			t->icon_file = TILE_UNKNOWN_TOOL_ICON;
-	} else if (kind == TILE_GAME) {
-		SDL_Surface* pic = NULL;
-		HomeArtState st = HomeArt_pin(e->path, tw, th, 0, &pic); // valid until the next HomeArt_* call
-		unsigned gen = HomeArt_lastGen();						 // read at once: changes after HomeArt_forget (Fetch art)
-		if (st == HOMEART_READY && pic) {
-			t->picture = pic; // its screenshot, or its abstract picture (HomeArt_pin's fallback)
-			t->picture_gen = gen;
-		} else {
-			t->kind = TILE_TITLE; // none at all (HomeArt couldn't make one): a title tile
-		}
-		if (st == HOMEART_LOADING)
-			t->name = NULL; // still loading: the black base only, no title flashing in and out
 	}
 }
 
@@ -747,6 +565,10 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 		UI_renderCenteredMessage(screen, GameList_emptyText());
 		return;
 	}
+	if (GridView_gameList()) { // Home's Grid code draws it, composing its cards as they are drawn: no prefetch
+		Home_listGridRender(screen, snap);
+		return;
+	}
 
 	GridLayout g;
 	computeLayout(screen, n, &g);
@@ -783,21 +605,6 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 	float scale = GridLayout_tileK(&g);
 	warmLogos(n, sel, tw, th, scale);
 
-	// the lit tiles' info first, the selection's last: GameInfo's queue keeps the latest request
-	InfoSeg prev_segs[3], sel_segs[3];
-	int prev_n = 0, sel_n = 0;
-	if (lit_tw.active && lit_prev >= 0 && lit_prev < n) {
-		Entry* e = top->entries->items[lit_prev];
-		if (RowView_kindFor(lit_prev, e) == TILE_GAME)
-			prev_n = gameHeader() ? 0 : gameInfo(e, prev_segs);
-	}
-	{
-		Entry* e = top->entries->items[sel];
-		if (RowView_kindFor(sel, e) == TILE_GAME)
-			sel_n = gameInfo(e, sel_segs);
-		if (gameHeader())
-			sel_n = 0; // asked all the same (the header's lookup reads it): its info is in the header, not on the tile
-	}
 	// the main menu's "N games" on the lit tiles, the selection's last (CollCount's queue keeps the latest request)
 	char prev_count[32] = "", sel_count[32];
 	// whenever there is a previous selection, not only while it fades: it keeps that tile's plain look keyed on its
@@ -826,16 +633,11 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 				continue;
 			char logo[MAX_PATH];
 			TileSpec t;
-			tileSpec(i, tw, th, scale, &t, logo);
-			if (i == sel) {
-				t.info = sel_segs;
-				t.ninfo = sel_n;
+			tileSpec(i, scale, &t, logo);
+			if (i == sel)
 				t.count = sel_count;
-			} else if (i == lit_prev) {
-				t.info = prev_segs;
-				t.ninfo = prev_n;
+			else if (i == lit_prev)
 				t.count = prev_count;
-			}
 			char plain[32];
 			if (i != sel && i != lit_prev)
 				t.count = plainCount(i, plain, sizeof(plain), &asked);
@@ -847,7 +649,6 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 		tileCount(sel, sel_count, sizeof(sel_count)); // the selection's count stays the latest request
 	edgeFades(screen, &g, off, bar, body_h);
 	drawHeader(screen, sel);
-	drawGameHeader(screen, sel);
 	RowView_beginSprites(false);
 	grid_sprites = false;
 
@@ -890,14 +691,8 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 			}
 			char logo[MAX_PATH], plain[32];
 			TileSpec t;
-			tileSpec(i, tw, th, scale, &t, logo);
+			tileSpec(i, scale, &t, logo);
 			t.count = plainCount(i, plain, sizeof(plain), &asked);
-			if ((t.kind == TILE_GAME && t.picture) || (t.kind == TILE_TITLE && !t.name)) {
-				// drawn from its picture, or loading one (drawGameSprites): no look to compose
-				if (t.picture)
-					PLAT_textureForSurface(t.picture);
-				continue;
-			}
 			SDL_Surface* s = cachedTile(((Entry*)top->entries->items[i])->path, tw, th, &t, false);
 			if (s) // its texture too, between frames (the Grid draws GPU sprites)
 				PLAT_textureForSurface(s);
@@ -914,7 +709,7 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 		}
 		char logo[MAX_PATH], count[32];
 		TileSpec t;
-		tileSpec(i, tw, th, scale, &t, logo);
+		tileSpec(i, scale, &t, logo);
 		// the lit look carries its count: the move then starts cached. A neighbour whose lit look already shows a
 		// known count reuses it (no CollCount stat each pass); the selection always asks afresh. The ±1 neighbours (the
 		// next move's selection, which the render asks afresh too) ask each pass: a count that changed since their look
@@ -933,19 +728,12 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 			counted = true;
 		}
 		t.count = count;
-		if ((t.kind == TILE_GAME && t.picture) || (t.kind == TILE_TITLE && !t.name)) {
-			if (t.picture)
-				PLAT_textureForSurface(t.picture);
-			continue;
-		}
 		SDL_Surface* s = cachedTile(path, tw, th, &t, true);
 		if (s)
 			PLAT_textureForSurface(s);
 	}
-	// A main-menu tab (a short list): every tile's plain look, then its lit one (with its count), nearest first, while
-	// the grid is still, so a move only ever reuses composed tiles (a compose costs about a frame). A game list is too
-	// long for that: its neighbours only. The Games tab's root is a game list (lookTab -1): pinning every game's picture
-	// here would evict the shown tiles' pictures from HomeArt's pool each pass, leaving them loading for good.
+	// A main-menu tab at the root (a short list): every tile's plain look, then its lit one (with its count), nearest
+	// first, while the grid is still, so a move only ever reuses composed tiles (a compose costs about a frame).
 	if (!more && stack->count == 1 && GameList_lookTab() >= 0 && n <= MAIN_MENU_PRECOMPOSE && !slide_tw.active &&
 		!lit_tw.active) {
 		for (int lit = 0; lit <= 1 && !more; lit++) {
@@ -960,7 +748,7 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 					}
 					char logo[MAX_PATH], count[32];
 					TileSpec t;
-					tileSpec(i, tw, th, scale, &t, logo);
+					tileSpec(i, scale, &t, logo);
 					const char* path = ((Entry*)top->entries->items[i])->path;
 					if (lit) {
 						const char* known = litCount(path, tw, th);
@@ -1017,45 +805,66 @@ static void selectTile(int index, int n) {
 	ListWindow_selectAtTop(n, GameList_rowCount(), index, &top->start, &top->end);
 }
 
+// A game list's Grid past a row's end: the Games tab's root switches tab (wraps with no other tab), its list pushed
+// over a tab wraps, every other list stops.
+static GameGridEnds listEnds(void) {
+	if (GameList_gamesRoot())
+		return MenuTabs_count() <= 1 ? GAMEGRID_ENDS_WRAP : GAMEGRID_ENDS_TAB;
+	return GameList_allGamesList() ? GAMEGRID_ENDS_WRAP : GAMEGRID_ENDS_STOP;
+}
+
 bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
 	(void)now;
 	if (switched_tab)
 		*switched_tab = false;
 	int btn;
 	GridDir dir;
+	HomeDir hdir;
 	if (PAD_justRepeated(BTN_UP)) {
 		btn = BTN_UP;
 		dir = GRID_DIR_UP;
+		hdir = HOME_DIR_UP;
 	} else if (PAD_justRepeated(BTN_DOWN)) {
 		btn = BTN_DOWN;
 		dir = GRID_DIR_DOWN;
+		hdir = HOME_DIR_DOWN;
 	} else if (PAD_justRepeated(BTN_LEFT)) {
 		btn = BTN_LEFT;
 		dir = GRID_DIR_LEFT;
+		hdir = HOME_DIR_LEFT;
 	} else if (PAD_justRepeated(BTN_RIGHT)) {
 		btn = BTN_RIGHT;
 		dir = GRID_DIR_RIGHT;
+		hdir = HOME_DIR_RIGHT;
 	} else {
 		return false;
 	}
 
 	int n = top->entries->count;
+	int index = n > 0 ? View_selectedIndex(n) : 0;
+	unsigned gen = MenuTabs_generation();
+	if (GridView_gameList()) { // on the grid Home's Grid code draws
+		GameGrid gg;
+		Home_listGrid(n, &gg);
+		GameGridMove m = GameGrid_step(&gg, &index, hdir, listEnds(), PAD_justPressed(btn));
+		if (m == GAMEGRID_MOVED) {
+			selectTile(index, n);
+			*dirty = true;
+		} else if (m == GAMEGRID_TAB_PREV || m == GAMEGRID_TAB_NEXT) {
+			GameList_switchTab(m == GAMEGRID_TAB_PREV ? -1 : 1, dirty);
+			if (switched_tab)
+				*switched_tab = MenuTabs_generation() != gen;
+		}
+		return true;
+	}
+
 	GridLayout g;
 	computeLayout(screen, n, &g);
-	int index = n > 0 ? View_selectedIndex(n) : 0;
 	GridMove m = GridLayout_move(&g, &index, dir);
 	bool edge = m == GRID_MOVE_EDGE_PREV || m == GRID_MOVE_EDGE_NEXT;
 	if (m == GRID_MOVE_MOVED) {
 		selectTile(index, n);
 		*dirty = true;
-	} else if (edge && stack->count > 1 && GameList_lookTab() < 0) {
-		// a game list: past a row's end, on to the previous or next game (the row above or below); a held key too,
-		// stopping at the list's ends
-		int t = index + (m == GRID_MOVE_EDGE_PREV ? -1 : 1);
-		if (t >= 0 && t < n) {
-			selectTile(t, n);
-			*dirty = true;
-		}
 	} else if (edge && PAD_justPressed(btn) && (stack->count > 1 || MenuTabs_count() <= 1)) {
 		// no tab to switch to (a hidden tab's list pushed over a tab, or the only tab): a fresh press wraps to the
 		// row's other end; a held key stops
@@ -1066,7 +875,6 @@ bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
 		}
 	} else if (edge && PAD_justPressed(btn)) {
 		// the main menu: past a row's end, a fresh press switches tab; a held key stops
-		unsigned gen = MenuTabs_generation();
 		GameList_switchTab(m == GRID_MOVE_EDGE_PREV ? -1 : 1, dirty);
 		if (switched_tab)
 			*switched_tab = MenuTabs_generation() != gen;
@@ -1074,13 +882,18 @@ bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
 	return true;
 }
 
+bool GridView_gameList(void) {
+	return GridView_active() && GameList_lookTab() < 0;
+}
+
 bool GridView_animating(void) {
-	if (!GridView_active()) {
+	bool list = Home_listGridAnimating();			 // settled while no game list's Grid is drawn
+	if (!GridView_active() || GridView_gameList()) { // the main-menu tabs' Grid is not drawn
 		pf.armed = false;
 		slide_tw.active = lit_tw.active = false;
 		off_from = off_to;
 		tileCacheRelease();
-		return false;
+		return list;
 	}
 	bool a = tweenTick(&slide_tw, SLIDE_MS);
 	bool b = tweenTick(&lit_tw, LIT_MS);
