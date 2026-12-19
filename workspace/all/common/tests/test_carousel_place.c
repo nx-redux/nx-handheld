@@ -241,11 +241,11 @@ static void text(void) {
 	CarText t = Car_centredText(true);
 	assert(near(t.name_dp, 16) && near(t.info_dp, 12));
 	t = Car_centredText(false);
-	assert(near(t.name_dp, 18) && near(t.info_dp, 14.4f));
+	assert(near(t.name_dp, 19.2f) && near(t.info_dp, 14.4f));
 	t = Car_leftText();
-	assert(near(t.name_dp, 16) && near(t.info_dp, 14.4f));
+	assert(near(t.name_dp, 19.2f) && near(t.info_dp, 14.4f));
 	t = Car_stackText();
-	assert(near(t.name_dp, 18) && near(t.info_dp, 14.4f));
+	assert(near(t.name_dp, 19.2f) && near(t.info_dp, 14.4f));
 }
 
 static void greys(void) {

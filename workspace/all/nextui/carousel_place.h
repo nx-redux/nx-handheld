@@ -62,12 +62,13 @@
 #define CAR_LEFT_SQUARE_SHARE 0.92f				// a square card at full size crowds its caption and side cards
 #define CAR_LEFT_CARD_MAX_SHARE 0.5f			// the selected card's most of the body's width
 #define CAR_LEFT_PEEK (CAR_EDGE_FADE_DP + 8.0f) // the least of the cut side card shown and hidden: more than the fade
-// Caption text, dp: a card's name; on the small screen 16 of 18 and its info a step further under it.
-#define CAR_NAME_DP 18.0f
+// Caption text, dp: a card's name (19.2 dp = 16 sp, matching Grid's TEXT_HOME_NAME) and info (14.4 dp = 12 sp,
+// matching TEXT_HOME_REASON).
+#define CAR_NAME_DP 19.2f
 #define CAR_SMALL_NAME_DP 16.0f
-#define CAR_INFO_SHARE 0.8f
+#define CAR_INFO_SHARE 0.75f
 #define CAR_SMALL_INFO_SHARE 0.75f
-#define CAR_LEFT_NAME_DP 16.0f
+#define CAR_LEFT_NAME_DP 19.2f
 #define CAR_STACK_INFO_DP 14.4f
 
 // A centred row: the selected card w x h, the first side scale, the gap and the further sides' taper.
@@ -170,9 +171,9 @@ bool CarLeft_moreBefore(const CarLeft* l, float at, int count);
 typedef struct {
 	float name_dp, info_dp;
 } CarText;
-CarText Car_centredText(bool small_screen); // a centred caption's: small 16 / 12, else 18 / 14.4
-CarText Car_leftText(void);					// a left-anchored caption's: 16 / 14.4
-CarText Car_stackText(void);				// a vertical stack's: 18 / 14.4
+CarText Car_centredText(bool small_screen); // a centred caption's: small 16 / 12, else 19.2 / 14.4
+CarText Car_leftText(void);					// a left-anchored caption's: 19.2 / 14.4
+CarText Car_stackText(void);				// a vertical stack's: 19.2 / 14.4
 // Whether a carousel's side cards go grey by Appearance > Unselected art: Full colour never, Greyscale always, Row
 // focus while the row does not hold the selection.
 bool Car_unselectedGreys(int unselected_art, bool row_focused);
