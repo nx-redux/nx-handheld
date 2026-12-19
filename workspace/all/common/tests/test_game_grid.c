@@ -272,7 +272,7 @@ static void tools(void) {
 	tools_is(&BRICK_TOOLS, 4, 2, 357.714f, 270.429f, 2, 0);
 	tools_is(&BRICK_TOOLS, 7, 4, 194.857f, 270.429f, 2, 0);
 	tools_is(&BRICK_TOOLS, 9, 5, 113.429f, 270.429f, 2, 0);
-	tools_is(&BRICK_TOOLS, 14, 5, 113.429f, 165.429f, 3, 6.429f); // centred would end in the fade: Home's top
+	tools_is(&BRICK_TOOLS, 14, 5, 113.429f, 189.0f, 3, 0); // three rows fit above the view's bottom: centred, no scroll
 	tools_is(&BRICK_TOOLS, 30, 5, 113.429f, 165.429f, 6, 495.0f);
 	// Brick Pro: 7 across, 3 rows
 	tools_is(&BRICK_PRO_TOOLS, 1, 1, 451.286f, 357.214f, 1, 0);
@@ -282,8 +282,8 @@ static void tools(void) {
 	// Smart Pro S: 10 across, 4 rows
 	tools_is(&SPS_TOOLS, 4, 2, 524.286f, 274.821f, 2, 0);
 	tools_is(&SPS_TOOLS, 7, 3, 463.214f, 213.75f, 3, 0);
-	tools_is(&SPS_TOOLS, 14, 4, 402.143f, 141.107f, 4, 0);
-	tools_is(&SPS_TOOLS, 30, 8, 157.857f, 141.107f, 4, 0);
+	tools_is(&SPS_TOOLS, 14, 4, 402.143f, 152.679f, 4, 0);
+	tools_is(&SPS_TOOLS, 30, 8, 157.857f, 152.679f, 4, 0);
 
 	// none: one column, no rows, Home's top
 	GameGrid_computeTools(&BRICK_TOOLS, 0, &g);

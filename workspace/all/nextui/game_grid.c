@@ -61,12 +61,16 @@ void GameGrid_computeTools(const HomeGridFrame* f, int n, GameGrid* g) {
 	g->tile_w = tile;
 	g->rows = (g->n + across - 1) / across;
 	float block_h = g->rows * tile + (g->rows - 1) * gap, view = b->view_bottom - b->top;
-	if (g->rows > 0 && block_h < view) {
+	// Every row fits above the view's bottom (its ring too): the block sits centred and never scrolls, so no
+	// bottom fade is owed under it. Only a block taller than the view scrolls, ending clear of the fade.
+	if (g->rows > 0 && block_h + b->ring_out <= view) {
 		float top = b->top + (view - block_h) / 2;
-		if (top > b->view_bottom - fade_room - block_h)
-			top = b->view_bottom - fade_room - block_h;
+		if (top > b->view_bottom - b->ring_out - block_h)
+			top = b->view_bottom - b->ring_out - block_h;
 		if (top > b->top)
 			b->top = top;
+		g->scroll_end = 0;
+		return;
 	}
 	g->scroll_end = HomeGrid_endFor(b, g->rows);
 }
