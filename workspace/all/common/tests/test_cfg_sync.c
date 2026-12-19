@@ -1,7 +1,8 @@
 // Host test for config.c CFG_sync: the settings-file merge keeps every known key (no fixed line-table cap: one used to
 // stop saving keys past line 96), keeps unknown lines verbatim and collapses duplicate known keys. Also CFG_init's
-// carry-over of the per-page Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them, and its
-// reading of the Carousel's Art type and Backdrop from the stored layout when the file lacks those.
+// carry-over of the per-page Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them (titleCount=
+// has none: it reads hidden), and its reading of the Carousel's Art type and Backdrop from the stored layout when the
+// file lacks those.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,7 +153,8 @@ int main(void) {
 	CFG_init(NULL, NULL);
 	CHECK(all_info(false), "extraInfo=0: every INFO toggle hidden");
 	CHECK(!CFG_getHomeStats(), "pagetitle=0: Home stats hidden");
-	CHECK(!CFG_getTitleName() && !CFG_getTitleCount(), "pagetitle=0: Games name and count hidden");
+	CHECK(!CFG_getTitleName(), "pagetitle=0: Games name hidden");
+	CHECK(!CFG_getTitleCount(), "no titleCount=: the place hidden");
 	CHECK(!CFG_getPageTitle(), "pagetitle keeps its meaning (Top row > Page title)");
 	CHECK(!CFG_getTabsShow(), "buttonhints=0: Top row tabs hidden");
 	CHECK(!CFG_getButtonHints(), "buttonhints=0: button hints hidden");
@@ -179,12 +181,22 @@ int main(void) {
 		  "written new keys win over old keys that are on");
 	CHECK(CFG_getInfoTime(INFO_PAGE_GAMES) && CFG_getTitleName() && CFG_getHomeStats(), "unwritten ones follow on");
 
-	// an empty file: every new setting on
+	// the place: a file without titleCount= reads it hidden, even with pagetitle=1; a written titleCount=1 shows it
+	write_settings("pagetitle=1\ntitleName=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(!CFG_getTitleCount() && CFG_getPageTitle() && CFG_getTitleName(),
+		  "no titleCount=: the place hidden, pagetitle=1 notwithstanding");
+	write_settings("pagetitle=0\ntitleCount=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getTitleCount(), "titleCount=1: the place shown");
+
+	// an empty file: every new setting on but the place
 	write_settings("");
 	CFG_init(NULL, NULL);
-	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTitleCount() && CFG_getTabsShow() &&
-			  CFG_getShowGames() && CFG_getAResumes(),
+	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTabsShow() && CFG_getShowGames() &&
+			  CFG_getAResumes(),
 		  "empty file: every new getter on");
+	CHECK(!CFG_getTitleCount() && CFG_DEFAULT_TITLECOUNT == false, "empty file: the place hidden (its default)");
 
 	// the setters store and read back, and the file holds each new key once
 	CFG_setShowGames(false);

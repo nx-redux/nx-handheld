@@ -200,7 +200,7 @@ typedef struct
 	bool showGames;					  // the Games tab (Layouts > Games > Visible)
 	bool tabsShow;					  // the tab words (Layouts > Top row > Tabs)
 	bool titleName;					  // a game list's title, its name part (Layouts > Games > PAGE TITLE: Name)
-	bool titleCount;				  // a game list's title, its place part (Layouts > Games > PAGE TITLE: Count)
+	bool titleCount;				  // the selection's place anywhere, no carry-over (Layouts > Games > PAGE TITLE: Count)
 	bool homeStats;					  // Home's stat cards (Layouts > Home > INFO: Stats)
 	int homeGridArt;				  // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
 	int homeListArt;				  // GAME_LIST_ART_*: Home List's picture (Layouts > Home > List art)
@@ -341,8 +341,9 @@ typedef struct
 #define CFG_DEFAULT_SHOWGAMES true
 #define CFG_DEFAULT_TABSSHOW true
 #define CFG_DEFAULT_TITLENAME true
-#define CFG_DEFAULT_TITLECOUNT true
 #define CFG_DEFAULT_HOMESTATS true
+// The selection's place ("3 / 15") starts hidden, and a file without titleCount= reads it so (no carry-over).
+#define CFG_DEFAULT_TITLECOUNT false
 #define CFG_DEFAULT_HOMEGRIDART HOME_GRID_ART_SQUARE
 #define CFG_DEFAULT_GAMELISTGRIDART HOME_GRID_ART_SQUARE
 // The Carousel's Art type and Backdrop, the game lists' and Home's apart. A file without the game lists' keys reads
@@ -507,7 +508,8 @@ void CFG_setShowGames(bool show);
 bool CFG_getTabsShow(void);
 void CFG_setTabsShow(bool show);
 // A game list's title parts (Layouts > Games > PAGE TITLE: Name, Count; keys titleName=, titleCount=). A file without
-// them takes pagetitle=.
+// titleName= takes pagetitle=; one without titleCount= reads the default (hidden). Count also gives every other place
+// the launcher shows (the Grid name lines, the Game Switcher).
 bool CFG_getTitleName(void);
 void CFG_setTitleName(bool show);
 bool CFG_getTitleCount(void);

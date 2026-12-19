@@ -2186,7 +2186,8 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Console", "The game's console over its name on the Games tab.",
 					 title_console);
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Name", "The list's name in its title.", title_name);
-	LAYOUTS_SHOW_ROW(layouts_games_items, "Count", "The selected game's place in the list, as in 3 / 15.",
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Count",
+					 "The selection's place in its list, as in 3 / 15: the game lists, Tools and the Game Switcher.",
 					 title_count);
 	LAYOUTS_LABEL(layouts_games_items, "Info");
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Achievements", "A game's achievements in the game lists.", games_info_ach);

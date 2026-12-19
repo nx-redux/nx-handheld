@@ -183,7 +183,7 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 		printf("[CFG] Unable to open settings file, loading defaults\n");
 	} else {
 		// The Layouts keys that carry over from an old key when the file lacks them (see after the loop).
-		bool seenTabsShow = false, seenTitleName = false, seenTitleCount = false, seenHomeStats = false;
+		bool seenTabsShow = false, seenTitleName = false, seenHomeStats = false;
 		bool seenInfoAch[INFO_PAGE_COUNT] = {false}, seenInfoTime[INFO_PAGE_COUNT] = {false};
 		// The game lists' layout as stored (a Backdrop is kept as written) and the old Backdrop art, read only for the
 		// Carousel's Art type and Backdrop when the file lacks them.
@@ -430,7 +430,6 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			}
 			if (sscanf(line, "titleCount=%i", &temp_value) == 1) {
 				CFG_setTitleCount((bool)temp_value);
-				seenTitleCount = true;
 				continue;
 			}
 			if (sscanf(line, "homeStats=%i", &temp_value) == 1) {
@@ -639,8 +638,6 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 		}
 		if (!seenTitleName)
 			settings.titleName = settings.pageTitle;
-		if (!seenTitleCount)
-			settings.titleCount = settings.pageTitle;
 		if (!seenHomeStats)
 			settings.homeStats = settings.pageTitle;
 		if (!seenTabsShow) // the bottom bar switch hid the tab row too
