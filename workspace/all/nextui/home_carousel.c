@@ -499,11 +499,39 @@ static bool carPictureFor(int i) {
 
 // Item i's caption: its console over its name (Layouts > Home > Page title > Console), its name, then why it is on
 // Home with the game's facts by Home's Info toggles as rows (the reason the one row kept when there is room for one).
+// While the bottom tools bar holds the focus (bar_focus, not ahead), the caption shows the focused tool (or "Pinned
+// tools" for "+N") under "Tools" with no detail rows below it.
 // Stood on end, beside the stack: the name in up to STACK_CAPTION_NAME_LINES lines and every row, in the column from
 // the stack's caption edge, its text against the stack, shadowed over a cut-out stack's picture side as a game list's.
 // beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game
 // info asked behind the selection's). True when item i is a game whose info gave nothing (on its way, or hidden).
 static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
+	if (bar_focus && !ahead) {
+		int t = HomeBar_tool(&bar, bar_place);
+		const char* path = "bar:more";
+		if (t >= 0 && t < ntools) {
+			snprintf(out->name, sizeof(out->name), "%s", View_displayName(tools[t]));
+			path = tools[t]->path;
+		} else {
+			snprintf(out->name, sizeof(out->name), "Pinned tools");
+		}
+		snprintf(out->over, sizeof(out->over), "%s", CFG_getHomeTitleConsole() ? "Tools" : "");
+		out->rows = (CarRows){0};
+		out->spec = (CarCaptionSpec){
+			.path = path,
+			.over = out->over,
+			.over_room = CFG_getHomeTitleConsole(),
+			.name = out->name,
+			.rows = &out->rows,
+			.name_dp = cg.row.text.name_dp,
+			.info_dp = cg.row.text.info_dp,
+			.shadow = false,
+		};
+		float pd = pxPerDp();
+		int stack_w = cg.vert ? Stack_round((cg.body_w - cg.sg.cap_right) * pd) - Stack_round(cg.sg.cap_x * pd) : 0;
+		CarDraw_gameCaptionTail(&out->spec, &cg.row, screen_w, beside_left, cg.vert, cg.right, stack_w);
+		return false;
+	}
 	HomeTile t = carTile(i);
 	char reason[160];
 	const char* path = NULL;
@@ -817,6 +845,8 @@ typedef struct {
 	bool armed;
 	int sel, n, screen_w;
 	int first, last; // the items the frame drew within reach
+	bool bar_focus;
+	int bar_place;
 } CarPrefetch;
 static CarPrefetch car_pf = {0};
 // The selection's neighbours (sel - 1, sel + 1) whose caption made ahead came without their game info, as of GameInfo's
@@ -855,10 +885,10 @@ void carRender(SDL_Surface* dst) {
 		carRowRender(dst, pos, &first, &last);
 	car_snap = false;
 	// sprite frames only: what it builds is their textures, and a frame on the CPU draws under a context menu
-	car_pf = (CarPrefetch){car_frame.sprites, car_sel, car_n, dst->w, first, last};
+	car_pf = (CarPrefetch){car_frame.sprites, car_sel, car_n, dst->w, first, last, bar_focus, bar_place};
 	// another row (its selection, its items, the screen's width or the bar's focus): a texture that failed may be made,
 	// and the neighbours' info is asked again
-	int row[4] = {car_sel, car_n, dst->w, bar_focus};
+	int row[5] = {car_sel, car_n, dst->w, bar_focus, bar_focus ? bar_place : -1};
 	Uint32 epoch = View_fnv(2166136261u, row, sizeof(row));
 	if (epoch != car_warm.epoch) {
 		CarWarm_reset(&car_warm, epoch);
@@ -919,7 +949,7 @@ bool Home_prefetchStep(Uint32 deadline) {
 	// the row it was armed for is gone (another tab or layout, a rebuild, a new size, a moved selection): nothing until
 	// the next render arms it again
 	if (!Home_active() || !carousel() || !screen || screen->w != car_pf.screen_w || car_n != car_pf.n ||
-		car_sel != car_pf.sel) {
+		car_sel != car_pf.sel || bar_focus != car_pf.bar_focus || (bar_focus && bar_place != car_pf.bar_place)) {
 		car_pf.armed = false;
 		return false;
 	}
