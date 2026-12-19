@@ -8,14 +8,12 @@ static int near(float a, float b, float e) {
 }
 
 // The two screens: px per dp (FIXED_SCALE · 30/42), the 28-logical bars (tab row and hint bar) and the body between.
-// Brick 1024×768 at scale 3: 84 px bars, a 600 px body = 280 dp, 477.9 dp wide.
-// Smart Pro S 1280×720 at scale 2: 56 px bars, a 608 px body = 425.6 dp, 896 dp wide.
+// Brick 1024×768 at scale 3: 84 px bars, a 600 px body = 280 dp.
+// Smart Pro S 1280×720 at scale 2.25: 63 px bars, a 594 px body = 369.6 dp.
 #define BRICK_PD (3 * 30.0f / 42.0f)
-#define SPS_PD (2 * 30.0f / 42.0f)
-#define BRICK_W (1024 / BRICK_PD)
+#define SPS_PD (2.25f * 30.0f / 42.0f)
 #define BRICK_BODY (600 / BRICK_PD)
-#define SPS_W (1280 / SPS_PD)
-#define SPS_BODY (608 / SPS_PD)
+#define SPS_BODY (594 / SPS_PD)
 
 // The stack math cases below use a fixed stack (330 x 100, s 0.5, gap 16, cap 26) as their example; the Consoles stack
 // itself is sized by the logo slot (console_sizes) and placed by what each item draws (reach, reach_dy).
@@ -159,10 +157,10 @@ static void selection_centre(void) {
 	assert(near(Stack_selectionY(280, 0), 140, 1e-4f));
 	StackSizes c = SAMPLE;
 	assert(84 + px(Stack_selectionY(BRICK_BODY, c.cap), BRICK_PD) == 356); // Brick: 84 + 272
-	assert(56 + px(Stack_selectionY(SPS_BODY, c.cap), SPS_PD) == 341);	   // SPS: 56 + 285
+	assert(63 + px(Stack_selectionY(SPS_BODY, c.cap), SPS_PD) == 339);	   // SPS: 63 + 276
 	StackSizes t = TALL;
 	assert(84 + px(Stack_selectionY(BRICK_BODY, t.cap), BRICK_PD) == 384); // the body's middle
-	assert(56 + px(Stack_selectionY(SPS_BODY, t.cap), SPS_PD) == 360);
+	assert(63 + px(Stack_selectionY(SPS_BODY, t.cap), SPS_PD) == 360);
 	// Consoles, Brick: the neighbour under the selection at 127 + 91 + 26 = 244 dp → 84 + 523 px
 	assert(84 + px(Stack_selectionY(BRICK_BODY, c.cap) + Stack_item(&c, 1, 0).dy, BRICK_PD) == 84 + 523);
 }

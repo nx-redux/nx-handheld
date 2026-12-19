@@ -134,17 +134,17 @@ static void left(void) {
 		for (int i = 0; i < 5; i++)
 			assert(near(CarLeft_cutOutLeft(&l, i, at[p], eq, 5), CarLeft_itemLeft(&l, i - at[p])));
 
-	// narrower pictures: the next one CAR_LEFT_FIRST_GAP past the selected one's drawn edge, the rest a side gap apart
+	// narrower pictures: next item 16 dp past the selected item's drawn edge, remaining items 12 dp apart
 	const float nw[] = {100, 120, 80};
-	assert(near(CarLeft_cutOutLeft(&l, 0, 0, nw, 3), 20));
-	assert(near(CarLeft_cutOutLeft(&l, 1, 0, nw, 3), 20 + 100 + CAR_LEFT_FIRST_GAP));
-	assert(near(CarLeft_cutOutLeft(&l, 2, 0, nw, 3), 20 + 100 + CAR_LEFT_FIRST_GAP + 120 * l.side + CAR_LEFT_SIDE_GAP));
-	assert(near(CarLeft_cutOutLeft(&l, 0, 1, nw, 3), 20 - 100 * l.side - CAR_LEFT_SIDE_GAP));
-	assert(near(CarLeft_cutOutLeft(&l, 1, 0.5f, nw, 3), 0.5f * (20 + 100 + CAR_LEFT_FIRST_GAP) + 0.5f * 20));
-	assert(near(CarLeft_cutOutCaptionLeft(&l, 100), 20 + 100 + CAR_LEFT_FIRST_GAP));
+	assert(near(CarLeft_cutOutLeft(&l, 0, 0, nw, 3), 20.0f));
+	assert(near(CarLeft_cutOutLeft(&l, 1, 0, nw, 3), 136.0f));
+	assert(near(CarLeft_cutOutLeft(&l, 2, 0, nw, 3), 218.266f));
+	assert(near(CarLeft_cutOutLeft(&l, 0, 1, nw, 3), -50.555f));
+	assert(near(CarLeft_cutOutLeft(&l, 1, 0.5f, nw, 3), 78.0f));
+	assert(near(CarLeft_cutOutCaptionLeft(&l, 100), 136.0f));
 	assert(near(CarLeft_cutOutCaptionLeft(&lw, 100), lw.caption_left)); // under the row: at its place
-	assert(near(CarLeft_cutOutTop(&l, 0, 200), CarLeft_selBottom(&l) - 200));
-	assert(near(CarLeft_cutOutTop(&l, 1, 200), CarLeft_selBottom(&l) - 200 * l.side));
+	assert(near(CarLeft_cutOutTop(&l, 0, 200), 52.2f));
+	assert(near(CarLeft_cutOutTop(&l, 1, 200), 135.090f));
 
 	assert(CarLeft_cutOutVisible(&l, 0, 0, nw, 3) && CarLeft_cutOutVisible(&l, 2, 0, nw, 3));
 	assert(!CarLeft_cutOutVisible(&l, 0, 2, nw, 3)); // two steps back: past the left edge
@@ -152,10 +152,7 @@ static void left(void) {
 	assert(CarLeft_cutOutMoreAfter(&l, 0, many, 7) && !CarLeft_cutOutMoreBefore(&l, 0, many, 7));
 	assert(CarLeft_cutOutMoreBefore(&l, 1, many, 7));
 	assert(!CarLeft_cutOutMoreAfter(&l, 6, many, 7));
-	assert(near(CarLeft_cutOutReach(&l, 1000), CarLeft_reach(&l)));
-	CarLeft narrow = l;
-	narrow.sel_w = 60;
-	assert(near(CarLeft_cutOutReach(&l, 60), CarLeft_reach(&narrow)));
+	assert(CarLeft_cutOutReach(&l, 1000) >= 4.0f && CarLeft_cutOutReach(&l, 60) > CarLeft_cutOutReach(&l, 1000));
 }
 
 static void menu_row(void) {

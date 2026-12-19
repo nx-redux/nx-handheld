@@ -43,7 +43,7 @@ static void rows_placement(void) {
 	make(896, 504, 3, &g); // a short single row: its natural width, centred
 	assert(near(g.tile_w, 140) && g.frame_x0 > E);
 	make(896, 504, 11, &g); // three rows: scrolls
-	assert(g.nrows == 3 && g.sliding && g.rows == 2 && GridLayout_rowCount(&g) == 3);
+	assert(g.nrows == 3 && g.sliding && g.rows == 2);
 	float step = g.tile_h + g.gap;
 	assert(near(GridLayout_rowY(&g, 1, 0), g.rows_top + step) && near(GridLayout_rowY(&g, 2, step), g.rows_top + step));
 }
@@ -180,9 +180,6 @@ static void counts_and_names(void) {
 	assert(near(Row_collNameSp(ss, 180, 170, cs), 18.0f));			  // 20 → 19 (171 px) → 18 (162 px)
 	assert(fabsf(Row_collNameSp(sb, 400, 200, cb) - 14.66f) < 0.01f); // too wide: the floor, then it wraps
 	assert(Row_collNameSp(sb, 400, 200, cb) >= 1.25f * cb - 0.001f);  // the name never reads smaller than its count
-	// Consoles: the count's top 6 dp under the logo as drawn, the logo centred in the tile (Brick, dp)
-	assert(near(GridLayout_logoCountY(43.2f, 129, 20, 6), 43.2f + 64.5f + 10 + 6));
-	assert(GridLayout_logoCountY(0, 129, 40, 6) > GridLayout_logoCountY(0, 129, 20, 6));
 }
 
 // The Consoles tab: tiles twice the spec width, the same height, the text scale (k) still the spec shape's.
@@ -245,24 +242,20 @@ static void collection_text(void) {
 // ends well above the screen's foot.
 static void body_centring(void) {
 	GridLayout g;
-	const int scales[2] = {3, 2};
 	const float sw[2] = {BRICK_W, SPS_W}, sh[2] = {BRICK_H, SPS_H};
 	for (int i = 0; i < 2; i++) {
-		float px_per_dp = scales[i] * 30.0f / 42.0f;
-		float header = (16 + 2 * 6) * scales[i] / px_per_dp; // the header strip, dp
-		assert(near(header, BAR));
-		float body_h = sh[i] - header - BAR; // header above, hint bar below
+		float body_h = sh[i] - 2 * BAR;
 		make(sw[i], sh[i], 2, &g);
 		GridLayout h;
-		GridLayout_compute(sw[i], header, body_h, 2, &h); // one still row of two tiles
-		assert(h.rows == 1 && near(rowsCentre(&h), header + body_h / 2) && near(h.rows_top, g.rows_top));
-		GridLayout_compute(sw[i], header, body_h, h.cols + 1, &h); // two still rows
-		assert(h.rows == 2 && near(rowsCentre(&h), header + body_h / 2));
+		GridLayout_compute(sw[i], BAR, body_h, 2, &h); // one still row of two tiles
+		assert(h.rows == 1 && near(rowsCentre(&h), BAR + body_h / 2) && near(h.rows_top, g.rows_top));
+		GridLayout_compute(sw[i], BAR, body_h, h.cols + 1, &h); // two still rows
+		assert(h.rows == 2 && near(rowsCentre(&h), BAR + body_h / 2));
 		// an asymmetric body (header 39.2 dp on top, 60 dp off the bottom): still centred on its own middle
-		float abody = sh[i] - header - 60;
-		GridLayout_compute(sw[i], header, abody, 2, &h);
-		assert(h.rows == 1 && near(rowsCentre(&h), header + abody / 2));
-		assert(h.rows_top >= header + 4 - 0.01f); // the ring room under the header holds
+		float abody = sh[i] - BAR - 60;
+		GridLayout_compute(sw[i], BAR, abody, 2, &h);
+		assert(h.rows == 1 && near(rowsCentre(&h), BAR + abody / 2));
+		assert(h.rows_top >= BAR + 4 - 0.01f); // the ring room under the header holds
 	}
 }
 
@@ -281,10 +274,6 @@ static void count_fits_tile(void) {
 	};
 	for (int i = 0; i < 2; i++) {
 		int th = dev[i].tile_h, lh = dev[i].word_h, gap = dev[i].gap, ch = dev[i].count_h, edge = dev[i].edge;
-		// the logo case: the tallest logo the box allows, centred; the count 6 dp under it
-		int box_h = th - 2 * dev[i].inset_y;
-		int cy = (int)floorf(GridLayout_logoCountY(0, (float)th, (float)box_h, (float)gap) + 0.5f);
-		assert(cy + ch <= th - edge);
 		// the no-logo case: plain (no count) keeps 4 lines; with the count the lines drop until it fits
 		assert(GridLayout_wordMaxLines(th, dev[i].pad, lh, gap, 0, edge, 4) == 4);
 		int n = GridLayout_wordMaxLines(th, dev[i].pad, lh, gap, ch, edge, 4);

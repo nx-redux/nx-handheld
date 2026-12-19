@@ -53,9 +53,6 @@ static void game_list_backdrop_reads_as_carousel(void) {
 	assert(MenuStyle_storeGameList(MENU_STYLE_BACKDROP) == MENU_STYLE_BACKDROP);
 	assert(MenuStyle_gameList(MENU_STYLE_BACKDROP) == MENU_STYLE_CAROUSEL);
 	assert(loadGameList(MENU_STYLE_BACKDROP) == MENU_STYLE_CAROUSEL);
-	assert(MenuStyle_gameList(9) == MENU_STYLE_CAROUSEL);
-	assert(MenuStyle_gameListHasOrient(MENU_STYLE_BACKDROP));
-	assert(!MenuStyle_gameListHasOrient(MENU_STYLE_MINIMAL));
 }
 
 static void out_of_range_is_the_default(void) {

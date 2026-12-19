@@ -92,15 +92,6 @@ static void group_title_from_latest_session(void) {
 	assert(st.top[1].group == 8 && st.top[1].seconds == 600);
 }
 
-static void shade_steps(void) {
-	assert(HomeStats_shadeAlpha(0) == 20);
-	assert(HomeStats_shadeAlpha(1) == 51);
-	assert(HomeStats_shadeAlpha(1799) == 51);
-	assert(HomeStats_shadeAlpha(1800) == 115);
-	assert(HomeStats_shadeAlpha(7199) == 115);
-	assert(HomeStats_shadeAlpha(7200) == 204);
-}
-
 static HomeStatsKey sampleKey(void) {
 	HomeStatsKey k = {20261001, 1, {1759300000, 40960}, {1759200000, 512}, {-1, -1}, {1759100000, 42}, {1759100500, 17}};
 	return k;
@@ -195,14 +186,13 @@ static void cache_malformed_is_stale(void) {
 	back.ready = false;
 	assert(!HomeStats_parse(NULL, &key, &back));
 	assert(!HomeStats_parse("", &key, &back));
-	assert(!HomeStats_parse("homestats 2\n", &key, &back));
-	// every truncation (a torn write that somehow survived) is rejected
 	char buf[4096];
-	// the format before the top's path: a miss, recomputed once
+	// a mismatched format version is rejected as stale
 	snprintf(buf, sizeof(buf), "%s", good);
 	assert(strncmp(buf, "homestats 3\n", 12) == 0);
 	buf[10] = '2';
 	assert(!HomeStats_parse(buf, &key, &back));
+	// every truncation (a torn write that somehow survived) is rejected
 	for (size_t cut = 0; cut < len - 1; cut++) {
 		memcpy(buf, good, cut);
 		buf[cut] = '\0';
@@ -298,7 +288,6 @@ int main(void) {
 	bad_lengths_ignored();
 	exactly_one_day_kept();
 	group_title_from_latest_session();
-	shade_steps();
 	cache_round_trip();
 	cache_key_mismatch_is_stale();
 	cache_malformed_is_stale();

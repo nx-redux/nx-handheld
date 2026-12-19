@@ -198,6 +198,10 @@ static void step(void) {
 	GameGrid_compute(&BRICK, 0, &g);
 	step_is(&g, 0, HOME_DIR_RIGHT, GAMEGRID_ENDS_WRAP, true, GAMEGRID_STAY, 0);
 	step_is(&g, 0, HOME_DIR_DOWN, GAMEGRID_ENDS_WRAP, true, GAMEGRID_STAY, 0);
+	// empty root tab still switches tabs on a fresh LEFT/RIGHT press
+	step_is(&g, 0, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_NEXT, 0);
+	step_is(&g, 0, HOME_DIR_LEFT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_PREV, 0);
+	step_is(&g, 0, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, false, GAMEGRID_STAY, 0);
 }
 
 // No cap on the count: a list of any length keeps its rows, its scroll end and its wrap.
@@ -231,6 +235,8 @@ static void tools_columns(void) {
 	// more than fit: every column, the rest scrolls
 	assert(GameGrid_toolsColumns(11, 5, 2) == 5);
 	assert(GameGrid_toolsColumns(0, 5, 2) == 5 && GameGrid_toolsColumns(3, 0, 2) == 1);
+	// rows_fit <= 0 clamps to 1 row: 4 tools need 4 columns, not 3
+	assert(GameGrid_toolsColumns(4, 6, 0) == 4 && GameGrid_toolsColumns(4, 6, -2) == 4);
 }
 
 static void tools_rows_fit(void) {
@@ -242,10 +248,10 @@ static void tools_rows_fit(void) {
 	assert(GameGrid_toolsRowsFit(10, tile, gap, fade) == 1);
 }
 
-static void tools_is(const HomeGridFrame* f, int n, int across, float edge, float top, int rows, float end) {
+static void tools_is(const HomeGridFrame* f, int n, int across, float edge, float top, int rows, float end, float tile,
+					 float gap) {
 	GameGrid g;
 	GameGrid_computeTools(f, n, &g);
-	float tile = GAMEGRID_TOOLS_TILE_DP * f->px_per_dp, gap = GAMEGRID_TOOLS_GAP_DP * f->px_per_dp;
 	if (!(g.across == across && near(g.edge, edge) && near(g.b.top, top) && g.rows == rows && near(g.scroll_end, end))) {
 		printf("tools n %d: across %d edge %.3f top %.3f rows %d end %.3f\n", n, g.across, g.edge, g.b.top, g.rows,
 			   g.scroll_end);
@@ -267,23 +273,23 @@ static void tools(void) {
 	rect_is(&g, 0, 194.857f, 270.429f, 145.714f, 145.714f);
 	rect_is(&g, 6, 520.571f, 433.286f, 145.714f, 145.714f);
 
-	// Brick: 5 across and 2 rows fit
-	tools_is(&BRICK_TOOLS, 1, 1, 439.143f, 351.857f, 1, 0);
-	tools_is(&BRICK_TOOLS, 4, 2, 357.714f, 270.429f, 2, 0);
-	tools_is(&BRICK_TOOLS, 7, 4, 194.857f, 270.429f, 2, 0);
-	tools_is(&BRICK_TOOLS, 9, 5, 113.429f, 270.429f, 2, 0);
-	tools_is(&BRICK_TOOLS, 14, 5, 113.429f, 189.0f, 3, 0); // three rows fit above the view's bottom: centred, no scroll
-	tools_is(&BRICK_TOOLS, 30, 5, 113.429f, 165.429f, 6, 495.0f);
-	// Brick Pro: 7 across, 3 rows
-	tools_is(&BRICK_PRO_TOOLS, 1, 1, 451.286f, 357.214f, 1, 0);
-	tools_is(&BRICK_PRO_TOOLS, 7, 3, 315.571f, 221.5f, 3, 0);
-	tools_is(&BRICK_PRO_TOOLS, 14, 5, 179.857f, 221.5f, 3, 0);
-	tools_is(&BRICK_PRO_TOOLS, 30, 7, 44.143f, 137.857f, 5, 148.786f);
-	// Smart Pro S: 10 across, 4 rows
-	tools_is(&SPS_TOOLS, 4, 2, 524.286f, 274.821f, 2, 0);
-	tools_is(&SPS_TOOLS, 7, 3, 463.214f, 213.75f, 3, 0);
-	tools_is(&SPS_TOOLS, 14, 4, 402.143f, 152.679f, 4, 0);
-	tools_is(&SPS_TOOLS, 30, 8, 157.857f, 152.679f, 4, 0);
+	// Brick: 5 across and 2 rows fit (tile 145.714 px, gap 17.143 px)
+	tools_is(&BRICK_TOOLS, 1, 1, 439.143f, 351.857f, 1, 0, 145.714f, 17.143f);
+	tools_is(&BRICK_TOOLS, 4, 2, 357.714f, 270.429f, 2, 0, 145.714f, 17.143f);
+	tools_is(&BRICK_TOOLS, 7, 4, 194.857f, 270.429f, 2, 0, 145.714f, 17.143f);
+	tools_is(&BRICK_TOOLS, 9, 5, 113.429f, 270.429f, 2, 0, 145.714f, 17.143f);
+	tools_is(&BRICK_TOOLS, 14, 5, 113.429f, 189.0f, 3, 0, 145.714f, 17.143f); // 3 rows fit: centred, no scroll
+	tools_is(&BRICK_TOOLS, 30, 5, 113.429f, 165.429f, 6, 495.0f, 145.714f, 17.143f);
+	// Brick Pro: 7 across, 3 rows (tile 121.429 px, gap 14.286 px)
+	tools_is(&BRICK_PRO_TOOLS, 1, 1, 451.286f, 357.214f, 1, 0, 121.429f, 14.286f);
+	tools_is(&BRICK_PRO_TOOLS, 7, 3, 315.571f, 221.5f, 3, 0, 121.429f, 14.286f);
+	tools_is(&BRICK_PRO_TOOLS, 14, 5, 179.857f, 221.5f, 3, 0, 121.429f, 14.286f);
+	tools_is(&BRICK_PRO_TOOLS, 30, 7, 44.143f, 137.857f, 5, 148.786f, 121.429f, 14.286f);
+	// Smart Pro S: 10 across, 4 rows (tile 109.286 px, gap 12.857 px)
+	tools_is(&SPS_TOOLS, 4, 2, 524.286f, 274.821f, 2, 0, 109.286f, 12.857f);
+	tools_is(&SPS_TOOLS, 7, 3, 463.214f, 213.75f, 3, 0, 109.286f, 12.857f);
+	tools_is(&SPS_TOOLS, 14, 4, 402.143f, 152.679f, 4, 0, 109.286f, 12.857f);
+	tools_is(&SPS_TOOLS, 30, 8, 157.857f, 152.679f, 4, 0, 109.286f, 12.857f);
 
 	// none: one column, no rows, Home's top
 	GameGrid_computeTools(&BRICK_TOOLS, 0, &g);

@@ -4,35 +4,12 @@
 #include <assert.h>
 #include <stdio.h>
 
-// Continue, then the games in pin order.
+// Continue, then pinned games, then shelves' games; selection clamped to [0, count - 1].
 static void row_order(void) {
 	assert(HomeList_count(0, 0) == 1);
-	assert(HomeList_count(3, 0) == 4);
-	HomeListItem it = HomeList_item(0, 3, 0);
-	assert(it.kind == HOMELIST_CONTINUE && it.ref == 0);
-	it = HomeList_item(1, 3, 0);
-	assert(it.kind == HOMELIST_GAME && it.ref == 0);
-	it = HomeList_item(3, 3, 0);
-	assert(it.kind == HOMELIST_GAME && it.ref == 2);
-	// out of range reads as the nearest row
-	it = HomeList_item(9, 1, 0);
-	assert(it.kind == HOMELIST_GAME && it.ref == 0);
-	it = HomeList_item(-1, 1, 0);
-	assert(it.kind == HOMELIST_CONTINUE);
-}
-
-static void clamp(void) {
-	assert(HomeList_clampSel(4, 2, 0) == 2);
-	assert(HomeList_clampSel(-3, 2, 0) == 0);
-	assert(HomeList_clampSel(1, 2, 0) == 1);
-	assert(HomeList_clampSel(5, 0, 0) == 0);
-}
-
-// The shelves' games after the pins.
-static void rows_with_shelves(void) {
-	assert(HomeList_count(3, 5) == 9);
-	assert(HomeList_count(0, 0) == 1);
 	assert(HomeList_count(-1, -1) == 1);
+	assert(HomeList_count(3, 0) == 4);
+	assert(HomeList_count(3, 5) == 9);
 	HomeListItem it = HomeList_item(0, 3, 5);
 	assert(it.kind == HOMELIST_CONTINUE && it.ref == 0);
 	it = HomeList_item(1, 3, 5);
@@ -43,12 +20,19 @@ static void rows_with_shelves(void) {
 	assert(it.kind == HOMELIST_SHELF && it.ref == 0);
 	it = HomeList_item(8, 3, 5);
 	assert(it.kind == HOMELIST_SHELF && it.ref == 4);
+	it = HomeList_item(1, 0, 2);
+	assert(it.kind == HOMELIST_SHELF && it.ref == 0);
+	// out of range reads as the nearest row
+	it = HomeList_item(9, 1, 0);
+	assert(it.kind == HOMELIST_GAME && it.ref == 0);
 	it = HomeList_item(99, 3, 5);
 	assert(it.kind == HOMELIST_SHELF && it.ref == 4);
 	it = HomeList_item(-1, 3, 5);
 	assert(it.kind == HOMELIST_CONTINUE && it.ref == 0);
-	it = HomeList_item(1, 0, 2);
-	assert(it.kind == HOMELIST_SHELF && it.ref == 0);
+	assert(HomeList_clampSel(4, 2, 0) == 2);
+	assert(HomeList_clampSel(-3, 2, 0) == 0);
+	assert(HomeList_clampSel(1, 2, 0) == 1);
+	assert(HomeList_clampSel(5, 0, 0) == 0);
 	assert(HomeList_clampSel(12, 3, 5) == 8);
 	assert(HomeList_clampSel(-2, 3, 5) == 0);
 }
@@ -93,6 +77,9 @@ static void minimal_glide(void) {
 	HomeMin_glideStart(&g, 1, 8.9f, 0);
 	HomeMin_glideStep(&g, 50, 10);
 	assert(near(g.pos, 9.0f));
+	// empty list stays at 0 (never -1)
+	HomeMin_glideStart(&g, 1, 0.0f, 0);
+	assert(near(HomeMin_glideStep(&g, 50, 0), 0.0f));
 	// let go: the next whole name ahead, never back
 	unsigned ms;
 	g = (HomeMinGlide){1, 6.2f, 20.0f, 0, 0};
@@ -108,8 +95,6 @@ static void minimal_glide(void) {
 
 int main(void) {
 	row_order();
-	clamp();
-	rows_with_shelves();
 	outline_tag();
 	minimal_glide();
 	printf("test_home_list_layout: all passed\n");

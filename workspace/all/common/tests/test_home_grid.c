@@ -44,20 +44,6 @@ static void brick_units(void) {
 	assert(near(g.fade, 42.857f) && near(g.ring_out, 10.714f));
 }
 
-// HomeGrid_compute keeps HomeGrid_frame's bands as they are: the game lists' Grid reads the same frame.
-static void bands_round_trip(void) {
-	HomeGrid g;
-	HomeGridBands b;
-	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
-	HomeGrid_frame(&BRICK, &b);
-	assert(g.cols == b.cols && g.unit == b.unit && g.gap == b.gap);
-	assert(g.name_top == b.name_top && g.name_row == b.name_row && g.reason_row == b.reason_row &&
-		   g.name_foot == b.name_foot && g.top == b.top);
-	assert(g.view_top == b.view_top && g.view_bottom == b.view_bottom && g.tile_h == b.tile_h && g.pitch == b.pitch);
-	assert(g.fade == b.fade && g.ring_out == b.ring_out);
-	assert(HomeGrid_moreBelowEnd(0, 1) && !HomeGrid_moreBelowEnd(0.5f, 1) && !HomeGrid_moreBelowEnd(0, 0));
-}
-
 static void brick_pack(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
@@ -85,6 +71,7 @@ static void brick_scroll(void) {
 	assert(near(HomeGrid_scrollFor(&g, 5), 532.143f)); // the last row: clamped to the end
 	assert(HomeGrid_moreBelowEnd(0, g.scroll_end));
 	assert(!HomeGrid_moreBelowEnd(532.143f, g.scroll_end));
+	assert(HomeGrid_moreBelowEnd(0, 1) && !HomeGrid_moreBelowEnd(0.5f, 1) && !HomeGrid_moreBelowEnd(0, 0));
 	// Continue alone: clear of the bottom fade, no scroll
 	HomeGrid_compute(&BRICK, ITEMS6, 1, &g);
 	assert(g.rows == 1 && near(g.scroll_end, 0));
@@ -118,7 +105,7 @@ static void brickpro_smartpro(void) {
 
 static void brick_landscape(void) {
 	HomeGridFrame f = BRICK;
-	f.landscape = true; // 6 columns: two landscape tiles across
+	f.landscape = true; // 8 columns: two landscape tiles across
 	HomeGrid g;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
 	assert(g.cols == 8 && near(g.unit, 97.000f));
@@ -131,7 +118,7 @@ static void brick_landscape(void) {
 	assert(HomeGrid_units(HOME_TILE_CONTINUE, false) == 4);
 
 	f = SMART_PRO_S;
-	f.landscape = true; // 10 columns: three across
+	f.landscape = true; // 12 columns: three across
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
 	assert(g.cols == 12 && near(g.unit, 84.655f));
 	assert(g.row[0] == 0 && g.row[1] == 0 && g.row[2] == 0 && g.col[2] == 8 && g.row[3] == 1);
@@ -218,7 +205,6 @@ static void empty_and_clamp(void) {
 
 int main(void) {
 	brick_units();
-	bands_round_trip();
 	brick_pack();
 	brick_scroll();
 	brick_dropped_row();

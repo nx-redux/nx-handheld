@@ -92,7 +92,7 @@ static void name_y(void) {
 	assert(fabsf(MinBody_nameY(&b, 2, 0.999f, true) - MinBody_nameY(&b, 2, 1, true)) < 0.5f);
 	assert(fabsf(MinBody_nameY(&b, 2, 1.001f, true) - MinBody_nameY(&b, 2, 1, true)) < 0.5f);
 	// a position pulled past the first name (a glide's overshoot) grows no row before it
-	assert(near(MinBody_nameY(&b, 0, -0.5f, true), b.line - b.pitch / 2.0f + 0.5f * b.pitch));
+	assert(near(MinBody_nameY(&b, 0, -0.5f, true), 282.0f));
 }
 
 static void alpha(void) {

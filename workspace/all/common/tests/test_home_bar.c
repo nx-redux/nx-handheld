@@ -69,6 +69,9 @@ static void narrow_one_place(void) {
 	HomeBar_compute(400, 768, 84, BRICK_PX_PER_DP, 34, 4, &b);
 	assert(b.n == 1 && b.more == 4);
 	assert(HomeBar_tool(&b, 0) == -1);
+	// degenerate zero row height does not divide by zero
+	HomeBar_compute(1024, 768, 0, BRICK_PX_PER_DP, 34, 2, &b);
+	assert(b.n == 1 && b.more == 2);
 }
 
 int main(void) {

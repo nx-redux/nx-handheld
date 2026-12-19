@@ -80,15 +80,16 @@ int main(int argc, char** argv) {
 	// 2. Every in-range value parses, and the two keys are independent.
 	char body[128];
 	char msg[128];
-	for (int v = 0; v < GAME_LIST_ART_COUNT; v++) {
-		snprintf(body, sizeof(body), "gamelistart=%i\ncarouselArt=%i\n", v, (v + 1) % CAROUSEL_ART_COUNT);
+	for (int v = 0; v < CAROUSEL_ART_COUNT; v++) {
+		int gl = v % GAME_LIST_ART_COUNT;
+		int ca = (v + 1) % CAROUSEL_ART_COUNT;
+		snprintf(body, sizeof(body), "gamelistart=%i\ncarouselArt=%i\n", gl, ca);
 		write_settings(dir, body);
 		CFG_init(NULL, NULL);
-		snprintf(msg, sizeof(msg), "gamelistart=%i loads as %i", v, v);
-		CHECK(CFG_getGameListArt() == v, msg);
-		snprintf(msg, sizeof(msg), "carouselArt=%i loads as %i", (v + 1) % CAROUSEL_ART_COUNT,
-				 (v + 1) % CAROUSEL_ART_COUNT);
-		CHECK(CFG_getCarouselArt() == (v + 1) % CAROUSEL_ART_COUNT, msg);
+		snprintf(msg, sizeof(msg), "gamelistart=%i loads as %i", gl, gl);
+		CHECK(CFG_getGameListArt() == gl, msg);
+		snprintf(msg, sizeof(msg), "carouselArt=%i loads as %i", ca, ca);
+		CHECK(CFG_getCarouselArt() == ca, msg);
 	}
 
 	// 3. Out-of-range values fall back to the defaults.

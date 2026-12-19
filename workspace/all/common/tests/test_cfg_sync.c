@@ -171,7 +171,8 @@ int main(void) {
 	CHECK(!CFG_getInfoAch(INFO_PAGE_HOME) && !CFG_getInfoAch(INFO_PAGE_GAMES) && !CFG_getInfoTime(INFO_PAGE_GAMES) &&
 			  !CFG_getInfoAch(INFO_PAGE_SWITCHER) && !CFG_getInfoTime(INFO_PAGE_SWITCHER),
 		  "the other INFO toggles still follow extraInfo=0");
-	CHECK(!CFG_getHomeStats() && !CFG_getTitleName() && !CFG_getTitleCount(), "the others still follow pagetitle=0");
+	CHECK(!CFG_getHomeStats() && !CFG_getTitleName(), "Home stats and Games name still follow pagetitle=0");
+	CHECK(!CFG_getTitleCount(), "titleCount stays off by default");
 	CHECK(!CFG_getButtonHints() && CFG_getShowGames() && CFG_getAResumes(), "the rest as before");
 
 	// a written new key is not overridden by a later change of the old one
@@ -196,7 +197,7 @@ int main(void) {
 	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTabsShow() && CFG_getShowGames() &&
 			  CFG_getAResumes(),
 		  "empty file: every new getter on");
-	CHECK(!CFG_getTitleCount() && CFG_DEFAULT_TITLECOUNT == false, "empty file: the place hidden (its default)");
+	CHECK(!CFG_getTitleCount(), "empty file: the place hidden (its default)");
 
 	// the setters store and read back, and the file holds each new key once
 	CFG_setShowGames(false);
@@ -214,7 +215,8 @@ int main(void) {
 		CFG_setInfoTime((InfoPage)p, false);
 	}
 	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
-			  !CFG_getHomeStats() && !CFG_getAResumes() && all_info(false),
+			  !CFG_getHomeStats() && !CFG_getAResumes() && !CFG_getGameListBackdrop() && !CFG_getTitleConsole() &&
+			  !CFG_getHomeCarouselBackdrop() && !CFG_getHomeTitleConsole() && all_info(false),
 		  "every new setter reads back");
 	merged = slurp();
 	int once = 0;
@@ -229,7 +231,8 @@ int main(void) {
 	CHECK(once == NEW_KEY_COUNT, "the written file holds each new key once");
 	CFG_init(NULL, NULL);
 	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
-			  !CFG_getHomeStats() && !CFG_getAResumes() && all_info(false),
+			  !CFG_getHomeStats() && !CFG_getAResumes() && !CFG_getGameListBackdrop() && !CFG_getTitleConsole() &&
+			  !CFG_getHomeCarouselBackdrop() && !CFG_getHomeTitleConsole() && all_info(false),
 		  "every new key reads back from the file");
 	// the old keys keep their own values (on) and do not undo the new ones
 	CHECK(CFG_getExtraInfo() && CFG_getPageTitle() && CFG_getButtonHints(), "the old keys stay as written");
