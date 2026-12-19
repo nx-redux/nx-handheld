@@ -362,7 +362,7 @@ static int render_tab_bar(SDL_Surface* screen, ListLayout* layout, AddonTab acti
 		y = layout->list_y;
 	int strip_h = (layout->item_h * 3) / 4;
 	int inset = SCALE1(3);
-	int x = SCALE1(PADDING);
+	int x = UI_listPillX(); // a pill's edge: the first tab's word sits on the side margin
 
 	// Pass 1: measure every segment's cell width up front, so the
 	// container strip (drawn before any segment) can be sized to their sum
@@ -1375,7 +1375,7 @@ static int run_detail(AddonEntry* e) {
 				max_lines = 0;
 
 			char desc_lines[DESC_MAX_LINES][DESC_LINE_MAX];
-			int n = wrap_text(font.tiny, e->desc, layout.max_width, desc_lines, max_lines);
+			int n = wrap_text(font.tiny, e->desc, screen->w - 2 * x, desc_lines, max_lines); // margin to margin
 			for (int i = 0; i < n; i++) {
 				SDL_Surface* s = GFX_renderText(font.tiny, desc_lines[i], COLOR_GRAY);
 				if (s) {

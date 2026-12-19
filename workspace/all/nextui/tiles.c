@@ -5,16 +5,15 @@
 #include "tiles.h"
 
 #include "api.h"
+#include "carousel_place.h" // CAR_INK_EDGE_*
 #include "defines.h"
-#include "ui_text_sizes.h"
 #include "grid_layout.h"
-#include "homeart_model.h" // HomeArt_drain
 #include "infoband.h"
 #include "menuart.h"
 #include "row_model.h"
 #include "ui_accent.h"
 #include "ui_font.h"
-#include "ui_fade.h"
+#include "ui_list.h" // UI_getListTextColor
 
 #include <ctype.h>
 #include <math.h>
@@ -23,23 +22,18 @@
 #include <string.h>
 #include <strings.h>
 
-#define TILE_RADIUS_DP 14.0f
 #define TILE_BORDER_DP 1.0f
 #define GAME_EDGE_DP 2.0f	 // a game tile's edge, on both looks: its rounded shape off a dark picture (no ring)
-#define GAME_DIM_ALPHA 97	 // a plain game tile's text, and a plain Grid tile's content: 38% (nx-mobile's inkDim)
+#define GAME_DIM_ALPHA 97	 // a plain game tile's text, and a plain Grid tile's content: 38%, a dimmed ink
 #define TILE_BORDER_ALPHA 36 // white at 14%: a subtle grey edge on every tile
 #define TILE_PLAIN_ALPHA 209 // content at 82% (100% lit)
 
 #define LOGO_INSET_X_DP 22.0f
 #define LOGO_INSET_Y_DP 30.0f
-#define TOOL_ICON_DP 46.0f
-#define TOOL_ICON_INK_K 0.8f // a tool icon's pixels this share of its old box tall, on every tile (Tiles_toolIconSized)
 #define TOOL_ICON_MAX_W 1.5f // and never wider than this many times that height (a wide one shrinks, centred)
 #define TOOL_GAP_DP 12.0f
 #define TOOL_PAD_DP 12.0f
-#define TOOL_TEXT_SP 14.0f
-#define TOOL_TEXT_MIN_SP 11.0f // the Grid's tool names shrink to fit, never below this
-// the Carousel's tool variant (§8b.3): the icon at 30% of the tile height, the name 20 sp at the full 340 dp tile,
+// the Carousel's tool variant: the icon at 30% of the tile height, the name 20 sp at the full 340 dp tile,
 // both scaling with the tile; the name shrinks so "Achievements" fits whole
 #define CAROUSEL_TOOL_ICON_SHARE 0.30f
 #define CAROUSEL_TOOL_TEXT_SP 20.0f
@@ -50,17 +44,6 @@
 #define GRID_EMBLEM_GAP_DP 6.0f
 #define WORD_TEXT_SP 17.0f
 #define WORD_MAX_LINES 4
-
-#define CAPTION_PAD_X_DP 12.0f
-#define CAPTION_PAD_B_DP 10.0f
-#define CAPTION_GAP_DP 3.0f
-#define CAPTION_NAME_SP 14.0f
-#define CAPTION_INFO_SP 11.0f
-#define CAPTION_FADE_EDGE 0.85f
-#define CAPTION_FADE_SHARE 0.55f
-#define CAPTION_FADE_OVER_DP 48.0f	  // the fade starts at least this far over the label's top (× the tile scale)
-#define CAPTION_FADE_OVER_LABELS 2.0f // ...and at least twice the label's height over it: a long, soft ramp
-#define CAPTION_FADE_HOLD_PAD_DP 4.0f // ...and is at its darkest from this far over the label's top down
 
 #define MAX_LINES 4
 #define TEXT_SHADOW_ALPHA 153 // black at 60%
@@ -211,8 +194,17 @@ static void cutCorners(SDL_Surface* s, int rad) {
 		SDL_UnlockSurface(s);
 }
 
-// The picture, drained (grey at 25%: the plain look) or in colour.
-static void drawPicture(SDL_Surface* dst, SDL_Rect r, int rad, SDL_Surface* pic, bool drained) {
+void Tiles_roundCorners(SDL_Surface* s, int rad) {
+	if (s && s->format->format == SDL_PIXELFORMAT_ARGB8888)
+		cutCorners(s, rad);
+}
+
+int Tiles_cornerRadius(int w, int h) {
+	return clampRadius(NX_DPF(TILE_RADIUS_DP), w, h);
+}
+
+// The picture as given, its corners cut to the tile's.
+static void drawPicture(SDL_Surface* dst, SDL_Rect r, int rad, SDL_Surface* pic) {
 	if (!scratch || scratch->w != r.w || scratch->h != r.h) {
 		if (scratch)
 			GFX_freeSurfaceAndTexture(scratch);
@@ -227,8 +219,6 @@ static void drawPicture(SDL_Surface* dst, SDL_Rect r, int rad, SDL_Surface* pic,
 		SDL_BlitSurface(pic, NULL, scratch, NULL);
 	else
 		SDL_BlitScaled(pic, NULL, scratch, NULL); // the caller should pass it pre-cropped; never leave a gap
-	if (drained)
-		HomeArt_drain(scratch->pixels, r.w, r.h, scratch->pitch / 4, HOMEART_DRAIN_LEVEL);
 	cutCorners(scratch, rad);
 	SDL_SetSurfaceBlendMode(scratch, SDL_BLENDMODE_BLEND);
 	SDL_BlitSurface(scratch, NULL, dst, &(SDL_Rect){r.x, r.y, r.w, r.h});
@@ -249,7 +239,9 @@ static int textWidth(TTF_Font* f, const char* text) {
 	return w;
 }
 
-bool Tiles_camelSplit(char* buf, size_t size) {
+// Break a one-word name at its first lowercase→uppercase boundary, in place ("RetroAchievements" → "Retro
+// Achievements"). False (buf unchanged) when it has a space, no such boundary, or no room for the space.
+static bool Tiles_camelSplit(char* buf, size_t size) {
 	size_t len = strlen(buf);
 	if (strchr(buf, ' ') || len + 1 >= size)
 		return false;
@@ -330,14 +322,9 @@ static SDL_Color greyColor(Uint8 c) {
 	return (SDL_Color){c, c, c, 255};
 }
 
-// White text tinted to grey level c at alpha a.
-static void blitText(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, Uint8 c, Uint8 a) {
-	blitTextColor(dst, f, text, x, y, greyColor(c), a);
-}
-
 // A line of text with its dark shadow under it (the same white glyphs tinted black at 60% of a, SCALE1(1) right and
 // down), the glyphs rendered once for both: a caption's name is made while a held D-pad scrolls, and rendering each
-// line twice was half its cost.
+// line twice would be half its cost.
 static void blitTextShadowed(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, SDL_Color c, Uint8 a) {
 	if (!f || !text[0] || a == 0)
 		return;
@@ -499,7 +486,10 @@ void Tiles_longestWord(TTF_Font* f, const char* name, char* out, size_t size) {
 	}
 }
 
-float Tiles_collNameSp(const char* name, float start, float count_sp, int avail) {
+// A collection name's size (sp) in avail px: from start, Row_collNameSp on the longest word's width at start, then
+// down in whole sp while that word still overflows, never below Row_collNameFloor(start, count_sp). A NULL font at a
+// size stops the shrink there.
+static float Tiles_collNameSp(const char* name, float start, float count_sp, int avail) {
 	char word[256];
 	TTF_Font* f = UIFont_get(start, false);
 	Tiles_longestWord(f, name, word, sizeof(word));
@@ -517,7 +507,7 @@ float Tiles_collNameSp(const char* name, float start, float count_sp, int avail)
 static int textBlockStepColor(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int y, int max_w,
 							  int max_lines, bool camel_split, SDL_Color c, Uint8 alpha, bool shadow, int line_h);
 
-// A collection (Grid), and a console without a logo (§8.4): the name in the off-white (TILE_MENU_GREY) at 20 sp
+// A collection (Grid), and a console without a logo: the name in the off-white (TILE_MENU_GREY) at 20 sp
 // × the tile scale, shrinking in whole sp until its longest word fits, never below max(0.75 × start, 1.25 × the
 // count), then up to 3 lines with "…" at a 1.15 line height; under it (4 dp) the reserved "N games" line at
 // max(10, count_spec_sp × the tile scale), at count_a.
@@ -611,29 +601,15 @@ static TTF_Font* carouselToolFont(int tile_w, int avail) {
 // Tool: the icon and the name centred together as one group (name alone when there's no icon).
 static void drawTool(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float s, SDL_Color c, Uint8 a) {
 	int pad = NX_DPF(TOOL_PAD_DP * s);
-	int icon_px = t->carousel ? (int)(r.h * CAROUSEL_TOOL_ICON_SHARE + 0.5f) : NX_DPF(TOOL_ICON_DP * s);
+	int icon_px = (int)(r.h * CAROUSEL_TOOL_ICON_SHARE + 0.5f);
 	// the icon by what it shows: its pixels one height on every tile (Tiles_toolIconSized), a wide one capped and centred
-	int slot_h = (int)(icon_px * TOOL_ICON_INK_K + 0.5f);
+	int slot_h = (int)(icon_px * TILE_TOOL_INK_K + 0.5f);
 	SDL_Rect ink = {0, 0, 0, 0};
 	SDL_Surface* icon = t->icon_file ? Tiles_toolIconSized(t->icon_file, slot_h, &ink) : NULL;
 	// fonts after MenuArt_get: a font pointer is only good until the next UIFont_get
 	char name[LINE_MAX];
 	snprintf(name, sizeof(name), "%s", t->name ? t->name : "");
-	TTF_Font* f;
-	if (t->carousel) {
-		f = carouselToolFont(r.w, r.w - 2 * pad);
-	} else {
-		// the Grid: TEXT_GRID_TOOL per device (px, as sp; 0: 14 sp × the tile scale); a one-word name too wide breaks at its lower→upper case
-		// boundary first ("Retro / Achievements"), then the size shrinks (to 11 sp) until its longest word fits, as on
-		// Home
-		float tool_px = TextPx_for(TEXT_GRID_TOOL, UIScale_deviceIndex(UI_DEVICE_NAME));
-		float sp_max = tool_px > 0 ? tool_px / (FIXED_SCALE * 12.0f / 14.0f) : TOOL_TEXT_SP * s;
-		float sp_min = sp_max < TOOL_TEXT_MIN_SP ? sp_max : TOOL_TEXT_MIN_SP;
-		f = UIFont_get(sp_max, false);
-		if (f && textWidth(f, name) > r.w - 2 * pad)
-			Tiles_camelSplit(name, sizeof(name));
-		f = UIFont_get(Tiles_fitWordsSp(name, sp_max, sp_min, false, r.w - 2 * pad), false);
-	}
+	TTF_Font* f = carouselToolFont(r.w, r.w - 2 * pad);
 	Lines l = {.n = 0};
 	if (f)
 		layoutLines(f, name, r.w - 2 * pad, 2, true, &l);
@@ -656,38 +632,13 @@ static void drawTool(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float s, S
 		blitLinesCentred(dst, f, &l, r.x + r.w / 2, top + (t->icon_file ? slot_h + gap : 0) - cap, c, a);
 }
 
-// Console logo, inset 22 dp at the sides and 30 dp top and bottom (scaled with the tile); the name when
-// there's no logo (the Grid's as a collection tile, the Carousel's as a word). A Grid tile adds "N games" 6 dp under what's drawn (count_a), the two centred as one block.
-SDL_Surface* Tiles_ringOverlay(int w, int h, SDL_Color c) {
-	int ring = NX_DPF(TILE_RING_DP);
-	int W = w + 2 * ring, H = h + 2 * ring;
-	SDL_Surface* s = w > 0 && h > 0 ? SDL_CreateRGBSurfaceWithFormat(0, W, H, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
-	if (!s)
-		return NULL;
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	int rad = NX_DPF(TILE_RADIUS_DP);
-	float orad = (float)clampRadius(rad + ring, W, H), irad = (float)clampRadius(rad, w, h);
-	Uint32 rgb = (Uint32)c.r << 16 | (Uint32)c.g << 8 | c.b;
-	for (int y = 0; y < H; y++) {
-		Uint32* row = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
-		for (int x = 0; x < W; x++) {
-			float outer = roundedCoverage(x, y, W, H, orad);
-			float inner = x >= ring && x < ring + w && y >= ring && y < ring + h
-							  ? roundedCoverage(x - ring, y - ring, w, h, irad)
-							  : 0.0f;
-			row[x] = (Uint32)(outer * (1.0f - inner) * 255.0f + 0.5f) << 24 | rgb;
-		}
-	}
-	return s;
-}
-
 SDL_Surface* Tiles_cornerMask(int w, int h) {
 	SDL_Surface* s = w > 0 && h > 0 ? SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
 	if (!s)
 		return NULL;
 	SDL_FillRect(s, NULL, 0);
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	int rad = clampRadius(NX_DPF(TILE_RADIUS_DP), w, h);
+	int rad = Tiles_cornerRadius(w, h);
 	int xs[2] = {0, w - rad}, ys[2] = {0, h - rad};
 	for (int cy = 0; cy < 2 && rad > 0; cy++) {
 		for (int cx = 0; cx < 2; cx++) {
@@ -703,19 +654,25 @@ SDL_Surface* Tiles_cornerMask(int w, int h) {
 	return s;
 }
 
-SDL_Surface* Tiles_borderOverlay(int w, int h) {
+static int inkEdgePx(void) {
+	int b = NX_DPF(CAR_INK_EDGE_DP);
+	return b < 1 ? 1 : b;
+}
+
+SDL_Surface* Tiles_inkEdgeOverlay(int w, int h) {
 	SDL_Surface* s = w > 0 && h > 0 ? SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
 	if (!s)
 		return NULL;
 	SDL_FillRect(s, NULL, 0);
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	int b = NX_DPF(GAME_EDGE_DP);
-	blitShape(s, SHAPE_OUTLINE, 0, 0, w, h, NX_DPF(TILE_RADIUS_DP), b < 1 ? 1 : b, 255, 255);
+	blitShape(s, SHAPE_OUTLINE, 0, 0, w, h, NX_DPF(TILE_RADIUS_DP), inkEdgePx(), 255, 255);
 	return s;
 }
 
-Uint8 Tiles_borderAlpha(void) {
-	return (Uint8)TILE_BORDER_ALPHA;
+SDL_Color Tiles_inkEdgeColor(void) {
+	SDL_Color c = UI_getListTextColor(false);
+	c.a = CAR_INK_EDGE_ALPHA;
+	return c;
 }
 
 void Tiles_logoBox(int tile_w, int tile_h, float s, int* box_w, int* box_h) {
@@ -737,6 +694,9 @@ static Uint8 logoMod(Uint8 v) {
 	return (Uint8)(m > 255 ? 255 : m);
 }
 
+// Console logo, inset 22 dp at the sides and 30 dp top and bottom (scaled with the tile); the name when there's no
+// logo (the Grid's as a collection tile, the Carousel's as a word). A Grid tile adds "N games" 6 dp under what's drawn
+// (count_a), the two centred as one block.
 static void drawLogo(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float s, SDL_Color c, Uint8 a, Uint8 count_a) {
 	int box_w, box_h;
 	Tiles_logoBox(r.w, r.h, s, &box_w, &box_h);
@@ -781,144 +741,6 @@ static void drawLogo(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float s, S
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// The lit game caption: a black fade, 85% under the label and ramping from clear above it (at least the lower 55%), the name (game tiles only: a title tile
-// already shows its name) and the count-only info line, built once into a tile-sized surface and blitted
-// at the lit alpha. Two slots: the tile fading out and the one fading in.
-
-#define CAPTION_SLOTS 2
-#define CAPTION_KEY 1024 // name (<256) + 3 segments (<160 each) + the header: never truncated
-typedef struct {
-	char key[CAPTION_KEY];
-	int w, h, rad;
-	SDL_Surface* surface;
-	unsigned stamp;
-} CaptionSlot;
-
-static CaptionSlot captions[CAPTION_SLOTS];
-static unsigned caption_clock = 0;
-
-static void captionKey(const TileSpec* t, float s, char* key, size_t size) {
-	// the info font's instance: a reopened font (scale change, eviction) re-keys the info line
-	int n = snprintf(key, size, "%p|%d|%d|%d|%d|%d|%s|", (void*)UIFont_get(CAPTION_INFO_SP, false), (int)FIXED_SCALE,
-					 (int)t->kind, NX_SP(CAPTION_INFO_SP), NX_SP(CAPTION_NAME_SP * s), NX_DPF(CAPTION_PAD_X_DP * s),
-					 (t->kind == TILE_GAME && t->name) ? t->name : "");
-	for (int i = 0; t->info && i < t->ninfo && n > 0 && (size_t)n < size; i++)
-		n += snprintf(key + n, size - n, "%d:%s|", (int)t->info[i].kind, t->info[i].text);
-}
-
-static SDL_Surface* buildCaption(int w, int h, int rad, const TileSpec* t, float s) {
-	SDL_Surface* cap = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!cap)
-		return NULL;
-	SDL_FillRect(cap, NULL, SDL_MapRGBA(cap->format, 0, 0, 0, 0));
-	SDL_SetSurfaceBlendMode(cap, SDL_BLENDMODE_BLEND);
-
-	int pad_x = NX_DPF(CAPTION_PAD_X_DP * s);
-	int max_w = w - 2 * pad_x;
-	int bottom = h - NX_DPF(CAPTION_PAD_B_DP * s);
-	// measure first: the fade has to reach over the label's top
-	TTF_Font* f_info = (max_w > 0 && t->info && t->ninfo > 0) ? UIFont_get(CAPTION_INFO_SP, false) : NULL;
-	int info_h = f_info ? TTF_FontHeight(f_info) : 0;
-	TTF_Font* f = (max_w > 0 && t->kind == TILE_GAME && t->name && t->name[0]) ? UIFont_get(CAPTION_NAME_SP * s, false)
-																			   : NULL;
-	Lines l = {.n = 0};
-	if (f)
-		layoutLines(f, t->name, max_w, 2, false, &l);
-	int lh = f ? TTF_FontHeight(f) : 0;
-	int gap = (info_h && l.n) ? NX_DPF(CAPTION_GAP_DP * s) : 0;
-	int label_top = bottom - info_h - gap - l.n * lh;
-
-	// the fade backs the label over a screenshot: from twice the label's height (at least CAPTION_FADE_OVER_DP) above
-	// the label's top down to the bottom, never less than CAPTION_FADE_SHARE of the tile. A title tile's ground is
-	// already black and its own (white) name sits in the lower half, where the fade would grey its later lines.
-	if (t->kind == TILE_GAME) {
-		int over = (int)((bottom - label_top) * CAPTION_FADE_OVER_LABELS + 0.5f);
-		int min_over = NX_DPF(CAPTION_FADE_OVER_DP * s);
-		if (over < min_over)
-			over = min_over;
-		int fade_h = h - (label_top - over);
-		int share_h = (int)(h * CAPTION_FADE_SHARE + 0.5f);
-		if (fade_h < share_h)
-			fade_h = share_h;
-		if (fade_h > h)
-			fade_h = h;
-		// the fade's rows are uniform, so its width only has to cover the tile: ask for it in 64 px buckets and
-		// blit the tile's part, so tiles of nearby widths (the lit one, a scale step) share one cached fade
-		int fade_w = (w + 63) & ~63;
-		// held at the full 85% under the label (and a few dp over it), ramping from clear only above that
-		int hold = h - label_top + NX_DPF(CAPTION_FADE_HOLD_PAD_DP * s);
-		if (hold > fade_h - 1)
-			hold = fade_h - 1;
-		SDL_Surface* fade = UI_bandFadeSurface(fade_w, fade_h, CAPTION_FADE_EDGE, hold); // cache-owned
-		if (fade)																		 // over clear pixels: black at the row's alpha, as SDL's blend
-			UI_blitFade(fade, &(SDL_Rect){0, 0, w, fade_h}, cap, 0, h - fade_h);
-	}
-	if (max_w <= 0) {
-		cutCorners(cap, rad);
-		return cap;
-	}
-	int y = bottom;
-	if (f_info && (f_info = UIFont_get(CAPTION_INFO_SP, false))) { // again: the name font was fetched after it
-		y -= info_h;
-		if (InfoBand_drawSegments(cap, t->info, t->ninfo, pad_x, false, y, max_w, f_info) > 0)
-			y -= gap;
-		else
-			y += info_h;
-	}
-	if (f) {
-		// fonts: InfoBand may have opened others; f is the caption name's, fetched again in case it was evicted
-		f = UIFont_get(CAPTION_NAME_SP * s, false);
-		y -= l.n * lh;
-		for (int i = 0; f && i < l.n; i++)
-			blitText(cap, f, l.line[i], pad_x, y + i * lh, 255, 255);
-	}
-	cutCorners(cap, rad); // the fade is darkest at the bottom corners: keep it inside the tile
-	return cap;
-}
-
-static SDL_Surface* getCaption(int w, int h, int rad, const TileSpec* t, float s) {
-	char key[CAPTION_KEY];
-	captionKey(t, s, key, sizeof(key));
-	for (int i = 0; i < CAPTION_SLOTS; i++) {
-		CaptionSlot* c = &captions[i];
-		if (c->surface && c->w == w && c->h == h && c->rad == rad && strcmp(c->key, key) == 0) {
-			c->stamp = ++caption_clock;
-			return c->surface;
-		}
-	}
-	SDL_Surface* cap = buildCaption(w, h, rad, t, s);
-	if (!cap)
-		return NULL;
-	CaptionSlot* victim = &captions[0];
-	for (int i = 0; i < CAPTION_SLOTS; i++) {
-		if (!captions[i].surface) {
-			victim = &captions[i];
-			break;
-		}
-		if (captions[i].stamp < victim->stamp)
-			victim = &captions[i];
-	}
-	if (victim->surface)
-		GFX_freeSurfaceAndTexture(victim->surface);
-	snprintf(victim->key, sizeof(victim->key), "%s", key);
-	victim->w = w;
-	victim->h = h;
-	victim->rad = rad;
-	victim->surface = cap;
-	victim->stamp = ++caption_clock;
-	return cap;
-}
-
-// The lit caption for a tile at r: a GAME without a picture is drawn as a title tile, so its caption carries only
-// the info.
-static SDL_Surface* litCaption(SDL_Rect r, const TileSpec* t, float s) {
-	TileSpec cap_spec = *t;
-	if (t->kind == TILE_GAME && !t->picture)
-		cap_spec.kind = TILE_TITLE;
-	return getCaption(r.w, r.h, NX_DPF(TILE_RADIUS_DP), &cap_spec, s);
-}
-
-///////////////////////////////////////////////////////////////////////////////
 
 void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 	if (!dst || !t || r.w <= 0 || r.h <= 0)
@@ -949,7 +771,7 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 		blitShape(dst, SHAPE_OUTLINE, r.x, r.y, r.w, r.h, rad, b, 255, TILE_BORDER_ALPHA);
 	}
 
-	// content: at 82% (the Grid's and the games' at 38%, nx-mobile's dimmed ink) → 100% lit; the games' white, the
+	// content: at 82% (the Grid's and the games' at 38%, a dimmed ink) → 100% lit; the games' white, the
 	// others the fixed off-white (TILE_MENU_GREY) → the Main color
 	Uint8 plain_a = logo_look || game ? GAME_DIM_ALPHA : TILE_PLAIN_ALPHA;
 	Uint8 a = (Uint8)(plain_a + (255 - plain_a) * lit + 0.5f);
@@ -973,61 +795,28 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 		drawNameTile(dst, r, t, s, c, a, GRID_COLL_COUNT_SP, count_a, NULL);
 		break;
 	case TILE_GAME:
-		if (t->picture) {
-			// plain, grey (no ring: the colour marks the selection, nx-mobile's drained look); a crossfade is the
-			// caller's, between the two composed looks
-			drawPicture(dst, r, rad, t->picture, lit < 0.5f);
-			break;
-		}
-		// no screenshot: a title tile
-		drawWord(dst, r, t->name, s, c, a, 0, 0);
+		// a Carousel card (drained): its caller passes each look's own picture, a crossfade is the caller's between
+		// the two composed looks
+		if (t->picture)
+			drawPicture(dst, r, rad, t->picture);
 		break;
 	case TILE_TITLE:
 		drawWord(dst, r, t->name, s, c, a, 0, 0);
 		break;
 	}
 
-	if (game) { // its edge, white 14%, on both looks
+	if (game && t->drained) { // the ink edge, on both looks
+		SDL_Color e = Tiles_inkEdgeColor();
+		blitShapeColor(dst, SHAPE_OUTLINE, r.x, r.y, r.w, r.h, rad, inkEdgePx(), (SDL_Color){e.r, e.g, e.b, 255}, e.a);
+	} else if (game) { // its edge, white 14%, on both looks
 		int b = NX_DPF(GAME_EDGE_DP);
 		blitShape(dst, SHAPE_OUTLINE, r.x, r.y, r.w, r.h, rad, b < 1 ? 1 : b, 255, TILE_BORDER_ALPHA);
 	}
-	if (t->ring && lit_a) { // the Grid's selection ring, in the room outside the tile
+	if (t->ring && lit_a && !t->drained) { // the Grid's selection ring, in the room outside the tile
 		int ring = NX_DPF(TILE_RING_DP);
 		blitShapeColor(dst, SHAPE_OUTLINE, r.x - ring, r.y - ring, r.w + 2 * ring, r.h + 2 * ring, rad + ring, ring,
 					   (SDL_Color){ac.r, ac.g, ac.b, 255}, lit_a);
 	}
-	if (game && lit_a && !t->carousel && !t->no_caption) {
-		SDL_Surface* cap = litCaption(r, t, s);
-		if (cap) {
-			SDL_SetSurfaceAlphaMod(cap, lit_a);
-			SDL_BlitSurface(cap, NULL, dst, &(SDL_Rect){r.x, r.y, r.w, r.h});
-			SDL_SetSurfaceAlphaMod(cap, 255);
-		}
-	}
-}
-
-SDL_Surface* Tiles_captionSurface(SDL_Rect r, const TileSpec* t, float lit) {
-	if (!t || r.w <= 0 || r.h <= 0 || t->carousel || !(lit > 0.0f))
-		return NULL;
-	if (t->kind != TILE_GAME && t->kind != TILE_TITLE)
-		return NULL;
-	float s = t->scale;
-	if (!(s > 0.0f) || s > 1.0f)
-		s = 1.0f;
-	return litCaption(r, t, s);
-}
-
-void Tiles_drawCaption(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
-	if (!dst || !t || r.w <= 0 || r.h <= 0 || t->carousel || !(lit > 0.0f))
-		return;
-	if (t->kind != TILE_GAME && t->kind != TILE_TITLE)
-		return;
-	float s = t->scale;
-	if (!(s > 0.0f) || s > 1.0f)
-		s = 1.0f;
-	SDL_Surface* cap = litCaption(r, t, s);
-	if (cap)
-		UI_blitBlendOpaque(cap, NULL, dst, r.x, r.y, (int)((lit > 1.0f ? 1.0f : lit) * 255.0f + 0.5f));
 }
 
 // x: each line's centre, or (left) every line's left edge.
@@ -1065,19 +854,10 @@ int Tiles_textBlockStep(SDL_Surface* dst, TTF_Font* f, const char* text, int cx,
 							  line_h);
 }
 
-int Tiles_textBlock(SDL_Surface* dst, TTF_Font* f, const char* text, int cx, int y, int max_w, int max_lines,
-					bool camel_split, Uint8 grey, Uint8 alpha, bool shadow) {
-	return Tiles_textBlockStep(dst, f, text, cx, y, max_w, max_lines, camel_split, grey, alpha, shadow, 0);
-}
-
-int Tiles_textBlockLeft(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
-						Uint8 grey, bool shadow) {
-	return textBlockAligned(dst, f, text, x, -1, y, max_w, max_lines, false, greyColor(grey), 255, shadow, 0);
-}
-
-int Tiles_textBlockRight(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int y, int max_w, int max_lines,
-						 Uint8 grey, bool shadow) {
-	return textBlockAligned(dst, f, text, x, 1, y, max_w, max_lines, false, greyColor(grey), 255, shadow, 0);
+int Tiles_textBlockColor(SDL_Surface* dst, TTF_Font* f, const char* text, int x, int align, int y, int max_w,
+						 int max_lines, SDL_Color c, bool shadow) {
+	c.a = 255;
+	return textBlockAligned(dst, f, text, x, align, y, max_w, max_lines, false, c, 255, shadow, 0);
 }
 
 // Letters and digits only, lower case: "Artwork Manager", "ArtworkManager" and "artwork-manager" compare equal.
@@ -1138,11 +918,6 @@ void Tiles_quit(void) {
 			GFX_freeSurfaceAndTexture(masks[i].surface);
 	}
 	memset(masks, 0, sizeof(masks));
-	for (int i = 0; i < CAPTION_SLOTS; i++) {
-		if (captions[i].surface)
-			GFX_freeSurfaceAndTexture(captions[i].surface);
-	}
-	memset(captions, 0, sizeof(captions));
 	if (scratch)
 		GFX_freeSurfaceAndTexture(scratch);
 	scratch = NULL;

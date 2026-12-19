@@ -949,7 +949,7 @@ void render_podcast_episodes(SDL_Surface* screen, MusicIndicatorType show_settin
 	// Viewport (below fixed header, above buttons)
 	int base_y = SCALE1(PADDING + PILL_SIZE + BUTTON_MARGIN);
 	int viewport_h = screen->h - base_y - SCALE1(PADDING + BUTTON_SIZE + BUTTON_MARGIN + 8);
-	int pad = SCALE1(PADDING);
+	int pad = UI_listTextX(); // the side margin, both sides
 
 	// Content dimensions (info area + episodes — all scrollable together)
 	int info_area_h = SCALE1(PILL_SIZE) * 9 / 2 - base_y;
@@ -1149,7 +1149,7 @@ void render_podcast_episodes(SDL_Surface* screen, MusicIndicatorType show_settin
 	// === Episodes (pixel-based positioning) ===
 	ListLayout layout;
 	layout.item_h = item_h;
-	layout.max_width = hw - SCALE1(PADDING * 2);
+	layout.max_width = hw - UI_listEdgeInset() - UI_listPillX(); // the pill as far in from each side
 
 	// Check download status of selected episode for button hints
 	int selected_download_status = -1;
@@ -1379,7 +1379,7 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 	char count[32] = "";
 	if (queue_count > 0)
 		snprintf(count, sizeof(count), " (%d/%d)", progress->completed_count, progress->total_items);
-	UI_renderMenuBarAt(screen, "Music Player | Downloads", count, -1, true, false);
+	UI_renderMenuBarAt(screen, "Music Player | Downloads", count, NULL, -1, true, false);
 
 	// Empty state
 	if (queue_count == 0) {
@@ -1550,12 +1550,13 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 
 	// === TOP BAR ===
 	int top_y = SCALE1(PADDING);
+	int edge = UI_listTextX(); // the side margin: where the text starts and ends, both sides
 
 	// Badge
 	const char* badge_text = "PODCAST";
 	SDL_Surface* badge_surf = GFX_renderText(font.tiny, badge_text, COLOR_GRAY);
 	int badge_h = badge_surf ? badge_surf->h + SCALE1(4) : SCALE1(16);
-	int badge_x = SCALE1(PADDING);
+	int badge_x = edge;
 	int badge_w = 0;
 
 	if (badge_surf) {
@@ -1615,13 +1616,13 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 
 	// === PODCAST INFO SECTION (like music player artist/title/album) ===
 	int info_y = SCALE1(PADDING + 45);
-	int max_w_text = hw - SCALE1(PADDING * 2);
+	int max_w_text = hw - 2 * edge;
 
 	// Podcast name (like Artist in music player) - gray, artist font
 	GFX_truncateText(font.medium, feed->title, truncated, sizeof(truncated), max_w_text, 0);
 	SDL_Surface* podcast_surf = GFX_renderText(font.medium, truncated, COLOR_GRAY);
 	if (podcast_surf) {
-		SDL_BlitSurface(podcast_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+		SDL_BlitSurface(podcast_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 		info_y += podcast_surf->h + SCALE1(2);
 		SDL_FreeSurface(podcast_surf);
 	} else {
@@ -1642,13 +1643,13 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 
 	// If text needs scrolling, use GPU layer
 	if (podcast_playing_title_scroll.needs_scroll) {
-		ScrollText_renderGPU_NoBg(&podcast_playing_title_scroll, font.title, COLOR_WHITE, SCALE1(PADDING), title_y);
+		ScrollText_renderGPU_NoBg(&podcast_playing_title_scroll, font.title, COLOR_WHITE, edge, title_y);
 	} else {
 		// Static text - render to screen surface
 		PLAT_clearLayers(LAYER_SCROLLTEXT);
 		SDL_Surface* title_surf = GFX_renderText(font.title, title, COLOR_WHITE);
 		if (title_surf) {
-			SDL_BlitSurface(title_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), title_y, 0, 0});
+			SDL_BlitSurface(title_surf, NULL, screen, &(SDL_Rect){edge, title_y, 0, 0});
 			SDL_FreeSurface(title_surf);
 		}
 	}
@@ -1718,7 +1719,7 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 				GFX_truncateText(desc_font, remaining, truncated, sizeof(truncated), max_w_text, 0);
 				SDL_Surface* d = GFX_renderText(desc_font, truncated, COLOR_GRAY);
 				if (d) {
-					SDL_BlitSurface(d, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+					SDL_BlitSurface(d, NULL, screen, &(SDL_Rect){edge, info_y});
 					info_y += d->h;
 					SDL_FreeSurface(d);
 				}
@@ -1756,7 +1757,7 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 
 			SDL_Surface* d = GFX_renderText(desc_font, line_buf, COLOR_GRAY);
 			if (d) {
-				SDL_BlitSurface(d, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+				SDL_BlitSurface(d, NULL, screen, &(SDL_Rect){edge, info_y});
 				info_y += d->h;
 				SDL_FreeSurface(d);
 			}
@@ -1770,7 +1771,7 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 	// === PROGRESS BAR SECTION (GPU rendered) ===
 	int bar_y = hh - SCALE1(35);
 	int bar_h = SCALE1(4);
-	int bar_margin = SCALE1(PADDING);
+	int bar_margin = edge;
 	int bar_w = hw - bar_margin * 2;
 	int time_y = bar_y + SCALE1(8);
 

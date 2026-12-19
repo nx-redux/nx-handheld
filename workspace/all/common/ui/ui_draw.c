@@ -131,9 +131,9 @@ SDL_Surface* UI_getScrimAlpha(SDL_Surface** cache, int w, int h, Uint8 alpha) {
 	return scrim;
 }
 
-// The hint bar's size, so a dialog's buttons match the hint bar's.
+// The hint bar's size and spacing, so a dialog's buttons match the hint bar's.
 void UI_renderCenteredButtons(SDL_Surface* dst, int y, char** pairs) {
-	int btn_margin = SCALE1(BUTTON_MARGIN);
+	int btn_margin = NX_DP(HINT_GAP_DP);
 
 	// Measure the row
 	int widths[8];

@@ -3,43 +3,35 @@
 
 typedef struct {
 	int list_top;	 // y of the first row
-	int rows;		 // whole rows that fit (InfoBand_fixedLayout: >= 2; InfoBand_layout: >= 1)
-	int row_h;		 // the row pitch in whole px (InfoBand_fixedLayout: stretched to fill the slot; else row_h as given)
+	int rows;		 // whole rows that fit (>= 2)
+	int row_h;		 // the row pitch in whole px, stretched to fill the slot
 	int band_top;	 // y where the band's fade starts
 	int text_top;	 // y of the text line
 	int text_h;		 // text line height
-	int band_bottom; // the band's bottom edge (fixed: inside the bar; InfoBand_layout: the hint bar's top)
-	int fill_bottom; // where the band's 80% fill stops: always the hint bar's top (screen_h - bar_h)
-	int text_x;		 // the info line's left limit: the rows' text start (0 = the 14 dp list inset)
+	int band_bottom; // the band's bottom edge (inside the bar)
+	int fill_bottom; // where the band's 90% fill stops: always the hint bar's top (screen_h - bar_h)
+	int text_x;		 // the info line's left limit: the rows' text start (0 = the side margin, nx_edge.h)
 	int info_top;	 // y of the info text when not on the band's line (0 = text_top): the empty hint-bar row, hints hidden
 } InfoBandLayout;
 
-// The former game-list geometry, no longer used by nextui (game lists now use InfoBand_fixedLayout too); kept as the
-// host test's "before" reference. The band sits on the hint bar (band_bottom == fill_bottom == screen_h - bar_h), its
-// text line dp2 above the bar and dp12 of fade above that. Rows end at the top of the text line (landscape rule):
-// rows = (text_top - list_top) / row_h, floored, at least 1.
-InfoBandLayout InfoBand_layout(int screen_h, int bar_h, int list_top, int row_h, int text_h, int dp2, int dp12);
-
-// The List geometry (main-menu tabs and game lists alike; only list_top differs, LIST-LAYOUT §3.3): a fixed band just
-// above the hints, whatever the list length. It is line_h + 2 * pad tall (18 dp line, 4 dp each side) with its bottom
-// `overlap` inside the hint bar (InfoBand_overlap), so it draws over the bar; its fill stops at the bar's top
-// (fill_bottom). The rows fill the slot from list_top down to the band's top in whole rows (InfoBand_listFit at the
-// target `pitch`): rows and row_h, the leftover px below the last row.
+// The Game Switcher's List geometry: a fixed band just above the hints, whatever the list length, so the rows never
+// move with it. It is line_h + 2 * pad tall (18 dp line, 4 dp each side) with its bottom `overlap` inside the hint bar
+// (InfoBand_overlap), so it draws over the bar; its fill stops at the bar's top (fill_bottom). The rows fill the slot
+// from list_top down to the band's top in whole rows (InfoBand_listFit at the target `pitch`): rows and row_h, the
+// leftover px below the last row.
 InfoBandLayout InfoBand_fixedLayout(int screen_h, int bar_h, int list_top, int pitch, int line_h, int pad, int overlap);
 
-// nxListFit: n = max(2, floor(slot / (0.95 * pitch))) rows, each floor(slot / n) whole px (*row_h), so n rows never
-// overrun the slot and the under-n px left over fall below the last row. The 5% slack: a row may shrink by up to 5%
-// rather than lose a row to a pixel-level shortfall (it grows as needed otherwise). Returns n.
+// InfoBand_listFit: n = max(2, floor(slot / (0.95 * pitch))) rows, each floor(slot / n) whole px (*row_h), so n rows
+// never overrun the slot and the under-n px left over fall below the last row. The 5% slack: a row may shrink by up to
+// 5% rather than lose a row to a pixel-level shortfall (it grows as needed otherwise). Returns n.
 int InfoBand_listFit(int slot, int pitch, int* row_h);
 
-// The hint glyphs' transparent margin above their ink, in px: none. The nav_*.png glyphs (SYSTEM/res, one set per FIXED_SCALE)
-// are cropped to their discs and labels, with ink on their first row, and drawn BUTTON_SIZE tall (no centring offset).
-#define INFOBAND_HINT_GLYPH_INK_MARGIN 0
-
-// The hint bar's ink top (LIST-LAYOUT §3.3): from the bar's top edge (bar_h tall) to the top of its glyphs' drawn ink.
-// The bar centres its icon_h icons (UI_hintBarIconOffset, shared with UI_renderButtonHintBarEx and
-// UI_buttonHintIconTop: SCALE1(BUTTON_MARGIN) above them), plus the glyph art's own margin. 18 px at 3x, 12 px at 2x.
-int InfoBand_hintInkTop(int bar_h, int icon_h);
+// The hint bar's ink top, what the band may overlap without touching a hint: from the bar's top edge (bar_h tall) to
+// the top of its glyphs' drawn ink. The bar centres its icon_h slot (UI_hintBarIconOffset, shared with
+// UI_renderButtonHintBarEx and UI_buttonHintIconTop: SCALE1(BUTTON_MARGIN) above it), and GFX_blitButton centres
+// its ink_h glyphs in the slot (the nav_*.png art is cropped to its ink, HINT_DISC_DP tall; a label's ink sits
+// lower). 27 px on the Brick (18 + (48 - 30) / 2).
+int InfoBand_hintInkTop(int bar_h, int icon_h, int ink_h);
 
 // How far the band's bottom reaches into the hint bar: min(max (12 dp), the bar's ink top), the ink top being the y
 // distance from the bar's top edge to the top of its glyphs' drawn ink (InfoBand_hintInkTop).

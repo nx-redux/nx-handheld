@@ -333,34 +333,36 @@ int main(void) {
 	}
 
 	// 10. The fitted box (ArtBg_composeFit: List art = Mix, 3D box art, 2D box
-	// art or Wheel): 384 px wide x 75% of the screen height, its right edge
-	// `margin` px in from the screen's right edge, vertically centred. The
-	// surface IS that box; the art is fitted whole inside it (aspect kept),
-	// right-aligned and vertically centred, with a hard edge (no fade), the art's
-	// own alpha kept and the rest transparent.
+	// art or Wheel): w_share of the screen width x 70% of the screen height, its
+	// right edge `margin` px in from the screen's right edge, vertically centred.
+	// The surface IS that box; the art is fitted whole inside it (aspect kept)
+	// and centred both ways, with a hard edge (no fade), the art's own alpha
+	// kept and the rest transparent.
 	{
-		int mw[2] = {1024, 1280};
-		int mh[2] = {768, 720};
-		int mm[2] = {18, 14};			// SCALE1(BUTTON_MARGIN) on the Brick / Brick Pro and Smart Pro S
-		int want_x[2] = {622, 882};		// W - margin - 384
-		int want_y[2] = {96, 90};		// (H - box_h) / 2
-		int want_h[2] = {576, 540};		// 0.75 H
-		int art_w[3] = {640, 500, 350}; // 4:3, 1:1, portrait 0.7
+		int mw[3] = {1024, 1024, 1280};
+		int mh[3] = {768, 768, 720};
+		int mm[3] = {43, 36, 32}; // 20 dp on Brick 3x, Brick Pro 2.5x, Smart Pro S 2.25x
+		float ms[3] = {ARTBG_FIT_BOX_W_SHARE_SMALL, ARTBG_FIT_BOX_W_SHARE, ARTBG_FIT_BOX_W_SHARE};
+		int want_w[3] = {287, 389, 486}; // round(W * w_share)
+		int want_h[3] = {538, 538, 504}; // round(0.70 * H)
+		int want_x[3] = {694, 599, 762}; // W - margin - want_w
+		int want_y[3] = {115, 115, 108}; // (H - want_h) / 2
+		int art_w[3] = {640, 500, 350};	 // 4:3, 1:1, portrait 0.7
 		int art_h[3] = {480, 500, 500};
 		const char* art_name[3] = {"4:3", "1:1", "portrait 0.7"};
-		for (int k = 0; k < 2; k++) {
+		for (int k = 0; k < 3; k++) {
 			int Wk = mw[k], Hk = mh[k], Mk = mm[k];
+			float Sk = ms[k];
 			char msg[160];
-			SDL_Rect box = ArtBg_fitRect(Wk, Hk, Mk);
-			snprintf(msg, sizeof(msg), "%dx%d: fit box is 384x%d at (%d,%d)", Wk, Hk, want_h[k], want_x[k], want_y[k]);
-			CHECK(box.x == want_x[k] && box.y == want_y[k] && box.w == 384 && box.h == want_h[k], msg);
-			snprintf(msg, sizeof(msg), "%dx%d: fit origin x is the box's left x", Wk, Hk);
-			CHECK(ArtBg_fitOriginX(Wk, Hk, Mk) == want_x[k], msg);
-			snprintf(msg, sizeof(msg), "%dx%d: box right edge is margin %d from the screen edge", Wk, Hk, Mk);
+			SDL_Rect box = ArtBg_fitRect(Wk, Hk, Mk, Sk);
+			snprintf(msg, sizeof(msg), "%dx%d (%.2f): fit box is %dx%d at (%d,%d)", Wk, Hk, Sk, want_w[k], want_h[k],
+					 want_x[k], want_y[k]);
+			CHECK(box.x == want_x[k] && box.y == want_y[k] && box.w == want_w[k] && box.h == want_h[k], msg);
+			snprintf(msg, sizeof(msg), "%dx%d (%.2f): box right edge is margin %d from the screen edge", Wk, Hk, Sk, Mk);
 			CHECK(box.x + box.w == Wk - Mk, msg);
 
 			for (int a = 0; a < 3; a++) {
-				// expected contain-fit inside the box, right-aligned, vertically centred
+				// expected contain-fit inside the box, centred both ways
 				int dw, dh;
 				if ((double)art_w[a] * box.h >= (double)box.w * art_h[a]) {
 					dw = box.w;
@@ -369,11 +371,11 @@ int main(void) {
 					dh = box.h;
 					dw = (int)((double)art_w[a] * box.h / art_h[a] + 0.5);
 				}
-				int dx = box.w - dw, dy = (box.h - dh) / 2;
+				int dx = (box.w - dw) / 2, dy = (box.h - dh) / 2;
 
 				SDL_Surface* red = SDL_CreateRGBSurfaceWithFormat(0, art_w[a], art_h[a], 32, FMT);
 				SDL_FillRect(red, NULL, SDL_MapRGBA(red->format, 255, 0, 0, 255));
-				SDL_Surface* o = ArtBg_composeFit(red, Wk, Hk, Mk, FMT);
+				SDL_Surface* o = ArtBg_composeFit(red, Wk, Hk, Mk, Sk, FMT);
 				snprintf(msg, sizeof(msg), "%dx%d %s: composeFit returns the box-sized surface", Wk, Hk, art_name[a]);
 				CHECK(o != NULL && o->w == box.w && o->h == box.h, msg);
 				if (o && o->w == box.w && o->h == box.h) {
@@ -386,14 +388,15 @@ int main(void) {
 					snprintf(msg, sizeof(msg), "%dx%d %s: bottom-right fitted pixel opaque", Wk, Hk, art_name[a]);
 					CHECK(alpha_at(o, 0, dx + dw - 1, dy + dh - 1) == 255, msg);
 					snprintf(msg, sizeof(msg), "%dx%d %s: transparent outside the fitted rect", Wk, Hk, art_name[a]);
-					CHECK((dy == 0 || (alpha_at(o, 0, dx, dy - 1) == 0 && alpha_at(o, 0, box.w - 1, dy - 1) == 0)) &&
-							  (dy + dh == box.h ||
-							   (alpha_at(o, 0, dx, dy + dh) == 0 && alpha_at(o, 0, box.w - 1, dy + dh) == 0)) &&
-							  (dx == 0 || alpha_at(o, 0, dx - 1, box.h / 2) == 0),
+					CHECK((dy == 0 || (alpha_at(o, 0, dx, dy - 1) == 0 &&
+									   alpha_at(o, 0, dx + dw - 1, dy - 1) == 0)) &&
+							  (dy + dh == box.h || (alpha_at(o, 0, dx, dy + dh) == 0 &&
+													alpha_at(o, 0, dx + dw - 1, dy + dh) == 0)) &&
+							  (dx == 0 || alpha_at(o, 0, dx - 1, box.h / 2) == 0) &&
+							  (dx + dw == box.w || alpha_at(o, 0, dx + dw, box.h / 2) == 0),
 						  msg);
-					snprintf(msg, sizeof(msg), "%dx%d %s: right-aligned and vertically centred", Wk, Hk,
-							 art_name[a]);
-					CHECK(dx + dw == box.w && abs((box.h - dh) - 2 * dy) <= 1, msg);
+					snprintf(msg, sizeof(msg), "%dx%d %s: centred both ways", Wk, Hk, art_name[a]);
+					CHECK(abs((box.w - dw) - 2 * dx) <= 1 && abs((box.h - dh) - 2 * dy) <= 1, msg);
 					snprintf(msg, sizeof(msg), "%dx%d %s: hard edge (left column alpha == middle alpha)", Wk, Hk,
 							 art_name[a]);
 					CHECK(alpha_at(o, 0, dx, box.h / 2) == alpha_at(o, 0, dx + dw / 2, box.h / 2), msg);
@@ -405,10 +408,9 @@ int main(void) {
 			}
 		}
 		{
-			// 1024x768: the portrait 0.7 art is height-bound at 576 -> ~403 wide, over the box's 384, so it is
-			// width-bound instead: 384 wide and under 576 tall
+			// 1024x768 @ 0.28 (287x538): portrait 0.7 is width-bound at 287 wide, ~410 tall
 			SDL_Surface* p = make_art(350, 500, 255);
-			SDL_Surface* o = ArtBg_composeFit(p, 1024, 768, 18, FMT);
+			SDL_Surface* o = ArtBg_composeFit(p, 1024, 768, 43, ARTBG_FIT_BOX_W_SHARE_SMALL, FMT);
 			int top = -1, bottom = -1;
 			if (o) {
 				SDL_LockSurface(o);
@@ -421,19 +423,19 @@ int main(void) {
 				SDL_UnlockSurface(o);
 				SDL_FreeSurface(o);
 			}
-			CHECK(top > 0 && bottom - top + 1 < 576 && bottom - top + 1 > 540,
-				  "1024x768 portrait 0.7: width-bound (384 wide, ~549 tall)");
+			CHECK(top > 0 && bottom - top + 1 >= 408 && bottom - top + 1 <= 412,
+				  "1024x768 small portrait 0.7: width-bound (287 wide, ~410 tall)");
 			SDL_FreeSurface(p);
 		}
 
 		// Straight alpha: a half-transparent art pixel keeps its alpha.
 		SDL_Surface* half = make_art(640, 480, 128);
-		SDL_Surface* o = ArtBg_composeFit(half, 1024, 768, 18, FMT);
+		SDL_Surface* o = ArtBg_composeFit(half, 1024, 768, 36, ARTBG_FIT_BOX_W_SHARE, FMT);
 		int kept = 0;
 		if (o) {
 			SDL_LockSurface(o);
 			Uint8 r, g, b, a;
-			color_at(o, 0, 192, 288, &r, &g, &b, &a);
+			color_at(o, 0, o->w / 2, o->h / 2, &r, &g, &b, &a);
 			kept = a == 128 && abs(r - ART_R) <= 2 && abs(g - ART_G) <= 2 && abs(b - ART_B) <= 2;
 			SDL_UnlockSurface(o);
 			SDL_FreeSurface(o);
@@ -441,20 +443,21 @@ int main(void) {
 		CHECK(kept, "fit: a half-transparent pixel keeps its alpha and colour");
 		SDL_FreeSurface(half);
 
-		// Smooth downscale: a 768x576 opaque 1-px black/white checkerboard
-		// fitted 2:1 into the 384-wide box (384x288) averages to mid-grey (area
+		// Smooth downscale: a 778x584 opaque 1-px black/white checkerboard
+		// fitted 2:1 into the 389-wide box (389x292) averages to mid-grey (area
 		// average), never pure black or white (which nearest-neighbour would give).
-		SDL_Surface* chk = SDL_CreateRGBSurfaceWithFormat(0, 768, 576, 32, FMT);
+		SDL_Surface* chk = SDL_CreateRGBSurfaceWithFormat(0, 778, 584, 32, FMT);
 		Uint32* cp = chk->pixels;
 		for (int y = 0; y < chk->h; y++)
 			for (int x = 0; x < chk->w; x++)
 				cp[y * (chk->pitch / 4) + x] = ((x + y) & 1) ? 0xFFFFFFFFu : 0xFF000000u;
-		o = ArtBg_composeFit(chk, 1024, 768, 18, FMT);
+		o = ArtBg_composeFit(chk, 1024, 768, 36, ARTBG_FIT_BOX_W_SHARE, FMT);
 		int grey = 0, probes = 0;
-		if (o && o->w == 384 && o->h == 576) {
+		if (o && o->w == 389 && o->h == 538) {
 			SDL_LockSurface(o);
-			for (int y = 144; y < 144 + 288; y += 37)
-				for (int x = 0; x < 384; x += 41) {
+			int dy = (538 - 292) / 2;
+			for (int y = dy; y < dy + 292; y += 37)
+				for (int x = 0; x < 389; x += 41) {
 					Uint8 r, g, b, a;
 					color_at(o, 0, x, y, &r, &g, &b, &a);
 					probes++;
@@ -467,19 +470,19 @@ int main(void) {
 		SDL_FreeSurface(chk);
 
 		// Smooth upscale: a small wheel (40x10, left half black, right half
-		// white) grown to the box's 384 width blends across the seam
+		// white) grown to the box's 389 width blends across the seam
 		// (bilinear) instead of jumping from black to white.
 		SDL_Surface* wheel = SDL_CreateRGBSurfaceWithFormat(0, 40, 10, 32, FMT);
 		Uint32* wp = wheel->pixels;
 		for (int y = 0; y < wheel->h; y++)
 			for (int x = 0; x < wheel->w; x++)
 				wp[y * (wheel->pitch / 4) + x] = x < 20 ? 0xFF000000u : 0xFFFFFFFFu;
-		o = ArtBg_composeFit(wheel, 1024, 768, 18, FMT);
+		o = ArtBg_composeFit(wheel, 1024, 768, 36, ARTBG_FIT_BOX_W_SHARE, FMT);
 		int mids = 0, opaque = 0;
-		if (o && o->w == 384 && o->h == 576) {
+		if (o && o->w == 389 && o->h == 538) {
 			SDL_LockSurface(o);
-			int y = 288; // the fitted 384x96 band's middle row
-			for (int x = 0; x < 384; x++) {
+			int y = o->h / 2; // middle row of the fitted 389x97 band
+			for (int x = 0; x < 389; x++) {
 				Uint8 r, g, b, a;
 				color_at(o, 0, x, y, &r, &g, &b, &a);
 				opaque += a == 255;
@@ -488,7 +491,7 @@ int main(void) {
 			SDL_UnlockSurface(o);
 			SDL_FreeSurface(o);
 		}
-		CHECK(opaque == 384, "fit: an upscaled wheel fills the box's width, opaque");
+		CHECK(opaque == 389, "fit: an upscaled wheel fills the box's width, opaque");
 		CHECK(mids >= 8, "fit: an upscaled wheel blends across its seam (bilinear, not nearest)");
 		SDL_FreeSurface(wheel);
 	}

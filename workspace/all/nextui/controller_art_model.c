@@ -23,7 +23,7 @@ static const struct {
 	{"amiga", "c64"},
 	{"fbn", "c64"}, // Arcade: the Competition Pro is an arcade stick
 	{"dcx", "dc"},	// Dreamcast Lite
-	// the computers and the keyboard-played systems: the VIC-20's keyboard (as nx-mobile)
+	// the computers and the keyboard-played systems: the VIC-20's keyboard
 	{"pet", "vic20"},
 	{"cpc", "vic20"},
 	{"msx", "vic20"},
@@ -61,14 +61,6 @@ PadSize Pad_fit(float aspect, float box_w, float box_h) {
 	else
 		s.w = box_w, s.h = box_w / aspect;
 	return s;
-}
-
-PadSize Pad_rowBox(float h) {
-	return (PadSize){3.0f * h, 1.95f * h};
-}
-
-PadSize Pad_stackBox(float h) {
-	return (PadSize){2.8f * h, 1.85f * h};
 }
 
 float Pad_alpha(float d) {

@@ -459,18 +459,6 @@ static void games_resolve_and_slots(void) {
 	assert(MenuTabs_slotTake(slots, MENU_TAB_GAMES) == &a);
 }
 
-static void page_lists_games_only_for_game_rows(void) {
-	// the Game Switcher's List, Home, the Games tab and every game list (look tab -1) count their INFO toggles
-	assert(MenuTabs_pageListsGames(true, MENU_TAB_CONSOLES));
-	assert(MenuTabs_pageListsGames(false, -1));
-	assert(MenuTabs_pageListsGames(false, MENU_TAB_HOME));
-	assert(MenuTabs_pageListsGames(false, MENU_TAB_GAMES));
-	// the Consoles, Collections and Tools pages never
-	assert(!MenuTabs_pageListsGames(false, MENU_TAB_CONSOLES));
-	assert(!MenuTabs_pageListsGames(false, MENU_TAB_COLLECTIONS));
-	assert(!MenuTabs_pageListsGames(false, MENU_TAB_TOOLS));
-}
-
 static void pick_game_tab_falls_back_to_games(void) {
 	assert(MenuTabs_pickGameTab(true, true) == MENU_TAB_CONSOLES);
 	assert(MenuTabs_pickGameTab(true, false) == MENU_TAB_CONSOLES);
@@ -514,7 +502,6 @@ int main(void) {
 	games_reload_plan_roms();
 	games_pick_initial();
 	games_resolve_and_slots();
-	page_lists_games_only_for_game_rows();
 	pick_game_tab_falls_back_to_games();
 	printf("test_menutabs_model: ok\n");
 	return 0;

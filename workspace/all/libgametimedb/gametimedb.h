@@ -49,4 +49,23 @@ void play_activity_stop_all(void);
 void play_activity_delete(int rom_id);
 void play_activity_list_all(void);
 
+// Per game (one row per rom.file_path): the total play time and the last play, (file_path, seconds, last), only games
+// with a total above 0. Open sessions (play_time NULL: the game that was running when nextui restarted) are counted
+// the way play_activity_stop_all() will close them -- now - created_at, updated "now", and dropped when outside
+// 0..24 h (its MAX_PLAUSIBLE_PLAY_TIME DELETE) -- since nextui's backgrounded `gametimectl stop_all` may not have run
+// yet when a reader loads. GameInfo and Home's shelves both read it, so their totals never drift apart.
+#define GAMETIME_SQL_NOW "CAST(strftime('%s', 'now') AS INTEGER)"
+#define GAMETIME_SQL_OPEN_OK \
+	"(" GAMETIME_SQL_NOW " - pa.created_at BETWEEN 0 AND 86400)"
+#define GAMETIME_TOTALS_SQL                                                                \
+	"SELECT file_path, SUM(t), MAX(w) FROM ("                                              \
+	" SELECT rom.file_path AS file_path,"                                                  \
+	"  CASE WHEN pa.play_time IS NOT NULL THEN pa.play_time"                               \
+	"   WHEN " GAMETIME_SQL_OPEN_OK " THEN " GAMETIME_SQL_NOW " - pa.created_at END AS t," \
+	"  CASE WHEN pa.play_time IS NOT NULL THEN COALESCE(pa.updated_at, pa.created_at)"     \
+	"   WHEN " GAMETIME_SQL_OPEN_OK " THEN " GAMETIME_SQL_NOW " END AS w"                  \
+	" FROM rom JOIN play_activity pa ON pa.rom_id = rom.id"                                \
+	" WHERE rom.file_path IS NOT NULL AND " GAMETIME_NOT_EXCLUDED_SQL ")"                  \
+	" GROUP BY file_path HAVING SUM(t) > 0;"
+
 #endif // __gametime_db_h__

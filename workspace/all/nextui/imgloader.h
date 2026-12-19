@@ -41,10 +41,12 @@ void onBackgroundLoaded(SDL_Surface* surface);
 
 // Thumbnail loading. `compose` (THUMB_COMPOSE_*) is how the List shows the picture: the screenshot's faded
 // background (ArtBg_compose, at half size) or the hard-edged fitted box at full size (ArtBg_composeFit, Layouts >
-// List art = Mix, 2D box art or Wheel).
+// List art = Mix, 3D box art, 2D box art or Wheel).
 enum { THUMB_COMPOSE_BG = 0,
 	   THUMB_COMPOSE_FIT = 1 };
 bool startLoadThumb(const char* thumbpath, int compose);
+// Where THUMB_COMPOSE_FIT's box sits on the screen (ArtBg_fitRect): its right edge on the side margin.
+SDL_Rect thumbFitRect(void);
 // Decode `thumbpath` into the thumbnail cache ahead of need (the List's neighbours, in idle time), without showing it:
 // only while the loader is idle, so it never displaces or delays the selection's own picture. A step onto it then
 // swaps the decoded picture in, with no decode running under the pill's glide. True while there is still something

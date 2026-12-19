@@ -11,6 +11,7 @@
 #include "ui_toast.h"
 #include "../common/nx_edge.h"
 #include "../common/ui_layout_profile.h"
+#include <math.h>
 #include <stdio.h>
 
 // Sizes in dp: the panel's padding and corners, the cells' gap and corners, the 6 dp from the cells to the value rows,
@@ -35,8 +36,15 @@
 #define LP_ROW_H_DP 28
 #define LP_ROW_GAP_DP 2
 #define LP_ROW_PAD_DP 14
-#define LP_FADE_ALPHA 178 // 70% black behind the panel
-#define LP_NOTICE_MS 1000 // SELECT + LEFT / RIGHT's notice: the new layout's name, 1 s
+// A value row's value between its arrows: each a 12 dp chevron 4 dp inside its slot, 10 dp from the value, which is
+// centred on at least 88 dp so the arrows stay put as the value steps
+#define LP_ARROW_DP 12
+#define LP_ARROW_PAD_DP 4
+#define LP_ARROW_GAP_DP 10
+#define LP_VALUE_MIN_DP 88
+#define LP_ARROW_IDLE 0.42f // an arrow's ink off the pad's row: the text faint
+#define LP_FADE_ALPHA 178	// 70% black behind the panel
+#define LP_NOTICE_MS 1000	// SELECT + LEFT / RIGHT's notice: the new layout's name, 1 s
 
 static struct {
 	bool open;
@@ -66,18 +74,32 @@ static int getValue(LPPage page, LPRow row) {
 			return CFG_getHomeStyle();
 		return games ? CFG_getGameListStyle() : CFG_getMenuStyle(pageCategory(page));
 	case LP_ROW_ORIENT:
+		if (page == LP_PAGE_HOME)
+			return CFG_getHomeOrient3();
 		return games ? MenuStyle_orient3(CFG_getGameListOrient(), CFG_getGameListVAlign())
 					 : CFG_getMenuOrient(pageCategory(page));
 	case LP_ROW_LIST_ART:
 		return CFG_getGameListArt();
-	case LP_ROW_BACKDROP_ART:
-		return CFG_getBackdropArt();
+	case LP_ROW_CAR_ART:
+		return CFG_getCarouselArt();
+	case LP_ROW_BACKDROP:
+		return CFG_getGameListBackdrop() ? 1 : 0;
+	case LP_ROW_HOME_ART:
+		return CFG_getHomeGridArt();
+	case LP_ROW_HOME_LIST_ART:
+		return CFG_getHomeListArt();
+	case LP_ROW_HOME_CAR_ART:
+		return CFG_getHomeCarouselArt();
+	case LP_ROW_HOME_BACKDROP:
+		return CFG_getHomeCarouselBackdrop() ? 1 : 0;
+	case LP_ROW_GRID_ART:
+		return CFG_getGameListGridArt();
 	}
 	return 0;
 }
 
-// As Settings > Layouts writes them (settings.c): game lists' Orientation as the stored pair, Horizontal keeping the
-// stored side for when it stands on end again.
+// As Settings > Layouts writes them (settings.c): the game lists' and Home's Orientation as their stored pair,
+// Horizontal keeping the stored side for when it stands on end again.
 static void setValue(LPPage page, LPRow row, int v) {
 	bool games = page == LP_PAGE_GAMELISTS;
 	switch (row) {
@@ -90,7 +112,9 @@ static void setValue(LPPage page, LPRow row, int v) {
 			CFG_setMenuStyle(pageCategory(page), v);
 		break;
 	case LP_ROW_ORIENT:
-		if (games)
+		if (page == LP_PAGE_HOME)
+			CFG_setHomeOrient3(v);
+		else if (games)
 			CFG_setGameListOrient3(v);
 		else
 			CFG_setMenuOrient(pageCategory(page), v);
@@ -98,8 +122,26 @@ static void setValue(LPPage page, LPRow row, int v) {
 	case LP_ROW_LIST_ART:
 		CFG_setGameListArt(v);
 		break;
-	case LP_ROW_BACKDROP_ART:
-		CFG_setBackdropArt(v);
+	case LP_ROW_CAR_ART:
+		CFG_setCarouselArt(v);
+		break;
+	case LP_ROW_BACKDROP:
+		CFG_setGameListBackdrop(v != 0);
+		break;
+	case LP_ROW_HOME_ART:
+		CFG_setHomeGridArt(v);
+		break;
+	case LP_ROW_HOME_LIST_ART:
+		CFG_setHomeListArt(v);
+		break;
+	case LP_ROW_HOME_CAR_ART:
+		CFG_setHomeCarouselArt(v);
+		break;
+	case LP_ROW_HOME_BACKDROP:
+		CFG_setHomeCarouselBackdrop(v != 0);
+		break;
+	case LP_ROW_GRID_ART:
+		CFG_setGameListGridArt(v);
 		break;
 	}
 }
@@ -116,7 +158,7 @@ static const char* stepValue(LPPage page, LPRow row, int dir) {
 	const char* labels[LP_MAX_VALUES];
 	int count = LayoutPanel_values(page, row, values, labels);
 	int to = LayoutPanel_step(LayoutPanel_indexOf(page, row, getValue(page, row)), count, dir);
-	if (page == LP_PAGE_HOME)
+	if (page == LP_PAGE_HOME && row == LP_ROW_LAYOUT)
 		Home_holdFocus(); // read in the old layout: the new one lands on the same item
 	setValue(page, row, values[to]);
 	GameList_layoutChanged();
@@ -168,7 +210,7 @@ bool LayoutPanel_handleInput(bool* dirty) {
 		}
 	} else if ((PAD_justPressed(BTN_LEFT) != 0) != (PAD_justPressed(BTN_RIGHT) != 0)) {
 		// a fresh press only, on every row (a held key does not repeat): each step saves the file and re-lays the page
-		// out (Home rebuilt), too much to run on the pad's repeat, and the rows hold two to five values. The page as
+		// out (Home rebuilt), too much to run on the pad's repeat, and the rows hold two to seven values. The page as
 		// after a Settings change, under the panel; a new layout's rows follow the cell row, still selected
 		stepValue(lp.page, rows[lp.sel], PAD_justPressed(BTN_LEFT) ? -1 : 1);
 		*dirty = true;
@@ -205,9 +247,7 @@ void LayoutPanel_tickNotice(uint32_t now, bool* dirty) {
 typedef struct {
 	float x, y, w, h, r;
 	float alpha; // of the ink, over the cell
-	bool frame;	 // an outline (GLYPH_FRAME thick) instead of a fill
 } GlyphBar;
-#define GLYPH_FRAME 2.5f
 
 // List: three equal full-width lines (Minimal's glyph is the one with a bold bar and short thin ones)
 static const GlyphBar G_LIST[] = {
@@ -227,7 +267,7 @@ static const GlyphBar G_CAROUSEL[] = {
 	{36, 9, 8, 12, 2, 0.45f},
 };
 // stood on end: the cards stacked top to bottom (centred for a tab; against a side, its name's lines on the other, for
-// the game lists' Vertical left / right)
+// the game lists' and Home's Vertical left / right)
 static const GlyphBar G_STACK[] = {
 	{6, 1, 12, 6, 1.5f, 0.45f},
 	{3, 9, 18, 12, 2.5f, 1.0f},
@@ -236,10 +276,6 @@ static const GlyphBar G_STACK[] = {
 static const GlyphBar G_STACK_TEXT[] = {
 	{25, 11, 16, 3, 1.5f, 0.7f},
 	{25, 17, 11, 2.5f, 1.25f, 0.45f},
-};
-static const GlyphBar G_BACKDROP[] = {
-	{3, 2, 40, 26, 3, 1.0f, true},
-	{8, 7, 30, 16, 1.5f, 0.45f},
 };
 // Minimal: one bold short bar (the name in focus, full ink) over two thinner, shorter, fainter ones, well apart
 static const GlyphBar G_MINIMAL[] = {
@@ -263,19 +299,12 @@ static void drawBars(SDL_Surface* s, const GlyphBar* bars, int n, float ox, floa
 		int x = (int)(ox + b.x * u + 0.5f), y = (int)(oy + b.y * u + 0.5f);
 		int w = (int)(b.w * u + 0.5f), h = (int)(b.h * u + 0.5f), r = (int)(b.r * u + 0.5f);
 		UI_fillRoundedRect(s, x, y, w, h, r, mixRGB(s->format, ink, under, b.alpha));
-		if (b.frame) {
-			int t = (int)(GLYPH_FRAME * u + 0.5f);
-			if (t < 1)
-				t = 1;
-			UI_fillRoundedRect(s, x + t, y + t, w - 2 * t, h - 2 * t, r > t ? r - t : 0,
-							   SDL_MapRGBA(s->format, under.r, under.g, under.b, 255));
-		}
 	}
 }
 
-// A layout's glyph (style: MENU_STYLE_*) fitted in the box; orient is the Carousel's: a MENU_ORIENT3_* on game lists,
-// else MENU_ORIENT_*.
-static void drawGlyph(SDL_Surface* s, SDL_Rect box, int style, bool games, int orient, SDL_Color ink, SDL_Color under) {
+// A layout's glyph (style: MENU_STYLE_*) fitted in the box; orient is the Carousel's: a MENU_ORIENT3_* when sided (the
+// game lists and Home), else MENU_ORIENT_*.
+static void drawGlyph(SDL_Surface* s, SDL_Rect box, int style, bool sided, int orient, SDL_Color ink, SDL_Color under) {
 	float u = box.w / GLYPH_W < box.h / GLYPH_H ? box.w / GLYPH_W : box.h / GLYPH_H;
 	float ox = box.x + (box.w - GLYPH_W * u) / 2, oy = box.y + (box.h - GLYPH_H * u) / 2;
 #define BARS(a) a, (int)(sizeof(a) / sizeof((a)[0]))
@@ -284,10 +313,10 @@ static void drawGlyph(SDL_Surface* s, SDL_Rect box, int style, bool games, int o
 		drawBars(s, BARS(G_GRID), ox, oy, u, false, 0, ink, under);
 		break;
 	case MENU_STYLE_CAROUSEL: {
-		bool vertical = games ? orient != MENU_ORIENT3_HORIZONTAL : orient == MENU_ORIENT_VERTICAL;
+		bool vertical = sided ? orient != MENU_ORIENT3_HORIZONTAL : orient == MENU_ORIENT_VERTICAL;
 		if (!vertical)
 			drawBars(s, BARS(G_CAROUSEL), ox, oy, u, false, 0, ink, under);
-		else if (!games) // a tab's: the stack on the box's centre line
+		else if (!sided) // a tab's: the stack on the box's centre line
 			drawBars(s, BARS(G_STACK), ox, oy, u, false, 11, ink, under);
 		else {
 			bool right = orient == MENU_ORIENT3_VRIGHT;
@@ -296,9 +325,6 @@ static void drawGlyph(SDL_Surface* s, SDL_Rect box, int style, bool games, int o
 		}
 		break;
 	}
-	case MENU_STYLE_BACKDROP:
-		drawBars(s, BARS(G_BACKDROP), ox, oy, u, false, 0, ink, under);
-		break;
 	case MENU_STYLE_MINIMAL:
 		drawBars(s, BARS(G_MINIMAL), ox, oy, u, false, 0, ink, under);
 		break;
@@ -309,12 +335,50 @@ static void drawGlyph(SDL_Surface* s, SDL_Rect box, int style, bool games, int o
 #undef BARS
 }
 
-static void drawText(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int h, bool right) {
+// A value row's "<" or ">": a chevron stroked on a 14-unit square (the stroke 2 units), its edges smoothed, in ink over
+// what the box already holds.
+static void drawChevron(SDL_Surface* s, int bx, int by, int size, bool left, SDL_Color ink) {
+	float u = size / 14.0f, half = u;
+	float ax = (left ? 9 : 5) * u, mx = (left ? 4 : 10) * u;
+	const float pts[3][2] = {{ax, 2 * u}, {mx, 7 * u}, {ax, 12 * u}};
+	for (int y = 0; y < size; y++) {
+		int py = by + y;
+		if (py < 0 || py >= s->h)
+			continue;
+		Uint32* row = (Uint32*)((Uint8*)s->pixels + py * s->pitch);
+		for (int x = 0; x < size; x++) {
+			int px = bx + x;
+			if (px < 0 || px >= s->w)
+				continue;
+			float qx = x + 0.5f, qy = y + 0.5f, d = 1e9f;
+			for (int k = 0; k < 2; k++) {
+				float x0 = pts[k][0], y0 = pts[k][1], dx = pts[k + 1][0] - x0, dy = pts[k + 1][1] - y0;
+				float t = ((qx - x0) * dx + (qy - y0) * dy) / (dx * dx + dy * dy);
+				t = t < 0 ? 0 : t > 1 ? 1
+									  : t;
+				float ex = qx - (x0 + t * dx), ey = qy - (y0 + t * dy), e = sqrtf(ex * ex + ey * ey);
+				if (e < d)
+					d = e;
+			}
+			float a = half + 0.5f - d;
+			if (a <= 0)
+				continue;
+			if (a > 1)
+				a = 1;
+			Uint8 r, g, b, al;
+			SDL_GetRGBA(row[px], s->format, &r, &g, &b, &al);
+			row[px] = SDL_MapRGBA(s->format, (Uint8)(r + (ink.r - r) * a + 0.5f), (Uint8)(g + (ink.g - g) * a + 0.5f),
+								  (Uint8)(b + (ink.b - b) * a + 0.5f), al > a * 255 ? al : (Uint8)(a * 255 + 0.5f));
+		}
+	}
+}
+
+static void drawText(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int h) {
 	SDL_Surface* t = GFX_renderText(f, text, c);
 	if (!t)
 		return;
 	SDL_SetSurfaceBlendMode(t, SDL_BLENDMODE_BLEND);
-	SDL_BlitSurface(t, NULL, s, &(SDL_Rect){right ? x - t->w : x, y + (h - t->h) / 2, 0, 0});
+	SDL_BlitSurface(t, NULL, s, &(SDL_Rect){x, y + (h - t->h) / 2, 0, 0});
 	SDL_FreeSurface(t);
 }
 
@@ -337,8 +401,9 @@ void LayoutPanel_render(SDL_Surface* screen) {
 	int cells[LP_MAX_CELLS];
 	int ncells = LayoutPanel_layouts(lp.page, cells);
 	int style = getValue(lp.page, LP_ROW_LAYOUT);
-	bool games = lp.page == LP_PAGE_GAMELISTS;
-	int orient = lp.page == LP_PAGE_HOME ? MENU_ORIENT_HORIZONTAL : getValue(lp.page, LP_ROW_ORIENT);
+	bool sided = lp.page == LP_PAGE_GAMELISTS || lp.page == LP_PAGE_HOME; // their Orientation is a MENU_ORIENT3_*
+	// a tab that never turns draws the horizontal glyph, whatever is stored
+	int orient = LayoutPanel_hasOrient(lp.page) ? getValue(lp.page, LP_ROW_ORIENT) : MENU_ORIENT_HORIZONTAL;
 
 	// 300 dp (the device profile's), within the screen less its side margins; the Brick's small screen takes the whole
 	// screen width less the margins; under the top bar at the right
@@ -347,7 +412,7 @@ void LayoutPanel_render(SDL_Surface* screen) {
 	int w = prof.small_screen ? sw - 2 * edge : NX_DP(prof.layout_panel_w_dp);
 	int pad_x = NX_DP(LP_PAD_X_DP);
 	int gap = NX_DP(LP_CELL_GAP_DP);
-	// wide enough that every cell shows its layout's whole name (five on the game lists)
+	// wide enough that every cell shows its layout's whole name
 	TTF_Font* word_font = UIFont_get(LP_WORD_SP, false);
 	if (!word_font)
 		word_font = font.micro ? font.micro : font.tiny;
@@ -403,7 +468,7 @@ void LayoutPanel_render(SDL_Surface* screen) {
 		SDL_Color glyph_ink = {(Uint8)(under.r + (ink.r - under.r) * dim), (Uint8)(under.g + (ink.g - under.g) * dim),
 							   (Uint8)(under.b + (ink.b - under.b) * dim), 255};
 		SDL_Rect box = {px + (cell - glyph_w) / 2, cy + NX_DP(LP_CELL_PAD_TOP_DP), glyph_w, glyph_h};
-		drawGlyph(surf, box, LayoutPanel_glyphStyle(lp.page, cells[i]), games, orient, glyph_ink, under);
+		drawGlyph(surf, box, LayoutPanel_glyphStyle(lp.page, cells[i]), sided, orient, glyph_ink, under);
 
 		int k = LayoutPanel_indexOf(lp.page, LP_ROW_LAYOUT, cells[i]);
 		const char* name = k >= 0 && k < nnames ? names[k] : "";
@@ -420,11 +485,17 @@ void LayoutPanel_render(SDL_Surface* screen) {
 		}
 	}
 
-	// the value rows: "Label   value", the value right-aligned, the selected one on the list's pill
+	// the value rows: "Label   < value >", the value centred between its arrows at the row's end, the selected row on
+	// the list's pill
 	TTF_Font* f = font.tiny;
 	int ry = cy + cell_h + NX_DP(LP_CELLS_ROWS_GAP_DP), row_pad = NX_DP(LP_ROW_PAD_DP);
 	SDL_Color dim_text = {(Uint8)(panel.r + (text.r - panel.r) * 0.6f), (Uint8)(panel.g + (text.g - panel.g) * 0.6f),
 						  (Uint8)(panel.b + (text.b - panel.b) * 0.6f), 255};
+	SDL_Color idle_arrow = {(Uint8)(panel.r + (text.r - panel.r) * LP_ARROW_IDLE),
+							(Uint8)(panel.g + (text.g - panel.g) * LP_ARROW_IDLE),
+							(Uint8)(panel.b + (text.b - panel.b) * LP_ARROW_IDLE), 255};
+	int arrow = NX_DP(LP_ARROW_DP), arrow_pad = NX_DP(LP_ARROW_PAD_DP), arrow_slot = arrow + 2 * arrow_pad;
+	int arrow_gap = NX_DP(LP_ARROW_GAP_DP);
 	for (int i = 1; i < nrows; i++) {
 		bool selected = i == lp.sel;
 		if (selected)
@@ -433,8 +504,21 @@ void LayoutPanel_render(SDL_Surface* screen) {
 		LayoutPanel_values(lp.page, rows[i], NULL, labels);
 		const char* value = labels[LayoutPanel_indexOf(lp.page, rows[i], getValue(lp.page, rows[i]))];
 		SDL_Color c = UI_getListTextColor(selected);
-		drawText(surf, f, LayoutPanel_rowLabel(rows[i]), c, cx + row_pad, ry, row_h, false);
-		drawText(surf, f, value, selected ? c : dim_text, cx + inner_w - row_pad, ry, row_h, true);
+		int vw = 0;
+		TTF_SizeUTF8(f, value, &vw, NULL);
+		int value_w = vw > NX_DP(LP_VALUE_MIN_DP) ? vw : NX_DP(LP_VALUE_MIN_DP);
+		int right = cx + inner_w - row_pad;
+		int value_x = right - arrow_slot - arrow_gap - value_w;
+		int left = value_x - arrow_gap - arrow_slot;
+		int ay = ry + (row_h - arrow) / 2;
+		SDL_Color arrow_ink = selected ? c : idle_arrow;
+		drawChevron(surf, left + arrow_pad, ay, arrow, true, arrow_ink);
+		drawChevron(surf, right - arrow_pad - arrow, ay, arrow, false, arrow_ink);
+		drawText(surf, f, value, selected ? c : dim_text, value_x + (value_w - vw) / 2, ry, row_h);
+		// the label takes what the value leaves, cut short with "…" past it
+		char label[64];
+		GFX_truncateText(f, LayoutPanel_rowLabel(rows[i]), label, sizeof(label), left - row_pad - (cx + row_pad), 0);
+		drawText(surf, f, label, c, cx + row_pad, ry, row_h);
 		ry += row_h + row_gap;
 	}
 

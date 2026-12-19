@@ -4,30 +4,22 @@
 #include <stdio.h>
 #include <string.h>
 
-static void brick_3x(void) { // 768 px tall, bar 84, rows 90 px, text 36 px, dp2 = 4, dp12 = 26
-	InfoBandLayout l = InfoBand_layout(768, 84, 90, 90, 36, 4, 26);
-	assert(l.band_bottom == 684);
-	assert(l.text_top == 684 - 4 - 36);
-	assert(l.band_top == l.text_top - 26);
-	assert(l.rows == (l.text_top - 90) / 90); // 6
-	assert(l.list_top == 90);
-}
-
 // NX_DP / SCALE1 at a given FIXED_SCALE (defines.h), so the vectors below follow the real rounding.
 #define DP(x, s) ((int)((x) * (s) * 30.0f / 42.0f + 0.5f))
 #define BAR(s) ((16 + 6 * 2) * (s))		// the hint bar and the tab row: SCALE1(BUTTON_SIZE + BUTTON_MARGIN * 2)
 #define GLYPH_TOP(s) (BAR(s) - 6 * (s)) // the hint glyphs' top, from the screen bottom (UI_buttonHintIconTop)
 
-#define INK_TOP(s) InfoBand_hintInkTop(BAR(s), 16 * (s)) // the real helper, as gamelist.c calls it
+#define DISC(s) DP(14.0f, s)									  // a hint's disc: NX_DP(HINT_DISC_DP)
+#define INK_TOP(s) InfoBand_hintInkTop(BAR(s), 16 * (s), DISC(s)) // the real helper, as gamelist.c calls it
 
-// nxListFit: n = max(2, floor(slot / (0.95 * pitch))), rows of floor(slot / n) whole px, the leftover below the last
-// row. A row shrinks by up to 5% rather than lose a row to a pixel-level shortfall, and grows as needed otherwise.
+// InfoBand_listFit: n = max(2, floor(slot / (0.95 * pitch))), rows of floor(slot / n) whole px, the leftover below the
+// last row. A row shrinks by up to 5% rather than lose a row to a pixel-level shortfall, and grows as needed otherwise.
 static void list_fit(void) {
 	int row = 0;
-	assert(InfoBand_listFit(535, 90, &row) == 6 && row == 89);	// 535 / 85.5 = 6.26: 6 rows, 1 px left (was 5)
+	assert(InfoBand_listFit(535, 90, &row) == 6 && row == 89);	// 535 / 85.5 = 6.26: 6 rows, 1 px left
 	assert(InfoBand_listFit(561, 90, &row) == 6 && row == 93);	// 6.56: 6, 3 px left
 	assert(InfoBand_listFit(565, 60, &row) == 9 && row == 62);	// 565 / 57 = 9.91: 9, 7 px left
-	assert(InfoBand_listFit(582, 60, &row) == 10 && row == 58); // 10.21: 10, 2 px left (was 9)
+	assert(InfoBand_listFit(582, 60, &row) == 10 && row == 58); // 10.21: 10, 2 px left
 	assert(InfoBand_listFit(540, 90, &row) == 6 && row == 90);	// an exact fit keeps the pitch
 	// the 5% boundary: exactly 0.95 pitch per row still fits, one px less drops the row
 	assert(InfoBand_listFit(342, 60, &row) == 6 && row == 57); // 6 x 57 = 6 x 0.95 x 60
@@ -49,77 +41,50 @@ static void list_fit(void) {
 
 // The band's bottom reaches into the bar only down to the glyphs' ink: min(12 dp, ink top).
 static void overlap_from_ink_top(void) {
-	// the ink top is the bar's padding over its centred BUTTON_SIZE icons, plus the glyphs' (zero) margin
-	assert(INFOBAND_HINT_GLYPH_INK_MARGIN == 0);
-	// one centring for the bar's icons (UI_hintBarIconOffset): the ink top and UI_buttonHintIconTop agree by construction
+	// the ink top is the bar's padding over its centred BUTTON_SIZE slot, plus the disc's centring in the slot
+	// one centring for the bar's slot (UI_hintBarIconOffset): the ink top and UI_buttonHintIconTop agree by construction
 	assert(UI_hintBarIconOffset(BAR(3), 16 * 3) == BAR(3) - GLYPH_TOP(3));
 	assert(UI_hintBarIconOffset(BAR(2), 16 * 2) == BAR(2) - GLYPH_TOP(2));
-	assert(InfoBand_hintInkTop(BAR(3), 16 * 3) == UI_hintBarIconOffset(BAR(3), 16 * 3) + INFOBAND_HINT_GLYPH_INK_MARGIN);
-	assert(InfoBand_hintInkTop(84, 48) == 18 && InfoBand_hintInkTop(56, 32) == 12);
-	assert(InfoBand_hintInkTop(BAR(3), 16 * 3) == 6 * 3 && InfoBand_hintInkTop(BAR(2), 16 * 2) == 6 * 2); // BUTTON_MARGIN
-	assert(INK_TOP(3) == 18 && InfoBand_overlap(DP(12, 3), INK_TOP(3)) == 18);							  // Brick: ink 18 px < 12 dp (26 px)
-	assert(INK_TOP(2) == 12 && InfoBand_overlap(DP(12, 2), INK_TOP(2)) == 12);							  // Smart Pro S: ink 12 px < 12 dp (17)
-	assert(InfoBand_overlap(26, 40) == 26);																  // a deep bar: the 12 dp cap
+	assert(InfoBand_hintInkTop(84, 48, 48) == 18 && InfoBand_hintInkTop(56, 32, 32) == 12); // a slot-tall glyph: the slot's top
+	assert(InfoBand_hintInkTop(84, 48, 29) == 18 + 9 && InfoBand_hintInkTop(84, 48, 30) == 18 + 9);
+	assert(INK_TOP(3) == 27 && InfoBand_overlap(DP(12, 3), INK_TOP(3)) == 26);			   // Brick: ink 27 px > 12 dp (26 px)
+	assert(INK_TOP(2.5f) == 22 && InfoBand_overlap(DP(12, 2.5f), INK_TOP(2.5f)) == 21);	   // Brick Pro: 22 > 12 dp (21)
+	assert(INK_TOP(2.25f) == 19 && InfoBand_overlap(DP(12, 2.25f), INK_TOP(2.25f)) == 19); // Smart Pro S: 19 = 12 dp (19)
+	assert(INK_TOP(2) == 18 && InfoBand_overlap(DP(12, 2), INK_TOP(2)) == 17);			   // at 2x: 18 > 12 dp (17)
+	assert(InfoBand_overlap(26, 40) == 26);												   // a deep bar: the 12 dp cap
 	assert(InfoBand_overlap(26, -3) == 0);
 }
 
-// One List screen (list_top: 12 dp under the tab row on the main menu, right under the header on a game list): a 26 dp
-// band (18 dp line, 4 dp each side) its bottom min(12 dp, ink top) inside the hint bar, whole px rows above it.
-// `rows_before` is the former count: whole PILL_SIZE rows down to a band whose bottom sat a flat 12 dp inside the bar.
-static InfoBandLayout list_screen(const char* what, int screen_h, int s, int list_top, int rows_before, int rows_after,
-								  int row_after) {
+// One List screen of the fixed band (list_top: where its rows start): a 26 dp band (18 dp line, 4 dp each side) with
+// its bottom min(12 dp, ink top) inside the hint bar and whole px rows above it.
+static InfoBandLayout list_screen(int screen_h, int s, int list_top, int rows_after, int row_after) {
 	int bar = BAR(s), pitch = 30 * s; // SCALE1(PILL_SIZE)
 	int overlap = InfoBand_overlap(DP(12, s), INK_TOP(s));
 	InfoBandLayout l = InfoBand_fixedLayout(screen_h, bar, list_top, pitch, DP(18, s), DP(4, s), overlap);
-	assert(l.list_top == list_top);
-	assert(l.fill_bottom == screen_h - bar);						// the 80% fill covers only the part above the bar
+	assert(l.list_top == list_top && l.info_top == 0);
+	assert(l.fill_bottom == screen_h - bar);						// the fill covers only the part above the bar
 	assert(l.band_bottom == screen_h - bar + overlap);				// the band reaches into the bar to the ink top
 	assert(l.band_bottom - l.band_top == DP(18, s) + 2 * DP(4, s)); // 26 dp tall
 	assert(l.text_top == l.band_top + DP(4, s) && l.text_h == DP(18, s));
-	assert(l.band_bottom <= screen_h - GLYPH_TOP(s)); // never past the glyphs' ink
-	// whole px rows filling the slot down to the band's top, the leftover (under one px per row) below the last
+	assert(l.band_bottom <= screen_h - bar + INK_TOP(s)); // never past the discs' ink
 	int slot = l.band_top - l.list_top;
-	assert(l.rows >= 2 && l.rows == slot * 20 / (pitch * 19));
-	assert(l.row_h == slot / l.rows && l.list_top + l.rows * l.row_h <= l.band_top);
-	assert(slot - l.rows * l.row_h < l.rows);
-	assert(l.rows == rows_after && l.row_h == row_after);
-	// before: PILL_SIZE rows down to a band 12 dp inside the bar
-	int old_top = screen_h - bar + DP(12, s) - (DP(18, s) + 2 * DP(4, s));
-	assert((old_top - list_top) / pitch == rows_before);
-	printf("  %dpx tall at %dx, %s: rows %d -> %d (row %d -> %d px, list %d..%d + %d px left, band %d..%d, fill to "
-		   "%d, overlap %d)\n",
-		   screen_h, s, what, rows_before, l.rows, pitch, l.row_h, l.list_top, l.list_top + l.rows * l.row_h,
-		   slot - l.rows * l.row_h, l.band_top, l.band_bottom, l.fill_bottom, overlap);
+	assert(l.rows >= 2 && l.rows == rows_after && l.row_h == row_after);
+	assert(l.list_top + l.rows * l.row_h <= l.band_top && slot - l.rows * l.row_h < l.rows);
 	return l;
 }
 
 static void list_screens(void) {
-	// Brick 1024x768 at 3x: bar 84, ink 18, band 645..702 (text 654..693, glyphs from 702)
-	InfoBandLayout bm = list_screen("main menu", 768, 3, BAR(3) + DP(12, 3), 6, 6, 89); // slot 535: 6.26 at 95%
-	assert(bm.band_top == 645 && bm.band_bottom == 702 && bm.text_top == 654 && bm.list_top == 110);
-	InfoBandLayout bg = list_screen("game list", 768, 3, BAR(3), 6, 6, 93); // slot 561
-	assert(bg.band_top == 645 && bg.list_top == 84);
-	// Smart Pro S 1280x720 at 2x: bar 56, ink 12, band 638..676 (text 644..670, glyphs from 676)
-	InfoBandLayout sm = list_screen("main menu", 720, 2, BAR(2) + DP(12, 2), 9, 9, 62); // slot 565
-	assert(sm.band_top == 638 && sm.band_bottom == 676 && sm.text_top == 644 && sm.list_top == 73);
-	list_screen("game list", 720, 2, BAR(2), 9, 10, 58); // slot 582: 10.21 at 95%
-	// the band never depends on the list length: the same inputs, the same band (no count argument at all)
-	InfoBandLayout again = InfoBand_fixedLayout(720, 56, 73, 60, 26, 6, 12);
-	assert(again.band_top == sm.band_top && again.rows == sm.rows && again.row_h == sm.row_h);
+	// Brick 1024x768 at 3x: bar 84, ink 27, band 653..710 (text 662..701, the 12 dp cap: discs from 711)
+	InfoBandLayout bm = list_screen(768, 3, BAR(3) + DP(12, 3), 6, 90); // slot 543: 6.35 at 95%
+	assert(bm.band_top == 653 && bm.band_bottom == 710 && bm.text_top == 662 && bm.list_top == 110);
+	InfoBandLayout bg = list_screen(768, 3, BAR(3), 6, 94); // slot 569
+	assert(bg.band_top == 653 && bg.list_top == 84);
+	// 1280x720 at 2x: bar 56, ink 18, band 643..681 (text 649..675, the 12 dp cap: discs from 682)
+	InfoBandLayout sm = list_screen(720, 2, BAR(2) + DP(12, 2), 10, 57); // slot 570: 10.0 at 95%
+	assert(sm.band_top == 643 && sm.band_bottom == 681 && sm.text_top == 649 && sm.list_top == 73);
+	list_screen(720, 2, BAR(2), 10, 58); // slot 587: 10.29 at 95%
 	// at least two rows on a cramped screen
 	assert(InfoBand_fixedLayout(200, 56, 73, 60, 26, 6, 12).rows == 2);
-}
-
-static void layout_independent_of_text(void) {
-	// same inputs → same rows whether or not the caller has text to show: there is no text argument at all
-	InfoBandLayout a = InfoBand_layout(720, 56, 60, 60, 24, 3, 17);
-	InfoBandLayout b = InfoBand_layout(720, 56, 60, 60, 24, 3, 17);
-	assert(a.rows == b.rows && a.text_top == b.text_top);
-}
-
-static void at_least_one_row(void) {
-	InfoBandLayout l = InfoBand_layout(100, 50, 40, 60, 20, 2, 10);
-	assert(l.rows == 1);
 }
 
 // 10 px per code point (so "..." is 30 px and a 2-byte or 3-byte character is 10 px, like one glyph)
@@ -230,19 +195,19 @@ static void fit_count_line_is_cut(void) {
 	assert(fit(a, 0, 60) == 0);
 }
 
-// The hint bar's drop order: START, SELECT, MENU, Y, X, the rest; A, B and hardware hints never.
+// The hint bar's drop order: B, A, MENU, Y, X, START, SELECT, the rest; hardware hints never.
 static void hint_drop_order(void) {
-	assert(UI_hintDropRank("B") == 0 && UI_hintDropRank("A") == 1);
-	assert(UI_hintDropRank("START") == 2 && UI_hintDropRank("SELECT") == 3 && UI_hintDropRank("MENU") == 4);
-	assert(UI_hintDropRank("Y") == 5 && UI_hintDropRank("X") == 6 && UI_hintDropRank("L1") == 7);
+	assert(UI_hintDropRank("B") == 0 && UI_hintDropRank("A") == 1 && UI_hintDropRank("MENU") == 2);
+	assert(UI_hintDropRank("Y") == 3 && UI_hintDropRank("X") == 4);
+	assert(UI_hintDropRank("START") == 5 && UI_hintDropRank("SELECT") == 6 && UI_hintDropRank("L1") == 7);
 	assert(UI_hintDropRank(NULL) == -1);
-	// the game list's full set: B BACK goes first, then A OPEN, then START SEARCH
+	// a full set: B BACK goes first, then A OPEN, then MENU OPTIONS; SELECT RECENT and START SEARCH stay longest
 	const char* list[] = {"SELECT", "START", "B", "Y", "X", "MENU", "A"};
 	assert(UI_hintDropPick(list, NULL, 7) == 2);
 	const char* no_b[] = {"SELECT", "START", "Y", "X", "MENU", "A"};
 	assert(UI_hintDropPick(no_b, NULL, 6) == 5);
 	const char* no_ab[] = {"SELECT", "START", "Y", "X", "MENU"};
-	assert(UI_hintDropPick(no_ab, NULL, 5) == 1);
+	assert(UI_hintDropPick(no_ab, NULL, 5) == 4);
 	const char* faces[] = {"Y", "X"};
 	assert(UI_hintDropPick(faces, NULL, 2) == 0); // Y (NETPLAY) before X (RESUME)
 	// a tie: the rightmost
@@ -259,12 +224,9 @@ int main(void) {
 	fit_time_falls_back_to_duration_then_drops();
 	fit_next_gives_way_before_the_time();
 	fit_count_line_is_cut();
-	brick_3x();
 	list_fit();
 	overlap_from_ink_top();
 	list_screens();
-	layout_independent_of_text();
-	at_least_one_row();
 	cut_whole_code_points();
 	cut_trims_spaces_and_keeps_a_title_char();
 	printf("test_infoband_layout: ok\n");

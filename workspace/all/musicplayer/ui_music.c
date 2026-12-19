@@ -153,12 +153,13 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 
 	// === TOP BAR ===
 	int top_y = SCALE1(PADDING);
+	int edge = UI_listTextX(); // the side margin: where the text starts and ends, both sides
 
 	// Format badge "FLAC" with border (smaller, gray) - render first on the left
 	const char* fmt_name = get_format_name(format);
 	SDL_Surface* fmt_surf = GFX_renderText(font.tiny, fmt_name, COLOR_GRAY);
 	int badge_h = fmt_surf ? fmt_surf->h + SCALE1(4) : SCALE1(16);
-	int badge_x = SCALE1(PADDING);
+	int badge_x = edge;
 	int badge_w = 0;
 
 	// Draw format badge on the left
@@ -225,14 +226,14 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 	char truncated[256];
 
 	// Max width for text (album art is now only shown as background)
-	int max_w_text = hw - SCALE1(PADDING * 2);
+	int max_w_text = hw - 2 * edge;
 
 	// Artist name (Medium font, gray)
 	const char* artist = info->artist[0] ? info->artist : "Unknown Artist";
 	GFX_truncateText(font.medium, artist, truncated, sizeof(truncated), max_w_text, 0);
 	SDL_Surface* artist_surf = GFX_renderText(font.medium, truncated, COLOR_GRAY);
 	if (artist_surf) {
-		SDL_BlitSurface(artist_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+		SDL_BlitSurface(artist_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 		info_y += artist_surf->h + SCALE1(2);
 		SDL_FreeSurface(artist_surf);
 	} else {
@@ -253,13 +254,13 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 
 	// If text needs scrolling, use GPU layer (no background)
 	if (player_title_scroll.needs_scroll) {
-		ScrollText_renderGPU_NoBg(&player_title_scroll, font.title, COLOR_WHITE, SCALE1(PADDING), title_y);
+		ScrollText_renderGPU_NoBg(&player_title_scroll, font.title, COLOR_WHITE, edge, title_y);
 	} else {
 		// Static text - render to screen surface
 		PLAT_clearLayers(LAYER_SCROLLTEXT);
 		SDL_Surface* title_surf = GFX_renderText(font.title, title, COLOR_WHITE);
 		if (title_surf) {
-			SDL_BlitSurface(title_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), title_y, 0, 0});
+			SDL_BlitSurface(title_surf, NULL, screen, &(SDL_Rect){edge, title_y, 0, 0});
 			SDL_FreeSurface(title_surf);
 		}
 	}
@@ -268,7 +269,7 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 	// Lyric lines (GPU rendered) or album name (screen rendered)
 	if (Settings_getLyricsEnabled()) {
 		// Down to just above the spectrum (its geometry is set below)
-		Lyrics_setGPUPosition(SCALE1(PADDING), info_y, max_w_text, hh - SCALE1(90) - SCALE1(6) - info_y);
+		Lyrics_setGPUPosition(edge, info_y, max_w_text, hh - SCALE1(90) - SCALE1(6) - info_y);
 	} else {
 		Lyrics_clearGPU();
 		// Show album name when lyrics are off
@@ -277,7 +278,7 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 			GFX_truncateText(font.small, album, truncated, sizeof(truncated), max_w_text, 0);
 			SDL_Surface* album_surf = GFX_renderText(font.small, truncated, COLOR_GRAY);
 			if (album_surf) {
-				SDL_BlitSurface(album_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+				SDL_BlitSurface(album_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 				SDL_FreeSurface(album_surf);
 			}
 		}
@@ -286,8 +287,8 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 	// === SPECTRUM SECTION (GPU rendered) ===
 	int spec_y = hh - SCALE1(90);
 	int spec_h = SCALE1(50);
-	int spec_x = SCALE1(PADDING);
-	int spec_w = hw - SCALE1(PADDING * 2);
+	int spec_x = edge;
+	int spec_w = hw - 2 * edge;
 
 	// Set position for GPU rendering (actual rendering happens in main loop)
 	Spectrum_setPosition(spec_x, spec_y, spec_w, spec_h);
@@ -297,12 +298,12 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 
 	// Time display is rendered via GPU layer - just set position here
 	// Calculate position based on font metrics
-	int time_x = SCALE1(PADDING);
+	int time_x = edge;
 	// Duration x position will be calculated in GPU render based on actual position text width
 	PlayTime_setPosition(time_x, bottom_y, 0);
 
 	// Shuffle and Repeat labels on right side
-	int label_x = hw - SCALE1(PADDING);
+	int label_x = hw - edge;
 
 	// Repeat label
 	const char* repeat_text = "REPEAT";

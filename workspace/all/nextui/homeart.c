@@ -10,7 +10,9 @@
 #include "recents.h"
 #include "homeart.h"
 #include "homeart_model.h"
+#include "carousel_picture.h" // CARPIC_OPACITY
 #include "row_model.h"
+#include "tiles.h" // Tiles_roundCorners
 #include "placeholder_art.h"
 #include "area_scale.h"
 #include "image_probe.h"
@@ -22,9 +24,9 @@
 // pointer handed out stays valid until the UI thread itself evicts that slot.
 //
 // The slots are split into pools that evict independently, so a burst of one kind never pushes out another: 24 for
-// Continue/pin pictures, 24 for box arts, 3 for the full-screen Backdrop pictures (~3.6 MB each at 1280x720).
+// Continue, pin and card pictures, 24 for box arts, 3 for the full-screen Backdrop pictures (~3.6 MB each at 1280x720).
 
-#define POOL_PICTURE_SIZE 24
+#define POOL_PICTURE_SIZE HOMEART_PICTURE_POOL
 #define POOL_BOXART_SIZE 24
 #define POOL_BACKDROP_SIZE 3
 #define HOMEART_CACHE_SIZE (POOL_PICTURE_SIZE + POOL_BOXART_SIZE + POOL_BACKDROP_SIZE)
@@ -33,16 +35,21 @@
 
 enum { KIND_CONTINUE,
 	   KIND_PIN,
-	   KIND_BOXART,	   // the Backdrop row's items: 3D box art (Layouts > Backdrop art's default)
-	   KIND_BOXART_2D, // ... 2D box art, else the 3D box art (its own kind: an art type never reuses another's picture)
-	   KIND_WHEEL,	   // ... the wheel, else the 3D box art
+	   KIND_BOXART,	   // a cut-out Carousel's items, one kind per Art type (each its own chain): 3D box art
+	   KIND_BOXART_2D, // ... 2D box art
+	   KIND_WHEEL,	   // ... the wheel
 	   KIND_BACKDROP,
-	   KIND_BOXPH }; // the placeholder case's abstract plate (box-art pool)
+	   KIND_BOXPH,			// the placeholder case's abstract plate (box-art pool)
+	   KIND_CARD_SQUARE,	// a Carousel card's picture, one kind per card type: a type never reuses another's
+	   KIND_CARD_LANDSCAPE, // ... (the screenshot for these two until the art they stand for is fetched)
+	   KIND_CARD_PORTRAIT,	// ... the 2D box art
+	   KIND_MIX };			// a cut-out Carousel's Mix (box-art pool)
 
 #define SHADOW_ALPHA 0.5f // the shadow is the art's alpha at 50%
 #define SHADOW_OFFSET_DP 4
 #define SHADOW_BLUR_DP 8 // ~ Gaussian extent, as 3 box passes of radius blur/3
 #define SHADOW_PASSES 3
+#define CASE_PLATE_ALPHA 217 // a 2D box's case: its ground black at 85%, under the cover
 
 typedef struct {
 	bool used;
@@ -54,6 +61,7 @@ typedef struct {
 	bool queued; // waiting for the worker
 	SDL_Surface* surface;
 	int ox, oy; // box art: the art's top-left inside the padded surface
+	int drawn;	// box art: the CAROUSEL_ART_* cut-out its chain found
 	unsigned lru;
 	unsigned gen;
 } Slot;
@@ -61,7 +69,8 @@ typedef struct {
 static Slot slots[HOMEART_CACHE_SIZE];
 static unsigned lruCounter = 0;
 static unsigned genCounter = 0;
-static unsigned lastGen = 0; // gen of the slot the latest lookup returned (UI thread only)
+static unsigned lastGen = 0;			   // gen of the slot the latest lookup returned (UI thread only)
+static int lastDrawn = CAROUSEL_ART_BOX3D; // the box art the latest READY HomeArt_boxart drew (UI thread only)
 static SDL_mutex* mutex = NULL;
 static SDL_cond* cond = NULL;
 static SDL_Thread* worker = NULL;
@@ -314,21 +323,79 @@ static SDL_Surface* addShadow(SDL_Surface* art, int pad, int off, int r) {
 	return dst;
 }
 
-// Box art fitted (contain) into w×h with its soft shadow; *ox/*oy = the art's top-left in the result. KIND_BOXART_2D and
-// KIND_WHEEL fit the scraped 2D box art or wheel the same way (a wheel keeps its wide aspect), falling back to the 3D
-// box art when the game has none (or it can't be read). A .p8.png cart's whole picture comes last: ROM_displayArtPath
-// ends in it.
-static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox, int* oy) {
+// One link of a cut-out chain: the game's picture of a CAROUSEL_ART_* cut-out kind, loaded; NULL when it has none
+// (or it can't be read). The 3D box art's ends in a .p8.png cart's whole picture (ROM_displayArtPath).
+static SDL_Surface* loadCutOut(const char* rom, int art) {
 	char path[MAX_PATH];
-	SDL_Surface* src = NULL;
-	if (kind != KIND_BOXART &&
-		ROM_findListArt(rom, kind == KIND_BOXART_2D ? GAME_LIST_ART_BOXART2D : GAME_LIST_ART_WHEEL, path, sizeof(path)))
-		src = loadArgb(path);
-	if (!src) {
+	int list = art == CAROUSEL_ART_BOX2D   ? GAME_LIST_ART_BOXART2D
+			   : art == CAROUSEL_ART_WHEEL ? GAME_LIST_ART_WHEEL
+			   : art == CAROUSEL_ART_MIX   ? GAME_LIST_ART_MIX
+										   : -1;
+	if (list < 0) {
 		ROM_displayArtPath(rom, ART_TYPE_BOXART, false, path, sizeof(path));
-		src = loadArgb(path);
+		return loadArgb(path);
 	}
-	if (!src || dropIfCancelled(src))
+	return ROM_findListArt(rom, list, path, sizeof(path)) ? loadArgb(path) : NULL;
+}
+
+// px over (r, g, b, a), both unpremultiplied.
+static Uint32 blendUnder(Uint32 px, unsigned r, unsigned g, unsigned b, unsigned a) {
+	unsigned pa = px >> 24;
+	unsigned oa = pa + (a * (255 - pa) + 127) / 255;
+	if (oa == 0)
+		return 0;
+	unsigned under[3] = {b, g, r};
+	Uint32 out = (Uint32)oa << 24;
+	for (int i = 0; i < 3; i++) {
+		unsigned c = (px >> (8 * i)) & 0xFF;
+		unsigned v = (c * pa * 255 + under[i] * a * (255 - pa) + oa * 255 / 2) / (oa * 255);
+		out |= (Uint32)(v > 255 ? 255 : v) << (8 * i);
+	}
+	return out;
+}
+
+// A 2D box's case of its own shape, in place: the cover on the case's dark ground, a faint 1 dp border over it.
+static void drawCase(SDL_Surface* art) {
+	Uint32* p = art->pixels;
+	int pitch = art->pitch / 4;
+	int b = NX_DP(1) < 1 ? 1 : NX_DP(1);
+	for (int y = 0; y < art->h; y++) {
+		for (int x = 0; x < art->w; x++) {
+			Uint32 px = blendUnder(p[y * pitch + x], 0, 0, 0, CASE_PLATE_ALPHA);
+			if (x < b || y < b || x >= art->w - b || y >= art->h - b) { // white border composited over the edge pixels
+				Uint32 white = 0x00FFFFFFu | ((Uint32)HOMEART_CASE_BORDER_ALPHA << 24);
+				px = blendUnder(white, (px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF, px >> 24);
+			}
+			p[y * pitch + x] = px;
+		}
+	}
+}
+
+// A cut-out Carousel item's picture fitted (contain) into w×h, down its Art type's chain (3D box: 2D box, wheel; 2D
+// box: 3D box, wheel; Wheel: 3D box, 2D box; Mix: 3D box, 2D box), *drawn the CAROUSEL_ART_* found. A 3D box with its
+// soft shadow; a 2D box in a case of its own shape over the same shadow; a wheel or a Mix whole, no shadow. *ox/*oy =
+// the picture's top-left in the result (the shadow's padding, the same on every side; 0 without one).
+static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox, int* oy, int* drawn) {
+	static const int chains[][3] = {
+		{CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D, CAROUSEL_ART_WHEEL},
+		{CAROUSEL_ART_BOX2D, CAROUSEL_ART_BOX3D, CAROUSEL_ART_WHEEL},
+		{CAROUSEL_ART_WHEEL, CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D},
+		{CAROUSEL_ART_MIX, CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D},
+	};
+	const int* chain = chains[kind == KIND_BOXART_2D ? 1 : kind == KIND_WHEEL ? 2
+													   : kind == KIND_MIX	  ? 3
+																			  : 0];
+	SDL_Surface* src = NULL;
+	for (int i = 0; i < 3 && !src; i++) {
+		src = loadCutOut(rom, chain[i]);
+		*drawn = chain[i];
+		if (cancelled()) {
+			if (src)
+				SDL_FreeSurface(src);
+			return NULL;
+		}
+	}
+	if (!src)
 		return NULL;
 	float s = fminf((float)w / src->w, (float)h / src->h);
 	int dw = (int)(src->w * s + 0.5f), dh = (int)(src->h * s + 0.5f);
@@ -344,6 +411,10 @@ static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox
 	SDL_Surface* art = cropFill(src, (HomeArtRect){0, 0, src->w, src->h}, dw, dh, 1.0f, 0.5f);
 	if (!art || dropIfCancelled(art))
 		return NULL;
+	if (*drawn == CAROUSEL_ART_WHEEL || *drawn == CAROUSEL_ART_MIX)
+		return art; // fitted whole, never cased
+	if (*drawn == CAROUSEL_ART_BOX2D)
+		drawCase(art);
 
 	int off = NX_DP(SHADOW_OFFSET_DP);
 	int r = NX_DP(SHADOW_BLUR_DP) / 3;
@@ -365,12 +436,12 @@ static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox
 	return out;
 }
 
-// The Backdrop picture: the screenshot cropped to fill w×h (centred), dimmed 75% (ROW_BACKDROP_DIM), then each row
-// darkened by the shade curve (Row_backdropGain). Opaque.
+// The Backdrop picture: the screenshot cropped to fill w×h (centred) at CARPIC_OPACITY over black, evenly top to
+// bottom. Opaque.
 static SDL_Surface* buildBackdrop(const char* rom, int w, int h) {
 	HomeArtRect keep = {0};
 	SDL_Surface* src = screenshotFor(rom, &keep);
-	if (!src) // no screenshot: the game's abstract picture (a pin's and a tile's), under the same shade
+	if (!src) // no screenshot: the game's abstract picture (a pin's and a tile's)
 		src = placeholderFor(rom, false, &keep);
 	if (!src || dropIfCancelled(src))
 		return NULL;
@@ -379,8 +450,8 @@ static SDL_Surface* buildBackdrop(const char* rom, int w, int h) {
 		return NULL;
 	Uint32* dp = out->pixels;
 	int dpitch = out->pitch / 4;
+	const Uint32 k = (Uint32)(CARPIC_OPACITY * 256.0f + 0.5f);
 	for (int y = 0; y < h; y++) {
-		int k = (int)(Row_backdropGain(h > 1 ? (float)y / (h - 1) : 0.0f) * 256.0f + 0.5f); // once per row
 		Uint32* row = dp + y * dpitch;
 		// (c * k + 128) >> 8 two channels a word (0x00RR00BB, then G): k <= 256 keeps a lane under 65536
 		for (int x = 0; x < w; x++) {
@@ -394,10 +465,14 @@ static SDL_Surface* buildBackdrop(const char* rom, int w, int h) {
 	return out;
 }
 
+static bool boxartKind(int kind) {
+	return kind == KIND_BOXART || kind == KIND_BOXART_2D || kind == KIND_WHEEL || kind == KIND_MIX;
+}
+
 static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview, int w, int h, int radius, int* ox,
-								 int* oy) {
-	if (kind == KIND_BOXART || kind == KIND_BOXART_2D || kind == KIND_WHEEL)
-		return buildBoxart(kind, rom, w, h, ox, oy);
+								 int* oy, int* drawn) {
+	if (boxartKind(kind))
+		return buildBoxart(kind, rom, w, h, ox, oy, drawn);
 	if (kind == KIND_BACKDROP)
 		return buildBackdrop(rom, w, h);
 	if (kind == KIND_BOXPH) {
@@ -407,6 +482,19 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 	}
 	HomeArtRect keep = {0};
 	SDL_Surface* src = NULL;
+	if (kind == KIND_CARD_PORTRAIT) {
+		char path[MAX_PATH];
+		if (ROM_findListArt(rom, GAME_LIST_ART_BOXART2D, path, sizeof(path)))
+			src = loadArgb(path);
+		SDL_Surface* out = NULL;
+		if (src) // cropped about its centre: a cover's title and its art sit mid-box
+			out = dropIfCancelled(src) ? NULL : cropFill(src, (HomeArtRect){0, 0, src->w, src->h}, w, h, 1.0f, 0.5f);
+		else if ((src = placeholderFor(rom, false, &keep)) && !dropIfCancelled(src))
+			out = cropFill(src, keep, w, h, 1.0f, 0.5f);
+		if (out && radius > 0)
+			Tiles_roundCorners(out, radius);
+		return out;
+	}
 	if (kind == KIND_CONTINUE) {
 		src = loadArgb(preview);
 		if (src) {
@@ -430,7 +518,9 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 	bool cont = kind == KIND_CONTINUE && !abstract; // the resume frame's zoom and framing are for a game's own picture
 	SDL_Surface* out = cropFill(src, keep, w, h, cont ? CONTINUE_ZOOM : 1.0f,
 								HomeArt_frameY(keep.w, keep.h, cont ? CONTINUE_FRAME_Y : 0.5f));
-	if (out && radius > 0)
+	if (out && radius > 0 && (kind == KIND_CARD_SQUARE || kind == KIND_CARD_LANDSCAPE))
+		Tiles_roundCorners(out, radius); // a card's own corners, as its edge and the tiles' round them
+	else if (out && radius > 0)
 		GFX_ApplyRoundedCorners_8888(out, NULL, radius);
 	return out;
 }
@@ -466,10 +556,10 @@ static int workerMain(void* arg) {
 		memcpy(preview, pick->preview, sizeof(preview));
 		SDL_UnlockMutex(mutex);
 
-		int ox = 0, oy = 0;
+		int ox = 0, oy = 0, drawn = CAROUSEL_ART_BOX3D;
 		buildSlot = pick;
 		buildGen = gen;
-		SDL_Surface* result = buildPicture(kind, rom, preview, w, h, radius, &ox, &oy);
+		SDL_Surface* result = buildPicture(kind, rom, preview, w, h, radius, &ox, &oy, &drawn);
 		buildSlot = NULL;
 
 		SDL_LockMutex(mutex);
@@ -477,6 +567,7 @@ static int workerMain(void* arg) {
 			pick->surface = result;
 			pick->ox = ox;
 			pick->oy = oy;
+			pick->drawn = drawn;
 			pick->state = result ? HOMEART_READY : HOMEART_NONE;
 			SDL_AtomicSet(&loadedFlag, 1);
 			SDL_AtomicIncRef(&changes);
@@ -515,7 +606,7 @@ static bool ensureStarted(void) {
 
 // Each kind evicts within its own pool: [first, first + count).
 static void poolFor(int kind, int* first, int* count) {
-	if (kind == KIND_BOXART || kind == KIND_BOXART_2D || kind == KIND_WHEEL || kind == KIND_BOXPH) {
+	if (boxartKind(kind) || kind == KIND_BOXPH) {
 		*first = POOL_PICTURE_SIZE;
 		*count = POOL_BOXART_SIZE;
 	} else if (kind == KIND_BACKDROP) {
@@ -582,6 +673,8 @@ static HomeArtState lookup(int kind, const char* rom, const char* preview, int w
 			*ox = hit->ox;
 		if (oy)
 			*oy = hit->oy;
+		if (boxartKind(kind))
+			lastDrawn = hit->drawn;
 	}
 	SDL_UnlockMutex(mutex);
 	return state;
@@ -592,14 +685,28 @@ HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, in
 	return lookup(KIND_CONTINUE, rom_path, preview_path, w, h, radius_px, out, NULL, NULL);
 }
 
-HomeArtState HomeArt_pin(const char* rom_path, int w, int h, int radius_px, SDL_Surface** out) {
-	return lookup(KIND_PIN, rom_path, NULL, w, h, radius_px, out, NULL, NULL);
+HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out) {
+	(void)tile; // both kinds frame the screenshot or the abstract picture
+	return lookup(KIND_PIN, rom_path, NULL, w, h, 0, out, NULL, NULL);
+}
+
+HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, int radius_px, SDL_Surface** out) {
+	int kind = car_art == CAROUSEL_ART_PORTRAIT	   ? KIND_CARD_PORTRAIT
+			   : car_art == CAROUSEL_ART_LANDSCAPE ? KIND_CARD_LANDSCAPE
+												   : KIND_CARD_SQUARE;
+	return lookup(kind, rom_path, NULL, w, h, radius_px, out, NULL, NULL);
 }
 
 HomeArtState HomeArt_boxart(const char* rom_path, int art, int w, int h, SDL_Surface** out, int* ox, int* oy) {
-	int kind = art == BACKDROP_ART_BOXART2D ? KIND_BOXART_2D : art == BACKDROP_ART_WHEEL ? KIND_WHEEL
-																						 : KIND_BOXART;
+	int kind = art == CAROUSEL_ART_BOX2D   ? KIND_BOXART_2D
+			   : art == CAROUSEL_ART_WHEEL ? KIND_WHEEL
+			   : art == CAROUSEL_ART_MIX   ? KIND_MIX
+										   : KIND_BOXART;
 	return lookup(kind, rom_path, NULL, w, h, 0, out, ox, oy);
+}
+
+int HomeArt_boxartKind(void) {
+	return lastDrawn;
 }
 
 HomeArtState HomeArt_boxPlaceholder(const char* rom_path, int w, int h, SDL_Surface** out) {

@@ -30,6 +30,7 @@
 #include "ui_splash.h"
 #include "ui_pindialog.h"
 #include "ui_buttonhintbar.h"
+#include "ui_list.h"
 #include "display_helper.h"
 
 #include <dirent.h>
@@ -279,6 +280,9 @@ static const char* hide_show_labels[] = {"Hide", "Show"};
 /* Game Switcher layout */
 static const char* switcher_layout_labels[] = {"Full screen", "List"};
 static int switcher_layout_values[] = {SWITCHER_LAYOUT_FULL, SWITCHER_LAYOUT_LIST};
+/* Appearance's Unselected art */
+static const char* unselected_art_labels[] = {"Row focus", "Full colour", "Greyscale"};
+static int unselected_art_values[] = {UNSELECTED_ART_ROW_FOCUS, UNSELECTED_ART_FULL_COLOUR, UNSELECTED_ART_GREYSCALE};
 
 /* Layouts: the root page (TABS: one row per tab; EVERY PAGE: Top row, Button hints, Game Switcher, Default view) and
    a page per row. The rows a page shows depend on the settings (sync_layouts_rows): a hidden tab's page keeps only
@@ -292,13 +296,24 @@ static SettingsPage layouts_toprow_page;
 static SettingsPage layouts_hints_page;
 static SettingsPage layouts_switcher_page;
 /* The rows sync_layouts_rows shows and hides */
-static SettingItem* games_style_label = NULL; // CAROUSEL / BACKDROP / LIST over the game lists' layout options
+static SettingItem* games_style_label = NULL; // CAROUSEL / LIST / GRID over the game lists' layout options
 static SettingItem* games_orient_item = NULL;
-static SettingItem* games_backdrop_art_item = NULL;
+static SettingItem* games_car_art_item = NULL;
+static SettingItem* games_backdrop_item = NULL;
 static SettingItem* games_list_art_item = NULL;
-static SettingItem* tab_carousel_label[MENU_CAT_COUNT] = {NULL}; // CAROUSEL over a tab's Orientation
-static SettingItem* tab_orient_item[MENU_CAT_COUNT] = {NULL};
+static SettingItem* games_grid_art_item = NULL;
+// CAROUSEL over the Consoles tab's Orientation: the only tab that stands on end
+static SettingItem* consoles_carousel_label = NULL;
+static SettingItem* consoles_orient_item = NULL;
 static SettingItem* consoles_bg_item = NULL; // the Consoles tab's Background: its List and Carousel draw it
+// Home's layout options: the label named after the layout (GRID / LIST / CAROUSEL), Grid's Art type, List's List art,
+// the Carousel's Orientation, Art type and Backdrop
+static SettingItem* home_style_label = NULL;
+static SettingItem* home_art_item = NULL;
+static SettingItem* home_list_art_item = NULL;
+static SettingItem* home_orient_item = NULL;
+static SettingItem* home_car_art_item = NULL;
+static SettingItem* home_backdrop_item = NULL;
 
 // "Vibration strength": values are libmsettings rumble_strength levels
 // (vib_levels.h); 0 = Normal is the default and sits in the middle of the UI.
@@ -647,40 +662,59 @@ static bool layouts_tab_shown(int cat) {
 										 : CFG_getShowTools();
 }
 
-/* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; a tab's
-   Orientation and its CAROUSEL label only while it is a Carousel; the game lists' layout label named after their
-   layout (CAROUSEL, BACKDROP or LIST; none for Grid and Minimal, which have no options) over its rows (Orientation
-   for Carousel and Backdrop, Backdrop art, List art); the hint rows while Button hints is Show. Each row sits under the
-   row that shows it and a page's selection is a visible index, so a row that appears or disappears under the row
-   being cycled leaves the highlight on that row. */
+/* Show each Layouts page's rows for the settings as they are now: a hidden tab's page only Visible; Home's layout label
+   named after its layout (GRID, LIST or CAROUSEL; none for Minimal) over Art type for Grid, List art for List, or
+   Orientation, Art type and Backdrop for Carousel; the Consoles tab's Orientation and its CAROUSEL label only while it
+   is a Carousel; the game lists' layout label named after their layout (CAROUSEL, LIST or GRID; none for Minimal,
+   which has no options) over its rows (Orientation, Art type and Backdrop for Carousel, List art for List, Art type for
+   Grid); the hint rows while Button hints is Show. Each row sits under the row that shows it and a page's selection is
+   a visible index, so a row that appears or disappears under the row being cycled leaves the highlight on that row. */
 static void sync_layouts_rows(void) {
 	if (!layouts_home_page.items)
 		return; // the pages are being built
 	show_tab_rows(&layouts_home_page, CFG_getShowHome());
+	int home_style = CFG_getHomeStyle();
+	int home_grid = CFG_getShowHome() && home_style == HOME_STYLE_GRID ? 1 : 0;
+	int home_list = CFG_getShowHome() && home_style == HOME_STYLE_LIST ? 1 : 0;
+	int home_carousel = CFG_getShowHome() && home_style == HOME_STYLE_CAROUSEL ? 1 : 0;
+	if (home_style_label) {
+		home_style_label->visible = home_grid || home_list || home_carousel;
+		home_style_label->name = home_list ? "List" : home_carousel ? "Carousel"
+																	: "Grid";
+	}
+	if (home_art_item)
+		home_art_item->visible = home_grid;
+	if (home_list_art_item)
+		home_list_art_item->visible = home_list;
+	SettingItem* home_carousel_rows[] = {home_orient_item, home_car_art_item, home_backdrop_item};
+	for (int i = 0; i < 3; i++)
+		if (home_carousel_rows[i])
+			home_carousel_rows[i]->visible = home_carousel;
 
 	int style = CFG_getGameListStyle();
-	bool list = style == MENU_STYLE_LIST, backdrop = style == MENU_STYLE_BACKDROP;
-	bool has_orient = MenuStyle_gameListHasOrient(style) != 0;
+	bool list = style == MENU_STYLE_LIST, carousel = style == MENU_STYLE_CAROUSEL, grid = style == MENU_STYLE_GRID;
 	if (games_style_label) {
-		games_style_label->visible = has_orient || list ? 1 : 0;
-		games_style_label->name = list ? "List" : (backdrop ? "Backdrop" : "Carousel");
+		games_style_label->visible = carousel || list || grid ? 1 : 0;
+		games_style_label->name = list ? "List" : grid ? "Grid"
+													   : "Carousel";
 	}
-	if (games_orient_item)
-		games_orient_item->visible = has_orient ? 1 : 0;
-	if (games_backdrop_art_item)
-		games_backdrop_art_item->visible = backdrop ? 1 : 0;
+	SettingItem* games_carousel_rows[] = {games_orient_item, games_car_art_item, games_backdrop_item};
+	for (int i = 0; i < 3; i++)
+		if (games_carousel_rows[i])
+			games_carousel_rows[i]->visible = carousel ? 1 : 0;
 	if (games_list_art_item)
 		games_list_art_item->visible = list ? 1 : 0;
+	if (games_grid_art_item)
+		games_grid_art_item->visible = grid ? 1 : 0;
 
-	for (int c = 0; c < MENU_CAT_COUNT; c++) {
-		bool shown = layouts_tab_shown(c);
-		show_tab_rows(&layouts_tab_pages[c], shown);
-		bool carousel = shown && MenuStyle_mainMenuHasOrient(CFG_getMenuStyle(c));
-		if (tab_carousel_label[c])
-			tab_carousel_label[c]->visible = carousel ? 1 : 0;
-		if (tab_orient_item[c])
-			tab_orient_item[c]->visible = carousel ? 1 : 0;
-	}
+	for (int c = 0; c < MENU_CAT_COUNT; c++)
+		show_tab_rows(&layouts_tab_pages[c], layouts_tab_shown(c));
+	bool consoles_carousel =
+		layouts_tab_shown(MENU_CAT_CONSOLES) && MenuStyle_mainMenuHasOrient(CFG_getMenuStyle(MENU_CAT_CONSOLES));
+	if (consoles_carousel_label)
+		consoles_carousel_label->visible = consoles_carousel ? 1 : 0;
+	if (consoles_orient_item)
+		consoles_orient_item->visible = consoles_carousel ? 1 : 0;
 	if (consoles_bg_item) {
 		// the controller, background or nothing: only the List and the Carousel draw it (Grid and Minimal don't)
 		int st = CFG_getMenuStyle(MENU_CAT_CONSOLES);
@@ -729,8 +763,8 @@ static const char* summary_tools(void) {
 }
 /* Top row: Show when its rows all show, Hide when none does, else Custom */
 static const char* summary_top_row(void) {
-	bool tabs = CFG_getTabsShow(), title = CFG_getPageTitle();
-	if (tabs != title)
+	bool tabs = CFG_getTabsShow(), name = CFG_getTabName();
+	if (tabs != name)
 		return "Custom";
 	return tabs ? "Show" : "Hide";
 }
@@ -741,7 +775,7 @@ static const char* summary_switcher(void) {
 	return label_for(switcher_layout_labels, switcher_layout_values, SWITCHER_LAYOUT_COUNT, CFG_getSwitcherLayout());
 }
 
-/* Main menu tab styles and orientations, getter/setter/reset triples per category */
+/* Main menu tab styles, getter/setter/reset triples per category */
 #define MENU_STYLE_CALLBACKS(_name, _cat)                        \
 	static int get_menu_style_##_name(void) {                    \
 		return CFG_getMenuStyle(_cat);                           \
@@ -753,19 +787,21 @@ static const char* summary_switcher(void) {
 	static void reset_menu_style_##_name(void) {                 \
 		CFG_setMenuStyle(_cat, CFG_DEFAULT_MENUSTYLE_FOR(_cat)); \
 		sync_layouts_rows();                                     \
-	}                                                            \
-	static int get_menu_orient_##_name(void) {                   \
-		return CFG_getMenuOrient(_cat);                          \
-	}                                                            \
-	static void set_menu_orient_##_name(int v) {                 \
-		CFG_setMenuOrient(_cat, v);                              \
-	}                                                            \
-	static void reset_menu_orient_##_name(void) {                \
-		CFG_setMenuOrient(_cat, CFG_DEFAULT_MENUORIENT);         \
 	}
 MENU_STYLE_CALLBACKS(consoles, MENU_CAT_CONSOLES)
 MENU_STYLE_CALLBACKS(collections, MENU_CAT_COLLECTIONS)
 MENU_STYLE_CALLBACKS(tools, MENU_CAT_TOOLS)
+
+/* The Consoles tab's Orientation: Collections and Tools never stand on end */
+static int get_menu_orient_consoles(void) {
+	return CFG_getMenuOrient(MENU_CAT_CONSOLES);
+}
+static void set_menu_orient_consoles(int v) {
+	CFG_setMenuOrient(MENU_CAT_CONSOLES, v);
+}
+static void reset_menu_orient_consoles(void) {
+	CFG_setMenuOrient(MENU_CAT_CONSOLES, CFG_DEFAULT_MENUORIENT);
+}
 
 /* Game list style and orientation */
 static int get_game_list_style(void) {
@@ -799,14 +835,23 @@ static void set_list_art(int v) {
 static void reset_list_art(void) {
 	CFG_setGameListArt(CFG_DEFAULT_GAMELISTART);
 }
-static int get_backdrop_art(void) {
-	return CFG_getBackdropArt();
+static int get_game_list_grid_art(void) {
+	return CFG_getGameListGridArt();
 }
-static void set_backdrop_art(int v) {
-	CFG_setBackdropArt(v);
+static void set_game_list_grid_art(int v) {
+	CFG_setGameListGridArt(v);
 }
-static void reset_backdrop_art(void) {
-	CFG_setBackdropArt(CFG_DEFAULT_BACKDROPART);
+static void reset_game_list_grid_art(void) {
+	CFG_setGameListGridArt(CFG_DEFAULT_GAMELISTGRIDART);
+}
+static int get_car_art(void) {
+	return CFG_getCarouselArt();
+}
+static void set_car_art(int v) {
+	CFG_setCarouselArt(v);
+}
+static void reset_car_art(void) {
+	CFG_setCarouselArt(CFG_DEFAULT_CAROUSELART);
 }
 
 /* Show/hide getter, setter and reset triples over a bool setting; _sync re-syncs the Layouts rows after a change */
@@ -830,10 +875,48 @@ BOOL_CALLBACKS(show_games, CFG_getShowGames, CFG_setShowGames, CFG_DEFAULT_SHOWG
 BOOL_CALLBACKS(show_collections, CFG_getShowCollections, CFG_setShowCollections, CFG_DEFAULT_SHOWCOLLECTIONS, 1)
 BOOL_CALLBACKS(show_emulators, CFG_getShowEmulators, CFG_setShowEmulators, CFG_DEFAULT_SHOWEMULATORS, 1)
 BOOL_CALLBACKS(tabs_show, CFG_getTabsShow, CFG_setTabsShow, CFG_DEFAULT_TABSSHOW, 0)
-BOOL_CALLBACKS(page_title, CFG_getPageTitle, CFG_setPageTitle, CFG_DEFAULT_PAGETITLE, 0)
+BOOL_CALLBACKS(tab_name, CFG_getTabName, CFG_setTabName, CFG_DEFAULT_TABNAME, 0)
 BOOL_CALLBACKS(button_hints, CFG_getButtonHints, CFG_setButtonHints, CFG_DEFAULT_BUTTONHINTS, 1)
 BOOL_CALLBACKS(title_name, CFG_getTitleName, CFG_setTitleName, CFG_DEFAULT_TITLENAME, 0)
 BOOL_CALLBACKS(title_count, CFG_getTitleCount, CFG_setTitleCount, CFG_DEFAULT_TITLECOUNT, 0)
+BOOL_CALLBACKS(title_console, CFG_getTitleConsole, CFG_setTitleConsole, CFG_DEFAULT_TITLECONSOLE, 0)
+BOOL_CALLBACKS(game_list_backdrop, CFG_getGameListBackdrop, CFG_setGameListBackdrop, CFG_DEFAULT_GAMELISTBACKDROP, 0)
+BOOL_CALLBACKS(home_backdrop, CFG_getHomeCarouselBackdrop, CFG_setHomeCarouselBackdrop,
+			   CFG_DEFAULT_HOMECAROUSELBACKDROP, 0)
+BOOL_CALLBACKS(home_title_console, CFG_getHomeTitleConsole, CFG_setHomeTitleConsole, CFG_DEFAULT_HOMETITLECONSOLE, 0)
+
+/* Per-page PAGE TITLE toggles (Name, Count) */
+static int get_home_title_name(void) {
+	return CFG_getTitlePageName(TITLE_PAGE_HOME) ? 1 : 0;
+}
+static void set_home_title_name(int v) {
+	CFG_setTitlePageName(TITLE_PAGE_HOME, v != 0);
+}
+static void reset_home_title_name(void) {
+	CFG_setTitlePageName(TITLE_PAGE_HOME, CFG_DEFAULT_TITLENAME);
+}
+#define TITLE_PAGE_CALLBACKS(_id, _page)                                     \
+	static int get_##_id##_name(void) {                                      \
+		return CFG_getTitlePageName(_page) ? 1 : 0;                          \
+	}                                                                        \
+	static void set_##_id##_name(int v) {                                    \
+		CFG_setTitlePageName(_page, v != 0);                                 \
+	}                                                                        \
+	static void reset_##_id##_name(void) {                                   \
+		CFG_setTitlePageName(_page, CFG_DEFAULT_TITLENAME);                  \
+	}                                                                        \
+	static int get_##_id##_count(void) {                                     \
+		return CFG_getTitlePageCount(_page) ? 1 : 0;                         \
+	}                                                                        \
+	static void set_##_id##_count(int v) {                                   \
+		CFG_setTitlePageCount(_page, v != 0);                                \
+	}                                                                        \
+	static void reset_##_id##_count(void) {                                  \
+		CFG_setTitlePageCount(_page, CFG_DEFAULT_TITLEPAGECOUNT_FOR(_page)); \
+	}
+TITLE_PAGE_CALLBACKS(consoles_title, TITLE_PAGE_CONSOLES)
+TITLE_PAGE_CALLBACKS(collections_title, TITLE_PAGE_COLLECTIONS)
+TITLE_PAGE_CALLBACKS(tools_title, TITLE_PAGE_TOOLS)
 BOOL_CALLBACKS(home_stats, CFG_getHomeStats, CFG_setHomeStats, CFG_DEFAULT_HOMESTATS, 0)
 BOOL_CALLBACKS(grid_ring, CFG_getGridRing, CFG_setGridRing, CFG_DEFAULT_GRIDRING, 0)
 BOOL_CALLBACKS(a_resumes, CFG_getAResumes, CFG_setAResumes, CFG_DEFAULT_ARESUMES, 0)
@@ -862,15 +945,95 @@ INFO_CALLBACKS(home_info, INFO_PAGE_HOME)
 INFO_CALLBACKS(games_info, INFO_PAGE_GAMES)
 INFO_CALLBACKS(switcher_info, INFO_PAGE_SWITCHER)
 
+#define INFO_DETAILS_CALLBACKS(_name, _page)                \
+	static int get_##_name##_details(void) {                \
+		return CFG_getInfoDetails(_page) ? 1 : 0;           \
+	}                                                       \
+	static void set_##_name##_details(int v) {              \
+		CFG_setInfoDetails(_page, v != 0);                  \
+	}                                                       \
+	static void reset_##_name##_details(void) {             \
+		CFG_setInfoDetails(_page, CFG_DEFAULT_INFODETAILS); \
+	}
+INFO_DETAILS_CALLBACKS(home_info, INFO_PAGE_HOME)
+INFO_DETAILS_CALLBACKS(games_info, INFO_PAGE_GAMES)
+
 /* Home layout */
 static int get_home_style(void) {
 	return CFG_getHomeStyle();
 }
 static void set_home_style(int v) {
 	CFG_setHomeStyle(v);
+	sync_layouts_rows();
 }
 static void reset_home_style(void) {
 	CFG_setHomeStyle(CFG_DEFAULT_HOMESTYLE);
+	sync_layouts_rows();
+}
+static int get_home_art(void) {
+	return CFG_getHomeGridArt();
+}
+static void set_home_art(int v) {
+	CFG_setHomeGridArt(v);
+}
+static void reset_home_art(void) {
+	CFG_setHomeGridArt(CFG_DEFAULT_HOMEGRIDART);
+}
+static int get_home_list_art(void) {
+	return CFG_getHomeListArt();
+}
+static void set_home_list_art(int v) {
+	CFG_setHomeListArt(v);
+}
+static void reset_home_list_art(void) {
+	CFG_setHomeListArt(CFG_DEFAULT_HOMELISTART);
+}
+static int get_home_car_art(void) {
+	return CFG_getHomeCarouselArt();
+}
+static void set_home_car_art(int v) {
+	CFG_setHomeCarouselArt(v);
+}
+static void reset_home_car_art(void) {
+	CFG_setHomeCarouselArt(CFG_DEFAULT_HOMECAROUSELART);
+}
+/* Home Carousel's Orientation (Horizontal, Vertical left, Vertical right): stored as the orientation and the vertical
+   alignment */
+static int get_home_orient3(void) {
+	return CFG_getHomeOrient3();
+}
+static void set_home_orient3(int v) {
+	CFG_setHomeOrient3(v);
+}
+static void reset_home_orient3(void) {
+	CFG_setHomeOrient3(MENU_ORIENT3_VLEFT); // the side back to Left: Horizontal alone keeps the stored side
+	CFG_setHomeOrient3(MENU_ORIENT3_HORIZONTAL);
+}
+
+/* Home's shelves, one Show / Hide row each */
+#define HOME_SHELF_CALLBACKS(_name, _shelf)              \
+	static int get_##_name(void) {                       \
+		return CFG_getHomeShelf(_shelf) ? 1 : 0;         \
+	}                                                    \
+	static void set_##_name(int v) {                     \
+		CFG_setHomeShelf(_shelf, v != 0);                \
+	}                                                    \
+	static void reset_##_name(void) {                    \
+		CFG_setHomeShelf(_shelf, CFG_DEFAULT_HOMESHELF); \
+	}
+HOME_SHELF_CALLBACKS(shelf_most_played, HOME_SHELF_MOST_PLAYED)
+HOME_SHELF_CALLBACKS(shelf_not_started, HOME_SHELF_NOT_STARTED)
+HOME_SHELF_CALLBACKS(shelf_pick_up, HOME_SHELF_PICK_UP)
+
+/* Appearance's Unselected art */
+static int get_unselected_art(void) {
+	return CFG_getUnselectedArt();
+}
+static void set_unselected_art(int v) {
+	CFG_setUnselectedArt(v);
+}
+static void reset_unselected_art(void) {
+	CFG_setUnselectedArt(CFG_DEFAULT_UNSELECTEDART);
 }
 
 /* Consoles background: what draws behind the Consoles tab */
@@ -1383,7 +1546,7 @@ static void init_about_info(void) {
 
 #define MAX_APPEARANCE_ITEMS 28
 #define MAX_LAYOUTS_ITEMS 14	 // the root: 12 rows
-#define MAX_LAYOUTS_SUB_ITEMS 14 // a Layouts page's rows (the Games page has the most: 12)
+#define MAX_LAYOUTS_SUB_ITEMS 22 // a Layouts page's rows (the Home page has the most: 20)
 #define MAX_DISPLAY_ITEMS 8
 #define MAX_SYSTEM_ITEMS 28
 #define MAX_FN_ITEMS 20
@@ -1478,8 +1641,7 @@ static void show_simple_mode_help(void) {
 		GFX_clear(g_screen);
 		UI_renderMenuBar(g_screen, "Settings | Simple Mode");
 		GFX_blitMessage(font.small, help_text, g_screen,
-						&(SDL_Rect){SCALE1(PADDING), 0,
-									g_screen->w - SCALE1(PADDING * 2), g_screen->h});
+						&(SDL_Rect){UI_listTextX(), 0, g_screen->w - 2 * UI_listTextX(), g_screen->h});
 		UI_renderButtonHintBar(g_screen, (char*[]){"B", "CLOSE", NULL});
 		GFX_flip(g_screen);
 	}
@@ -1616,8 +1778,7 @@ static void shortcut_capture(int id) {
 		GFX_clear(g_screen);
 		UI_renderMenuBar(g_screen, "Settings | Emulator Shortcuts");
 		GFX_blitMessage(font.small, text, g_screen,
-						&(SDL_Rect){SCALE1(PADDING), 0,
-									g_screen->w - SCALE1(PADDING * 2), g_screen->h});
+						&(SDL_Rect){UI_listTextX(), 0, g_screen->w - 2 * UI_listTextX(), g_screen->h});
 		UI_renderButtonHintBar(g_screen, (char*[]){"B", "CANCEL", NULL});
 		GFX_flip(g_screen);
 	}
@@ -1973,20 +2134,66 @@ static void build_menu_tree(const DeviceInfo* dev) {
 #define LAYOUTS_HELP_ONLY(_items) (_items[idx - 1].desc_in_help = 1)
 	// the row just added: its short description, under it when the whole one doesn't fit
 #define LAYOUTS_SHORT(_items, _text) (_items[idx - 1].desc_short = (_text))
+	// the Carousel's Art type and Backdrop rows, the game lists' and Home's alike
+#define CAR_ART_DESC                                                                                                    \
+	"What each game shows in the Carousel. 2D box art, Wheel and Mix come from Artwork Manager > Settings; Square and " \
+	"Landscape show the screenshot, Portrait the 2D box art."
+#define CAR_ART_SHORT "What each game shows."
+#define BACKDROP_DESC "The selected game's picture behind the Carousel."
 
-	// Home: Visible, Layout; INFO
+	// Home: Visible, Layout; the layout's label (GRID with Art type, LIST with List art, CAROUSEL with Orientation, Art
+	// type and Backdrop); SHELVES; PAGE TITLE; INFO
 	idx = 0;
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Visible", "Show the Home tab. It still shows when no other tab does.",
 					 show_home);
 	LAYOUTS_ROW(
 		layouts_home_items, "Layout",
-		"List: Continue, games and tools in one list. Grid: Continue beside tools, games below. Carousel: games in a row, tools below. Minimal: big names, the selected one lit.",
+		"List: Continue, your games and shelves in one list. Grid: Continue, this month's cards, your games and shelves. Carousel: your games and shelves in a row, tools below. Minimal: Continue, your games and shelves as big names.",
 		home_style_labels, HOME_STYLE_COUNT, home_style_values, get_home_style, set_home_style, reset_home_style);
 	LAYOUTS_HELP_ONLY(layouts_home_items);
+	home_style_label = &layouts_home_items[idx];
+	LAYOUTS_LABEL(layouts_home_items, "Grid"); // named after the layout (sync_layouts_rows)
+	home_art_item = &layouts_home_items[idx];
+	LAYOUTS_ROW(layouts_home_items, "Art type", "The games' pictures on Grid: Square, or Landscape, twice as wide.",
+				home_art_labels, HOME_GRID_ART_COUNT, home_art_values, get_home_art, set_home_art, reset_home_art);
+	home_list_art_item = &layouts_home_items[idx];
+	LAYOUTS_ROW(layouts_home_items, "List art",
+				"The picture behind Home's List. Mix, 2D box art and Wheel come from Artwork Manager > Settings. None "
+				"shows a plain list with no picture or background.",
+				list_art_labels, GAME_LIST_ART_COUNT, list_art_values, get_home_list_art, set_home_list_art,
+				reset_home_list_art);
+	LAYOUTS_SHORT(layouts_home_items, "The picture behind Home's List.");
+	home_orient_item = &layouts_home_items[idx];
+	LAYOUTS_ROW(layouts_home_items, "Orientation",
+				"Whether the row runs across, or stands on end at the left or the right.", orient3_labels,
+				MENU_ORIENT3_COUNT, orient3_values, get_home_orient3, set_home_orient3, reset_home_orient3);
+	LAYOUTS_SHORT(layouts_home_items, "Which way the row runs.");
+	home_car_art_item = &layouts_home_items[idx];
+	LAYOUTS_ROW(layouts_home_items, "Art type", CAR_ART_DESC, car_art_labels, CAROUSEL_ART_COUNT, car_art_values,
+				get_home_car_art, set_home_car_art, reset_home_car_art);
+	LAYOUTS_SHORT(layouts_home_items, CAR_ART_SHORT);
+	home_backdrop_item = &layouts_home_items[idx];
+	LAYOUTS_ROW(layouts_home_items, "Backdrop", BACKDROP_DESC, backdrop_labels, 2, backdrop_values, get_home_backdrop,
+				set_home_backdrop, reset_home_backdrop);
+	LAYOUTS_LABEL(layouts_home_items, "Shelves");
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Most played", "The games you played longest, after the pinned games.",
+					 shelf_most_played);
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Not started", "Games you have never played, a new few each day.",
+					 shelf_not_started);
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Pick up again", "Games you played a lot but not in the last two weeks.",
+					 shelf_pick_up);
+	LAYOUTS_LABEL(layouts_home_items, "Page title");
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Console",
+					 "The selected game's console on Home, over its name on Carousel and before its reason on Grid.",
+					 home_title_console);
+	LAYOUTS_SHORT(layouts_home_items, "The selected game's console on Home.");
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Name", "The selected item's name on Home.", home_title_name);
 	LAYOUTS_LABEL(layouts_home_items, "Info");
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Details", "A game's genre, year and publisher on Home.", home_info_details);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Achievements", "A game's achievements on Home.", home_info_ach);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Play time", "A game's play time on Home.", home_info_time);
-	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "Home's strip of this month's play.", home_stats);
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "This month's play: the two cards on Grid and Carousel.",
+					 home_stats);
 	init_page(&layouts_home_page, "Layouts | Home", layouts_home_items, idx, 0);
 
 	// Games: Visible, Layout; the layout's options under its name; PAGE TITLE; INFO. Hidden, only the tab goes: every
@@ -1999,7 +2206,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 				game_list_style_labels, MENUSTYLE_GAMELIST_COUNT, game_list_style_values, get_game_list_style,
 				set_game_list_style, reset_game_list_style);
 	LAYOUTS_HELP_ONLY(layouts_games_items);
-	layouts_games_items[idx - 1].segments = 1; // its five layouts side by side, as Home's four
+	layouts_games_items[idx - 1].segments = 1; // its four layouts side by side, as Home's
 	games_style_label = &layouts_games_items[idx];
 	LAYOUTS_LABEL(layouts_games_items, "Carousel"); // named after the layout (sync_layouts_rows)
 	games_orient_item = &layouts_games_items[idx];
@@ -2008,53 +2215,58 @@ static void build_menu_tree(const DeviceInfo* dev) {
 				MENU_ORIENT3_COUNT, orient3_values, get_game_list_orient3, set_game_list_orient3,
 				reset_game_list_orient3);
 	LAYOUTS_SHORT(layouts_games_items, "Which way the row runs.");
-	games_backdrop_art_item = &layouts_games_items[idx];
-	LAYOUTS_ROW(layouts_games_items, "Backdrop art",
-				"The pictures in the Backdrop's row. 2D box art and Wheel come from Artwork Manager > Settings.",
-				backdrop_art_labels, BACKDROP_ART_COUNT, backdrop_art_values, get_backdrop_art, set_backdrop_art,
-				reset_backdrop_art);
-	LAYOUTS_SHORT(layouts_games_items, "The pictures in the Backdrop's row.");
+	games_car_art_item = &layouts_games_items[idx];
+	LAYOUTS_ROW(layouts_games_items, "Art type", CAR_ART_DESC, car_art_labels, CAROUSEL_ART_COUNT, car_art_values,
+				get_car_art, set_car_art, reset_car_art);
+	LAYOUTS_SHORT(layouts_games_items, CAR_ART_SHORT);
+	games_backdrop_item = &layouts_games_items[idx];
+	LAYOUTS_ROW(layouts_games_items, "Backdrop", BACKDROP_DESC, backdrop_labels, 2, backdrop_values,
+				get_game_list_backdrop, set_game_list_backdrop, reset_game_list_backdrop);
 	games_list_art_item = &layouts_games_items[idx];
 	LAYOUTS_ROW(layouts_games_items, "List art",
 				"The picture behind the List. Mix, 2D box art and Wheel come from Artwork Manager > Settings. None "
 				"shows a plain list with no picture or background.",
 				list_art_labels, GAME_LIST_ART_COUNT, list_art_values, get_list_art, set_list_art, reset_list_art);
 	LAYOUTS_SHORT(layouts_games_items, "The picture behind the List.");
+	games_grid_art_item = &layouts_games_items[idx];
+	LAYOUTS_ROW(layouts_games_items, "Art type", "The games' pictures on Grid: Square, or Landscape, twice as wide.",
+				home_art_labels, HOME_GRID_ART_COUNT, home_art_values, get_game_list_grid_art, set_game_list_grid_art,
+				reset_game_list_grid_art);
 	LAYOUTS_LABEL(layouts_games_items, "Page title");
-	LAYOUTS_SHOW_ROW(layouts_games_items, "Name", "The list's name in its title.", title_name);
-	LAYOUTS_SHOW_ROW(layouts_games_items, "Count", "The selected game's place in the list, as in 3 / 15.",
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Console",
+					 "The selected game's console on the Games tab, and a console's name over its game list.",
+					 title_console);
+	LAYOUTS_SHORT(layouts_games_items, "The game's console on Games and console lists.");
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Name", "The selected game's name on the Games tab and game lists.",
+					 title_name);
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Count",
+					 "The selection's place in its list, as in 3 / 15: the game lists and the Game Switcher.",
 					 title_count);
 	LAYOUTS_LABEL(layouts_games_items, "Info");
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Details", "A game's genre, year and publisher in the game lists.",
+					 games_info_details);
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Achievements", "A game's achievements in the game lists.", games_info_ach);
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Play time", "A game's play time in the game lists.", games_info_time);
 	init_page(&layouts_games_page, "Layouts | Games", layouts_games_items, idx, 0);
 
-	// Consoles, Collections, Tools: Visible, Layout; CAROUSEL: Orientation; the Consoles' Background (no label)
+	// Consoles, Collections, Tools: Visible, Layout; the Consoles' CAROUSEL: Orientation, then its Background (no label)
 	{
 		static const struct {
 			int cat;
 			const char* title;
 			const char* visible_desc;
 			const char* layout_desc;
-			const char* orient_desc;
 			int (*get_style)(void);
 			void (*set_style)(int);
 			void (*reset_style)(void);
-			int (*get_orient)(void);
-			void (*set_orient)(int);
-			void (*reset_orient)(void);
 		} tabs[] = {
 			{MENU_CAT_CONSOLES, "Layouts | Consoles", "Show the Consoles tab.", "How the Consoles tab draws.",
-			 "Whether the Consoles carousel runs across or down.", get_menu_style_consoles, set_menu_style_consoles,
-			 reset_menu_style_consoles, get_menu_orient_consoles, set_menu_orient_consoles,
-			 reset_menu_orient_consoles},
+			 get_menu_style_consoles, set_menu_style_consoles, reset_menu_style_consoles},
 			{MENU_CAT_COLLECTIONS, "Layouts | Collections", "Show the Collections tab.",
-			 "How the Collections tab draws.", "Whether the Collections carousel runs across or down.",
-			 get_menu_style_collections, set_menu_style_collections, reset_menu_style_collections,
-			 get_menu_orient_collections, set_menu_orient_collections, reset_menu_orient_collections},
-			{MENU_CAT_TOOLS, "Layouts | Tools", "Show the Tools tab.", "How the Tools tab draws.",
-			 "Whether the Tools carousel runs across or down.", get_menu_style_tools, set_menu_style_tools,
-			 reset_menu_style_tools, get_menu_orient_tools, set_menu_orient_tools, reset_menu_orient_tools},
+			 "How the Collections tab draws.", get_menu_style_collections, set_menu_style_collections,
+			 reset_menu_style_collections},
+			{MENU_CAT_TOOLS, "Layouts | Tools", "Show the Tools tab.", "How the Tools tab draws.", get_menu_style_tools,
+			 set_menu_style_tools, reset_menu_style_tools},
 		};
 		for (int t = 0; t < (int)(sizeof(tabs) / sizeof(tabs[0])); t++) {
 			int c = tabs[t].cat;
@@ -2069,13 +2281,14 @@ static void build_menu_tree(const DeviceInfo* dev) {
 			LAYOUTS_ROW(items, "Layout", tabs[t].layout_desc, menu_style_labels, MENUSTYLE_MAIN_COUNT,
 						menu_style_values, tabs[t].get_style, tabs[t].set_style, tabs[t].reset_style);
 			LAYOUTS_HELP_ONLY(items);
-			tab_carousel_label[c] = &items[idx];
-			LAYOUTS_LABEL(items, "Carousel");
-			tab_orient_item[c] = &items[idx];
-			LAYOUTS_ROW(items, "Orientation", tabs[t].orient_desc, orient_labels, MENU_ORIENT_COUNT, orient_values,
-						tabs[t].get_orient, tabs[t].set_orient, tabs[t].reset_orient);
-			LAYOUTS_HELP_ONLY(items);
 			if (c == MENU_CAT_CONSOLES) {
+				consoles_carousel_label = &items[idx];
+				LAYOUTS_LABEL(items, "Carousel");
+				consoles_orient_item = &items[idx];
+				LAYOUTS_ROW(items, "Orientation", "Whether the Consoles carousel runs across or down.", orient_labels,
+							MENU_ORIENT_COUNT, orient_values, get_menu_orient_consoles, set_menu_orient_consoles,
+							reset_menu_orient_consoles);
+				LAYOUTS_HELP_ONLY(items);
 				consoles_bg_item = &items[idx];
 				LAYOUTS_ROW(items, "Background",
 							"What shows with the Consoles tab: each console's controller, your own background "
@@ -2084,15 +2297,31 @@ static void build_menu_tree(const DeviceInfo* dev) {
 							set_console_art, reset_console_art);
 				LAYOUTS_HELP_ONLY(items);
 			}
+			LAYOUTS_LABEL(items, "Page title");
+			if (c == MENU_CAT_CONSOLES) {
+				LAYOUTS_SHOW_ROW(items, "Name", "The selected console's name on the tab.", consoles_title_name);
+				LAYOUTS_SHOW_ROW(items, "Count", "A console's game count on the tab.", consoles_title_count);
+			} else if (c == MENU_CAT_COLLECTIONS) {
+				LAYOUTS_SHOW_ROW(items, "Name", "The selected collection's name on the tab.", collections_title_name);
+				LAYOUTS_SHOW_ROW(items, "Count", "A collection's game count on the tab.", collections_title_count);
+			} else {
+				LAYOUTS_SHOW_ROW(items, "Name", "The selected tool's name on the tab.", tools_title_name);
+				LAYOUTS_SHOW_ROW(items, "Count", "The selection's place in the list, as in 3 / 15.", tools_title_count);
+			}
 			init_page(&layouts_tab_pages[c], tabs[t].title, items, idx, 0);
 		}
 	}
 
-	// Top row: Tabs, Page title
+	// Top row: Tabs, Tab name
 	idx = 0;
-	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Tabs", "The tab names. Hidden, L1/R1 still switch tabs.", tabs_show);
-	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Page title", "The page titles. The status icons always show.",
-					 page_title);
+	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Tabs",
+					 "The tab names in the top row. Hidden, L1/R1 still switch tabs.", tabs_show);
+	LAYOUTS_SHORT(layouts_toprow_items, "The tab names in the top row.");
+	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Tab name",
+					 "The current tab's name while tabs are hidden or only one tab shows, and a collection's or "
+					 "pushed list's name. Hidden leaves the top row with status icons alone.",
+					 tab_name);
+	LAYOUTS_SHORT(layouts_toprow_items, "The current tab's or list's name in the top row.");
 	init_page(&layouts_toprow_page, "Layouts | Top row", layouts_toprow_items, idx, 0);
 
 	// Button hints: Button hints, then its hints under it while it shows
@@ -2142,7 +2371,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	LAYOUTS_PAGE_ROW("Collections", "", &layouts_tab_pages[MENU_CAT_COLLECTIONS], summary_collections);
 	LAYOUTS_PAGE_ROW("Tools", "", &layouts_tab_pages[MENU_CAT_TOOLS], summary_tools);
 	LAYOUTS_LABEL(layouts_items, "Every page");
-	LAYOUTS_PAGE_ROW("Top row", "The tab names and the page titles.", &layouts_toprow_page, summary_top_row);
+	LAYOUTS_PAGE_ROW("Top row", "The tab names and the current tab's name.", &layouts_toprow_page, summary_top_row);
 	LAYOUTS_PAGE_ROW("Button hints", "The button hints at the bottom and which ones show.", &layouts_hints_page,
 					 summary_button_hints);
 	LAYOUTS_PAGE_ROW("Game Switcher", "How the Game Switcher draws and what it shows.", &layouts_switcher_page,
@@ -2157,6 +2386,9 @@ static void build_menu_tree(const DeviceInfo* dev) {
 #undef LAYOUTS_LABEL
 #undef LAYOUTS_HELP_ONLY
 #undef LAYOUTS_SHORT
+#undef CAR_ART_DESC
+#undef CAR_ART_SHORT
+#undef BACKDROP_DESC
 #undef LAYOUTS_SHOW_ROW
 #undef LAYOUTS_ROW
 	sync_layouts_rows();
@@ -2202,9 +2434,19 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show 24h time format", "Show clock in the 24hrs time format",
 		on_off_labels, 2, on_off_values, get_clock24h, set_clock24h, reset_clock24h);
-	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Grid selection ring", "A ring in the Main color around the selected item in every Grid layout.",
+	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
+		"Grid selection ring",
+		"A ring in the Main color around the selected item in every Grid layout. Home's and the game lists' Grids ring it whatever this says, unless Unselected art is Greyscale: in colour, nothing else marks the selection.",
 		on_off_labels, 2, on_off_values, get_grid_ring, set_grid_ring, reset_grid_ring);
+	appearance_items[idx].desc_short = "A ring in the Main color around the selected item.";
+	idx++;
+	appearance_items[idx] = (SettingItem)ITEM_CYCLE_INIT(
+		"Unselected art",
+		"How every Grid and Carousel draws the game pictures that are not selected. Row focus: the row you are on in colour, the others in grey. Full colour: every picture in colour. Greyscale: every picture but the selected one in grey. Tools, stats and text always stay in colour.",
+		unselected_art_labels, UNSELECTED_ART_COUNT, unselected_art_values, get_unselected_art, set_unselected_art,
+		reset_unselected_art);
+	appearance_items[idx].desc_short = "How Grids and Carousels draw the pictures not selected.";
+	idx++;
 	appearance_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Show menu animations", "Enable or disable menu animations",
 		on_off_labels, 2, on_off_values, get_menu_animations, set_menu_animations, reset_menu_animations);

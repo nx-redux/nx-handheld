@@ -10,6 +10,8 @@ void HomeStats_quit(void);	  // stops and joins the worker
 void HomeStats_request(void); // (re)compute in the background (menu show, return, pin change); requests coalesce
 // The latest result. False before the first one (out->ready false).
 bool HomeStats_get(HomeStats* out);
+// Bumped whenever the result changes (any thread): a caller that keeps a copy only copies again when it moved.
+unsigned HomeStats_gen(void);
 // True once after the worker published a new result (main loop: redraw).
 bool HomeStats_checkAsyncLoaded(void);
 

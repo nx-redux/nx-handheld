@@ -15,6 +15,7 @@
 #include "utils.h"
 #include "homeart.h"
 #include "ui_image.h"
+#include "ui_layout_profile.h"
 
 ///////////////////////////////////////
 // Internal task queue structures
@@ -57,8 +58,9 @@ static SDL_atomic_t needDrawAtomic;
 // Cached screen properties (set once in initImageLoaderPool, safe to read from worker threads)
 static Uint32 cachedScreenFormat = 0;
 static int cachedScreenW = 0;
-// The fitted art box's right margin: the List's right padding, SCALE1(BUTTON_MARGIN) (ArtBg_fitRect)
+// The fitted art box's right margin (the side margin) and its share of the screen's width (ArtBg_fitRect)
 static int cachedFitMargin = 0;
+static float cachedFitShare = ARTBG_FIT_BOX_W_SHARE;
 static int cachedScreenH = 0;
 
 ///////////////////////////////////////
@@ -337,7 +339,8 @@ static int thumbLoadWorker(void* arg) {
 			// the list, or the mix, 2D box art or wheel fitted into a hard-edged box on the right (Layouts > List
 			// art). Both are pure SDL (thread-safe) and leave `result` untouched.
 			bool fit = task->compose == THUMB_COMPOSE_FIT;
-			SDL_Surface* composed = fit ? ArtBg_composeFit(result, cachedScreenW, cachedScreenH, cachedFitMargin, cachedScreenFormat)
+			SDL_Surface* composed = fit ? ArtBg_composeFit(result, cachedScreenW, cachedScreenH, cachedFitMargin, cachedFitShare,
+														   cachedScreenFormat)
 										: ArtBg_compose(result, cachedScreenW, cachedScreenH, cachedScreenFormat);
 			SDL_FreeSurface(result);
 			// the faded background at half size (area-averaged): it sits faded behind the rows, where the GPU's
@@ -602,11 +605,15 @@ static int art_front = -1;
 static unsigned art_gen_shown = ~0u, art_gen_loading = ~0u;
 static int art_rows_done = 0;
 
+SDL_Rect thumbFitRect(void) {
+	return ArtBg_fitRect(screen->w, screen->h, cachedFitMargin, cachedFitShare);
+}
+
 // Where the art goes: ArtBg_compose's strip, from its origin to the screen's right edge, full height (its texture is
 // that at half size, the GPU scaling it back up), or ArtBg_composeFit's box (its texture is the box, 1:1)
 static SDL_Rect artDst(int i) {
 	if (art_fit[i])
-		return ArtBg_fitRect(screen->w, screen->h, cachedFitMargin);
+		return thumbFitRect();
 	int x = ArtBg_originX(screen->w, screen->h);
 	return (SDL_Rect){x, 0, screen->w - x, screen->h};
 }
@@ -712,7 +719,9 @@ void initImageLoaderPool(void) {
 	cachedScreenFormat = screen->format->format;
 	cachedScreenW = screen->w;
 	cachedScreenH = screen->h;
-	cachedFitMargin = SCALE1(BUTTON_MARGIN);
+	cachedFitMargin = NX_DP(NX_EDGE_DP);
+	cachedFitShare = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).small_screen ? ARTBG_FIT_BOX_W_SHARE_SMALL
+																						: ARTBG_FIT_BOX_W_SHARE;
 
 	bgQueue.mutex = SDL_CreateMutex();
 	bgQueue.cond = SDL_CreateCond();

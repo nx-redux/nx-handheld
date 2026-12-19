@@ -172,10 +172,12 @@ typedef struct GFX_Fonts {
 	TTF_Font* xlarge; // extra large heading
 	TTF_Font* title;  // title / heading
 	TTF_Font* large;  // menu
-	TTF_Font* medium; // single char button label
-	TTF_Font* small;  // button hint
-	TTF_Font* tiny;	  // multi char button label
+	TTF_Font* medium; // body text (the apps' list rows)
+	TTF_Font* small;  // secondary text, option labels
+	TTF_Font* tiny;	  // captions, option values
 	TTF_Font* micro;  // icon overlay text
+	TTF_Font* hint;	  // a button hint's label (HINT_LABEL_DP)
+	TTF_Font* badge;  // the letters on a hint's drawn disc or pill (HINT_BADGE_DP)
 } GFX_Fonts;
 extern GFX_Fonts font;
 extern GFX_Fonts font_ar; // secondary Arabic font (MiSans Arabic), same sizes
@@ -298,7 +300,7 @@ void GFX_setScreen(SDL_Surface* s);								   // refresh the cached screen after
 #define GFX_animateSlidePages PLAT_animateSlidePages
 #define GFX_textShouldScroll PLAT_textShouldScroll			 // (TTF_Font* font, const char* in_name,int max_width, SDL_mutex* fontMutex);
 #define GFX_resetScrollText PLAT_resetScrollText			 // (void);
-#define GFX_scrollTextTexture PLAT_scrollTextTexture		 // (TTF_Font* font, const char* in_name,int x, int y, int w, int h, SDL_Color color, float transparency, SDL_mutex* fontMutex);
+#define GFX_scrollTextTexture PLAT_scrollTextTexture		 // (TTF_Font* font, const char* in_name,int x, int y, int w, int h, SDL_Color color, float transparency, bool rtl, SDL_mutex* fontMutex, const SDL_Rect* clip, bool clear_ground);
 #define GFX_flipHidden PLAT_flipHidden						 //(void)
 #define GFX_GL_screenCapture PLAT_GL_screenCapture			 //(void)
 #define GFX_GL_screenCaptureClean PLAT_GL_screenCaptureClean //(void)
@@ -409,11 +411,6 @@ void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y);
 // A button hint (glyph + label) at the UI scale: the button hint bar's.
 int GFX_getButtonWidth(char* hint, char* button);
 void GFX_blitButton(char* hint, char* button, SDL_Surface* dst, SDL_Rect* dst_rect);
-// A button hint with its glyph's shape alone (the art's name left off) shrunk to glyph_h px (never grown; a button with
-// no glyph art at the standard size),
-// from x: the label's line box centred on cy, a shrunk glyph standing on its baseline (glyph_h its capitals' height:
-// level with them). Returns its width; dst NULL only measures.
-int GFX_blitButtonScaled(char* hint, char* button, SDL_Surface* dst, int x, int cy, int glyph_h);
 // "Button layout" (Settings > System), read once per process at first poll.
 int PAD_layoutIsXbox(void);
 // Display label for a logical face/chord label ("A", "MENU+X", ...): the
@@ -782,8 +779,11 @@ void PLAT_scrollTextTexture(
 	int w, int h, // Clipping width and height
 	SDL_Color color,
 	float transparency,
-	bool rtl,			 // true: scroll right-to-left (Arabic), right-aligned start
-	SDL_mutex* fontMutex // Mutex for thread-safe font access (can be NULL)
+	bool rtl,			  // true: scroll right-to-left (Arabic), right-aligned start
+	SDL_mutex* fontMutex, // Mutex for thread-safe font access (can be NULL)
+	const SDL_Rect* clip, // the strip (its accent ground included) kept inside it, e.g. a pill shorter than the
+						  // font's line (NULL: none)
+	bool clear_ground	  // the strip's ground clear (the text alone over what is under it) instead of the accent's
 );
 void PLAT_vsync(int remaining);
 scaler_t PLAT_getScaler(GFX_Renderer* renderer);
@@ -818,11 +818,11 @@ void PLAT_spriteAddTinted(SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect*
 // The scroll fade over a list's own sprites (the launcher lists' "more this way" cue, ui_scroll_fade.h): the sprites
 // added over the screen between Begin and End fade out toward the outer edge of either band, rows top_y .. top_y +
 // top_h toward top_y and bottom_y - bottom_h .. bottom_y toward bottom_y (screen px; a band 0 tall is none), at
-// UI_scrollFadeKeep's alpha (strong: ease-in), as a DstIn mask over them would: they fade into whatever is under
+// UI_scrollFadeKeep's alpha on curve (a UIFadeCurve), as a DstIn mask over them would: they fade into whatever is under
 // them. Sprites added before Begin or after End (bars, a transition's band) are drawn as they are. One range a
 // frame, cleared with the sprites.
 void PLAT_spriteFadeBegin(void);
-void PLAT_spriteFadeEnd(int top_y, int top_h, int bottom_y, int bottom_h, bool strong);
+void PLAT_spriteFadeEnd(int top_y, int top_h, int bottom_y, int bottom_h, int curve);
 // Drop tex's sprites from both lists before the next clear: for a sprite the next present must no longer show (a List
 // marquee's held title, once its GPU scroll takes over between full frames).
 void PLAT_spriteRemove(SDL_Texture* tex);

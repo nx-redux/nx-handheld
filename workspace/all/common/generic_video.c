@@ -118,6 +118,7 @@ static struct VID_Context {
 	SDL_Texture* overlay;
 	SDL_Surface* screen;
 	SDL_GLContext gl_context;
+	bool software; // the software renderer (the desktop build's, offscreen): spriteCopy
 
 	GFX_Renderer* blit; // yeesh
 	int width;
@@ -1100,6 +1101,7 @@ SDL_Surface* PLAT_initVideo(void) {
 	SDL_SetRenderDrawBlendMode(vid.renderer, SDL_BLENDMODE_BLEND);
 	SDL_RendererInfo info;
 	SDL_GetRendererInfo(vid.renderer, &info);
+	vid.software = (info.flags & SDL_RENDERER_SOFTWARE) != 0;
 	LOG_info("Current render driver: %s\n", info.name);
 	// print texture formats
 	LOG_info("Supported texture formats:\n");
@@ -1770,7 +1772,7 @@ static int under_count = 0;
 static struct {
 	int from, to;
 	int top_y, top_h, bottom_y, bottom_h;
-	bool strong;
+	int curve; // UIFadeCurve
 } sprite_fade = {0, -1};
 
 void PLAT_spritesClear(void) {
@@ -1784,11 +1786,11 @@ void PLAT_spriteFadeBegin(void) {
 	sprite_fade.to = -1;
 }
 
-void PLAT_spriteFadeEnd(int top_y, int top_h, int bottom_y, int bottom_h, bool strong) {
+void PLAT_spriteFadeEnd(int top_y, int top_h, int bottom_y, int bottom_h, int curve) {
 	sprite_fade.to = sprite_count;
 	sprite_fade.top_y = top_y, sprite_fade.top_h = top_h > 0 ? top_h : 0;
 	sprite_fade.bottom_y = bottom_y, sprite_fade.bottom_h = bottom_h > 0 ? bottom_h : 0;
-	sprite_fade.strong = strong;
+	sprite_fade.curve = curve;
 }
 
 static void spriteAddTo(Sprite* list, int* count, int max, SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect* dst,
@@ -1965,6 +1967,31 @@ void PLAT_textureRefresh(SDL_Surface* s) {
 		SDL_UpdateTexture((SDL_Texture*)s->userdata, NULL, s->pixels, s->pitch);
 }
 
+// One axis of cutting a copy to its visible span [v, v + vl): the source's offset *so and length *sl from the
+// destination's dd and dl (exact on an axis the copy doesn't scale).
+static void cutAxis(int* so, int* sl, int dd, int dl, int v, int vl) {
+	int a = (v - dd) * *sl / dl, b = ((v + vl - dd) * *sl + dl - 1) / dl;
+	*so += a, *sl = b - a;
+}
+
+// A sprite's copy to d, clipped to clip (output px). The software renderer loses a texture for good once it scales a
+// copy its clip cuts (SDL3's SDL_BlitSurfaceClippedScaled offsets the pixels of the texture's surface, which its first
+// blit RLE-encoded: none, and none after), so there a scaled copy is cut to the clip here instead.
+static void spriteCopy(SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect* d, const SDL_Rect* clip) {
+	SDL_Rect s = {0, 0, 0, 0}, v;
+	if (src)
+		s = *src;
+	else
+		SDL_QueryTexture(tex, NULL, NULL, &s.w, &s.h);
+	if (vid.software && (s.w != d->w || s.h != d->h) && SDL_IntersectRect(d, clip, &v) && !SDL_RectEquals(&v, d)) {
+		cutAxis(&s.x, &s.w, d->x, d->w, v.x, v.w);
+		cutAxis(&s.y, &s.h, d->y, d->h, v.y, v.h);
+		SDL_RenderCopy(vid.renderer, tex, &s, &v);
+		return;
+	}
+	SDL_RenderCopy(vid.renderer, tex, src, d);
+}
+
 // One sprite's copy under the scroll fade: its rows (inside clip c, output px) in runs of one alpha, each run's rows
 // clipped out and drawn at the sprite's alpha times what the fade keeps of them (UI_scrollFadeKeep, its band's rows in
 // screen px scaled by sy); a run kept at 0 is skipped. Only the few sprites reaching into a band (an edge row's text,
@@ -1978,9 +2005,9 @@ static void drawSpriteFaded(const Sprite* s, const SDL_Rect* d, const SDL_Rect* 
 		// this row's keep, and how far it runs: to the next band edge outside a band, a px row inside one
 		int keep = 255, run_end = y1;
 		if (th > 0 && y >= ty && y < ty + th)
-			keep = UI_scrollFadeKeep(y - ty, th, sprite_fade.strong), run_end = y + 1;
+			keep = UI_scrollFadeKeep(y - ty, th, (UIFadeCurve)sprite_fade.curve), run_end = y + 1;
 		else if (bh > 0 && y >= by - bh && y < by)
-			keep = UI_scrollFadeKeep(by - 1 - y, bh, sprite_fade.strong), run_end = y + 1;
+			keep = UI_scrollFadeKeep(by - 1 - y, bh, (UIFadeCurve)sprite_fade.curve), run_end = y + 1;
 		else {
 			if (th > 0 && y < ty && ty < run_end)
 				run_end = ty;
@@ -1992,7 +2019,7 @@ static void drawSpriteFaded(const Sprite* s, const SDL_Rect* d, const SDL_Rect* 
 			SDL_Rect r = {c->x, y, c->w, run_end - y};
 			SDL_RenderSetClipRect(vid.renderer, &r);
 			SDL_SetTextureAlphaMod(s->tex, a);
-			SDL_RenderCopy(vid.renderer, s->tex, s->has_src ? &s->src : NULL, d);
+			spriteCopy(s->tex, s->has_src ? &s->src : NULL, d, &r);
 		}
 		y = run_end;
 	}
@@ -2039,7 +2066,7 @@ static void drawSpriteList(const Sprite* list, int count, bool faded) {
 			spriteInFade(&d, s->has_clip ? &c : &whole, sy))
 			drawSpriteFaded(s, &d, s->has_clip ? &c : &whole, sy);
 		else
-			SDL_RenderCopy(vid.renderer, s->tex, s->has_src ? &s->src : NULL, &d);
+			spriteCopy(s->tex, s->has_src ? &s->src : NULL, &d, s->has_clip ? &c : &whole);
 		if (tinted)
 			SDL_SetTextureColorMod(s->tex, 255, 255, 255);
 		if (s->opaque)
@@ -2517,9 +2544,10 @@ void PLAT_scrollTextTexture(
 	int w, int h, // Clipping width and height
 	SDL_Color color,
 	float transparency,
-	bool rtl,			 // true: scroll right-to-left (Arabic), right-aligned start
-	SDL_mutex* fontMutex // Mutex for thread-safe font access (can be NULL)
-) {
+	bool rtl,			  // true: scroll right-to-left (Arabic), right-aligned start
+	SDL_mutex* fontMutex, // Mutex for thread-safe font access (can be NULL)
+	const SDL_Rect* clip, // NULL: none
+	bool clear_ground) {
 	int padding = 30;
 
 	if (transparency < 0.0f)
@@ -2544,7 +2572,11 @@ void PLAT_scrollTextTexture(
 	SDL_Surface* text_surface = SDL_CreateRGBSurfaceWithFormat(0,
 															   single_width * 2 + padding, single_height, 32, SDL_PIXELFORMAT_ARGB8888);
 
-	SDL_FillRect(text_surface, NULL, THEME_COLOR1);
+	SDL_FillRect(text_surface, NULL, clear_ground ? 0 : THEME_COLOR1);
+	// on a clear ground the glyphs are copied as they are: blended onto it, their edges would darken twice once the
+	// strip is blended in turn
+	if (clear_ground)
+		SDL_SetSurfaceBlendMode(singleSur, SDL_BLENDMODE_NONE);
 	SDL_BlitSurface(singleSur, NULL, text_surface, NULL);
 
 	SDL_Rect second = {single_width + padding, 0, single_width, single_height};
@@ -2572,8 +2604,21 @@ void PLAT_scrollTextTexture(
 
 	SDL_Rect src_rect = {text_offset, 0, w, single_height};
 	SDL_Rect dst_rect = {x, y, w, single_height};
+	if (clip) { // the strip's ground may be opaque: cut it to the clip, the source cut alike
+		SDL_Rect cut = {0};
+		if (SDL_IntersectRect(&dst_rect, clip, &cut)) {
+			src_rect.x += cut.x - dst_rect.x;
+			src_rect.y += cut.y - dst_rect.y;
+			src_rect.w = cut.w;
+			src_rect.h = cut.h;
+			dst_rect = cut;
+		} else {
+			dst_rect.w = 0;
+		}
+	}
 
-	SDL_RenderCopy(vid.renderer, full_text_texture, &src_rect, &dst_rect);
+	if (dst_rect.w > 0 && dst_rect.h > 0)
+		SDL_RenderCopy(vid.renderer, full_text_texture, &src_rect, &dst_rect);
 
 	SDL_SetRenderTarget(vid.renderer, NULL);
 	SDL_DestroyTexture(full_text_texture);

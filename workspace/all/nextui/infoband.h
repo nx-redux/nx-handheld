@@ -21,14 +21,6 @@ void InfoBand_draw(int layer);
 // (0 = nothing).
 int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* segs, int n, int x, bool align_right, int y, int max_w,
 						  TTF_Font* font);
-// The same, with the dark shadow only when `shadow` (the Carousel-Vertical's side caption has none, §7).
-int InfoBand_drawSegmentsEx(SDL_Surface* dst, const InfoSeg* segs, int n, int x, bool align_right, int y, int max_w,
-							TTF_Font* font, bool shadow);
-// The width InfoBand_drawSegments would draw for the same arguments (0 = nothing): to centre a line.
-int InfoBand_segmentsWidth(const InfoSeg* segs, int n, int max_w, TTF_Font* font);
-// One separator's width and the trophy's with its gap, in `font`: the row as drawn, for caption_fit.h's measure.
-int InfoBand_separatorWidth(TTF_Font* font);
-int InfoBand_trophyWidth(TTF_Font* font);
 // A rendered text surface with its dark shadow, the glyphs rendered once for both: s blitted black at shadow_a
 // SCALE1(1) right and down (none at 0), then as it is (its own colour and alpha mods) at (x, y). s's mods are left as
 // they were (it may be a shared cached surface); the caller keeps ownership.

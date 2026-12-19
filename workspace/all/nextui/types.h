@@ -93,6 +93,7 @@ typedef struct Directory {
 	int selected;
 	int start;
 	int end;
+	int scroll; // the List's scroll in px while start is the window it implies (ListBody_follow); 0 when new
 	// Unique per Directory_new (never 0): per-list caches key on it, not on the pointer, since a freed
 	// Directory's address is often reused by the next one (a tab switch, openDirectory's stack rebuild).
 	unsigned serial;

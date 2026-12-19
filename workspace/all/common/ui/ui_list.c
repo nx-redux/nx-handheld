@@ -52,6 +52,7 @@ void ScrollText_reset(ScrollTextState* state, const char* text, TTF_Font* font, 
 	state->use_gpu_scroll = use_gpu;
 	state->scroll_active = false;
 	state->needs_scroll = false;
+	state->clear_ground = false;
 
 	if ((state->text_width > max_width) && use_gpu) {
 		int padding = SCALE1(SCROLL_GAP);
@@ -84,6 +85,7 @@ void ScrollText_clear(ScrollTextState* state) {
 	state->text[0] = '\0';
 	state->needs_scroll = false;
 	state->scroll_active = false;
+	state->clear_ground = false;
 }
 
 bool ScrollText_isScrolling(ScrollTextState* state) {
@@ -117,7 +119,9 @@ void ScrollText_animateOnly(ScrollTextState* state) {
 		state->last_color,
 		1.0f,
 		state->rtl,
-		NULL);
+		NULL,
+		state->clip.w > 0 ? &state->clip : NULL,
+		state->clear_ground);
 }
 
 void ScrollText_render(ScrollTextState* state, TTF_Font* font, SDL_Color color,
@@ -165,7 +169,9 @@ void ScrollText_render(ScrollTextState* state, TTF_Font* font, SDL_Color color,
 			color,
 			1.0f,
 			state->rtl,
-			NULL);
+			NULL,
+			state->clip.w > 0 ? &state->clip : NULL,
+			state->clear_ground);
 	} else {
 		GFX_clearLayers(LAYER_SCROLLTEXT);
 
@@ -224,8 +230,8 @@ ListLayout UI_calcListLayoutEx(SDL_Surface* screen, int avail_top, int avail_bot
 	ListLayout layout;
 	layout.avail_top = avail_top >= 0 ? avail_top : UI_pageTitleBandTop();
 	layout.avail_bottom = avail_bottom >= 0 ? avail_bottom : UI_buttonHintIconTop(screen->h);
-	// the pill runs from UI_listPillX() to PADDING short of the right edge (symmetric with the flush-left pill)
-	layout.max_width = screen->w - SCALE1(PADDING) - UI_listEdgeInset() - UI_listPillX();
+	// the pill runs from UI_listPillX() to as far short of the right edge, its text ending on the side margin there too
+	layout.max_width = screen->w - UI_listEdgeInset() - UI_listPillX();
 	layout.item_h = row_h;
 	layout.titled = true;
 	UI_listLayoutSetRowHeight(&layout, row_h, rows_wanted);
@@ -245,14 +251,15 @@ void UI_listLayoutSetRowHeight(ListLayout* layout, int row_h, int rows_wanted) {
 	layout->strip = b.strip;
 }
 
-// The pill's end off the screen's sides: none on the Bricks (the pill's edge on the screen's), 6 dp on the Smart Pros,
-// whose panel edge clips a pill's end flush with it.
+// The pill's end off the screen's sides: the side margin less the pill's padding (about 6 dp on every device), so a
+// pill clears the screen's frame on both sides.
 int UI_listEdgeInset(void) {
-	return UIScale_deviceIndex(UI_DEVICE_NAME) == UI_DEVICE_SMARTPRO ? NX_DP(6) : 0;
+	return UI_listPillX();
 }
 
+// The screen's side margin (nx_edge.h): a row's text starts where the main menu's tab words and tiles do.
 int UI_listTextX(void) {
-	return UI_listEdgeInset() + SCALE1(BUTTON_PADDING); // the pill's padding in from its edge
+	return NX_DP(NX_EDGE_DP);
 }
 
 int UI_listPillXFor(int text_x) {
@@ -295,17 +302,52 @@ bool UI_listItemBgSprites(const SDL_Rect* rect, const SDL_Rect* clip) {
 	return GFX_pillSprites(ASSET_WHITE_PILL, rect, accentPill(), clip);
 }
 
-// A cached text surface as a sprite at (x, y), cut at max_w px and clipped to clip (NULL: none). False when the text
-// isn't cacheable (the caller draws it the software way).
+// The frame's List rows (UI_listRowsBegin .. UI_listRowsEnd): the body's clip and the unlit names' ink.
+static struct {
+	bool on;
+	bool has_area;
+	SDL_Rect area;
+	Uint8 alpha;
+} rows_look;
+
+void UI_listRowsBegin(const SDL_Rect* area, Uint8 unlit_alpha) {
+	rows_look.on = true;
+	rows_look.has_area = area != NULL;
+	if (area)
+		rows_look.area = *area;
+	rows_look.alpha = unlit_alpha;
+}
+
+void UI_listRowsEnd(void) {
+	rows_look.on = false;
+}
+
+// A row's text alpha: full on the lit row and outside the rows' scope.
+static Uint8 rowsAlpha(bool selected) {
+	return rows_look.on && !selected ? rows_look.alpha : 255;
+}
+
+// clip narrowed to the rows' body (a row partly past it), into *out. False when nothing of it is left.
+static bool rowsClip(const SDL_Rect* clip, SDL_Rect* out) {
+	if (!rows_look.on || !rows_look.has_area) {
+		*out = *clip;
+		return true;
+	}
+	return SDL_IntersectRect(clip, &rows_look.area, out);
+}
+
+// A cached text surface as a sprite at (x, y), cut at max_w px and clipped to clip, in the rows' look (a lit row at
+// full ink). False when the text isn't cacheable (the caller draws it the software way).
 static bool textSprite(TTF_Font* font, const char* text, SDL_Color color, int x, int y, int max_w, const SDL_Rect* clip,
-					   int* drawn_w) {
+					   bool selected, int* drawn_w) {
 	SDL_Surface* surf = GFX_getCachedText(font, text, color);
 	SDL_Texture* tex = surf ? PLAT_textureForSurface(surf) : NULL;
 	if (!tex)
 		return false;
 	int w = surf->w > max_w ? max_w : surf->w;
-	if (w > 0)
-		PLAT_spriteAdd(tex, &(SDL_Rect){0, 0, w, surf->h}, &(SDL_Rect){x, y, w, surf->h}, 255, clip);
+	SDL_Rect cut;
+	if (w > 0 && rowsClip(clip, &cut))
+		PLAT_spriteAdd(tex, &(SDL_Rect){0, 0, w, surf->h}, &(SDL_Rect){x, y, w, surf->h}, rowsAlpha(selected), &cut);
 	if (drawn_w)
 		*drawn_w = surf->w;
 	return true;
@@ -316,7 +358,7 @@ bool UI_listItemTextSprite(const char* text, TTF_Font* font, int text_x, int tex
 	if (!text || !text[0])
 		return true;
 	SDL_Rect clip = {text_x, text_y, max_text_width, TTF_FontHeight(font)};
-	return textSprite(font, text, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, NULL);
+	return textSprite(font, text, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, selected, NULL);
 }
 
 bool UI_listItemTextFits(const char* text, TTF_Font* font, int max_text_width, bool selected) {
@@ -331,11 +373,12 @@ bool UI_listItemTextDimSuffixSprite(const char* name, const char* suffix, TTF_Fo
 	SDL_Rect clip = {text_x, text_y, max_text_width, TTF_FontHeight(font)};
 	int name_w = 0;
 	if (name && name[0] &&
-		!textSprite(font, name, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, &name_w))
+		!textSprite(font, name, UI_getListTextColor(selected), text_x, text_y, max_text_width, &clip, selected,
+					&name_w))
 		return false;
 	if (suffix && suffix[0] && name_w < max_text_width)
 		return textSprite(font, suffix, COLOR_DARK_TEXT, text_x + name_w, text_y, max_text_width - name_w, &clip,
-						  NULL);
+						  selected, NULL);
 	return true;
 }
 
@@ -371,9 +414,9 @@ SDL_Texture* UI_listItemMarqueeHoldSprite(const ScrollTextState* state, TTF_Font
 	int w = surf->w > max_w ? max_w : surf->w;
 	// as ScrollText_render's hold: an overflowing RTL title shows its right edge (the start of the Arabic)
 	int src_x = (state->rtl && surf->w > max_w) ? surf->w - max_w : 0;
-	if (w > 0)
-		PLAT_spriteAdd(tex, &(SDL_Rect){src_x, 0, w, surf->h}, &(SDL_Rect){text_x, text_y, w, surf->h}, 255,
-					   &(SDL_Rect){text_x, text_y, max_w, TTF_FontHeight(font)});
+	SDL_Rect cut;
+	if (w > 0 && rowsClip(&(SDL_Rect){text_x, text_y, max_w, TTF_FontHeight(font)}, &cut))
+		PLAT_spriteAdd(tex, &(SDL_Rect){src_x, 0, w, surf->h}, &(SDL_Rect){text_x, text_y, w, surf->h}, 255, &cut);
 	return tex;
 }
 
@@ -455,7 +498,10 @@ void UI_renderListItemText(SDL_Surface* screen, ScrollTextState* scroll_state,
 		}
 		if (text_surf) {
 			SDL_Rect src = {0, 0, text_surf->w > max_text_width ? max_text_width : text_surf->w, text_surf->h};
+			// an unlit row of the frame's List: the cached surface is shared, so its alpha goes back after
+			SDL_SetSurfaceAlphaMod(text_surf, rowsAlpha(selected));
 			SDL_BlitSurface(text_surf, &src, screen, &(SDL_Rect){text_x, text_y, 0, 0});
+			SDL_SetSurfaceAlphaMod(text_surf, 255);
 			if (owned)
 				SDL_FreeSurface(text_surf);
 		}
@@ -482,9 +528,12 @@ void UI_renderListItemTextDimSuffix(SDL_Surface* screen,
 		name_surf = GFX_renderText(font, name, name_color);
 		name_owned = true;
 	}
+	Uint8 alpha = rowsAlpha(selected); // an unlit row of the frame's List; the cached surfaces are shared: put back
 	if (name_surf) {
 		SDL_Rect src = {0, 0, name_surf->w > max_text_width ? max_text_width : name_surf->w, name_surf->h};
+		SDL_SetSurfaceAlphaMod(name_surf, alpha);
 		SDL_BlitSurface(name_surf, &src, screen, &(SDL_Rect){text_x, text_y, 0, 0});
+		SDL_SetSurfaceAlphaMod(name_surf, 255);
 		name_w = name_surf->w;
 		if (name_owned)
 			SDL_FreeSurface(name_surf);
@@ -502,7 +551,9 @@ void UI_renderListItemTextDimSuffix(SDL_Surface* screen,
 		if (suffix_surf) {
 			int avail = max_text_width - name_w;
 			SDL_Rect src = {0, 0, suffix_surf->w > avail ? avail : suffix_surf->w, suffix_surf->h};
+			SDL_SetSurfaceAlphaMod(suffix_surf, alpha);
 			SDL_BlitSurface(suffix_surf, &src, screen, &(SDL_Rect){text_x + name_w, text_y, 0, 0});
+			SDL_SetSurfaceAlphaMod(suffix_surf, 255);
 			if (suffix_owned)
 				SDL_FreeSurface(suffix_surf);
 		}
@@ -650,7 +701,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	if (layout->titled && desc_h > 0 && block.rows < rows_needed) {
 		// Rather than scroll a page that only misses the full description area, let the area shrink to the
 		// lines its descriptions really take.
-		int lines = 0, desc_max_w = hw - SCALE1(PADDING * 2);
+		int lines = 0, desc_max_w = hw - 2 * UI_listTextX();
 		for (int i = 0; i < count && lines < 2; i++) {
 			const char* d = items[i].desc;
 			if (!d || !d[0])
@@ -694,10 +745,9 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 
 		// Custom draw override
 		if (item->custom_draw) {
-			// x is the pill edge (the text sits SCALE1(BUTTON_PADDING) in); the row still ends PADDING short of
-			// the right edge
+			// x is the pill edge (the text sits SCALE1(BUTTON_PADDING) in); the row ends as far in from the right
 			int x = UI_listPillX();
-			item->custom_draw(screen, item->custom_draw_ctx, x, item_y, hw - SCALE1(PADDING) - x, layout->item_h,
+			item->custom_draw(screen, item->custom_draw_ctx, x, item_y, hw - UI_listEdgeInset() - x, layout->item_h,
 							  sel);
 			continue;
 		}
@@ -740,7 +790,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 		if (area_y < layout->avail_bottom - desc_h)
 			area_y = layout->avail_bottom - desc_h;
 		int area_b = UI_buttonHintBarTop(screen->h);
-		int desc_max_w = hw - SCALE1(PADDING * 2);
+		int desc_max_w = hw - 2 * UI_listTextX();
 		int line_h = TTF_FontHeight(font.tiny);
 
 		char wrapped[256];
@@ -804,7 +854,8 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 	TTF_Font* f = font.small;
 
 	int pill_h = layout->item_h;
-	// The label starts on the list inset (14 dp), the pill edge 14 dp left of it, like every other list row
+	// The label starts on the side margin (nx_edge.h NX_EDGE_DP), the pill edge 14 dp left of it, like every other
+	// list row
 	int pill_x = UI_listPillX();
 	int text_x = UI_listTextX();
 	int label_pad = text_x - pill_x;
@@ -822,11 +873,12 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 		if (swatch_color >= 0)
 			val_reserve += SCALE1(FONT_TINY) + SCALE1(4);
 	}
-	// The label pill ends label_pad right of the text: it stays clear of the row's end, or a gap left of the
-	// value (which sits SETTINGS_ROW_PADDING in from the row's end).
-	int label_right = hw - SCALE1(PADDING);
-	if (value)
-		label_right -= SCALE1(SETTINGS_ROW_PADDING) + val_reserve;
+	// The row's pill ends as far in from the right as it starts from the left, its value ending on the side margin
+	// as the label starts on it. The label pill ends label_pad right of the text: clear of the row's end, or a gap
+	// left of the value.
+	int row_end = hw - UI_listEdgeInset();
+	int value_right = hw - text_x;
+	int label_right = value ? value_right - val_reserve : row_end;
 	int label_max_w = label_right - text_x - label_pad;
 	if (label_max_w < 0)
 		label_max_w = 0;
@@ -845,7 +897,7 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 		if (value) {
 			// 2-layer: full-width THEME_COLOR2 + label-width accent, both true capsules (GFX_blitPillColor: half-circle
 			// ends at the row's height, which the button art's corners only gave at whole scales)
-			int row_width = hw - SCALE1(PADDING) - pill_x;
+			int row_width = row_end - pill_x;
 			SDL_Rect row_rect = {pill_x, y, row_width, pill_h};
 			GFX_blitPillColor(ASSET_BUTTON, screen, &row_rect, THEME_COLOR2, RGB_WHITE);
 
@@ -860,7 +912,7 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 			}
 
 			// Value with arrows, right-aligned, white text
-			int value_x = hw - SCALE1(PADDING) - SCALE1(SETTINGS_ROW_PADDING);
+			int value_x = value_right;
 			int val_text_y = y + (pill_h - TTF_FontHeight(font.tiny)) / 2;
 
 			// Color swatch
@@ -907,7 +959,7 @@ int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
 		}
 
 		if (value) {
-			int value_x = hw - SCALE1(PADDING) - SCALE1(SETTINGS_ROW_PADDING);
+			int value_x = value_right;
 			int val_text_y = y + (pill_h - TTF_FontHeight(font.tiny)) / 2;
 
 			// Color swatch
@@ -1223,8 +1275,8 @@ ListItemRichPos UI_renderListItemPillRich(SDL_Surface* screen, ListLayout* layou
 	int item_h = layout->item_h > SCALE1(PILL_SIZE) ? layout->item_h : SCALE1(PILL_SIZE) * 3 / 2;
 	int img_padding = SCALE1(4);
 
-	// With an image (LIST-LAYOUT §10.2 rich rows): the thumbnail's left edge on the list text start (14 dp, the
-	// title's x) and the capsule 4 dp left of it; without one the pill keeps the list's pill edge.
+	// With an image (rich rows): the thumbnail's left edge on the side margin (nx_edge.h NX_EDGE_DP,
+	// the title's x) and the capsule 4 dp left of it; without one the pill keeps the list's pill edge.
 	int capsule_x = UI_listPillX();
 	int image_area_w;
 	if (has_image) {
@@ -1317,7 +1369,7 @@ RichRowPos UI_renderRichRow(SDL_Surface* screen, const ListLayout* layout, const
 	}
 
 	// the capsule hugs the longer line, its text ending half a row before the right end
-	int max_w = screen->w - SCALE1(PADDING) - pos.capsule_x;
+	int max_w = screen->w - UI_listEdgeInset() - pos.capsule_x;
 	pos.capsule_w = (pos.text_x - pos.capsule_x) + content_w + row_h / 2;
 	if (pos.capsule_w > max_w)
 		pos.capsule_w = max_w;

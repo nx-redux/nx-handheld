@@ -105,7 +105,8 @@ void ScrollFade_end(SDL_Surface* dst, bool top, bool bottom) {
 		return;
 	begun = false;
 	if (cur.sprites) {
-		PLAT_spriteFadeEnd(cur.top_y, top ? cur.top_h : 0, cur.bottom_y, bottom ? cur.bottom_h : 0, cur.strong);
+		PLAT_spriteFadeEnd(cur.top_y, top ? cur.top_h : 0, cur.bottom_y, bottom ? cur.bottom_h : 0,
+						   cur.strong ? UI_FADE_EASE_IN : UI_FADE_LINEAR);
 		return;
 	}
 	if (SDL_MUSTLOCK(dst) && SDL_LockSurface(dst) != 0)
@@ -117,7 +118,8 @@ void ScrollFade_end(SDL_Surface* dst, bool top, bool bottom) {
 		int edge = i == 0 ? cur.top_y : cur.bottom_y - 1; // the band's outermost row
 		for (int y = 0; y < band[i].h; y++) {
 			int sy = band[i].y + y;
-			int keep = on ? UI_scrollFadeKeep(i == 0 ? sy - edge : edge - sy, h, cur.strong) : 255;
+			int keep = on ? UI_scrollFadeKeep(i == 0 ? sy - edge : edge - sy, h, cur.strong ? UI_FADE_EASE_IN : UI_FADE_LINEAR)
+						  : 255;
 			compositeRow((Uint32*)((Uint8*)dst->pixels + sy * dst->pitch), saved[i] + (size_t)y * band[i].w,
 						 band[i].w, keep, ashift);
 		}

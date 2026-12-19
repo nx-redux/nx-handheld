@@ -56,6 +56,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_menutabs_model
 /tmp/nx_test_menutabs_model
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_games_sort ../../nextui/games_sort.c test_games_sort.c
 /tmp/nx_test_games_sort
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_artbg_fit test_artbg_fit.c -lm
+/tmp/nx_test_artbg_fit
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_list_title ../../nextui/list_title.c test_list_title.c
 /tmp/nx_test_list_title
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_menu_items_model ../../nextui/menu_items_model.c test_menu_items_model.c
@@ -66,6 +68,18 @@ cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -
 /tmp/nx_test_nextui_types
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_window ../../nextui/list_window.c test_list_window.c
 /tmp/nx_test_list_window
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_body ../../nextui/list_body.c test_list_body.c
+/tmp/nx_test_list_body
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_minimal_body ../../nextui/minimal_body.c test_minimal_body.c -lm
+/tmp/nx_test_minimal_body
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_carousel_place ../../nextui/carousel_place.c test_carousel_place.c -lm
+/tmp/nx_test_carousel_place
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_cutout_place ../../nextui/cutout_place.c ../../nextui/carousel_place.c test_cutout_place.c -lm
+/tmp/nx_test_cutout_place
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_carousel_row ../../nextui/carousel_row.c ../../nextui/carousel_place.c ../../nextui/cutout_place.c test_carousel_row.c -lm
+/tmp/nx_test_carousel_row
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_carousel_caption ../../nextui/carousel_caption.c ../../nextui/gameinfo_text.c test_carousel_caption.c
+/tmp/nx_test_carousel_caption
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_trigger_jump test_trigger_jump.c
 /tmp/nx_test_trigger_jump
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_scroll_fade test_scroll_fade.c
@@ -92,17 +106,27 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_collname ../..
 /tmp/nx_test_collname
 sh test_launcher_logs_path.sh
 sh test_nx_launch_opts.sh
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_layout ../../nextui/home_layout.c test_home_layout.c -lm
-/tmp/nx_test_home_layout
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_carousel_layout ../../nextui/home_carousel_layout.c ../../nextui/row_model.c test_home_carousel_layout.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_home_carousel_layout ../../nextui/home_carousel_layout.c test_home_carousel_layout.c
 /tmp/nx_test_home_carousel_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_list_layout ../../nextui/home_list_layout.c test_home_list_layout.c
 /tmp/nx_test_home_list_layout
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_bar ../../nextui/home_bar.c test_home_bar.c
+/tmp/nx_test_home_bar
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_home_grid ../../nextui/home_grid.c test_home_grid.c -lm
+/tmp/nx_test_home_grid
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_game_grid ../../nextui/game_grid.c ../../nextui/home_grid.c ../../nextui/gameinfo_text.c test_game_grid.c -lm
+/tmp/nx_test_game_grid
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_name ../../nextui/home_name.c ../../nextui/gameinfo_text.c test_home_name.c
+/tmp/nx_test_home_name
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_homeart_model ../../nextui/homeart_model.c test_homeart_model.c
 /tmp/nx_test_homeart_model
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_stats_model ../../nextui/home_stats_model.c test_home_stats_model.c
 /tmp/nx_test_home_stats_model
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_strip ../../nextui/home_strip.c ../../nextui/gameinfo_text.c test_home_strip.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_home_shelves_model ../../nextui/home_shelves_model.c test_home_shelves_model.c
+/tmp/nx_test_home_shelves_model
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_play_cands ../../nextui/play_cands.c test_play_cands.c
+/tmp/nx_test_play_cands
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_home_strip ../../nextui/home_strip.c test_home_strip.c
 /tmp/nx_test_home_strip
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_grid_layout ../../nextui/grid_layout.c ../../nextui/row_model.c test_grid_layout.c -lm
 /tmp/nx_test_grid_layout
@@ -112,10 +136,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_area_scale ../
 /tmp/nx_test_area_scale
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_placeholder_art ../../nextui/placeholder_art.c test_placeholder_art.c -lm
 /tmp/nx_test_placeholder_art
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_stack_model ../../nextui/stack_model.c ../../nextui/row_model.c test_stack_model.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_stack_model ../../nextui/stack_model.c ../../nextui/carousel_place.c ../../nextui/cutout_place.c test_stack_model.c -lm
 /tmp/nx_test_stack_model
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I../ui -o /tmp/nx_test_caption_fit ../../nextui/caption_fit.c ../../nextui/infoband_layout.c test_caption_fit.c
-/tmp/nx_test_caption_fit
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_menustyle test_menustyle.c
 /tmp/nx_test_menustyle
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I../ui -o /tmp/nx_test_menu_transition ../../nextui/menu_transition.c ../ui/ui_ease.c test_menu_transition.c -lm

@@ -88,10 +88,6 @@ int GridLayout_index(const GridLayout* g, int col, int row) {
 	return i < g->n ? i : -1;
 }
 
-int GridLayout_rowCount(const GridLayout* g) {
-	return g->nrows;
-}
-
 float GridLayout_offsetFor(const GridLayout* g, int row, float current) {
 	if (!g->sliding)
 		return 0;
@@ -196,10 +192,6 @@ float GridLayout_tileK(const GridLayout* g) {
 
 float GridLayout_countSp(float spec_sp, float tile_k) {
 	return maxf(GRID_COUNT_MIN_SP, spec_sp * tile_k);
-}
-
-float GridLayout_logoCountY(float tile_y, float tile_h, float drawn_h, float gap) {
-	return tile_y + tile_h / 2 + drawn_h / 2 + gap;
 }
 
 void GridLayout_logoBlock(float tile_y, float tile_h, float logo_h, float gap, float count_h, float* logo_y,

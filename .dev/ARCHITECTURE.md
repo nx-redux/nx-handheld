@@ -121,9 +121,9 @@ brightness directly is futile: the next app launch re-applies
 
 ## RetroAchievements
 
-Everything is **softcore, online and offline** — hardcore was removed
-deliberately (unapproved emulators are softcore-locked server-side and
-hardcore use risks account flags); don't reintroduce a toggle. Offline play
+Everything is **softcore, online and offline** — unapproved emulators are
+softcore-locked server-side and hardcore use risks account flags, so there is no
+hardcore toggle. Offline play
 goes through the server-call interception shim `common/ra_offline.{c,h}`
 (host-testable, `common/tests/`), which caches rc_client responses by POST
 `r=` param and journals unlocks to `pending/unlocks.jsonl` with a

@@ -15,7 +15,8 @@ typedef int (*TextWrap_measureFn)(void* ctx, const char* utf8);
 #define TEXT_WRAP_LINE_MAX 512
 
 // Copy in_name into out_name (out_size bytes), then shorten it with a trailing
-// "..." until it measures <= max_width (padding is added to every measurement).
+// "..." (spaces before it dropped) until it measures <= max_width (padding is
+// added to every measurement).
 // Returns the final width including padding.
 static int TextWrap_truncate(TextWrap_measureFn measure, void* ctx, const char* in_name, char* out_name,
 							 size_t out_size, int max_width, int padding) {
@@ -52,6 +53,9 @@ static int TextWrap_truncate(TextWrap_measureFn measure, void* ctx, const char* 
 			body--;
 		}
 		while (body > 0 && (out_name[body] & 0xC0) == 0x80)
+			body--;
+		// no space before the dots ("Return of..." not "Return of ..."): the kept text only gets narrower
+		while (body > 0 && out_name[body - 1] == ' ')
 			body--;
 		memcpy(&out_name[body], "...", 4);
 		text_width = measure(ctx, out_name) + padding;

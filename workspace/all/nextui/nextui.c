@@ -18,6 +18,7 @@
 #include "collcount.h"
 #include "gameinfo.h"
 #include "list_title.h"
+#include "home_shelves.h"
 #include "home_stats.h"
 #include "gamelist.h"
 #include "layoutpanel.h"
@@ -39,6 +40,7 @@
 #include "ui_fade.h"
 #include "ui_listview.h"
 #include "recents.h"
+#include "carousel_picture.h"
 #include "rowview.h"
 #include "artloader.h"
 #include "types.h"
@@ -98,6 +100,8 @@ static bool list_clear_last = false;
 // dialog) drew over the screen, which voids both of the above.
 static unsigned last_frame_flip = 0;
 static SDL_Rect list_row_last; // that frame's marquee row in the body (h 0: none)
+// A Carousel's top-row fade, the strip drawn (it eases with the rows' ground, so not the shared fade cache's)
+static SDL_Surface* carousel_fade = NULL;
 
 static void Menu_quit(void) {
 	Recents_quit();
@@ -107,6 +111,8 @@ static void Menu_quit(void) {
 
 	InfoBand_quit();
 	ScrollFade_quit();
+	GFX_freeSurfaceAndTexture(carousel_fade);
+	carousel_fade = NULL;
 	UI_fadeCacheClear();
 	ArtLoader_quit(); // the worker first: it decodes into surfaces the caches below would otherwise never see freed
 	MenuArt_quit();
@@ -187,15 +193,24 @@ static SDL_Surface* cropBelowMenuBar(SDL_Surface* src, int bar_h) {
 	return out;
 }
 
-// A game list's title (LIST-LAYOUT §10.1): its own name, with no tab or console prefix, less the sorting prefix, into
-// out, and the selection's place ("  3 / 15") into count, drawn as the title's suffix, which the bar never cuts (a long
-// name is cut instead). Layouts > Games > PAGE TITLE: Name, Count (GameList_titleParts): the count alone is the title
-// itself; both hidden leave "" (no title).
+// A pushed list's top-bar title: a console's game list name follows Games > PAGE TITLE: Console, any other pushed
+// list's name follows Top row > Tab name; the selection's place ("  3 / 15") follows Games > PAGE TITLE: Count (or
+// Tools > PAGE TITLE: Count for a pushed Tools tab; none for pushed Consoles/Collections). Both hidden leave "" (no
+// title).
 static const char* listTitle(char* out, size_t size, char* count, size_t count_size) {
+	bool is_console = top && top->path && prefixMatch(ROMS_PATH, top->path) && !exactMatch(ROMS_PATH, top->path);
+	bool is_tools = top && top->path && exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_TOOLS));
+	bool is_tab_no_count = top && top->path &&
+						   (exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_CONSOLES)) ||
+							exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_COLLECTIONS)));
+	bool show_name = is_console ? CFG_getTitleConsole() : CFG_getTabName();
+	bool show_count = is_tab_no_count ? false
+					  : is_tools	  ? CFG_getTitlePageCount(TITLE_PAGE_TOOLS)
+									  : CFG_getTitlePageCount(TITLE_PAGE_GAMES);
 	char* name = top->name;
 	trimSortingMeta(&name);
-	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count,
-						CFG_getTitleName(), CFG_getTitleCount());
+	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count, show_name,
+						show_count);
 	if (!out[0] && count[0]) {
 		snprintf(out, size, "%s", count);
 		count[0] = '\0';
@@ -268,6 +283,7 @@ int main(int argc, char* argv[]) {
 	initImageLoaderPool();
 	GameInfo_init();
 	HomeStats_init();
+	HomeShelves_init();
 	CollCount_init();
 	Menu_init();
 	// Launch Options' Launch: the pak script left a ROM to start. This needs Menu_init (Recents, the tabs and
@@ -393,10 +409,12 @@ int main(int argc, char* argv[]) {
 		// A collection's game count finished on its worker
 		if (CollCount_checkAsyncLoaded())
 			dirty = true;
-		// Home: a picture finished loading, or the stats card's numbers arrived
+		// Home: a picture finished loading, the stats card's numbers or the shelves' games arrived
 		if (HomeArt_checkAsyncLoaded())
 			dirty = true;
 		if (HomeStats_checkAsyncLoaded())
+			dirty = true;
+		if (HomeShelves_checkAsyncLoaded())
 			dirty = true;
 
 		int gsanimdir = ANIM_NONE;
@@ -471,9 +489,9 @@ int main(int argc, char* argv[]) {
 				if (tmpOldScreen)
 					SDL_SetSurfaceBlendMode(tmpOldScreen, SDL_BLENDMODE_BLEND);
 			}
-			// the GPU sprites are this frame's to add (the Consoles carousel, a game list's Grid, Carousel and Backdrop:
-			// RowView_beginSprites), those under the screen too (the Backdrop picture); a frame that adds none leaves
-			// none. After the capture above: the outgoing frame keeps its sprites.
+			// the GPU sprites are this frame's to add (Consoles/Collections Grid, Carousels, Minimal: RowView_beginSprites;
+			// Home, game lists and Tools Grid are software frames), those under the screen too (the Backdrop picture); a
+			// frame that adds none leaves none. After the capture above: the outgoing frame keeps its sprites.
 			PLAT_spritesClear();
 
 			if (lastScreen == SCREEN_GAME || lastScreen == SCREEN_OFF) {
@@ -495,14 +513,15 @@ int main(int argc, char* argv[]) {
 			// a Backdrop game row's picture drawn the software way paints every pixel: no clear under it. After a sprite
 			// frame the screen's body still holds what that frame left there (it drew it nowhere but on the GPU; a
 			// Backdrop's transparent over its picture, else black, and the row refills it when another kind of frame
-			// left it): only the bars' rows need clearing. Only when this frame is a Grid, Carousel or Backdrop one too
-			// (they fill their body themselves): any other (a List, Home's) is drawn over a clear body, or the
-			// sprite frame's black stays in it, over the art under the screen (Home's List back from Consoles).
+			// left it): only the bars' rows need clearing. Only when this frame is the Consoles or Collections Grid, a
+			// Carousel or Backdrop one too (they fill their body themselves): any other (a List, Home's, a game list's or
+			// the Tools tab's Grid) is drawn over a clear body, or the sprite frame's black stays in it, over the art under
+			// the screen (Home's List back from Consoles).
 			bool screen_clear = false; // the whole screen is clear (0,0,0,0) here: the top fade can be written, not blended
 			if (!(drawScreen == SCREEN_GAMELIST && !startgame && RowView_paintsScreen())) {
 				bool body_kept = sprites_last && GFX_flipCount() == last_frame_flip && drawScreen == SCREEN_GAMELIST &&
 								 !startgame &&
-								 (GridView_active() || RowView_active() || MinView_active());
+								 ((GridView_active() && !GridView_homeGrid()) || RowView_active() || MinView_active());
 				if (body_kept && screen->h > 2 * BAR_HEIGHT) {
 					SDL_FillRect(screen, &(SDL_Rect){0, 0, screen->w, BAR_HEIGHT}, 0);
 					SDL_FillRect(screen, &(SDL_Rect){0, screen->h - BAR_HEIGHT, screen->w, BAR_HEIGHT}, 0);
@@ -523,27 +542,60 @@ int main(int argc, char* argv[]) {
 				}
 			}
 
-			// A Backdrop game list's picture: the bottom-most layer, under the band and the bar. With it on screen
-			// the eased top band is skipped and the bar's text gets the dark "over art" shadows. (At the root only on
-			// the Games tab: the other main-menu tabs have no picture.)
-			bool over_art = drawScreen == SCREEN_GAMELIST && !startgame && RowView_renderPicture(screen);
+			// A game list Carousel's or Home Carousel's Backdrop picture: the bottom-most layer, under the top row's fade
+			// and the bar. On a Backdrop page (whatever its selection shows) the fade's top row starts lighter (the
+			// rows' ground, CarPicture_rowAlpha); with the picture on screen the bar's text gets the dark "over art"
+			// shadows. (At the root only on the Games tab and Home: the other main-menu tabs have no picture.) The game
+			// lists' first: Home lets go of the picture only when no game list took it.
+			bool over_art = false;
+			if (drawScreen == SCREEN_GAMELIST && !startgame) {
+				bool list_pic = RowView_renderPicture(screen);
+				bool home_pic = Home_renderPicture(screen);
+				over_art = list_pic || home_pic;
+			}
 
 			// render top menu bar
 			char list_title[MAX_PATH * 2], list_count[32] = "";
 			const char* menu_title;
-			if (currentScreen == SCREEN_GAMESWITCHER)
-				menu_title = sw_list ? "Recent" : NULL; // Full screen draws the game's name itself, larger
-			else if (!CFG_getPageTitle())
-				menu_title = NULL; // Layouts > Top row > Page title: Hide (no title or header); the status icons stay
-			else if (stack->count > 1 && drawScreen == SCREEN_GAMELIST && GridView_headerHidesTitle())
-				menu_title = NULL; // the Grid's header has the selected game's info on the title's line
-			else if (stack->count > 1)
+			if (currentScreen == SCREEN_GAMESWITCHER) {
+				if (sw_list) {
+					Directory* sw = GameSwitcher_listDir();
+					bool show_count = CFG_getTitleCount() && sw && sw->entries && sw->entries->count > 0;
+					if (CFG_getTabName()) {
+						menu_title = "Recent";
+						if (show_count)
+							snprintf(list_count, sizeof(list_count), "  %d / %d", sw->selected + 1, sw->entries->count);
+					} else if (show_count) {
+						snprintf(list_title, sizeof(list_title), "%d / %d", sw->selected + 1, sw->entries->count);
+						menu_title = list_title;
+					} else {
+						menu_title = NULL;
+					}
+				} else {
+					menu_title = NULL; // Full screen draws the game's name itself, larger
+				}
+			} else if (stack->count > 1) {
 				// its name and place, made again every frame (the place follows the selection)
 				menu_title = listTitle(list_title, sizeof(list_title), list_count, sizeof(list_count));
-			else if (MenuTabs_count() <= 1)
-				menu_title = "NX Redux"; // a lone tab draws no row (MenuTabs_renderRow): the bar shows the name instead
-			else
-				menu_title = NULL; // the root: the tab row is in the bottom bar, the top keeps the status icons
+				if (!menu_title[0])
+					menu_title = NULL;
+			} else if (!MenuTabs_rowShown()) {
+				MenuTabId cur_tab = MenuTabs_current();
+				bool show_count = ((cur_tab == MENU_TAB_GAMES && CFG_getTitlePageCount(TITLE_PAGE_GAMES)) ||
+								   (cur_tab == MENU_TAB_TOOLS && CFG_getTitlePageCount(TITLE_PAGE_TOOLS))) &&
+								  top && top->entries && top->entries->count > 0;
+				if (CFG_getTabName()) {
+					menu_title = MenuTabs_label(cur_tab); // one tab, or Tabs hidden: its name in the row's place
+					if (show_count)
+						snprintf(list_count, sizeof(list_count), "  %d / %d", top->selected + 1, top->entries->count);
+				} else if (show_count) {
+					snprintf(list_title, sizeof(list_title), "%d / %d", top->selected + 1, top->entries->count);
+					menu_title = list_title;
+				} else {
+					menu_title = NULL; // clean top row: status icons alone
+				}
+			} else
+				menu_title = NULL; // the root: the tab row takes the title's place
 			int ow;
 			if (currentScreen == SCREEN_GAMELIST || currentScreen == SCREEN_GAMESWITCHER) {
 				// an eased fade from the top edge replaces the bar's flat scrim: over the art, under the text
@@ -551,17 +603,37 @@ int main(int argc, char* argv[]) {
 				int fade_h = drawScreen == SCREEN_GAMESWITCHER
 								 ? GameSwitcher_headerBottom() + NX_DP(64) // 64 dp below the subtitle
 								 : bar_h + NX_DP(48);
-				// Home shows it only while its page is scrolled, under a page title (its List: always, as every List)
-				bool home = drawScreen == SCREEN_GAMELIST && Home_active() && !Home_isList();
-				SDL_Surface* fade = !over_art && (!home || (Home_scrolled() && Home_topRowKept()))
-										? UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true)
-										: NULL;
-				// cached: blit right away. Home draws the part below the strip itself, over its page; a Grid screen
-				// paints its body plain black, so the part below the strip would only be painted over.
-				// Carousel and Backdrop: their body is plain black, or the picture with no fade (over_art), or a sprite
+				// none on Home but its Carousel and List: its Grid (and a game list's or the Tools tab's Grid with any
+				// entries; an empty one keeps the fade over its message) draws its own ground and fade under the top
+				// row, and Home Minimal draws its own body fades (its List: always, as every List)
+				bool home_car = drawScreen == SCREEN_GAMELIST && Home_isCarousel();
+				bool home = drawScreen == SCREEN_GAMELIST && ((Home_active() && !Home_isList() && !home_car) ||
+															  (GridView_homeGrid() && top->entries->count > 0));
+				// a Carousel's fade starts at the rows' ground (CarPicture_rowAlpha: lighter over its Backdrop picture,
+				// so the picture shows through the top row). It eases, so only the strip drawn is made, in a surface of
+				// its own refilled as it changes: the shared fade cache would store a full fade each frame of the ease.
+				bool carousel = drawScreen == SCREEN_GAMELIST && (RowView_active() || home_car);
+				SDL_Surface* fade = NULL;
+				if (carousel) {
+					static float strip_edge = -1.0f;
+					static int strip_fade_h = -1;
+					Uint8 ground = CarPicture_rowAlpha();
+					float edge = ground == UI_MENU_BAR_ALPHA ? 0.9f : ground / 255.0f;
+					if (!carousel_fade || carousel_fade->w != screen->w || strip_edge != edge ||
+						strip_fade_h != fade_h) {
+						UI_easedFadeTop(&carousel_fade, screen->w, fade_h, bar_h, edge, 3.5f);
+						strip_edge = edge;
+						strip_fade_h = fade_h;
+					}
+					fade = carousel_fade;
+				} else if (!home) {
+					fade = UI_easedFadeSurface(screen->w, fade_h, 0.9f, 3.5f, true);
+				}
+				// cached: blit right away. A Grid screen paints its body plain black, so the part below the strip would
+				// only be painted over. Carousel and Backdrop: their body is plain black, or the picture, or a sprite
 				// frame's body that must hold nothing but what the row left there.
-				bool strip_only =
-					home || (drawScreen == SCREEN_GAMELIST && (GridView_active() || RowView_active() || MinView_active()));
+				bool strip_only = drawScreen == SCREEN_GAMELIST &&
+								  (GridView_active() || RowView_active() || MinView_active() || home_car);
 				if (fade && screen_clear && !over_art) // nothing drawn under it yet: the fade's own pixels
 					UI_fillFade(fade, strip_only ? &(SDL_Rect){0, 0, screen->w, bar_h} : NULL, screen, 0, 0);
 				else if (fade)
@@ -571,7 +643,16 @@ int main(int argc, char* argv[]) {
 				int title_x = currentScreen != SCREEN_GAMELIST ? -1
 							  : GameList_listShown()		   ? GameList_textX()
 															   : NX_DP(NX_MENU_GUTTER_DP);
-				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_x, false, over_art);
+				TTF_Font* title_font = drawScreen == SCREEN_GAMELIST ? GameList_titleFont() : NULL;
+				char title_caps[sizeof(list_title)];
+				if (title_font && menu_title) {
+					GameList_titleText(menu_title, title_caps, sizeof(title_caps));
+					menu_title = title_caps;
+				}
+				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_font, title_x, false,
+										over_art);
+				if (currentScreen == SCREEN_GAMELIST && stack->count == 1)
+					MenuTabs_renderRow(screen, ow); // before the capture below: a slide back to a root keeps the tabs
 			} else {
 				ow = UI_renderMenuBar(screen, menu_title);
 			}
@@ -595,9 +676,7 @@ int main(int argc, char* argv[]) {
 			} else {
 				GameSwitcher_readyList(); // the switcher's List: its selection's resume state (a no-op otherwise)
 				GameList_render(screen, lastScreen, show_setting, blackBG);
-				if (stack->count == 1)
-					MenuTabs_renderRow(screen, ow); // the root's tab row in the bottom bar (Layouts > Top row > Tabs)
-				RowView_renderExit(screen);			// B's fade out of a Backdrop game list: the whole frame toward black
+				RowView_renderExit(screen); // B's fade out of a Backdrop game list: the whole frame toward black
 				lastScreen = SCREEN_GAMELIST;
 			}
 
@@ -715,10 +794,11 @@ int main(int argc, char* argv[]) {
 				LayoutPanel_renderNotice(screen);
 			if (!startgame) {								  // dont flip if game gonna start
 				unsigned long work_ms = SDL_GetTicks() - now; // this frame's input and render
-				// The Consoles carousel, a game list's Grid, Carousel or Backdrop drew its pictures as GPU sprites and
-				// nothing into the screen's body: only the bars' rows need uploading. Not on the first such frame (the
-				// texture's body may hold the last screen), nor one whose row filled the body anew (another kind of
-				// sprite frame left it otherwise), nor under a context menu or a transition (both draw over the body).
+				// Consoles/Collections Grid, Carousels or Minimal drew their
+				// pictures as GPU sprites and nothing into the screen's body: only the bars' rows need uploading (a
+				// game list's Grid, as Home's, draws into the screen). Not on the first such frame (the texture's body
+				// may hold the last screen), nor one whose row filled the body anew (another kind of sprite frame left
+				// it otherwise), nor under a context menu or a transition (both draw over the body).
 				bool sprites_now = RowView_takeSpritesUsed() && drawScreen == SCREEN_GAMELIST;
 				bool body_changed = RowView_takeBodyChanged();
 				int bar_ys[2] = {0, screen->h - BAR_HEIGHT}, bar_hs[2] = {BAR_HEIGHT, BAR_HEIGHT};
@@ -875,6 +955,7 @@ int main(int argc, char* argv[]) {
 	// Cleanup worker threads and their synchronization primitives
 	GameInfo_quit();
 	HomeStats_quit();
+	HomeShelves_quit();
 	HomeArt_quit();
 	CollCount_quit(); // writes the count cache when it changed
 	cleanupImageLoaderPool();

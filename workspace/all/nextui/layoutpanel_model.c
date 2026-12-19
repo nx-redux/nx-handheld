@@ -24,14 +24,23 @@ int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** lab
 		if (games)
 			return copyOut(game_list_style_values, game_list_style_labels, COUNT(game_list_style_values), values_out, labels_out);
 		return copyOut(menu_style_values, menu_style_labels, COUNT(menu_style_values), values_out, labels_out);
-	case LP_ROW_ORIENT:
-		if (games)
+	case LP_ROW_ORIENT: // the game lists' and Home's Carousel stand on end at either side
+		if (games || page == LP_PAGE_HOME)
 			return copyOut(orient3_values, orient3_labels, COUNT(orient3_values), values_out, labels_out);
 		return copyOut(orient_values, orient_labels, COUNT(orient_values), values_out, labels_out);
 	case LP_ROW_LIST_ART:
 		return copyOut(list_art_values, list_art_labels, COUNT(list_art_values), values_out, labels_out);
-	case LP_ROW_BACKDROP_ART:
-		return copyOut(backdrop_art_values, backdrop_art_labels, COUNT(backdrop_art_values), values_out, labels_out);
+	case LP_ROW_CAR_ART:
+	case LP_ROW_HOME_CAR_ART:
+		return copyOut(car_art_values, car_art_labels, COUNT(car_art_values), values_out, labels_out);
+	case LP_ROW_BACKDROP:
+	case LP_ROW_HOME_BACKDROP:
+		return copyOut(backdrop_values, backdrop_labels, COUNT(backdrop_values), values_out, labels_out);
+	case LP_ROW_HOME_ART:
+	case LP_ROW_GRID_ART:
+		return copyOut(home_art_values, home_art_labels, COUNT(home_art_values), values_out, labels_out);
+	case LP_ROW_HOME_LIST_ART:
+		return copyOut(list_art_values, list_art_labels, COUNT(list_art_values), values_out, labels_out);
 	}
 	return 0;
 }
@@ -40,21 +49,38 @@ int LayoutPanel_layouts(LPPage page, int* styles_out) {
 	return LayoutPanel_values(page, LP_ROW_LAYOUT, styles_out, NULL);
 }
 
+bool LayoutPanel_hasOrient(LPPage page) {
+	return page != LP_PAGE_COLLECTIONS && page != LP_PAGE_TOOLS;
+}
+
 int LayoutPanel_rows(LPPage page, int style, LPRow* rows_out) {
 	int n = 0;
 	rows_out[n++] = LP_ROW_LAYOUT;
-	if (page == LP_PAGE_HOME) // Home's layouts have no options here
-		return n;
-	if (page == LP_PAGE_GAMELISTS) {
-		if (style == MENU_STYLE_CAROUSEL || style == MENU_STYLE_BACKDROP)
+	if (page == LP_PAGE_HOME) { // Minimal has no option here
+		if (style == HOME_STYLE_GRID)
+			rows_out[n++] = LP_ROW_HOME_ART;
+		if (style == HOME_STYLE_LIST)
+			rows_out[n++] = LP_ROW_HOME_LIST_ART;
+		if (style == HOME_STYLE_CAROUSEL) {
 			rows_out[n++] = LP_ROW_ORIENT;
-		if (style == MENU_STYLE_LIST)
-			rows_out[n++] = LP_ROW_LIST_ART;
-		if (style == MENU_STYLE_BACKDROP)
-			rows_out[n++] = LP_ROW_BACKDROP_ART;
+			rows_out[n++] = LP_ROW_HOME_CAR_ART;
+			rows_out[n++] = LP_ROW_HOME_BACKDROP;
+		}
 		return n;
 	}
-	if (style == MENU_STYLE_CAROUSEL) // a tab's Carousel
+	if (page == LP_PAGE_GAMELISTS) {
+		if (style == MENU_STYLE_CAROUSEL) {
+			rows_out[n++] = LP_ROW_ORIENT;
+			rows_out[n++] = LP_ROW_CAR_ART;
+			rows_out[n++] = LP_ROW_BACKDROP;
+		}
+		if (style == MENU_STYLE_LIST)
+			rows_out[n++] = LP_ROW_LIST_ART;
+		if (style == MENU_STYLE_GRID)
+			rows_out[n++] = LP_ROW_GRID_ART;
+		return n;
+	}
+	if (style == MENU_STYLE_CAROUSEL && LayoutPanel_hasOrient(page)) // a tab's Carousel
 		rows_out[n++] = LP_ROW_ORIENT;
 	return n;
 }
@@ -84,8 +110,16 @@ const char* LayoutPanel_rowLabel(LPRow row) {
 		return "Orientation";
 	case LP_ROW_LIST_ART:
 		return "List art";
-	case LP_ROW_BACKDROP_ART:
-		return "Backdrop art";
+	case LP_ROW_CAR_ART:
+	case LP_ROW_HOME_CAR_ART:
+	case LP_ROW_HOME_ART:
+	case LP_ROW_GRID_ART:
+		return "Art type";
+	case LP_ROW_BACKDROP:
+	case LP_ROW_HOME_BACKDROP:
+		return "Backdrop";
+	case LP_ROW_HOME_LIST_ART:
+		return "List art";
 	}
 	return "";
 }

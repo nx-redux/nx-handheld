@@ -111,11 +111,6 @@ typedef struct {
 // COLLECTIONS->Collections, TOOLS->Tools; RECENTS marks no tab. Pure.
 MenuReloadPlan MenuTabs_reloadPlan(unsigned what);
 
-// Whether the page shown lists games, so its INFO toggles (Layouts > ... > INFO) count: the Game Switcher's List
-// (switcher_list), Home, the Games tab and every game list. look_tab is GameList_lookTab()'s: -1 for a game list (the
-// Games tab included), else the tab whose page it is. The Consoles, Collections and Tools pages (a root, or the list
-// pushed over a tab while that tab is hidden) never: their rows carry no info line. Pure.
-bool MenuTabs_pageListsGames(bool switcher_list, int look_tab);
 // The tab Home's "Pick a game" opens: Consoles while it shows, else Games while that shows, else MENU_TAB_COUNT (none:
 // no A there). Pure.
 MenuTabId MenuTabs_pickGameTab(bool consoles_visible, bool games_visible);

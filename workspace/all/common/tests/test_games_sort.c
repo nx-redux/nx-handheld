@@ -54,11 +54,46 @@ static void labels_split_on_the_last_tag(void) {
 	assert(strcmp(name, "Tet") == 0 && strcmp(tag, "G") == 0);
 }
 
+static const char* row(GameRowsKind kind, const char* label, const char* unique, const char* folder_tag, char* tag) {
+	static char buf[128];
+	return Content_listRowName(kind, label, unique, folder_tag, buf, sizeof(buf), tag, 16);
+}
+
+static void row_names_drop_or_keep_the_tag(void) {
+	char tag[16];
+	// a Games tab row: the name alone, the index's tag dropped
+	assert(strcmp(row(GAME_ROWS_GAMES, "Tetris (GB)", NULL, "", tag), "Tetris") == 0 && tag[0] == '\0');
+	// a region in the name stays the name's: only the index's last tag goes
+	assert(strcmp(row(GAME_ROWS_GAMES, "Tetris (USA) (GB)", NULL, "", tag), "Tetris (USA)") == 0 && !tag[0]);
+	// a Search row: the name, and the tag as its own word when it is the ROM folder's
+	assert(strcmp(row(GAME_ROWS_SEARCH, "Tetris (GB)", NULL, "GB", tag), "Tetris") == 0 && strcmp(tag, "GB") == 0);
+	// a Search row whose last brackets are a region, not the folder's tag: the whole label, no tag
+	assert(strcmp(row(GAME_ROWS_SEARCH, "Tetris (USA)", NULL, "GB", tag), "Tetris (USA)") == 0 && !tag[0]);
+	// an arcade title with brackets (it replaces the index's label): kept whole
+	assert(strcmp(row(GAME_ROWS_SEARCH, "Street Fighter II (World 910522)", NULL, "FBN", tag),
+				  "Street Fighter II (World 910522)") == 0 &&
+		   !tag[0]);
+	// nested parens: the split is at the last " (", so a tag of "v2)" is not the folder's and the label stays whole
+	assert(strcmp(row(GAME_ROWS_SEARCH, "Foo (Hack (v2))", NULL, "GB", tag), "Foo (Hack (v2))") == 0 && !tag[0]);
+	assert(strcmp(row(GAME_ROWS_SEARCH, "Foo (Hack (v2)) (GB)", NULL, "GB", tag), "Foo (Hack (v2))") == 0 &&
+		   strcmp(tag, "GB") == 0);
+	// an untagged Roms folder: the index's tag is the folder's name
+	assert(strcmp(row(GAME_ROWS_SEARCH, "Doom (Ports)", NULL, "Ports", tag), "Doom") == 0 &&
+		   strcmp(tag, "Ports") == 0);
+	// a same-named run's unique label wins as it is, on every list
+	assert(strcmp(row(GAME_ROWS_SEARCH, "Tetris (GB)", "Tetris (Rev 1).gb", "GB", tag), "Tetris (Rev 1).gb") == 0 &&
+		   !tag[0]);
+	assert(strcmp(row(GAME_ROWS_GAMES, "Tetris (GB)", "Tetris (Rev 1).gb", "", tag), "Tetris (Rev 1).gb") == 0);
+	// any other list: the label as it is
+	assert(strcmp(row(GAME_ROWS_OTHER, "Tetris (USA)", NULL, "GB", tag), "Tetris (USA)") == 0 && !tag[0]);
+}
+
 int main(void) {
 	name_is_case_insensitive();
 	tag_breaks_a_tie();
 	equal_is_zero();
 	labels_split_on_the_last_tag();
+	row_names_drop_or_keep_the_tag();
 	printf("test_games_sort: ok\n");
 	return 0;
 }
