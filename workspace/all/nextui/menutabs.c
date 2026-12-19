@@ -26,7 +26,6 @@
 #include "ui_draw.h"
 #include "ui_fade.h"
 #include "ui_list.h"
-#include "ui_menubar.h"
 
 static MenuTabId tabs[MENU_TAB_COUNT];
 static int tab_count = 0;
@@ -501,7 +500,8 @@ MenuTabId MenuTabs_initialTab(const char* last_path) {
 // fit (current tab kept 16 dp clear of the edges), with a 16 dp fade on each side that has more to scroll. The bottom
 // bar is the hint bar's alone.
 
-// The tab row keeps the page title's size: its font is the page title's (UI_pageTitleFont) and its measures dp
+// The labels are a button hint's label in size and face (font.hint, HINT_LABEL_DP): the row reads as a quiet strip
+// beside the status icons rather than a page title. Its measures are dp.
 #define TAB_LABEL_GAP NX_DP(20) // pixels between labels
 #define TAB_EDGE NX_DP(16)		// scroll margin + edge fade width
 #define TAB_DIM_ALPHA 97		// 38%: labels of the other tabs
@@ -670,7 +670,7 @@ void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 	if (!MenuTabs_rowShown())
 		return;
 
-	// on the top bar's line, over its eased fade, as a page title
+	// on the top bar's line, over its eased fade, where a page title would be
 	int bar_h = BAR_HEIGHT;
 	int row_y = 0;
 	int row_h = bar_h;
@@ -679,10 +679,10 @@ void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 	int left = GameList_listShown() ? GameList_textX() : margin; // over a List: in line with its rows' text
 
 	int xs[MENU_TAB_COUNT], ws[MENU_TAB_COUNT];
-	// the page title's font; labels that don't fit scroll (never a smaller font)
-	TTF_Font* f = UI_pageTitleFont();
+	// labels that don't fit scroll (never a smaller font)
+	TTF_Font* f = font.hint;
 	if (!f)
-		f = font.medium;
+		return;
 	int labels_w = layoutLabels(f, xs, ws);
 
 	// short of the status icons (ow: their group's width, wider while a volume or brightness change shows)
