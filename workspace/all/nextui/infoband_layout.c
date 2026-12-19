@@ -1,7 +1,5 @@
-// The List geometry under the info band: a fixed band reaching into the hint bar down to its ink, for main-menu tabs
-// and game lists alike, with whole px rows filling the slot above it (InfoBand_fixedLayout, InfoBand_listFit).
-// InfoBand_layout (the band on the bar, bottom to top: the hint bar, dp2 of solid ground, the text line, dp12 of fade)
-// is the former game-list geometry, kept as the tests' reference. Pure, host-tested.
+// The Game Switcher's List geometry under the info band: a fixed band reaching into the hint bar down to its ink, with
+// whole px rows filling the slot above it (InfoBand_fixedLayout, InfoBand_listFit). Pure, host-tested.
 
 #include "infoband_layout.h"
 #include "ui_hintbar_layout.h"
@@ -9,25 +7,9 @@
 #include <stdbool.h>
 #include <string.h>
 
-InfoBandLayout InfoBand_layout(int screen_h, int bar_h, int list_top, int row_h, int text_h, int dp2, int dp12) {
-	InfoBandLayout l;
-	l.list_top = list_top;
-	l.row_h = row_h;
-	l.text_x = 0;
-	l.text_h = text_h;
-	l.band_bottom = screen_h - bar_h;
-	l.fill_bottom = l.band_bottom;
-	l.text_top = l.band_bottom - dp2 - text_h;
-	l.band_top = l.text_top - dp12;
-	l.rows = row_h > 0 ? (l.text_top - list_top) / row_h : 1;
-	if (l.rows < 1)
-		l.rows = 1;
-	return l;
-}
-
 InfoBandLayout InfoBand_fixedLayout(int screen_h, int bar_h, int list_top, int pitch, int line_h, int pad,
 									int overlap) {
-	InfoBandLayout l;
+	InfoBandLayout l = {0};
 	l.list_top = list_top;
 	l.text_x = 0;
 	l.text_h = line_h;
@@ -49,8 +31,8 @@ int InfoBand_listFit(int slot, int pitch, int* row_h) {
 	return n;
 }
 
-int InfoBand_hintInkTop(int bar_h, int icon_h) {
-	return UI_hintBarIconOffset(bar_h, icon_h) + INFOBAND_HINT_GLYPH_INK_MARGIN;
+int InfoBand_hintInkTop(int bar_h, int icon_h, int ink_h) {
+	return UI_hintBarIconOffset(bar_h, icon_h) + (icon_h - ink_h) / 2;
 }
 
 int InfoBand_overlap(int max, int ink_top) {

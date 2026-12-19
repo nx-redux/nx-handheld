@@ -14,7 +14,8 @@ distortion bugs here:
 - libretro cores sound clean because minarch opens SDL audio with
   `SDL_AUDIO_ALLOW_ANY_CHANGE` and adapts to the obtained 48 kHz — one good
   resample (libsamplerate), no ALSA conversion.
-- mupen64plus-audio-sdl hardcoded 44100 → constant harsh audio (fixed, below).
+- Any SDL audio client that opens at 44100 Hz hits ALSA's linear resampler and
+  sounds harsh.
 - `SDL_AUDIO_ALLOW_FREQUENCY_CHANGE` does **not** discover the dmix rate —
   the ALSA plug layer accepts any rate, so negotiation never fails and never
   learns the slave rate. You must open 48 kHz explicitly.
@@ -51,7 +52,7 @@ Policy facts:
 - BT routing is driven by BlueZ `MediaTransport1` add/remove, not device
   Connected state (LE-first earbuds connect long before audio is available).
 - The Settings → Audio page pokes audiomon with SIGUSR1 to republish. It
-  also hosts the Volume item (moved there from the System section).
+  also hosts the Volume item.
 - **Never hot-restart audiomon manually** — it cannot reconcile pre-existing
   routing; reboot instead.
 - mediaplayer's external `ffplay` gets `-af aresample=<pickRate>`; the engine
@@ -60,26 +61,19 @@ Policy facts:
 The standalone-emulator launchers (NDS, PortMaster, gen1recomp) run
 `syncsettings.elf` about 5 s after start to re-apply the saved audio sink,
 volume and brightness, because those emulators clobber the mixer during their
-own SDL/ALSA init and nothing else re-asserts those settings for them. The
-pre-launch `echo 1 > /sys/class/speaker/mute` that used to hide the launch pop
-was removed with #92: a codec-level mute silences background music, which is
-the whole point of the mixing work, so a short pop is now possible when a game
-starts while no music is playing — an accepted trade-off. Do **not**
-reintroduce `/sys/class/speaker/mute` in the launchers.
+own SDL/ALSA init and nothing else re-asserts those settings for them. Do
+**not** write `1` to `/sys/class/speaker/mute` in launchers: a codec-level mute
+silences background music, so a short launch pop when no music is playing is an
+accepted trade-off.
 
-## The standalone-emulator audio patch (retired with the N64 standalone)
+## Standalone-emulator SDL audio checklist
 
-The standalone N64's `mupen64plus-audio-sdl.patch` (removed when N64 moved to
-mupen64plus-next in minarch; see git history) is the reference for fixing
-audio in any SDL-audio standalone emulator here:
+Reference pattern for clean audio in any SDL-audio standalone emulator here:
 
-1. `OUTPUT_FREQUENCY` config param, default 48000 (0 = upstream auto) — kills
-   the ALSA linear resample.
+1. Open at 48000 Hz explicitly — avoids the ALSA linear resampler.
 2. Dynamic rate control in the callback (±0.5% resample-ratio nudge toward a
    buffer target) — without it clock drift pins the buffer and drops a chunk
-   (crackle) every ~15 s. The core's `AUDIO_SYNC=True` is **not** the answer:
-   its estimator regulates the real cushion down to ~1 callback and multiplies
-   underruns; keep it False.
+   (crackle) every ~15 s.
 3. Partial fill on underrun (play what's available, zero the tail) instead of
    a full silence callback.
 4. `SCHED_FIFO` for the audio callback thread, set via
@@ -87,13 +81,8 @@ audio in any SDL-audio standalone emulator here:
    `SDL_THREAD_PRIORITY_POLICY` env hint does not work on the device's SDL
    2.30.8. Needs `-lpthread`.
 5. Prime-to-target before unpause (one short silent prime instead of startup
-   stutter).
-
-Generous buffering matters because production is bursty: a target of ~256 ms
-operating level took a 4-minute run from 62 underruns + 16 drops to 1/0.
-The retired standalone flycast carried the same 44.1-vs-48 fix in its
-`audiobackend_sdl2`; Dreamcast now runs as a libretro core through minarch's
-audio path.
+   stutter) and buffer generously (~256 ms operating level) because production
+   is bursty.
 
 ## libmsettings (volume/brightness) divergence
 
@@ -112,21 +101,18 @@ control, but tg5040's register counts attenuation (opposite of its TLV
 metadata) while tg5050's counts the normal direction — the two mappings land
 on the same effective curve.
 
-tg5050 speaker loudness (found + fixed 2026-08-20): the speaker amp is fed
-from LINEOUT, and the driver defaults `LINEOUT Gain` to 19 (−18 dB). Stock
-raises it at boot (`tinymix set 18 23` in `runtrimui-original.sh`) but our
-boot path skips that script, leaving the speaker ~10.5 dB quieter than
-tg5040 (whose `LINEOUT volume` defaults to 26 ≈ −7.5 dB). tg5050's
-`InitSettings` now sets `LINEOUT Gain` 31 (0 dB), and `SetRawVolume` on
-**both platforms** maps percent → digital raw through a perceptual-taper
-table (`dB = 36.4·log10(val/100) − 4.6`): 50% ≈ −15 dB instead of −38 dB,
-and the top is held 4.6 dB under full scale because both speaker amps
-audibly distort with the DAC at 0 dB. Below 40% the taper bends down a further
-13.8·((40−val)/35)² dB (2026-09-29) so step 1 lands at ~−66 dB, near
-upstream's −68 dB; the plain log curve left it at a loud −52 dB. tg5040's table is mirrored into
-attenuation steps for its reversed register. The Brick's analog stage stays
-at its default 26, so it sits ~7.5 dB quieter than the TSPS at the same
-dial position.
+tg5050 speaker loudness: the speaker amp is fed from LINEOUT, and the driver
+defaults `LINEOUT Gain` to 19 (−18 dB). Stock raises it at boot
+(`tinymix set 18 23` in `runtrimui-original.sh`), which our boot path skips;
+tg5050's `InitSettings` sets `LINEOUT Gain` to 31 (0 dB). `SetRawVolume` on
+**both platforms** maps percent → digital raw through a perceptual-taper table
+(`dB = 36.4·log10(val/100) − 4.6`): 50% ≈ −15 dB, and the top is held 4.6 dB
+under full scale because both speaker amps audibly distort with the DAC at
+0 dB. Below 40% the taper bends down a further `13.8·((40−val)/35)²` dB so
+step 1 lands at ~−66 dB. tg5040's table is mirrored into attenuation steps for
+its reversed register. The Brick's analog stage stays at its default 26
+(≈ −7.5 dB), so it sits ~7.5 dB quieter than the TSPS at the same dial
+position.
 
 Deploy note: the **live** library on device is
 `/mnt/SDCARD/.system/lib/libmsettings.so` — the layout is flat; a
@@ -143,8 +129,7 @@ crash the mapper). Reboot afterwards so everything picks up the new copy.
 
 ## FN mode and speaker mute: two flags, one owner each
 
-The former single `settings->mute` flag is split into two independent flags,
-each written by exactly one owner:
+Two independent flags govern muting, each written by exactly one owner:
 
 - `fn_mode` — keymon sets it from the FN switch GPIO only, via `SetFnMode`,
   which applies (and reverts) the FN night-mode profile: `fn_volume`,

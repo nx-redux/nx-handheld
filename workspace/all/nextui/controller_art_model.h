@@ -7,7 +7,7 @@
 
 #include <stdbool.h>
 
-#define PAD_CLEAR_DP 10.0f // the vertical stack: the selected console's pad keeps this clear of its neighbours
+#define PAD_CLEAR_DP 10.0f // the Consoles stack: the selected console's pad keeps this clear of its neighbours
 
 // A console's pad: its id, brightness factor k (baked in), the Carousel image's aspect (w/h) and the List image's
 // top-left on a 1024x768 and a 1280x720 screen.
@@ -18,9 +18,9 @@ typedef struct {
 } PadTableRow;
 
 // The pad id (the <id> in menu_pad_<id>.png) for a console folder name such as "Super Nintendo (SUPA)": its logo id,
-// with Super Game Boy on the SNES pad, Sega CD and 32X on the Mega Drive's, Neo Geo Pocket on the Color's and the C128,
-// Plus/4, Amiga and Arcade on the C64's Competition Pro. NULL for a console without hardware of its own (Pico-8, Doom,
-// Ports) or without an image (the PET, the other computers).
+// with Super Game Boy on the SNES pad, Sega CD and 32X on the Mega Drive's, Neo Geo Pocket on the Color's, the C128,
+// Plus/4, Amiga and Arcade on the C64's Competition Pro, and the other computers and keyboard-played systems (PET, CPC,
+// MSX, DOS, Doom, Pico-8) on the VIC-20's keyboard. NULL for a console without an image of its own or to borrow.
 const char* Pad_idForFolder(const char* folder_name);
 const PadTableRow* Pad_row(const char* id);
 
@@ -29,9 +29,6 @@ typedef struct {
 } PadSize;
 // An image of aspect w/h fitted in box_w x box_h (keeping its aspect).
 PadSize Pad_fit(float aspect, float box_w, float box_h);
-// The pad's box behind a logo slot of height h: the horizontal Carousel's 3.0 h x 1.95 h, the vertical's 2.8 h x 1.85 h.
-PadSize Pad_rowBox(float h);
-PadSize Pad_stackBox(float h);
 // The pad's opacity at distance d from the selection: 0.6 at the focused item, gone one step away.
 float Pad_alpha(float d);
 

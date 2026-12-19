@@ -30,7 +30,7 @@ The OSD renders to a separate DRM plane via `drmModeSetPlane()`. The GPU hardwar
 The binary is model-specific: the Brick, Brick Pro and Smart Pro firmwares each
 ship a different `trimui_osdd` build. The Smart Pro / Smart Pro S builds are not
 interchangeable with the 1024×768 ones, but the Brick build also runs the Brick
-Pro (same SoC, kernel and panel) and is what `device/brickpro/` now ships — see
+Pro (same SoC, kernel and panel) and is what `device/brickpro/` ships — see
 the grid-pitch note further down. The main OSD assets are resolution-locked
 (`bg.png` and the `block*.png` tiles: 1024×768/124px grid on Brick and Brick
 Pro vs 1280×720/120px grid on Smart Pro).
@@ -56,17 +56,13 @@ when the card is exFAT — the firmware mounts exFAT through FUSE
 (`mount.exfat-fuse`, `fuseblk`), which overlayfs accepts as a layer. A FAT32
 card it cannot: the kernel vfat driver's dentries carry their own
 hash/compare ops, and overlayfs refuses any such layer outright
-(`overlayfs: filesystem on '...' not supported`, EINVAL), which left FAT32
-Smart Pro S cards running the stock rootfs OSD (issue #87 — the reporter
-blamed firmware 1.0.2, but a full 1.0.1↔1.0.2 rootfs/kernel diff changes
-nothing the mount depends on). So when the direct mount fails, tg5050
+(`overlayfs: filesystem on '...' not supported`, EINVAL). So when the direct mount fails, tg5050
 `launch.sh` falls back to staging the tree into tmpfs at `/tmp/nx_osd` and
 mounts that (`scripts/tests/test-osd-overlay-tg5050.sh` runs the real block
 against vfat and ext4 loop images in a privileged container).
 tg5040 always stages: its kernel 4.9 overlayfs rejects even the exFAT SD
 card as a lower layer (`overlayfs: filesystem on '...' not supported` — its
-exfat driver's dentry revalidation isn't supported by that overlayfs;
-hardware-verified on Brick 2026-07-26), so there `launch.sh` first copies
+exfat driver's dentry revalidation isn't supported by that overlayfs), so there `launch.sh` first copies
 the assembled tree (~1MB, no font) into tmpfs at `/tmp/nx_osd`, then mounts
 from that staging copy (`lowerdir=/tmp/nx_osd:/usr/trimui/osd`). Either way
 `trimui_osdd` reads its hardcoded path, but the bytes actually served come
@@ -88,7 +84,7 @@ the mount (and, on tg5040, the staging copy) is never attempted, so no marker
 is written and nothing fails — `trimui_osdd` simply runs against the full
 firmware OSD already on the rootfs, untouched.
 
-Two behaviors verified on Smart Pro S hardware (2026-07-26) worth knowing:
+Two behaviors on Smart Pro S hardware worth knowing:
 directory *listings* through the merged view can come back empty for
 subdirectories (`ls /usr/trimui/osd/widgets` shows nothing) because the SD's
 fuseblk/exFAT lower layer doesn't provide `d_type` — path lookups are
@@ -98,20 +94,13 @@ tg5050's direct SD lowerdir; tg5040's lowerdir is the tmpfs staging copy, an
 ordinary filesystem that provides `d_type` fine, so its merged-view listings
 don't have this problem. Separately, the tg5050 firmware self-heals
 `/usr/trimui/osd` back to factory stock during boot, so on that model the
-rootfs stays pristine on its own once nothing rewrites it (under the old
-copy-based sync the heal was silently re-clobbered every boot, which is why
-the hash-stamp gate never actually skipped there).
+rootfs stays pristine on its own.
 
-Devices that ran v1.2.0–v1.2.x wrote NX files directly onto the rootfs's stock
-OSD tree via that release's copy-based sync; the overlay mount above shadows
-those files without cleaning them up. Files that sync wrote but current NX no
-longer ships at all — `.nx_osd_stamp`, since-removed widgets — have nothing
-in the overlay to shadow them, so they can still show through the merged
-view; running the restore below is what clears them. *Settings →
-System → Restore stock files* (shown when `$SYSTEM_PATH/osd-stock/$DEVICE.zip` is
+*Settings → System → Restore stock files* (shown when `$SYSTEM_PATH/osd-stock/$DEVICE.zip` is
 shipped) runs `paks/MinUI.pak/restore-stock-osd.sh`, which reaches under the
 live mount through a temporary bind mount of `/` and unzips the pristine
-stock archive there — the live NX OSD is unaffected and no reboot is needed.
+stock archive there — clearing any leftover files written directly onto the
+rootfs without affecting the live NX OSD or requiring a reboot.
 The unzip itself prefers the Info-Zip `unzip` every installed card already
 carries at `<SDCARD>/.tmp_update/<platform>/unzip` (the updater's own
 vendored binary), falling back to whatever `unzip` is on `PATH` (busybox's
@@ -141,12 +130,11 @@ Smart Pro's 140 px cell pitch (120 px tile + 20 px gap) with an origin of
 (80, 90) instead of the Brick's centred 144 px (124 + 20) grid, so with the
 shared 124 px tiles every multi-cell span overhangs into the gap (~4 px after
 a 4-wide slider) and the whole panel sits left of centre (stock firmware shows
-the same). `device/brickpro/trimui_osdd` is therefore a copy of the **Brick's**
-daemon (stock c3181362…; see the slider layout and input drain patches below for the current md5), not the Brick Pro's stock one (62df0658…): both models are
+the same). `device/brickpro/trimui_osdd` is therefore based on the **Brick's**
+daemon (stock `c3181362…`; current patched md5 in the input drain patch section below), not the Brick Pro's stock one (`62df0658…`): both models share
 the same SoC, kernel and 1024×768 panel, and the Brick build renders the Brick
-Pro identically to the Brick (verified 2026-09-11: grid, focus, toggles,
-in-panel and standalone toasts). The copy carries a two-instruction patch
-(1b120125…, 2026-09-14; current md5 in the input drain patch section) in `do_osd_input_thread`: SDL joystick button 15 —
+Pro identically to the Brick. The copy carries a two-instruction patch
+in `do_osd_input_thread`: SDL joystick button 15 —
 the Brick Pro's Home key, which SDL enumerates after the 11 `BTN_*` buttons,
 F1/F2 and the volume keys — now maps to the daemon's cancel key 2 (the one physical B, SDL button 0,
 uses), in place of X's mapping to key 4, which `osd_input` ignores. Reason:
@@ -189,7 +177,7 @@ The stock daemons hard-code the slider widget's geometry in `osd_render`
 fill is `value*385/max + 15`. With the sun glyph occupying the middle 40 px of
 its box, that read as 40 / 40 / 36 px (left pad / icon-to-bar gap / right pad)
 on the 556 px Brick tile and 40 / 40 / 20 on the 540 px Smart Pro tile — two
-spaces on the left against one on the right. Since 2026-09-19 the checked-in
+spaces on the left against one on the right. The checked-in
 daemons carry two immediates changed per binary so the pads match and the gap
 tightens to 24 px:
 
@@ -212,17 +200,13 @@ stock daemon is ever replaced.
 `do_osd_input_thread` keeps the pad open while the panel is hidden and
 discards every SDL joystick event it gets — but stock slept 100 ms after each
 discard (`usleep(100000)` right after the failed `trimui_osd_is_actived`
-check). Two consequences, both reproduced by evdev injection on the Brick Pro
-(2026-09-19): (1) events pressed while hidden queue up and are replayed into
-the panel when it next opens if they have not drained yet — ten quick Home
-taps followed by a show 0.5 s later opened the panel and a leftover release
-closed it 2 s on; in a game the backlog is d-pad, A and B releases, so the
-panel could jump focus, flip a toggle or self-cancel on open; (2) on the Brick
+check). Without patching, two bugs occur: (1) events pressed while hidden queue up and are replayed into
+the panel when it next opens if they have not drained yet — in a game the backlog is d-pad, A and B releases, so the
+panel can jump focus, flip a toggle or self-cancel on open; (2) on the Brick
 Pro, whose Home release is the daemon's cancel key, keymon's show written at
-the release instant usually activated the panel (33 ms show-file poll) before
-the input thread had pumped its own copy of the release, which then cancelled
-it — 9 of 10 injected taps, 30 ms or 300 ms hold alike, flashed for ~400 ms.
-Since 2026-09-19 the checked-in daemons have that `bl usleep` replaced by a
+the release instant usually activates the panel (33 ms show-file poll) before
+the input thread has pumped its own copy of the release, which then cancels
+it. The checked-in daemons have that `bl usleep` replaced by a
 `nop`, so hidden-time events are discarded as they arrive (no busy loop:
 `SDL_WaitEvent` blocks when the queue is empty), and the tg5040 keymon defers
 the Home toggle by 80 ms (`HOME_TOGGLE_DELAY_MS`) so the daemon has discarded
@@ -239,7 +223,7 @@ Daemon md5s after both patches: brick 1781c904…, brickpro 086f6d70…, smartpr
 
 ### Idle wait shim (`libosdwait.so`)
 
-Measured 2026-09-19 with the panel hidden and the pad at rest, the daemon
+With the panel hidden and the pad at rest, the stock daemon
 costs ~6.4% of one core on both the Brick Pro and the Smart Pro S. Two thirds
 of that is `do_osd_input_thread`: it blocks in `SDL_WaitEvent`, the daemon has
 no SDL window, and SDL 2.30's fallback is "pump, `SDL_Delay(1)`" — ~920
@@ -474,12 +458,11 @@ the dirty-flag-rendering interactions: [CAPTURE.md](CAPTURE.md).
 | `toggle_wifi` | toggle | WiFi on/off |
 | `toggle_led` | toggle | LED strip on/off |
 | `toggle_rumble` | toggle | Master motor switch (`osdctl get/set rumble`, libmsettings shm; gates every app's VIB thread and the shutdown tap) |
-| `toggle_mute` | toggle | Output mute (separate `speaker_mute` flag via `osdctl`; independent of the FN switch; cleared by a volume key press and at boot). Fixed 2026-09-11 — `osdctl set` used to segfault before touching the hardware. The stock volume slider widget was dropped the same day: hardware volume keys already cover it |
-| `app_music` | app | Music widget (3x2, 412×268 ARGB canvas). Drawn by the resident `osdmusic.elf` (`workspace/all/osdmusic`), which `launch.sh` starts and which owns the widget's command FIFO and canvas. It renders the daemon's loaded snapshot (cover, title/artist, prev / play-pause / next with a white focus disc, and below it the Game/Music balance row — down/up switch rows, left/right move the balance) and reacts to the daemon's `enable` / `disable` / `key_a` / `key_b` / `up` / `down` / `left` / `right` lines (all verified to arrive while inside the widget; `disable` is what B produces). Focus colouring mirrors the daemon's own sliders: the daemon draws its focus ring while the widget is merely highlighted, and once entered (A) the active control inside — focus disc, balance knob/fill/value, placeholder hint — takes the theme's primary accent (`color2` in `minuisettings.txt`, re-read when the file changes; the classic OSD green #36FFA0 is only a fallback when the file is unreadable). The daemon's ring (`block*_sel.png`), active-slider fill (`progress_*_sel.png`) and toast frame (`bg_msg_w*.png`) are images, shipped as pure white shapes (the stock Smart Pro ring's translucent white fill was dropped so every model has a plain ring). Both launchers run `osdmusic.elf --tint-osd <src> <dst>` before starting the daemon: it recolours the slider and toast images' white/grey pixels to the accent (brightness-scaled, alpha kept, own PNG writer since SDL_image 2.0.1 has no `IMG_SavePNG`) — in place in the tg5040 tmpfs staging copy, or into `/tmp/nx_osd_tint` stacked as the top overlay layer on tg5050 so the card is never written. The ring is deliberately excluded from the tint (2026-09-19) and stays the shipped white: with a dark accent such as the default #002222 the tinted ring was nearly invisible on the dark tiles. The daemon loads these images once at startup, so an accent change reaches the slider/toast on the next boot (the widget's own controls follow immediately). Touch `/tmp/osdmusic_debug` to log every raw line to `/tmp/osdmusic_cmd.log`. While no loaded daemon snapshot is available it draws a "No music playing / Press A to open Music Player" placeholder, and A writes the Music Player pak path to `/tmp/nextui_open` (`OPEN_PAK_REQUEST_PATH`) plus `/tmp/hide_osdd`; nextui's main loop consumes that file and launches the pak in place exactly like the F1/F2 shortcuts, so nothing is killed. The request is ignored unless `nextui.elf` is the foreground app. `osdmusic.elf` is a passive daemon client and never starts or stops playback. Its `config.json` lives in the `res/<WxH>/` layer, not `common/`, because the grid cell differs: 3x2 / 412×268 on 1024×768, 4x2 / 540×260 on 1280×720; `osdmusic.elf` reads the canvas size and tile name from that file at startup. In every device layout (2026-09-11) |
+| `toggle_mute` | toggle | Output mute (separate `speaker_mute` flag via `osdctl`; independent of the FN switch; cleared by a volume key press and at boot) |
+| `app_music` | app | Music widget (3x2, 412×268 ARGB canvas). Drawn by the resident `osdmusic.elf` (`workspace/all/osdmusic`), which `launch.sh` starts and which owns the widget's command FIFO and canvas. It renders the daemon's loaded snapshot (cover, title/artist, prev / play-pause / next with a white focus disc, and below it the Game/Music balance row — down/up switch rows, left/right move the balance) and reacts to the daemon's `enable` / `disable` / `key_a` / `key_b` / `up` / `down` / `left` / `right` lines (`disable` is what B produces). Focus colouring mirrors the daemon's own sliders: the daemon draws its focus ring while the widget is merely highlighted, and once entered (A) the active control inside — focus disc, balance knob/fill/value, placeholder hint — takes the theme's primary accent (`color2` in `minuisettings.txt`, re-read when the file changes; the classic OSD green #36FFA0 is only a fallback when the file is unreadable). The daemon's ring (`block*_sel.png`), active-slider fill (`progress_*_sel.png`) and toast frame (`bg_msg_w*.png`) are shipped as pure white shapes. Both launchers run `osdmusic.elf --tint-osd <src> <dst>` before starting the daemon: it recolours the slider and toast images' white/grey pixels to the accent (brightness-scaled, alpha kept, own PNG writer since SDL_image 2.0.1 has no `IMG_SavePNG`) — in place in the tg5040 tmpfs staging copy, or into `/tmp/nx_osd_tint` stacked as the top overlay layer on tg5050 so the card is never written. The ring is deliberately excluded from the tint and stays white so it remains visible on dark tiles under dark accents (such as #002222). The daemon loads these images once at startup, so an accent change reaches the slider/toast on the next boot (the widget's own controls follow immediately). Touch `/tmp/osdmusic_debug` to log every raw line to `/tmp/osdmusic_cmd.log`. While no loaded daemon snapshot is available it draws a "No music playing / Press A to open Music Player" placeholder, and A writes the Music Player pak path to `/tmp/nextui_open` (`OPEN_PAK_REQUEST_PATH`) plus `/tmp/hide_osdd`; nextui's main loop consumes that file and launches the pak in place exactly like the F1/F2 shortcuts, so nothing is killed. The request is ignored unless `nextui.elf` is the foreground app. `osdmusic.elf` is a passive daemon client and never starts or stops playback. Its `config.json` lives in the `res/<WxH>/` layer, not `common/`, because the grid cell differs: 3x2 / 412×268 on 1024×768, 4x2 / 540×260 on 1280×720; `osdmusic.elf` reads the canvas size and tile name from that file at startup. Present in every device layout. |
 | `toggle_power` | toggle | Power off — stock ships an empty `set.sh`; ours implements the launch.sh contract (`rm /tmp/nextui_exec` + `touch /tmp/poweroff` + kill foreground app → `poweroff_next`). In-game press exits minarch without quicksave. |
 | `toggle_screenshot` | toggle | Screenshot daemon on/off (custom; L2+R2 captures to `/mnt/SDCARD/Images/Screenshots`) |
 | `toggle_screenrecord` | toggle | Screen recording on/off (custom; records to `/mnt/SDCARD/Videos/Recordings`) |
-| `static_pic_1` | static | Background/header image (not shipped — removed from the tg5040 vendored tree) |
 | `static_battery` | static | Battery level display |
 | `static_cpu_freq` | static | CPU frequency display |
 | `static_temperature` | static | CPU temperature display |
@@ -539,9 +522,9 @@ Both platforms use the same approach: `keymon` detects the trigger → toggles O
 - **keymon** detects Menu long-press (`CODE_MENU2=316`, 1 s `LONG_PRESS_MS`) on all
   tg5040 devices, and additionally a short Home press (`KEY_HOMEPAGE` 172) on
   the Brick Pro — the only tg5040 device with a Home button. Home toggles on
-  the RELEASE edge: toggling on press let trimui_osdd grab the pad mid-press
-  and consume the release of that same press as a cancel (OSD flashed and
-  closed, 2026-09-14)
+  the RELEASE edge: toggling on press lets trimui_osdd grab the pad mid-press
+  and consume the release of that same press as a cancel (causing the OSD to
+  flash and close immediately)
 - On trigger: same toggle logic via `/tmp/trimui_osd/osdd_show_up`
 - keymon cannot close the OSD on the Brick Pro: while shown, trimui_osdd grabs
   the virtual pad that carries Home, so the second press is handled inside
@@ -557,12 +540,6 @@ Both platforms use the same approach: `keymon` detects the trigger → toggles O
 ## Known Issues
 
 - `trimui_inputd` grab signaling (`/tmp/trimui_inputd/grab`) may not work if `trimui_inputd` isn't configured for it
-
-Previously listed issues, since fixed:
-
-- ~~Missing `set.sh` for `static_temperature`/`static_cpu_freq`~~ — no-op stubs shipped in the skeleton
-- ~~Fan level widget references `/tmp/system/set_fanlevel`~~ — replaced with an `osdctl`-based script driving NxRedux's fan control
-- ~~WiFi/BT toggles not reflected in Settings, hangs when toggling while Settings open~~ — apps now read live radio state (sysfs/HCI ioctl) instead of cached config, `bluetoothctl` shell-outs are timeout-killed, and `CFG_sync()` re-captures radio state so it can't clobber the OSD's `minuisettings.txt` edits
 
 ## Future Work
 

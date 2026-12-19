@@ -12,7 +12,7 @@ static long checks = 0;
 
 /////////////////////////////// legacy copies
 
-// gamelist.c reloadDirectoryAt (fresh = the rebuilt Directory, n = its count, rc = GameList_rowCountAt)
+// gamelist.c reloadDirectoryAt (fresh = the rebuilt Directory, n = its count, rc = GameList_bodyRows)
 static void legacy_reloadDirectoryAt(Dir* fresh, int n, int rc, int keep_selected) {
 	int sel = keep_selected;
 	if (sel >= n)

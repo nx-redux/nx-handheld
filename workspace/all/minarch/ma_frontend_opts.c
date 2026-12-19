@@ -4,6 +4,7 @@
 #include "notification.h"
 #include "ui_buttonhintbar.h"
 #include "ui_draw.h"
+#include "ui_list.h"
 #include "ui_accent.h"
 #include <strings.h>
 #include "ra_integration.h"
@@ -31,7 +32,7 @@ static int Menu_messageWithFont(char* message, char** pairs, TTF_Font* f) {
 
 		if (dirty) {
 			GFX_clear(screen);
-			GFX_blitMessage(f, message, screen, &(SDL_Rect){SCALE1(PADDING), SCALE1(PADDING), screen->w - SCALE1(2 * PADDING), screen->h - SCALE1(PILL_SIZE + PADDING)});
+			GFX_blitMessage(f, message, screen, &(SDL_Rect){UI_listTextX(), SCALE1(PADDING), screen->w - 2 * UI_listTextX(), screen->h - SCALE1(PILL_SIZE + PADDING)});
 			UI_renderButtonHintBar(screen, pairs);
 			GFX_flip(screen);
 			dirty = false;
@@ -775,8 +776,7 @@ static void fillShaderItems(MenuItem* items) {
 // the bottom naming the preset between "<" ">". LEFT / RIGHT load the previous / next preset (None first) at once;
 // A or B goes back to the page with the preset kept.
 
-#define SH_STRIP_MARGIN_DP 12
-#define SH_STRIP_PAD_DP 16
+#define SH_STRIP_PAD_DP 14 // the text in from the strip's ends: a list pill's padding, so it sits on the side margin
 #define SH_STRIP_ARROW_GAP_DP 14
 #define SH_STRIP_ALPHA 235
 
@@ -793,7 +793,7 @@ static void shaderPreviewText(SDL_Surface* dst, TTF_Font* f, const char* text, S
 static void shaderPreviewStrip(SDL_Surface* s, const char* name, const char* value) {
 	SDL_FillRect(s, NULL, 0);
 	int hint_top = UI_buttonHintBarTop(s->h);
-	int margin = NX_DP(SH_STRIP_MARGIN_DP), pad = NX_DP(SH_STRIP_PAD_DP);
+	int margin = UI_listEdgeInset(), pad = NX_DP(SH_STRIP_PAD_DP); // the strip reaches outside the side margin as a pill
 	int h = SCALE1(PILL_SIZE);
 	int x = margin, w = s->w - 2 * margin, y = hint_top - h - NX_DP(4);
 	SDL_Color accent = UI_accent(), on = UI_onAccent(), white = {255, 255, 255, 255};

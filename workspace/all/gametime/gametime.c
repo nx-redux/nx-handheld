@@ -29,9 +29,6 @@ struct ListLayout {
 	int list_display_start_y;
 	SDL_Rect list_display_rect;
 
-	int sub_title_x;
-	int sub_title_y;
-
 	int items_per_page;
 	int num_pages;
 } layout = {0};
@@ -380,21 +377,16 @@ void initLayout() {
 	int hw = screen->w;
 	int hh = screen->h;
 
-	// the title. just leave the default padding all around
-	layout.sub_title_x = SCALE1(PADDING);
-	layout.sub_title_y = SCALE1(PADDING);
-
-	// the main list (LIST-LAYOUT §10.1/§10.2): a rich list, so the thumbnail's left edge sits on the list text
-	// start (14 dp, the title's x) with the capsule its image margin left of that; the row ends PADDING short
-	// of the right edge. Rows sit in the standard block: equal half-row margins above and below, centred
-	// between the title's letters and the hint icons.
+	// Rich list: the thumbnail's left edge sits on the side margin (the title's x) with the capsule its image margin
+	// left of that; the row ends as far in from the right as a list pill does. Rows sit in the standard block: equal
+	// half-row margins above and below, centred between the title's letters and the hint icons.
 	int row_h = SCALE1(BIG_PILL_SIZE);
 	UIListBlock block = UI_listBlock(UI_pageTitleBandTop(), UI_buttonHintIconTop(hh), row_h, 0);
 	layout.list_display_start_x = UI_listTextX() - SCALE1(IMG_MARGIN) / 2;
 	if (layout.list_display_start_x < 0)
 		layout.list_display_start_x = 0;
 	layout.list_display_start_y = block.top;
-	layout.list_display_size_x = hw - SCALE1(PADDING) - layout.list_display_start_x;
+	layout.list_display_size_x = hw - UI_listEdgeInset() - layout.list_display_start_x;
 	layout.list_display_size_y = block.rows * row_h;
 
 	layout.list_display_rect.x = layout.list_display_start_x,

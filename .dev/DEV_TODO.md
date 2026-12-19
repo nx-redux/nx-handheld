@@ -4,21 +4,11 @@ Work that is **planned but not built** — decided on, scoped, and worth doing, 
 written yet. Each entry records enough context (why, where, known constraints) that a later
 session can start implementing without re-deriving the design.
 
-The two dev to-do files are a pipeline:
-
-| File | Holds | Exit condition |
-|---|---|---|
-| `DEV_TODO.md` (this file) | designed / requested, nothing written | move the entry to `DEV_CHECKLIST.md` once it builds |
-| `DEV_CHECKLIST.md` | built, not yet verified on hardware | delete the section once verified and shipped |
-
-Neither file is a changelog — delete an entry when it lands, don't mark it done and keep it.
+Delete an entry when it lands — this file is a to-do list, not a changelog.
 
 ---
 
 ## DC pre-launch options: no launch transition into the editor (cosmetic)
-
-**Recorded:** 2026-07-30, noted while moving the pre-launch options gotchas into
-the flycast README (now `workspace/all/emu-options/README.md`).
 
 Opening "Emulator Options" from the game-list context menu doesn't play the
 usual into-game transition. `gamelist.c`'s case 36 (`ctxEmuOptions` →
@@ -35,10 +25,7 @@ the way in, matching a normal launch).
 
 ## Convert libretro cheats to DraStic (DS) format for the standalone emulator
 
-**Recorded:** 2026-09-17 (user request), as a follow-up to the Cheat Database feature
-(PR #108, branch `worktree-cheat-database`). Spike done this session; feasibility
-confirmed; **no code written**. Scope is **DS only** — see the
-N64/DC note at the bottom.
+Scope is **DS only** — see the N64/DC note at the bottom.
 
 **Why this is needed.** The Cheat Database already downloads libretro's `cheats.zip`
 and drops per-system `.cht` files flat into `Cheats/<TAG>/`. For libretro cores,
@@ -108,8 +95,7 @@ physically-renamed files.
 - [ ] Make the rewrite **exFAT-safe**: drive the filename list from the **archive
       index** (the same source `Cheatdb_appendManifest` uses — `7zzs l` / `unzip -l`),
       never a live `readdir` of the just-written dir. Opening each known path to
-      read+rewrite is fine; *listing* the fresh dir is the hazard (stale entries —
-      this is the exact race that broke the original installer, fixed in c286b9af).
+      read+rewrite is fine; *listing* the fresh dir risks stale entries on exFAT.
 - [ ] Leave every other tag byte-for-byte unchanged (minarch's libretro path must not
       change). Nothing but DraStic reads `Cheats/NDS`, so converting in place is safe.
 - [ ] Idempotent: "Check for updates" re-extracts and re-converts — converting an
@@ -141,8 +127,8 @@ libretro; `DC.pak`: flycast libretro), which reads the libretro `.cht` files dir
 
 ## Credit Kenney for the button-hint glyphs
 
-**Requested:** 2026-09-29 (owner). The button-hint glyphs come from Kenney's **Input Prompts** pack (1.5A, CC0: credit
-is not required, but the owner wants to give it). Source pack: `~/Downloads/kenney_input-prompts_1.5/` on the owner's Mac.
+The button-hint glyphs come from Kenney's **Input Prompts** pack (1.5A, CC0: credit
+is not required, but credit should still be given). Source pack: `~/Downloads/kenney_input-prompts_1.5/`.
 
 - [ ] Add a line to the `## Credits` section of `README.md`, e.g.
       `- [Kenney](https://kenney.nl/assets/input-prompts) for the Input Prompts glyphs used in the button hints (CC0)`.
@@ -152,7 +138,7 @@ is not required, but the owner wants to give it). Source pack: `~/Downloads/kenn
 
 ## Music player: replace fdk-aac with FFmpeg's native AAC decoder (7.1+)
 
-**Decided:** 2026-10-07 (owner). `libfdk-aac.so` (fdk-aac v0.1.6, a TrimUI-SDK prebuilt in
+`libfdk-aac.so` (fdk-aac v0.1.6, a TrimUI-SDK prebuilt in
 `workspace/all/musicplayer/include/fdk_aac/lib/`) is under the FDK-AAC license, which the FSF
 lists as GPL-incompatible, and `musicplayer.elf` + `musicplayerd.elf` (GPLv3) link it
 (`-lfdk-aac`, `workspace/all/musicplayer/Makefile`). A GPLv3 linking exception isn't an option:
@@ -185,8 +171,7 @@ Fallback if this stalls: faad2 (GPL-2.0-or-later, API close to fdk's, no USAC).
 
 ## Files tool: replace NextCommander with our own copy of od-contrib/commander (MIT)
 
-**Decided:** 2026-10-07 (owner asked; recommendation recorded). The Files tool is
-`LoveRetro/NextCommander` (cloned `--depth 1`, unpinned, in `workspace/<plat>/Makefile`, plus
+The Files tool is `LoveRetro/NextCommander` (cloned `--depth 1`, unpinned, in `workspace/<plat>/Makefile`, plus
 `workspace/all/other/NextCommander.patch`). Nothing in its lineage has a license — LoveRetro ←
 OnionUI ← gcwnow ← the original DinguxCommander — so strictly it is all-rights-reserved and we
 can't redistribute it. Forking the *original* DinguxCommander doesn't help: it was published
@@ -198,7 +183,7 @@ original code and icons were published without a license. Since then, most of th
 been rewritten and all of the icons have been replaced"). It supports SDL2 and has
 controller-button handling.
 
-**Copy, don't GitHub-fork (decided 2026-10-07):** make our own standalone repo (e.g.
+**Copy, don't GitHub-fork:** make our own standalone repo (e.g.
 `nx-commander` under the owner's account) — `git clone` od-contrib/commander and push it to a new
 empty repo, so the history comes along but the repo is **outside their fork network**. A
 GitHub "Fork" survives the owner deleting or privatising their repo, but a DMCA notice that

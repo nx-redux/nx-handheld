@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Host unit test for the Layouts > "List art" (gamelistart=) and "Backdrop art"
-# (backdropart=) settings round-trip in workspace/all/common/config.c (defaults
+# Host unit test for the Layouts > "List art" (gamelistart=) and the Carousel's "Art
+# type" (carouselArt=) settings round-trip in workspace/all/common/config.c (defaults
 # for installs whose settings file predates the keys, parse, out-of-range values
 # to the default, persist on set). Compiles config.c plus its pure-libc dependency (utils.c)
 # with the host compiler against the tg5040 platform headers

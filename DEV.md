@@ -17,7 +17,6 @@ NX-Redux is built with Docker cross-toolchains for two device platforms
 | [.dev/PAKS.md](.dev/PAKS.md) | Making emulator/tool paks, plus NX-Redux pak resolution and the Xtras catalog contract |
 | [.dev/INPUT_MAPPING.md](.dev/INPUT_MAPPING.md) | Per-device button/axis/event-node mappings |
 | [.dev/DEV_TODO.md](.dev/DEV_TODO.md) | Planned work, not yet built |
-| [.dev/DEV_CHECKLIST.md](.dev/DEV_CHECKLIST.md) | Built work awaiting hardware verification |
 
 ## Desktop UI testing (macOS, no device)
 

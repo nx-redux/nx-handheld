@@ -29,7 +29,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define GS_SCRIM_ALPHA 230 // the switcher's hint bar: 90%
+#define GS_SCRIM_ALPHA UI_MENU_BAR_ALPHA // the switcher's hint bar: 90%
 
 // Full screen's header (2026-10-12, as nx-mobile draws it: the title well over its console line): the game's name
 // in white, the console and "i / n" under it in grey, smaller
@@ -113,9 +113,9 @@ static void gs_listBuild(void) {
 	gs_dir.end = 0; // windowed on the List's row count when it is first shown (gs_listWindow)
 }
 
-// The List's window for the rows it has on this screen (GameList_rowCountAt: a game list's), kept on the selection
+// The List's window for the rows it has on this screen (GameList_switcherRows), kept on the selection
 static void gs_listWindow(void) {
-	int rows = GameList_rowCountAt(false);
+	int rows = GameList_switcherRows();
 	int n = gs_entries ? gs_entries->count : 0;
 	if (gs_dir.end - gs_dir.start != (n < rows ? n : rows) || gs_dir.end > n)
 		ListWindow_reload(n, rows, switcher_selected, &gs_dir.start, &gs_dir.end);
@@ -305,7 +305,7 @@ GameSwitcherResult GameSwitcher_handleInput(unsigned long now) {
 		result.dirty = true;
 	} else if (gs_count > 0 && GameSwitcher_isList()) {
 		// a game list's List: UP/DOWN one row, a fresh press wrapping past an end (a held one stops there)
-		int rows = GameList_rowCountAt(false);
+		int rows = GameList_switcherRows();
 		bool up = PAD_justRepeated(BTN_UP), down = !up && PAD_justRepeated(BTN_DOWN);
 		gs_listWindow();
 		if ((up || down) && ListWindow_step(gs_count, rows, up ? -1 : 1, PAD_justPressed(up ? BTN_UP : BTN_DOWN),
@@ -355,13 +355,14 @@ int GameSwitcher_headerBottom(void) {
 	return BAR_HEIGHT + (f ? TTF_FontHeight(f) : 0);
 }
 
-// The game's name in the bar's row (white, clear of the status group), then "<console>   <i> / <n>" under it in grey.
+// The game's name in the bar's row (white, clear of the status group), then "<console>   <i> / <n>" under it in grey,
+// the place following Layouts > Games > PAGE TITLE: Count as every place in the launcher does.
 static void drawHeader(const char* rom_path, int status_w) {
 	int x = UI_pageTitleX();
 	char cut[MAX_PATH + 32];
 	TTF_Font* tf = UIFont_get(GS_TITLE_SP, false);
 	if (tf) {
-		int max_w = screen->w - status_w - SCALE1(PADDING * 2) - x;
+		int max_w = screen->w - status_w - NX_DP(NX_EDGE_DP) - x; // as a page title: the group ends on the margin
 		if (max_w > 0) {
 			GFX_truncateText(tf, selectedName(), cut, sizeof(cut), max_w, 0);
 			SDL_Surface* text = GFX_getCachedText(tf, cut, COLOR_WHITE);
@@ -375,8 +376,15 @@ static void drawHeader(const char* rom_path, int status_w) {
 	char console[MAX_PATH];
 	consoleName(rom_path, console, sizeof(console));
 	char line[MAX_PATH + 32];
-	snprintf(line, sizeof(line), "%s   %d / %d", console, switcher_selected + 1, gs_count);
-	GFX_truncateText(sf, line, cut, sizeof(cut), screen->w - x - SCALE1(PADDING), 0); // under the title's first letter
+	if (CFG_getTitleCount()) {
+		if (console[0])
+			snprintf(line, sizeof(line), "%s   %d / %d", console, switcher_selected + 1, gs_count);
+		else
+			snprintf(line, sizeof(line), "%d / %d", switcher_selected + 1, gs_count);
+	} else {
+		snprintf(line, sizeof(line), "%s", console);
+	}
+	GFX_truncateText(sf, line, cut, sizeof(cut), screen->w - 2 * x, 0); // under the title's first letter, margin to margin
 	SDL_Surface* text = GFX_getCachedText(sf, cut, COLOR_GRAY);
 	if (text)
 		SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){x, BAR_HEIGHT});
@@ -402,9 +410,7 @@ static void drawInfo(const char* rom_path) {
 		!GameInfo_forPage(INFO_PAGE_SWITCHER, &info))
 		return;
 	InfoSeg segs[3];
-	int n = GameInfo_segments(time(NULL), info.has_time ? info.last_played : 0, info.has_time ? info.seconds : -1,
-							  info.has_ra ? info.unlocked : 0, info.has_ra ? info.total : 0,
-							  info.has_ra ? info.next : NULL, true, segs);
+	int n = GameInfo_segmentsOf(&info, segs);
 	if (n <= 0)
 		return;
 	bool in_bar = !CFG_getButtonHints();
@@ -416,7 +422,7 @@ static void drawInfo(const char* rom_path) {
 	SDL_Surface* fade = UI_easedFadeSurface(screen->w, fade_h, 0.9f, 2.0f, false);
 	if (fade) // cached: blit right away
 		SDL_BlitSurface(fade, NULL, screen, &(SDL_Rect){0, bar_top - fade_h});
-	int x = SCALE1(PADDING + BUTTON_MARGIN);
+	int x = UI_pageTitleX(); // the side margin, as the header
 	int y = in_bar ? bar_top + (BAR_HEIGHT - text_h) / 2 : bar_top - SCALE1(BUTTON_MARGIN) - text_h;
 	InfoBand_drawSegments(screen, segs, n, x, false, y, screen->w - 2 * x, font.small);
 }

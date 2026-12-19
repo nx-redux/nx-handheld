@@ -36,10 +36,10 @@
 #define SR_SWITCH_ON_ALPHA 128 // the on track: the accent at 50 %
 #define SR_SWITCH_OFF_ALPHA 56 // the off track: white at 22 %
 #define SR_SEG_PAD_X_DP 10
-#define SR_SEG_PAD_Y_DP 5
+#define SR_SEG_PAD_Y_DP 4
 #define SR_SEG_INSET_DP 2
 #define SR_SEG_RING_ALPHA 77 // the segments' outline: white at 30 %
-#define SR_SEG_AIR_DP 3		 // the least room above and below segments in a bare row
+#define SR_SEG_AIR_DP 8		 // the least room above and below segments in a row
 #define SR_VALUE_GAP_DP 6	 // a swatch / a value and its "›"
 #define SR_INFO_GAP_DP 6	 // the label and its "?"
 #define SR_INFO_RING_DP 1.5f
@@ -351,10 +351,11 @@ static int sr_section_lead(int vis_idx) {
 	return vis_idx > 0 ? sr_base_h() / 2 : 0;
 }
 
+// A row's plate: a list pill's span, as far in from each side of the screen (an indented row starts further right)
 static void sr_span(int screen_w, const SettingItem* it, int* x, int* w) {
 	int x0 = UI_listPillX() + (it && it->indent ? NX_DP(SR_INDENT_DP) : 0);
 	*x = x0;
-	*w = screen_w - SCALE1(PADDING) - x0;
+	*w = screen_w - UI_listEdgeInset() - x0;
 }
 
 static bool sr_value_item(const SettingItem* it) {
@@ -394,12 +395,9 @@ static TTF_Font* sr_chevron_font(void) {
 	return f ? f : font.tiny;
 }
 
-// The segments' height: the value's size (its px, not the font's taller line box) and the padding, kept a few dp
-// short of a bare row so segments on neighbouring rows never touch
+// The segments' height: the value's size (its px, not the font's taller line box) and the padding
 static int sr_seg_h(void) {
-	int h = SCALE1(FONT_TINY) + 2 * NX_DP(SR_SEG_PAD_Y_DP) + 2 * NX_DP(SR_SEG_INSET_DP);
-	int max = sr_base_h() - 2 * NX_DP(SR_SEG_AIR_DP);
-	return h < max ? h : max;
+	return SCALE1(FONT_TINY) + 2 * NX_DP(SR_SEG_PAD_Y_DP) + 2 * NX_DP(SR_SEG_INSET_DP);
 }
 
 static int sr_segments_w(const SettingItem* it) {
@@ -585,6 +583,11 @@ static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDe
 		}
 	}
 	r->h += r->nlines * TTF_FontHeight(sr_desc_font());
+	if (r->ctrl == SR_SEGMENTS) {
+		int min_h = sr_seg_h() + 2 * NX_DP(SR_SEG_AIR_DP);
+		if (r->h < min_h)
+			r->h = min_h;
+	}
 }
 
 static void sr_draw_switch(SDL_Surface* dst, const SettingItem* it, int x_end, int cy) {
@@ -698,8 +701,9 @@ static void sr_draw_row(SDL_Surface* dst, SettingItem* it, const SRRow* r, int y
 	}
 
 	int small_h = TTF_FontHeight(font.small);
-	int air = (base_h - small_h) / 2;
-	int label_cy = y + base_h / 2;
+	int top_h = r->nlines == 0 && !it->custom_draw ? r->h : base_h;
+	int air = (top_h - small_h) / 2;
+	int label_cy = y + top_h / 2;
 
 	if (it->type == ITEM_PARAGRAPH) {
 		TTF_Font* df = sr_desc_font();

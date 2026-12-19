@@ -18,8 +18,7 @@ echo performance >/sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.
 
 # Thread placement is minarch's job now (default.cfg: minarch_cpu_affinity = big):
 # the emulation thread and every pcsxr-* thread inherit the big cores (cpu4+cpu5),
-# helpers and mali-* are pinned to cpu0-1. Measured 2026-09-21 in
-# scripts/bench/results/tg5050/AFFINITY.md (big2 vs the old taskset script).
+# helpers and mali-* are pinned to cpu0-1.
 minarch.elf "$CORES_PATH/${EMU_EXE}_libretro.so" "$ROM" &> "$LOGS_PATH/$EMU_TAG.txt"
 
 if [ -f /tmp/netplay_session ]; then

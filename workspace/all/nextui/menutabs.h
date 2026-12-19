@@ -77,19 +77,22 @@ bool MenuTabs_savedHomeLaunch(void);
 MenuTabId MenuTabs_savedPush(void);
 // The tab to open at boot: MENU_TAB_PATH if visible, else the tab of last_path, else Home.
 MenuTabId MenuTabs_initialTab(const char* last_path);
-// The tab row, in the bottom bar at the root: the labels (the current one lit, the others dimmed) and the RECENT and
-// SEARCH hints. It takes no focus: the tabs switch by L1/R1, and by LEFT/RIGHT where the layout passes them on (the
-// List root, Minimal, a vertical stack, the edges of Home and the Carousel).
+// The tab row, in the top bar at the root on the status icons' line: the labels (the current one in the accent, the
+// others dimmed), ending short of the status group (ow: its width, as UI_renderMenuBarAt returns it). It takes no
+// focus: the tabs switch by L1/R1, and by LEFT/RIGHT where the layout passes them on (the List root, Minimal, a
+// vertical stack, the edges of Home and the Carousel).
 void MenuTabs_renderRow(SDL_Surface* screen, int ow);
-// The root shows the tab row (more than one tab, Layouts > Top row > Tabs shown): it holds the bottom bar, so the
-// root's content keeps clear of it and draws no hint bar of its own.
+// The root shows the tab row: more than one tab, Layouts > Top row > Tabs shown.
 bool MenuTabs_rowShown(void);
-// The bottom bar's row is kept: Layouts > Top row > Tabs or Button hints shows. The settings alone decide it (not the
-// tab count), one rule for every page, so a list keeps its room going in and out and when tabs come and go (with the
-// tabs alone shown, a game list's row stays, holding its info line). Content that runs to the bottom edge without a
-// bar stops above it.
+// The bottom bar's row is kept: Layouts > Button hints shows. The setting alone decides it (not the tab count or the
+// page), so a list keeps its room going in and out and when tabs come and go. Content that runs to the bottom edge
+// without a bar stops above it.
 bool MenuTabs_bottomBar(void);
-// The tab labels' cap top (px) on a screen_h tall screen: where the row's visible text starts; -1 with no row shown.
-int MenuTabs_rowInkTop(int screen_h);
+// The top bar's row holds something over the page: the tab row at the root, a tab or list name, or a list's count.
+// Content keeps clear of it then; with none of them, what reaches up shows under the status icons.
+bool MenuTabs_topRowKept(void);
+// Pushed-list top-row title toggles for `path`: console game lists follow Games > Page title > Console, other pushed
+// lists follow Top row > Tab name; counts follow Tools/Games > Page title > Count (none for pushed Consoles/Collections).
+void MenuTabs_pushedTitleFlags(const char* path, bool* show_name, bool* show_count);
 
 #endif

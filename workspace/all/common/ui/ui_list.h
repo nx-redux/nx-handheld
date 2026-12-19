@@ -22,6 +22,12 @@ typedef struct {
 	SDL_Surface* cached_scroll_surface; // Cached surface for GPU scroll (no bg)
 	bool scroll_active;					// True once GPU scroll has actually started (after delay)
 	bool rtl;							// True if the text's base direction is RTL (Arabic) — reverses scroll
+	// The GPU scroll's strip (its opaque accent ground) kept inside this rect, set by the caller before an update:
+	// the selection pill when it is shorter than the font's line (w 0: none).
+	SDL_Rect clip;
+	// the GPU strip draws the text alone over what is under it (a Minimal name), not on the accent pill's opaque
+	// ground; ScrollText_reset and ScrollText_clear set it false
+	bool clear_ground;
 } ScrollTextState;
 
 void ScrollText_reset(ScrollTextState* state, const char* text,
@@ -57,7 +63,7 @@ typedef struct {
 	int list_h;			// Height of the rows (items_per_page * item_h)
 	int item_h;			// Height per item
 	int items_per_page; // Visible item count
-	int max_width;		// Max content width (the pill from UI_listPillX to PADDING short of the right edge)
+	int max_width;		// Max content width (the pill from UI_listPillX to as far short of the right edge)
 	int avail_top;		// band the block is centred in (kept so a caller can re-block, see
 	int avail_bottom;	//   UI_listLayoutSetRowHeight)
 	int strip;			// height of each margin strip (0: none, an options page)
@@ -84,15 +90,14 @@ ListLayout UI_calcListLayoutEx(SDL_Surface* screen, int avail_top, int avail_bot
 // Re-block an existing layout's band for another row height (rich rows: SCALE1(PILL_SIZE) * 3 / 2).
 void UI_listLayoutSetRowHeight(ListLayout* layout, int row_h, int rows_wanted);
 
-// LIST-LAYOUT §1/§10.1: a list row's text starts at UI_listTextX(); its selection pill's edge is at UI_listPillX(),
-// 14 dp (SCALE1(BUTTON_PADDING)) left of the text: on the screen's left edge, or UI_listEdgeInset in. Every shared renderer below uses them, and
-// the default page title x (UI_pageTitleX) is the same text start.
-// The pill's end off the screen's sides (px): 0 on the Bricks, 6 dp on the Smart Pros.
+// A list row's text starts at UI_listTextX(), the screen's side margin (nx_edge.h NX_EDGE_DP); its selection pill's
+// edge is at UI_listPillX(), 14 dp (SCALE1(BUTTON_PADDING)) left of the text. Every shared renderer below uses them,
+// and the default page title x (UI_pageTitleX) is the same text start.
+// The pill's end off the screen's sides (px): UI_listPillX, about 6 dp, on both sides.
 int UI_listEdgeInset(void);
 int UI_listTextX(void);
 int UI_listPillX(void);
-// The pill edge for a row whose text starts at text_x (14 dp left of it, never off screen): the main menu's 24 dp
-// List rows use it too.
+// The pill edge for a row whose text starts at text_x (14 dp left of it, never off screen).
 int UI_listPillXFor(int text_x);
 
 // ---- Pill Rendering (stateless) ----
@@ -126,6 +131,14 @@ bool UI_listItemTextDimSuffixSprite(const char* name, const char* suffix, TTF_Fo
 // when the state is scrolling (its layer draws the title) or no sprite could be made.
 SDL_Texture* UI_listItemMarqueeHoldSprite(const ScrollTextState* state, TTF_Font* font, int text_x, int text_y,
 										  bool selected);
+
+#define UI_LIST_NAME_ALPHA 179 // the frame's List: an unselected name at 70%
+// The frame's List rows (gamelist.c), from Begin to End: every row's text sprite is clipped to `area` as well (a row
+// partly past the body), and a row's text not under the pill (selected false) is drawn at unlit_alpha, as a sprite
+// (PLAT_spriteAdd's alpha) or blitted (the surface's alpha mod, put back to 255 after). area NULL: no extra clip.
+// Every other list keeps full ink.
+void UI_listRowsBegin(const SDL_Rect* area, Uint8 unlit_alpha);
+void UI_listRowsEnd(void);
 
 // Render a list item's pill background and calculate text position
 // Combines: UI_calcListPillWidth + UI_drawListItemBg + text position calculation

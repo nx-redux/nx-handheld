@@ -29,14 +29,6 @@ static bool time_loaded = false;
 static int time_failures = 0; // failed loads; retried up to GAMEINFO_TIME_RETRIES
 static bool ra_loaded = false;
 
-// Open sessions (play_time NULL: the game that was running when nextui restarted) are counted
-// the way play_activity_stop_all() will close them -- now - created_at, updated "now", and
-// dropped when outside 0..24 h (its MAX_PLAUSIBLE_PLAY_TIME DELETE) -- since nextui's
-// backgrounded `gametimectl stop_all` may not have run yet when this loads.
-#define GAMEINFO_TIME_SQL_NOW "CAST(strftime('%s', 'now') AS INTEGER)"
-#define GAMEINFO_TIME_SQL_OPEN_OK \
-	"(" GAMEINFO_TIME_SQL_NOW " - pa.created_at BETWEEN 0 AND 86400)"
-
 #define GAMEINFO_TIME_RETRIES 3
 
 // Leaves time_loaded false on a DB error (e.g. SQLITE_BUSY past the timeout) so a later
@@ -57,19 +49,9 @@ static void loadTimes(void) {
 		return;
 	}
 	sqlite3_busy_timeout(db, 500);
-	const char* sql =
-		"SELECT file_path, SUM(t), MAX(w) FROM ("
-		" SELECT rom.file_path AS file_path,"
-		"  CASE WHEN pa.play_time IS NOT NULL THEN pa.play_time"
-		"   WHEN " GAMEINFO_TIME_SQL_OPEN_OK " THEN " GAMEINFO_TIME_SQL_NOW " - pa.created_at END AS t,"
-		"  CASE WHEN pa.play_time IS NOT NULL THEN COALESCE(pa.updated_at, pa.created_at)"
-		"   WHEN " GAMEINFO_TIME_SQL_OPEN_OK " THEN " GAMEINFO_TIME_SQL_NOW " END AS w"
-		" FROM rom JOIN play_activity pa ON pa.rom_id = rom.id"
-		" WHERE rom.file_path IS NOT NULL)"
-		" GROUP BY file_path HAVING SUM(t) > 0;";
 	Hash* table = Hash_new();
 	sqlite3_stmt* stmt = NULL;
-	int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
+	int rc = sqlite3_prepare_v2(db, GAMETIME_TOTALS_SQL, -1, &stmt, NULL);
 	if (rc == SQLITE_OK) {
 		while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
 			const char* path = (const char*)sqlite3_column_text(stmt, 0);
@@ -114,31 +96,57 @@ static void loadRaIndex(void) {
 	closedir(d);
 }
 
+_Static_assert(PLAY_CANDS_PATH == MAX_PATH, "the candidates are MAX_PATH paths");
+
+static bool candIsDir(const char* path) {
+	struct stat st;
+	return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static bool candDirGameFile(const char* dir, char out[PLAY_CANDS_PATH]) {
+	return dirGameFile(dir, out) != 0;
+}
+
+static bool candFirstDisc(const char* m3u, char out[PLAY_CANDS_PATH]) {
+	char path[MAX_PATH];
+	snprintf(path, sizeof(path), "%s", m3u);
+	return getFirstDisc(path, out) != 0;
+}
+
+static bool candNeverDir(const char* path) {
+	(void)path;
+	return false;
+}
+
+bool GameInfo_eachPlayCandidate(const char* path, bool is_file, PlayCands_visit visit, void* ctx) {
+	static const PlayCandsOps ops = {candIsDir, candDirGameFile, candFirstDisc};
+	static const PlayCandsOps file_ops = {candNeverDir, candDirGameFile, candFirstDisc};
+	return PlayCands_each(path, is_file ? &file_ops : &ops, visit, ctx);
+}
+
+typedef struct {
+	char cands[3][MAX_PATH];
+	int n;
+} CandList;
+
+static bool collectCandidate(const char* cand, void* ctx) {
+	CandList* list = ctx;
+	if (list->n < 3)
+		snprintf(list->cands[list->n++], MAX_PATH, "%s", cand);
+	return false; // every candidate
+}
+
 // False when the game time table failed to load and will be retried: the result is then not
 // cached, so the next request for the path recomputes it.
 static bool computeInfo(const char* path, GameInfo* info) {
 	memset(info, 0, sizeof(*info));
 
-	// Candidates: the path, its folder-game file, an .m3u's first disc (what openRom records).
-	char cands[3][MAX_PATH];
-	int n = 0;
-	snprintf(cands[n++], MAX_PATH, "%s", path);
-	const char* resolved = path;
-	struct stat st;
-	if (stat(path, &st) == 0 && S_ISDIR(st.st_mode) && dirGameFile(path, cands[n])) {
-		resolved = cands[n];
-		n++;
-	}
-	if (suffixMatch(".m3u", resolved)) {
-		char disc[MAX_PATH];
-		if (getFirstDisc((char*)resolved, disc)) {
-			bool dup = false;
-			for (int i = 0; i < n; i++)
-				dup = dup || exactMatch(cands[i], disc);
-			if (!dup)
-				snprintf(cands[n++], MAX_PATH, "%s", disc);
-		}
-	}
+	// Candidates: the path, its folder-game file, an .m3u's first disc (what openRom records). All of them: the play
+	// time takes the first one logged, achievements the first one with a cached set.
+	CandList list = {.n = 0};
+	GameInfo_eachPlayCandidate(path, false, collectCandidate, &list);
+	char (*cands)[MAX_PATH] = list.cands;
+	int n = list.n;
 
 	if (!time_loaded && time_failures < GAMEINFO_TIME_RETRIES)
 		loadTimes();
@@ -192,6 +200,7 @@ static char computing[MAX_PATH]; // the request the worker is on; empty = idle
 static GameInfoSlot cache[GAMEINFO_CACHE_SIZE];
 static unsigned cache_clock = 0;
 static SDL_atomic_t loaded;
+static SDL_atomic_t generation; // the worker's results so far (GameInfo_generation)
 
 static void cacheInsert(const char* path, const GameInfo* info) {
 	GameInfoSlot* slot = &cache[0];
@@ -227,6 +236,7 @@ static void* workerMain(void* arg) {
 		if (complete)
 			cacheInsert(path, &info);
 		computing[0] = '\0';
+		SDL_AtomicAdd(&generation, 1);
 		SDL_AtomicSet(&loaded, 1);
 	}
 	pthread_mutex_unlock(&lock);
@@ -316,8 +326,18 @@ bool GameInfo_checkAsyncLoaded(void) {
 	return SDL_AtomicSet(&loaded, 0) != 0;
 }
 
+unsigned GameInfo_generation(void) {
+	return (unsigned)SDL_AtomicGet(&generation);
+}
+
 bool GameInfo_pageShows(InfoPage page) {
 	return CFG_getInfoAch(page) || CFG_getInfoTime(page);
+}
+
+int GameInfo_segmentsOf(const GameInfo* info, InfoSeg segs[3]) {
+	return GameInfo_segments(time(NULL), info->has_time ? info->last_played : 0, info->has_time ? info->seconds : -1,
+							 info->has_ra ? info->unlocked : 0, info->has_ra ? info->total : 0,
+							 info->has_ra ? info->next : NULL, true, segs);
 }
 
 bool GameInfo_forPage(InfoPage page, GameInfo* info) {

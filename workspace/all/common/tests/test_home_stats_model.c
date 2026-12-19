@@ -77,26 +77,19 @@ static void exactly_one_day_kept(void) {
 static void group_title_from_latest_session(void) {
 	long long now = localTime(2026, 9, 30, 15, 0);
 	HomeSession s[] = {
-		{7, "New", localTime(2026, 9, 20, 10, 0), localTime(2026, 9, 20, 11, 0)},
-		{7, "Old", localTime(2026, 9, 5, 10, 0), localTime(2026, 9, 5, 10, 30)},
-		{8, "Other", localTime(2026, 9, 25, 10, 0), localTime(2026, 9, 25, 10, 10)},
+		{7, "New", localTime(2026, 9, 20, 10, 0), localTime(2026, 9, 20, 11, 0), "GB/New.gb"},
+		{7, "Old", localTime(2026, 9, 5, 10, 0), localTime(2026, 9, 5, 10, 30), "GB/Old.gb"},
+		{8, "Other", localTime(2026, 9, 25, 10, 0), localTime(2026, 9, 25, 10, 10), "GBA/Other.gba"},
 	};
 	HomeStats st;
 	HomeStats_compute(s, 3, now, &st);
 	assert(st.ntop == 2);
 	assert(st.top[0].group == 7 && st.top[0].seconds == 5400);
 	assert(strcmp(st.top[0].title, "New") == 0);
+	assert(strcmp(st.top[0].path, "GB/New.gb") == 0); // the path follows the latest session, as the title
+	assert(strcmp(st.top[1].path, "GBA/Other.gba") == 0);
 	assert(st.top[0].last == localTime(2026, 9, 20, 11, 0));
 	assert(st.top[1].group == 8 && st.top[1].seconds == 600);
-}
-
-static void shade_steps(void) {
-	assert(HomeStats_shadeAlpha(0) == 20);
-	assert(HomeStats_shadeAlpha(1) == 51);
-	assert(HomeStats_shadeAlpha(1799) == 51);
-	assert(HomeStats_shadeAlpha(1800) == 115);
-	assert(HomeStats_shadeAlpha(7199) == 115);
-	assert(HomeStats_shadeAlpha(7200) == 204);
 }
 
 static HomeStatsKey sampleKey(void) {
@@ -107,7 +100,7 @@ static HomeStatsKey sampleKey(void) {
 static HomeStats sampleStats(void) {
 	long long now = localTime(2026, 9, 30, 23, 0);
 	HomeSession s[] = {
-		{1, "Alpha", localTime(2026, 9, 30, 20, 0), localTime(2026, 9, 30, 21, 30)},
+		{1, "Alpha", localTime(2026, 9, 30, 20, 0), localTime(2026, 9, 30, 21, 30), "GBA/Alpha (USA).gba"},
 		{2, "Beta: Two\nLines", localTime(2026, 9, 1, 10, 0), localTime(2026, 9, 1, 10, 20)},
 		{3, "", localTime(2026, 9, 15, 9, 0), localTime(2026, 9, 15, 9, 5)},
 	};
@@ -132,7 +125,9 @@ static void cache_round_trip(void) {
 	for (int i = 0; i < 3; i++) {
 		assert(back.top[i].group == st.top[i].group && back.top[i].seconds == st.top[i].seconds);
 		assert(back.top[i].last == st.top[i].last);
+		assert(strcmp(back.top[i].path, st.top[i].path) == 0);
 	}
+	assert(strcmp(back.top[0].path, "GBA/Alpha (USA).gba") == 0);
 	// the newline in a title is flattened so the file stays one entry per line; an empty title survives
 	for (int i = 0; i < 3; i++) {
 		if (st.top[i].group == 2)
@@ -191,9 +186,13 @@ static void cache_malformed_is_stale(void) {
 	back.ready = false;
 	assert(!HomeStats_parse(NULL, &key, &back));
 	assert(!HomeStats_parse("", &key, &back));
-	assert(!HomeStats_parse("homestats 2\n", &key, &back));
-	// every truncation (a torn write that somehow survived) is rejected
 	char buf[4096];
+	// a mismatched format version is rejected as stale
+	snprintf(buf, sizeof(buf), "%s", good);
+	assert(strncmp(buf, "homestats 3\n", 12) == 0);
+	buf[10] = '2';
+	assert(!HomeStats_parse(buf, &key, &back));
+	// every truncation (a torn write that somehow survived) is rejected
 	for (size_t cut = 0; cut < len - 1; cut++) {
 		memcpy(buf, good, cut);
 		buf[cut] = '\0';
@@ -238,6 +237,48 @@ static void day_rolls_at_local_midnight(void) {
 	assert(HomeStats_localDay(localTime(2027, 1, 1, 0, 30)) == 20270101);
 }
 
+static void month_days(void) {
+	assert(HomeStats_monthDays(HomeStats_windowStart(localTime(2026, 12, 16, 12, 0))) == 31);
+	assert(HomeStats_monthDays(HomeStats_windowStart(localTime(2028, 2, 10, 12, 0))) == 29);
+	assert(HomeStats_monthDays(HomeStats_windowStart(localTime(2027, 2, 10, 12, 0))) == 28);
+	assert(HomeStats_monthDays(HomeStats_windowStart(localTime(2026, 10, 31, 12, 0))) == 31); // the DST month
+	assert(HomeStats_monthDays(HomeStats_windowStart(localTime(2026, 9, 30, 12, 0))) == 30);
+}
+
+static void days_played(void) {
+	HomeStats st = {0};
+	st.today = 3;
+	st.days[0] = 3600;
+	st.days[2] = 1800;
+	st.days[5] = 600; // past today: not counted
+	assert(HomeStats_daysPlayed(&st) == 2);
+}
+
+static void cell_is(const HomeStats* st, int i, bool lit, int alpha, bool accent) {
+	bool a = !accent;
+	int got = HomeStats_cellAlpha(st, i, lit, &a);
+	if (got != alpha || a != accent) {
+		printf("cell %d lit %d: %d %d (want %d %d)\n", i, lit, got, a, alpha, accent);
+		assert(0);
+	}
+}
+
+static void cell_alpha(void) {
+	HomeStats st = {0};
+	st.today = 3;
+	st.days[0] = 3600, st.days[1] = 0, st.days[2] = 1800, st.days[3] = 600;
+	cell_is(&st, 0, false, 87, false); // the longest day: 16% + 18%
+	cell_is(&st, 0, true, 255, true);  // x3, capped
+	cell_is(&st, 1, false, 26, false); // not played: 10%
+	cell_is(&st, 1, true, 26, false);
+	cell_is(&st, 2, false, 64, false); // half the longest: 16% + 9%
+	cell_is(&st, 2, true, 191, true);
+	cell_is(&st, 3, false, 128, false); // today: 50%
+	cell_is(&st, 3, true, 255, true);
+	cell_is(&st, 4, false, 18, false); // still to come: 7%
+	cell_is(&st, 4, true, 18, false);
+}
+
 int main(void) {
 	setenv("TZ", "Europe/Berlin", 1);
 	tzset();
@@ -247,11 +288,13 @@ int main(void) {
 	bad_lengths_ignored();
 	exactly_one_day_kept();
 	group_title_from_latest_session();
-	shade_steps();
 	cache_round_trip();
 	cache_key_mismatch_is_stale();
 	cache_malformed_is_stale();
 	day_rolls_at_local_midnight();
+	month_days();
+	days_played();
+	cell_alpha();
 	printf("test_home_stats_model: ok\n");
 	return 0;
 }

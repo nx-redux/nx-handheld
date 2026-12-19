@@ -1,16 +1,18 @@
 #ifndef VIEW_COMMON_H
 #define VIEW_COMMON_H
 
-// The timing, units and small entry helpers the main-menu views share: Grid (gridview.c), Carousel and Backdrop
-// (rowview.c, and through rowview_shared.h the Vertical stack, stackview.c) and Home (home.c). Header-only. Not for
-// any other module.
+// The timing, units, small entry helpers and position key the main-menu views share: Grid (gridview.c), Carousel
+// and Backdrop (rowview.c, and through rowview_shared.h the Vertical stack, stackview.c) and Home (home.c).
+// Header-only. Not for any other module.
 
 #include "config.h"
 #include "defines.h"
 #include "launcher.h"
+#include "menutabs.h"
 #include "sdl.h"
 #include "types.h"
 #include "utils.h"
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
@@ -58,6 +60,16 @@ static inline float pxPerDp(void) {
 	return FIXED_SCALE * 30.0f / 42.0f;
 }
 
+// dp as px, rounded half up: floored, so below -0.5 px it rounds down where a cast toward zero would round up.
+static inline int View_dpPx(float dp) {
+	return (int)floorf(dp * pxPerDp() + 0.5f);
+}
+
+// FIXED_SCALE in hundredths: a key that tells 2.25 from 2.5 (an (int) cast truncates both to 2).
+static inline int View_scaleKey(void) {
+	return (int)lroundf(FIXED_SCALE * 100.0f);
+}
+
 static inline float pxPerSp(void) {
 	return FIXED_SCALE * 12.0f / 14.0f;
 }
@@ -86,6 +98,14 @@ static inline int View_selectedIndex(int n) {
 }
 
 ///////////////////////////////////////
+// Text
+
+// A text field that shows something: neither NULL nor "".
+static inline bool View_hasText(const char* s) {
+	return s && s[0];
+}
+
+///////////////////////////////////////
 // Cache stamps (FNV-1a, 32-bit; in-memory keys only, never persisted)
 
 static inline Uint32 View_fnv(Uint32 h, const void* data, size_t n) {
@@ -97,6 +117,32 @@ static inline Uint32 View_fnv(Uint32 h, const void* data, size_t n) {
 
 static inline Uint32 View_fnvStr(Uint32 h, const char* s) {
 	return s ? View_fnv(h, s, strlen(s) + 1) : View_fnv(h, "\xff", 1); // NULL (no name while loading) differs from ""
+}
+
+///////////////////////////////////////
+// The position's key
+
+// What a view's position belongs to: the list (Directory serial top, 0 = none, and tab generation), its length, the
+// screen width, the scale (View_scaleKey) and the view's kind. A change of any snaps the position.
+typedef struct {
+	unsigned top, gen;
+	int n, screen_w, scale, kind;
+} ViewSeen;
+
+// No change since the last record (records nothing). A forgotten list (top 0) is never the same: no Directory has
+// serial 0.
+static inline bool ViewSeen_same(const ViewSeen* s, int n, int screen_w, int scale_key, int kind) {
+	return s->top != 0 && top->serial == s->top && MenuTabs_generation() == s->gen && n == s->n &&
+		   screen_w == s->screen_w && scale_key == s->scale && kind == s->kind;
+}
+
+// Records the current key; true when it differs from the last one (snap). other_screen: the last frame showed another
+// screen (snap too).
+static inline bool ViewSeen_sync(ViewSeen* s, int n, int screen_w, int scale_key, int kind, bool other_screen) {
+	if (!other_screen && ViewSeen_same(s, n, screen_w, scale_key, kind))
+		return false;
+	*s = (ViewSeen){top->serial, MenuTabs_generation(), n, screen_w, scale_key, kind};
+	return true;
 }
 
 #endif

@@ -146,12 +146,13 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 
 	// === TOP BAR ===
 	int top_y = SCALE1(PADDING);
+	int edge = UI_listTextX(); // the side margin: where the text starts and ends, both sides
 
 	// "RADIO" badge with border (like format badge in local player)
 	const char* badge_text = "RADIO";
 	SDL_Surface* badge_surf = GFX_renderText(font.tiny, badge_text, COLOR_GRAY);
 	int badge_h = badge_surf ? badge_surf->h + SCALE1(4) : SCALE1(16);
-	int badge_x = SCALE1(PADDING);
+	int badge_x = edge;
 	int badge_w = 0;
 
 	if (badge_surf) {
@@ -186,15 +187,15 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 	int info_y = SCALE1(PADDING + 45);
 
 	// Max widths for text (album art is now only shown as background)
-	int max_w_half = (hw - SCALE1(PADDING * 2)) / 2;
-	int max_w_full = hw - SCALE1(PADDING * 2);
+	int max_w_half = (hw - 2 * edge) / 2;
+	int max_w_full = hw - 2 * edge;
 
 	// Genre (like Artist in local player) - gray, medium font
 	const char* genre = (current_station && current_station->genre[0]) ? current_station->genre : "Radio";
 	GFX_truncateText(font.medium, genre, truncated, sizeof(truncated), max_w_half, 0);
 	SDL_Surface* genre_surf = GFX_renderText(font.medium, truncated, COLOR_GRAY);
 	if (genre_surf) {
-		SDL_BlitSurface(genre_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+		SDL_BlitSurface(genre_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 		info_y += genre_surf->h + SCALE1(2);
 		SDL_FreeSurface(genre_surf);
 	} else {
@@ -210,7 +211,7 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 	GFX_truncateText(font.xlarge, station_name, truncated, sizeof(truncated), max_w_full, 0);
 	SDL_Surface* name_surf = GFX_renderText(font.xlarge, truncated, COLOR_WHITE);
 	if (name_surf) {
-		SDL_BlitSurface(name_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+		SDL_BlitSurface(name_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 		info_y += name_surf->h + SCALE1(2);
 		SDL_FreeSurface(name_surf);
 	} else {
@@ -274,7 +275,7 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 			if (strlen(line_buf) > 0) {
 				SDL_Surface* title_surf = GFX_renderText(title_font, line_buf, COLOR_WHITE);
 				if (title_surf) {
-					SDL_BlitSurface(title_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+					SDL_BlitSurface(title_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 					info_y += title_surf->h + SCALE1(2);
 					SDL_FreeSurface(title_surf);
 				}
@@ -292,7 +293,7 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 		GFX_truncateText(font.small, meta->artist, truncated, sizeof(truncated), max_w_full, 0);
 		SDL_Surface* artist_surf = GFX_renderText(font.small, truncated, COLOR_GRAY);
 		if (artist_surf) {
-			SDL_BlitSurface(artist_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+			SDL_BlitSurface(artist_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 			info_y += artist_surf->h + SCALE1(2);
 			SDL_FreeSurface(artist_surf);
 		}
@@ -303,7 +304,7 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 		GFX_truncateText(font.small, current_station->slogan, truncated, sizeof(truncated), max_w_full, 0);
 		SDL_Surface* slogan_surf = GFX_renderText(font.small, truncated, COLOR_GRAY);
 		if (slogan_surf) {
-			SDL_BlitSurface(slogan_surf, NULL, screen, &(SDL_Rect){SCALE1(PADDING), info_y});
+			SDL_BlitSurface(slogan_surf, NULL, screen, &(SDL_Rect){edge, info_y});
 			info_y += slogan_surf->h + SCALE1(2);
 			SDL_FreeSurface(slogan_surf);
 		}
@@ -316,17 +317,17 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 	int bottom_y = hh - SCALE1(35);
 	int bar_w = SCALE1(60);
 	int bar_h = SCALE1(8);
-	int bar_x = hw - SCALE1(PADDING) - bar_w;
+	int bar_x = hw - edge - bar_w;
 	int bar_y = bottom_y + SCALE1(4);
 
 	// Set position for GPU rendering (actual rendering happens in main loop)
-	RadioStatus_setPosition(bar_x, bar_y, bar_w, bar_h, SCALE1(PADDING), bottom_y);
+	RadioStatus_setPosition(bar_x, bar_y, bar_w, bar_h, edge, bottom_y);
 
 	// Error message (displayed prominently if in error state)
 	if (state == RADIO_STATE_ERROR) {
 		SDL_Surface* err_text = GFX_renderText(font.small, Radio_getError(), (SDL_Color){255, 100, 100, 255});
 		if (err_text) {
-			SDL_BlitSurface(err_text, NULL, screen, &(SDL_Rect){SCALE1(PADDING), vis_y - SCALE1(20)});
+			SDL_BlitSurface(err_text, NULL, screen, &(SDL_Rect){edge, vis_y - SCALE1(20)});
 			SDL_FreeSurface(err_text);
 		}
 	}
@@ -453,7 +454,7 @@ void render_radio_add_stations(SDL_Surface* screen, IndicatorType show_setting,
 			SDL_Color genre_color = selected ? COLOR_GRAY : COLOR_DARK_TEXT;
 			SDL_Surface* genre_text = GFX_renderText(font.tiny, station->genre, genre_color);
 			if (genre_text) {
-				SDL_BlitSurface(genre_text, NULL, screen, &(SDL_Rect){hw - genre_text->w - SCALE1(PADDING * 2), y + (layout.item_h - genre_text->h) / 2});
+				SDL_BlitSurface(genre_text, NULL, screen, &(SDL_Rect){hw - UI_listTextX() - genre_text->w, y + (layout.item_h - genre_text->h) / 2});
 				SDL_FreeSurface(genre_text);
 			}
 		}
@@ -477,9 +478,9 @@ void render_radio_help(SDL_Surface* screen, IndicatorType show_setting, int* hel
 
 	UI_renderMenuBar(screen, "Music Player | Add Stations");
 
-	// Content padding (aligned with the page title)
+	// Content padding: the side margin both sides, the left one under the page title
 	int left_padding = UI_listTextX();
-	int right_padding = SCALE1(PADDING);
+	int right_padding = UI_listTextX();
 	int max_content_width = hw - left_padding - right_padding;
 
 	// Instructions text: a detail page (LIST-LAYOUT §10.2), so the text band sits 16 dp in from the title's letters

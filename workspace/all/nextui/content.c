@@ -306,12 +306,12 @@ static void Directory_index(Directory* self) {
 
 			EntryNamesRun run = EntryNames_runInfo(self->entries, i, j);
 			if (games_list) {
-				// every row of a run already shares its tag in the name ("Tetris (GB)" from Tetris.gb and Tetris.gbc):
-				// told apart by file, the tag kept, as the rest of the list ("Tetris.gb (GB)")
+				// every row of a run shares its console tag ("Tetris (GB)" from Tetris.gb and Tetris.gbc):
+				// told apart by file without keeping the tag ("Tetris.gb")
 				run.same_file = false;
-				run.tags_differ = true;
+				run.tags_differ = false;
 			}
-			bool arcade_labelled = !run.same_file && !run.tags_differ && arcadeLabelRun(self, map, i, j);
+			bool arcade_labelled = !games_list && !run.same_file && !run.tags_differ && arcadeLabelRun(self, map, i, j);
 			if (!arcade_labelled)
 				EntryNames_labelRun(self->entries, i, j, run);
 		}
@@ -345,6 +345,7 @@ Directory* Directory_new(char* path, int selected) {
 	if (++next_serial == 0)
 		next_serial = 1;
 	self->serial = next_serial;
+	self->scroll = 0;
 	self->path = strdup(path);
 	self->name = strdup(display_name);
 	if (exactMatch(path, SDCARD_PATH)) {

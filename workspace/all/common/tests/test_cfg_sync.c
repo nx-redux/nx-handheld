@@ -1,6 +1,8 @@
 // Host test for config.c CFG_sync: the settings-file merge keeps every known key (no fixed line-table cap: one used to
 // stop saving keys past line 96), keeps unknown lines verbatim and collapses duplicate known keys. Also CFG_init's
-// carry-over of the per-page Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them.
+// carry-over of the per-page Layouts keys from extraInfo / pagetitle / buttonhints when the file lacks them (titleCount=
+// has none: it reads hidden), and its reading of the Carousel's Art type and Backdrop from the stored layout when the
+// file lacks those.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,15 +61,20 @@ static void write_settings(const char* body) {
 	fclose(f);
 }
 
-static const char* new_keys[] = {"games=", "tabsShow=", "titleName=", "titleCount=",
-								 "homeInfoAch=", "homeInfoTime=", "homeStats=", "gamesInfoAch=",
-								 "gamesInfoTime=", "switcherInfoAch=", "switcherInfoTime=", "aResumes="};
+static const char* new_keys[] = {"games=", "tabsShow=", "tabName=", "homeTitleName=", "titleName=", "titleCount=",
+								 "consolesTitleName=", "consolesTitleCount=", "collectionsTitleName=",
+								 "collectionsTitleCount=", "toolsTitleName=", "toolsTitleCount=",
+								 "homeInfoDetails=", "homeInfoAch=", "homeInfoTime=", "homeStats=",
+								 "gamesInfoDetails=", "gamesInfoAch=", "gamesInfoTime=", "switcherInfoDetails=",
+								 "switcherInfoAch=", "switcherInfoTime=", "aResumes=", "gameListBackdrop=",
+								 "gameListTitleConsole=", "homeCarouselBackdrop=", "homeTitleConsole="};
 #define NEW_KEY_COUNT ((int)(sizeof(new_keys) / sizeof(new_keys[0])))
 
-// Every INFO toggle (Achievements, Play time) on every page reads `want`.
+// Every INFO toggle (Details, Achievements, Play time) on every page reads `want`.
 static bool all_info(bool want) {
 	for (int p = 0; p < INFO_PAGE_COUNT; p++)
-		if (CFG_getInfoAch((InfoPage)p) != want || CFG_getInfoTime((InfoPage)p) != want)
+		if (CFG_getInfoDetails((InfoPage)p) != want || CFG_getInfoAch((InfoPage)p) != want ||
+			CFG_getInfoTime((InfoPage)p) != want)
 			return false;
 	return true;
 }
@@ -149,8 +156,17 @@ int main(void) {
 	CFG_init(NULL, NULL);
 	CHECK(all_info(false), "extraInfo=0: every INFO toggle hidden");
 	CHECK(!CFG_getHomeStats(), "pagetitle=0: Home stats hidden");
-	CHECK(!CFG_getTitleName() && !CFG_getTitleCount(), "pagetitle=0: Games name and count hidden");
-	CHECK(!CFG_getPageTitle(), "pagetitle keeps its meaning (Top row > Page title)");
+	CHECK(!CFG_getTabName(), "pagetitle=0: Top row tab name hidden");
+	CHECK(CFG_getTitlePageName(TITLE_PAGE_HOME), "pagetitle=0: Home name stays shown");
+	CHECK(!CFG_getTitleName(), "pagetitle=0: Games name hidden");
+	CHECK(!CFG_getTitleCount(), "no titleCount=: the place hidden");
+	CHECK(!CFG_getTitlePageName(TITLE_PAGE_CONSOLES) && !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES),
+		  "pagetitle=0: Consoles name and count hidden");
+	CHECK(!CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) && !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS),
+		  "pagetitle=0: Collections name and count hidden");
+	CHECK(!CFG_getTitlePageName(TITLE_PAGE_TOOLS) && !CFG_getTitlePageCount(TITLE_PAGE_TOOLS),
+		  "pagetitle=0: Tools name hidden and count off by default");
+	CHECK(!CFG_getPageTitle(), "pagetitle keeps its stored value for round-trip");
 	CHECK(!CFG_getTabsShow(), "buttonhints=0: Top row tabs hidden");
 	CHECK(!CFG_getButtonHints(), "buttonhints=0: button hints hidden");
 	CHECK(CFG_getShowGames() && CFG_getAResumes(), "keys with no old key start on");
@@ -163,10 +179,13 @@ int main(void) {
 	write_settings("extraInfo=0\npagetitle=0\nbuttonhints=0\nhomeInfoTime=1\ntabsShow=1\n");
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getInfoTime(INFO_PAGE_HOME) && CFG_getTabsShow(), "written new keys win");
-	CHECK(!CFG_getInfoAch(INFO_PAGE_HOME) && !CFG_getInfoAch(INFO_PAGE_GAMES) && !CFG_getInfoTime(INFO_PAGE_GAMES) &&
+	CHECK(!CFG_getInfoDetails(INFO_PAGE_HOME) && !CFG_getInfoAch(INFO_PAGE_HOME) &&
+			  !CFG_getInfoDetails(INFO_PAGE_GAMES) && !CFG_getInfoAch(INFO_PAGE_GAMES) &&
+			  !CFG_getInfoTime(INFO_PAGE_GAMES) && !CFG_getInfoDetails(INFO_PAGE_SWITCHER) &&
 			  !CFG_getInfoAch(INFO_PAGE_SWITCHER) && !CFG_getInfoTime(INFO_PAGE_SWITCHER),
 		  "the other INFO toggles still follow extraInfo=0");
-	CHECK(!CFG_getHomeStats() && !CFG_getTitleName() && !CFG_getTitleCount(), "the others still follow pagetitle=0");
+	CHECK(!CFG_getHomeStats() && !CFG_getTitleName(), "Home stats and Games name still follow pagetitle=0");
+	CHECK(!CFG_getTitleCount(), "titleCount stays off by default");
 	CHECK(!CFG_getButtonHints() && CFG_getShowGames() && CFG_getAResumes(), "the rest as before");
 
 	// a written new key is not overridden by a later change of the old one
@@ -176,26 +195,54 @@ int main(void) {
 		  "written new keys win over old keys that are on");
 	CHECK(CFG_getInfoTime(INFO_PAGE_GAMES) && CFG_getTitleName() && CFG_getHomeStats(), "unwritten ones follow on");
 
-	// an empty file: every new setting on
+	// the place: a file without titleCount= reads it hidden, even with pagetitle=1; a written titleCount=1 shows it
+	write_settings("pagetitle=1\ntitleName=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(!CFG_getTitleCount() && CFG_getPageTitle() && CFG_getTitleName(),
+		  "no titleCount=: the place hidden, pagetitle=1 notwithstanding");
+	write_settings("pagetitle=0\ntitleCount=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getTitleCount(), "titleCount=1: the place shown");
+
+	// an empty file: every new setting on but the place
 	write_settings("");
 	CFG_init(NULL, NULL);
-	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTitleCount() && CFG_getTabsShow() &&
+	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTabsShow() && CFG_getTabName() &&
+			  CFG_getTitlePageName(TITLE_PAGE_HOME) && CFG_getTitlePageName(TITLE_PAGE_CONSOLES) &&
+			  CFG_getTitlePageCount(TITLE_PAGE_CONSOLES) && CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) &&
+			  CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS) && CFG_getTitlePageName(TITLE_PAGE_TOOLS) &&
 			  CFG_getShowGames() && CFG_getAResumes(),
 		  "empty file: every new getter on");
+	CHECK(!CFG_getTitleCount() && !CFG_getTitlePageCount(TITLE_PAGE_TOOLS),
+		  "empty file: Games and Tools place hidden (their default)");
 
 	// the setters store and read back, and the file holds each new key once
 	CFG_setShowGames(false);
 	CFG_setTabsShow(false);
-	CFG_setTitleName(false);
-	CFG_setTitleCount(false);
+	CFG_setTabName(false);
+	for (int p = 0; p < TITLE_PAGE_COUNT; p++) {
+		CFG_setTitlePageName((TitlePage)p, false);
+		if (p > TITLE_PAGE_HOME)
+			CFG_setTitlePageCount((TitlePage)p, false);
+	}
 	CFG_setHomeStats(false);
 	CFG_setAResumes(false);
+	CFG_setGameListBackdrop(false);
+	CFG_setTitleConsole(false);
+	CFG_setHomeCarouselBackdrop(false);
+	CFG_setHomeTitleConsole(false);
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		CFG_setInfoDetails((InfoPage)p, false);
 		CFG_setInfoAch((InfoPage)p, false);
 		CFG_setInfoTime((InfoPage)p, false);
 	}
-	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
-			  !CFG_getHomeStats() && !CFG_getAResumes() && all_info(false),
+	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTabName() && !CFG_getTitlePageName(TITLE_PAGE_HOME) &&
+			  !CFG_getTitleName() && !CFG_getTitleCount() && !CFG_getTitlePageName(TITLE_PAGE_CONSOLES) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES) && !CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS) && !CFG_getTitlePageName(TITLE_PAGE_TOOLS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_TOOLS) && !CFG_getHomeStats() && !CFG_getAResumes() &&
+			  !CFG_getGameListBackdrop() && !CFG_getTitleConsole() && !CFG_getHomeCarouselBackdrop() &&
+			  !CFG_getHomeTitleConsole() && all_info(false),
 		  "every new setter reads back");
 	merged = slurp();
 	int once = 0;
@@ -209,11 +256,147 @@ int main(void) {
 	}
 	CHECK(once == NEW_KEY_COUNT, "the written file holds each new key once");
 	CFG_init(NULL, NULL);
-	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
-			  !CFG_getHomeStats() && !CFG_getAResumes() && all_info(false),
+	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTabName() && !CFG_getTitlePageName(TITLE_PAGE_HOME) &&
+			  !CFG_getTitleName() && !CFG_getTitleCount() && !CFG_getTitlePageName(TITLE_PAGE_CONSOLES) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES) && !CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS) && !CFG_getTitlePageName(TITLE_PAGE_TOOLS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_TOOLS) && !CFG_getHomeStats() && !CFG_getAResumes() &&
+			  !CFG_getGameListBackdrop() && !CFG_getTitleConsole() && !CFG_getHomeCarouselBackdrop() &&
+			  !CFG_getHomeTitleConsole() && all_info(false),
 		  "every new key reads back from the file");
 	// the old keys keep their own values (on) and do not undo the new ones
 	CHECK(CFG_getExtraInfo() && CFG_getPageTitle() && CFG_getButtonHints(), "the old keys stay as written");
+
+	// Home Grid's keys: defaults without them, read back, out-of-range values read as the defaults
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_SQUARE && CFG_getUnselectedArt() == UNSELECTED_ART_ROW_FOCUS &&
+			  CFG_getHomeShelf(HOME_SHELF_MOST_PLAYED) && CFG_getHomeShelf(HOME_SHELF_NOT_STARTED) &&
+			  CFG_getHomeShelf(HOME_SHELF_PICK_UP) && !CFG_getHomeShelf(HOME_SHELF_COUNT) && !CFG_getHomeShelf(-1),
+		  "Home Grid keys: defaults");
+	write_settings("homeGridArt=1\nunselectedArt=2\nhomeShelfNotStarted=0\nhomeShelfPickUp=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_LANDSCAPE && CFG_getUnselectedArt() == UNSELECTED_ART_GREYSCALE &&
+			  CFG_getHomeShelf(HOME_SHELF_MOST_PLAYED) && !CFG_getHomeShelf(HOME_SHELF_NOT_STARTED) &&
+			  !CFG_getHomeShelf(HOME_SHELF_PICK_UP),
+		  "Home Grid keys: read from the file");
+	CFG_setShowClock(false);
+	merged = slurp();
+	CHECK(count_key(merged, "homeGridArt=1") == 1 && count_key(merged, "unselectedArt=2") == 1 &&
+			  count_key(merged, "homeShelfMostPlayed=1") == 1 && count_key(merged, "homeShelfNotStarted=0") == 1 &&
+			  count_key(merged, "homeShelfPickUp=0") == 1,
+		  "Home Grid keys: written back once");
+	write_settings("homeGridArt=7\nunselectedArt=-1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_SQUARE && CFG_getUnselectedArt() == UNSELECTED_ART_ROW_FOCUS,
+		  "Home Grid keys: out of range reads as the default");
+
+	// Home List's art: Screenshot without it, apart from the game lists', an out-of-range value reads as Screenshot
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeListArt() == GAME_LIST_ART_SCREENSHOT, "Home List art: default");
+	write_settings("gamelistart=2\nhomeListArt=5\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListArt() == GAME_LIST_ART_BOXART2D && CFG_getHomeListArt() == GAME_LIST_ART_NONE,
+		  "Home List art: apart from the game lists'");
+	CFG_setShowClock(false);
+	merged = slurp();
+	CHECK(count_key(merged, "homeListArt=5") == 1, "Home List art: written back once");
+	write_settings("homeListArt=9\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeListArt() == GAME_LIST_ART_SCREENSHOT, "Home List art: out of range reads as Screenshot");
+
+	// The game lists' Grid art: Square without it, apart from Home's, an out-of-range value reads as Square
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListGridArt() == HOME_GRID_ART_SQUARE, "Game list Grid art: default");
+	write_settings("homeGridArt=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeGridArt() == HOME_GRID_ART_LANDSCAPE && CFG_getGameListGridArt() == HOME_GRID_ART_SQUARE,
+		  "Game list Grid art: apart from Home's");
+	write_settings("gameListGridArt=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE && CFG_getHomeGridArt() == HOME_GRID_ART_SQUARE,
+		  "Game list Grid art: read from the file");
+	CFG_setShowClock(false);
+	merged = slurp();
+	CHECK(count_key(merged, "gameListGridArt=1") == 1 && count_key(merged, "gameListGridArt=") == 1,
+		  "Game list Grid art: written back once");
+	write_settings("gameListGridArt=5\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListGridArt() == HOME_GRID_ART_SQUARE, "Game list Grid art: out of range reads as Square");
+
+	// One Carousel: a file without the Art type / Backdrop keys reads them from the layout it stored, nothing migrated.
+	CHECK(count_key(canon, "backdropart=") == 0, "Carousel: backdropart= is no longer written");
+	write_settings("gameListStyle=3\nbackdropart=2\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getGameListStyle() == MENU_STYLE_CAROUSEL && CFG_getCarouselArt() == CAROUSEL_ART_WHEEL &&
+			  CFG_getGameListBackdrop(),
+		  "Carousel: a stored Backdrop reads as Carousel, its art, Backdrop On");
+	CFG_setShowClock(true);
+	merged = slurp();
+	CHECK(count_key(merged, "gameListStyle=3") == 1, "Carousel: the stored Backdrop layout is left as written");
+	CHECK(count_key(merged, "backdropart=2") == 1 && count_key(merged, "backdropart=") == 1,
+		  "Carousel: the old backdropart= line is only kept, not rewritten");
+	CHECK(count_key(merged, "carouselArt=2") == 1 && count_key(merged, "gameListBackdrop=1") == 1,
+		  "Carousel: the read values are written under their own keys");
+	write_settings("gameListStyle=2\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_LANDSCAPE && !CFG_getGameListBackdrop(),
+		  "Carousel: a stored Carousel keeps its screenshot tiles on black");
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getGameListBackdrop(), "Carousel: empty file 3D box, On");
+	CHECK(CFG_getTitleConsole() && CFG_getHomeTitleConsole() && CFG_getHomeCarouselBackdrop() &&
+			  CFG_getHomeCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getHomeOrient3() == MENU_ORIENT3_HORIZONTAL,
+		  "Carousel: empty file, the Console titles On, Home's Carousel 3D box, On, Horizontal");
+	write_settings("gameListStyle=0\nbackdropart=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getGameListBackdrop(),
+		  "Carousel: a stored List takes the defaults");
+	write_settings("gameListStyle=2\ncarouselArt=6\ngameListBackdrop=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_PORTRAIT && CFG_getGameListBackdrop(), "Carousel: written keys win");
+	write_settings("gameListStyle=3\nbackdropart=1\ncarouselArt=5\ngameListBackdrop=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_LANDSCAPE && !CFG_getGameListBackdrop(),
+		  "Carousel: written keys win over a stored Backdrop");
+	write_settings("homeCarouselOrient=1\nhomeCarouselVerticalAlign=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT, "Carousel: Home's Orientation from its stored pair");
+	write_settings("homeCarouselArt=4\nhomeCarouselBackdrop=0\nhomeTitleConsole=0\ngameListTitleConsole=0\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeCarouselArt() == CAROUSEL_ART_SQUARE && !CFG_getHomeCarouselBackdrop() &&
+			  !CFG_getHomeTitleConsole() && !CFG_getTitleConsole(),
+		  "Carousel: Home's keys and the Console titles read from the file");
+	CFG_setCarouselArt(9);
+	CFG_setHomeCarouselArt(-1);
+	CHECK(CFG_getCarouselArt() == CAROUSEL_ART_BOX3D && CFG_getHomeCarouselArt() == CAROUSEL_ART_BOX3D,
+		  "Carousel: out-of-range arts are stored as the 3D box art");
+	CFG_setHomeOrient3(MENU_ORIENT3_VLEFT);
+	CFG_setHomeOrient3(MENU_ORIENT3_HORIZONTAL);
+	merged = slurp();
+	CHECK(CFG_getHomeOrient3() == MENU_ORIENT3_HORIZONTAL && count_key(merged, "homeCarouselOrient=0") == 1 &&
+			  count_key(merged, "homeCarouselVerticalAlign=0") == 1,
+		  "Carousel: Home's Orientation written as the pair, Horizontal keeping the side");
+	CFG_setHomeOrient3(MENU_ORIENT3_VRIGHT);
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT, "Carousel: Home's Orientation reads back");
+
+	write_settings("menuStyleConsoles=2\nmenuOrientConsoles=1\nmenuStyleCollections=2\nmenuOrientCollections=1\n"
+				   "menuStyleTools=2\nmenuOrientTools=1\n");
+	CFG_init(NULL, NULL);
+	CHECK(CFG_getMenuOrientEffective(MENU_CAT_CONSOLES) == MENU_ORIENT_VERTICAL,
+		  "Orientation: a Vertical Consoles Carousel stands on end");
+	CHECK(CFG_getMenuOrientEffective(MENU_CAT_COLLECTIONS) == MENU_ORIENT_HORIZONTAL &&
+			  CFG_getMenuOrientEffective(MENU_CAT_TOOLS) == MENU_ORIENT_HORIZONTAL,
+		  "Orientation: a stored Vertical on Collections and Tools reads as Horizontal");
+	CHECK(CFG_getMenuOrient(MENU_CAT_COLLECTIONS) == MENU_ORIENT_VERTICAL,
+		  "Orientation: Collections' stored Vertical is still read as stored");
+	CFG_sync();
+	merged = slurp();
+	CHECK(count_key(merged, "menuOrientCollections=1") == 1 && count_key(merged, "menuOrientTools=1") == 1,
+		  "Orientation: Collections' and Tools' stored Vertical is not rewritten");
 
 	free(canon);
 	unlink(path);

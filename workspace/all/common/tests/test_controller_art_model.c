@@ -59,11 +59,7 @@ int main(void) {
 	assert(near(Pad_row("ps")->k, 1.00f) && near(Pad_row("gba")->k, 1.15f) && near(Pad_row("md")->k, 1.80f));
 	assert(Pad_row("fbn") == NULL && Pad_row(NULL) == NULL);
 
-	// boxes and fit: a wide pad fills the width, a tall one the height
-	PadSize b = Pad_rowBox(100);
-	assert(near(b.w, 300) && near(b.h, 195));
-	b = Pad_stackBox(100);
-	assert(near(b.w, 280) && near(b.h, 185));
+	// fit: a wide pad fills the width, a tall one the height
 	PadSize f = Pad_fit(2.0f, 280, 180);
 	assert(near(f.w, 280) && near(f.h, 140));
 	f = Pad_fit(1.0f, 280, 180);

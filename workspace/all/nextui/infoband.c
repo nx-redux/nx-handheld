@@ -11,6 +11,7 @@
 #include "defines.h"
 #include "imgloader.h" // screen
 #include "menuart.h"
+#include "ui_buttonhintbar.h" // UI_MENU_BAR_ALPHA
 #include "ui_fade.h"
 #include "ui_font.h"
 #include "ui_list.h"
@@ -42,24 +43,6 @@ static int textWidthFor(TTF_Font* f, const char* text) {
 	return w;
 }
 
-// Blit src with a black 60% copy under it, SCALE1(1) right/down. The shared (cached) icon gets its
-// colour/alpha mods restored.
-static void blitIconShadowed(SDL_Surface* icon, SDL_Surface* dst, int x, int y, bool shadowed) {
-	if (!shadowed) {
-		SDL_BlitSurface(icon, NULL, dst, &(SDL_Rect){x, y});
-		return;
-	}
-	Uint8 r, g, b, a;
-	SDL_GetSurfaceColorMod(icon, &r, &g, &b);
-	SDL_GetSurfaceAlphaMod(icon, &a);
-	SDL_SetSurfaceColorMod(icon, 0, 0, 0);
-	SDL_SetSurfaceAlphaMod(icon, SHADOW_ALPHA);
-	SDL_BlitSurface(icon, NULL, dst, &(SDL_Rect){x + SCALE1(1), y + SCALE1(1)});
-	SDL_SetSurfaceColorMod(icon, r, g, b);
-	SDL_SetSurfaceAlphaMod(icon, a);
-	SDL_BlitSurface(icon, NULL, dst, &(SDL_Rect){x, y});
-}
-
 void InfoBand_blitShadowed(SDL_Surface* s, SDL_Surface* dst, int x, int y, Uint8 shadow_a) {
 	if (shadow_a) {
 		Uint8 r, g, b, a;
@@ -74,10 +57,10 @@ void InfoBand_blitShadowed(SDL_Surface* s, SDL_Surface* dst, int x, int y, Uint8
 	SDL_BlitSurface(s, NULL, dst, &(SDL_Rect){x, y, s->w, s->h});
 }
 
-// Text with the dark shadow (unless !shadowed), its top-left at (x, line top + centring); returns its measured width
+// Text with the dark shadow, its top-left at (x, line top + centring); returns its measured width
 // (textWidth, the same measure the layout used, so advancing by it lands exactly where the layout said).
 static int drawShadowedText(TTF_Font* f, SDL_Surface* dst, const char* text, SDL_Color color, int x, int line_y,
-							int line_h, bool shadowed) {
+							int line_h) {
 	if (!text[0])
 		return 0;
 	// Rendered fresh, not from the shared text cache (callers bake the result into their own cached surfaces), except
@@ -94,7 +77,7 @@ static int drawShadowedText(TTF_Font* f, SDL_Surface* dst, const char* text, SDL
 		return 0;
 	int ty = line_y + (line_h - surf->h) / 2;
 	// the shadow at SHADOW_ALPHA, as the black render's: whatever the text's own alpha
-	InfoBand_blitShadowed(surf, dst, x, ty, shadowed ? SHADOW_ALPHA : 0);
+	InfoBand_blitShadowed(surf, dst, x, ty, SHADOW_ALPHA);
 	if (!shared)
 		SDL_FreeSurface(surf);
 	return textWidthFor(f, text);
@@ -155,11 +138,6 @@ static int fitSegments(TTF_Font* f, InfoSeg* segs, int n, int avail) {
 
 int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* in, int n, int x, bool align_right, int y, int max_w,
 						  TTF_Font* f) {
-	return InfoBand_drawSegmentsEx(dst, in, n, x, align_right, y, max_w, f, true);
-}
-
-int InfoBand_drawSegmentsEx(SDL_Surface* dst, const InfoSeg* in, int n, int x, bool align_right, int y, int max_w,
-							TTF_Font* f, bool shadow) {
 	if (!dst || !in || n <= 0 || max_w <= 0 || !f)
 		return 0;
 	InfoSeg segs[MAX_SEGS];
@@ -181,38 +159,14 @@ int InfoBand_drawSegmentsEx(SDL_Surface* dst, const InfoSeg* in, int n, int x, b
 		x -= total;
 	for (int i = 0; i < n; i++) {
 		if (i)
-			x += drawShadowedText(f, dst, SEPARATOR, COLOR_GRAY, x, y, line_h, shadow);
+			x += drawShadowedText(f, dst, SEPARATOR, COLOR_GRAY, x, y, line_h);
 		if (segs[i].kind == INFO_SEG_ACH && trophy) {
-			blitIconShadowed(trophy, dst, x, y + (line_h - trophy->h) / 2, shadow);
+			InfoBand_blitShadowed(trophy, dst, x, y + (line_h - trophy->h) / 2, SHADOW_ALPHA);
 			x += trophy_w;
 		}
-		x += drawShadowedText(f, dst, segs[i].text, segColor(segs[i].kind), x, y, line_h, shadow);
+		x += drawShadowedText(f, dst, segs[i].text, segColor(segs[i].kind), x, y, line_h);
 	}
 	return total;
-}
-
-int InfoBand_segmentsWidth(const InfoSeg* in, int n, int max_w, TTF_Font* f) {
-	if (!in || n <= 0 || max_w <= 0 || !f)
-		return 0;
-	InfoSeg segs[MAX_SEGS];
-	if (n > MAX_SEGS)
-		n = MAX_SEGS;
-	memcpy(segs, in, sizeof(InfoSeg) * n);
-	n = fitSegments(f, segs, n, max_w);
-	int trophy_w = trophyWidthFor(f);
-	int sep_w = textWidthFor(f, SEPARATOR);
-	int total = 0;
-	for (int i = 0; i < n; i++)
-		total += (i ? sep_w : 0) + textWidthFor(f, segs[i].text) + (segs[i].kind == INFO_SEG_ACH ? trophy_w : 0);
-	return total;
-}
-
-int InfoBand_separatorWidth(TTF_Font* f) {
-	return f ? textWidthFor(f, SEPARATOR) : 0;
-}
-
-int InfoBand_trophyWidth(TTF_Font* f) {
-	return f ? trophyWidthFor(f) : 0;
 }
 
 // Un-premultiply the block for its layer. The block is built on a black ground (clear (0,0,0,0), or the band's black
@@ -248,12 +202,12 @@ static SDL_Surface* buildBlock(bool tall, int w, int h, int fill_h, int text_off
 	SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 0, 0, 0, 0));
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 
-	// the fade: ground at 80% across the 2 dp above the hint bar's top, linear to 0 at the band's top; below the
-	// bar's top (the band reaches into it) nothing, the bar's own 80% shows. A fill that reaches the band's
-	// bottom (no bar under it) holds the 80% from the text line down instead, or light art would show through under
-	// the text; not while an info line sits below the band (tall: the block then reached the screen's bottom).
+	// the fade: ground at the bottom row's 90% across the 2 dp above the hint bar's top, linear to 0 at the band's
+	// top; below the bar's top (the band reaches into it) nothing, the bar's own 90% shows. A fill that reaches the
+	// band's bottom (no bar under it) holds the 90% from the text line down instead, or light art would show through
+	// under the text; not while an info line sits below the band (tall: the block then reached the screen's bottom).
 	int hold = fill_h >= h && !tall ? h - text_off : NX_DP(2);
-	SDL_Surface* fade = fill_h > 0 ? UI_bandFadeSurface(w, fill_h, 0.8f, hold) : NULL;
+	SDL_Surface* fade = fill_h > 0 ? UI_bandFadeSurface(w, fill_h, UI_MENU_BAR_ALPHA / 255.0f, hold) : NULL;
 	if (fade) // onto the clear block: its own pixels, copied (no blend)
 		UI_fillFade(fade, NULL, s, 0, 0);
 	unpremultiply(s); // once per content change (the block is cached)

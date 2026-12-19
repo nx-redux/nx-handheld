@@ -14,7 +14,7 @@ static int loadGameList(int stored) {
 	return MenuStyle_gameList(MenuStyle_storeGameList(stored));
 }
 
-// Consoles and Collections start on Carousel, Tools on Grid.
+// Consoles start on Carousel, Collections on Minimal, Tools on Grid.
 static void unset_main_menu_defaults(void) {
 	assert(CFG_DEFAULT_MENUSTYLE == MENU_STYLE_CAROUSEL);
 	assert(CFG_DEFAULT_MENUSTYLE_FOR(MENU_CAT_CONSOLES) == MENU_STYLE_CAROUSEL);
@@ -47,9 +47,12 @@ static void main_menu_backdrop_reads_as_carousel(void) {
 	assert(loadMain(MENU_STYLE_BACKDROP) == MENU_STYLE_CAROUSEL);
 }
 
-static void game_list_backdrop_stays(void) {
+// A stored game-list Backdrop is left as written and reads as Carousel (its art and Backdrop come from
+// MenuStyle_carouselArtFor / MenuStyle_backdropFor).
+static void game_list_backdrop_reads_as_carousel(void) {
 	assert(MenuStyle_storeGameList(MENU_STYLE_BACKDROP) == MENU_STYLE_BACKDROP);
-	assert(loadGameList(MENU_STYLE_BACKDROP) == MENU_STYLE_BACKDROP);
+	assert(MenuStyle_gameList(MENU_STYLE_BACKDROP) == MENU_STYLE_CAROUSEL);
+	assert(loadGameList(MENU_STYLE_BACKDROP) == MENU_STYLE_CAROUSEL);
 }
 
 static void out_of_range_is_the_default(void) {
@@ -65,9 +68,9 @@ static void out_of_range_is_the_default(void) {
 }
 
 static void choice_counts(void) {
-	assert(MENUSTYLE_MAIN_COUNT == 4); // List, Grid, Carousel, Minimal
-	assert(MENUSTYLE_GAMELIST_COUNT == 5);
-	assert(MENU_STYLE_MINIMAL == 4); // stored: never renumbered
+	assert(MENUSTYLE_MAIN_COUNT == 4);	   // List, Grid, Carousel, Minimal
+	assert(MENUSTYLE_GAMELIST_COUNT == 4); // the tabs' four: a Backdrop is a Carousel with a cut-out art
+	assert(MENU_STYLE_MINIMAL == 4);	   // stored: never renumbered
 }
 
 // Orientation (Horizontal / Vertical). Only a Carousel main-menu tab, or a Carousel or Backdrop game list, has one;
@@ -149,7 +152,7 @@ static void valign_store_and_out_of_range(void) {
 		assert(MenuStyle_storeVAlign(bad[i]) == MENU_VALIGN_LEFT);
 }
 
-// Home layout: Grid by default and for anything out of range; the stored values are fixed.
+// Home layout: Minimal by default and for anything out of range; the stored values are fixed.
 static void home_style_store_and_out_of_range(void) {
 	assert(HOME_STYLE_GRID == 0 && HOME_STYLE_CAROUSEL == 1 && HOME_STYLE_LIST == 2 && HOME_STYLE_MINIMAL == 3 &&
 		   HOME_STYLE_COUNT == 4);
@@ -205,12 +208,55 @@ static void orient3_horizontal_keeps_valign(void) {
 	assert(orient == MENU_ORIENT_HORIZONTAL && valign == MENU_VALIGN_LEFT);
 }
 
+// Art type: stored values fixed (0-2 equal the old Backdrop art values), out of range reads as the 3D box art.
+static void carousel_art_values(void) {
+	assert(CAROUSEL_ART_BOX3D == 0 && CAROUSEL_ART_BOX2D == 1 && CAROUSEL_ART_WHEEL == 2 && CAROUSEL_ART_MIX == 3 &&
+		   CAROUSEL_ART_SQUARE == 4 && CAROUSEL_ART_LANDSCAPE == 5 && CAROUSEL_ART_PORTRAIT == 6 &&
+		   CAROUSEL_ART_COUNT == 7);
+	assert(CAROUSEL_ART_DEFAULT == CAROUSEL_ART_BOX3D);
+	assert(CAROUSEL_BACKDROP_DEFAULT == true);
+	for (int a = 0; a < CAROUSEL_ART_COUNT; a++)
+		assert(MenuStyle_storeCarouselArt(a) == a);
+	assert(MenuStyle_storeCarouselArt(7) == CAROUSEL_ART_BOX3D);
+	assert(MenuStyle_storeCarouselArt(-1) == CAROUSEL_ART_BOX3D);
+	for (int a = CAROUSEL_ART_SQUARE; a <= CAROUSEL_ART_PORTRAIT; a++)
+		assert(MenuStyle_carouselArtIsCard(a));
+	for (int a = CAROUSEL_ART_BOX3D; a <= CAROUSEL_ART_MIX; a++)
+		assert(!MenuStyle_carouselArtIsCard(a));
+}
+
+// The drawn game list: a Carousel with a cut-out art draws the box row (Backdrop), with a card art the tile row.
+static void drawn_game_list(void) {
+	assert(MenuStyle_drawnGameList(MENU_STYLE_CAROUSEL, CAROUSEL_ART_BOX2D) == MENU_STYLE_BACKDROP);
+	assert(MenuStyle_drawnGameList(MENU_STYLE_CAROUSEL, CAROUSEL_ART_SQUARE) == MENU_STYLE_CAROUSEL);
+	assert(MenuStyle_drawnGameList(MENU_STYLE_GRID, CAROUSEL_ART_BOX3D) == MENU_STYLE_GRID);
+	assert(MenuStyle_drawnGameList(MENU_STYLE_LIST, CAROUSEL_ART_MIX) == MENU_STYLE_LIST);
+	assert(MenuStyle_drawnGameList(MENU_STYLE_MINIMAL, CAROUSEL_ART_PORTRAIT) == MENU_STYLE_MINIMAL);
+}
+
+// A file without the Art type / Backdrop keys: a stored Backdrop takes its old art and Backdrop On, a stored
+// Carousel the screenshot tiles it drew (Landscape) on black (Off), anything else (or no stored layout) the defaults.
+static void carousel_art_and_backdrop_for_old_files(void) {
+	assert(MenuStyle_carouselArtFor(false, MENU_STYLE_BACKDROP, CAROUSEL_ART_BOX2D) == CAROUSEL_ART_BOX3D);
+	assert(MenuStyle_carouselArtFor(true, MENU_STYLE_BACKDROP, CAROUSEL_ART_BOX2D) == CAROUSEL_ART_BOX2D);
+	assert(MenuStyle_carouselArtFor(true, MENU_STYLE_BACKDROP, CAROUSEL_ART_WHEEL) == CAROUSEL_ART_WHEEL);
+	assert(MenuStyle_carouselArtFor(true, MENU_STYLE_BACKDROP, 7) == CAROUSEL_ART_BOX3D);
+	assert(MenuStyle_carouselArtFor(true, MENU_STYLE_CAROUSEL, CAROUSEL_ART_BOX3D) == CAROUSEL_ART_LANDSCAPE);
+	assert(MenuStyle_carouselArtFor(true, MENU_STYLE_LIST, CAROUSEL_ART_WHEEL) == CAROUSEL_ART_BOX3D);
+	assert(MenuStyle_carouselArtFor(true, MENU_STYLE_MINIMAL, CAROUSEL_ART_BOX2D) == CAROUSEL_ART_BOX3D);
+	assert(MenuStyle_backdropFor(false, MENU_STYLE_CAROUSEL));
+	assert(MenuStyle_backdropFor(true, MENU_STYLE_BACKDROP));
+	assert(!MenuStyle_backdropFor(true, MENU_STYLE_CAROUSEL));
+	assert(MenuStyle_backdropFor(true, MENU_STYLE_GRID));
+	assert(MenuStyle_backdropFor(true, MENU_STYLE_LIST));
+}
+
 int main(void) {
 	unset_main_menu_defaults();
 	unset_game_list_is_carousel();
 	stored_values_win();
 	main_menu_backdrop_reads_as_carousel();
-	game_list_backdrop_stays();
+	game_list_backdrop_reads_as_carousel();
 	out_of_range_is_the_default();
 	choice_counts();
 	orientation_default_is_horizontal();
@@ -223,6 +269,9 @@ int main(void) {
 	orient3_maps_the_stored_pair();
 	orient3_round_trips();
 	orient3_horizontal_keeps_valign();
+	carousel_art_values();
+	drawn_game_list();
+	carousel_art_and_backdrop_for_old_files();
 	printf("test_menustyle: all passed\n");
 	return 0;
 }

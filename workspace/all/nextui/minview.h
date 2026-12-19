@@ -4,13 +4,13 @@
 #include "sdl.h"
 #include <stdbool.h>
 
-// The Minimal style (minimal_draw.h) over the current Directory `top`: a root tab (Consoles, Collections, Tools) or a
-// game list whose Layouts row is Minimal. Just the names, no art. GameList_render/GameList_handleInput delegate here;
-// the tab row, the title and the hint bar stay theirs, and so do LEFT/RIGHT (a tab switch at the root, a page in a
-// game list) and L1/R1 (a tab, or a letter).
+// The Minimal style (minimal_body.h, minimal_draw.h) over the current Directory `top`: a root tab (Consoles,
+// Collections, Tools) or a game list whose Layouts row is Minimal. Just the names, one a line, no art.
+// GameList_render/GameList_handleInput delegate here; the tab row, the title and the hint bar stay theirs, and so do
+// LEFT/RIGHT (a tab switch at the root, a page in a game list) and L1/R1 (a tab, or a letter).
 
 bool MinView_active(void); // GameList_currentStyle() == MENU_STYLE_MINIMAL && !Home_active()
-// The body: plain black and the names around the selection (no hints).
+// The body: plain black over the band, the names around the selection and the frame's overlay fades (no hints).
 void MinView_render(SDL_Surface* screen, int lastScreen);
 
 typedef enum {

@@ -1,139 +1,113 @@
 #ifndef ROWVIEW_SHARED_H
 #define ROWVIEW_SHARED_H
 
-// rowview.c's item surfaces and the main-menu count line, shared with the Vertical orientation (stackview.c): the
-// same frameless slots (SP8: Consoles' logo slot, Collections' names, Tools' icon and name), the game lists' items
-// (the Carousel's tiles, the Backdrop's box art and placeholder box), all cached the same way (one surface per rest
-// size, keyed by size and item), the same "N games" line with its glide and fade, and the game caption beside a
-// stack. Not for any other module.
+// rowview.c's item surfaces and main-menu counts, shared with the Vertical orientation (stackview.c): tab slots
+// (Consoles logos/names, Collections, Tools), console controllers and item counts, game-list cards and cut-outs
+// (box art, wheels, Mix pictures, placeholder case), all cached the same way, and the game caption beside a stack.
+// Not for any other module.
 
 #include "api.h"
+#include "carousel_draw.h" // CarAhead
+#include "carousel_row.h"  // a game list's row across
+#include "cutout_place.h"
 #include "config.h"
 #include "defines.h"
 #include "sdl.h"
 #include "row_model.h"
+#include "rowview.h" // RowView_beginSprites, RowView_gameSprites (the frame's sprite mode)
 #include "tiles.h"
 #include "types.h"
 #include "view_common.h" // the timing and units both views use
 #include <stdbool.h>
 
-// Prefetch (built between frames, never forcing one): it may run through a single step's slide once the slide is this
-// far through, and stops at the caller's deadline (SDL ticks, wrap-safe).
-#define PREFETCH_SLIDE_SHARE 0.6f
-static inline bool RowView_pastDeadline(Uint32 deadline) {
-	return (Sint32)(SDL_GetTicks() - deadline) >= 0;
-}
-// A job ahead is only started when what it usually costs still fits before the deadline: a caption (its text, ~5-8 ms
-// on the Brick) or a texture upload begun with 2 ms left ran past the next frame's start, a late frame. Costs are
-// learned per kind (RowView_jobDone with the job's start ticks; a cache hit, under a ms, teaches nothing).
-typedef enum { PF_JOB_CAPTION,
-			   PF_JOB_ITEM,
-			   PF_JOB_COUNT } PrefetchJob;
-bool RowView_jobFits(Uint32 deadline, PrefetchJob job);
-void RowView_jobDone(PrefetchJob job, Uint32 t0);
-
-typedef enum { CAP_NONE,
-			   CAP_GAME } CapKind;
+#define SCALE_EPS 0.004f // an item this close to a rest size is drawn 1:1 from that size's surface
 
 // Where the items sit and how big they are (px), for one frame.
 typedef struct {
 	RowKind kind;
-	CapKind cap;
-	RowSizes sz;		// the slot (dp) and its neighbour scale
+	CarGeom sz;			// the slot (dp), its neighbour scale and gap: a main-menu row's (Cut_menuRow's) or a stack's;
+						// a game list's row across keeps its place in car
 	int cx, cy;			// the selection's centre (px): the row's centre, or a stack's selection
 	int full_w, full_h; // the centre item at rest (px)
-	int side_w, side_h; // a neighbour at rest (px)
-	int cap_y, cap_h;	// the caption block (px; cap_h 0 = none reserved)
-	int cap_draw_h;		// the caption's drawn height: cap_h, less what would fall under the hint bar
-	int body_cy;		// the body's vertical centre (px): a game Carousel's neighbours sit on it
-	int cap_gap;		// the selection's picture to its caption (px)
 	float k;			// a Backdrop slot's content scale: min(1, slot_w / spec slot_w)
-	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys, and a logo-less console's
-						// count under at least a half-slot "logo" (§8f.3)
+	bool vertical;		// a Vertical stack's slots (stackview.c): their own cache keys
+	CarRowGeo car;		// a game list's Carousel (kind ROW_CAROUSEL, or ROW_BACKDROP_BOX): its Art type and caption
+						// sizes, and the row's place (not vertical): full_w x full_h is its selected card, or the room
+						// a cut-out is fitted into
 } RowGeo;
-
-
-// The selected item as drawn this frame (px offsets from g->cx / g->cy), for the count line on it.
-typedef struct {
-	int dx, dy;
-	float scale, alpha;
-	bool visible;
-} RowPlace;
-
-// The spec slot widths a slot's content scale k divides by (min(1, slot_w / spec)).
-#define ROWVIEW_LOGO_SLOT_W_SPEC 330.0f
-#define ROWVIEW_TOOL_SLOT_W_SPEC 150.0f
-#define ROWVIEW_COLL_SLOT_W_SPEC 300.0f	   // Horizontal Collections: twice the tool slot, the text scale unchanged
-#define ROWVIEW_TOOLROW_SLOT_W_SPEC 240.0f // Horizontal Tools: the wider slot, its content scaled by the factor below
-#define ROWVIEW_TOOLROW_CONTENT 1.3f
 
 // Tile kinds per index of the current list (worked out on first sight, kept per list and tab generation).
 void RowView_syncKinds(int n);
 TileKind RowView_kindFor(int index, Entry* e);
-// A frameless slot item (Consoles, Collections, Tools) at a rest size: the selected one, or a neighbour (side). Cached.
-SDL_Surface* RowView_slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side);
-// The main-menu marks' Main color for the items drawn next, by their distance d from the row's position (d < 0: none)
-void RowView_setMarkLit(TileKind kind, float d);
-// s centred on (cx, cy), scaled by factor (1:1 at 1), at alpha a, onto an opaque dst.
-void RowView_blitItem(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a);
-// The main-menu "N games" line for the selection `sel` drawn at `at` (Consoles: under the selection's logo as drawn,
-// gliding; Collections: on the item, fading in). Nothing for other kinds. `snap`: a new list, tab or screen.
-void RowView_drawCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int sel, const RowPlace* at,
-					   bool snap);
+// A frameless slot (Consoles, Collections, Tools) centred on (cx, cy) px at scale and alpha, d items from the position
+// (its mark lighting up as it reaches the selection): a console's logo as a GPU sprite in sprite mode, else its slot
+// item from the two rest-size surfaces (in sprite mode, RowView_beginSprites: the full one scaled by the GPU, at rest
+// too). The selection's (selected) is given its texture whatever the frame's upload cap.
+void RowView_drawSlot(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
+					  float alpha, float d, bool selected);
+// Whether a game list's unlit pictures go grey (Appearance > Unselected art): its row or stack always holds the
+// selection.
+bool RowView_gameGreys(void);
 
-// A game-list item centred on (cx, cy): the Carousel's tile (g->kind ROW_CAROUSEL: the 14 dp corners, the screenshot
-// or a title tile, the 3 dp accent ring as it nears the selection, darkened by `darken` toward the black ground) or
-// the Backdrop's box art or placeholder box with its shadow (at `alpha`), a frameless slot otherwise. scale goes from
-// 1 (the selected size) to g->sz.scale (a neighbour's); d is the item's distance from the position (steps).
-void RowView_drawGameItem(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						  float alpha, float darken, float d);
-// A game list's Carousel or Backdrop (either orientation) draws this frame as GPU sprites: one with items, and no
-// context menu open (it draws over the body on the screen). Its picture, items, caption and edge fade are then sprites
-// and the screen's body holds nothing that moves.
-bool RowView_gameSprites(void);
 // Whether prefetch must wait: B's exit fade, or the picture's crossfade when it runs on the CPU (in sprite mode it is
 // the GPU's, and a held D-pad's steps keep it running).
 bool RowView_prefetchBlocked(void);
-// Make the game caption beside a stack ahead (stackview's prefetch), as RowView_drawSideCaption would show it, then
-// (sprite mode) its texture if that still fits before the deadline: false when it didn't (stop for this frame).
-bool RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, int body_h, bool right,
-								 Uint32 deadline);
 // The frame showed an older caption of the selection (its info rows since changed, sprite mode): prefetch makes the
 // selection's own first, then RowView_captionRefreshed (one more frame shows it).
 bool RowView_captionStale(void);
 void RowView_captionRefreshed(void);
-// Build one item ahead at the selected size (side false; `lit`: a Carousel tile's lit look) or a neighbour's (a cache
-// hit builds nothing).
-void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side, bool lit);
-// The game caption beside a stack (§8f.4): the name (16 sp; 2 lines), the time row and the
-// trophy row (14 sp; a long Next on its own lines, caption_fit.h), 3 dp apart, left-aligned from x in w px
-// (right: right-aligned to x + w, Vertical alignment Right), centred on cy and kept inside the body (body_top, body_h).
-// Backdrop's (g->kind ROW_BACKDROP_BOX) keeps the text shadow. One cached surface.
+// Build one main-menu item ahead at the selected size (side false) or a neighbour's (a cache hit builds nothing).
+void RowView_prefetchItem(const RowGeo* g, Entry* e, TileKind kind, bool side);
+// A game list's vertical stack (stackview.c): g for its selected item, w x h dp (cards: cut false; cut-outs: their
+// slot), its neighbours' scale and the gap; the Art type and caption sizes the row's. stackview sets cx and cy.
+void RowView_gameStackGeo(bool cut, float w, float h, float scale, float gap, RowGeo* g);
+// A card at r (px), lit by lit, at alpha (over the picture its corners clear and its alpha toward it; on black faded by a
+// black layer), drawn as the card row's: its unlit look grey or in colour by Appearance > Unselected art, never
+// darkened.
+void RowView_drawStackCard(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, SDL_Rect r, float lit,
+						   float alpha, bool selected);
+// A cut-out stack's items' drawn heights at full size (dp, per index of the n items): each picture fitted whole in the
+// slot, its kind's usual shape until it loads. Items ask_first .. ask_last have their pictures asked for first, so a
+// shape that became known places them this frame. NULL when it can't keep them (out of memory).
+const float* RowView_stackCutHeights(const RowGeo* g, int n, int ask_first, int ask_last);
+// Cut-out i centred on (cx, cy) px at its drawn size times scale, at alpha, greying by its saturation sat (its grey copy
+// under the colour one): its box art, or the placeholder case. After RowView_stackCutHeights this frame.
+void RowView_drawStackCut(SDL_Surface* screen, const RowGeo* g, int i, int cx, int cy, float scale, float alpha,
+						  float sat, bool selected);
+// Item i's look made ahead (and its textures in sprite mode): a card's, or a cut-out's picture or placeholder case.
+void RowView_prefetchStackItem(const RowGeo* g, int i);
+// The game caption beside a stack: the console line over the name (the all-games list's, as the row's), the name in
+// the accent in up to 3 lines, then each info row on a line of its own, from x in a column w px wide (right: its text
+// against the column's end), centred on cy and kept inside the body (body_top, body_h). One cached surface.
 void RowView_drawSideCaption(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int x, int w, int cy,
 							 int body_top, int body_h, bool right);
+// The same caption made ahead (stackview's prefetch), then in sprite mode its texture (CarDraw_prefetchCaption, no
+// failed list): what it got done before the deadline.
+CarAhead RowView_prefetchSideCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool right, Uint32 deadline);
 
 // The Consoles tab's controller art (Layouts > Consoles background): console e's pad fitted in box_w x box_h px,
-// centred on (cx, cy), scaled with its item, at Pad_alpha(d) (0.6 focused, gone a step away). Nothing for other kinds,
-// a console without a pad, or the setting off. Drawn just before the item's logo.
+// centred on (cx, cy), scaled with its item, at Pad_alpha(d) (0.6 focused, gone a step away) times the item's own
+// opacity item_a (0..1: the pad fades with its item). Nothing for other kinds, a console without a pad, or the setting
+// off. Drawn just before the item's logo.
 void RowView_drawPad(SDL_Surface* screen, Entry* e, TileKind kind, int box_w, int box_h, int cx, int cy, float scale,
-					 float d);
+					 float d, float item_a);
 // Console e's pad id (Pad_idForFolder), or NULL; for a stack's spacing.
 const char* RowView_padId(Entry* e, TileKind kind);
-// Load ahead (a cache hit loads nothing) the pad RowView_drawPad would draw for console e in box_w x box_h px.
 // Consoles: queue the logos and controllers around sel on the art loader (artloader.h), nearest first.
-// Consoles in sprite mode: its logo as a GPU sprite (the selection's crisp one once decoded, else the half/quarter level
-// scaled by the GPU). False when it is not that case (draw as before).
-bool RowView_drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-							 Uint8 a, bool selected);
 void RowView_warmConsoleArt(int slot_w, int slot_h, int pad_w, int pad_h, int sel);
+// Load ahead (a cache hit loads nothing) the pad RowView_drawPad would draw for console e in box_w x box_h px.
 void RowView_prefetchPad(Entry* e, TileKind kind, int box_w, int box_h);
-// The Consoles "N games" line's height (px) for this geometry's text scale.
-int RowView_countLineH(const RowGeo* g);
+// Console e's logo shape (width over height) for a stack's spacing: 0 while it is unknown (still decoding, or a decode
+// that failed: placed by half its slot, Cut_logoDrawnH), -1 without one (a logo-less console draws its name) or for
+// another kind.
+float RowView_logoAspect(Entry* e, TileKind kind);
 
-// A Vertical stack's Consoles "N games" on its own item e (centre cx, cy px, live scale, d steps from the position):
-// 8 dp under the item's logo as drawn, scaled with it, fading 1 − d (Stack_countOn). Nothing for other kinds. The
-// stack draws it on the items within a step of the position, instead of RowView_drawCount's fixed-slot glide.
+// Item e's count on its item centred at (cx, cy) px, drawn at scale: a console's CUT_COUNT_UNDER_LOGO under its logo as
+// drawn (Cut_logoCountTop), a collection's on the line its name group reserves; CUT_COUNT_DP regular in the ink, at
+// Cut_countScale(scale) from its top centre, at alpha. Nothing while the count is unknown or the logo still decoding,
+// for a logo-less console, or for other kinds. One cached surface per text; the selection's (selected) is given its
+// texture whatever the frame's upload cap, as its item is.
 void RowView_drawItemCount(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
-						   float d);
+						   float alpha, bool selected);
 
 #endif

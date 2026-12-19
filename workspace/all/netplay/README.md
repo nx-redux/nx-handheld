@@ -1,6 +1,6 @@
 # Minarch netplay (link engines + pre-launch wizard flow)
 
-Since 2026-08-01 all netplay setup happens in the pre-launch wizard
+All netplay setup happens in the pre-launch wizard
 (`netplay.elf`, see `workspace/all/netplay-wizard/`): Y / "Launch with
 Netplay" in the game list, pair, then the emulator boots with the session
 already connected. There is no in-game netplay UI — quitting the game ends
@@ -38,7 +38,7 @@ differences from the other lockstep cores:
 - **Display:** with the copies off, GLideN64 doesn't draw Mario Kart 64's 2P
   split-screen HUD; Rice does.
 
-## Gotchas (all hardware-verified 2026-08-01, Brick ↔ Smart Pro S)
+## Gotchas
 
 ### GBA Link heartbeats — why clients echo them
 
@@ -51,7 +51,7 @@ nothing ever flowed client→host, so the HOST's receive-timeout starved on
 pure silence and silently dropped the link (back to LISTEN, no UI) before the
 players ever met in-game. Fix: the client echoes each host heartbeat
 (`gbalink.c`, `CMD_HEARTBEAT` branch) — one echo per 500 ms, no
-amplification. Timeout disconnects also log now; they used to be invisible.
+amplification. Timeout disconnects are logged.
 
 ### Cloned saves break Pokémon wireless discovery
 
@@ -75,12 +75,9 @@ trainer comes back.
 Each lockstep input packet carries the player's buttons and both sticks (left
 X/Y, right X/Y; `InputPacket`, `NETPLAY_PROTOCOL_VERSION` 3), and the frame
 buffer keeps them per player: host sticks on port 0, client sticks on port 1
-(`netplay_port_analog`). Before protocol 3 only buttons were sent, so the host
-fed its own stick to its core while the client read 0 there, and any stick
-movement in an analog game (DualShock on PS/PSX) desynced the session. The
-packet format changed, so the wizard's HELLO went to version 2 as well: a
-device on an older build is refused at pairing ("different netplay version")
-instead of stalling mid-game.
+(`netplay_port_analog`). The wizard's HELLO uses version 2 so a peer on an
+incompatible build is refused at pairing ("different netplay version") instead
+of desyncing or stalling mid-game.
 
 ### Different titles: the joiner's override
 
@@ -121,15 +118,11 @@ the same session over a plain USB-C ↔ USB-C data cable: one device's
 way round. The top port is a host-only controller (`ehci1`/`ohci1`); the
 bottom port is the OTG/gadget port adb also uses. Which end is USB host has
 nothing to do with which end is netplay host — the role menu decides that.
-2 players only (one cable; the host clamps `max_players` to 2). Hardware-verified
-2026-10-08: Brick ↔ Smart Pro S end-to-end in both cable directions; Brick Pro
-shares the tg5040 build with Brick and was link-tested in the spike (`ffs.net`
-beside adb, TUN link, ~1 ms ping as USB host to a Brick).
+2 players only (one cable; the host clamps `max_players` to 2).
 
-Measured over the cable: ~1 ms RTT, p99 ≈ 1.5 ms, max ≈ 2.6 ms, 0 loss
-(Wi-Fi to a router: p99 73 ms, max 189 ms, 4 % loss). Frame-sync netplay and
-the wizard's rsync save sync run over it unchanged (played: SNES Contra III,
-arcade Metal Slug, FC Bomberman II, with save sync).
+Typical link latency: ~1 ms RTT, p99 ≈ 1.5 ms, max ≈ 2.6 ms, 0 loss
+(vs Wi-Fi to a router: p99 73 ms, max 189 ms, 4 % loss). Frame-sync netplay and
+the wizard's rsync save sync run over it unchanged.
 
 ```
  wizard (netplay.elf)                 game (minarch / N64 / DC)

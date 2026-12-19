@@ -45,9 +45,19 @@ float UI_easeStandard(float t) {
 	return UI_cubicBezier(0.2f, 0.8f, 0.2f, 1.0f, t);
 }
 
+float UI_easeOutCubic(float t) {
+	float u = 1 - clamp01(t);
+	return 1 - u * u * u;
+}
+
 float UI_easedFadeAlpha(float edge, float t, float power) {
 	float k = 1 - powf(clamp01(t), power);
 	return edge * k * k * k;
+}
+
+float UI_smoothFadeAlpha(float edge, float t) {
+	t = clamp01(t);
+	return edge * t * t * (3 - 2 * t);
 }
 
 float UI_linearHoldFadeAlpha(float edge, float y_from_bottom, float band_h, float hold) {

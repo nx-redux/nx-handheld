@@ -216,10 +216,6 @@ MenuReloadPlan MenuTabs_reloadPlan(unsigned what) {
 	return plan;
 }
 
-bool MenuTabs_pageListsGames(bool switcher_list, int look_tab) {
-	return switcher_list || look_tab < 0 || look_tab == MENU_TAB_HOME || look_tab == MENU_TAB_GAMES;
-}
-
 MenuTabId MenuTabs_pickGameTab(bool consoles_visible, bool games_visible) {
 	if (consoles_visible)
 		return MENU_TAB_CONSOLES;
