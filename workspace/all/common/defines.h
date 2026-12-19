@@ -179,7 +179,7 @@ enum {
 #define HINT_LABEL_DP 11.0f						// the main menu's tab words too
 #define HINT_LABEL_GAP_DP (HINT_ROOM_DP + 3.0f) // the disc to its label
 #define HINT_GAP_DP (HINT_ROOM_DP + 18.0f)		// a label to the next hint's disc
-#define HINT_BADGE_DP (HINT_DISC_DP * 0.6f)		// the letters on a drawn disc or pill (a button with no glyph art)
+#define HINT_BADGE_DP 8.0f						// the letters on a drawn disc or pill (a button with no glyph art)
 // The disc white at 38% over the bar's ground, its letter cut through to the ground; the label the user's Hint info
 // colour (THEME_COLOR6) at 55%.
 #define HINT_GLYPH_ALPHA 97
