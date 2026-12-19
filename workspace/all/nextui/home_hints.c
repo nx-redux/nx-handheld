@@ -15,7 +15,6 @@
 #include "home_bar.h"
 #include "home_layout.h"
 #include "menutabs.h"
-#include "tiles.h"
 #include "ui_buttonhintbar.h"
 #include "ui_draw.h" // UI_getScrimAlpha
 #include "ui_fade.h"
@@ -54,9 +53,7 @@ static void drawBar(SDL_Surface* s, int dy) {
 		if (t >= 0 && t < ntools) {
 			const char* file = toolIcon(tools[t]);
 			SDL_Rect ink;
-			SDL_Surface* icon = Tiles_toolIconSized(file, box, &ink);
-			if (icon && ink.w > box) // a wide one: its width to the box instead
-				icon = Tiles_toolIconSized(file, box * box / ink.w, &ink);
+			SDL_Surface* icon = toolIconIn(file, box, &ink);
 			if (icon && ink.w > 0 && ink.h > 0)
 				SDL_BlitSurface(icon, &ink, s, &(SDL_Rect){x + (bar.sq - ink.w) / 2, y + (bar.sq - ink.h) / 2, ink.w, ink.h});
 		} else if (bar.more > 0) {

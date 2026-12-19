@@ -7,7 +7,7 @@
 typedef struct {
 	float screen_w, body_top, body_h; // body = between the top bar and the bottom bar
 	float tile_w, tile_h, gap, gutter;
-	// tile_w over the spec shape's (Consoles and Collections 2, Tools GRID_TOOLS_W_K); text scales by the spec
+	// tile_w over the spec shape's (Consoles and Collections 2); text scales by the spec
 	float width_mul;
 	int cols, n;
 	int nrows;		// ceil(n / cols): the rows, row-major

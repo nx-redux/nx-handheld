@@ -65,13 +65,15 @@ void Home_listDrawTag(SDL_Surface* dst, int row, int x, int text_y, int text_h, 
 					  const SDL_Rect* clip);
 void Home_quit(void); // free the drawing surfaces and Continue's entry
 
-// A game list on Grid (gridview.c hands every game list's Grid here): Home's Grid page over the current Directory's
-// entries at Layouts > Games > Art type, with its own focus and motion. What differs from Home's page: no pinned tools
-// (no bar to move to, the bottom row is the list's hints) and the name line's text.
+// A game list or the Tools tab on Grid (gridview.c hands their Grid here): Home's Grid page over the current Directory's
+// entries, with its own focus and motion. A game list's tiles are Home's game cards at Layouts > Games > Art type; the
+// Tools tab's the tools' icons alone, square, of one size on every screen and centred (GameGrid_computeTools). What
+// differs from Home's page: no pinned tools (no bar to move to, the bottom row is the list's hints) and the name line's
+// text (the Tools tab's one row: the tool's name and its place).
 void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out); // dst's grid for n entries (the D-pad steps on it)
 // The focus is View_selectedIndex(n); snap: a new list, tab, size or scale
 void Home_listGridRender(SDL_Surface* dst, bool snap);
-// Its motion's tick while drawn; not drawn: false (settled), and its cards freed once the game lists leave Grid
+// Its motion's tick while drawn; not drawn: false (settled), and its cards freed once their pages leave Grid
 bool Home_listGridAnimating(bool drawn);
 
 // Home's bottom row shows: the button hints (Layouts > Button hints) or, with them hidden, the pinned tools that live on

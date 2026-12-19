@@ -45,7 +45,9 @@ typedef struct {
 	bool drained;
 } TileSpec;
 
-#define TILE_RING_DP 3.0f // the Grid's selection ring, outside the tile (and the room every Grid tile keeps for it)
+#define TILE_RING_DP 3.0f	 // the Grid's selection ring, outside the tile (and the room every Grid tile keeps for it)
+#define TILE_RADIUS_DP 14.0f // a main-menu tile's corners
+#define TILE_TOOL_INK_K 0.8f // a tool icon's pixels this share of its icon box tall (the art's own margin left out)
 
 // lit 0..1 crossfades plain → lit: GAME (a drained Carousel card) its picture as the caller passes each look's, the
 // ink edge on both; TITLE its name, dimmed plain and white lit, its edge (a drained card's: the ink edge) on both;

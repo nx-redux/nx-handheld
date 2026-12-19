@@ -216,6 +216,85 @@ static void huge(void) {
 	step_is(&g, 2, HOME_DIR_UP, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, last); // the last row's empty spot
 }
 
+// The Tools tab's one-row name line, as Home's on a wide screen: the tiles' bands under it.
+static const HomeGridFrame BRICK_TOOLS = {1024, 768, BRICK_DP, BRICK_SP, 43, 84, 84, false, false, false};
+static const HomeGridFrame BRICK_PRO_TOOLS = {1024, 768, BRICK_PRO_DP, BRICK_PRO_SP, 36, 70, 70, false, false, false};
+static const HomeGridFrame SPS_TOOLS = {1280, 720, SPS_DP, SPS_SP, 32, 63, 63, false, false, false};
+
+static void tools_columns(void) {
+	// as many rows as fit, the fewest columns that hold every tool, never under a square (7 on 6 x 3: 3, 3, 1)
+	assert(GameGrid_toolsColumns(7, 6, 3) == 3);
+	assert(GameGrid_toolsColumns(7, 5, 2) == 4);
+	assert(GameGrid_toolsColumns(9, 5, 2) == 5);
+	assert(GameGrid_toolsColumns(2, 10, 4) == 2); // two tools a row, not a column
+	assert(GameGrid_toolsColumns(1, 5, 2) == 1);
+	// more than fit: every column, the rest scrolls
+	assert(GameGrid_toolsColumns(11, 5, 2) == 5);
+	assert(GameGrid_toolsColumns(0, 5, 2) == 5 && GameGrid_toolsColumns(3, 0, 2) == 1);
+}
+
+static void tools_rows_fit(void) {
+	// the room less the bottom fade and the ring's overhang, whole tiles a gap apart; one at least
+	float tile = 68 * BRICK_DP, gap = 8 * BRICK_DP, fade = 25 * BRICK_DP;
+	assert(GameGrid_toolsRowsFit(684 - 165.429f, tile, gap, fade) == 2);
+	assert(GameGrid_toolsRowsFit(2 * tile + gap + fade, tile, gap, fade) == 2);
+	assert(GameGrid_toolsRowsFit(2 * tile + gap + fade - 1, tile, gap, fade) == 1);
+	assert(GameGrid_toolsRowsFit(10, tile, gap, fade) == 1);
+}
+
+static void tools_is(const HomeGridFrame* f, int n, int across, float edge, float top, int rows, float end) {
+	GameGrid g;
+	GameGrid_computeTools(f, n, &g);
+	float tile = GAMEGRID_TOOLS_TILE_DP * f->px_per_dp, gap = GAMEGRID_TOOLS_GAP_DP * f->px_per_dp;
+	if (!(g.across == across && near(g.edge, edge) && near(g.b.top, top) && g.rows == rows && near(g.scroll_end, end))) {
+		printf("tools n %d: across %d edge %.3f top %.3f rows %d end %.3f\n", n, g.across, g.edge, g.b.top, g.rows,
+			   g.scroll_end);
+		assert(0);
+	}
+	assert(g.n == n && g.units == 2 && g.b.cols == 2 * across && near(g.b.gap, gap));
+	assert(near(g.tile_w, tile) && near(g.b.tile_h, tile) && near(g.b.pitch, tile + gap));
+	// the block's last tile ends as far from the right margin as its first starts from the left
+	HomeRect last = GameGrid_rect(&g, across - 1);
+	assert(near(f->screen_w - f->edge - (last.x + last.w), edge - f->edge));
+}
+
+static void tools(void) {
+	GameGrid g;
+	GameGrid_computeTools(&BRICK_TOOLS, 7, &g);
+	// Home's one-row bands: the name line and the view are Home's, the tiles the Tools tab's
+	assert(near(g.b.name_foot, 144) && near(g.b.view_top, 144) && near(g.b.view_bottom, 684));
+	assert(near(g.b.unit, 64.286f));
+	rect_is(&g, 0, 194.857f, 270.429f, 145.714f, 145.714f);
+	rect_is(&g, 6, 520.571f, 433.286f, 145.714f, 145.714f);
+
+	// Brick: 5 across and 2 rows fit
+	tools_is(&BRICK_TOOLS, 1, 1, 439.143f, 351.857f, 1, 0);
+	tools_is(&BRICK_TOOLS, 4, 2, 357.714f, 270.429f, 2, 0);
+	tools_is(&BRICK_TOOLS, 7, 4, 194.857f, 270.429f, 2, 0);
+	tools_is(&BRICK_TOOLS, 9, 5, 113.429f, 270.429f, 2, 0);
+	tools_is(&BRICK_TOOLS, 14, 5, 113.429f, 165.429f, 3, 6.429f); // centred would end in the fade: Home's top
+	tools_is(&BRICK_TOOLS, 30, 5, 113.429f, 165.429f, 6, 495.0f);
+	// Brick Pro: 7 across, 3 rows
+	tools_is(&BRICK_PRO_TOOLS, 1, 1, 451.286f, 357.214f, 1, 0);
+	tools_is(&BRICK_PRO_TOOLS, 7, 3, 315.571f, 221.5f, 3, 0);
+	tools_is(&BRICK_PRO_TOOLS, 14, 5, 179.857f, 221.5f, 3, 0);
+	tools_is(&BRICK_PRO_TOOLS, 30, 7, 44.143f, 137.857f, 5, 148.786f);
+	// Smart Pro S: 10 across, 4 rows
+	tools_is(&SPS_TOOLS, 4, 2, 524.286f, 274.821f, 2, 0);
+	tools_is(&SPS_TOOLS, 7, 3, 463.214f, 213.75f, 3, 0);
+	tools_is(&SPS_TOOLS, 14, 4, 402.143f, 141.107f, 4, 0);
+	tools_is(&SPS_TOOLS, 30, 8, 157.857f, 141.107f, 4, 0);
+
+	// none: one column, no rows, Home's top
+	GameGrid_computeTools(&BRICK_TOOLS, 0, &g);
+	assert(g.n == 0 && g.rows == 0 && g.across == 5 && near(g.b.top, 165.429f) && g.scroll_end == 0);
+	// the D-pad and the scroll are the game grid's on these tiles
+	GameGrid_computeTools(&BRICK_TOOLS, 7, &g);
+	step_is(&g, 3, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_NEXT, 3);
+	step_is(&g, 3, HOME_DIR_DOWN, GAMEGRID_ENDS_TAB, true, GAMEGRID_MOVED, 6);
+	assert(GameGrid_scrollFor(&g, 6) == 0);
+}
+
 static void name_shown(void) {
 	assert(!GameGrid_nameShown(false, false, false, false, false, false));
 	assert(GameGrid_nameShown(true, false, false, false, false, false));
@@ -275,6 +354,9 @@ int main(void) {
 	bands();
 	step();
 	huge();
+	tools_columns();
+	tools_rows_fit();
+	tools();
 	name_shown();
 	name();
 	printf("test_game_grid: ok\n");

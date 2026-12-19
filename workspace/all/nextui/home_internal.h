@@ -3,7 +3,7 @@
 
 // Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers (declared in
 // home_draw.h, which other modules share), home_cards.c the card composers and their cache, home_gridview.c the Grid's
-// draw and its page's motion (Home's page and a game list's), home_carousel.c the Carousel's draw, its animation and
+// draw and its page's motion (Home's page and a list's), home_carousel.c the Carousel's draw, its animation and
 // build state and its cached surfaces, home_minimal.c the Minimal's and the reason tags, home_hints.c the bottom row.
 // Not for any other module.
 
@@ -59,10 +59,11 @@ typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game, pins, shelf g
 			   CARD_SHELF,
 			   CARD_MONTH,
 			   CARD_MOST,
-			   CARD_ALL,			  // the Carousel's All games
-			   CARD_WELCOME,		  // the Carousel's Pick a game
-			   CARD_TITLE,			  // a Carousel game with no picture at all: its name (ref: its item)
-			   CARD_ENTRY } CardKind; // a game list's entry on its Grid (ref: its index in top->entries)
+			   CARD_ALL,			 // the Carousel's All games
+			   CARD_WELCOME,		 // the Carousel's Pick a game
+			   CARD_TITLE,			 // a Carousel game with no picture at all: its name (ref: its item)
+			   CARD_ENTRY,			 // a game list's entry on its Grid (ref: its index in top->entries)
+			   CARD_TOOL } CardKind; // a tool on the Tools tab's Grid, its icon alone (ref: its index in top->entries)
 
 // A Carousel card's look in greyscale as a whole: a cut-out row's side item greying with the boxes (or'd into a look).
 #define CARD_LOOK_GREY 0x10000
@@ -148,15 +149,19 @@ int cardRadius(CardKind kind);
 Uint32 accentRgb(void);
 void pickArtFree(void);
 const char* toolIcon(Entry* e);
+// A tool icon's file sized to its pixels ink_h tall, a wide one to ink_h wide instead (*ink: those pixels' rect in it;
+// MenuArt's, not to be freed). NULL when the file is missing.
+SDL_Surface* toolIconIn(const char* file, int ink_h, SDL_Rect* ink);
 void cardCacheClear(void);
-// The tiles a game list's Grid page draws this frame: its cards' room in the cache (a share apart from Home's)
+// The tiles a list's Grid page (a game list's, the Tools tab's) draws this frame: its cards' room in the cache (a share
+// apart from Home's)
 void cardCacheListTiles(int n);
-void cardCacheListFree(void); // a game list's cards, once the game lists are no longer on Grid
+void cardCacheListFree(CardKind kind); // a list's cards of that kind (CARD_ENTRY, CARD_TOOL), once off Grid
 Uint32 fnvStr(Uint32 h, const char* s);
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look);
 
 // home_gridview.c
-// A Grid page's look crossfade and scroll: Home's, and a game list's
+// A Grid page's look crossfade and scroll: Home's, and a list's (a game list's, the Tools tab's)
 typedef struct {
 	Tween look;		// SEL_MS: the tiles' looks crossfade from the last focus
 	float from, to; // the page's scroll, screen px
@@ -172,7 +177,8 @@ bool gridMotionTick(GridMotion* m);
 typedef struct {
 	HomeGridBands b;
 	float scroll_end;
-	const GameGrid* list; // NULL: Home's items (grid); else a game list's entries
+	const GameGrid* list; // NULL: Home's items (grid); else the current Directory's entries
+	bool tools;			  // the list is the Tools tab's: its tiles are the tools' icons (CARD_TOOL), not games
 	int sel, prev;		  // the focus and the tile the looks crossfade from; -1: none (Home's bar holds it)
 	const GridMotion* m;
 	bool bottom_row; // false: black at 90 % under the view

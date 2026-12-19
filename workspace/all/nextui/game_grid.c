@@ -19,6 +19,58 @@ void GameGrid_compute(const HomeGridFrame* f, int n, GameGrid* g) {
 	g->scroll_end = HomeGrid_endFor(&g->b, g->rows);
 }
 
+int GameGrid_toolsRowsFit(float room, float tile, float gap, float fade_room) {
+	int rows = (int)floorf((room - fade_room + gap) / (tile + gap));
+	return rows > 1 ? rows : 1;
+}
+
+int GameGrid_toolsColumns(int count, int max_columns, int rows_fit) {
+	if (count <= 0 || max_columns <= 0)
+		return max_columns > 1 ? max_columns : 1;
+	int rows = rows_fit > 1 ? rows_fit : 1;
+	if (count > max_columns * rows)
+		return max_columns;
+	int by_rows = (count + rows_fit - 1) / rows;
+	int square = (int)ceil(sqrt((double)count));
+	int cols = by_rows > square ? by_rows : square;
+	if (cols > max_columns)
+		cols = max_columns;
+	return cols > 1 ? cols : 1;
+}
+
+void GameGrid_computeTools(const HomeGridFrame* f, int n, GameGrid* g) {
+	HomeGridBands* b = &g->b;
+	HomeGrid_frame(f, b);
+	float tile = GAMEGRID_TOOLS_TILE_DP * f->px_per_dp, gap = GAMEGRID_TOOLS_GAP_DP * f->px_per_dp;
+	float room = (float)(f->screen_w - 2 * f->edge);
+	float fade_room = b->fade + b->ring_out;
+	int max_cols = (int)floorf((room + gap) / (tile + gap));
+	if (max_cols < 1)
+		max_cols = 1;
+	g->n = n > 0 ? n : 0;
+	int across = GameGrid_toolsColumns(g->n, max_cols, GameGrid_toolsRowsFit(b->view_bottom - b->top, tile, gap, fade_room));
+	float block_w = across * tile + (across - 1) * gap;
+	g->edge = f->edge + (room - block_w) / 2;
+	b->cols = across * 2;
+	b->unit = (tile - gap) / 2;
+	b->gap = gap;
+	b->tile_h = tile;
+	b->pitch = tile + gap;
+	g->units = 2;
+	g->across = across;
+	g->tile_w = tile;
+	g->rows = (g->n + across - 1) / across;
+	float block_h = g->rows * tile + (g->rows - 1) * gap, view = b->view_bottom - b->top;
+	if (g->rows > 0 && block_h < view) {
+		float top = b->top + (view - block_h) / 2;
+		if (top > b->view_bottom - fade_room - block_h)
+			top = b->view_bottom - fade_room - block_h;
+		if (top > b->top)
+			b->top = top;
+	}
+	g->scroll_end = HomeGrid_endFor(b, g->rows);
+}
+
 int GameGrid_row(const GameGrid* g, int i) {
 	return i / g->across;
 }

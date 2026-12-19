@@ -1,8 +1,8 @@
-// Home's Grid drawn from a page (home.c builds Home's: the items' bands, the focus, the page's motion; a game list's is
-// built here, over the current Directory's entries): each tile's cached card at the scroll, crossfading between looks,
-// with the selection ring; the name line under the top row, rendered into a surface of its own when its text changes;
-// the grounds and fades laid over the tiles. The page's motion (the looks' crossfade and the scroll) is stepped here
-// too. tileText, an item's name and reason, is the Carousel caption's too.
+// Home's Grid drawn from a page (home.c builds Home's: the items' bands, the focus, the page's motion; a list's, a game
+// list's or the Tools tab's, is built here over the current Directory's entries): each tile's cached card at the scroll,
+// crossfading between looks, with the selection ring; the name line under the top row, rendered into a surface of its
+// own when its text changes; the grounds and fades laid over the tiles. The page's motion (the looks' crossfade and the
+// scroll) is stepped here too. tileText, an item's name and reason, is the Carousel caption's too.
 
 #include "home_internal.h"
 
@@ -52,11 +52,11 @@ static CardKind gridCardKind(const HomeTile* t) {
 	}
 }
 
-// Tile i's card and its ref: Home's item, or a game list's entry i
+// Tile i's card and its ref: Home's item, or a list's entry i (a game, or on the Tools tab a tool)
 static CardKind tileCard(const GridPage* pg, int i, int* ref) {
 	if (pg->list) {
 		*ref = i;
-		return CARD_ENTRY;
+		return pg->tools ? CARD_TOOL : CARD_ENTRY;
 	}
 	*ref = grid.tiles[i].ref;
 	return gridCardKind(&grid.tiles[i]);
@@ -76,14 +76,15 @@ static int tileRow(const GridPage* pg, int i) {
 }
 
 // Tile i's look with the selection on sel (-1: none, the bar's tools hold the focus, so no grid row does): a game
-// picture's grey level (Appearance > Unselected art; game art only), This month lit while selected, Pick a game lit.
+// picture's grey level (Appearance > Unselected art; game art only), This month and a tool lit while selected, Pick a
+// game lit.
 static int gridLook(const GridPage* pg, int i, int sel) {
 	int ref;
 	CardKind k = tileCard(pg, i, &ref);
 	bool selected = i == sel;
 	if (k == CARD_PICK)
 		return 1;
-	if (k == CARD_MONTH)
+	if (k == CARD_MONTH || k == CARD_TOOL)
 		return selected;
 	bool in_row = sel >= 0 && sel < tileCount(pg) && tileRow(pg, i) == tileRow(pg, sel);
 	return HomeGrid_artLevel(CFG_getUnselectedArt(), selected, in_row);
@@ -260,6 +261,32 @@ static ListNameParts listNameParts(void) {
 	};
 }
 
+// The Tools tab's Grid (the root tab, or its list pushed over a tab)
+static bool toolsList(void) {
+	return GameList_lookTab() == MENU_TAB_TOOLS;
+}
+
+// The Tools tab's name line: the tool's name and, at the root (a pushed list's top row shows it), its place. No console.
+static ListNameParts toolsNameParts(void) {
+	bool title = CFG_getPageTitle();
+	return (ListNameParts){
+		.name = title && CFG_getTitleName(),
+		.place = title && CFG_getTitleCount() && stack->count == 1,
+	};
+}
+
+// The Tools tab's name line, GameGrid_name's head and tail: the selected tool's name and its place ("1 / 7").
+static void toolsNameText(const GridPage* pg, GameGridName* out) {
+	int n = top->entries->count;
+	Entry* e = pg->sel >= 0 && pg->sel < n ? top->entries->items[pg->sel] : NULL;
+	ListNameParts show = toolsNameParts();
+	char place[32] = "";
+	if (e && show.place)
+		GameList_titleParts(NULL, 0, place, sizeof(place), NULL, pg->sel + 1, n, false, true);
+	GameGridNameIn in = {show.name && e ? View_displayName(e) : NULL, place, NULL, NULL};
+	GameGrid_name(&in, out);
+}
+
 // A game list's name line, GameGrid_name's runs: the selection's name and place ("3 / 15"), then its console and its
 // facts (the play time, else the achievements and the next goal, as the Carousel caption's header row) after their
 // glyph (*glyph; NULL: none). A plain folder: its name alone.
@@ -289,18 +316,19 @@ static void listNameText(const GridPage* pg, GameGridName* out, const char** gly
 	GameGrid_name(&in, out);
 }
 
-// The name line under the top row (grid_nameline.h). Two rows (the small screen, and every game list): the name in the
-// accent over the reason in grey (a game list's: the name and its place over the console and the facts); one row: the
-// name, then " · " and the console and the reason in grey at the name's size. When they don't all fit, the name keeps
-// at least half the room (HomeName_fit) and the console and reason follow whole if they fit what is left, else the
-// reason alone.
+// The name line under the top row (grid_nameline.h), from the page's edge (the Tools tab's tiles are centred in
+// from it). Two rows (the small screen, and every game list): the name in the accent over the reason in grey (a game
+// list's: the name and its place over the console and the facts); one row: the name, then " · " and the console and the
+// reason in grey at the name's size. When they don't all fit, the name keeps at least half the room (HomeName_fit) and
+// the console and reason follow whole if they fit what is left, else the reason alone. The Tools tab's one row: the
+// tool's name and its place, as a game list's first row (the place whole after the name, or alone).
 static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 	if (pg->b.name_row <= 0) // the frame dropped the line
 		return;
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
 	int line_top = (int)lroundf(pg->b.name_top), x = Home_edgePx();
 	GridNameSpec spec = {
-		.two_rows = pg->b.reason_row > 0,
+		.two_rows = pg->list || pg->b.reason_row > 0, // a list's head and tail (the Tools tab's second row 0 tall)
 		.head_px = (int)TextPx_for(TEXT_HOME_NAME, dev),
 		.body_px = (int)TextPx_for(TEXT_HOME_REASON, dev),
 		.row1_h = (int)lroundf(pg->b.name_row),
@@ -313,7 +341,11 @@ static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 	};
 	char name[256], reason[128], console[128], facts[256];
 	GameGridName list_text;
-	if (pg->list) {
+	if (pg->tools) {
+		toolsNameText(pg, &list_text);
+		spec.head = list_text.head;
+		spec.tail = list_text.tail;
+	} else if (pg->list) {
 		listNameText(pg, &list_text, &spec.glyph);
 		spec.head = list_text.head;
 		spec.tail = list_text.tail;
@@ -418,13 +450,20 @@ void gridRender(SDL_Surface* dst, const GridPage* pg) {
 }
 
 ///////////////////////////////////////
-// A game list's page
+// A list's page (a game list's, the Tools tab's: one is drawn at a time)
 
 static GridMotion list_motion;
 static int list_sel = -1, list_prev = -1; // the focus and the tile the looks crossfade from; -1: none drawn yet
 
 void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out) {
 	// by the settings alone, never the selection's facts, so a move never shifts the tiles
+	if (toolsList()) { // one row: the tool's name and place
+		ListNameParts show = toolsNameParts();
+		HomeGridFrame f = {dst->w, dst->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
+						   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, false, false, !show.name && !show.place};
+		GameGrid_computeTools(&f, n, out);
+		return;
+	}
 	ListNameParts show = listNameParts();
 	bool games_tab = GameList_allGamesList();
 	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console, CFG_getInfoTime(INFO_PAGE_GAMES),
@@ -462,6 +501,7 @@ void Home_listGridRender(SDL_Surface* dst, bool snap) {
 		.b = g.b,
 		.scroll_end = g.scroll_end,
 		.list = &g,
+		.tools = toolsList(),
 		.sel = list_sel,
 		.prev = list_prev,
 		.m = &list_motion,
@@ -474,8 +514,11 @@ bool Home_listGridAnimating(bool drawn) {
 	if (!drawn) { // settled, and the next list drawn starts on its own focus
 		gridMotionSnap(&list_motion, list_motion.to);
 		list_sel = list_prev = -1;
-		if (CFG_getGameListStyle() != MENU_STYLE_GRID) // kept while it is (Home over it comes back to the same tiles)
-			cardCacheListFree();
+		// each kept while its pages are on Grid (Home over one comes back to the same tiles)
+		if (CFG_getGameListStyle() != MENU_STYLE_GRID)
+			cardCacheListFree(CARD_ENTRY);
+		if (CFG_getMenuStyle(MENU_CAT_TOOLS) != MENU_STYLE_GRID)
+			cardCacheListFree(CARD_TOOL);
 		return false;
 	}
 	return gridMotionTick(&list_motion);

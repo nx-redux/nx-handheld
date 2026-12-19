@@ -20,6 +20,23 @@ typedef struct {
 
 // The frame's bands and a tile's size, n tiles in rows of `across`. n < 0 reads as 0.
 void GameGrid_compute(const HomeGridFrame* f, int n, GameGrid* g);
+
+// The Tools tab's Grid on the same frame: square tiles of one size on every screen, a gap apart (the tile shows its
+// icon alone, the selected tool's name is on the name line), the block centred across the page and down the view.
+#define GAMEGRID_TOOLS_TILE_DP 68.0f
+#define GAMEGRID_TOOLS_GAP_DP 8.0f
+// Whole tiles (tile px, gap px apart) in room px less fade_room (the bottom fade and the ring's overhang, so a row
+// ending above it is neither clipped nor scrolled to); one at least.
+int GameGrid_toolsRowsFit(float room, float tile, float gap, float fade_room);
+// The columns for count tools where max_columns x rows_fit fit: as many rows as fit, the fewest columns that hold
+// every tool, never under a square (two tools a row, not a column), so the block is as even as it can be (7 on 6 x 3:
+// 3, 3, 1). More tools than fit: every column, the rest scrolls. No tools: max_columns (one at least).
+int GameGrid_toolsColumns(int count, int max_columns, int rows_fit);
+// Home's bands (f's name line and view) with the Tools tab's tiles: as many columns as fit the margins at the tile
+// size (GameGrid_toolsColumns of them), the block centred between the margins; down the view centred too while it fits,
+// never above Home's first row nor into the bottom fade. Units and gap are the tile's, so GameGrid_rect, _scrollFor,
+// _rows and _step work on it unchanged. n < 0 reads as 0.
+void GameGrid_computeTools(const HomeGridFrame* f, int n, GameGrid* g);
 int GameGrid_row(const GameGrid* g, int i);
 int GameGrid_col(const GameGrid* g, int i);
 HomeRect GameGrid_rect(const GameGrid* g, int i); // page px, unscrolled

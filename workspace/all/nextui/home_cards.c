@@ -1,6 +1,6 @@
 // Home's cards, each composed at 0,0 into a surface of its own: Continue (or Pick a game), the Grid's games, This
-// month, Most played, the Carousel's All games and Pick a game, the title card of a game with no picture, and a game
-// list's entries on its Grid (Home's game card). The card cache (cachedCard) keeps each under a key of its kind, size,
+// month, Most played, the Carousel's All games and Pick a game, the title card of a game with no picture, a game
+// list's entries on its Grid (Home's game card) and the Tools tab's tools on its Grid (the tool's icon alone). The card cache (cachedCard) keeps each under a key of its kind, size,
 // look and a stamp of what it shows, and recomposes it only when that changes. The Grid's look (pictures, title cards,
 // the hairline and corners, their blits) is grid_draw's.
 
@@ -35,10 +35,12 @@
 
 #define TITLE_TILE_W_DP 140.0f // a title card's insets scale with its width over this (never above 1, tiles.c)
 
-// A title card is drawn whole by Tiles_draw, its corners and edge a game card's.
+// A title card is drawn whole by Tiles_draw, its corners and edge a game card's. A tool's: a main-menu tile's.
 int cardRadius(CardKind kind) {
 	if (kind == CARD_TITLE)
 		return 0;
+	if (kind == CARD_TOOL)
+		return (int)(TILE_RADIUS_DP * pxPerDp() + 0.5f);
 	return GridDraw_radius(kind == CARD_CONTINUE || kind == CARD_PICK || kind == CARD_WELCOME);
 }
 
@@ -150,7 +152,7 @@ static HomeArtTile listArtKind(void) {
 	return CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE ? HOMEART_TILE_LANDSCAPE : HOMEART_TILE_SQUARE;
 }
 
-// A game list's entry ref (CARD_ENTRY); NULL out of range.
+// A list's entry ref (CARD_ENTRY, CARD_TOOL); NULL out of range.
 static Entry* listEntry(int ref) {
 	return top && ref >= 0 && ref < top->entries->count ? top->entries->items[ref] : NULL;
 }
@@ -367,6 +369,33 @@ const char* toolIcon(Entry* e) {
 	return file ? file : TILE_UNKNOWN_TOOL_ICON;
 }
 
+SDL_Surface* toolIconIn(const char* file, int ink_h, SDL_Rect* ink) {
+	SDL_Surface* icon = Tiles_toolIconSized(file, ink_h, ink);
+	if (icon && ink->w > ink_h) // a wide one: its width to the box instead
+		icon = Tiles_toolIconSized(file, ink_h * ink_h / ink->w, ink);
+	return icon;
+}
+
+// A tool on the Tools tab's Grid: its icon alone in the card's middle (the selected tool's name is on the name line),
+// in a box TOOL_CARD_ICON of the card's width (TOOL_CARD_ICON_MAX_DP at most), in the main menu's off-white: at full
+// strength lit, dimmed to TOOL_CARD_DIM_A plain. The ink stays off-white lit: the ring marks the selection.
+#define TOOL_CARD_ICON 0.6f
+#define TOOL_CARD_ICON_MAX_DP 64.0f
+#define TOOL_CARD_DIM_A 107 // 42%
+static void composeTool(SDL_Surface* s, int w, int h, bool lit, Entry* e) {
+	SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
+	float box = fminf(w * TOOL_CARD_ICON, TOOL_CARD_ICON_MAX_DP * pxPerDp());
+	SDL_Rect ink;
+	SDL_Surface* icon = e ? toolIconIn(toolIcon(e), (int)(box * TILE_TOOL_INK_K + 0.5f), &ink) : NULL;
+	if (!icon || ink.w <= 0 || ink.h <= 0)
+		return;
+	SDL_SetSurfaceColorMod(icon, TILE_MENU_GREY, TILE_MENU_GREY, TILE_MENU_GREY);
+	SDL_SetSurfaceAlphaMod(icon, lit ? 255 : TOOL_CARD_DIM_A);
+	SDL_BlitSurface(icon, &ink, s, &(SDL_Rect){(w - ink.w) / 2, (h - ink.h) / 2, ink.w, ink.h});
+	SDL_SetSurfaceColorMod(icon, 255, 255, 255); // MenuArt's cached surface: its mods put back
+	SDL_SetSurfaceAlphaMod(icon, 255);
+}
+
 ///////////////////////////////////////
 // The Carousel's own cards (All games, Pick a game): sizes in dp, their text too (px = dp × pxPerDp)
 
@@ -485,8 +514,9 @@ static void composeWelcome(SDL_Surface* s, int w, int h) {
 ///////////////////////////////////////
 // Card cache
 
-// Home's cards and a game list's (CARD_ENTRY) each keep a share of their own, so neither evicts the other's: Home comes
-// back to its composed cards, and a list always finds room for the tiles it draws (at most 20 a frame, two looks each).
+// Home's cards and a list's (CARD_ENTRY, CARD_TOOL) each keep a share of their own, so neither evicts the other's: Home
+// comes back to its composed cards, and a list always finds room for the tiles it draws (a game list's at most 20 a
+// frame, two looks each; a tool's look changes only with the selection, so the Tools tab's tiles take one each).
 #define CARD_HOME_MAX 48
 #define CARD_LIST_MAX 48
 #define CARD_CACHE_MAX (CARD_HOME_MAX + CARD_LIST_MAX)
@@ -516,16 +546,21 @@ void cardCacheClear(void) {
 	}
 }
 
-// The tiles a game list's Grid page draws (cardCacheListTiles)
+// The tiles a list's Grid page draws (cardCacheListTiles)
 static int list_tiles = 0;
 
 void cardCacheListTiles(int n) {
 	list_tiles = n > 0 ? n : 0;
 }
 
-void cardCacheListFree(void) {
+// A list's cards (a game list's, the Tools tab's) share the cache's list share
+static bool listCard(CardKind kind) {
+	return kind == CARD_ENTRY || kind == CARD_TOOL;
+}
+
+void cardCacheListFree(CardKind kind) {
 	for (int i = 0; i < CARD_CACHE_MAX; i++) {
-		if (card_cache[i].used && card_cache[i].kind == CARD_ENTRY) {
+		if (card_cache[i].used && card_cache[i].kind == kind) {
 			GFX_freeSurfaceAndTexture(card_cache[i].surf);
 			card_cache[i] = (CardSlot){0};
 		}
@@ -612,6 +647,10 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 		hs = fnvStr(hs, View_displayName(e));
 		break;
 	}
+	case CARD_TOOL:
+		hs = fnvStr(hs, listEntry(ref)->path); // cachedCard draws no card without one
+		hs = fnvStr(hs, toolIcon(listEntry(ref)));
+		break;
 	case CARD_ENTRY: {
 		Entry* e = listEntry(ref); // cachedCard draws no card without one
 		HomeArtTile art = listArtKind();
@@ -711,6 +750,9 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int gre
 	case CARD_ENTRY:
 		composeGame(s, w, h, look, listEntry(ref), true);
 		break;
+	case CARD_TOOL:
+		composeTool(s, w, h, look != 0, listEntry(ref));
+		break;
 	case CARD_MONTH:
 		composeMonth(s, w, h, look != 0);
 		break;
@@ -745,7 +787,7 @@ static Uint32 cardIdent(CardKind kind, int ref) {
 		path = carEntry(ref) ? carEntry(ref)->path : NULL;
 	else if (kind == CARD_SHELF)
 		path = shelf_games[ref]->path;
-	else if (kind == CARD_ENTRY)
+	else if (listCard(kind))
 		path = listEntry(ref) ? listEntry(ref)->path : NULL;
 	else if (kind == CARD_MOST)
 		path = most_entry ? most_entry->path : NULL;
@@ -759,10 +801,10 @@ static Uint32 cardIdent(CardKind kind, int ref) {
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 	if (kind == CARD_PICK || kind == CARD_MONTH || kind == CARD_MOST || kind == CARD_ALL || kind == CARD_WELCOME)
 		ref = -1;
-	if (kind == CARD_ENTRY && !listEntry(ref))
+	bool list = listCard(kind);
+	if (list && !listEntry(ref))
 		return NULL;
 	Uint32 epoch = stampEpoch();
-	bool list = kind == CARD_ENTRY;
 	CardSlot *free_slot = NULL, *lru = NULL; // a free slot, and the least recently used card of this card's share
 	int used = 0;							 // the cards of this card's share
 	for (int i = 0; i < CARD_CACHE_MAX; i++) {
@@ -772,11 +814,11 @@ SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look) {
 				free_slot = c;
 			continue;
 		}
-		bool mine = (c->kind == CARD_ENTRY) == list;
+		bool mine = listCard(c->kind) == list;
 		used += mine;
 		if (c->kind == kind && c->ref == ref && c->w == w && c->h == h && c->scale == homeScale() && c->look == look) {
 			// a list's entry ref may name another game since (another list, a rename): its game is looked at again
-			if (!c->settled || c->epoch != epoch || (kind == CARD_ENTRY && c->ident != cardIdent(kind, ref))) {
+			if (!c->settled || c->epoch != epoch || (list && c->ident != cardIdent(kind, ref))) {
 				stamp_waiting = false;
 				Uint32 stamp = cardStamp(kind, ref, w, h, look);
 				bool waiting = stamp_waiting;

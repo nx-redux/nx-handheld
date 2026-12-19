@@ -7,7 +7,6 @@
 #include "api.h"
 #include "carousel_place.h" // CAR_INK_EDGE_*
 #include "defines.h"
-#include "ui_text_sizes.h"
 #include "grid_layout.h"
 #include "infoband.h"
 #include "menuart.h"
@@ -23,7 +22,6 @@
 #include <string.h>
 #include <strings.h>
 
-#define TILE_RADIUS_DP 14.0f
 #define TILE_BORDER_DP 1.0f
 #define GAME_EDGE_DP 2.0f	 // a game tile's edge, on both looks: its rounded shape off a dark picture (no ring)
 #define GAME_DIM_ALPHA 97	 // a plain game tile's text, and a plain Grid tile's content: 38%, a dimmed ink
@@ -32,13 +30,9 @@
 
 #define LOGO_INSET_X_DP 22.0f
 #define LOGO_INSET_Y_DP 30.0f
-#define TOOL_ICON_DP 46.0f
-#define TOOL_ICON_INK_K 0.8f // a tool icon's pixels this share of its icon box tall, every tile (Tiles_toolIconSized)
 #define TOOL_ICON_MAX_W 1.5f // and never wider than this many times that height (a wide one shrinks, centred)
 #define TOOL_GAP_DP 12.0f
 #define TOOL_PAD_DP 12.0f
-#define TOOL_TEXT_SP 14.0f
-#define TOOL_TEXT_MIN_SP 11.0f // the Grid's tool names shrink to fit, never below this
 // the Carousel's tool variant: the icon at 30% of the tile height, the name 20 sp at the full 340 dp tile,
 // both scaling with the tile; the name shrinks so "Achievements" fits whole
 #define CAROUSEL_TOOL_ICON_SHARE 0.30f
@@ -607,29 +601,15 @@ static TTF_Font* carouselToolFont(int tile_w, int avail) {
 // Tool: the icon and the name centred together as one group (name alone when there's no icon).
 static void drawTool(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float s, SDL_Color c, Uint8 a) {
 	int pad = NX_DPF(TOOL_PAD_DP * s);
-	int icon_px = t->carousel ? (int)(r.h * CAROUSEL_TOOL_ICON_SHARE + 0.5f) : NX_DPF(TOOL_ICON_DP * s);
+	int icon_px = (int)(r.h * CAROUSEL_TOOL_ICON_SHARE + 0.5f);
 	// the icon by what it shows: its pixels one height on every tile (Tiles_toolIconSized), a wide one capped and centred
-	int slot_h = (int)(icon_px * TOOL_ICON_INK_K + 0.5f);
+	int slot_h = (int)(icon_px * TILE_TOOL_INK_K + 0.5f);
 	SDL_Rect ink = {0, 0, 0, 0};
 	SDL_Surface* icon = t->icon_file ? Tiles_toolIconSized(t->icon_file, slot_h, &ink) : NULL;
 	// fonts after MenuArt_get: a font pointer is only good until the next UIFont_get
 	char name[LINE_MAX];
 	snprintf(name, sizeof(name), "%s", t->name ? t->name : "");
-	TTF_Font* f;
-	if (t->carousel) {
-		f = carouselToolFont(r.w, r.w - 2 * pad);
-	} else {
-		// the Grid: TEXT_GRID_TOOL per device (px, as sp; 0: 14 sp × the tile scale); a one-word name too wide breaks at its lower→upper case
-		// boundary first ("Retro / Achievements"), then the size shrinks (to 11 sp) until its longest word fits, as on
-		// Home
-		float tool_px = TextPx_for(TEXT_GRID_TOOL, UIScale_deviceIndex(UI_DEVICE_NAME));
-		float sp_max = tool_px > 0 ? tool_px / (FIXED_SCALE * 12.0f / 14.0f) : TOOL_TEXT_SP * s;
-		float sp_min = sp_max < TOOL_TEXT_MIN_SP ? sp_max : TOOL_TEXT_MIN_SP;
-		f = UIFont_get(sp_max, false);
-		if (f && textWidth(f, name) > r.w - 2 * pad)
-			Tiles_camelSplit(name, sizeof(name));
-		f = UIFont_get(Tiles_fitWordsSp(name, sp_max, sp_min, false, r.w - 2 * pad), false);
-	}
+	TTF_Font* f = carouselToolFont(r.w, r.w - 2 * pad);
 	Lines l = {.n = 0};
 	if (f)
 		layoutLines(f, name, r.w - 2 * pad, 2, true, &l);

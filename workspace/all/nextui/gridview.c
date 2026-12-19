@@ -1,7 +1,7 @@
-// The Grid style: render and D-pad input over the current Directory `top`. The main-menu tabs' Grid (Consoles,
-// Collections, Tools) is drawn here: geometry and moves from grid_layout.c (dp, host-tested), the tile look from
-// tiles.c. A game list's Grid (the Games tab's too) is handed to Home's Grid code (home.h Home_listGrid*): its tiles,
-// name line, motion and the D-pad on its grid (game_grid.h). Everything else (A, B, X, Y, L1/R1, MENU, SELECT, START,
+// The Grid style: render and D-pad input over the current Directory `top`. The Consoles and Collections tabs' Grid is
+// drawn here: geometry and moves from grid_layout.c (dp, host-tested), the tile look from tiles.c. A game list's Grid
+// (the Games tab's too) and the Tools tab's are handed to Home's Grid code (home.h Home_listGrid*): their tiles, name
+// line, motion and the D-pad on their grid (game_grid.h). Everything else (A, B, X, Y, L1/R1, MENU, SELECT, START,
 // the F keys) stays on GameList_handleInput's own paths, so a Grid screen opens, resumes, netplays and shows the same
 // context menu as a List one.
 //
@@ -168,30 +168,23 @@ static void drawHeader(SDL_Surface* screen, int sel) {
 static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 	float pd = pxPerDp();
 	float sw = screen->w / pd, sh = screen->h / pd;
-	// wider tiles than the spec shape: the Consoles and Collections tabs twice as wide (wide logos 4-8:1, long names),
-	// the Tools tab per device (ui_text_sizes.h GRID_TOOLS_W_K)
-	int tab = GameList_lookTab(); // the root tab, or a hidden tab's list pushed over it
-	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
-	float mul = tab == MENU_TAB_TOOLS ? TextPx_for(GRID_TOOLS_W_K, dev) : 2.0f;
-	// GRID_MENU_TABS_COLS (the 4:3 panels): Consoles and Collections two across at one tile size, the Tools tab its
-	// own width at that same height. The other panels' main menu keeps its shape at GRID_ROOT_SHRINK (its logos, icons
-	// and names with it)
-	int panel_cols = (int)TextPx_for(GRID_MENU_TABS_COLS, dev);
-	int fit_cols = tab == MENU_TAB_TOOLS ? 0 : panel_cols;
+	// tiles twice as wide as the spec shape (wide logos 4-8:1, long names). GRID_MENU_TABS_COLS (the 4:3 panels): two
+	// across at one tile size; the other panels keep the shape at GRID_ROOT_SHRINK (its logos and names with it)
+	int panel_cols = (int)TextPx_for(GRID_MENU_TABS_COLS, UIScale_deviceIndex(UI_DEVICE_NAME));
 	float size = !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
 	float top_dp = headerLayout(NULL, NULL) / pd; // under the Consoles header, else the bar
 	// No bottom bar (MenuTabs_bottomBar): the rows run down to the empty-row edge (the layout keeps its own
 	// NX_BOTTOM_GAP_DP under them: NX_EMPTY_ROW_EDGE_DP in all, as the List body ends)
 	float bottom_dp = MenuTabs_bottomBar() ? BAR_DP : NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP;
-	GridLayout_computeFit(sw, top_dp, sh - top_dp - bottom_dp, n, mul, 1.0f, size, fit_cols, g);
+	GridLayout_computeFit(sw, top_dp, sh - top_dp - bottom_dp, n, 2.0f, 1.0f, size, panel_cols, g);
 }
 
 ///////////////////////////////////////
 // Tiles (their kinds: rowview.c's per-list cache, RowView_syncKinds / RowView_kindFor)
 
 // "N games" for the main menu's Consoles or Collections tile i ("" while unknown, and on other kinds). A collection's
-// count is requested when it isn't known (latest request wins: call it for the selection last). Only the main-menu
-// tabs' Grid draws tiles (a game list's is Home's Grid code's).
+// count is requested when it isn't known (latest request wins: call it for the selection last). Only these two tabs'
+// Grid draws tiles (a game list's and the Tools tab's are Home's Grid code's).
 static void tileCount(int i, char* out, size_t size) {
 	out[0] = '\0';
 	if (i < 0 || i >= top->entries->count)
@@ -270,7 +263,6 @@ static Uint32 tileStamp(const TileSpec* t, bool lit) {
 	h = View_fnv(h, &t->scale, sizeof(t->scale));
 	h = View_fnvStr(h, t->name);
 	h = View_fnvStr(h, t->logo_file);
-	h = View_fnvStr(h, t->icon_file);
 	h = View_fnv(h, &t->no_count, sizeof(t->no_count));
 	if (lit) {
 		SDL_Color ac = UI_accent();
@@ -441,14 +433,6 @@ static void tileSpec(int i, float scale, TileSpec* t, char logo[MAX_PATH]) {
 	if (kind == TILE_LOGO) {
 		t->logo_file = MenuLogo_fileFor(e->path, logo, MAX_PATH);
 		t->no_count = consoleHeader(); // the selection's count is in the header
-	} else if (kind == TILE_TOOL) {
-		t->icon_file = Tiles_toolIcon(t->name);
-		if (!t->icon_file) {
-			const char* slash = strrchr(e->path, '/');
-			t->icon_file = Tiles_toolIcon(slash ? slash + 1 : e->path);
-		}
-		if (!t->icon_file)
-			t->icon_file = TILE_UNKNOWN_TOOL_ICON;
 	}
 }
 
@@ -557,7 +541,7 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 		UI_renderCenteredMessage(screen, GameList_emptyText());
 		return;
 	}
-	if (GridView_gameList()) { // Home's Grid code draws it, composing its cards as they are drawn: no prefetch
+	if (GridView_homeGrid()) { // Home's Grid code draws it, composing its cards as they are drawn: no prefetch
 		Home_listGridRender(screen, snap);
 		return;
 	}
@@ -796,12 +780,12 @@ static void selectTile(int index, int n) {
 	ListWindow_selectAtTop(n, GameList_rowCount(), index, &top->start, &top->end);
 }
 
-// A game list's Grid past a row's end: the Games tab's root switches tab (wraps with no other tab), its list pushed
-// over a tab wraps, every other list stops.
+// A Grid of Home's Grid code past a row's end: the Games and Tools tabs' root switches tab (wraps with no other tab),
+// their list pushed over a tab wraps, every other game list stops.
 static GameGridEnds listEnds(void) {
-	if (GameList_gamesRoot())
+	if (GameList_gamesRoot() || (GameList_lookTab() == MENU_TAB_TOOLS && stack->count == 1))
 		return MenuTabs_count() <= 1 ? GAMEGRID_ENDS_WRAP : GAMEGRID_ENDS_TAB;
-	return GameList_allGamesList() ? GAMEGRID_ENDS_WRAP : GAMEGRID_ENDS_STOP;
+	return GameList_allGamesList() || GameList_lookTab() == MENU_TAB_TOOLS ? GAMEGRID_ENDS_WRAP : GAMEGRID_ENDS_STOP;
 }
 
 bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
@@ -834,7 +818,7 @@ bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
 	int n = top->entries->count;
 	int index = n > 0 ? View_selectedIndex(n) : 0;
 	unsigned gen = MenuTabs_generation();
-	if (GridView_gameList()) { // on the grid Home's Grid code draws
+	if (GridView_homeGrid()) { // on the grid Home's Grid code draws
 		GameGrid gg;
 		Home_listGrid(screen, n, &gg);
 		GameGridMove m = GameGrid_step(&gg, &index, hdir, listEnds(), PAD_justPressed(btn));
@@ -873,13 +857,14 @@ bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
 	return true;
 }
 
-bool GridView_gameList(void) {
-	return GridView_active() && GameList_lookTab() < 0;
+bool GridView_homeGrid(void) {
+	int tab = GameList_lookTab();
+	return GridView_active() && (tab < 0 || tab == MENU_TAB_TOOLS);
 }
 
 bool GridView_animating(void) {
-	bool list = Home_listGridAnimating(GridView_gameList()); // settled while no game list's Grid is drawn
-	if (!GridView_active() || GridView_gameList()) {		 // the main-menu tabs' Grid is not drawn
+	bool list = Home_listGridAnimating(GridView_homeGrid()); // settled while no list's Grid is drawn
+	if (!GridView_active() || GridView_homeGrid()) {		 // the Consoles and Collections Grid is not drawn
 		pf.armed = false;
 		slide_tw.active = lit_tw.active = false;
 		off_from = off_to;

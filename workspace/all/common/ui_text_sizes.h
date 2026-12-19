@@ -38,16 +38,9 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // while they are hidden). Was font.small (36) on the Brick (2026-10-07: Home's stats' 33); the Brick Pro and Smart
 // Pro keep font.small (SCALE1(FONT_SMALL)).
 #define TEXT_LIST_INFO ((TextPx){33, 28, 26})
-// The main menu's Grid, Tools tab: each tool's name, and the tiles' width times the spec shape's (height unchanged).
-// Were 31 px (14 sp at the tile scale) and 1x on the Brick (2026-10-07: the stats' 33, and 1.5x as wide); the Brick
-// Pro and Smart Pro keep theirs (0: 14 sp at the tile scale). The name still shrinks (to 11 sp) until its longest word
-// fits the tile.
-#define TEXT_GRID_TOOL ((TextPx){33, 28, 26})
-#define GRID_TOOLS_W_K ((TextPx){1.7f, 1.7f, 1.7f}) // 1.5 until 2026-10-24 (a little wider)
-// The main-menu tabs' Grid (Consoles, Collections, Tools). Consoles' and Collections' columns across (0: as many as the
-// tile shape fits): on the 4:3 panels both take two across at one size, the selected column centred while it slides
-// (GridLayout_computeFit). A non-zero value also sets the Tools tab's tile size: full size, where 0 shrinks every tab
-// by GRID_ROOT_SHRINK (gridview.c computeLayout)
+// The Consoles and Collections tabs' Grid: their columns across (0: as many as the tile shape fits): on the 4:3 panels
+// both take two across at one size, the selected column centred while it slides (GridLayout_computeFit). 0 also
+// shrinks the tiles by GRID_ROOT_SHRINK (gridview.c computeLayout)
 #define GRID_MENU_TABS_COLS ((TextPx){2, 2, 0})
 // Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
 // width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer
