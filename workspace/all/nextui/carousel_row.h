@@ -24,8 +24,6 @@ typedef struct {
 	CarLeft lp;		// left-anchored
 	float reach;	// steps out an item draws
 	CarText text;	// the caption's sizes
-	float name_h;	// the caption name's line
-	float row_h;	// an info row's line
 	float over_h;	// the line over the name and its gap; 0 without one
 	int rows;		// centred: the info rows the caption keeps room for
 } CarRowGeo;

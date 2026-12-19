@@ -88,13 +88,9 @@ static float litAmount(int index) {
 }
 
 ///////////////////////////////////////
-// Geometry
-
-///////////////////////////////////////
 // The Consoles Grid's header
 
-
-#define HEADER_GAP_DP 8.0f // from the header's last line to the tiles
+#define HEADER_GAP_DP 8.0f // from the header's line to the tiles
 
 static bool grid_sprites; // this frame draws GPU sprites (defined with the tile drawing, below)
 
@@ -104,29 +100,18 @@ static bool consoleHeader(void) {
 	return stack && stack->count == 1 && GameList_lookTab() == MENU_TAB_CONSOLES && CFG_getPageTitle();
 }
 
-// The header's "N games": the page title's size, as the console's name over it.
-static TTF_Font* headerCountFont(void) {
-	return UI_pageTitleFont();
-}
-
-// The header's lines (px): the name's top (centred on the top bar, as a page title), the count's top under it, and the
-// body's top under the count (never above the bar's bottom). Without the header: the bar's bottom.
-static int headerLayout(int* name_y, int* count_y) {
+// The header's line (px): y of the name and count under the top bar, returning the body's top below it (or the bar's
+// bottom when no header shows).
+static int headerLayout(int* line_y) {
 	int bar = barPx();
+	if (line_y)
+		*line_y = bar;
+	if (!consoleHeader())
+		return bar;
 	TTF_Font* f = UI_pageTitleFont();
 	int fh = f ? TTF_FontHeight(f) : 0;
-	TTF_Font* fc = headerCountFont();
-	int ch = fc ? TTF_FontHeight(fc) : 0;
-	int ny = (bar - fh) / 2, cy = ny + fh;
-	if (consoleHeader())
-		ny = cy = bar; // one line under the tab row: the name, then its count
-	if (name_y)
-		*name_y = ny;
-	if (count_y)
-		*count_y = cy;					 // the line under the title (the console's count)
-	int lines = consoleHeader() ? 1 : 0; // under the title, the title font's height (two in all)
-	int bottom = cy + (lines > 0 ? (lines - 1) * fh + ch : 0) + NX_DP(HEADER_GAP_DP);
-	return lines > 0 && bottom > bar ? bottom : bar;
+	int bottom = bar + fh + NX_DP(HEADER_GAP_DP);
+	return bottom > bar ? bottom : bar;
 }
 
 // The selection's name and, after a dot, its "N games" (grey; nothing while unknown), from the side margin.
@@ -134,8 +119,8 @@ static void drawHeader(SDL_Surface* screen, int sel) {
 	if (!consoleHeader() || sel < 0 || sel >= top->entries->count)
 		return;
 	Entry* e = top->entries->items[sel];
-	int name_y, count_y;
-	headerLayout(&name_y, &count_y);
+	int line_y;
+	headerLayout(&line_y);
 	int x = NX_DP(NX_MENU_GUTTER_DP), max_w = screen->w - 2 * x;
 	SDL_Rect clip;
 	SDL_GetClipRect(screen, &clip);
@@ -146,10 +131,10 @@ static void drawHeader(SDL_Surface* screen, int sel) {
 	GameInfo_gamesLabel(Content_consoleGameCount(e), games, sizeof(games));
 	if (games[0])
 		snprintf(count, sizeof(count), "\xc2\xb7 %s", games);
-	TTF_Font* fc = count[0] ? headerCountFont() : NULL;
+	TTF_Font* fc = count[0] ? UI_pageTitleFont() : NULL;
 	SDL_Surface* c = fc ? GFX_getCachedText(fc, count, COLOR_GRAY) : NULL;
 	SDL_Surface* lines[2] = {name, c};
-	int ys[2] = {name_y, count_y};
+	int ys[2] = {line_y, line_y};
 	int xs[2] = {x, x + (name ? name->w : 0) + NX_DP(6)};
 	for (int i = 0; i < 2; i++) {
 		int room = x + max_w - xs[i];
@@ -172,7 +157,7 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 	// across at one tile size; the other panels keep the shape at GRID_ROOT_SHRINK (its logos and names with it)
 	int panel_cols = (int)TextPx_for(GRID_MENU_TABS_COLS, UIScale_deviceIndex(UI_DEVICE_NAME));
 	float size = !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
-	float top_dp = headerLayout(NULL, NULL) / pd; // under the Consoles header, else the bar
+	float top_dp = headerLayout(NULL) / pd; // under the Consoles header, else the bar
 	// No bottom bar (MenuTabs_bottomBar): the rows run down to the empty-row edge (the layout keeps its own
 	// NX_BOTTOM_GAP_DP under them: NX_EMPTY_ROW_EDGE_DP in all, as the List body ends)
 	float bottom_dp = MenuTabs_bottomBar() ? BAR_DP : NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP;
@@ -255,8 +240,8 @@ static int ringRoom(void) {
 	return NX_DPF(TILE_RING_DP) + 1;
 }
 
-// Everything Tiles_draw reads for a cached look. The lit look also shows the accent (the Logo look's outline and
-// content), the selection ring setting and the count.
+// Everything Tiles_draw reads for a cached look. The lit look also shows the accent, the selection ring setting and the
+// count.
 static Uint32 tileStamp(const TileSpec* t, bool lit) {
 	Uint32 h = 2166136261u;
 	h = View_fnv(h, &t->kind, sizeof(t->kind));
@@ -527,7 +512,7 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 	pf.armed = false;
 	if (!screen || !top)
 		return;
-	int bar = headerLayout(NULL, NULL); // the body's top: the bar's bottom, or under the Consoles header
+	int bar = headerLayout(NULL); // the body's top: the bar's bottom, or under the Consoles header
 	int body_h = screen->h - bar - (MenuTabs_bottomBar() ? barPx() : 0);
 	// plain black under the tiles (and under the hint bar's scrim): no backdrop on a Grid screen. The tiles are opaque
 	// (ring room included), so only what's between them is filled, below.

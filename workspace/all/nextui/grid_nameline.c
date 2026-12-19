@@ -70,9 +70,14 @@ static void composeOneRow(SDL_Surface* s, const GridNameSpec* p) {
 	drawInLine(s, f, line, p->accent, p->x, 0, p->row1_h);
 	int nx = p->x + textW(f, line);
 	if (fit.facts_w > 0 && facts[0]) {
-		drawInLine(s, f, HOMENAME_SEP, COLOR_GRAY, nx, 0, p->row1_h);
 		ellipsize(f, fit.whole ? facts : short_facts, line, fit.facts_w);
-		drawInLine(s, f, line, COLOR_GRAY, nx + sep_w, 0, p->row1_h);
+		if (line[0]) {
+			if (nx > p->x) {
+				drawInLine(s, f, HOMENAME_SEP, COLOR_GRAY, nx, 0, p->row1_h);
+				nx += sep_w;
+			}
+			drawInLine(s, f, line, COLOR_GRAY, nx, 0, p->row1_h);
+		}
 	}
 }
 

@@ -233,7 +233,7 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	return s;
 }
 
-SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h) {
+static SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h) {
 	char key[CAPTION_KEY];
 	Uint32 look;
 	keyOf(c, key, sizeof(key), &look);
@@ -262,7 +262,7 @@ SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h) {
 	return victim->s;
 }
 
-bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look) {
+static bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look) {
 	char key[CAPTION_KEY];
 	keyOf(c, key, sizeof(key), look);
 	*out = NULL;
@@ -292,10 +292,14 @@ bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* conten
 SDL_Surface* CarDraw_captionOrStandIn(const CarCaptionSpec* c, int* content_h, bool sprites, CarCaptionWait* w) {
 	SDL_Surface* s = NULL;
 	Uint32 look;
-	if (!sprites)
+	if (!sprites) {
+		w->refresh = false;
 		return CarDraw_caption(c, content_h);
-	if (CarDraw_captionKept(c, &s, content_h, &look))
+	}
+	if (CarDraw_captionKept(c, &s, content_h, &look)) {
+		w->refresh = false;
 		return s;
+	}
 	// another game (or look) since the older one first stood in starts its own wait
 	bool waited = w->refresh && w->look == look && SDL_GetTicks() - w->at > CAR_CAPTION_STALE_MS;
 	if (s && !waited) {
@@ -526,7 +530,7 @@ static bool groundFadeFor(SDL_Surface* edges, unsigned gen, int top, int h, int 
 	return true;
 }
 
-void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites) {
+static void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites) {
 	if (!screen)
 		return;
 	// the band on the screen (the picture's edges are the screen's height)
@@ -556,7 +560,6 @@ void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool righ
 				SDL_BlitSurface(s, NULL, screen, &r);
 				continue;
 			}
-			// (no texture for it: the black gradient, as below)
 		}
 		Uint8 cols[256]; // the strip's columns from its left
 		for (int i = 0; i < w; i++)
@@ -647,8 +650,8 @@ float CarLit_of(const CarLit* l, int i) {
 	return 0.0f;
 }
 
-bool CarLit_animating(const CarLit* l) {
-	return l->tw.active && tweenProgress(&l->tw, CAR_LIT_MS) < 1.0f;
+bool CarLit_animating(CarLit* l) {
+	return tweenTick(&l->tw, CAR_LIT_MS);
 }
 
 void CarGlide_to(CarGlide* g, float target, bool snap) {

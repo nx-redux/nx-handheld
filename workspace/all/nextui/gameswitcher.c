@@ -376,10 +376,14 @@ static void drawHeader(const char* rom_path, int status_w) {
 	char console[MAX_PATH];
 	consoleName(rom_path, console, sizeof(console));
 	char line[MAX_PATH + 32];
-	if (CFG_getTitleCount())
-		snprintf(line, sizeof(line), "%s   %d / %d", console, switcher_selected + 1, gs_count);
-	else
+	if (CFG_getTitleCount()) {
+		if (console[0])
+			snprintf(line, sizeof(line), "%s   %d / %d", console, switcher_selected + 1, gs_count);
+		else
+			snprintf(line, sizeof(line), "%d / %d", switcher_selected + 1, gs_count);
+	} else {
 		snprintf(line, sizeof(line), "%s", console);
+	}
 	GFX_truncateText(sf, line, cut, sizeof(cut), screen->w - 2 * x, 0); // under the title's first letter, margin to margin
 	SDL_Surface* text = GFX_getCachedText(sf, cut, COLOR_GRAY);
 	if (text)

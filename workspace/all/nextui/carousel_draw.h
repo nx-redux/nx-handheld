@@ -22,7 +22,7 @@ typedef enum { CAR_ALIGN_CENTRE,
 			   CAR_ALIGN_START,
 			   CAR_ALIGN_END } CarAlign;
 typedef struct {
-	const char* path; // the entry's (not drawn): only its own kept caption stands in for it (CarDraw_captionKept)
+	const char* path; // the entry's (not drawn): only its own kept caption stands in for it
 	const char* over; // the line over the name (hint grey, bold, info size); NULL or "": none, and no room
 	bool over_room;	  // the line over the name is configured: its room is kept when over is empty (Home's cards)
 	const char* name; // in the accent, bold, name size, up to name_lines lines, the last ellipsized
@@ -33,13 +33,6 @@ typedef struct {
 	CarAlign align;
 	bool shadow; // a text shadow in the ground colour (over a Backdrop picture)
 } CarCaptionSpec;
-// The caption as one cached surface (a few kept, keyed by every field and the accent), lines CAR_ROW_GAP dp apart;
-// *content_h its laid-out height (px). Owned by the cache: valid until a later call evicts it.
-SDL_Surface* CarDraw_caption(const CarCaptionSpec* c, int* content_h);
-// The kept caption for c, made nothing: true with it when it is c's own; else false with the newest kept one of the
-// same game and look whose rows differ (*out NULL: none), to stand in while c's own is made between frames. *look: a
-// hash of c but its rows, so the caller can tell one game's wait from the next.
-bool CarDraw_captionKept(const CarCaptionSpec* c, SDL_Surface** out, int* content_h, Uint32* look);
 // The glyph before a row (the trophy before the achievement count, the clock before the play time), or NULL.
 const char* CarDraw_rowGlyph(const CarRow* r);
 // The glyph at (x, y) on a line lh px tall, min(GLYPH_DP, lh) square, tinted c (shadowed when asked): its room (width +
@@ -56,7 +49,7 @@ typedef enum {
 } CarAhead;
 // c's caption made ahead (a kept one costs nothing), then in sprite mode its texture as a job of its own: the two
 // together rarely fit what's left of a frame. warm: Home's, a kept caption or its same-look stand-in looked up first
-// (CarDraw_captionKept) and the texture through the list (CarWarm_texture). NULL (a game list's): only c's own kept
+// and the texture through the list (CarWarm_texture). NULL (a game list's): only c's own kept
 // caption counts as kept (no stand-in is touched, so the cache keeps its eviction order), and its texture is made when
 // an upload's cost still fits, with no failed list and no job accounting.
 CarAhead CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 deadline, CarWarm* warm);
@@ -76,11 +69,11 @@ typedef struct {
 	bool refresh; // the frame showed an older one: the selection's own is made next, between frames
 	bool redraw;  // made between frames: one more frame shows it
 	Uint32 at;	  // when the older one first stood in: past CAR_CAPTION_STALE_MS the frame makes it after all
-	Uint32 look;  // whose (CarDraw_captionKept's look) at is
+	Uint32 look;  // whose look `at` tracks
 } CarCaptionWait;
 #define CAR_CAPTION_STALE_MS 250
 // c's caption for this frame: in sprite mode its kept one, else a stand-in as above, else made now; out of sprite
-// mode made now (CarDraw_caption).
+// mode made now.
 SDL_Surface* CarDraw_captionOrStandIn(const CarCaptionSpec* c, int* content_h, bool sprites, CarCaptionWait* w);
 // The selection's own caption was made between frames: one more frame shows it.
 void CarDraw_captionRefreshed(CarCaptionWait* w);
@@ -113,7 +106,6 @@ SDL_Surface* CarDraw_inkEdge(int w, int h);
 // while the Backdrop picture shows its own pixels (CarPicture_edges) at that gradient's alpha. GPU sprites in sprite
 // mode, else blended into the screen.
 int CarDraw_edgeFadeW(int screen_w);
-void CarDraw_edgeFades(SDL_Surface* screen, int top, int h, bool left, bool right, bool sprites);
 // A game row's edge fades (carousel_row.h, the box's top box_y dp under the screen's): centred, both sides always, over
 // every item's band (cards: the row shifted down by shift, Car_shift; cut-outs: the selected slot's top at sel_top, dp
 // in the box); left-anchored, over the side items only, each side while a game lies past it (cut-outs: by their n
@@ -147,7 +139,7 @@ typedef struct {
 } CarLit;
 void CarLit_select(CarLit* l, int sel, bool snap);
 float CarLit_of(const CarLit* l, int i);
-bool CarLit_animating(const CarLit* l);
+bool CarLit_animating(CarLit* l);
 
 // The caption's drawn height gliding over CAR_GLIDE_MS (UI_easeStandard) toward a new target; snap: at once.
 typedef struct {

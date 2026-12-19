@@ -444,9 +444,9 @@ float RowView_logoAspect(Entry* e, TileKind kind) {
 	return m->level->h > 0 ? (float)m->level->w / m->level->h : 0.0f;
 }
 
-// Consoles as sprites: its logo as a GPU sprite (the selection's crisp one once decoded, else the half/quarter level
-// scaled by the GPU). False when it is not that case: the caller draws the slot item. The selection's (selected, with
-// rv_frame.selected set) is given its texture whatever the frame's upload cap.
+// Consoles as sprites: its logo as a GPU sprite (the selection's full-size one once decoded, else the half-size mip
+// scaled by the GPU). False when it is not that case: the caller draws the slot item. The selection's full-size logo
+// (selected, with rv_frame.selected set) bypasses the per-frame upload cap.
 static bool drawConsoleLogo(SDL_Surface* screen, const RowGeo* g, Entry* e, TileKind kind, int cx, int cy, float scale,
 							Uint8 a, bool selected) {
 	if (!rv_frame.sprites || g->kind != ROW_BACKDROP_LOGO || kind != TILE_LOGO)
@@ -708,9 +708,9 @@ void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, i
 		TileKind k = kindFor(i, e);
 		float d = fabsf((float)i - pos);
 		int cx = g.cx + View_dpPx(it.dx);
+		rv_frame.selected = i == sel;
 		if (kind == ROW_BACKDROP_LOGO) // the focused console's controller, under its logo
 			RowView_drawPad(screen, e, k, pad_w, pad_h, cx, g.cy, it.scale, d, it.alpha);
-		rv_frame.selected = i == sel;
 		RowView_drawSlot(screen, &g, e, k, cx, g.cy, it.scale, it.alpha, d, i == sel);
 		drawItemCount(screen, &g, e, k, cx, g.cy, it.scale, it.alpha);
 		rv_frame.selected = false;

@@ -10,8 +10,8 @@
 // changes size. So no font, logo or shape mask is ever made at a tweened size (the font, MenuArt and mask caches key on
 // the size).
 //
-// GPU sprites (RowView_beginSprites): the Consoles row and the game lists' Carousel and Backdrop rows (both
-// orientations) hand those same cached surfaces to the GPU instead of blending them into the screen. Each surface gets
+// GPU sprites (RowView_beginSprites): Consoles, Collections, Tools and game-list Carousels (both orientations) hand
+// those same cached surfaces to the GPU instead of blending them into the screen. Each surface gets
 // its texture once (PLAT_textureForSurface, freed with it: GFX_freeSurfaceAndTexture), the GPU scales it while it
 // changes size (linear) and fades it (a card's last-step fade is the black ground over it, or its alpha over the
 // picture), and the caption is a sprite too. The Backdrop picture's layers are textures under the screen
@@ -429,6 +429,8 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 	syncKinds(n);
 	bool snap = syncList(screen, n, lastScreen, kind);
 	if (n <= 0 || body_h <= 0) {
+		rv_frame.waiting = false;
+		captionsClear();
 		CarSlide_to(&slide, 0, true);
 		UI_renderCenteredMessage(screen, GameList_emptyText());
 		return;
@@ -466,8 +468,10 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 		drawCards(screen, &g, n, sel, pos, snap);
 	else if (kind == ROW_BACKDROP_BOX)
 		drawCuts(screen, &g, n, sel, pos, snap);
-	else
+	else {
+		captionsClear();
 		drawRow(screen, &g, n, sel, pos, pad_w, pad_h);
+	}
 	rv_frame.sprites = false;
 
 	SDL_SetClipRect(screen, &prev_clip);
@@ -514,6 +518,8 @@ bool RowView_handleInput(unsigned long now, bool* dirty) {
 bool RowView_animating(void) {
 	if (!RowView_active()) {
 		pf.armed = false;
+		rv_frame.waiting = false;
+		captionsClear();
 		CarSlide_to(&slide, slide.to, true);
 		StackView_forget();
 		return false;

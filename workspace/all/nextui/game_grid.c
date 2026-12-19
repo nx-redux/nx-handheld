@@ -30,7 +30,7 @@ int GameGrid_toolsColumns(int count, int max_columns, int rows_fit) {
 	int rows = rows_fit > 1 ? rows_fit : 1;
 	if (count > max_columns * rows)
 		return max_columns;
-	int by_rows = (count + rows_fit - 1) / rows;
+	int by_rows = (count + rows - 1) / rows;
 	int square = (int)ceil(sqrt((double)count));
 	int cols = by_rows > square ? by_rows : square;
 	if (cols > max_columns)
@@ -120,6 +120,11 @@ static GameGridMove moveTo(int* index, int to) {
 }
 
 GameGridMove GameGrid_step(const GameGrid* g, int* index, HomeDir dir, GameGridEnds ends, bool fresh) {
+	if (g->n <= 0) {
+		if (fresh && ends == GAMEGRID_ENDS_TAB && (dir == HOME_DIR_LEFT || dir == HOME_DIR_RIGHT))
+			return dir == HOME_DIR_RIGHT ? GAMEGRID_TAB_NEXT : GAMEGRID_TAB_PREV;
+		return GAMEGRID_STAY;
+	}
 	int i = *index;
 	if (i < 0 || i >= g->n)
 		return GAMEGRID_STAY;

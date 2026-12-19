@@ -575,7 +575,7 @@ static void stackCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool r
 	out->over[0] = '\0';
 	if (overLineShown())
 		HomeName_console(e->path, ROMS_PATH, out->over, sizeof(out->over));
-	CarText t = Car_stackText();
+	CarText t = g->car.text;
 	out->spec = (CarCaptionSpec){
 		.path = e->path,
 		.over = out->over,

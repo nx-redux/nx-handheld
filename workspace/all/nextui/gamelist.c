@@ -2383,7 +2383,7 @@ static ListBody frameBody(bool home_row) {
 }
 
 // The Game Switcher's List rows and band (infoband_layout.c, host-tested): a fixed 26 dp band (18 dp line, 4 dp each
-// side) with its bottom min(12 dp, the bar's ink top) inside the hint bar, and whole px rows (nxListFit at the
+// side) with its bottom min(12 dp, the bar's ink top) inside the hint bar, and whole px rows (InfoBand_listFit at the
 // PILL_SIZE pitch) filling the slot from under its header down to the band's top. The band paints no fade of its own,
 // only its text: the bar's scrim is under it.
 static InfoBandLayout switcherLayout(void) {
@@ -2466,11 +2466,42 @@ TTF_Font* GameList_titleFont(void) {
 }
 
 void GameList_titleText(const char* in, char* out, size_t size) {
-	size_t i = 0;
-	for (; in && in[i] && i + 1 < size; i++)
-		out[i] = (char)toupper((unsigned char)in[i]);
-	if (size)
-		out[i] = '\0';
+	if (!size)
+		return;
+	size_t o = 0;
+	for (size_t i = 0; in && in[i];) {
+		unsigned char b = (unsigned char)in[i];
+		if (b < 0x80) {
+			if (o + 1 >= size)
+				break;
+			out[o++] = (b >= 'a' && b <= 'z') ? (char)(b - 32) : (char)b;
+			i++;
+			continue;
+		}
+		size_t len = (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3
+										  : (b & 0xF8) == 0xF0	 ? 4
+																 : 1;
+		for (size_t k = 1; k < len; k++) {
+			if (((unsigned char)in[i + k] & 0xC0) != 0x80) {
+				len = k;
+				break;
+			}
+		}
+		if (o + len >= size)
+			break; // stop on a whole UTF-8 code-point boundary
+		if (len == 2 && b == 0xC3) {
+			unsigned char b2 = (unsigned char)in[i + 1];
+			if ((b2 >= 0xA0 && b2 <= 0xB6) || (b2 >= 0xB8 && b2 <= 0xBE))
+				b2 -= 0x20; // Latin-1 lowercase (U+00E0..U+00F6, U+00F8..U+00FE)
+			out[o++] = (char)b;
+			out[o++] = (char)b2;
+		} else {
+			for (size_t k = 0; k < len; k++)
+				out[o++] = in[i + k];
+		}
+		i += len;
+	}
+	out[o] = '\0';
 }
 
 bool GameList_listShown(void) {
@@ -2586,26 +2617,21 @@ static bool infoLineInBar(void) {
 }
 
 static void renderInfoBand(void) {
-	// Home, Grid, Carousel and Backdrop have no info band (a game list's Grid has its game info on the name line,
-	// the rows' in the caption under the row)
-	if (ContextMenu_isOpen() || (Home_active() && !Home_isList()) || GridView_active() || RowView_active() ||
-		MinView_active()) {
+	// Only the Game Switcher's List uses the info band overlay; framed Lists have no info line.
+	if (ContextMenu_isOpen() || !GameSwitcher_isList()) {
 		overlay.valid = false;
 		return;
 	}
-	Directory* list = shownList(); // Home's List, or the top Directory
+	Directory* list = shownList();
 	int total = list->entries->count;
-	// the Game Switcher's own band under its rows; every other List's (always empty) in its bottom row
-	bool sw_list = GameSwitcher_isList();
-	InfoBandLayout layout = sw_list ? switcherLayout() : InfoBand_rowLayout(screen->h, BAR_HEIGHT, NX_DP(18));
+	InfoBandLayout layout = switcherLayout();
 	layout.text_x = GameList_textX(); // the info line's left limit: in line with the rows' text
-	// On LAYER_OVERLAY, above the thumbnail layer (which would otherwise cover it on 4:3 screens), kept there while it
-	// is unchanged (overlay above). The band is always there, with or without text, so rows never move.
+	// On LAYER_OVERLAY, above the thumbnail layer (which would otherwise cover it on 4:3 screens), kept there while
+	// unchanged (overlay above). The band stays reserved even with no text so rows never shift.
 	Entry* entry = total > 0 ? list->entries->items[list->selected] : NULL;
 	unsigned gen;
-	// the Game Switcher's games: their play time and achievements show only while the button hints are hidden
-	// (Layouts > Button hints), each part as its INFO toggle says; every other List has no line (its band is empty)
-	if (sw_list && entry && GameList_selectedIsGame(entry)) {
+	// Play time and achievements show only while button hints are hidden, each part following its INFO toggle.
+	if (entry && GameList_selectedIsGame(entry)) {
 		GameInfo info;
 		InfoSeg segs[3];
 		int n = 0;
@@ -2620,7 +2646,6 @@ static void renderInfoBand(void) {
 		}
 		gen = InfoBand_prepare(&layout, segs, n);
 	} else {
-		// every other List: no line, the pill names the selection
 		gen = InfoBand_prepare(&layout, NULL, 0);
 	}
 
@@ -2642,8 +2667,7 @@ bool GameList_listBodyClear(SDL_Rect* row) {
 }
 
 bool GameList_keepsOverlay(void) {
-	return !ContextMenu_isOpen() && !LayoutPanel_isOpen() && (!Home_active() || Home_isList()) && !GridView_active() &&
-		   !RowView_active() && !MinView_active();
+	return !ContextMenu_isOpen() && !LayoutPanel_isOpen() && GameSwitcher_isList();
 }
 
 // nextui.c's re-add after a slide, outside GameList_render.
@@ -2896,8 +2920,8 @@ void GameList_bodyFades(SDL_Surface* screen, int top, int bottom, int fade, bool
 			list_body_clear = false; // the fade is in the screen's body: it has to go up with it
 		}
 	}
-	if (bottom > screen->h - BAR_HEIGHT) // the body reaches into the bottom row's place: the row dropped
-		UI_dimRect(screen, &(SDL_Rect){0, bottom, screen->w, screen->h - bottom}, 230);
+	if (below && bottom > screen->h - BAR_HEIGHT) // the body reaches into the bottom row's place: the row dropped
+		UI_dimRect(screen, &(SDL_Rect){0, bottom, screen->w, screen->h - bottom}, UI_MENU_BAR_ALPHA);
 }
 
 static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_setting, SDL_Surface* blackBG) {
@@ -2905,6 +2929,8 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 	list_body_row = (SDL_Rect){0, 0, 0, 0};
 	list_hold_tex = NULL; // the frame's sprites start over (nextui.c's PLAT_spritesClear)
 	if (Home_active() && !Home_isList()) {
+		if (CFG_getHomeStyle() != HOME_STYLE_MINIMAL)
+			ScrollText_clear(&list_scroll);
 		// the global bg.png, as on every main-menu tab, and no thumbnail (Home draws its own pictures)
 		bool names = true;
 		resolveAndLoadBackground(NULL, NULL, NULL, &names);
@@ -3076,8 +3102,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		list_art_waiting = false;
 	}
 
-	// after the controller art: its bottom reaches into the hint bar, and blitted over the bar's 90% scrim it showed
-	// undimmed there, a hard edge under the band's fade (which ends at the bar's 90%)
+	// after the controller art: its bottom reaches into the hint bar, so the bar's 90% scrim dims it there
 	if (sw_list && CFG_getButtonHints())
 		GameSwitcher_renderListHints(screen); // the switcher's own (B BACK, Y REMOVE, A RESUME), as on Full screen
 	else if (sw_list && infoLineInBar())
@@ -3122,8 +3147,10 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		if (!framed)
 			ScrollFade_begin(screen, &(ScrollFade){body.top, body.fade, body.top + body.rows * body.pitch, body.fade,
 												   true, row_sprites});
-		if (no_sel)
+		if (no_sel) {
 			list_pill_target = -1; // back on a row, the pill snaps there instead of gliding in from where it was
+			ScrollText_clear(&list_scroll);
+		}
 		if (list_show_entry_names && !no_sel) {
 			Entry* sel = list->entries->items[list->selected];
 			char* sel_name = sel->name;
@@ -3370,6 +3397,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		if (framed)
 			UI_listRowsEnd();
 	} else {
+		ScrollText_clear(&list_scroll);
 		UI_renderCenteredMessage(screen, GameList_emptyText());
 		list_body_clear = false;
 	}

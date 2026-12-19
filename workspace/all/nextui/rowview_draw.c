@@ -117,13 +117,12 @@ void surfaceSprite(SDL_Surface* screen, SDL_Surface* s, const SDL_Rect* src, SDL
 		PLAT_spriteAddTinted(t, src, &r, sa, mark_tint, &screen->clip_rect);
 }
 
-// Blit s centred on (cx, cy), scaled by factor (1:1 when it is 1), at alpha a and grey level c, onto an opaque dst
-// (every caller's is: the screen's body is the picture or plain black, and the from picture is opaque). At grey 255
-// it is UI_blitBlendOpaque (scaled: SDL's fast nearest stretch into a scratch first, no blending); a grey level goes
-// through SDL. The surface's mods and blend mode are restored (HomeArt's and the cache's surfaces are shared).
-// GPU sprite mode (RowView_beginSprites): the Consoles row's and the game lists' Carousel and Backdrop rows' pictures
-// go to the GPU as sprites (PLAT_spriteAdd) instead of being blended into the screen, so a slide neither blends them
-// on the CPU nor re-uploads the screen.
+// Blit s centred on (cx, cy), scaled by factor (1:1 when it is 1), at alpha a and grey level c, onto an opaque dst.
+// At grey 255 it uses UI_blitBlendOpaque (scaled: SDL's fast nearest stretch into a scratch first, no blending); a
+// grey level goes through SDL. The surface's mods and blend mode are restored (HomeArt's and the cache's surfaces are
+// shared). In GPU sprite mode (RowView_beginSprites), tab and game-list Carousel pictures go to the GPU as sprites
+// (PLAT_spriteAdd) instead of being blended into the screen, so a slide neither blends them on the CPU nor re-uploads
+// the screen.
 void blitCentred(SDL_Surface* dst, SDL_Surface* s, int cx, int cy, float factor, Uint8 a, Uint8 c) {
 	if (!s || a == 0 || !(factor > 0.0f))
 		return;

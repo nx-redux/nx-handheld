@@ -268,6 +268,7 @@ bool MinView_afterBack(void) {
 	last_sel = -1;
 	pos_from = pos_to = (float)View_selectedIndex(top->entries->count);
 	slide_tw.active = false;
+	glide.dir = 0;
 	morph.name = rowSurface(&morph.row);
 	if (!morph.name) {
 		morphFree();
@@ -311,6 +312,9 @@ void MinView_render(SDL_Surface* dst, int lastScreen) {
 	if (n <= 0 || !have_m || body.bottom <= body.top) {
 		last_sel = -1;
 		slide_tw.active = false;
+		glide.dir = 0;
+		if (morph.active)
+			morphFree();
 		if (n <= 0)
 			UI_renderCenteredMessage(dst, GameList_emptyText());
 		marquee(0, 0, 0);
@@ -474,8 +478,8 @@ bool MinView_animating(void) {
 		glide.dir = 0;
 		open_band.active = false;
 		leaving = false;
-		if (morph.active)
-			morphFree();
+		morph_pending = false;
+		morphFree();
 		return false;
 	}
 	bool a = tweenTick(&slide_tw, slide_ms);

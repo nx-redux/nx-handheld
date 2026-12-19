@@ -61,8 +61,8 @@ bool RowView_beginExit(void);
 bool RowView_exiting(void);
 bool RowView_exitStep(bool key_pressed);
 void RowView_renderExit(SDL_Surface* screen);
-// GPU sprite mode for the Consoles carousel and a game list's Carousel and Backdrop (both orientations; the Grid
-// marks its frames too): while on, the row's pictures become GPU sprites (PLAT_spriteAdd) instead of software blits.
+// GPU sprite mode for tab and game-list Carousels (both orientations; Consoles/Collections Grid marks its frames too):
+// while on, the row's pictures become GPU sprites (PLAT_spriteAdd) instead of software blits.
 // RowView_takeSpritesUsed: whether this frame drew any (then cleared), so the host can upload only the screen rows
 // that changed. RowView_takeBodyChanged: this frame's row filled the screen's body anew (another kind of frame came
 // before it): the host must upload the screen whole this once.

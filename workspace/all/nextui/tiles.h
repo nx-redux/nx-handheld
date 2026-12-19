@@ -30,8 +30,7 @@ typedef struct {
 	// The Grid's selected console or collection: "N games" in the accent (NULL or "" = no line). Only the lit look
 	// draws it; a collection reserves its line either way.
 	const char* count;
-	// The Carousel's look: a tool's icon at 30% of the tile height and its name at 20 sp × tile_w / 340
-	// (capped so "Achievements" fits).
+	// The Carousel's look: higher plain-look alpha (82% vs 38%) and count visibility rules.
 	bool carousel;
 	// a console's "N games" left off (its line too: the logo alone, centred): the Consoles Grid shows the selection's
 	// in its header (gridview.c)

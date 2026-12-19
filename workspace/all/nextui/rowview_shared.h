@@ -1,10 +1,10 @@
 #ifndef ROWVIEW_SHARED_H
 #define ROWVIEW_SHARED_H
 
-// rowview.c's item surfaces and the main-menu counts, shared with the Vertical orientation (stackview.c): the Consoles
-// row's logo slot (a logo, or a logo-less console's name), its controllers and each console's own "N games", the game
-// lists' cards and cut-outs (box art, wheels, Mix pictures, the placeholder case) as the Carousel row draws them, all
-// cached the same way, and the game caption beside a stack. Not for any other module.
+// rowview.c's item surfaces and main-menu counts, shared with the Vertical orientation (stackview.c): tab slots
+// (Consoles logos/names, Collections, Tools), console controllers and item counts, game-list cards and cut-outs
+// (box art, wheels, Mix pictures, placeholder case), all cached the same way, and the game caption beside a stack.
+// Not for any other module.
 
 #include "api.h"
 #include "carousel_draw.h" // CarAhead

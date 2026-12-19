@@ -23,9 +23,6 @@
 #include "recents.h"
 #include "shortcuts.h"
 #include "ui_accent.h"
-#include "ui_draw.h"
-#include "ui_fade.h"
-#include "ui_list.h"
 
 static MenuTabId tabs[MENU_TAB_COUNT];
 static int tab_count = 0;
@@ -672,9 +669,6 @@ void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 
 	// on the top bar's line, over its eased fade, where a page title would be
 	int bar_h = BAR_HEIGHT;
-	int row_y = 0;
-	int row_h = bar_h;
-	int band_h = row_h;
 	int margin = Home_edgePx();									 // NX_EDGE_DP, as Home rounds it: in line with the Continue card's left
 	int left = GameList_listShown() ? GameList_textX() : margin; // over a List: in line with its rows' text
 
@@ -685,8 +679,8 @@ void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 		return;
 	int labels_w = layoutLabels(f, xs, ws);
 
-	// short of the status icons (ow: their group's width, wider while a volume or brightness change shows)
-	int right_limit = screen->w - ow - TAB_LABEL_GAP;
+	// short of the status icons (ow: their group's width, inside the right margin)
+	int right_limit = screen->w - ow - margin - TAB_LABEL_GAP;
 	int band_w = right_limit - left;
 	if (band_w <= 0)
 		return;
@@ -702,11 +696,11 @@ void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 
 	SDL_Rect prev_clip;
 	SDL_GetClipRect(screen, &prev_clip);
-	SDL_SetClipRect(screen, &(SDL_Rect){band_x, row_y, band_w, bar_h});
+	SDL_SetClipRect(screen, &(SDL_Rect){band_x, 0, band_w, bar_h});
 
-	SDL_Surface* labels = labelStrip(f, xs, labels_w, off, cur, band_w, row_h, band_h);
+	SDL_Surface* labels = labelStrip(f, xs, labels_w, off, cur, band_w, bar_h, bar_h);
 	if (labels)
-		SDL_BlitSurface(labels, NULL, screen, &(SDL_Rect){band_x, row_y});
+		SDL_BlitSurface(labels, NULL, screen, &(SDL_Rect){band_x, 0});
 
 	SDL_SetClipRect(screen, &prev_clip);
 }

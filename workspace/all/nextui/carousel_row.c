@@ -21,19 +21,16 @@ void CarRow_place(CarRowGeo* c, int art, bool cut, float box, float body_w, bool
 	c->cut = cut;
 	c->left = left;
 	c->text = text;
-	c->name_h = name_h;
-	c->row_h = row_h;
 	c->over_h = over_line ? row_h + CAR_ROW_GAP : 0;
 	// the line over the name is room kept in the caption's head, as the name's
-	float head = c->name_h + c->over_h;
+	float head = name_h + c->over_h;
 	if (cut) {
 		c->aspect = Cut_kindAspect(art);
 		if (left)
-			c->lp = Cut_leftPlace(art, box, body_w, NX_EDGE_DP, c->name_h, c->row_h, c->over_h);
+			c->lp = Cut_leftPlace(art, box, body_w, NX_EDGE_DP, name_h, row_h, c->over_h);
 		else { // the rows the Portrait cards keep
-			c->rows = Car_captionRowCount(box, body_w, CAR_ASPECT_PORTRAIT, head, c->row_h);
-			c->slot = Cut_rowPlace(art, box, body_w, Car_captionH(head, c->row_h, c->rows),
-								   Car_captionH(head, c->row_h, 1));
+			c->rows = Car_captionRowCount(box, body_w, CAR_ASPECT_PORTRAIT, head, row_h);
+			c->slot = Cut_rowPlace(art, box, body_w, Car_captionH(head, row_h, c->rows), Car_captionH(head, row_h, 1));
 		}
 		return;
 	}
@@ -41,13 +38,13 @@ void CarRow_place(CarRowGeo* c, int art, bool cut, float box, float body_w, bool
 	if (left) {
 		// a square card at full size would crowd its caption and the side cards
 		float share = c->aspect == 1.0f ? CAR_LEFT_SQUARE_SHARE : 1.0f;
-		c->lp = Car_leftPlace(box, body_w, c->aspect, NX_EDGE_DP, NX_EDGE_DP, c->name_h, c->row_h, share,
-							  CAR_LEFT_SIDE_MIN, c->over_h);
+		c->lp = Car_leftPlace(box, body_w, c->aspect, NX_EDGE_DP, NX_EDGE_DP, name_h, row_h, share, CAR_LEFT_SIDE_MIN,
+							  c->over_h);
 		c->reach = CarLeft_reach(&c->lp);
 	} else {
-		c->rows = Car_captionRowCount(box, body_w, c->aspect, head, c->row_h);
-		c->place = Car_gamePlace(box, body_w, c->aspect, Car_captionH(head, c->row_h, c->rows),
-								 Car_captionH(head, c->row_h, 1));
+		c->rows = Car_captionRowCount(box, body_w, c->aspect, head, row_h);
+		c->place =
+			Car_gamePlace(box, body_w, c->aspect, Car_captionH(head, row_h, c->rows), Car_captionH(head, row_h, 1));
 		c->reach = Car_reach(&c->place.g, body_w / 2);
 	}
 }

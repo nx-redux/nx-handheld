@@ -25,7 +25,7 @@ void StackView_render(SDL_Surface* screen, int lastScreen);
 // The D-pad only (Stack_navigate): UP/DOWN step, wrapping past an end on a fresh press; at the root LEFT/RIGHT switch
 // tab on a fresh press, in a game list they do nothing. True when it handled a D-pad key.
 bool StackView_handleInput(bool* dirty);
-// The slide is running (one settled frame after it).
+// The slide or lit crossfade is running (one settled frame after it).
 bool StackView_animating(void);
 // RowView_prefetchStep for the stack: builds ahead, until `deadline`, what the last frame's stack needs next. True
 // while more remains.

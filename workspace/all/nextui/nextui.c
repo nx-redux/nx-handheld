@@ -480,10 +480,9 @@ int main(int argc, char* argv[]) {
 				if (tmpOldScreen)
 					SDL_SetSurfaceBlendMode(tmpOldScreen, SDL_BLENDMODE_BLEND);
 			}
-			// the GPU sprites are this frame's to add (the main-menu tabs' Grid, the Consoles carousel, Minimal, a game
-			// list's Carousel and Backdrop: RowView_beginSprites; a game list's Grid, as Home's, is a software frame),
-			// those under the screen too (the Backdrop picture); a frame that adds none leaves none. After the capture
-			// above: the outgoing frame keeps its sprites.
+			// the GPU sprites are this frame's to add (Consoles/Collections Grid, Carousels, Minimal: RowView_beginSprites;
+			// Home, game lists and Tools Grid are software frames), those under the screen too (the Backdrop picture); a
+			// frame that adds none leaves none. After the capture above: the outgoing frame keeps its sprites.
 			PLAT_spritesClear();
 
 			if (lastScreen == SCREEN_GAME || lastScreen == SCREEN_OFF) {
@@ -549,16 +548,27 @@ int main(int argc, char* argv[]) {
 			// render top menu bar
 			char list_title[MAX_PATH * 2], list_count[32] = "";
 			const char* menu_title;
-			if (currentScreen == SCREEN_GAMESWITCHER)
-				menu_title = sw_list ? "Recent" : NULL; // Full screen draws the game's name itself, larger
-			else if (!CFG_getPageTitle())
+			if (currentScreen == SCREEN_GAMESWITCHER) {
+				if (sw_list && CFG_getPageTitle()) {
+					Directory* sw = GameSwitcher_listDir();
+					menu_title = "Recent";
+					if (CFG_getTitleCount() && sw && sw->entries && sw->entries->count > 0)
+						snprintf(list_count, sizeof(list_count), "  %d / %d", sw->selected + 1, sw->entries->count);
+				} else {
+					menu_title = NULL; // Full screen draws the game's name itself, larger
+				}
+			} else if (!CFG_getPageTitle())
 				menu_title = NULL; // Layouts > Top row > Page title: Hide (no title or header); the status icons stay
 			else if (stack->count > 1)
 				// its name and place, made again every frame (the place follows the selection)
 				menu_title = listTitle(list_title, sizeof(list_title), list_count, sizeof(list_count));
-			else if (!MenuTabs_rowShown())
-				menu_title = MenuTabs_label(MenuTabs_current()); // one tab, or Tabs hidden: its name in the row's place
-			else
+			else if (!MenuTabs_rowShown()) {
+				MenuTabId cur_tab = MenuTabs_current();
+				menu_title = MenuTabs_label(cur_tab); // one tab, or Tabs hidden: its name in the row's place
+				if (CFG_getTitleCount() && (cur_tab == MENU_TAB_GAMES || cur_tab == MENU_TAB_TOOLS) && top &&
+					top->entries && top->entries->count > 0)
+					snprintf(list_count, sizeof(list_count), "  %d / %d", top->selected + 1, top->entries->count);
+			} else
 				menu_title = NULL; // the root: the tab row takes the title's place
 			int ow;
 			if (currentScreen == SCREEN_GAMELIST || currentScreen == SCREEN_GAMESWITCHER) {
@@ -567,9 +577,9 @@ int main(int argc, char* argv[]) {
 				int fade_h = drawScreen == SCREEN_GAMESWITCHER
 								 ? GameSwitcher_headerBottom() + NX_DP(64) // 64 dp below the subtitle
 								 : bar_h + NX_DP(48);
-				// none on Home but its Carousel: its Grid (and a game list's or the Tools tab's Grid with any entries; an
-				// empty one keeps the fade over its message) draws its own ground and fade under the top row, its other
-				// layouts don't scroll (its List: always, as every List)
+				// none on Home but its Carousel and List: its Grid (and a game list's or the Tools tab's Grid with any
+				// entries; an empty one keeps the fade over its message) draws its own ground and fade under the top
+				// row, and Home Minimal draws its own body fades (its List: always, as every List)
 				bool home_car = drawScreen == SCREEN_GAMELIST && Home_isCarousel();
 				bool home = drawScreen == SCREEN_GAMELIST && ((Home_active() && !Home_isList() && !home_car) ||
 															  (GridView_homeGrid() && top->entries->count > 0));
@@ -607,7 +617,7 @@ int main(int argc, char* argv[]) {
 				int title_x = currentScreen != SCREEN_GAMELIST ? -1
 							  : GameList_listShown()		   ? GameList_textX()
 															   : NX_DP(NX_MENU_GUTTER_DP);
-				TTF_Font* title_font = currentScreen == SCREEN_GAMELIST ? GameList_titleFont() : NULL;
+				TTF_Font* title_font = drawScreen == SCREEN_GAMELIST ? GameList_titleFont() : NULL;
 				char title_caps[sizeof(list_title)];
 				if (title_font && menu_title) {
 					GameList_titleText(menu_title, title_caps, sizeof(title_caps));
@@ -758,7 +768,7 @@ int main(int argc, char* argv[]) {
 				LayoutPanel_renderNotice(screen);
 			if (!startgame) {								  // dont flip if game gonna start
 				unsigned long work_ms = SDL_GetTicks() - now; // this frame's input and render
-				// The main-menu tabs' Grid, the Consoles carousel, Minimal, a game list's Carousel or Backdrop drew its
+				// Consoles/Collections Grid, Carousels or Minimal drew their
 				// pictures as GPU sprites and nothing into the screen's body: only the bars' rows need uploading (a
 				// game list's Grid, as Home's, draws into the screen). Not on the first such frame (the texture's body
 				// may hold the last screen), nor one whose row filled the body anew (another kind of sprite frame left

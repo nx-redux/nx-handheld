@@ -43,20 +43,6 @@ static int textWidthFor(TTF_Font* f, const char* text) {
 	return w;
 }
 
-// Blit src with a black 60% copy under it, SCALE1(1) right/down. The shared (cached) icon gets its
-// colour/alpha mods restored.
-static void blitIconShadowed(SDL_Surface* icon, SDL_Surface* dst, int x, int y) {
-	Uint8 r, g, b, a;
-	SDL_GetSurfaceColorMod(icon, &r, &g, &b);
-	SDL_GetSurfaceAlphaMod(icon, &a);
-	SDL_SetSurfaceColorMod(icon, 0, 0, 0);
-	SDL_SetSurfaceAlphaMod(icon, SHADOW_ALPHA);
-	SDL_BlitSurface(icon, NULL, dst, &(SDL_Rect){x + SCALE1(1), y + SCALE1(1)});
-	SDL_SetSurfaceColorMod(icon, r, g, b);
-	SDL_SetSurfaceAlphaMod(icon, a);
-	SDL_BlitSurface(icon, NULL, dst, &(SDL_Rect){x, y});
-}
-
 void InfoBand_blitShadowed(SDL_Surface* s, SDL_Surface* dst, int x, int y, Uint8 shadow_a) {
 	if (shadow_a) {
 		Uint8 r, g, b, a;
@@ -175,7 +161,7 @@ int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* in, int n, int x, boo
 		if (i)
 			x += drawShadowedText(f, dst, SEPARATOR, COLOR_GRAY, x, y, line_h);
 		if (segs[i].kind == INFO_SEG_ACH && trophy) {
-			blitIconShadowed(trophy, dst, x, y + (line_h - trophy->h) / 2);
+			InfoBand_blitShadowed(trophy, dst, x, y + (line_h - trophy->h) / 2, SHADOW_ALPHA);
 			x += trophy_w;
 		}
 		x += drawShadowedText(f, dst, segs[i].text, segColor(segs[i].kind), x, y, line_h);

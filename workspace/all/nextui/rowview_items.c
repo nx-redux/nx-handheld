@@ -15,7 +15,6 @@
 #include <string.h>
 
 // the placeholder box
-#define PH_ASPECT 0.72f
 #define PH_PLATE_ALPHA 217	// black at 85%
 #define PH_ART_DIM_ALPHA 77 // black at 30% over the abstract plate
 #define PH_SPINE_ALPHA 26	// white at 10%
@@ -86,10 +85,9 @@ void itemsClear(void) {
 	slotNamesClear();
 }
 
-// A neighbour at rest: the selected-size surface `full` (cached under full_key) scaled by `scale`, kept, keyed on that
-// surface's own key. The same nearest stretch blitCentred does while an item changes size, at the same rounded size,
-// so an item settling into (or leaving) the neighbour size never swaps to another fit of its text: one composition,
-// scaled.
+// A neighbour at rest: the selected-size surface `full` (cached under full_key) area-scaled by `scale`, kept, keyed on
+// that surface's own key, so an item settling into (or leaving) the neighbour size never swaps to another fit of its
+// text: one composition, scaled.
 SDL_Surface* sideCopy(const char* full_key, SDL_Surface* full, float scale) {
 	if (!full)
 		return NULL;
@@ -126,9 +124,9 @@ SDL_Surface* sideCopy(const char* full_key, SDL_Surface* full, float scale) {
 // The placeholder box's size (px) in a slot_w×slot_h slot: the 0.72 portrait case, fitted.
 static void placeholderBox(int slot_w, int slot_h, int* bw, int* bh) {
 	*bw = slot_w;
-	if ((float)slot_h * PH_ASPECT < (float)slot_w)
-		*bw = (int)(slot_h * PH_ASPECT + 0.5f);
-	*bh = (int)(*bw / PH_ASPECT + 0.5f);
+	if ((float)slot_h * CUT_PLACEHOLDER_ASPECT < (float)slot_w)
+		*bw = (int)(slot_h * CUT_PLACEHOLDER_ASPECT + 0.5f);
+	*bh = (int)(*bw / CUT_PLACEHOLDER_ASPECT + 0.5f);
 	if (*bh > slot_h)
 		*bh = slot_h;
 }
@@ -169,13 +167,13 @@ static SDL_Surface* placeholderShadow(int W, int H, int bw, int bh, int pad, int
 // The placeholder box fitted in a slot_w×slot_h slot, over the soft shadow, padded for it on every side. With
 // `plate` (the game's abstract picture at the box's size, HomeArt_boxPlaceholder) the case shows it under a light dim
 // instead of the plain dark plate.
-static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surface* plate) {
+static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, SDL_Surface* plate) {
 	int bw, bh;
 	placeholderBox(slot_w, slot_h, &bw, &bh);
 	if (bw <= 0 || bh <= 0)
 		return NULL;
-	int off = NX_DPF(SHADOW_OFF_DP * lvl);
-	int r = NX_DPF(SHADOW_BLUR_DP * lvl) / 3;
+	int off = NX_DPF(SHADOW_OFF_DP);
+	int r = NX_DPF(SHADOW_BLUR_DP) / 3;
 	if (r < 1)
 		r = 1;
 	int pad = off + r * 3 + 1;
@@ -190,7 +188,7 @@ static SDL_Surface* buildPlaceholder(int slot_w, int slot_h, float lvl, SDL_Surf
 	}
 
 	// the plate, its 1 dp border and the spine
-	int b = NX_DPF(1.0f * lvl);
+	int b = NX_DPF(1.0f);
 	if (b < 1)
 		b = 1;
 	if (plate && plate->w == bw && plate->h == bh) {
@@ -230,11 +228,11 @@ SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h, unsigne
 	if (st == HOMEART_LOADING)
 		return NULL;
 	if (st == HOMEART_READY && plate)
-		return itemStore(key, buildPlaceholder(w, h, 1.0f, plate));
+		return itemStore(key, buildPlaceholder(w, h, plate));
 	snprintf(key, sizeof(key), "P|%d|%d|%s", w, h, rom_path);
 	if (gen)
 		*gen = keyHash(key);
 	if (!itemFind(key, &full))
-		full = itemStore(key, buildPlaceholder(w, h, 1.0f, NULL));
+		full = itemStore(key, buildPlaceholder(w, h, NULL));
 	return full;
 }

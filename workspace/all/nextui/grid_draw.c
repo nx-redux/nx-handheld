@@ -17,7 +17,7 @@
 static const SDL_Color C_WHITE = {255, 255, 255, 255};
 static const SDL_Color C_BLACK = {0, 0, 0, 255};
 
-// The accent, opaque (the selected look's ground).
+// The accent, opaque (the selection ring).
 static SDL_Color accentOpaque(void) {
 	SDL_Color c = UI_accent();
 	c.a = 255;
@@ -106,12 +106,17 @@ void GridDraw_overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy) {
 // The four corner squares (the only pixels with alpha, see maskCorners) through SDL's blend, the opaque rest through
 // UI_blitOpaque (under, if any, in the same pass).
 void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, int radius) {
-	if (!surf || alpha <= 0)
+	if (!surf || alpha <= 0) {
+		if (under)
+			GridDraw_blitOver(dst, under, NULL, r, 255, radius);
 		return;
+	}
+	if (alpha >= 255) {
+		alpha = 255;
+		under = NULL;
+	}
 	if (under && (under->w != surf->w || under->h != surf->h))
 		under = NULL;
-	if (alpha > 255)
-		alpha = 255;
 	int w = surf->w, h = surf->h;
 	int rad = clampRadius(radius, w, h);
 	if (rad > 0) {

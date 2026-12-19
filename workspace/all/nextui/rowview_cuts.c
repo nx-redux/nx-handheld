@@ -247,8 +247,8 @@ static void drawCut(SDL_Surface* screen, const RowGeo* g, int i, float pos, floa
 	}
 	CarRowCut p = CarRow_cutCentre(c, cut.extent, n, i, pos, w, h, scale, BAR_DP, g->cx / pd, sel_top);
 	float sat = greys ? Cut_saturation(d) : 1.0f;
-	cutPictureAt(screen, look.s, look.gen, (int)(p.cx * pd + 0.5f), (int)((p.cy + look.floor_dy * scale) * pd + 0.5f),
-				 look.k, p.alpha, sat);
+	cutPictureAt(screen, look.s, look.gen, View_dpPx(p.cx), View_dpPx(p.cy + look.floor_dy * scale), look.k, p.alpha,
+				 sat);
 	rv_frame.selected = false;
 }
 
@@ -278,8 +278,9 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 
 	// the selection's caption first (its game info asked for before the neighbours' made ahead): its glide places the
 	// centred row
+	float bl = besideLeft(g, sel);
 	CardCaption cap;
-	cardCaption(g, se, sk, false, besideLeft(g, sel), &cap);
+	cardCaption(g, se, sk, false, bl, &cap);
 	float sel_top = 0;
 	if (!c->left) {
 		CardCaption lay;
@@ -290,7 +291,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	for (int j = 0; j < count; j++)
 		drawCut(screen, g, order[j], pos, sel_top, n, greys, order[j] == sel);
 	CarDraw_cutFades(screen, c, BAR_DP, cut.extent, n, pos, sel_top, rv_frame.sprites);
-	drawCardCaption(screen, g, &cap, sel_top + c->slot.row_h + c->slot.cap_gap, besideLeft(g, sel));
+	drawCardCaption(screen, g, &cap, sel_top + c->slot.row_h + c->slot.cap_gap, bl);
 }
 
 // One cut-out ahead: its picture asked for (its shape noted), and its texture (and grey copy's) in sprite mode; the

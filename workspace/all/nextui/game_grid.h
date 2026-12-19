@@ -33,9 +33,9 @@ int GameGrid_toolsRowsFit(float room, float tile, float gap, float fade_room);
 // 3, 3, 1). More tools than fit: every column, the rest scrolls. No tools: max_columns (one at least).
 int GameGrid_toolsColumns(int count, int max_columns, int rows_fit);
 // Home's bands (f's name line and view) with the Tools tab's tiles: as many columns as fit the margins at the tile
-// size (GameGrid_toolsColumns of them), the block centred between the margins; down the view centred too while it fits,
-// never above Home's first row nor into the bottom fade. Units and gap are the tile's, so GameGrid_rect, _scrollFor,
-// _rows and _step work on it unchanged. n < 0 reads as 0.
+// size (GameGrid_toolsColumns of them), the block centred between the margins; vertically centred in the view while
+// all rows (plus ring) fit without scrolling, never above Home's first row. Units and gap are the tile's, so
+// GameGrid_rect, _scrollFor, _rows and _step work on it unchanged. n < 0 reads as 0.
 void GameGrid_computeTools(const HomeGridFrame* f, int n, GameGrid* g);
 int GameGrid_row(const GameGrid* g, int i);
 int GameGrid_col(const GameGrid* g, int i);

@@ -158,7 +158,7 @@ static const char* stepValue(LPPage page, LPRow row, int dir) {
 	const char* labels[LP_MAX_VALUES];
 	int count = LayoutPanel_values(page, row, values, labels);
 	int to = LayoutPanel_step(LayoutPanel_indexOf(page, row, getValue(page, row)), count, dir);
-	if (page == LP_PAGE_HOME)
+	if (page == LP_PAGE_HOME && row == LP_ROW_LAYOUT)
 		Home_holdFocus(); // read in the old layout: the new one lands on the same item
 	setValue(page, row, values[to]);
 	GameList_layoutChanged();
@@ -338,7 +338,7 @@ static void drawGlyph(SDL_Surface* s, SDL_Rect box, int style, bool sided, int o
 // A value row's "<" or ">": a chevron stroked on a 14-unit square (the stroke 2 units), its edges smoothed, in ink over
 // what the box already holds.
 static void drawChevron(SDL_Surface* s, int bx, int by, int size, bool left, SDL_Color ink) {
-	float u = size / 14.0f, half = u; // the stroke's half width
+	float u = size / 14.0f, half = u;
 	float ax = (left ? 9 : 5) * u, mx = (left ? 4 : 10) * u;
 	const float pts[3][2] = {{ax, 2 * u}, {mx, 7 * u}, {ax, 12 * u}};
 	for (int y = 0; y < size; y++) {
@@ -351,7 +351,7 @@ static void drawChevron(SDL_Surface* s, int bx, int by, int size, bool left, SDL
 			if (px < 0 || px >= s->w)
 				continue;
 			float qx = x + 0.5f, qy = y + 0.5f, d = 1e9f;
-			for (int k = 0; k < 2; k++) { // the distance to the nearer of the two strokes
+			for (int k = 0; k < 2; k++) {
 				float x0 = pts[k][0], y0 = pts[k][1], dx = pts[k + 1][0] - x0, dy = pts[k + 1][1] - y0;
 				float t = ((qx - x0) * dx + (qy - y0) * dy) / (dx * dx + dy * dy);
 				t = t < 0 ? 0 : t > 1 ? 1
@@ -373,12 +373,12 @@ static void drawChevron(SDL_Surface* s, int bx, int by, int size, bool left, SDL
 	}
 }
 
-static void drawText(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int h, bool right) {
+static void drawText(SDL_Surface* s, TTF_Font* f, const char* text, SDL_Color c, int x, int y, int h) {
 	SDL_Surface* t = GFX_renderText(f, text, c);
 	if (!t)
 		return;
 	SDL_SetSurfaceBlendMode(t, SDL_BLENDMODE_BLEND);
-	SDL_BlitSurface(t, NULL, s, &(SDL_Rect){right ? x - t->w : x, y + (h - t->h) / 2, 0, 0});
+	SDL_BlitSurface(t, NULL, s, &(SDL_Rect){x, y + (h - t->h) / 2, 0, 0});
 	SDL_FreeSurface(t);
 }
 
@@ -507,18 +507,18 @@ void LayoutPanel_render(SDL_Surface* screen) {
 		int vw = 0;
 		TTF_SizeUTF8(f, value, &vw, NULL);
 		int value_w = vw > NX_DP(LP_VALUE_MIN_DP) ? vw : NX_DP(LP_VALUE_MIN_DP);
-		int right = cx + inner_w - row_pad;						// the ">" slot's end
-		int value_x = right - arrow_slot - arrow_gap - value_w; // the value's box
-		int left = value_x - arrow_gap - arrow_slot;			// the "<" slot's start
+		int right = cx + inner_w - row_pad;
+		int value_x = right - arrow_slot - arrow_gap - value_w;
+		int left = value_x - arrow_gap - arrow_slot;
 		int ay = ry + (row_h - arrow) / 2;
 		SDL_Color arrow_ink = selected ? c : idle_arrow;
 		drawChevron(surf, left + arrow_pad, ay, arrow, true, arrow_ink);
 		drawChevron(surf, right - arrow_pad - arrow, ay, arrow, false, arrow_ink);
-		drawText(surf, f, value, selected ? c : dim_text, value_x + (value_w - vw) / 2, ry, row_h, false);
+		drawText(surf, f, value, selected ? c : dim_text, value_x + (value_w - vw) / 2, ry, row_h);
 		// the label takes what the value leaves, cut short with "…" past it
 		char label[64];
 		GFX_truncateText(f, LayoutPanel_rowLabel(rows[i]), label, sizeof(label), left - row_pad - (cx + row_pad), 0);
-		drawText(surf, f, label, c, cx + row_pad, ry, row_h, false);
+		drawText(surf, f, label, c, cx + row_pad, ry, row_h);
 		ry += row_h + row_gap;
 	}
 

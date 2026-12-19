@@ -449,7 +449,7 @@ static bool drawPictureSprites(SDL_Surface* screen, HomeArtState st, float p) {
 	if (p > 0.0f && a < 255)
 		pictureSprite(screen, to_ready ? to_tex : NULL, to_tex_w, to_tex_h, a);
 	groundSprites(screen, to_ready, a);
-	return (p < 1.0f && flat_pic) || (to_ready && p > 0.0f);
+	return flat_pic || (to_ready && p > 0.0f);
 }
 
 // Sprites or the CPU, as the frame is drawn: a switch carries the from layer over as far as it can. Into sprites the

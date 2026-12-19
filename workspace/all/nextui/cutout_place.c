@@ -379,7 +379,7 @@ static int breakLines(const char* text, int max_w, int (*measure)(const char*, v
 		int n = *head ? 1 : 0;
 		if (n)
 			putLine(lines[0], head);
-		return n + breakLines(forced + 1, max_w, measure, ctx, lines + n, max_lines - 1);
+		return n + breakLines(forced + 1, max_w, measure, ctx, lines + n, max_lines - n);
 	}
 	squeeze(text, SIZE_MAX, all);
 	if (!*all)
