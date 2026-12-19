@@ -203,7 +203,7 @@ static void drawMorph(SDL_Surface* dst) {
 // The title's name the bar draws over this list (nextui's listTitle, at the game lists' gutter), and its rect. None
 // while the bar draws no name (Layouts > Top row > Page title, Games > PAGE TITLE: Name): no morph then.
 static SDL_Surface* titleSurface(SDL_Rect* r) {
-	TTF_Font* f = UI_pageTitleFont();
+	TTF_Font* f = GameList_titleFont();
 	if (!f || !top || !top->name || !CFG_getPageTitle() || !CFG_getTitleName())
 		return NULL;
 	char* name = top->name;

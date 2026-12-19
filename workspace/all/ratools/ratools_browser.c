@@ -141,7 +141,7 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 			RAT_Achievement* a = &achs[i];
 
 			GFX_clear(screen);
-			UI_renderMenuBarAt(screen, title, suffix, -1, true, false);
+			UI_renderMenuBarAt(screen, title, suffix, NULL, -1, true, false);
 
 			// the band: the title's letters to the hint icons, 16 dp in (the detail-page margin); scroll fades over
 			// its top and bottom
@@ -367,7 +367,7 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 
 		if (dirty) {
 			GFX_clear(screen);
-			UI_renderMenuBarAt(screen, header_title, header_count, -1, true, false);
+			UI_renderMenuBarAt(screen, header_title, header_count, NULL, -1, true, false);
 
 			for (int r = 0; r < rows_visible && scroll + r < count; r++) {
 				int i = scroll + r;

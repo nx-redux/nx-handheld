@@ -99,10 +99,11 @@ static void blitTitlePiece(SDL_Surface* dst, SDL_Surface* text, int x, int y, bo
 	SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){x, y});
 }
 
-int UI_renderPageTitleEx(SDL_Surface* dst, int x, const char* title, const char* suffix, int max_w, bool shadow) {
+int UI_renderPageTitleEx(SDL_Surface* dst, TTF_Font* font, int x, const char* title, const char* suffix, int max_w,
+						 bool shadow) {
 	if (!dst || !title || !title[0])
 		return 0;
-	TTF_Font* f = UI_pageTitleFont();
+	TTF_Font* f = font ? font : UI_pageTitleFont();
 	if (!f)
 		return 0;
 	if (max_w <= 0 || max_w > dst->w - x)
@@ -160,7 +161,7 @@ int UI_renderPageTitleEx(SDL_Surface* dst, int x, const char* title, const char*
 }
 
 int UI_renderMenuBar(SDL_Surface* screen, const char* title) {
-	return UI_renderMenuBarAt(screen, title, NULL, -1, true, false);
+	return UI_renderMenuBarAt(screen, title, NULL, NULL, -1, true, false);
 }
 
 static int last_ow = 0; // the hardware group's width as the bar last drew it
@@ -169,8 +170,8 @@ int UI_statusWidth(void) {
 	return last_ow;
 }
 
-int UI_renderMenuBarAt(SDL_Surface* screen, const char* title, const char* suffix, int x, bool scrim,
-					   bool title_shadow) {
+int UI_renderMenuBarAt(SDL_Surface* screen, const char* title, const char* suffix, TTF_Font* title_font, int x,
+					   bool scrim, bool title_shadow) {
 	int bar_h = UI_menuBarHeight();
 	if (scrim) {
 		// Semi-transparent bar background (cached between calls)
@@ -193,7 +194,7 @@ int UI_renderMenuBarAt(SDL_Surface* screen, const char* title, const char* suffi
 		if (room < max_w)
 			max_w = room;
 		if (max_w > 0)
-			UI_renderPageTitleEx(screen, x, title, suffix, max_w, title_shadow);
+			UI_renderPageTitleEx(screen, title_font, x, title, suffix, max_w, title_shadow);
 	}
 
 	return ow;

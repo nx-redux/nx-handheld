@@ -607,7 +607,9 @@ int main(int argc, char* argv[]) {
 				int title_x = currentScreen != SCREEN_GAMELIST ? -1
 							  : GameList_listShown()		   ? GameList_textX()
 															   : NX_DP(NX_MENU_GUTTER_DP);
-				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_x, false, over_art);
+				TTF_Font* title_font = currentScreen == SCREEN_GAMELIST ? GameList_titleFont() : NULL;
+				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_font, title_x, false,
+										over_art);
 				if (currentScreen == SCREEN_GAMELIST && stack->count == 1)
 					MenuTabs_renderRow(screen, ow); // before the capture below: a slide back to a root keeps the tabs
 			} else {

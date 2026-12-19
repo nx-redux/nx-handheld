@@ -61,6 +61,9 @@ bool GameList_entryIsFolderGame(Entry* entry);
 bool GameList_selectedIsGame(const Entry* entry);
 // The List rows' text start: the screen's side margin (nx_edge.h NX_EDGE_DP).
 int GameList_textX(void);
+// The font of a game list's top-row title (its name and place) and of a root's one-tab label: the tab words' (font.hint,
+// HINT_LABEL_DP), so the main menu's top row reads at one size. NULL if it failed to open.
+TTF_Font* GameList_titleFont(void);
 // The List style is on screen (Home's List, a tab's or a game list's; not the Game Switcher's): its rows' text start
 // (GameList_textX) is the hint bar's and the tab row's too.
 bool GameList_listShown(void);

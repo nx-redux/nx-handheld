@@ -1379,7 +1379,7 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 	char count[32] = "";
 	if (queue_count > 0)
 		snprintf(count, sizeof(count), " (%d/%d)", progress->completed_count, progress->total_items);
-	UI_renderMenuBarAt(screen, "Music Player | Downloads", count, -1, true, false);
+	UI_renderMenuBarAt(screen, "Music Player | Downloads", count, NULL, -1, true, false);
 
 	// Empty state
 	if (queue_count == 0) {

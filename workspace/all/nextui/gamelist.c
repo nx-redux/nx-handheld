@@ -2460,6 +2460,10 @@ int GameList_textX(void) {
 	return UI_listTextX();
 }
 
+TTF_Font* GameList_titleFont(void) {
+	return font.hint;
+}
+
 bool GameList_listShown(void) {
 	return !(Home_active() && !Home_isList()) && !GridView_active() && !RowView_active() &&
 		   !MinView_active() && !GameSwitcher_isList();
