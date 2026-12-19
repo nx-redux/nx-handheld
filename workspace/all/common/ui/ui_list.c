@@ -1275,7 +1275,7 @@ ListItemRichPos UI_renderListItemPillRich(SDL_Surface* screen, ListLayout* layou
 	int item_h = layout->item_h > SCALE1(PILL_SIZE) ? layout->item_h : SCALE1(PILL_SIZE) * 3 / 2;
 	int img_padding = SCALE1(4);
 
-	// With an image (LIST-LAYOUT §10.2 rich rows): the thumbnail's left edge on the side margin (nx_edge.h NX_EDGE_DP,
+	// With an image (rich rows): the thumbnail's left edge on the side margin (nx_edge.h NX_EDGE_DP,
 	// the title's x) and the capsule 4 dp left of it; without one the pill keeps the list's pill edge.
 	int capsule_x = UI_listPillX();
 	int image_area_w;

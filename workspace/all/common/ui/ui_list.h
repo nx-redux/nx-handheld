@@ -90,9 +90,9 @@ ListLayout UI_calcListLayoutEx(SDL_Surface* screen, int avail_top, int avail_bot
 // Re-block an existing layout's band for another row height (rich rows: SCALE1(PILL_SIZE) * 3 / 2).
 void UI_listLayoutSetRowHeight(ListLayout* layout, int row_h, int rows_wanted);
 
-// LIST-LAYOUT §1/§10.1: a list row's text starts at UI_listTextX(), the screen's side margin (nx_edge.h NX_EDGE_DP);
-// its selection pill's edge is at UI_listPillX(), 14 dp (SCALE1(BUTTON_PADDING)) left of the text. Every shared
-// renderer below uses them, and the default page title x (UI_pageTitleX) is the same text start.
+// A list row's text starts at UI_listTextX(), the screen's side margin (nx_edge.h NX_EDGE_DP); its selection pill's
+// edge is at UI_listPillX(), 14 dp (SCALE1(BUTTON_PADDING)) left of the text. Every shared renderer below uses them,
+// and the default page title x (UI_pageTitleX) is the same text start.
 // The pill's end off the screen's sides (px): UI_listPillX, about 6 dp, on both sides.
 int UI_listEdgeInset(void);
 int UI_listTextX(void);

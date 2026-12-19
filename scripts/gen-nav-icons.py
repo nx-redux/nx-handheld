@@ -3,15 +3,14 @@
 
 The hint bar draws button glyphs HINT_DISC_DP tall: NX_DP(14) pixels, 14 * FIXED_SCALE
 * 30 / 42 rounded (see workspace/all/common/defines.h). FIXED_SCALE is per device and on
-tg5040 chosen at *runtime* (the Brick 3, the Brick Pro 2.5) -- so a single build must ship
-every size. We therefore bake one variant per scale, named with the same "@Nx" convention
-as assets@Nx.png, so the loader can pick nav_<name>@<FIXED_SCALE>x.png at runtime with
-zero runtime scaling.
+tg5040 chosen at *runtime* (Brick 3, Brick Pro 2.5, Smart Pro 2.25) -- so a single build
+must ship every size. We therefore bake one variant per scale, named with the same "@Nx"
+convention as assets@Nx.png, so the loader can pick nav_<name>@<FIXED_SCALE>x.png at
+runtime with zero runtime scaling.
 
-Downscaling the full 128x128 canvas uniformly (LANCZOS) preserves the transparent
-padding the artist baked in, so relative glyph proportions stay intact. Masters are
-white alpha masks; output stays a white RGBA mask so the existing tint-on-blit path
-(GFX_blitSurfaceColor) still applies theme colors.
+Masters are cropped to their ink bounding box before downscaling (LANCZOS) so every glyph
+matches HINT_DISC_DP tall with no stray transparent padding. Masters are white alpha masks;
+output stays a white RGBA mask so theme tinting works uniformly.
 
 Idempotent: safe to re-run. Usage:  python3 scripts/gen-nav-icons.py [--check]
 """

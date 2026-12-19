@@ -39,9 +39,9 @@ int UI_renderPageTitleEx(SDL_Surface* dst, TTF_Font* font, int x, const char* ti
 int UI_renderMenuBar(SDL_Surface* screen, const char* title);
 // The full form: the title at x (< 0: UI_pageTitleX()) with an optional never-truncated suffix (NULL for
 // none), in title_font (NULL: UI_pageTitleFont; the launcher's main menu draws its top row's words at one size), for
-// pages whose content starts elsewhere (settings option rows, the 24 dp game-list gutter);
+// pages whose content starts elsewhere (settings option rows, the 20 dp game-list margin);
 // scrim=false skips the background (the caller draws its own fade); title_shadow draws the title with the
-// dark shadow (black 60%, SCALE1(1) offset), for a bar over a picture (nextui's Backdrop).
+// dark shadow (black 60%, SCALE1(1) offset), for a bar over a picture (Carousel with Backdrop on).
 int UI_renderMenuBarAt(SDL_Surface* screen, const char* title, const char* suffix, TTF_Font* title_font, int x,
 					   bool scrim, bool title_shadow);
 // "<tool> | <page>" (LIST-LAYOUT §10.1: a page inside a tool names its tool), or tool alone when page is NULL or

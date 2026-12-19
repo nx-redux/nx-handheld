@@ -138,15 +138,18 @@ are kept as history:
 | `TEXT_HOME_CONT_INFO` (removed 2026-12-17) | 28 (tuned) | 26 (tuned) |
 | `TEXT_HOME_NAME` | 34 | 31 |
 | `TEXT_HOME_REASON` | 26 | 23 |
-| `HOME_TOOL_ROWS` | 5 (tuned) | 5 (tuned) |
+| `HOME_TOOL_ROWS` (removed 2026-12-17) | 5 (tuned) | 5 (tuned) |
 | `TEXT_MENU_LIST` | 40 | 36 |
 | `MENU_LIST_PITCH` | 75 | 68 |
+| `TEXT_LIST_NAME` | 43 | 39 |
+| `TEXT_LIST_TAG` | 31 | 28 |
 | `MENU_LIST_ROWS` | 0 | 0 |
 | `TEXT_LIST_INFO` | 28 (tuned) | 26 (tuned) |
-| `TEXT_GRID_TOOL` | 28 (tuned) | 26 (tuned) |
-| `GRID_TOOLS_W_K` | 1.7× (as the Brick) | 1.7× (as the Brick) |
-| `GRID_GAMES_W_K` | 1.5× (as the Brick; two across set the width) | 2.25× (tuned) |
-| `GRID_GAME_COLS` | 2 (as the Brick) | 0 (as many as fit) |
+| `TEXT_GRID_TOOL` (removed 2026-12-18) | 28 (tuned) | 26 (tuned) |
+| `GRID_TOOLS_W_K` (removed 2026-12-18) | 1.7× (as the Brick) | 1.7× (as the Brick) |
+| `GRID_GAMES_W_K` (removed 2026-12-18) | 1.5× (as the Brick; two across set the width) | 2.25× (tuned) |
+| `GRID_GAME_COLS` (removed 2026-12-18) | 2 (as the Brick) | 0 (as many as fit) |
+| `GRID_MENU_TABS_COLS` | 3 | 4 |
 | `TEXT_CAROUSEL_COUNT` (removed 2026-12-17) | 28 (tuned) | 26 (tuned) |
 | `TEXT_CAROUSEL_COLL_NAME` (removed 2026-12-17) | 41 (tuned) | 0 |
 | `CAROUSEL_COLL_W_K` (removed 2026-12-17) | 1.5× (as the Brick) | 1× |

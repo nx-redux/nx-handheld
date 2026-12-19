@@ -8,10 +8,9 @@
 // width (0.28 on the small 1024x768 screen, 0.38 otherwise) by 70% of its
 // height: 287x538 on the 1024x768 screen, 486x504 on the 1280x720 one. The
 // mix is a 4:3 canvas 384 wide. The 2D box art and wheel are also drawn in the
-// Backdrop game list, whose item slot is ~474 px wide on the 1024x768 screen,
-// so they are fitted within 480x576 (downscale only): wide enough for that
-// slot without upscaling; the 1280x720 screen's 486-wide box takes a slight
-// upscale.
+// Carousel, whose item slot is ~474 px wide on the 1024x768 screen, so they
+// are fitted within 480x576 (downscale only): wide enough for that slot
+// without upscaling; the 1280x720 screen's 486-wide box takes a slight upscale.
 #define COMPOSITOR_MIX_W 384
 #define COMPOSITOR_MIX_H 288
 #define COMPOSITOR_LIST_ART_MAX_W 480

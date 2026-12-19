@@ -377,10 +377,9 @@ void initLayout() {
 	int hw = screen->w;
 	int hh = screen->h;
 
-	// the main list (LIST-LAYOUT §10.1/§10.2): a rich list, so the thumbnail's left edge sits on the side margin
-	// (the title's x) with the capsule its image margin left of that; the row ends as far in from the right as a
-	// list pill does. Rows sit in the standard block: equal half-row margins above and below, centred
-	// between the title's letters and the hint icons.
+	// Rich list: the thumbnail's left edge sits on the side margin (the title's x) with the capsule its image margin
+	// left of that; the row ends as far in from the right as a list pill does. Rows sit in the standard block: equal
+	// half-row margins above and below, centred between the title's letters and the hint icons.
 	int row_h = SCALE1(BIG_PILL_SIZE);
 	UIListBlock block = UI_listBlock(UI_pageTitleBandTop(), UI_buttonHintIconTop(hh), row_h, 0);
 	layout.list_display_start_x = UI_listTextX() - SCALE1(IMG_MARGIN) / 2;

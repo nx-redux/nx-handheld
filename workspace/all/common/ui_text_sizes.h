@@ -17,7 +17,7 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 }
 
 // Home Grid's name line: the name, and the reason under it on the Brick: 16 and 12 sp through NX_SP at each UI scale,
-// on rows of 20 and 16 sp (home_grid.h HOMEGRID_NAME_ROW_SP); not tuned on a device
+// on rows of 20 and 16 sp (home_grid.h HOMEGRID_NAME_ROW_SP)
 #define TEXT_HOME_NAME ((TextPx){41, 34, 31})
 #define TEXT_HOME_REASON ((TextPx){31, 26, 23})
 // The main menu's List layout (the Consoles, Collections and Tools tabs as a list): the rows' text, and their pitch (the
@@ -26,9 +26,9 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // reverted); the Brick Pro and Smart Pro keep the UI scale's (font.large, SCALE1(PILL_SIZE)).
 #define TEXT_MENU_LIST ((TextPx){48, 40, 36})
 #define MENU_LIST_PITCH ((TextPx){90, 75, 68})
-// The frame's List rows' names, 20.15 sp through NX_SP at each UI scale (not tuned on a device)
+// The frame's List rows' names, 20.15 sp through NX_SP at each UI scale
 #define TEXT_LIST_NAME ((TextPx){52, 43, 39})
-// The List's reason tag, 14.5 sp (the name's 0.8 x 0.9) through NX_SP, not tuned on a device
+// The List's reason tag, 14.5 sp (the name's 0.8 x 0.9) through NX_SP
 #define TEXT_LIST_TAG ((TextPx){37, 31, 28})
 // The apps' main lists (a ListView in the large font: Settings' categories, the tools' menus): this many rows, at
 // TEXT_MENU_LIST, their height fitted between the page title and the hint bar (2026-10-07: 7 on the Brick tested with

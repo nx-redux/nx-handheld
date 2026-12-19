@@ -2005,7 +2005,7 @@ void Menu_loop(void) {
 			else
 				UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "SELECT", NULL});
 
-			// list: the text on the side margin under the title, the pill edge 14 dp left of it (LIST-LAYOUT §10.1)
+			// list: the text on the side margin under the title, the pill edge 14 dp left of it
 			int oy = (((DEVICE_HEIGHT / FIXED_SCALE) - PADDING * 2) - (MENU_ITEM_COUNT * PILL_SIZE)) / 2;
 			int pill_x = UI_listPillX();
 			int text_x = UI_listTextX();
