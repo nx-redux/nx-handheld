@@ -118,12 +118,13 @@ static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	return true;
 }
 
-static const char* nameOf(int i) {
-	return View_displayName((Entry*)top->entries->items[i]);
+static const char* nameOf(int i, char* buf, size_t size) {
+	return GameList_entryName((Entry*)top->entries->items[i], buf, size);
 }
 
 static MinName* nameFor(int i, int sel) {
-	return MinNames_get(&names, &m, i, sel, nameOf(i), MinBody_nameRoom(&body, 0));
+	char buf[MAX_PATH];
+	return MinNames_get(&names, &m, i, sel, nameOf(i, buf, sizeof(buf)), MinBody_nameRoom(&body, 0));
 }
 
 // Name i's top on the screen at the shown position p.
@@ -287,7 +288,8 @@ static void marquee(int n, int sel, float p) {
 	bool still = n > 0 && fonts() && sprites && !slide_tw.active && !glide.dir && !open_band.active && !leaving &&
 				 !morph.active;
 	MinName* s = still ? nameFor(sel, sel) : NULL;
-	const char* whole = s ? nameOf(sel) : NULL;
+	char buf[MAX_PATH];
+	const char* whole = s ? nameOf(sel, buf, sizeof(buf)) : NULL;
 	if (!s || !s->solid || !s->text[0] || !whole || strcmp(s->text, whole) == 0) {
 		GameList_minimalMarquee(NULL, NULL, 0, 0, 0, (SDL_Color){0}, NULL);
 		return;
