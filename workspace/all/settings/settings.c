@@ -763,8 +763,8 @@ static const char* summary_tools(void) {
 }
 /* Top row: Show when its rows all show, Hide when none does, else Custom */
 static const char* summary_top_row(void) {
-	bool tabs = CFG_getTabsShow(), title = CFG_getPageTitle();
-	if (tabs != title)
+	bool tabs = CFG_getTabsShow(), name = CFG_getTabName();
+	if (tabs != name)
 		return "Custom";
 	return tabs ? "Show" : "Hide";
 }
@@ -875,7 +875,7 @@ BOOL_CALLBACKS(show_games, CFG_getShowGames, CFG_setShowGames, CFG_DEFAULT_SHOWG
 BOOL_CALLBACKS(show_collections, CFG_getShowCollections, CFG_setShowCollections, CFG_DEFAULT_SHOWCOLLECTIONS, 1)
 BOOL_CALLBACKS(show_emulators, CFG_getShowEmulators, CFG_setShowEmulators, CFG_DEFAULT_SHOWEMULATORS, 1)
 BOOL_CALLBACKS(tabs_show, CFG_getTabsShow, CFG_setTabsShow, CFG_DEFAULT_TABSSHOW, 0)
-BOOL_CALLBACKS(page_title, CFG_getPageTitle, CFG_setPageTitle, CFG_DEFAULT_PAGETITLE, 0)
+BOOL_CALLBACKS(tab_name, CFG_getTabName, CFG_setTabName, CFG_DEFAULT_TABNAME, 0)
 BOOL_CALLBACKS(button_hints, CFG_getButtonHints, CFG_setButtonHints, CFG_DEFAULT_BUTTONHINTS, 1)
 BOOL_CALLBACKS(title_name, CFG_getTitleName, CFG_setTitleName, CFG_DEFAULT_TITLENAME, 0)
 BOOL_CALLBACKS(title_count, CFG_getTitleCount, CFG_setTitleCount, CFG_DEFAULT_TITLECOUNT, 0)
@@ -884,6 +884,39 @@ BOOL_CALLBACKS(game_list_backdrop, CFG_getGameListBackdrop, CFG_setGameListBackd
 BOOL_CALLBACKS(home_backdrop, CFG_getHomeCarouselBackdrop, CFG_setHomeCarouselBackdrop,
 			   CFG_DEFAULT_HOMECAROUSELBACKDROP, 0)
 BOOL_CALLBACKS(home_title_console, CFG_getHomeTitleConsole, CFG_setHomeTitleConsole, CFG_DEFAULT_HOMETITLECONSOLE, 0)
+
+/* Per-page PAGE TITLE toggles (Name, Count) */
+static int get_home_title_name(void) {
+	return CFG_getTitlePageName(TITLE_PAGE_HOME) ? 1 : 0;
+}
+static void set_home_title_name(int v) {
+	CFG_setTitlePageName(TITLE_PAGE_HOME, v != 0);
+}
+static void reset_home_title_name(void) {
+	CFG_setTitlePageName(TITLE_PAGE_HOME, CFG_DEFAULT_TITLENAME);
+}
+#define TITLE_PAGE_CALLBACKS(_id, _page)                                     \
+	static int get_##_id##_name(void) {                                      \
+		return CFG_getTitlePageName(_page) ? 1 : 0;                          \
+	}                                                                        \
+	static void set_##_id##_name(int v) {                                    \
+		CFG_setTitlePageName(_page, v != 0);                                 \
+	}                                                                        \
+	static void reset_##_id##_name(void) {                                   \
+		CFG_setTitlePageName(_page, CFG_DEFAULT_TITLENAME);                  \
+	}                                                                        \
+	static int get_##_id##_count(void) {                                     \
+		return CFG_getTitlePageCount(_page) ? 1 : 0;                         \
+	}                                                                        \
+	static void set_##_id##_count(int v) {                                   \
+		CFG_setTitlePageCount(_page, v != 0);                                \
+	}                                                                        \
+	static void reset_##_id##_count(void) {                                  \
+		CFG_setTitlePageCount(_page, CFG_DEFAULT_TITLEPAGECOUNT_FOR(_page)); \
+	}
+TITLE_PAGE_CALLBACKS(consoles_title, TITLE_PAGE_CONSOLES)
+TITLE_PAGE_CALLBACKS(collections_title, TITLE_PAGE_COLLECTIONS)
+TITLE_PAGE_CALLBACKS(tools_title, TITLE_PAGE_TOOLS)
 BOOL_CALLBACKS(home_stats, CFG_getHomeStats, CFG_setHomeStats, CFG_DEFAULT_HOMESTATS, 0)
 BOOL_CALLBACKS(grid_ring, CFG_getGridRing, CFG_setGridRing, CFG_DEFAULT_GRIDRING, 0)
 BOOL_CALLBACKS(a_resumes, CFG_getAResumes, CFG_setAResumes, CFG_DEFAULT_ARESUMES, 0)
@@ -1500,7 +1533,7 @@ static void init_about_info(void) {
 
 #define MAX_APPEARANCE_ITEMS 28
 #define MAX_LAYOUTS_ITEMS 14	 // the root: 12 rows
-#define MAX_LAYOUTS_SUB_ITEMS 20 // a Layouts page's rows (the Home page has the most: 18)
+#define MAX_LAYOUTS_SUB_ITEMS 22 // a Layouts page's rows (the Home page has the most: 19)
 #define MAX_DISPLAY_ITEMS 8
 #define MAX_SYSTEM_ITEMS 28
 #define MAX_FN_ITEMS 20
@@ -2137,8 +2170,11 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Pick up again", "Games you played a lot but not in the last two weeks.",
 					 shelf_pick_up);
 	LAYOUTS_LABEL(layouts_home_items, "Page title");
-	LAYOUTS_SHOW_ROW(layouts_home_items, "Console", "A game's console over its name on Home's Carousel.",
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Console",
+					 "The selected game's console on Home, over its name on Carousel and before its reason on Grid.",
 					 home_title_console);
+	LAYOUTS_SHORT(layouts_home_items, "The selected game's console on Home.");
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Name", "The selected item's name on Home.", home_title_name);
 	LAYOUTS_LABEL(layouts_home_items, "Info");
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Achievements", "A game's achievements on Home.", home_info_ach);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Play time", "A game's play time on Home.", home_info_time);
@@ -2183,11 +2219,14 @@ static void build_menu_tree(const DeviceInfo* dev) {
 				home_art_labels, HOME_GRID_ART_COUNT, home_art_values, get_game_list_grid_art, set_game_list_grid_art,
 				reset_game_list_grid_art);
 	LAYOUTS_LABEL(layouts_games_items, "Page title");
-	LAYOUTS_SHOW_ROW(layouts_games_items, "Console", "The game's console over its name on the Games tab.",
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Console",
+					 "The selected game's console on the Games tab, and a console's name over its game list.",
 					 title_console);
-	LAYOUTS_SHOW_ROW(layouts_games_items, "Name", "The list's name in its title.", title_name);
+	LAYOUTS_SHORT(layouts_games_items, "The game's console on Games and console lists.");
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Name", "The selected game's name on the Games tab and game lists.",
+					 title_name);
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Count",
-					 "The selection's place in its list, as in 3 / 15: the game lists, Tools and the Game Switcher.",
+					 "The selection's place in its list, as in 3 / 15: the game lists and the Game Switcher.",
 					 title_count);
 	LAYOUTS_LABEL(layouts_games_items, "Info");
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Achievements", "A game's achievements in the game lists.", games_info_ach);
@@ -2242,15 +2281,31 @@ static void build_menu_tree(const DeviceInfo* dev) {
 							set_console_art, reset_console_art);
 				LAYOUTS_HELP_ONLY(items);
 			}
+			LAYOUTS_LABEL(items, "Page title");
+			if (c == MENU_CAT_CONSOLES) {
+				LAYOUTS_SHOW_ROW(items, "Name", "The selected console's name on the tab.", consoles_title_name);
+				LAYOUTS_SHOW_ROW(items, "Count", "A console's game count on the tab.", consoles_title_count);
+			} else if (c == MENU_CAT_COLLECTIONS) {
+				LAYOUTS_SHOW_ROW(items, "Name", "The selected collection's name on the tab.", collections_title_name);
+				LAYOUTS_SHOW_ROW(items, "Count", "A collection's game count on the tab.", collections_title_count);
+			} else {
+				LAYOUTS_SHOW_ROW(items, "Name", "The selected tool's name on the tab.", tools_title_name);
+				LAYOUTS_SHOW_ROW(items, "Count", "The selection's place in the list, as in 3 / 15.", tools_title_count);
+			}
 			init_page(&layouts_tab_pages[c], tabs[t].title, items, idx, 0);
 		}
 	}
 
-	// Top row: Tabs, Page title
+	// Top row: Tabs, Tab name
 	idx = 0;
-	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Tabs", "The tab names. Hidden, L1/R1 still switch tabs.", tabs_show);
-	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Page title", "The page titles. The status icons always show.",
-					 page_title);
+	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Tabs",
+					 "The tab names in the top row. Hidden, L1/R1 still switch tabs.", tabs_show);
+	LAYOUTS_SHORT(layouts_toprow_items, "The tab names in the top row.");
+	LAYOUTS_SHOW_ROW(layouts_toprow_items, "Tab name",
+					 "The current tab's name while tabs are hidden or only one tab shows, and a collection's or "
+					 "pushed list's name. Hidden leaves the top row with status icons alone.",
+					 tab_name);
+	LAYOUTS_SHORT(layouts_toprow_items, "The current tab's or list's name in the top row.");
 	init_page(&layouts_toprow_page, "Layouts | Top row", layouts_toprow_items, idx, 0);
 
 	// Button hints: Button hints, then its hints under it while it shows
@@ -2300,7 +2355,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	LAYOUTS_PAGE_ROW("Collections", "", &layouts_tab_pages[MENU_CAT_COLLECTIONS], summary_collections);
 	LAYOUTS_PAGE_ROW("Tools", "", &layouts_tab_pages[MENU_CAT_TOOLS], summary_tools);
 	LAYOUTS_LABEL(layouts_items, "Every page");
-	LAYOUTS_PAGE_ROW("Top row", "The tab names and the page titles.", &layouts_toprow_page, summary_top_row);
+	LAYOUTS_PAGE_ROW("Top row", "The tab names and the current tab's name.", &layouts_toprow_page, summary_top_row);
 	LAYOUTS_PAGE_ROW("Button hints", "The button hints at the bottom and which ones show.", &layouts_hints_page,
 					 summary_button_hints);
 	LAYOUTS_PAGE_ROW("Game Switcher", "How the Game Switcher draws and what it shows.", &layouts_switcher_page,

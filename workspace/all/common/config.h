@@ -143,6 +143,15 @@ typedef enum { INFO_PAGE_HOME,
 			   INFO_PAGE_SWITCHER,
 			   INFO_PAGE_COUNT } InfoPage;
 
+// The pages with their own PAGE TITLE toggles (Layouts > Home / Games / Consoles / Collections / Tools > PAGE TITLE).
+// Home has Console + Name (no Count); Games has Console + Name + Count; the others have Name + Count.
+typedef enum { TITLE_PAGE_HOME = 0,
+			   TITLE_PAGE_GAMES,
+			   TITLE_PAGE_CONSOLES,
+			   TITLE_PAGE_COLLECTIONS,
+			   TITLE_PAGE_TOOLS,
+			   TITLE_PAGE_COUNT } TitlePage;
+
 typedef struct
 {
 	// Theme
@@ -185,7 +194,7 @@ typedef struct
 	int consoleArt;		// CONSOLE_ART_*: what the Consoles tab's List and Carousel draw (Layouts > Consoles > Background)
 	int gameListArt;	// GAME_LIST_ART_*: the List game list's picture (Layouts > Games > List art)
 	bool buttonHints;	// the launcher's button hint bars (Layouts > Button hints)
-	bool pageTitle;		// the page titles (Layouts > Top row > Page title)
+	bool pageTitle;		// the old single switch for page titles (pagetitle=): read only to carry it over
 	bool extraInfo;		// the old single switch for play time and achievements (extraInfo=): read only to carry it over
 	bool gridRing;		// the Grid's selected item ringed in the Main color (Appearance > Grid selection ring)
 	int switcherLayout; // SWITCHER_LAYOUT_*: how the Game Switcher draws (Layouts > Game Switcher > Layout)
@@ -197,26 +206,27 @@ typedef struct
 
 	// Layouts: a file without one of these keys carries it over from extraInfo / pagetitle /
 	// buttonhints while it is read (CFG_init)
-	bool showGames;					  // the Games tab (Layouts > Games > Visible)
-	bool tabsShow;					  // the tab words (Layouts > Top row > Tabs)
-	bool titleName;					  // a game list's title, its name part (Layouts > Games > PAGE TITLE: Name)
-	bool titleCount;				  // the selection's place anywhere, no carry-over (Layouts > Games > PAGE TITLE: Count)
-	bool homeStats;					  // Home's stat cards (Layouts > Home > INFO: Stats)
-	int homeGridArt;				  // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
-	int homeListArt;				  // GAME_LIST_ART_*: Home List's picture (Layouts > Home > List art)
-	int gameListGridArt;			  // HOME_GRID_ART_*: the game lists' Grid's pictures (Layouts > Games > Art type)
-	int carouselArt;				  // CAROUSEL_ART_*: the game lists' Carousel (Layouts > Games > Art type)
-	bool gameListBackdrop;			  // the selected game's picture behind it (Layouts > Games > Backdrop)
-	bool titleConsole;				  // the game's console over its name, Games tab (Layouts > Games > PAGE TITLE)
-	int homeCarouselArt;			  // CAROUSEL_ART_*: Home's Carousel (Layouts > Home > Art type)
-	bool homeCarouselBackdrop;		  // the selected game's picture behind it (Layouts > Home > Backdrop)
-	bool homeTitleConsole;			  // a game's console over its name on it (Layouts > Home > PAGE TITLE)
-	bool homeShelf[HOME_SHELF_COUNT]; // per HOME_SHELF_*, the shelf shows on Home, every layout (Layouts > Home)
-	int unselectedArt;				  // UNSELECTED_ART_*: every Grid's and Carousel's unselected pictures
-									  // (Appearance > Unselected art)
-	bool infoAch[INFO_PAGE_COUNT];	  // per page (InfoPage), the achievements info (INFO: Achievements)
-	bool infoTime[INFO_PAGE_COUNT];	  // per page (InfoPage), the play time info (INFO: Play time)
-	bool aResumes;					  // A on a game with a save state resumes it (System > A resumes)
+	bool showGames;						   // the Games tab (Layouts > Games > Visible)
+	bool tabsShow;						   // the tab words (Layouts > Top row > Tabs)
+	bool tabName;						   // the current tab's / pushed list's name (Layouts > Top row > Tab name)
+	bool titlePageName[TITLE_PAGE_COUNT];  // per page (TitlePage), PAGE TITLE: Name
+	bool titlePageCount[TITLE_PAGE_COUNT]; // per page (TitlePage), PAGE TITLE: Count (unused for HOME)
+	bool homeStats;						   // Home's stat cards (Layouts > Home > INFO: Stats)
+	int homeGridArt;					   // HOME_GRID_ART_*: Home Grid's game pictures (Layouts > Home > Art type)
+	int homeListArt;					   // GAME_LIST_ART_*: Home List's picture (Layouts > Home > List art)
+	int gameListGridArt;				   // HOME_GRID_ART_*: the game lists' Grid's pictures (Layouts > Games > Art type)
+	int carouselArt;					   // CAROUSEL_ART_*: the game lists' Carousel (Layouts > Games > Art type)
+	bool gameListBackdrop;				   // the selected game's picture behind it (Layouts > Games > Backdrop)
+	bool titleConsole;					   // the game's console over its name, Games tab (Layouts > Games > PAGE TITLE)
+	int homeCarouselArt;				   // CAROUSEL_ART_*: Home's Carousel (Layouts > Home > Art type)
+	bool homeCarouselBackdrop;			   // the selected game's picture behind it (Layouts > Home > Backdrop)
+	bool homeTitleConsole;				   // a game's console over its name on it (Layouts > Home > PAGE TITLE)
+	bool homeShelf[HOME_SHELF_COUNT];	   // per HOME_SHELF_*, the shelf shows on Home, every layout (Layouts > Home)
+	int unselectedArt;					   // UNSELECTED_ART_*: every Grid's and Carousel's unselected pictures
+										   // (Appearance > Unselected art)
+	bool infoAch[INFO_PAGE_COUNT];		   // per page (InfoPage), the achievements info (INFO: Achievements)
+	bool infoTime[INFO_PAGE_COUNT];		   // per page (InfoPage), the play time info (INFO: Play time)
+	bool aResumes;						   // A on a game with a save state resumes it (System > A resumes)
 
 	// F1/F2 tool shortcuts (Brick family): SD-relative path of the tool pak
 	// the key launches from the menus ("" = disabled), e.g. "/Tools/Files.pak"
@@ -340,10 +350,15 @@ typedef struct
 // (extraInfo / pagetitle / buttonhints) while it is read (CFG_init).
 #define CFG_DEFAULT_SHOWGAMES true
 #define CFG_DEFAULT_TABSSHOW true
+#define CFG_DEFAULT_TABNAME true
 #define CFG_DEFAULT_TITLENAME true
 #define CFG_DEFAULT_HOMESTATS true
-// The selection's place ("3 / 15") starts hidden, and a file without titleCount= reads it so (no carry-over).
+// The selection's place ("3 / 15") starts hidden on Games/Tools (no carry-over); Consoles/Collections game counts
+// ("N games") start shown.
 #define CFG_DEFAULT_TITLECOUNT false
+#define CFG_DEFAULT_TABTITLECOUNT true
+#define CFG_DEFAULT_TITLEPAGECOUNT_FOR(p) \
+	(((p) == TITLE_PAGE_CONSOLES || (p) == TITLE_PAGE_COLLECTIONS) ? CFG_DEFAULT_TABTITLECOUNT : CFG_DEFAULT_TITLECOUNT)
 #define CFG_DEFAULT_HOMEGRIDART HOME_GRID_ART_SQUARE
 #define CFG_DEFAULT_GAMELISTGRIDART HOME_GRID_ART_SQUARE
 // The Carousel's Art type and Backdrop, the game lists' and Home's apart. A file without the game lists' keys reads
@@ -507,9 +522,18 @@ void CFG_setShowGames(bool show);
 // without the key takes buttonhints= (one switch hid both before).
 bool CFG_getTabsShow(void);
 void CFG_setTabsShow(bool show);
-// A game list's title parts (Layouts > Games > PAGE TITLE: Name, Count; keys titleName=, titleCount=). A file without
-// titleName= takes pagetitle=; one without titleCount= reads the default (hidden). Count also gives every other place
-// the launcher shows (the Grid name lines, the Game Switcher).
+// The current tab's name in the top row while tabs are hidden or only one tab shows, and a pushed non-console list's
+// name (Layouts > Top row > Tab name; key tabName=). A file without it takes pagetitle=.
+bool CFG_getTabName(void);
+void CFG_setTabName(bool show);
+// Per-page PAGE TITLE toggles (Layouts > Home / Games / Consoles / Collections / Tools > PAGE TITLE: Name, Count).
+// Games' keys stay titleName= and titleCount=; the other pages have their own keys. A file without the per-page keys
+// carries pagetitle= over (except Home, which pagetitle= never hid, and Games/Tools Count which default hidden).
+bool CFG_getTitlePageName(TitlePage page);
+void CFG_setTitlePageName(TitlePage page, bool show);
+bool CFG_getTitlePageCount(TitlePage page);
+void CFG_setTitlePageCount(TitlePage page, bool show);
+// Convenience aliases for TITLE_PAGE_GAMES (titleName=, titleCount=).
 bool CFG_getTitleName(void);
 void CFG_setTitleName(bool show);
 bool CFG_getTitleCount(void);
@@ -555,8 +579,8 @@ void CFG_setGridRing(bool show);
 // The Game Switcher's layout (SWITCHER_LAYOUT_*). An out-of-range value reads as Full screen.
 int CFG_getSwitcherLayout(void);
 void CFG_setSwitcherLayout(int layout);
-// Show/hide the page titles: a lone tab's "NX Redux" and a game list's title (Layouts > Top row > Page title; key
-// pagetitle=). Hidden, the bar keeps its room and the status icons.
+// The old single switch for page titles (pagetitle=). No menu reads it: a file without the per-page PAGE TITLE and
+// tabName= keys carries it over to them; kept so the key round-trips.
 bool CFG_getPageTitle(void);
 void CFG_setPageTitle(bool show);
 // Show/hide collections in the main menu.

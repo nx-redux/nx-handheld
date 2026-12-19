@@ -227,10 +227,12 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 		HomeNameIn in = {0};
 		int t = HomeBar_tool(&bar, bar_place);
 		if (t >= 0 && t < ntools) {
-			snprintf(name, nsize, "%s", View_displayName(tools[t]));
+			if (CFG_getTitlePageName(TITLE_PAGE_HOME))
+				snprintf(name, nsize, "%s", View_displayName(tools[t]));
 			in.kind = HOMENAME_TOOL;
 		} else {
-			snprintf(name, nsize, "Pinned tools");
+			if (CFG_getTitlePageName(TITLE_PAGE_HOME))
+				snprintf(name, nsize, "Pinned tools");
 			in.kind = HOMENAME_MORE_TOOLS;
 			in.count = bar.more;
 		}
@@ -239,8 +241,13 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 	}
 	const HomeTile* t = focusedTile();
 	const char* path;
-	if (t)
+	if (t) {
 		tileText(t, name, nsize, reason, rsize, console, csize, &path);
+		if (!CFG_getTitlePageName(TITLE_PAGE_HOME))
+			name[0] = '\0';
+		if (!CFG_getHomeTitleConsole())
+			console[0] = '\0';
+	}
 }
 
 static GridNameCache name_line, list_name;
@@ -253,10 +260,9 @@ typedef struct {
 } ListNameParts;
 
 static ListNameParts listNameParts(void) {
-	bool title = CFG_getPageTitle();
 	return (ListNameParts){
-		.name = title && CFG_getTitleName(),
-		.place = title && CFG_getTitleCount() && GameList_gamesRoot(),
+		.name = CFG_getTitlePageName(TITLE_PAGE_GAMES),
+		.place = CFG_getTitlePageCount(TITLE_PAGE_GAMES) && GameList_gamesRoot(),
 		.console = CFG_getTitleConsole() && GameList_allGamesList(),
 	};
 }
@@ -268,10 +274,9 @@ static bool toolsList(void) {
 
 // The Tools tab's name line: the tool's name and, at the root (a pushed list's top row shows it), its place. No console.
 static ListNameParts toolsNameParts(void) {
-	bool title = CFG_getPageTitle();
 	return (ListNameParts){
-		.name = title && CFG_getTitleName(),
-		.place = title && CFG_getTitleCount() && stack->count == 1,
+		.name = CFG_getTitlePageName(TITLE_PAGE_TOOLS),
+		.place = CFG_getTitlePageCount(TITLE_PAGE_TOOLS) && stack->count == 1,
 	};
 }
 

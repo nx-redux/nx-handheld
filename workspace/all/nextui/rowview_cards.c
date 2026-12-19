@@ -111,7 +111,7 @@ void computeGameRowGeo(SDL_Surface* screen, RowGeo* g, RowKind kind) {
 	g->cx = screen->w / 2;
 	bool left = prof.carousel_left_anchored;
 	CarText text = left ? Car_leftText() : Car_centredText(prof.small_screen);
-	float name_h = CarDraw_lineH(text.name_dp, true);
+	float name_h = CFG_getTitlePageName(TITLE_PAGE_GAMES) ? CarDraw_lineH(text.name_dp, true) : 0.0f;
 	float row_h = CarDraw_lineH(text.info_dp, false);
 	CarRow_place(&g->car, CFG_getCarouselArt(), kind == ROW_BACKDROP_BOX, screen->h / pxPerDp() - 2 * BAR_DP,
 				 screen->w / pxPerDp(), left, text, name_h, row_h, overLineShown());
@@ -156,7 +156,7 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 	out->spec = (CarCaptionSpec){
 		.path = e->path,
 		.over = out->over,
-		.name = GameList_entryName(e, out->name, sizeof(out->name)),
+		.name = CFG_getTitlePageName(TITLE_PAGE_GAMES) ? GameList_entryName(e, out->name, sizeof(out->name)) : "",
 		.rows = &out->rows,
 		.name_dp = c->text.name_dp,
 		.info_dp = c->text.info_dp,
@@ -579,7 +579,7 @@ static void stackCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool r
 	out->spec = (CarCaptionSpec){
 		.path = e->path,
 		.over = out->over,
-		.name = GameList_entryName(e, out->name, sizeof(out->name)),
+		.name = CFG_getTitlePageName(TITLE_PAGE_GAMES) ? GameList_entryName(e, out->name, sizeof(out->name)) : "",
 		.rows = &out->rows,
 		.name_dp = t.name_dp,
 		.info_dp = t.info_dp,

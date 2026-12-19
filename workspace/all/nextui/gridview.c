@@ -94,10 +94,31 @@ static float litAmount(int index) {
 
 static bool grid_sprites; // this frame draws GPU sprites (defined with the tile drawing, below)
 
-// The Consoles tab in Grid (Layouts > Top row > Page title shown): the selected console's name on a line under the top
-// bar (its tab row), its "N games" after it; the tiles show the logo alone (TileSpec.no_count).
-static bool consoleHeader(void) {
-	return stack && stack->count == 1 && GameList_lookTab() == MENU_TAB_CONSOLES && CFG_getPageTitle();
+// The Consoles or Collections tab in Grid: the selected item's name and/or "N games" on a line under the top bar,
+// per the tab's Layouts > PAGE TITLE (Name, Count) toggles; tiles omit their own count when the header or Count=Hide
+// applies.
+static bool tabHeaderParts(bool* show_name, bool* show_count) {
+	if (!stack || stack->count != 1)
+		return false;
+	int tab = GameList_lookTab();
+	TitlePage page;
+	if (tab == MENU_TAB_CONSOLES)
+		page = TITLE_PAGE_CONSOLES;
+	else if (tab == MENU_TAB_COLLECTIONS)
+		page = TITLE_PAGE_COLLECTIONS;
+	else
+		return false;
+	bool name = CFG_getTitlePageName(page);
+	bool count = CFG_getTitlePageCount(page);
+	if (show_name)
+		*show_name = name;
+	if (show_count)
+		*show_count = count;
+	return name || count;
+}
+
+static bool tabHeader(void) {
+	return tabHeaderParts(NULL, NULL);
 }
 
 // The header's line (px): y of the name and count under the top bar, returning the body's top below it (or the bar's
@@ -106,7 +127,7 @@ static int headerLayout(int* line_y) {
 	int bar = barPx();
 	if (line_y)
 		*line_y = bar;
-	if (!consoleHeader())
+	if (!tabHeader())
 		return bar;
 	TTF_Font* f = UI_pageTitleFont();
 	int fh = f ? TTF_FontHeight(f) : 0;
@@ -116,7 +137,8 @@ static int headerLayout(int* line_y) {
 
 // The selection's name and, after a dot, its "N games" (grey; nothing while unknown), from the side margin.
 static void drawHeader(SDL_Surface* screen, int sel) {
-	if (!consoleHeader() || sel < 0 || sel >= top->entries->count)
+	bool show_name = false, show_count = false;
+	if (!tabHeaderParts(&show_name, &show_count) || sel < 0 || sel >= top->entries->count)
 		return;
 	Entry* e = top->entries->items[sel];
 	int line_y;
@@ -126,16 +148,19 @@ static void drawHeader(SDL_Surface* screen, int sel) {
 	SDL_GetClipRect(screen, &clip);
 	SDL_SetClipRect(screen, NULL);
 	TTF_Font* f = UI_pageTitleFont();
-	SDL_Surface* name = f ? GFX_getCachedText(f, (char*)View_displayName(e), COLOR_WHITE) : NULL;
-	char games[32], count[48] = "";
-	GameInfo_gamesLabel(Content_consoleGameCount(e), games, sizeof(games));
-	if (games[0])
-		snprintf(count, sizeof(count), "\xc2\xb7 %s", games);
+	SDL_Surface* name = (show_name && f) ? GFX_getCachedText(f, (char*)View_displayName(e), COLOR_WHITE) : NULL;
+	char games[32] = "", count[48] = "";
+	if (show_count) {
+		int n = GameList_lookTab() == MENU_TAB_CONSOLES ? Content_consoleGameCount(e) : CollCount_get(e->path);
+		GameInfo_gamesLabel(n, games, sizeof(games));
+		if (games[0])
+			snprintf(count, sizeof(count), name ? "\xc2\xb7 %s" : "%s", games);
+	}
 	TTF_Font* fc = count[0] ? UI_pageTitleFont() : NULL;
 	SDL_Surface* c = fc ? GFX_getCachedText(fc, count, COLOR_GRAY) : NULL;
 	SDL_Surface* lines[2] = {name, c};
 	int ys[2] = {line_y, line_y};
-	int xs[2] = {x, x + (name ? name->w : 0) + NX_DP(6)};
+	int xs[2] = {x, name ? x + name->w + NX_DP(6) : x};
 	for (int i = 0; i < 2; i++) {
 		int room = x + max_w - xs[i];
 		if (!lines[i] || room <= 0)
@@ -417,7 +442,9 @@ static void tileSpec(int i, float scale, TileSpec* t, char logo[MAX_PATH]) {
 	*t = (TileSpec){.kind = kind, .name = View_displayName(e), .scale = scale};
 	if (kind == TILE_LOGO) {
 		t->logo_file = MenuLogo_fileFor(e->path, logo, MAX_PATH);
-		t->no_count = consoleHeader(); // the selection's count is in the header
+		t->no_count = tabHeader() || !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES);
+	} else if (kind == TILE_COLLECTION) {
+		t->no_count = tabHeader() || !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS);
 	}
 }
 
@@ -436,7 +463,7 @@ static void warmLogos(int n, int sel, int tw, int th, float scale) {
 	seen_serial = top->serial, seen_gen = MenuTabs_generation(), seen_sel = sel, seen_n = n, seen_tw = tw;
 	seen_th = th;
 	int bw, bh;
-	if (consoleHeader()) // as drawLogo decodes them: the whole box without a count line, else less it
+	if (tabHeader() || !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES)) // as drawLogo decodes them: the whole box without a count line, else less it
 		Tiles_logoBox(tw, th, scale, &bw, &bh);
 	else
 		Tiles_gridLogoBox(tw, th, scale, &bw, &bh);

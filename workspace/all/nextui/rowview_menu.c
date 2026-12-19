@@ -535,6 +535,10 @@ void itemCountsClear(void) {
 static SDL_Surface* itemCount(const RowGeo* g, Entry* e, TileKind kind, float* top) {
 	if (kind != TILE_LOGO && kind != TILE_COLLECTION)
 		return NULL;
+	if (kind == TILE_LOGO && !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES))
+		return NULL;
+	if (kind == TILE_COLLECTION && !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS))
+		return NULL;
 	char text[32];
 	countLabel(e, kind, text, sizeof(text));
 	if (!text[0])

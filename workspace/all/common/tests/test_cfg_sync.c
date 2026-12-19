@@ -61,7 +61,9 @@ static void write_settings(const char* body) {
 	fclose(f);
 }
 
-static const char* new_keys[] = {"games=", "tabsShow=", "titleName=", "titleCount=",
+static const char* new_keys[] = {"games=", "tabsShow=", "tabName=", "homeTitleName=", "titleName=", "titleCount=",
+								 "consolesTitleName=", "consolesTitleCount=", "collectionsTitleName=",
+								 "collectionsTitleCount=", "toolsTitleName=", "toolsTitleCount=",
 								 "homeInfoAch=", "homeInfoTime=", "homeStats=", "gamesInfoAch=",
 								 "gamesInfoTime=", "switcherInfoAch=", "switcherInfoTime=", "aResumes=",
 								 "gameListBackdrop=", "gameListTitleConsole=", "homeCarouselBackdrop=",
@@ -153,9 +155,17 @@ int main(void) {
 	CFG_init(NULL, NULL);
 	CHECK(all_info(false), "extraInfo=0: every INFO toggle hidden");
 	CHECK(!CFG_getHomeStats(), "pagetitle=0: Home stats hidden");
+	CHECK(!CFG_getTabName(), "pagetitle=0: Top row tab name hidden");
+	CHECK(CFG_getTitlePageName(TITLE_PAGE_HOME), "pagetitle=0: Home name stays shown");
 	CHECK(!CFG_getTitleName(), "pagetitle=0: Games name hidden");
 	CHECK(!CFG_getTitleCount(), "no titleCount=: the place hidden");
-	CHECK(!CFG_getPageTitle(), "pagetitle keeps its meaning (Top row > Page title)");
+	CHECK(!CFG_getTitlePageName(TITLE_PAGE_CONSOLES) && !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES),
+		  "pagetitle=0: Consoles name and count hidden");
+	CHECK(!CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) && !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS),
+		  "pagetitle=0: Collections name and count hidden");
+	CHECK(!CFG_getTitlePageName(TITLE_PAGE_TOOLS) && !CFG_getTitlePageCount(TITLE_PAGE_TOOLS),
+		  "pagetitle=0: Tools name hidden and count off by default");
+	CHECK(!CFG_getPageTitle(), "pagetitle keeps its stored value for round-trip");
 	CHECK(!CFG_getTabsShow(), "buttonhints=0: Top row tabs hidden");
 	CHECK(!CFG_getButtonHints(), "buttonhints=0: button hints hidden");
 	CHECK(CFG_getShowGames() && CFG_getAResumes(), "keys with no old key start on");
@@ -194,16 +204,24 @@ int main(void) {
 	// an empty file: every new setting on but the place
 	write_settings("");
 	CFG_init(NULL, NULL);
-	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTabsShow() && CFG_getShowGames() &&
-			  CFG_getAResumes(),
+	CHECK(all_info(true) && CFG_getHomeStats() && CFG_getTitleName() && CFG_getTabsShow() && CFG_getTabName() &&
+			  CFG_getTitlePageName(TITLE_PAGE_HOME) && CFG_getTitlePageName(TITLE_PAGE_CONSOLES) &&
+			  CFG_getTitlePageCount(TITLE_PAGE_CONSOLES) && CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) &&
+			  CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS) && CFG_getTitlePageName(TITLE_PAGE_TOOLS) &&
+			  CFG_getShowGames() && CFG_getAResumes(),
 		  "empty file: every new getter on");
-	CHECK(!CFG_getTitleCount(), "empty file: the place hidden (its default)");
+	CHECK(!CFG_getTitleCount() && !CFG_getTitlePageCount(TITLE_PAGE_TOOLS),
+		  "empty file: Games and Tools place hidden (their default)");
 
 	// the setters store and read back, and the file holds each new key once
 	CFG_setShowGames(false);
 	CFG_setTabsShow(false);
-	CFG_setTitleName(false);
-	CFG_setTitleCount(false);
+	CFG_setTabName(false);
+	for (int p = 0; p < TITLE_PAGE_COUNT; p++) {
+		CFG_setTitlePageName((TitlePage)p, false);
+		if (p > TITLE_PAGE_HOME)
+			CFG_setTitlePageCount((TitlePage)p, false);
+	}
 	CFG_setHomeStats(false);
 	CFG_setAResumes(false);
 	CFG_setGameListBackdrop(false);
@@ -214,9 +232,13 @@ int main(void) {
 		CFG_setInfoAch((InfoPage)p, false);
 		CFG_setInfoTime((InfoPage)p, false);
 	}
-	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
-			  !CFG_getHomeStats() && !CFG_getAResumes() && !CFG_getGameListBackdrop() && !CFG_getTitleConsole() &&
-			  !CFG_getHomeCarouselBackdrop() && !CFG_getHomeTitleConsole() && all_info(false),
+	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTabName() && !CFG_getTitlePageName(TITLE_PAGE_HOME) &&
+			  !CFG_getTitleName() && !CFG_getTitleCount() && !CFG_getTitlePageName(TITLE_PAGE_CONSOLES) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES) && !CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS) && !CFG_getTitlePageName(TITLE_PAGE_TOOLS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_TOOLS) && !CFG_getHomeStats() && !CFG_getAResumes() &&
+			  !CFG_getGameListBackdrop() && !CFG_getTitleConsole() && !CFG_getHomeCarouselBackdrop() &&
+			  !CFG_getHomeTitleConsole() && all_info(false),
 		  "every new setter reads back");
 	merged = slurp();
 	int once = 0;
@@ -230,9 +252,13 @@ int main(void) {
 	}
 	CHECK(once == NEW_KEY_COUNT, "the written file holds each new key once");
 	CFG_init(NULL, NULL);
-	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTitleName() && !CFG_getTitleCount() &&
-			  !CFG_getHomeStats() && !CFG_getAResumes() && !CFG_getGameListBackdrop() && !CFG_getTitleConsole() &&
-			  !CFG_getHomeCarouselBackdrop() && !CFG_getHomeTitleConsole() && all_info(false),
+	CHECK(!CFG_getShowGames() && !CFG_getTabsShow() && !CFG_getTabName() && !CFG_getTitlePageName(TITLE_PAGE_HOME) &&
+			  !CFG_getTitleName() && !CFG_getTitleCount() && !CFG_getTitlePageName(TITLE_PAGE_CONSOLES) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES) && !CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS) && !CFG_getTitlePageName(TITLE_PAGE_TOOLS) &&
+			  !CFG_getTitlePageCount(TITLE_PAGE_TOOLS) && !CFG_getHomeStats() && !CFG_getAResumes() &&
+			  !CFG_getGameListBackdrop() && !CFG_getTitleConsole() && !CFG_getHomeCarouselBackdrop() &&
+			  !CFG_getHomeTitleConsole() && all_info(false),
 		  "every new key reads back from the file");
 	// the old keys keep their own values (on) and do not undo the new ones
 	CHECK(CFG_getExtraInfo() && CFG_getPageTitle() && CFG_getButtonHints(), "the old keys stay as written");

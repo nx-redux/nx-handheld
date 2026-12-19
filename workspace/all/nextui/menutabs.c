@@ -658,7 +658,22 @@ bool MenuTabs_bottomBar(void) {
 }
 
 bool MenuTabs_topRowKept(void) {
-	return CFG_getPageTitle() || (stack && stack->count == 1 && MenuTabs_rowShown());
+	if (stack && stack->count == 1) {
+		if (MenuTabs_rowShown() || CFG_getTabName())
+			return true;
+		MenuTabId cur = MenuTabs_current();
+		return (cur == MENU_TAB_GAMES && CFG_getTitlePageCount(TITLE_PAGE_GAMES)) ||
+			   (cur == MENU_TAB_TOOLS && CFG_getTitlePageCount(TITLE_PAGE_TOOLS));
+	}
+	if (top && top->path && prefixMatch(ROMS_PATH, top->path) && !exactMatch(ROMS_PATH, top->path))
+		return CFG_getTitleConsole() || CFG_getTitlePageCount(TITLE_PAGE_GAMES);
+	if (top && top->path && exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_TOOLS)))
+		return CFG_getTabName() || CFG_getTitlePageCount(TITLE_PAGE_TOOLS);
+	if (top && top->path &&
+		(exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_CONSOLES)) ||
+		 exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_COLLECTIONS))))
+		return CFG_getTabName();
+	return CFG_getTabName() || CFG_getTitlePageCount(TITLE_PAGE_GAMES);
 }
 
 void MenuTabs_renderRow(SDL_Surface* screen, int ow) {

@@ -193,15 +193,24 @@ static SDL_Surface* cropBelowMenuBar(SDL_Surface* src, int bar_h) {
 	return out;
 }
 
-// A game list's title (LIST-LAYOUT §10.1): its own name, with no tab or console prefix, less the sorting prefix, into
-// out, and the selection's place ("  3 / 15") into count, drawn as the title's suffix, which the bar never cuts (a long
-// name is cut instead). Layouts > Games > PAGE TITLE: Name, Count (GameList_titleParts): the count alone is the title
-// itself; both hidden leave "" (no title).
+// A pushed list's top-bar title: a console's game list name follows Games > PAGE TITLE: Console, any other pushed
+// list's name follows Top row > Tab name; the selection's place ("  3 / 15") follows Games > PAGE TITLE: Count (or
+// Tools > PAGE TITLE: Count for a pushed Tools tab; none for pushed Consoles/Collections). Both hidden leave "" (no
+// title).
 static const char* listTitle(char* out, size_t size, char* count, size_t count_size) {
+	bool is_console = top && top->path && prefixMatch(ROMS_PATH, top->path) && !exactMatch(ROMS_PATH, top->path);
+	bool is_tools = top && top->path && exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_TOOLS));
+	bool is_tab_no_count = top && top->path &&
+						   (exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_CONSOLES)) ||
+							exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_COLLECTIONS)));
+	bool show_name = is_console ? CFG_getTitleConsole() : CFG_getTabName();
+	bool show_count = is_tab_no_count ? false
+					  : is_tools	  ? CFG_getTitlePageCount(TITLE_PAGE_TOOLS)
+									  : CFG_getTitlePageCount(TITLE_PAGE_GAMES);
 	char* name = top->name;
 	trimSortingMeta(&name);
-	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count,
-						CFG_getTitleName(), CFG_getTitleCount());
+	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count, show_name,
+						show_count);
 	if (!out[0] && count[0]) {
 		snprintf(out, size, "%s", count);
 		count[0] = '\0';
@@ -549,25 +558,42 @@ int main(int argc, char* argv[]) {
 			char list_title[MAX_PATH * 2], list_count[32] = "";
 			const char* menu_title;
 			if (currentScreen == SCREEN_GAMESWITCHER) {
-				if (sw_list && CFG_getPageTitle()) {
+				if (sw_list) {
 					Directory* sw = GameSwitcher_listDir();
-					menu_title = "Recent";
-					if (CFG_getTitleCount() && sw && sw->entries && sw->entries->count > 0)
-						snprintf(list_count, sizeof(list_count), "  %d / %d", sw->selected + 1, sw->entries->count);
+					bool show_count = CFG_getTitleCount() && sw && sw->entries && sw->entries->count > 0;
+					if (CFG_getTabName()) {
+						menu_title = "Recent";
+						if (show_count)
+							snprintf(list_count, sizeof(list_count), "  %d / %d", sw->selected + 1, sw->entries->count);
+					} else if (show_count) {
+						snprintf(list_title, sizeof(list_title), "%d / %d", sw->selected + 1, sw->entries->count);
+						menu_title = list_title;
+					} else {
+						menu_title = NULL;
+					}
 				} else {
 					menu_title = NULL; // Full screen draws the game's name itself, larger
 				}
-			} else if (!CFG_getPageTitle())
-				menu_title = NULL; // Layouts > Top row > Page title: Hide (no title or header); the status icons stay
-			else if (stack->count > 1)
+			} else if (stack->count > 1) {
 				// its name and place, made again every frame (the place follows the selection)
 				menu_title = listTitle(list_title, sizeof(list_title), list_count, sizeof(list_count));
-			else if (!MenuTabs_rowShown()) {
+				if (!menu_title[0])
+					menu_title = NULL;
+			} else if (!MenuTabs_rowShown()) {
 				MenuTabId cur_tab = MenuTabs_current();
-				menu_title = MenuTabs_label(cur_tab); // one tab, or Tabs hidden: its name in the row's place
-				if (CFG_getTitleCount() && (cur_tab == MENU_TAB_GAMES || cur_tab == MENU_TAB_TOOLS) && top &&
-					top->entries && top->entries->count > 0)
-					snprintf(list_count, sizeof(list_count), "  %d / %d", top->selected + 1, top->entries->count);
+				bool show_count = ((cur_tab == MENU_TAB_GAMES && CFG_getTitlePageCount(TITLE_PAGE_GAMES)) ||
+								   (cur_tab == MENU_TAB_TOOLS && CFG_getTitlePageCount(TITLE_PAGE_TOOLS))) &&
+								  top && top->entries && top->entries->count > 0;
+				if (CFG_getTabName()) {
+					menu_title = MenuTabs_label(cur_tab); // one tab, or Tabs hidden: its name in the row's place
+					if (show_count)
+						snprintf(list_count, sizeof(list_count), "  %d / %d", top->selected + 1, top->entries->count);
+				} else if (show_count) {
+					snprintf(list_title, sizeof(list_title), "%d / %d", top->selected + 1, top->entries->count);
+					menu_title = list_title;
+				} else {
+					menu_title = NULL; // clean top row: status icons alone
+				}
 			} else
 				menu_title = NULL; // the root: the tab row takes the title's place
 			int ow;

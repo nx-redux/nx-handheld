@@ -161,7 +161,7 @@ static void carGeo(SDL_Surface* dst) {
 	}
 	bool left = prof.carousel_left_anchored;
 	CarText text = left ? Car_leftText() : Car_centredText(prof.small_screen);
-	float name_h = CarDraw_lineH(text.name_dp, true);
+	float name_h = CFG_getTitlePageName(TITLE_PAGE_HOME) ? CarDraw_lineH(text.name_dp, true) : 0.0f;
 	float row_h = CarDraw_lineH(text.info_dp, false);
 	CarRow_place(&cg.row, art, cut, box, cg.body_w, left, text, name_h, row_h, CFG_getHomeTitleConsole());
 	float w, h;
@@ -506,14 +506,15 @@ static bool carPictureFor(int i) {
 // beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game
 // info asked behind the selection's). True when item i is a game whose info gave nothing (on its way, or hidden).
 static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
+	bool show_name = CFG_getTitlePageName(TITLE_PAGE_HOME);
 	if (bar_focus && !ahead) {
 		int t = HomeBar_tool(&bar, bar_place);
 		const char* path = "bar:more";
 		if (t >= 0 && t < ntools) {
-			snprintf(out->name, sizeof(out->name), "%s", View_displayName(tools[t]));
+			snprintf(out->name, sizeof(out->name), "%s", show_name ? View_displayName(tools[t]) : "");
 			path = tools[t]->path;
 		} else {
-			snprintf(out->name, sizeof(out->name), "Pinned tools");
+			snprintf(out->name, sizeof(out->name), "%s", show_name ? "Pinned tools" : "");
 		}
 		snprintf(out->over, sizeof(out->over), "%s", CFG_getHomeTitleConsole() ? "Tools" : "");
 		out->rows = (CarRows){0};
@@ -536,6 +537,8 @@ static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	char reason[160];
 	const char* path = NULL;
 	tileText(&t, out->name, sizeof(out->name), reason, sizeof(reason), out->over, sizeof(out->over), &path);
+	if (!show_name)
+		out->name[0] = '\0';
 	if (t.kind == HOME_TILE_CONTINUE && !cont)
 		reason[0] = '\0'; // Pick a game: its card says it
 	if (!CFG_getHomeTitleConsole())
