@@ -250,16 +250,6 @@ bool HomeStats_parse(const char* text, const HomeStatsKey* key, HomeStats* out) 
 	return true;
 }
 
-int HomeStats_shadeAlpha(int seconds) {
-	if (seconds <= 0)
-		return 20; // 8%
-	if (seconds < 30 * 60)
-		return 51; // 20%
-	if (seconds < 2 * 3600)
-		return 115; // 45%
-	return 204;		// 80%
-}
-
 int HomeStats_monthDays(long long window_start) {
 	time_t tt = (time_t)window_start;
 	struct tm tm;

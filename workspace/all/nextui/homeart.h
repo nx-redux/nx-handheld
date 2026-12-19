@@ -26,14 +26,11 @@ typedef enum { HOMEART_NONE,
 // centred. Corners rounded to radius_px. Async; the returned surface is owned by the cache.
 HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, int w, int h, int radius_px,
 							  SDL_Surface** out);
-// A pin's screenshot, else its abstract picture, cropped to fill w×h, corners rounded. Same ownership.
-HomeArtState HomeArt_pin(const char* rom_path, int w, int h, int radius_px, SDL_Surface** out);
 // A Home Grid tile's kind of picture: a square tile, or a landscape one (about 2:1).
 typedef enum { HOMEART_TILE_SQUARE,
 			   HOMEART_TILE_LANDSCAPE } HomeArtTile;
 // A Home Grid tile's picture (and the Most played card's), cropped to fill w×h with square corners: the screenshot,
-// else the game's abstract picture, as a pin's, for both kinds (the card holds no square, landscape or hero art). Every
-// Grid tile's picture goes through here, so a kind's own art is looked up in this one place. Same ownership.
+// else the game's abstract picture. Same ownership.
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out);
 // A Carousel card's picture for a CAROUSEL_ART_* card type, cropped to fill w×h: Square and Landscape the screenshot
 // (else the abstract picture), Portrait the 2D box art (.media/boxart2d) cropped to fill, else the abstract picture.

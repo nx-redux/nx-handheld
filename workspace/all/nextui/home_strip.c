@@ -14,7 +14,7 @@ void HomeStrip_cleanTitle(const char* in, char* out, size_t size) {
 	size_t o = 0;
 	bool space = false;
 	for (const char* p = in; *p; p++) {
-		if (*p == '(' || *p == '[') { // a group to its first closing bracket (either kind), as the mockup's regex
+		if (*p == '(' || *p == '[') { // strip bracketed metadata up to its first closing ')' or ']'
 			const char* q = p + 1;
 			while (*q && *q != ')' && *q != ']')
 				q++;

@@ -50,6 +50,10 @@ void HomeMin_glideStart(HomeMinGlide* g, int dir, float pos, unsigned now) {
 }
 
 float HomeMin_glideStep(HomeMinGlide* g, unsigned now, int n) {
+	if (n <= 0) {
+		g->pos = 0;
+		return 0;
+	}
 	if (!g->dir)
 		return g->pos;
 	float dt = (now - g->last) / 1000.0f;

@@ -44,16 +44,6 @@ int cardRadius(CardKind kind) {
 	return GridDraw_radius(kind == CARD_CONTINUE || kind == CARD_PICK || kind == CARD_WELCOME);
 }
 
-// A plain (unselected) card's picture, already on s: grey at 25%, as over black, so the lit card stands out.
-static void drainCard(SDL_Surface* s, int w, int h) {
-	HomeArt_drain(s->pixels, w, h, s->pitch / 4, HOMEART_DRAIN_LEVEL);
-}
-
-// A card's text alpha: the lit look's own a, else the plain look's dimmed ink (white at 38%, so it reads under the lit
-// card; the lines under a name at 70% of that).
-#define DIM_NAME_A 97
-#define DIM_SUB_A 68
-
 // The accent as 0xRRGGBB (the theme's alpha dropped).
 Uint32 accentRgb(void) {
 	SDL_Color a = UI_accent();
@@ -106,15 +96,12 @@ static SDL_Surface* pickArt(int w, int h) {
 }
 
 // Pick a game (nothing played yet): the accent's abstract picture full-bleed, the mark over it at 10%, the title and
-// its line in white and grey; plain, the picture grey and the text dimmed, as Continue's.
-static void composePick(SDL_Surface* s, int w, int h, bool lit) {
+// its line in white and grey.
+static void composePick(SDL_Surface* s, int w, int h) {
 	SDL_Surface* art = pickArt(w, h);
-	int name_a = lit ? 255 : DIM_NAME_A, sub_a = lit ? 255 : DIM_SUB_A;
-	if (art) {
+	if (art)
 		SDL_BlitSurface(art, NULL, s, &(SDL_Rect){0, 0, w, h});
-		if (!lit)
-			drainCard(s, w, h);
-	} else
+	else
 		SDL_FillRect(s, &(SDL_Rect){0, 0, w, h}, SDL_MapRGBA(s->format, 0, 0, 0, 255));
 	// the mark's ink (the PNG is cropped to it) 60% of the card tall, its width following
 	SDL_Surface* mark = MenuArt_get("nx_mark.png", w, (int)(h * 0.6f));
@@ -135,10 +122,10 @@ static void composePick(SDL_Surface* s, int w, int h, bool lit) {
 		int gap = homeDp(4);
 		int y = (h - (big_h + gap + small_h)) / 2;
 		big = UIFont_get(homeSp(24), false);
-		drawText(s, big, title, C_WHITE, (w - textW(big, title)) / 2, y, name_a);
+		drawText(s, big, title, C_WHITE, (w - textW(big, title)) / 2, y, 255);
 		y += big_h + gap;
 		small = UIFont_get(homeSp(14), false);
-		drawText(s, small, sub, lit ? C_GREY : C_WHITE, (w - textW(small, sub)) / 2, y, sub_a);
+		drawText(s, small, sub, C_GREY, (w - textW(small, sub)) / 2, y, 255);
 	}
 }
 
@@ -739,7 +726,7 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int gre
 		composeContinue(s, w, h, look);
 		break;
 	case CARD_PICK:
-		composePick(s, w, h, look != 0);
+		composePick(s, w, h);
 		break;
 	case CARD_GAME:
 		composeGame(s, w, h, look, games[ref], false);
@@ -772,7 +759,7 @@ static void composeCardKind(SDL_Surface* s, CardKind kind, int w, int h, int gre
 	if (kind != CARD_TITLE) // a title card has a game card's own
 		GridDraw_finish(s, w, h, cardRadius(kind));
 	if (grey_look & CARD_LOOK_GREY) // the whole card in greyscale, its text and This month's accent included
-		HomeArt_drain(s->pixels, w, h, s->pitch / 4, HOMEGRID_ART_COLOUR);
+		HomeArt_drain(s->pixels, w, h, s->pitch / 4, HOMEART_GREY_LEVEL);
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 }
 

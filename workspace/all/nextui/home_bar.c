@@ -16,7 +16,7 @@ void HomeBar_compute(int screen_w, int screen_h, int row_h, float px_per_dp, int
 
 	// the places that fit between the left margin and the hints' room, each but the last followed by a gap
 	int step = out->sq + out->gap;
-	int fit = (screen_w - 2 * edge - out->room + out->gap) / step;
+	int fit = step > 0 ? (screen_w - 2 * edge - out->room + out->gap) / step : 1;
 	if (fit < 1)
 		fit = 1;
 	if (fit > HOMEBAR_MAX)

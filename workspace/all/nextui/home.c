@@ -155,7 +155,7 @@ bool bar_focus = false;
 int bar_place = 0;
 static HomeTile bar_tile; // the focused tool as a tile (focusedTile)
 
-// The layout as built (Layouts > Home layout, read on each use; the settings pak restarts nextui anyway)
+// The layout as built (Layouts > Home layout; checked each frame so live LayoutPanel changes trigger a rebuild)
 static int built_style = -1;
 static int built_bottom = -1; // bottomRow() as the layout was built (it sizes the page)
 // The Carousel: its items in row order (HomeCar_rows) and its selection, kept while the bar holds the focus (the item
@@ -1068,21 +1068,26 @@ static void ensureBuilt(void) {
 		shelves_due = true;
 	}
 	int style = CFG_getHomeStyle();
+	// Home's own inputs only: a reset, the root list (the pins are borrowed from it) and the screen. Not the tab
+	// generation: stepping tabs alone changes nothing Home shows.
+	if (need_rebuild || built_root != ((Directory*)stack->items[0])->serial || built_w != screen->w ||
+		built_h != screen->h || built_scale != homeScale() || built_style != style ||
+		built_bottom != (int)bottomRow()) {
+		rebuild();
+		if (stats_wanted && !((style == HOME_STYLE_LIST && cont) || style == HOME_STYLE_MINIMAL)) {
+			stats_wanted = false;
+			if (CFG_getHomeStats()) // hidden, no stat card is drawn: nothing to count
+				HomeStats_request();
+		}
+		shelvesRequestIfDue();
+		return;
+	}
 	if (stats_wanted && !((style == HOME_STYLE_LIST && cont) || style == HOME_STYLE_MINIMAL)) {
 		stats_wanted = false;
 		if (CFG_getHomeStats()) // hidden, no stat card is drawn: nothing to count
 			HomeStats_request();
 	}
 	shelvesRequestIfDue();
-	// Home's own inputs only: a reset, the root list (the pins are borrowed from it) and the screen. Not the tab
-	// generation: stepping tabs alone changes nothing Home shows.
-	if (need_rebuild || built_root != ((Directory*)stack->items[0])->serial || built_w != screen->w ||
-		built_h != screen->h || built_scale != homeScale() || built_style != CFG_getHomeStyle() ||
-		built_bottom != (int)bottomRow()) {
-		rebuild();
-		shelvesRequestIfDue();
-		return;
-	}
 	if (gridMode()) {
 		// new shelves (copied only when the worker published), Art type, the cards shown or the Most played card's
 		// game: the items again, the focus kept
@@ -1168,6 +1173,7 @@ void Home_quit(void) {
 		SDL_FreeSurface(hint_bar);
 	hint_bar = NULL;
 	hint_key[0] = '\0';
+	hintsSurfacesFree();
 	gridSurfacesFree();
 	pickArtFree();
 	cardCacheClear();

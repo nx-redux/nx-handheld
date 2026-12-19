@@ -362,7 +362,7 @@ static void drawCase(SDL_Surface* art) {
 	for (int y = 0; y < art->h; y++) {
 		for (int x = 0; x < art->w; x++) {
 			Uint32 px = blendUnder(p[y * pitch + x], 0, 0, 0, CASE_PLATE_ALPHA);
-			if (x < b || y < b || x >= art->w - b || y >= art->h - b) { // white over it: the white under it
+			if (x < b || y < b || x >= art->w - b || y >= art->h - b) { // white border composited over the edge pixels
 				Uint32 white = 0x00FFFFFFu | ((Uint32)HOMEART_CASE_BORDER_ALPHA << 24);
 				px = blendUnder(white, (px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF, px >> 24);
 			}
@@ -685,13 +685,9 @@ HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, in
 	return lookup(KIND_CONTINUE, rom_path, preview_path, w, h, radius_px, out, NULL, NULL);
 }
 
-HomeArtState HomeArt_pin(const char* rom_path, int w, int h, int radius_px, SDL_Surface** out) {
-	return lookup(KIND_PIN, rom_path, NULL, w, h, radius_px, out, NULL, NULL);
-}
-
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out) {
-	(void)tile; // both kinds frame the screenshot or the abstract picture: the card holds no square or landscape art
-	return HomeArt_pin(rom_path, w, h, 0, out);
+	(void)tile; // both kinds frame the screenshot or the abstract picture
+	return lookup(KIND_PIN, rom_path, NULL, w, h, 0, out, NULL, NULL);
 }
 
 HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, int radius_px, SDL_Surface** out) {

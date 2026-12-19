@@ -1,7 +1,7 @@
 #ifndef HOME_STATS_MODEL_H
 #define HOME_STATS_MODEL_H
 
-// SDL-free math for the Home stats strip (host-tested): this calendar month's play time, achievements and most played.
+// SDL-free math for Home's stat cards (host-tested): this calendar month's play time, achievements and most played.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -72,8 +72,5 @@ int HomeStats_daysPlayed(const HomeStats* st);
 // Day i's cell (0..month_days-1): its alpha 0..255 and whether it is in the accent (*accent; else white). Future 7%,
 // today 50% (lit: accent 100%), unplayed 10%, played 16% + 18% x its share of the longest day (lit: accent, x3, max 1).
 int HomeStats_cellAlpha(const HomeStats* st, int i, bool lit, bool* accent);
-
-// Heatmap cell alpha: 20 / 51 / 115 / 204 for the 8% / 20% / 45% / 80% steps (none, < 30 min, < 2 h, ≥ 2 h).
-int HomeStats_shadeAlpha(int seconds);
 
 #endif // HOME_STATS_MODEL_H

@@ -338,17 +338,17 @@ static void carDrawCard(SDL_Surface* dst, int i, SDL_Rect r, float alpha, float 
 	SDL_Surface *pic, *grey;
 	HomeArtState st = carCardPicture(i, &pic, &grey);
 	int a = (int)(alpha * 255.0f + 0.5f);
+	float rf = rowFocus();
 	if (st == HOMEART_NONE) {
 		looksPush(&k, cachedCard(CARD_TITLE, i, cg.full_w, cg.full_h, 0), 1.0f);
-		looksPush(&k, cachedCard(CARD_TITLE, i, cg.full_w, cg.full_h, 1), CarLit_of(&home_car_lit, i));
+		looksPush(&k, cachedCard(CARD_TITLE, i, cg.full_w, cg.full_h, 1), CarLit_of(&home_car_lit, i) * rf);
 		looksDraw(dst, &k, r, alpha, 0);
 		return;
 	}
 	if (pic) {
-		float rf = rowFocus();
 		looksPush(&k, carGreys(true) && grey ? grey : pic, 1.0f);
 		looksPush(&k, carGreys(false) && grey ? grey : pic, rf);
-		looksPush(&k, pic, CarLit_of(&home_car_lit, i));
+		looksPush(&k, pic, CarLit_of(&home_car_lit, i) * rf);
 		looksDraw(dst, &k, r, alpha, 0);
 	}
 	carInkEdge(dst, r, a); // while it loads, the edge alone
@@ -418,7 +418,7 @@ static SDL_Surface* carBoxart(int i, const char* path, CutPic* pic) {
 // row's focus crossfading.
 static float carCutColour(float d) {
 	float rf = rowFocus(), sat = Cut_saturation(d);
-	return rf * (carGreys(false) ? sat : 1.0f) + (1.0f - rf) * (carGreys(true) ? sat : 1.0f);
+	return rf * (carGreys(false) ? sat : 1.0f) + (1.0f - rf) * (carGreys(true) ? 0.0f : 1.0f);
 }
 
 // The width a game's placeholder case is fitted in, its place w dp wide: that place left-anchored, else the slot's.

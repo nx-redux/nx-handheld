@@ -74,22 +74,30 @@ static void drawBar(SDL_Surface* s, int dy) {
 	}
 }
 
+static SDL_Surface* tools_scrim = NULL;
+static Uint8 tools_scrim_a = 0;
+
+void hintsSurfacesFree(void) {
+	if (tools_scrim)
+		SDL_FreeSurface(tools_scrim);
+	tools_scrim = NULL;
+	tools_scrim_a = 0;
+}
+
 // The bottom row with tools into s (its top at `top`, the screen's y moved by dy there): the hint bar's scrim at
-// ground (0: none, the Grid lays its own ground under the row), the tools from the left margin and, with pairs, the
-// hints ending at the right margin: at most two, in the room the bar leaves them.
+// ground (0: none, the Grid lays its own ground under the row), the tools from the left margin and, with pairs (or an
+// active hardware setting indicator), the hints ending at the right margin: at most two, in the room the bar leaves.
 static void drawToolsRow(SDL_Surface* s, int top, int dy, char** pairs, Uint8 ground) {
-	static SDL_Surface* scrim = NULL;
-	static Uint8 scrim_a = 0;
-	if (scrim && scrim_a != ground) { // the Carousel's eases with its Backdrop picture
-		SDL_FreeSurface(scrim);
-		scrim = NULL;
+	if (tools_scrim && tools_scrim_a != ground) { // the Carousel's eases with its Backdrop picture
+		SDL_FreeSurface(tools_scrim);
+		tools_scrim = NULL;
 	}
-	scrim_a = ground;
-	SDL_Surface* sc = ground ? UI_getScrimAlpha(&scrim, s->w, barPx(), ground) : NULL;
+	tools_scrim_a = ground;
+	SDL_Surface* sc = ground ? UI_getScrimAlpha(&tools_scrim, s->w, barPx(), ground) : NULL;
 	if (sc)
 		SDL_BlitSurface(sc, NULL, s, &(SDL_Rect){0, top});
 	drawBar(s, dy);
-	if (pairs)
+	if (pairs || PWR_getShowSetting())
 		UI_renderButtonHintsEnd(s, pairs, s->w - Home_edgePx(), bar.room, 2);
 }
 

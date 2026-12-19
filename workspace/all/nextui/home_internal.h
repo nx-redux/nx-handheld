@@ -191,6 +191,7 @@ void gridRender(SDL_Surface* dst, const GridPage* pg);
 
 // home_hints.c
 bool allOpens(void);
+void hintsSurfacesFree(void);
 void renderHints(SDL_Surface* dst);
 
 // home_carousel.c

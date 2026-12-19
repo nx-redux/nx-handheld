@@ -46,16 +46,19 @@ static inline void blendPx(SDL_Surface* s, int x, int y, Uint8 r, Uint8 g, Uint8
 		*p = 0xFF000000u | rb | (gg << 8);
 		return;
 	}
+	// premultiplied over premultiplied (matches the clear-destination branch above)
 	float da = ((d >> 24) & 0xFF) / 255.0f;
-	float k = da * (1.0f - a);
-	float oa = a + k;
-	if (oa <= 0.0f) {
-		*p = 0;
-		return;
-	}
-	Uint32 orr = (Uint32)((r * a + ((d >> 16) & 0xFF) * k) / oa + 0.5f);
-	Uint32 og = (Uint32)((g * a + ((d >> 8) & 0xFF) * k) / oa + 0.5f);
-	Uint32 ob = (Uint32)((b * a + (d & 0xFF) * k) / oa + 0.5f);
+	float ia = 1.0f - a;
+	float oa = a + da * ia;
+	Uint32 orr = (Uint32)(r * a + ((d >> 16) & 0xFF) * ia + 0.5f);
+	Uint32 og = (Uint32)(g * a + ((d >> 8) & 0xFF) * ia + 0.5f);
+	Uint32 ob = (Uint32)(b * a + (d & 0xFF) * ia + 0.5f);
+	if (orr > 255)
+		orr = 255;
+	if (og > 255)
+		og = 255;
+	if (ob > 255)
+		ob = 255;
 	*p = ((Uint32)(oa * 255.0f + 0.5f) << 24) | (orr << 16) | (og << 8) | ob;
 }
 

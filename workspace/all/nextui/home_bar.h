@@ -2,10 +2,10 @@
 #define HOME_BAR_H
 
 // Home's pinned tools on the bottom row: bare icons in a line of squares from the left margin, the button hints on the
-// row's right. The mockup draws them on a 44 dp row; here the row is the hint bar's (BAR_HEIGHT), so the squares and
-// their gaps scale to it (dp x row_h / 44) and fill it as they do there, whatever the screen's px per dp. Only the
-// hints' room keeps its dp size, as the hints' own text does. When the tools outnumber the places, the last place is
-// a "+N" standing for the rest. Pure, host-tested (common/tests/test_home_bar.c). Units are screen px.
+// row's right. Sized from a 44 dp reference row scaled to BAR_HEIGHT (dp x row_h / 44) so the squares and gaps fill
+// the bar consistently across scales; only the hints' room keeps its dp size, matching the hint labels. When tools
+// outnumber the places, the last place shows "+N" for the rest. Pure, host-tested (common/tests/test_home_bar.c).
+// Units are screen px.
 
 #define HOMEBAR_DESIGN_ROW_DP 44.0f
 #define HOMEBAR_SQUARE_DP 32.0f
