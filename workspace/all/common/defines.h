@@ -168,14 +168,15 @@ enum {
 // UI_listTextX, the same margin)
 #define NX_MENU_GUTTER_DP NX_EDGE_DP
 // The bottom button hints (GFX_blitButton): the same physical size on every device, smaller and dimmer than the page's
-// own text so the selection is what stands out. A hint is an 18 dp glyph box, its disc the middle 3/4 (13.5 dp, room
-// of 2.25 dp round it), then its label at 0.6 of the box, 3 dp past the box; 18 dp between two hints' boxes. The disc
-// is drawn from its edge (no room before the first one, so it sits on the page's text edge), the box's room going into
-// the gaps instead. The row keeps BAR_HEIGHT and its BUTTON_SIZE slot, each hint centred in it.
+// own text so the selection is what stands out. A hint is an 18 dp glyph box, its disc the middle 14 dp (2 dp of room
+// round it), then its 11 dp label, 3 dp past the box; 18 dp between two hints' boxes. Every size is whole dp, so the
+// measures are the same dp on every device. The disc is drawn from its edge (no room before the first one, so it sits
+// on the page's text edge), the box's room going into the gaps instead. The row keeps BAR_HEIGHT and its BUTTON_SIZE
+// slot, each hint centred in it.
 #define HINT_BOX_DP 18.0f
-#define HINT_DISC_DP (HINT_BOX_DP * 0.75f)
+#define HINT_DISC_DP 14.0f
 #define HINT_ROOM_DP ((HINT_BOX_DP - HINT_DISC_DP) / 2)
-#define HINT_LABEL_DP (HINT_BOX_DP * 0.6f)
+#define HINT_LABEL_DP 11.0f						// the main menu's tab words too
 #define HINT_LABEL_GAP_DP (HINT_ROOM_DP + 3.0f) // the disc to its label
 #define HINT_GAP_DP (HINT_ROOM_DP + 18.0f)		// a label to the next hint's disc
 #define HINT_BADGE_DP (HINT_DISC_DP * 0.6f)		// the letters on a drawn disc or pill (a button with no glyph art)

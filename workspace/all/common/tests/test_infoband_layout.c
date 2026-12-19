@@ -18,7 +18,7 @@ static void brick_3x(void) { // 768 px tall, bar 84, rows 90 px, text 36 px, dp2
 #define BAR(s) ((16 + 6 * 2) * (s))		// the hint bar and the tab row: SCALE1(BUTTON_SIZE + BUTTON_MARGIN * 2)
 #define GLYPH_TOP(s) (BAR(s) - 6 * (s)) // the hint glyphs' top, from the screen bottom (UI_buttonHintIconTop)
 
-#define DISC(s) DP(13.5f, s)									  // a hint's disc: NX_DP(HINT_DISC_DP)
+#define DISC(s) DP(14.0f, s)									  // a hint's disc: NX_DP(HINT_DISC_DP)
 #define INK_TOP(s) InfoBand_hintInkTop(BAR(s), 16 * (s), DISC(s)) // the real helper, as gamelist.c calls it
 
 // nxListFit: n = max(2, floor(slot / (0.95 * pitch))), rows of floor(slot / n) whole px, the leftover below the last
@@ -56,11 +56,11 @@ static void overlap_from_ink_top(void) {
 	assert(UI_hintBarIconOffset(BAR(2), 16 * 2) == BAR(2) - GLYPH_TOP(2));
 	assert(InfoBand_hintInkTop(84, 48, 48) == 18 && InfoBand_hintInkTop(56, 32, 32) == 12); // a slot-tall glyph: the slot's top
 	assert(InfoBand_hintInkTop(84, 48, 29) == 18 + 9 && InfoBand_hintInkTop(84, 48, 30) == 18 + 9);
-	// the three devices' discs (NX_DP(13.5)): 29, 24 and 22 px in slots of 48, 40 and 36
-	assert(DISC(3) == 29 && DISC(2.5f) == 24 && DISC(2.25f) == 22);
+	// the three devices' discs (NX_DP(14)): 30, 25 and 23 px in slots of 48, 40 and 36
+	assert(DISC(3) == 30 && DISC(2.5f) == 25 && DISC(2.25f) == 23);
 	assert(INK_TOP(3) == 27 && InfoBand_overlap(DP(12, 3), INK_TOP(3)) == 26);			   // Brick: ink 27 px > 12 dp (26 px)
-	assert(INK_TOP(2.5f) == 23 && InfoBand_overlap(DP(12, 2.5f), INK_TOP(2.5f)) == 21);	   // Brick Pro: 23 > 12 dp (21)
-	assert(INK_TOP(2.25f) == 20 && InfoBand_overlap(DP(12, 2.25f), INK_TOP(2.25f)) == 19); // Smart Pro S: 20 > 19
+	assert(INK_TOP(2.5f) == 22 && InfoBand_overlap(DP(12, 2.5f), INK_TOP(2.5f)) == 21);	   // Brick Pro: 22 > 12 dp (21)
+	assert(INK_TOP(2.25f) == 19 && InfoBand_overlap(DP(12, 2.25f), INK_TOP(2.25f)) == 19); // Smart Pro S: 19 = 12 dp (19)
 	assert(INK_TOP(2) == 18 && InfoBand_overlap(DP(12, 2), INK_TOP(2)) == 17);			   // at 2x: 18 > 12 dp (17)
 	assert(InfoBand_overlap(26, 40) == 26);												   // a deep bar: the 12 dp cap
 	assert(InfoBand_overlap(26, -3) == 0);

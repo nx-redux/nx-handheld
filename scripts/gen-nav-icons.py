@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate per-scale nav button/trigger/dpad icons from the 128x128 masters.
 
-The hint bar draws button glyphs HINT_DISC_DP tall: NX_DP(13.5) pixels, 13.5 * FIXED_SCALE
+The hint bar draws button glyphs HINT_DISC_DP tall: NX_DP(14) pixels, 14 * FIXED_SCALE
 * 30 / 42 rounded (see workspace/all/common/defines.h). FIXED_SCALE is per device and on
 tg5040 chosen at *runtime* (the Brick 3, the Brick Pro 2.5) -- so a single build must ship
 every size. We therefore bake one variant per scale, named with the same "@Nx" convention
@@ -33,7 +33,7 @@ except AttributeError:  # older Pillow
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES_DIR = os.path.join(REPO, "skeleton", "SYSTEM", "res")
 
-HINT_DISC_DP = 13.5         # must match defines.h (HINT_BOX_DP * 0.75)
+HINT_DISC_DP = 14           # must match defines.h
 # Each device's UI scale (ui_scale.h UIScale_forDevice): the Brick, the Brick Pro, the 1280x720 panels.
 SCALES = (3, 2.5, 2.25)
 MASTER_PREFIX = "nav_"      # 128x128 masters (buttons, triggers, dpad)
@@ -70,7 +70,7 @@ def main():
         bbox = img.getbbox()
         content = img.crop(bbox) if bbox else img
         for scale in SCALES:
-            target_h = int(HINT_DISC_DP * scale * 30 / 42 + 0.5)  # NX_DP: 29 @3x, 24 @2.5x, 22 @2.25x
+            target_h = int(HINT_DISC_DP * scale * 30 / 42 + 0.5)  # NX_DP: 30 @3x, 25 @2.5x, 23 @2.25x
             ratio = target_h / content.height
             target_w = max(1, round(content.width * ratio))
             out = os.path.join(RES_DIR, f"{stem}@{scale:g}x.png")
