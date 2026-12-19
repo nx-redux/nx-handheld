@@ -68,6 +68,7 @@
 #include <dirent.h>
 #include <msettings.h>
 #include <libgen.h>
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -2462,6 +2463,14 @@ int GameList_textX(void) {
 
 TTF_Font* GameList_titleFont(void) {
 	return font.hint;
+}
+
+void GameList_titleText(const char* in, char* out, size_t size) {
+	size_t i = 0;
+	for (; in && in[i] && i + 1 < size; i++)
+		out[i] = (char)toupper((unsigned char)in[i]);
+	if (size)
+		out[i] = '\0';
 }
 
 bool GameList_listShown(void) {

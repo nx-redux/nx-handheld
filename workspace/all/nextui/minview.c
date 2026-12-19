@@ -208,8 +208,9 @@ static SDL_Surface* titleSurface(SDL_Rect* r) {
 		return NULL;
 	char* name = top->name;
 	trimSortingMeta(&name);
-	char fitted[MIN_LINE_MAX];
-	MinDraw_ellipsize(f, name, fitted, screen ? screen->w * 8 / 10 : 0);
+	char caps[MIN_LINE_MAX], fitted[MIN_LINE_MAX];
+	GameList_titleText(name, caps, sizeof(caps));
+	MinDraw_ellipsize(f, caps, fitted, screen ? screen->w * 8 / 10 : 0);
 	SDL_Surface* s = fitted[0] ? GFX_renderText(f, fitted, COLOR_GRAY) : NULL;
 	if (!s)
 		return NULL;

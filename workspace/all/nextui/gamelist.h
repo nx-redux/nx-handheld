@@ -64,6 +64,8 @@ int GameList_textX(void);
 // The font of a game list's top-row title (its name and place) and of a root's one-tab label: the tab words' (font.hint,
 // HINT_LABEL_DP), so the main menu's top row reads at one size. NULL if it failed to open.
 TTF_Font* GameList_titleFont(void);
+// A game list's top-row name in capitals, as the tab words beside it read (into out, size bytes).
+void GameList_titleText(const char* in, char* out, size_t size);
 // The List style is on screen (Home's List, a tab's or a game list's; not the Game Switcher's): its rows' text start
 // (GameList_textX) is the hint bar's and the tab row's too.
 bool GameList_listShown(void);

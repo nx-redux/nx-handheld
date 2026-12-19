@@ -608,6 +608,11 @@ int main(int argc, char* argv[]) {
 							  : GameList_listShown()		   ? GameList_textX()
 															   : NX_DP(NX_MENU_GUTTER_DP);
 				TTF_Font* title_font = currentScreen == SCREEN_GAMELIST ? GameList_titleFont() : NULL;
+				char title_caps[sizeof(list_title)];
+				if (title_font && menu_title) {
+					GameList_titleText(menu_title, title_caps, sizeof(title_caps));
+					menu_title = title_caps;
+				}
 				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_font, title_x, false,
 										over_art);
 				if (currentScreen == SCREEN_GAMELIST && stack->count == 1)
