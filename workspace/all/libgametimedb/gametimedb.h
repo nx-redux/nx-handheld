@@ -65,7 +65,7 @@ void play_activity_list_all(void);
 	"  CASE WHEN pa.play_time IS NOT NULL THEN COALESCE(pa.updated_at, pa.created_at)"     \
 	"   WHEN " GAMETIME_SQL_OPEN_OK " THEN " GAMETIME_SQL_NOW " END AS w"                  \
 	" FROM rom JOIN play_activity pa ON pa.rom_id = rom.id"                                \
-	" WHERE rom.file_path IS NOT NULL)"                                                    \
+	" WHERE rom.file_path IS NOT NULL AND " GAMETIME_NOT_EXCLUDED_SQL ")"                  \
 	" GROUP BY file_path HAVING SUM(t) > 0;"
 
 #endif // __gametime_db_h__

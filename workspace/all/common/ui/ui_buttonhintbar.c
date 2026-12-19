@@ -63,12 +63,20 @@ static int fitHints(char** pairs, int max, int max_own, int room, struct Hint* h
 		int d = UI_hintDropPick(buttons, keep, count);
 		if (d < 0)
 			break;
-		*total_w -= gap + hints[d].ow;
+		*total_w -= (count > 1 ? gap : 0) + hints[d].ow;
 		for (int k = d; k + 1 < count; k++)
 			hints[k] = hints[k + 1], buttons[k] = buttons[k + 1], keep[k] = keep[k + 1];
 		count--;
 	}
 	return count;
+}
+
+static void drawHints(SDL_Surface* dst, const struct Hint* hints, int count, int ox) {
+	int by = UI_buttonHintIconTop(dst->h);
+	for (int i = 0; i < count; i++) {
+		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, by});
+		ox += hints[i].ow + NX_DP(HINT_GAP_DP);
+	}
 }
 
 int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, int left) {
@@ -81,7 +89,6 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 
 	// Full-width semi-transparent black bar (keep in step with UI_buttonHintIconTop): BAR_HEIGHT (the space every screen
 	// reserves), the hints in it centred
-	int btn_sz = SCALE1(BUTTON_SIZE);
 	int bar_h = BAR_HEIGHT;
 	int oy = dst->h - bar_h;
 
@@ -101,12 +108,7 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 
 	// Render all buttons from the left, the first glyph's disc on `left`, else in line with the list rows' text
 	// (UI_listTextX): a hint starts at its disc's edge (GFX_blitButton), no inset to pull in
-	int by = oy + UI_hintBarIconOffset(bar_h, btn_sz);
-	int ox = left >= 0 ? left : UI_listTextX();
-	for (int i = 0; i < count; i++) {
-		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, by});
-		ox += hints[i].ow + NX_DP(HINT_GAP_DP);
-	}
+	drawHints(dst, hints, count, left >= 0 ? left : UI_listTextX());
 
 	return total_w;
 }
@@ -119,13 +121,7 @@ int UI_renderButtonHintsEnd(SDL_Surface* dst, char** pairs, int right, int room,
 	if (count == 0)
 		return 0;
 
-	int btn_sz = SCALE1(BUTTON_SIZE);
-	int by = dst->h - BAR_HEIGHT + UI_hintBarIconOffset(BAR_HEIGHT, btn_sz);
-	int ox = right - w;
-	for (int i = 0; i < count; i++) {
-		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, by});
-		ox += hints[i].ow + NX_DP(HINT_GAP_DP);
-	}
+	drawHints(dst, hints, count, right - w);
 	return w;
 }
 

@@ -6,8 +6,8 @@
 // Render the bottom button hint bar: full-width semi-transparent background,
 // hardware hints first (priority), then the caller's NULL-terminated
 // {button, hint} pairs, up to 4 hints total; over that, or wider than the
-// screen, the least needed are dropped (UI_hintDropRank: B, A, START, SELECT,
-// MENU, Y, X, the rest; never a hardware hint). Returns the total hint width.
+// screen, the least needed are dropped (UI_hintDropRank: B, A, MENU, Y, X,
+// START, SELECT, the rest; never a hardware hint). Returns the total hint width.
 // The scrim is black at 80% (alpha 204): the other apps'.
 int UI_renderButtonHintBar(SDL_Surface* dst, char** pairs);
 // The main menu's pages (the tab roots, the game lists, Home, the Game Switcher): the bottom row's ground black at 90%,

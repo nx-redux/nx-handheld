@@ -2605,14 +2605,16 @@ void PLAT_scrollTextTexture(
 	SDL_Rect src_rect = {text_offset, 0, w, single_height};
 	SDL_Rect dst_rect = {x, y, w, single_height};
 	if (clip) { // the strip's ground may be opaque: cut it to the clip, the source cut alike
-		SDL_Rect cut;
-		if (!SDL_IntersectRect(&dst_rect, clip, &cut))
-			cut.w = cut.h = 0;
-		src_rect.x += cut.x - dst_rect.x;
-		src_rect.y += cut.y - dst_rect.y;
-		src_rect.w = cut.w;
-		src_rect.h = cut.h;
-		dst_rect = cut;
+		SDL_Rect cut = {0};
+		if (SDL_IntersectRect(&dst_rect, clip, &cut)) {
+			src_rect.x += cut.x - dst_rect.x;
+			src_rect.y += cut.y - dst_rect.y;
+			src_rect.w = cut.w;
+			src_rect.h = cut.h;
+			dst_rect = cut;
+		} else {
+			dst_rect.w = 0;
+		}
 	}
 
 	if (dst_rect.w > 0 && dst_rect.h > 0)

@@ -1921,37 +1921,31 @@ void GFX_assetRect(int asset, SDL_Rect* dst_rect) {
 }
 
 
-// Nav-button glyphs: the hint's button as pre-scaled, anti-aliased art in RES_PATH (nav_*@<scale>x.png, white alpha
-// masks cropped to their ink, baked HINT_DISC_DP tall per device scale by scripts/gen-nav-icons.py). START and SELECT
-// are discs too, a triangle and a rounded bar knocked out: their names are too small to read at a hint's size.
-//   NAV_DISC  - a white disc or shoulder with the symbol knocked out, so the bar's ground shows through it.
-//   NAV_IMAGE - a full-colour glyph (the d-pad, white cross with the active axis in red).
-// Both are drawn at HINT_GLYPH_ALPHA. Any button without art (or a missing asset on device) returns NULL and falls
-// back to the drawn disc or pill in GFX_blitButton.
-typedef enum { NAV_DISC,
-			   NAV_IMAGE } NavGlyphStyle;
+// Nav-button glyphs: the hint's button as pre-scaled, anti-aliased art in RES_PATH (nav_*@<scale>x.png, cropped to
+// their ink, baked HINT_DISC_DP tall per device scale by scripts/gen-nav-icons.py), drawn at HINT_GLYPH_ALPHA. START
+// and SELECT are discs too, a triangle and a rounded bar knocked out: their names are too small to read at hint size.
+// Any button without art (or a missing asset on device) returns NULL and falls back to the drawn disc or pill.
 static struct NavGlyph {
 	const char* key;
 	const char* file;
-	NavGlyphStyle style;
 	SDL_Surface* surf;
 	uint8_t tried;
 } nav_glyphs[] = {
-	{"A", "nav_button_a", NAV_DISC, NULL, 0},
-	{"B", "nav_button_b", NAV_DISC, NULL, 0},
-	{"X", "nav_button_x", NAV_DISC, NULL, 0},
-	{"Y", "nav_button_y", NAV_DISC, NULL, 0},
-	{"L1", "nav_trigger_l1", NAV_DISC, NULL, 0},
-	{"L2", "nav_trigger_l2", NAV_DISC, NULL, 0},
-	{"R1", "nav_trigger_r1", NAV_DISC, NULL, 0},
-	{"R2", "nav_trigger_r2", NAV_DISC, NULL, 0},
-	{"L3", "nav_button_l3", NAV_DISC, NULL, 0},
-	{"R3", "nav_button_r3", NAV_DISC, NULL, 0},
-	{"MENU", "nav_button_menu", NAV_DISC, NULL, 0},
-	{"HOME", "nav_button_home", NAV_DISC, NULL, 0},
-	{"START", "nav_button_start", NAV_DISC, NULL, 0},
-	{"SELECT", "nav_button_select", NAV_DISC, NULL, 0},
-	{"LEFT/RIGHT", "nav_dpad_horizontal", NAV_IMAGE, NULL, 0},
+	{"A", "nav_button_a", NULL, 0},
+	{"B", "nav_button_b", NULL, 0},
+	{"X", "nav_button_x", NULL, 0},
+	{"Y", "nav_button_y", NULL, 0},
+	{"L1", "nav_trigger_l1", NULL, 0},
+	{"L2", "nav_trigger_l2", NULL, 0},
+	{"R1", "nav_trigger_r1", NULL, 0},
+	{"R2", "nav_trigger_r2", NULL, 0},
+	{"L3", "nav_button_l3", NULL, 0},
+	{"R3", "nav_button_r3", NULL, 0},
+	{"MENU", "nav_button_menu", NULL, 0},
+	{"HOME", "nav_button_home", NULL, 0},
+	{"START", "nav_button_start", NULL, 0},
+	{"SELECT", "nav_button_select", NULL, 0},
+	{"LEFT/RIGHT", "nav_dpad_horizontal", NULL, 0},
 };
 // The glyph surface for `button` at FIXED_SCALE, or NULL when the button has no art (the drawn fallback). Baked per
 // device scale (scripts/gen-nav-icons.py): @3x, @2.5x and @2.25x.
@@ -2053,22 +2047,26 @@ static void GFX_drawFilledCircle(SDL_Surface* sur, int cx, int cy, int radius, U
 }
 // Anti-aliased horizontal capsule (radius = h/2) at opacity a: solid centre + AA'd end caps.
 static void GFX_drawFilledRoundedRect(SDL_Surface* sur, int x, int y, int w, int h, Uint32 color, float a) {
-	int r = h / 2;
+	int r = (h + 1) / 2;
+	float rf = h * 0.5f;
+	float cy = y + rf;
+	float lx0 = x + rf, rx0 = x + w - rf;
 	uint8_t cr, cg, cb;
 	SDL_GetRGB(color, sur->format, &cr, &cg, &cb);
 	if (SDL_MUSTLOCK(sur))
 		SDL_LockSurface(sur);
 	for (int py = y; py < y + h; py++) {
+		float dy = (py + 0.5f) - cy;
 		for (int px = x + r; px < x + w - r; px++)
 			gfx_px_blend(sur, px, py, cr, cg, cb, a);
 		for (int i = 0; i < r; i++) {
-			int lx = x + i; // left cap, centred on (x+r, y+r)
-			float ldx = (lx + 0.5f) - (x + r), ldy = (py + 0.5f) - (y + r);
-			float lcov = (float)r - (float)SDL_sqrt((double)(ldx * ldx + ldy * ldy)) + 0.5f;
+			int lx = x + i;
+			float ldx = (lx + 0.5f) - lx0;
+			float lcov = rf - (float)SDL_sqrt((double)(ldx * ldx + dy * dy)) + 0.5f;
 			gfx_px_blend(sur, lx, py, cr, cg, cb, (lcov < 1.0f ? lcov : 1.0f) * a);
-			int rx = x + w - r + i; // right cap, centred on (x+w-r, y+r)
-			float rdx = (rx + 0.5f) - (x + w - r), rdy = (py + 0.5f) - (y + r);
-			float rcov = (float)r - (float)SDL_sqrt((double)(rdx * rdx + rdy * rdy)) + 0.5f;
+			int rx = x + w - r + i;
+			float rdx = (rx + 0.5f) - rx0;
+			float rcov = rf - (float)SDL_sqrt((double)(rdx * rdx + dy * dy)) + 0.5f;
 			gfx_px_blend(sur, rx, py, cr, cg, cb, (rcov < 1.0f ? rcov : 1.0f) * a);
 		}
 	}
