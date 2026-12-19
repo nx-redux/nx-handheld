@@ -73,7 +73,7 @@ little:"echo 0 > /sys/devices/system/cpu/cpu4/online"
 little672:"echo 0 > /sys/devices/system/cpu/cpu4/online;echo 672000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"
 ```
 
-## Command lines (Task 7 sweep)
+## Example command lines
 
 TrimUI Brick (tg5040, serial `5c000c8997414781d1d`) — cap cpu0's big cores:
 
@@ -114,7 +114,7 @@ spaces, parentheses, and an apostrophe.
 
 ## CPU affinity comparison
 
-The Task 2 `minarch_cpu_affinity = big|little|none` key (in a pak's `default.cfg`)
+The `minarch_cpu_affinity = big|little|none` key (in a pak's `default.cfg`)
 pins minarch's emulation/main thread to a cluster. To compare a pak as shipped
 against a `big`-pinned variant, edit the **on-device** pak data (no sysfs `cmd`s —
 the variants are pak data, so both runs use an empty command list) and diff the
@@ -137,14 +137,12 @@ BENCH_SECS=20 scripts/bench/bench-minarch.sh tg5050 7057408880c2c8c239a SFC \
 
 The `big` run's thread table should show the main thread (`comm minarch.elf`, the
 tid equal to the pid) at ~100 % on the big core (cpu4 on tg5050) with the render
-(`PrepareFrameThr`), audio (`SDLAudioP2`) and `mali-*` helpers on cpu0-1; the
-shipped/`none` run showed every thread on cpu0-1 in the 2026-09-21 sweep — but only
-because the pak then kept cpu4 offline, so to compare placement rather than core
-count keep cpu4 online for both arms, as the real sweep did. (Idle threads that were never
+(`PrepareFrameThr`), audio (`SDLAudioP2`) and `mali-*` helpers on cpu0-1. Keep
+cpu4 online for both arms when comparing placement rather than core count. (Idle threads that were never
 scheduled during a run report whatever cpu they last ran on, so a dormant worker
 pool may show 100 % on a single cpu — read residency for the busy threads.)
 
-## Pass rule (spec §4.4, fix round 2)
+## Pass rule
 
 A config passes when, over the sample window (first 3 samples after the config
 change are dropped):
@@ -170,7 +168,7 @@ a run that genuinely cannot keep up logs 200-800 drops with cpu pinned near
 100 %. A flat `drops == 0` would fail every healthy light core, so the bound is
 tied to the unconstrained `base` run's drop count instead.
 
-Why the worst-frame clause is baseline-relative too (fix round 2): some cores
+Why the worst-frame clause is baseline-relative too: some cores
 carry a periodic scene/display hitch — a single long frame of ~48-69 ms that
 recurs at **every** cap including the uncapped `base` run, while fps stays at
 target and cpu sits at only 60-80 %. That is a scene artifact (a ~63 fps vs
@@ -201,5 +199,4 @@ core), so a `cores2` config must not leave the device stuck on two cores.
 ## Results
 
 `results/<plat>/<TAG>-<id>.log` holds the raw driver output per run. The logs
-are git-ignored (`scripts/bench/results/**/*.log`); only `.gitkeep` and each
-platform's `SUMMARY.md` / `AFFINITY.md` write-ups are tracked.
+are git-ignored (`scripts/bench/results/**/*.log`); only `.gitkeep` is tracked.

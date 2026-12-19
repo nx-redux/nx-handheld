@@ -162,11 +162,6 @@ never emit that code; Menu long-press opens the OSD on all of them.
 
 ## Notes
 
-- **These SDL indices are inherited from upstream NextUI's Brick Pro support
-  (PR #766 and its `fix: L4 and R4 button mappings` follow-up) and have not yet
-  been confirmed on hardware here.** Everything else in the Brick Pro port was
-  verified against the stock `sd_recovery_tg4040_brick_pro_v1.1.1_20260717.img`
-  rootfs.
 - `/usr/trimui/bin/trimui_inputd` exists on the Brick Pro, so the tg5040 boot
   path (which starts the device's own stock input daemon by absolute path rather
   than vendoring one) works unchanged. Its turbo interface is the same
@@ -206,9 +201,9 @@ at once — the Settings app's own hint bar included (`PAD_reloadHintLabels`).
 |---|---|
 | Launcher, Settings, every NX pak, minarch (menus, core input, remap capture) | `workspace/all/common/api.c` `PAD_applyLayout()` after raw→logical translation; hint glyphs via `PAD_buttonLabel()` in `GFX_blitButton`/`GFX_getButtonWidth` (`workspace/all/common/button_layout.h`) |
 | DraStic (NDS.pak) | hooked libSDL2 reads `NX_BUTTON_LAYOUT` (exported by `launch.sh` via `$SYSTEM_PATH/bin/nx_button_layout.sh`) and, in the event thread, swaps the A/B and X/Y evdev codes in the keypad `input[]` table before the per-event compares, so the keyboard path (`code[]`, DraStic's menu / `controls_a`) follows. The hooked libSDL2 also swaps button indices `0↔1` and `2↔3` in its Linux joystick driver (`src/joystick/linux/SDL_sysjoystick.c`) under Xbox, because on tg5050 DraStic's only input path is SDL's native joystick (`controls_b`) — the hook's event thread does not read the pad there — so this is what makes the game (and its menu on tg5050) follow |
-| mupen64plus-next (N64.pak) | a minarch libretro core since the move off the standalone mupen64plus: handled by minarch like the other cores |
-| flycast (DC.pak) | a minarch libretro core since the move off standalone flycast: handled by minarch like the other cores. flycast's RetroPad mapping is positional (RetroPad B / bottom = DC A, A / right = B, Y / left = X, X / top = Y; Select = Coin on arcade), so the pak ships no binds |
-| PortMaster ports | `ports_launch.sh` copies `gamecontrollerdb_<layout>.txt`; the pak's own toggle is gone |
+| mupen64plus-next (N64.pak) | minarch libretro core: handled by minarch like the other cores |
+| flycast (DC.pak) | minarch libretro core: handled by minarch like the other cores. flycast's RetroPad mapping is positional (RetroPad B / bottom = DC A, A / right = B, Y / left = X, X / top = Y; Select = Coin on arcade), so the pak ships no binds |
+| PortMaster ports | `ports_launch.sh` copies `gamecontrollerdb_<layout>.txt` |
 | Files (NextCommander) | `launch.sh` sources the helper and, under Xbox, feeds NextCommander a `/tmp/files.cfg` = platform cfg + `key_open=0 key_parent=1 key_operation=2 key_system=3` (physical joystick indices; the binary's compiled defaults are Nintendo). The patched binary maps MENU to the *configured* system key so it keeps opening the system menu |
 | Stock OSD | `trimui_osdd.xbox` (see OSD.md) |
 

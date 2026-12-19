@@ -1,7 +1,6 @@
-// Per-device text sizes, tuned by eye page by page (the log and the reasons: .dev/TEXT_SIZES.md). Each entry is the
-// text's size in screen px on the Brick (3.2" 1024x768), the Brick Pro (3.95" 1024x768) and the Smart Pro family
-// (4.96" 1280x720), set on each device on its own; once the devices' values follow a pattern they can fold back into
-// the UI scale. Header-only and SDL-free: host-tested by tests/test_ui_scale.c.
+// Per-device text and layout sizes (current decisions: .dev/TEXT_SIZES.md). Each entry gives values for the Brick
+// (3.2" 1024x768), Brick Pro (3.95" 1024x768) and Smart Pro family (4.96" 1280x720). Header-only and SDL-free:
+// host-tested by tests/test_ui_scale.c.
 #ifndef UI_TEXT_SIZES_H
 #define UI_TEXT_SIZES_H
 
@@ -16,36 +15,28 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 																	: t.smartpro;
 }
 
-// Home Grid's name line: the name, and the reason under it on the Brick: 16 and 12 sp through NX_SP at each UI scale,
+// Home / Grid name line: the name, and the reason under it on the Brick: 16 and 12 sp through NX_SP at each UI scale,
 // on rows of 20 and 16 sp (home_grid.h HOMEGRID_NAME_ROW_SP)
 #define TEXT_HOME_NAME ((TextPx){41, 34, 31})
 #define TEXT_HOME_REASON ((TextPx){31, 26, 23})
-// The main menu's List layout (the Consoles, Collections and Tools tabs as a list): the rows' text, and their pitch (the
-// list fits as many as the pitch allows, each shrinking by up to 5%; the selection pill takes the row's height when
-// it is shorter than PILL_SIZE). The Brick: 48 on a 90 pitch, 6 rows (2026-10-07: 41 on 80, 7 rows of 76, tested and
-// reverted); the Brick Pro and Smart Pro keep the UI scale's (font.large, SCALE1(PILL_SIZE)).
+// Main menu and app List rows: text size (font.large) and pitch (SCALE1(PILL_SIZE)); lists fit as many rows as the
+// pitch allows (shrinking by up to 5%), with the selection pill matching row height when shorter than PILL_SIZE.
 #define TEXT_MENU_LIST ((TextPx){48, 40, 36})
 #define MENU_LIST_PITCH ((TextPx){90, 75, 68})
 // The frame's List rows' names, 20.15 sp through NX_SP at each UI scale
 #define TEXT_LIST_NAME ((TextPx){52, 43, 39})
 // The List's reason tag, 14.5 sp (the name's 0.8 x 0.9) through NX_SP
 #define TEXT_LIST_TAG ((TextPx){37, 31, 28})
-// The apps' main lists (a ListView in the large font: Settings' categories, the tools' menus): this many rows, at
-// TEXT_MENU_LIST, their height fitted between the page title and the hint bar (2026-10-07: 7 on the Brick tested with
-// the main menu's, reverted); 0 keeps the UI scale's (SCALE1(PILL_SIZE) rows, as many as fit).
+// App main lists (Settings categories, tool menus): row cap at TEXT_MENU_LIST; 0 fits as many SCALE1(PILL_SIZE) rows
+// as the body holds.
 #define MENU_LIST_ROWS ((TextPx){0, 0, 0})
-// The game lists' info line on its own row (the play time and achievements, shown where the hint bar's hints were
-// while they are hidden). Was font.small (36) on the Brick (2026-10-07: Home's stats' 33); the Brick Pro and Smart
-// Pro keep font.small (SCALE1(FONT_SMALL)).
+// Game Switcher List info line (play time and achievements, shown in the hint bar's row while button hints are hidden).
 #define TEXT_LIST_INFO ((TextPx){33, 28, 26})
-// The Consoles and Collections tabs' Grid: their columns across (0: as many as the tile shape fits): on the 4:3 panels
-// both take two across at one size, the selected column centred while it slides (GridLayout_computeFit). 0 also
-// shrinks the tiles by GRID_ROOT_SHRINK (gridview.c computeLayout)
+// Consoles and Collections Grid columns across (0: as many as the tile shape fits, shrunk by GRID_ROOT_SHRINK): on
+// 4:3 panels both take two across at one size with the selected column centred while sliding (GridLayout_computeFit).
 #define GRID_MENU_TABS_COLS ((TextPx){2, 2, 0})
-// Not a text size: the music player's Now Playing lyrics, the widest a lyric line gets as a fraction of the screen
-// width. 0 keeps the current and next line, one row each, truncated (the Brick: no room below). Otherwise a line longer
-// than that wraps onto more rows, and the lines after the current one fill the space down to the spectrum
-// (2026-10-08: 80% on the Brick Pro and Smart Pro).
+// Music Player Now Playing lyrics max width as a fraction of screen width; 0 keeps single-line truncated lyrics (Brick
+// has no vertical room below), otherwise lines wrap down to the spectrum.
 #define MUSIC_LYRICS_WRAP_W ((TextPx){0, 0.8f, 0.8f})
 
 #endif

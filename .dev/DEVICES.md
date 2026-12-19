@@ -33,8 +33,8 @@ Model string: `TRIMUI_MODEL` (e.g. `Trimui Brick Pro`).
   | Brick Pro (tg5040) | 3.95" 1024×768 | ~324 ppi | 2.5 (2.4375 by density; rounded up for whole-px sizes) |
   | Smart Pro / Smart Pro S | 4.96" 1280×720 | ~296 ppi | 2.25 |
 
-  The Brick Pro and Smart Pro values were seeded from density (3 × ppi / 400)
-  and tuned by eye on hardware (2026-10-07). Every scale is snapped to 1/16 (so a 128-unit
+  The Brick Pro and Smart Pro values are seeded from density (3 × ppi / 400)
+  and tuned by eye on hardware. Every scale is snapped to 1/16 (so a 128-unit
   sheet is whole pixels) and clamped to [1.5, 4].
 - **Tuning a device's scale on hardware:** add `uiscale_dev=<float>` to
   `/mnt/SDCARD/.userdata/shared/minuisettings.txt` and force-reboot so
@@ -126,27 +126,24 @@ Notes:
   (schedutil 408/408) before every pak, so pak scripts still see the 3-core
   boot policy. A relaunch after a pak finds the marker present and caps at its
   first frame.
-- **minarch paks can declare a CPU profile as data** (spec:
-  `docs/superpowers/specs/2026-09-20-minarch-cpu-profiles-design.md`):
+- **minarch paks can declare a CPU profile as data**:
   `default.cfg` may carry `minarch_cpu_min` / `minarch_cpu_max` (MHz); the in-app
   CPU Speed "Auto" applies that range (`PLAT_setCPUSpeedRange`: cpu0 on tg5040;
   every online policy on tg5050), or the full range when the pak ships none. No
-  shipped pak carries a profile any more — Auto is uncapped on every pak; the
+  shipped pak carries a profile — Auto is uncapped on every pak; the
   other presets stay user overrides. On
   tg5050 the Powersave / Normal / Performance presets pin every online cluster
   (the little cluster alone when the pak has taken cpu4 offline; values are
   rounded to that cluster's table, so Normal and Performance both land on 1416
   there); the launcher's menu speeds stay big-core only. The
   pak's `launch.sh` decides cores online (tg5050: `echo 0 > cpu4/online` for
-  cores measured full-speed on the little cluster). Bench results are in
-  `scripts/bench/results/<plat>/SUMMARY.md`.
+  cores full-speed on the little cluster).
   `Config_load` loads `default-<DEVICE>.cfg` **instead of** `default.cfg` when one
   exists (full replacement, not an overlay), so a key present
   only in `default.cfg` silently drops on any device that ships an override.
-- **minarch can also pin threads by role** (spec:
-  `docs/superpowers/specs/2026-09-20-minarch-thread-affinity-design.md`):
+- **minarch can also pin threads by role**:
   `default.cfg` may carry `minarch_cpu_affinity = none|big|little`. `none` is the
-  default and today's behaviour (including the legacy startup pin). `big` runs the
+  default. `big` runs the
   emulation main thread and every core-created thread on the device's **FAST** set
   and moves minarch's own helpers (frame prep, audio callback, CPU monitor,
   rewind, achievements sync, screenshot) plus the GPU driver threads to the
@@ -154,12 +151,10 @@ Notes:
   **tg5050** FAST = the online big cores cpu4-7 (a pak's `launch.sh` may online
   cpu5+ when the core uses them), SLOW = cpu0-1; **tg5040** FAST = cpu3, SLOW =
   cpu0-2 (isolation — the Brick is one homogeneous cluster). Applied before
-  `Core_init`, with a late `mali-` sweep 2 s after the first frame. Built and
-  measured: **PS.pak on tg5050 carries `minarch_cpu_affinity = big`** — its
-  `launch.sh` onlines cpu5 so both big cores serve `pcsxr-drc` and the render +
-  `mali-*` helpers land on cpu0-1, replacing the pak's old `taskset` launch script
-  (`scripts/bench/results/tg5050/AFFINITY.md` 2026-09-21). On tg5050, PSX, N64,
-  DC and DCX also carry `big`; every other pak ships `none`.
+  `Core_init`, with a late `mali-` sweep 2 s after the first frame. On tg5050,
+  PS, N64, DC, and DCX ship `minarch_cpu_affinity = big` (`PS.pak`'s `launch.sh`
+  also onlines cpu5 so both big cores serve `pcsxr-drc` while render + `mali-*`
+  helpers stay on cpu0-1); every other pak ships `none`.
 
 ## Firmware requirements
 
@@ -183,11 +178,11 @@ and warns via the show2 splash without blocking.
   uinput daemon. Event nodes and button codes are in
   [INPUT_MAPPING.md](INPUT_MAPPING.md).
 - **tg5040 runs the device's own stock `/usr/trimui/bin/trimui_inputd` by
-  absolute path.** A vendored inputd was shipped once (v1.2.0) and broke all
-  input on the Smart Pro — the three tg5040 devices have different input
-  wiring and the daemons are not interchangeable. Absolute-path launch also
-  defends against stale vendored binaries left on updated cards (updates never
-  delete files, and a bare-name PATH lookup would find them).
+  absolute path.** Never vendor a shared tg5040 `trimui_inputd`: the three
+  tg5040 devices have different input wiring and their daemons are not
+  interchangeable. Absolute-path launch also defends against stale binaries left
+  on updated cards (updates never delete files, and a bare-name PATH lookup
+  would find them).
 - **tg5050 keeps a vendored inputd** — the Smart Pro S Home button
   (`KEY_HOMEPAGE` 172) needs it for the instant OSD trigger.
 - The same not-interchangeable rule applies to `trimui_osdd`: every model's
