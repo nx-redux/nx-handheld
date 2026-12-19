@@ -537,8 +537,6 @@ static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	char reason[160];
 	const char* path = NULL;
 	tileText(&t, out->name, sizeof(out->name), reason, sizeof(reason), out->over, sizeof(out->over), &path);
-	if (!show_name)
-		out->name[0] = '\0';
 	if (t.kind == HOME_TILE_CONTINUE && !cont)
 		reason[0] = '\0'; // Pick a game: its card says it
 	if (!CFG_getHomeTitleConsole())
@@ -570,7 +568,7 @@ static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 		.path = path ? path : out->name,
 		.over = out->over,
 		.over_room = CFG_getHomeTitleConsole(), // the name stays put on the cards with no console
-		.name = out->name,
+		.name = show_name ? out->name : "",
 		.rows = &out->rows,
 		.name_dp = cg.row.text.name_dp,
 		.info_dp = cg.row.text.info_dp,

@@ -657,6 +657,19 @@ bool MenuTabs_bottomBar(void) {
 	return CFG_getButtonHints();
 }
 
+void MenuTabs_pushedTitleFlags(const char* path, bool* show_name, bool* show_count) {
+	bool is_console = path && prefixMatch(ROMS_PATH, path) && !exactMatch(ROMS_PATH, path);
+	bool is_tools = path && exactMatch(path, MenuTabs_path(MENU_TAB_TOOLS));
+	bool is_tab_no_count = path && (exactMatch(path, MenuTabs_path(MENU_TAB_CONSOLES)) ||
+									exactMatch(path, MenuTabs_path(MENU_TAB_COLLECTIONS)));
+	if (show_name)
+		*show_name = is_console ? CFG_getTitleConsole() : CFG_getTabName();
+	if (show_count)
+		*show_count = is_tab_no_count ? false
+					  : is_tools	  ? CFG_getTitlePageCount(TITLE_PAGE_TOOLS)
+									  : CFG_getTitlePageCount(TITLE_PAGE_GAMES);
+}
+
 bool MenuTabs_topRowKept(void) {
 	if (stack && stack->count == 1) {
 		if (MenuTabs_rowShown() || CFG_getTabName())
@@ -665,15 +678,9 @@ bool MenuTabs_topRowKept(void) {
 		return (cur == MENU_TAB_GAMES && CFG_getTitlePageCount(TITLE_PAGE_GAMES)) ||
 			   (cur == MENU_TAB_TOOLS && CFG_getTitlePageCount(TITLE_PAGE_TOOLS));
 	}
-	if (top && top->path && prefixMatch(ROMS_PATH, top->path) && !exactMatch(ROMS_PATH, top->path))
-		return CFG_getTitleConsole() || CFG_getTitlePageCount(TITLE_PAGE_GAMES);
-	if (top && top->path && exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_TOOLS)))
-		return CFG_getTabName() || CFG_getTitlePageCount(TITLE_PAGE_TOOLS);
-	if (top && top->path &&
-		(exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_CONSOLES)) ||
-		 exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_COLLECTIONS))))
-		return CFG_getTabName();
-	return CFG_getTabName() || CFG_getTitlePageCount(TITLE_PAGE_GAMES);
+	bool show_name = false, show_count = false;
+	MenuTabs_pushedTitleFlags(top ? top->path : NULL, &show_name, &show_count);
+	return show_name || show_count;
 }
 
 void MenuTabs_renderRow(SDL_Surface* screen, int ow) {

@@ -665,7 +665,7 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 
 		// Carry-over: a file without the per-page Layouts keys takes each from the single switch that covered it (a
 		// missing switch reads on). Once a per-page key is written it wins, and the switch no longer touches it.
-		// extraInfo and pagetitle keep their own meaning.
+		// extraInfo and pagetitle keep their stored values for round-trip.
 		for (int p = 0; p < INFO_PAGE_COUNT; p++) {
 			if (!seenInfoDetails[p])
 				settings.infoDetails[p] = settings.extraInfo;
@@ -1065,24 +1065,24 @@ void CFG_setTabName(bool show) {
 }
 
 bool CFG_getTitlePageName(TitlePage page) {
-	return (page >= 0 && page < TITLE_PAGE_COUNT) ? settings.titlePageName[page] : CFG_DEFAULT_TITLENAME;
+	return (unsigned)page < TITLE_PAGE_COUNT ? settings.titlePageName[page] : CFG_DEFAULT_TITLENAME;
 }
 
 void CFG_setTitlePageName(TitlePage page, bool show) {
-	if (page < 0 || page >= TITLE_PAGE_COUNT)
+	if ((unsigned)page >= TITLE_PAGE_COUNT)
 		return;
 	settings.titlePageName[page] = show;
 	CFG_sync();
 }
 
 bool CFG_getTitlePageCount(TitlePage page) {
-	if (page <= TITLE_PAGE_HOME || page >= TITLE_PAGE_COUNT)
+	if ((unsigned)page <= TITLE_PAGE_HOME || (unsigned)page >= TITLE_PAGE_COUNT)
 		return false;
 	return settings.titlePageCount[page];
 }
 
 void CFG_setTitlePageCount(TitlePage page, bool show) {
-	if (page <= TITLE_PAGE_HOME || page >= TITLE_PAGE_COUNT)
+	if ((unsigned)page <= TITLE_PAGE_HOME || (unsigned)page >= TITLE_PAGE_COUNT)
 		return;
 	settings.titlePageCount[page] = show;
 	CFG_sync();
@@ -1746,6 +1746,16 @@ void CFG_get(const char* key, char* value) {
 			return;
 		}
 	}
+	for (int p = 0; p < TITLE_PAGE_COUNT; p++) {
+		if (strcmp(key, title_page_name_keys[p]) == 0) {
+			sprintf(value, "%i", CFG_getTitlePageName((TitlePage)p));
+			return;
+		}
+		if (title_page_count_keys[p] && strcmp(key, title_page_count_keys[p]) == 0) {
+			sprintf(value, "%i", CFG_getTitlePageCount((TitlePage)p));
+			return;
+		}
+	}
 
 	if (strcmp(key, "font") == 0) {
 		sprintf(value, "%i", CFG_getFontId());
@@ -1849,24 +1859,6 @@ void CFG_get(const char* key, char* value) {
 		sprintf(value, "%i", CFG_getTabsShow());
 	} else if (strcmp(key, "tabName") == 0) {
 		sprintf(value, "%i", CFG_getTabName());
-	} else if (strcmp(key, "homeTitleName") == 0) {
-		sprintf(value, "%i", CFG_getTitlePageName(TITLE_PAGE_HOME));
-	} else if (strcmp(key, "titleName") == 0) {
-		sprintf(value, "%i", CFG_getTitleName());
-	} else if (strcmp(key, "titleCount") == 0) {
-		sprintf(value, "%i", CFG_getTitleCount());
-	} else if (strcmp(key, "consolesTitleName") == 0) {
-		sprintf(value, "%i", CFG_getTitlePageName(TITLE_PAGE_CONSOLES));
-	} else if (strcmp(key, "consolesTitleCount") == 0) {
-		sprintf(value, "%i", CFG_getTitlePageCount(TITLE_PAGE_CONSOLES));
-	} else if (strcmp(key, "collectionsTitleName") == 0) {
-		sprintf(value, "%i", CFG_getTitlePageName(TITLE_PAGE_COLLECTIONS));
-	} else if (strcmp(key, "collectionsTitleCount") == 0) {
-		sprintf(value, "%i", CFG_getTitlePageCount(TITLE_PAGE_COLLECTIONS));
-	} else if (strcmp(key, "toolsTitleName") == 0) {
-		sprintf(value, "%i", CFG_getTitlePageName(TITLE_PAGE_TOOLS));
-	} else if (strcmp(key, "toolsTitleCount") == 0) {
-		sprintf(value, "%i", CFG_getTitlePageCount(TITLE_PAGE_TOOLS));
 	} else if (strcmp(key, "homeStats") == 0) {
 		sprintf(value, "%i", CFG_getHomeStats());
 	} else if (strcmp(key, "homeGridArt") == 0) {

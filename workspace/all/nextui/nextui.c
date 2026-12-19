@@ -198,15 +198,8 @@ static SDL_Surface* cropBelowMenuBar(SDL_Surface* src, int bar_h) {
 // Tools > PAGE TITLE: Count for a pushed Tools tab; none for pushed Consoles/Collections). Both hidden leave "" (no
 // title).
 static const char* listTitle(char* out, size_t size, char* count, size_t count_size) {
-	bool is_console = top && top->path && prefixMatch(ROMS_PATH, top->path) && !exactMatch(ROMS_PATH, top->path);
-	bool is_tools = top && top->path && exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_TOOLS));
-	bool is_tab_no_count = top && top->path &&
-						   (exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_CONSOLES)) ||
-							exactMatch(top->path, (char*)MenuTabs_path(MENU_TAB_COLLECTIONS)));
-	bool show_name = is_console ? CFG_getTitleConsole() : CFG_getTabName();
-	bool show_count = is_tab_no_count ? false
-					  : is_tools	  ? CFG_getTitlePageCount(TITLE_PAGE_TOOLS)
-									  : CFG_getTitlePageCount(TITLE_PAGE_GAMES);
+	bool show_name = false, show_count = false;
+	MenuTabs_pushedTitleFlags(top ? top->path : NULL, &show_name, &show_count);
 	char* name = top->name;
 	trimSortingMeta(&name);
 	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count, show_name,

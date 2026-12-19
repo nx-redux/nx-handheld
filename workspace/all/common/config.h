@@ -136,7 +136,7 @@ enum {
 	BUTTON_LAYOUT_XBOX = 1,
 };
 
-// The pages with their own INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Achievements, Play time).
+// The pages with their own INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Details, Achievements, Play time).
 // Each page's toggles have their own keys in minuisettings.txt (CFG_getInfoDetails / CFG_getInfoAch / CFG_getInfoTime).
 typedef enum { INFO_PAGE_HOME,
 			   INFO_PAGE_GAMES, // the Games tab and every game list
@@ -641,7 +641,7 @@ void CFG_setGameListVAlign(int valign);
 // The game lists' three-value Orientation (MENU_ORIENT3_*, MenuStyle_fromOrient3): Horizontal keeps the stored side for
 // when the row stands on end again.
 void CFG_setGameListOrient3(int v);
-// The Home tab's layout (HOME_STYLE_*), Layouts > Home > Layout. An out-of-range value reads as Grid.
+// The Home tab's layout (HOME_STYLE_*), Layouts > Home > Layout. An out-of-range value reads as Minimal.
 int CFG_getHomeStyle(void);
 void CFG_setHomeStyle(int style);
 // Effective orientation: Vertical only while the tab or the game lists are Carousel; List and Grid always read

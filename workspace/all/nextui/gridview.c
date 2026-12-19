@@ -457,13 +457,15 @@ static void tileSpec(int i, float scale, TileSpec* t, char logo[MAX_PATH]) {
 static void warmLogos(int n, int sel, int tw, int th, float scale) {
 	static unsigned seen_serial, seen_gen;
 	static int seen_sel = -1, seen_n, seen_tw, seen_th;
+	static bool seen_no_count;
+	bool no_count = tabHeader() || !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES);
 	if (top->serial == seen_serial && MenuTabs_generation() == seen_gen && sel == seen_sel && n == seen_n &&
-		tw == seen_tw && th == seen_th)
+		tw == seen_tw && th == seen_th && no_count == seen_no_count)
 		return;
 	seen_serial = top->serial, seen_gen = MenuTabs_generation(), seen_sel = sel, seen_n = n, seen_tw = tw;
-	seen_th = th;
+	seen_th = th, seen_no_count = no_count;
 	int bw, bh;
-	if (tabHeader() || !CFG_getTitlePageCount(TITLE_PAGE_CONSOLES)) // as drawLogo decodes them: the whole box without a count line, else less it
+	if (no_count) // as drawLogo decodes them: the whole box without a count line, else less it
 		Tiles_logoBox(tw, th, scale, &bw, &bh);
 	else
 		Tiles_gridLogoBox(tw, th, scale, &bw, &bh);

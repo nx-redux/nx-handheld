@@ -88,8 +88,11 @@ bool MenuTabs_rowShown(void);
 // page), so a list keeps its room going in and out and when tabs come and go. Content that runs to the bottom edge
 // without a bar stops above it.
 bool MenuTabs_bottomBar(void);
-// The top bar's row holds something over the page: a page title (Layouts > Top row > Page title), or the tab row at
-// the root. Content keeps clear of it then; with neither, what reaches up shows under the status icons.
+// The top bar's row holds something over the page: the tab row at the root, a tab or list name, or a list's count.
+// Content keeps clear of it then; with none of them, what reaches up shows under the status icons.
 bool MenuTabs_topRowKept(void);
+// Pushed-list top-row title toggles for `path`: console game lists follow Games > Page title > Console, other pushed
+// lists follow Top row > Tab name; counts follow Tools/Games > Page title > Count (none for pushed Consoles/Collections).
+void MenuTabs_pushedTitleFlags(const char* path, bool* show_name, bool* show_count);
 
 #endif
