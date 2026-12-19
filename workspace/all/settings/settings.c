@@ -945,6 +945,19 @@ INFO_CALLBACKS(home_info, INFO_PAGE_HOME)
 INFO_CALLBACKS(games_info, INFO_PAGE_GAMES)
 INFO_CALLBACKS(switcher_info, INFO_PAGE_SWITCHER)
 
+#define INFO_DETAILS_CALLBACKS(_name, _page)                \
+	static int get_##_name##_details(void) {                \
+		return CFG_getInfoDetails(_page) ? 1 : 0;           \
+	}                                                       \
+	static void set_##_name##_details(int v) {              \
+		CFG_setInfoDetails(_page, v != 0);                  \
+	}                                                       \
+	static void reset_##_name##_details(void) {             \
+		CFG_setInfoDetails(_page, CFG_DEFAULT_INFODETAILS); \
+	}
+INFO_DETAILS_CALLBACKS(home_info, INFO_PAGE_HOME)
+INFO_DETAILS_CALLBACKS(games_info, INFO_PAGE_GAMES)
+
 /* Home layout */
 static int get_home_style(void) {
 	return CFG_getHomeStyle();
@@ -1533,7 +1546,7 @@ static void init_about_info(void) {
 
 #define MAX_APPEARANCE_ITEMS 28
 #define MAX_LAYOUTS_ITEMS 14	 // the root: 12 rows
-#define MAX_LAYOUTS_SUB_ITEMS 22 // a Layouts page's rows (the Home page has the most: 19)
+#define MAX_LAYOUTS_SUB_ITEMS 22 // a Layouts page's rows (the Home page has the most: 20)
 #define MAX_DISPLAY_ITEMS 8
 #define MAX_SYSTEM_ITEMS 28
 #define MAX_FN_ITEMS 20
@@ -2176,6 +2189,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	LAYOUTS_SHORT(layouts_home_items, "The selected game's console on Home.");
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Name", "The selected item's name on Home.", home_title_name);
 	LAYOUTS_LABEL(layouts_home_items, "Info");
+	LAYOUTS_SHOW_ROW(layouts_home_items, "Details", "A game's genre, year and publisher on Home.", home_info_details);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Achievements", "A game's achievements on Home.", home_info_ach);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Play time", "A game's play time on Home.", home_info_time);
 	LAYOUTS_SHOW_ROW(layouts_home_items, "Stats", "This month's play: the two cards on Grid and Carousel.",
@@ -2229,6 +2243,8 @@ static void build_menu_tree(const DeviceInfo* dev) {
 					 "The selection's place in its list, as in 3 / 15: the game lists and the Game Switcher.",
 					 title_count);
 	LAYOUTS_LABEL(layouts_games_items, "Info");
+	LAYOUTS_SHOW_ROW(layouts_games_items, "Details", "A game's genre, year and publisher in the game lists.",
+					 games_info_details);
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Achievements", "A game's achievements in the game lists.", games_info_ach);
 	LAYOUTS_SHOW_ROW(layouts_games_items, "Play time", "A game's play time in the game lists.", games_info_time);
 	init_page(&layouts_games_page, "Layouts | Games", layouts_games_items, idx, 0);

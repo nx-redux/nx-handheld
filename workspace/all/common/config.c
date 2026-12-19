@@ -28,6 +28,7 @@ static const char* menu_orient_keys[MENU_CAT_COUNT] = {
 	"menuOrientConsoles", "menuOrientCollections", "menuOrientTools"};
 
 // minuisettings.txt keys for the per-page INFO toggles, indexed by INFO_PAGE_*.
+static const char* info_details_keys[INFO_PAGE_COUNT] = {"homeInfoDetails", "gamesInfoDetails", "switcherInfoDetails"};
 static const char* info_ach_keys[INFO_PAGE_COUNT] = {"homeInfoAch", "gamesInfoAch", "switcherInfoAch"};
 static const char* info_time_keys[INFO_PAGE_COUNT] = {"homeInfoTime", "gamesInfoTime", "switcherInfoTime"};
 // minuisettings.txt keys for the per-page PAGE TITLE toggles, indexed by TITLE_PAGE_*.
@@ -122,6 +123,7 @@ void CFG_defaults(NextUISettings* cfg) {
 		.homeTitleConsole = CFG_DEFAULT_HOMETITLECONSOLE,
 		.homeShelf = {CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF, CFG_DEFAULT_HOMESHELF},
 		.unselectedArt = CFG_DEFAULT_UNSELECTEDART,
+		.infoDetails = {CFG_DEFAULT_INFODETAILS, CFG_DEFAULT_INFODETAILS, CFG_DEFAULT_INFODETAILS},
 		.infoAch = {CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH, CFG_DEFAULT_INFOACH},
 		.infoTime = {CFG_DEFAULT_INFOTIME, CFG_DEFAULT_INFOTIME, CFG_DEFAULT_INFOTIME},
 		.aResumes = CFG_DEFAULT_ARESUMES,
@@ -193,7 +195,8 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 		// The Layouts keys that carry over from an old key when the file lacks them (see after the loop).
 		bool seenTabsShow = false, seenTabName = false, seenHomeStats = false;
 		bool seenTitleName[TITLE_PAGE_COUNT] = {false}, seenTitleCount[TITLE_PAGE_COUNT] = {false};
-		bool seenInfoAch[INFO_PAGE_COUNT] = {false}, seenInfoTime[INFO_PAGE_COUNT] = {false};
+		bool seenInfoDetails[INFO_PAGE_COUNT] = {false}, seenInfoAch[INFO_PAGE_COUNT] = {false},
+			 seenInfoTime[INFO_PAGE_COUNT] = {false};
 		// The game lists' layout as stored (a Backdrop is kept as written) and the old Backdrop art, read only for the
 		// Carousel's Art type and Backdrop when the file lacks them.
 		bool seenGameListStyle = false, seenCarouselArt = false, seenGameListBackdrop = false;
@@ -497,6 +500,12 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 				bool matched = false;
 				for (int p = 0; p < INFO_PAGE_COUNT; p++) {
 					char fmt[48];
+					snprintf(fmt, sizeof(fmt), "%s=%%i", info_details_keys[p]);
+					if (sscanf(line, fmt, &temp_value) == 1) {
+						CFG_setInfoDetails((InfoPage)p, (bool)temp_value);
+						seenInfoDetails[p] = matched = true;
+						break;
+					}
 					snprintf(fmt, sizeof(fmt), "%s=%%i", info_ach_keys[p]);
 					if (sscanf(line, fmt, &temp_value) == 1) {
 						CFG_setInfoAch((InfoPage)p, (bool)temp_value);
@@ -658,6 +667,8 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 		// missing switch reads on). Once a per-page key is written it wins, and the switch no longer touches it.
 		// extraInfo and pagetitle keep their own meaning.
 		for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+			if (!seenInfoDetails[p])
+				settings.infoDetails[p] = settings.extraInfo;
 			if (!seenInfoAch[p])
 				settings.infoAch[p] = settings.extraInfo;
 			if (!seenInfoTime[p])
@@ -1152,6 +1163,17 @@ int CFG_getUnselectedArt(void) {
 void CFG_setUnselectedArt(int mode) {
 	settings.unselectedArt =
 		(mode < UNSELECTED_ART_ROW_FOCUS || mode >= UNSELECTED_ART_COUNT) ? CFG_DEFAULT_UNSELECTEDART : mode;
+	CFG_sync();
+}
+
+bool CFG_getInfoDetails(InfoPage page) {
+	return (unsigned)page < INFO_PAGE_COUNT ? settings.infoDetails[page] : CFG_DEFAULT_INFODETAILS;
+}
+
+void CFG_setInfoDetails(InfoPage page, bool show) {
+	if ((unsigned)page >= INFO_PAGE_COUNT)
+		return;
+	settings.infoDetails[page] = show;
 	CFG_sync();
 }
 
@@ -1711,6 +1733,10 @@ void CFG_get(const char* key, char* value) {
 		}
 	}
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		if (strcmp(key, info_details_keys[p]) == 0) {
+			sprintf(value, "%i", CFG_getInfoDetails((InfoPage)p));
+			return;
+		}
 		if (strcmp(key, info_ach_keys[p]) == 0) {
 			sprintf(value, "%i", CFG_getInfoAch((InfoPage)p));
 			return;
@@ -1987,6 +2013,7 @@ static int CFG_serialize(char* buf, size_t cap) {
 		EMIT("%s=%i\n", home_shelf_keys[i], settings.homeShelf[i]);
 	EMIT("unselectedArt=%i\n", settings.unselectedArt);
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		EMIT("%s=%i\n", info_details_keys[p], settings.infoDetails[p]);
 		EMIT("%s=%i\n", info_ach_keys[p], settings.infoAch[p]);
 		EMIT("%s=%i\n", info_time_keys[p], settings.infoTime[p]);
 	}
@@ -2269,6 +2296,7 @@ void CFG_print(void) {
 		printf("\t\"%s\": %i,\n", home_shelf_keys[i], settings.homeShelf[i]);
 	printf("\t\"unselectedArt\": %i,\n", settings.unselectedArt);
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		printf("\t\"%s\": %i,\n", info_details_keys[p], settings.infoDetails[p]);
 		printf("\t\"%s\": %i,\n", info_ach_keys[p], settings.infoAch[p]);
 		printf("\t\"%s\": %i,\n", info_time_keys[p], settings.infoTime[p]);
 	}

@@ -64,16 +64,17 @@ static void write_settings(const char* body) {
 static const char* new_keys[] = {"games=", "tabsShow=", "tabName=", "homeTitleName=", "titleName=", "titleCount=",
 								 "consolesTitleName=", "consolesTitleCount=", "collectionsTitleName=",
 								 "collectionsTitleCount=", "toolsTitleName=", "toolsTitleCount=",
-								 "homeInfoAch=", "homeInfoTime=", "homeStats=", "gamesInfoAch=",
-								 "gamesInfoTime=", "switcherInfoAch=", "switcherInfoTime=", "aResumes=",
-								 "gameListBackdrop=", "gameListTitleConsole=", "homeCarouselBackdrop=",
-								 "homeTitleConsole="};
+								 "homeInfoDetails=", "homeInfoAch=", "homeInfoTime=", "homeStats=",
+								 "gamesInfoDetails=", "gamesInfoAch=", "gamesInfoTime=", "switcherInfoDetails=",
+								 "switcherInfoAch=", "switcherInfoTime=", "aResumes=", "gameListBackdrop=",
+								 "gameListTitleConsole=", "homeCarouselBackdrop=", "homeTitleConsole="};
 #define NEW_KEY_COUNT ((int)(sizeof(new_keys) / sizeof(new_keys[0])))
 
-// Every INFO toggle (Achievements, Play time) on every page reads `want`.
+// Every INFO toggle (Details, Achievements, Play time) on every page reads `want`.
 static bool all_info(bool want) {
 	for (int p = 0; p < INFO_PAGE_COUNT; p++)
-		if (CFG_getInfoAch((InfoPage)p) != want || CFG_getInfoTime((InfoPage)p) != want)
+		if (CFG_getInfoDetails((InfoPage)p) != want || CFG_getInfoAch((InfoPage)p) != want ||
+			CFG_getInfoTime((InfoPage)p) != want)
 			return false;
 	return true;
 }
@@ -178,7 +179,9 @@ int main(void) {
 	write_settings("extraInfo=0\npagetitle=0\nbuttonhints=0\nhomeInfoTime=1\ntabsShow=1\n");
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getInfoTime(INFO_PAGE_HOME) && CFG_getTabsShow(), "written new keys win");
-	CHECK(!CFG_getInfoAch(INFO_PAGE_HOME) && !CFG_getInfoAch(INFO_PAGE_GAMES) && !CFG_getInfoTime(INFO_PAGE_GAMES) &&
+	CHECK(!CFG_getInfoDetails(INFO_PAGE_HOME) && !CFG_getInfoAch(INFO_PAGE_HOME) &&
+			  !CFG_getInfoDetails(INFO_PAGE_GAMES) && !CFG_getInfoAch(INFO_PAGE_GAMES) &&
+			  !CFG_getInfoTime(INFO_PAGE_GAMES) && !CFG_getInfoDetails(INFO_PAGE_SWITCHER) &&
 			  !CFG_getInfoAch(INFO_PAGE_SWITCHER) && !CFG_getInfoTime(INFO_PAGE_SWITCHER),
 		  "the other INFO toggles still follow extraInfo=0");
 	CHECK(!CFG_getHomeStats() && !CFG_getTitleName(), "Home stats and Games name still follow pagetitle=0");
@@ -229,6 +232,7 @@ int main(void) {
 	CFG_setHomeCarouselBackdrop(false);
 	CFG_setHomeTitleConsole(false);
 	for (int p = 0; p < INFO_PAGE_COUNT; p++) {
+		CFG_setInfoDetails((InfoPage)p, false);
 		CFG_setInfoAch((InfoPage)p, false);
 		CFG_setInfoTime((InfoPage)p, false);
 	}

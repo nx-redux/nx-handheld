@@ -137,7 +137,7 @@ enum {
 };
 
 // The pages with their own INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Achievements, Play time).
-// Each page's pair has its own keys in minuisettings.txt (CFG_getInfoAch / CFG_getInfoTime).
+// Each page's toggles have their own keys in minuisettings.txt (CFG_getInfoDetails / CFG_getInfoAch / CFG_getInfoTime).
 typedef enum { INFO_PAGE_HOME,
 			   INFO_PAGE_GAMES, // the Games tab and every game list
 			   INFO_PAGE_SWITCHER,
@@ -224,6 +224,7 @@ typedef struct
 	bool homeShelf[HOME_SHELF_COUNT];	   // per HOME_SHELF_*, the shelf shows on Home, every layout (Layouts > Home)
 	int unselectedArt;					   // UNSELECTED_ART_*: every Grid's and Carousel's unselected pictures
 										   // (Appearance > Unselected art)
+	bool infoDetails[INFO_PAGE_COUNT];	   // per page (InfoPage), the game details info (INFO: Details)
 	bool infoAch[INFO_PAGE_COUNT];		   // per page (InfoPage), the achievements info (INFO: Achievements)
 	bool infoTime[INFO_PAGE_COUNT];		   // per page (InfoPage), the play time info (INFO: Play time)
 	bool aResumes;						   // A on a game with a save state resumes it (System > A resumes)
@@ -374,6 +375,7 @@ typedef struct
 #define CFG_DEFAULT_HOMELISTART GAME_LIST_ART_SCREENSHOT
 #define CFG_DEFAULT_HOMESHELF true
 #define CFG_DEFAULT_UNSELECTEDART UNSELECTED_ART_ROW_FOCUS
+#define CFG_DEFAULT_INFODETAILS true
 #define CFG_DEFAULT_INFOACH true
 #define CFG_DEFAULT_INFOTIME true
 #define CFG_DEFAULT_ARESUMES true
@@ -562,8 +564,10 @@ void CFG_setHomeShelf(int shelf, bool show);
 // key unselectedArt=). An out-of-range value reads as Row focus.
 int CFG_getUnselectedArt(void);
 void CFG_setUnselectedArt(int mode);
-// A page's INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Achievements, Play time; keys homeInfoAch=,
-// homeInfoTime=, gamesInfoAch=, ...). A file without one takes extraInfo=.
+// A page's INFO toggles (Layouts > Home / Games / Game Switcher > INFO: Details, Achievements, Play time; keys
+// homeInfoDetails=, homeInfoAch=, homeInfoTime=, gamesInfoDetails=, ...). A file without one takes extraInfo=.
+bool CFG_getInfoDetails(InfoPage page);
+void CFG_setInfoDetails(InfoPage page, bool show);
 bool CFG_getInfoAch(InfoPage page);
 void CFG_setInfoAch(InfoPage page, bool show);
 bool CFG_getInfoTime(InfoPage page);
