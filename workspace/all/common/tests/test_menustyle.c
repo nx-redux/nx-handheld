@@ -14,7 +14,7 @@ static int loadGameList(int stored) {
 	return MenuStyle_gameList(MenuStyle_storeGameList(stored));
 }
 
-// Consoles and Collections start on Carousel, Tools on Grid.
+// Consoles start on Carousel, Collections on Minimal, Tools on Grid.
 static void unset_main_menu_defaults(void) {
 	assert(CFG_DEFAULT_MENUSTYLE == MENU_STYLE_CAROUSEL);
 	assert(CFG_DEFAULT_MENUSTYLE_FOR(MENU_CAT_CONSOLES) == MENU_STYLE_CAROUSEL);
@@ -152,7 +152,7 @@ static void valign_store_and_out_of_range(void) {
 		assert(MenuStyle_storeVAlign(bad[i]) == MENU_VALIGN_LEFT);
 }
 
-// Home layout: Grid by default and for anything out of range; the stored values are fixed.
+// Home layout: Minimal by default and for anything out of range; the stored values are fixed.
 static void home_style_store_and_out_of_range(void) {
 	assert(HOME_STYLE_GRID == 0 && HOME_STYLE_CAROUSEL == 1 && HOME_STYLE_LIST == 2 && HOME_STYLE_MINIMAL == 3 &&
 		   HOME_STYLE_COUNT == 4);

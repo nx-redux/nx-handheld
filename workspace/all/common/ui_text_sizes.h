@@ -19,10 +19,9 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 // on rows of 20 and 16 sp (home_grid.h HOMEGRID_NAME_ROW_SP)
 #define TEXT_HOME_NAME ((TextPx){41, 34, 31})
 #define TEXT_HOME_REASON ((TextPx){31, 26, 23})
-// Main menu and app List rows: text size (font.large) and pitch (SCALE1(PILL_SIZE)); lists fit as many rows as the
-// pitch allows (shrinking by up to 5%), with the selection pill matching row height when shorter than PILL_SIZE.
+// Main menu and app List rows: text size (font.large); lists fit as many SCALE1(PILL_SIZE) rows as the body holds
+// (shrinking by up to 5%), with the selection pill matching row height when shorter than PILL_SIZE.
 #define TEXT_MENU_LIST ((TextPx){48, 40, 36})
-#define MENU_LIST_PITCH ((TextPx){90, 75, 68})
 // The frame's List rows' names, 20.15 sp through NX_SP at each UI scale
 #define TEXT_LIST_NAME ((TextPx){52, 43, 39})
 // The List's reason tag, 14.5 sp (the name's 0.8 x 0.9) through NX_SP

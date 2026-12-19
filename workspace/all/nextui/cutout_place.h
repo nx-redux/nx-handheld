@@ -104,18 +104,17 @@ typedef enum {
 #define CUT_PAD_MAX_SHARE 0.6f // the selected console's pad, at most, of the body's width
 #define CUT_PAD_W_K 2.8f	   // a console's pad box, of its logo slot's height
 #define CUT_PAD_H_K 1.8f
-#define CUT_SMALL_CONSOLE 0.85f	   // the small screen's Consoles slot: at full size the pad crowds the tabs
-#define CUT_MENU_REACH 4.0f		   // steps out an item shows
-#define CUT_MENU_FIRST_ALPHA 0.35f // the first neighbour's opacity on Consoles and Collections
-#define CUT_MENU_FAR_ALPHA 0.2f	   // from two steps out
-#define CUT_COUNT_DP 14.0f		   // a count's text at full size
-#define CUT_COUNT_MIN_DP 11.0f	   // the least a count is drawn at under a scaled side item
-#define CUT_COUNT_UNDER_LOGO 8.0f  // a console's count under its logo as drawn, scaled with the item
-#define CUT_COUNT_UNDER_NAME 6.0f  // a collection's count under its name
-#define CUT_NAME_PAD 8.0f		   // a tool's or a collection's name, each side: "Achievements" fits the tool slot whole
-#define CUT_SLOT_TEXT_PAD 12.0f	   // a logo-less console's name, each side
-#define CUT_NAME_LINE 1.15f		   // a slot name's line step, of its size
-#define CUT_NAME_LINES 2
+#define CUT_SMALL_CONSOLE 0.85f			 // the small screen's Consoles slot: at full size the pad crowds the tabs
+#define CUT_MENU_REACH 4.0f				 // steps out an item shows
+#define CUT_MENU_FIRST_ALPHA 0.35f		 // the first neighbour's opacity on Consoles and Collections
+#define CUT_MENU_FAR_ALPHA 0.2f			 // from two steps out
+#define CUT_COUNT_DP 14.0f				 // a count's text at full size
+#define CUT_COUNT_MIN_DP 11.0f			 // the least a count is drawn at under a scaled side item
+#define CUT_COUNT_UNDER_LOGO 8.0f		 // a console's count under its logo as drawn, scaled with the item
+#define CUT_COUNT_UNDER_NAME 6.0f		 // a collection's count under its name
+#define CUT_NAME_PAD 8.0f				 // a tool's or a collection's name, each side: "Achievements" fits the tool slot whole
+#define CUT_SLOT_TEXT_PAD 12.0f			 // a logo-less console's name, each side
+#define CUT_NAME_LINE 1.15f				 // a slot name's line step, of its size
 #define CUT_LOGO_NAME_DP 24.0f			 // a logo-less console's name, x k
 #define CUT_TOOL_ICON_DP 60.0f			 // x k
 #define CUT_TOOL_ICON_GAP 12.0f			 // the icon to the name, x k

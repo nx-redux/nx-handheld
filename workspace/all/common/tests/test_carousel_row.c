@@ -6,7 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 
-// Line heights, dp: the caption font's line is 1.326 of its size (centred 18 / 14.4, left-anchored 16 / 14.4).
+// Synthetic line heights, dp: the caption font's line is 1.326 of its size.
 #define NH (18 * 1.326f)
 #define RH (14.4f * 1.326f)
 #define LNH (16 * 1.326f)

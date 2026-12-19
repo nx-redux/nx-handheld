@@ -252,9 +252,9 @@ static void nameLineText(char* name, size_t nsize, char* reason, size_t rsize, c
 
 static GridNameCache name_line, list_name;
 
-// The page title's parts as the game lists' name line shows them (Layouts > Top row > Page title; Games > PAGE TITLE:
-// Name, Count, Console): the place only on the Games tab's root (the top row shows it elsewhere), the console only on
-// the Games tab (its lists mix consoles).
+// The page title's parts as the game lists' name line shows them (Games > PAGE TITLE: Name, Count, Console): the place
+// only on the Games tab's root (the top row shows it elsewhere), the console only on the Games tab (its lists mix
+// consoles).
 typedef struct {
 	bool name, place, console;
 } ListNameParts;

@@ -68,7 +68,6 @@
 #include "list_window.h"
 #include "menustyle_model.h"
 #include "menutabs.h"
-#include "ui_menubar.h" // UI_statusWidth
 #include "minimal_draw.h"
 #include "recents.h"
 #include "rowview.h" // RowView_hasPicture

@@ -2,7 +2,7 @@
 #define HOMEART_H
 
 #include "sdl.h"
-#include "homeart_model.h" // HOMEART_DRAIN_LEVEL, HOMEART_GREY_LEVEL
+#include "homeart_model.h" // HOMEART_GREY_LEVEL
 #include "types.h"
 #include <stdbool.h>
 

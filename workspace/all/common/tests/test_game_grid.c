@@ -291,7 +291,7 @@ static void tools(void) {
 	tools_is(&SPS_TOOLS, 14, 4, 402.143f, 152.679f, 4, 0, 109.286f, 12.857f);
 	tools_is(&SPS_TOOLS, 30, 8, 157.857f, 152.679f, 4, 0, 109.286f, 12.857f);
 
-	// none: one column, no rows, Home's top
+	// none: empty grid keeps the Brick tools column count, zero rows, Home's top
 	GameGrid_computeTools(&BRICK_TOOLS, 0, &g);
 	assert(g.n == 0 && g.rows == 0 && g.across == 5 && near(g.b.top, 165.429f) && g.scroll_end == 0);
 	// the D-pad and the scroll are the game grid's on these tiles

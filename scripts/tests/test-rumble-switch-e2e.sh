@@ -14,8 +14,8 @@
 #   T6  the "Vibration strength" level (osdctl rumblestrength) defaults to
 #       Normal, round-trips, and clamps garbage back to Normal
 #
-# The in-game gate (VIB thread) and the shutdown-tap skip are covered by the
-# hands-on checks in .dev/DEV_CHECKLIST.md; this script proves the plumbing.
+# The in-game gate (VIB thread) and the shutdown-tap skip are checked by hand
+# on device; this script proves the plumbing.
 #
 # Usage: ANDROID_SERIAL=<serial> scripts/tests/test-rumble-switch-e2e.sh
 set -u
