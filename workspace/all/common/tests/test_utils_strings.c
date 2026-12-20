@@ -1,5 +1,5 @@
 // Host test for the string helpers in utils.c: replaceString, the shell
-// single-quote helpers, trimString, removeExtension and putInt. Built with
+// single-quote helpers, trimString, removeExtension, putInt and hide. Built with
 // AddressSanitizer by run_tests.sh; heap buffers are sized exactly so an
 // over-read or over-write fails loudly.
 #include "../utils.h"
@@ -173,6 +173,16 @@ static void test_write_file_atomic(void) {
 	assert(system(rm) == 0);
 }
 
+// ROM patch files (#358) stay out of the game lists, like dot files, .disabled files and map.txt; ROMs do not.
+static void test_hide(void) {
+	char* hidden[] = {".hidden.gba", "Game.gba.disabled", "map.txt", "Hack.ips", "Hack.IPS", "Hack.ups", "Hack.bps", "Hack.xdelta"};
+	for (size_t i = 0; i < sizeof(hidden) / sizeof(hidden[0]); i++)
+		assert(hide(hidden[i]));
+	char* shown[] = {"Game.gba", "Game.sfc", "Game (Disc 1).cue", "Game.m3u", "ips.gba", "Game.zip"};
+	for (size_t i = 0; i < sizeof(shown) / sizeof(shown[0]); i++)
+		assert(!hide(shown[i]));
+}
+
 int main(void) {
 	test_replace_string();
 	test_escape_single_quotes();
@@ -181,6 +191,7 @@ int main(void) {
 	test_remove_extension();
 	test_put_int();
 	test_write_file_atomic();
+	test_hide();
 	printf("test_utils_strings: OK\n");
 	return 0;
 }
