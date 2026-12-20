@@ -1,6 +1,8 @@
-// Host test for RAT_firstLocked: "Next" follows the server's list order, not the achievement ID.
-// cc -I workspace/all/ratools workspace/all/ratools/tests/test_display_order.c \
-//    -o /tmp/test_display_order && /tmp/test_display_order
+/*
+ * Host test for RAT_firstLocked: "Next" follows the server's list order, not the achievement ID.
+ * cc -I workspace/all/ratools workspace/all/ratools/tests/test_display_order.c \
+ *    -o /tmp/test_display_order && /tmp/test_display_order
+ */
 #include <stdio.h>
 #include <string.h>
 #include "ratools_data.h"

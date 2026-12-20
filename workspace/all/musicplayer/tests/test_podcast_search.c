@@ -1,12 +1,14 @@
-// Host-compiled unit test for the iTunes / Apple charts JSON handling in
-// podcast_search.c, with the network fetch stubbed to serve canned bodies:
-// premium and feedless results dropped, artwork upscaled, caps, lookup
-// fallbacks and the charts premium filter.
-// Build & run (from workspace/all/musicplayer; api.h needs the SDL2 headers
-// only, nothing links SDL):
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DUSE_SDL2 -I. -I../common -I../include \
-//      -I../../tg5040/platform -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
-//      podcast_search.c ../include/parson/parson.c tests/test_podcast_search.c -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for the iTunes / Apple charts JSON handling in
+ * podcast_search.c, with the network fetch stubbed to serve canned bodies:
+ * premium and feedless results dropped, artwork upscaled, caps, lookup
+ * fallbacks and the charts premium filter.
+ * Build & run (from workspace/all/musicplayer; api.h needs the SDL2 headers
+ * only, nothing links SDL):
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DUSE_SDL2 -I. -I../common -I../include \
+ *      -I../../tg5040/platform -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
+ *      podcast_search.c ../include/parson/parson.c tests/test_podcast_search.c -o /tmp/t && /tmp/t
+ */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

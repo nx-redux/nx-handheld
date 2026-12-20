@@ -107,6 +107,12 @@ EntryNamesRun EntryNames_runInfo(Array* entries, int i, int j) {
 	return run;
 }
 
+// "<label> (<tag>)" into out (n bytes): display text, cut to fit.
+static void taggedLabel(char* out, size_t n, const char* label, const char* tag) {
+	int len = snprintf(out, n, "%s (%s)", label, tag);
+	(void)len; // cut short is fine for a label
+}
+
 // "<name> (<tag>)": a per-core copy of one rom
 static void uniqueName(Entry* entry, char* out_name) {
 	char* slash = strrchr(entry->path, '/');
@@ -114,7 +120,7 @@ static void uniqueName(Entry* entry, char* out_name) {
 		return;
 	char emu_tag[MAX_PATH];
 	getEmuName(entry->path, emu_tag);
-	snprintf(out_name, MAX_PATH, "%s (%s)", entry->name, emu_tag);
+	taggedLabel(out_name, MAX_PATH, entry->name, emu_tag);
 }
 
 void EntryNames_labelRun(Array* entries, int i, int j, EntryNamesRun run) {
@@ -132,7 +138,7 @@ void EntryNames_labelRun(Array* entries, int i, int j, EntryNamesRun run) {
 			if (run.tags_differ) {
 				char tag[MAX_PATH];
 				getEmuName(e->path, tag);
-				snprintf(buf, sizeof(buf), "%s (%s)", label, tag);
+				taggedLabel(buf, sizeof(buf), label, tag);
 			} else {
 				snprintf(buf, sizeof(buf), "%s", label);
 			}

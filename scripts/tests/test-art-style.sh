@@ -31,7 +31,8 @@ CFLAGS=(-std=gnu99 -O1 -DUSE_SDL2 -DPLATFORM=\"tg5040\" -DHOSTTEST_SDCARD=\"$TMP
 cc "${CFLAGS[@]}" -w -c -o "$TMP/utils.o" "workspace/all/common/utils.c"
 
 echo "== art path resolution =="
-cc "${CFLAGS[@]}" -Wall -Wextra -Werror -c -o "$TMP/path_test.o" \
+# -Wno-format-truncation: GCC flags the test's own /tmp path snprintfs, which cannot overflow
+cc "${CFLAGS[@]}" -Wall -Wextra -Werror -Wno-format-truncation -c -o "$TMP/path_test.o" \
     scripts/tests/artstyle/art_path_test.c
 cc -o "$TMP/art_path_test" "$TMP"/utils.o "$TMP/path_test.o"
 mkdir -p "$TMP/rom"

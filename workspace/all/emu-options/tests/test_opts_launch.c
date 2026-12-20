@@ -1,10 +1,12 @@
-// Host-side tests for opts_launch.c (the --launch flat page's row collector).
-// Build+run:
-//   cd workspace/all/emu-options/tests && mkdir -p build && \
-//   cc -std=gnu99 -Wall -o build/test_opts_launch test_opts_launch.c \
-//      ../opts_launch.c ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
-//      -I.. -I../../common && \
-//   ./build/test_opts_launch
+/*
+ * Host-side tests for opts_launch.c (the --launch flat page's row collector).
+ * Build+run:
+ *   cd workspace/all/emu-options/tests && mkdir -p build && \
+ *   cc -std=gnu99 -Wall -o build/test_opts_launch test_opts_launch.c \
+ *      ../opts_launch.c ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
+ *      -I.. -I../../common && \
+ *   ./build/test_opts_launch
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

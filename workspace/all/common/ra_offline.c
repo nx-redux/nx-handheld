@@ -84,15 +84,16 @@ void RA_Offline_init(const char* root_dir, const char* card_root) {
 		ra_card[--clen] = '\0';
 	char p[RA_OFFLINE_MAX_PATH];
 	mkdir(ra_root, 0755);
-	snprintf(p, sizeof(p), "%s/cache", ra_root);
-	mkdir(p, 0755);
+	// a path that does not fit is skipped rather than made cut short
+	if (snprintf(p, sizeof(p), "%s/cache", ra_root) < (int)sizeof(p))
+		mkdir(p, 0755);
 	mkdir(ra_games, 0755);
-	snprintf(p, sizeof(p), "%s/cache/badges", ra_root);
-	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/cache/sessions", ra_root);
-	mkdir(p, 0755);
-	snprintf(p, sizeof(p), "%s/pending", ra_root);
-	mkdir(p, 0755);
+	if (snprintf(p, sizeof(p), "%s/cache/badges", ra_root) < (int)sizeof(p))
+		mkdir(p, 0755);
+	if (snprintf(p, sizeof(p), "%s/cache/sessions", ra_root) < (int)sizeof(p))
+		mkdir(p, 0755);
+	if (snprintf(p, sizeof(p), "%s/pending", ra_root) < (int)sizeof(p))
+		mkdir(p, 0755);
 	ra_mode = RA_NET_ONLINE;
 	ra_current_hash[0] = '\0';
 }
@@ -201,7 +202,8 @@ void RA_Offline_cacheResponse(const char* post_data, const char* body, size_t bo
 		return;
 
 	char path[RA_OFFLINE_MAX_PATH];
-	snprintf(path, sizeof(path), "%s/%s", ra_root, relpath);
+	if (snprintf(path, sizeof(path), "%s/%s", ra_root, relpath) >= (int)sizeof(path))
+		return;
 
 	// ensure the per-game directory exists (games/<hash>/)
 	char* last_slash = strrchr(path, '/');
@@ -225,7 +227,8 @@ bool RA_Offline_readCacheFile(const char* relpath, char** out_body, size_t* out_
 	if (!ra_root[0] || !relpath || !out_body)
 		return false;
 	char path[RA_OFFLINE_MAX_PATH];
-	snprintf(path, sizeof(path), "%s/%s", ra_root, relpath);
+	if (snprintf(path, sizeof(path), "%s/%s", ra_root, relpath) >= (int)sizeof(path))
+		return false;
 	return RA_File_read(path, RA_OFFLINE_MAX_FILE, out_body, out_len);
 }
 
@@ -233,7 +236,8 @@ bool RA_Offline_hasLoginCache(void) {
 	if (!ra_root[0])
 		return false;
 	char path[RA_OFFLINE_MAX_PATH];
-	snprintf(path, sizeof(path), "%s/cache/login.json", ra_root);
+	if (snprintf(path, sizeof(path), "%s/cache/login.json", ra_root) >= (int)sizeof(path))
+		return false;
 	struct stat st;
 	return stat(path, &st) == 0 && st.st_size > 0;
 }
@@ -247,7 +251,8 @@ void RA_Offline_setGameRomPath(const char* game_hash, const char* rom_path) {
 		return;
 
 	char dir[RA_OFFLINE_MAX_PATH];
-	snprintf(dir, sizeof(dir), "%s/%s", ra_games, game_hash);
+	if (snprintf(dir, sizeof(dir), "%s/%s", ra_games, game_hash) >= (int)sizeof(dir))
+		return;
 	mkdir(dir, 0755);
 
 	// a path on the card is stored relative to it ("Roms/GBA/x.gba")
@@ -559,8 +564,8 @@ void RA_Offline_updateCachedScores(uint32_t score, uint32_t softcore_score) {
 
 	if (s1 || s2) {
 		char path[RA_OFFLINE_MAX_PATH];
-		snprintf(path, sizeof(path), "%s/cache/login.json", ra_root);
-		RA_File_writeAtomic(path, final_body, strlen(final_body));
+		if (snprintf(path, sizeof(path), "%s/cache/login.json", ra_root) < (int)sizeof(path))
+			RA_File_writeAtomic(path, final_body, strlen(final_body));
 	}
 
 	free(s1);

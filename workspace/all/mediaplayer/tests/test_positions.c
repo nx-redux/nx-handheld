@@ -1,7 +1,9 @@
-// Host-compiled unit test for positions.c (no device toolchain needed).
-// Build & run:
-//   cc -DPOSITIONS_DIR='"/tmp/pos-test"' -DPOSITIONS_FILE='"/tmp/pos-test/positions.cfg"' \
-//      positions.c tests/test_positions.c -o /tmp/test_positions && /tmp/test_positions
+/*
+ * Host-compiled unit test for positions.c (no device toolchain needed).
+ * Build & run:
+ *   cc -DPOSITIONS_DIR='"/tmp/pos-test"' -DPOSITIONS_FILE='"/tmp/pos-test/positions.cfg"' \
+ *      positions.c tests/test_positions.c -o /tmp/test_positions && /tmp/test_positions
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

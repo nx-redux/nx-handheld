@@ -92,12 +92,14 @@ int M3U_parseFile(const char* path, CuratedTVChannel** out, const char* country_
 		if (strncmp(line, "#EXTINF", 7) == 0) {
 			memset(&cur, 0, sizeof(cur));
 			char buf[512];
-			if (extinf_attr(line, "tvg-logo", buf, sizeof(buf)))
-				snprintf(cur.logo, IPTV_MAX_LOGO, "%s", buf);
+			// A logo URL cut short would point elsewhere: one that does not fit is left out.
+			if (extinf_attr(line, "tvg-logo", buf, sizeof(buf)) && strlen(buf) < sizeof(cur.logo))
+				memcpy(cur.logo, buf, strlen(buf) + 1);
+			// Display text: cut to fit.
 			if (extinf_attr(line, "group-title", buf, sizeof(buf)))
-				snprintf(cur.category, IPTV_MAX_GROUP, "%s", buf);
+				snprintf(cur.category, sizeof(cur.category), "%.*s", (int)sizeof(cur.category) - 1, buf);
 			extinf_name(line, buf, sizeof(buf));
-			snprintf(cur.name, IPTV_MAX_NAME, "%s", buf);
+			snprintf(cur.name, sizeof(cur.name), "%.*s", (int)sizeof(cur.name) - 1, buf);
 			snprintf(cur.country_code, sizeof(cur.country_code), "%s", country_code ? country_code : "");
 			have_meta = true;
 		} else if (line[0] == '#') {
@@ -108,9 +110,12 @@ int M3U_parseFile(const char* path, CuratedTVChannel** out, const char* country_
 				continue; // blank
 			if (!have_meta)
 				continue; // URL with no preceding #EXTINF
-			snprintf(cur.url, IPTV_MAX_URL, "%s", line);
-			channels[count++] = cur;
 			have_meta = false;
+			size_t url_len = strlen(line);
+			if (url_len >= sizeof(cur.url))
+				continue; // a URL cut short would not play: drop the channel
+			memcpy(cur.url, line, url_len + 1);
+			channels[count++] = cur;
 		}
 	}
 

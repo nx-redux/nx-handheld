@@ -1,7 +1,9 @@
-// Host test for ma_archive_cache.c: per-archive extraction folders (issue #222).
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I workspace/all/minarch \
-//      workspace/all/minarch/ma_archive_cache.c workspace/all/minarch/tests/test_archive_cache.c \
-//      -o /tmp/test_archive_cache && /tmp/test_archive_cache
+/*
+ * Host test for ma_archive_cache.c: per-archive extraction folders (issue #222).
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I workspace/all/minarch \
+ *      workspace/all/minarch/ma_archive_cache.c workspace/all/minarch/tests/test_archive_cache.c \
+ *      -o /tmp/test_archive_cache && /tmp/test_archive_cache
+ */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

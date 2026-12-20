@@ -341,16 +341,20 @@ int M3U_loadTracks(const char* m3u_path, PlaylistTrack* tracks, int max, int* co
 		}
 
 		PlaylistTrack* track = &tracks[*count];
-		snprintf(track->path, sizeof(track->path), "%s", line);
+		// a path cut short would name another file: one that does not fit is left out
+		if (snprintf(track->path, sizeof(track->path), "%s", line) >= (int)sizeof(track->path)) {
+			last_extinf_name[0] = '\0';
+			continue;
+		}
 
 		// Use EXTINF name if available, otherwise extract from filename
 		if (last_extinf_name[0]) {
-			snprintf(track->name, sizeof(track->name), "%s", last_extinf_name);
+			snprintf(track->name, sizeof(track->name), "%.*s", (int)sizeof(track->name) - 1, last_extinf_name);
 		} else {
 			// Extract filename from path
 			const char* slash = strrchr(line, '/');
 			const char* fname = slash ? slash + 1 : line;
-			snprintf(track->name, sizeof(track->name), "%s", fname);
+			snprintf(track->name, sizeof(track->name), "%.*s", (int)sizeof(track->name) - 1, fname);
 		}
 
 		track->format = MusicFormat_detect(line);

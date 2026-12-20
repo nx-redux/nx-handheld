@@ -1,8 +1,10 @@
-// Host test for ma_save_paths.c: state slot paths and the netplay save mode.
-//   cc -std=gnu99 -Wall -Werror -I workspace/all/minarch -I workspace/all/common \
-//      -I workspace/tg5040/platform -DPLATFORM=\"tg5040\" \
-//      workspace/all/minarch/ma_save_paths.c workspace/all/minarch/tests/test_save_paths.c \
-//      -o /tmp/test_save_paths && /tmp/test_save_paths
+/*
+ * Host test for ma_save_paths.c: state slot paths and the netplay save mode.
+ *   cc -std=gnu99 -Wall -Werror -I workspace/all/minarch -I workspace/all/common \
+ *      -I workspace/tg5040/platform -DPLATFORM=\"tg5040\" \
+ *      workspace/all/minarch/ma_save_paths.c workspace/all/minarch/tests/test_save_paths.c \
+ *      -o /tmp/test_save_paths && /tmp/test_save_paths
+ */
 #include <stdio.h>
 #include <string.h>
 #include "config.h"

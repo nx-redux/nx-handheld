@@ -1,13 +1,15 @@
-// Host-compiled unit test for show2.cpp: color/int argument parsing and the
-// daemon FIFO reader (a command split across two reads is applied once, the
-// last line without a newline still counts). show2.cpp is included whole with
-// main renamed and its private members opened up; SDL is linked but never
-// initialised. Uses the real FIFO path /tmp/show2.fifo, so don't run it while
-// a host show2 daemon is up.
-// Build & run (from workspace/all/show2; no -fsanitize=address: Homebrew's
-// sdl2-compat fails to load SDL3 under ASan and blocks on an error dialog):
-//   c++ -std=c++17 -Wall -Werror -g $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
-//      tests/test_show2.cpp $(sdl2-config --libs) -lSDL2_image -lSDL2_ttf -lpthread -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for show2.cpp: color/int argument parsing and the
+ * daemon FIFO reader (a command split across two reads is applied once, the
+ * last line without a newline still counts). show2.cpp is included whole with
+ * main renamed and its private members opened up; SDL is linked but never
+ * initialised. Uses the real FIFO path /tmp/show2.fifo, so don't run it while
+ * a host show2 daemon is up.
+ * Build & run (from workspace/all/show2; no -fsanitize=address: Homebrew's
+ * sdl2-compat fails to load SDL3 under ASan and blocks on an error dialog):
+ *   c++ -std=c++17 -Wall -Werror -g $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
+ *      tests/test_show2.cpp $(sdl2-config --libs) -lSDL2_image -lSDL2_ttf -lpthread -o /tmp/t && /tmp/t
+ */
 #include <atomic>
 #include <cassert>
 #include <cerrno>

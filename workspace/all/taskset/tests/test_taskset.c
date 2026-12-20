@@ -1,10 +1,12 @@
-// Host-compiled unit test for taskset.c's CPU list / hex mask parsing and
-// its argument checks (the paths that return before any affinity call).
-// taskset.c is included whole with main renamed. On macOS the glibc
-// cpu_set_t API comes from the clangd shim in scripts/clangd/include.
-// Build & run (from workspace/all/taskset):
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I../../../scripts/clangd/include \
-//      tests/test_taskset.c -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for taskset.c's CPU list / hex mask parsing and
+ * its argument checks (the paths that return before any affinity call).
+ * taskset.c is included whole with main renamed. On macOS the glibc
+ * cpu_set_t API comes from the clangd shim in scripts/clangd/include.
+ * Build & run (from workspace/all/taskset):
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I../../../scripts/clangd/include \
+ *      tests/test_taskset.c -o /tmp/t && /tmp/t
+ */
 #define main taskset_main
 #include "../taskset.c"
 #undef main

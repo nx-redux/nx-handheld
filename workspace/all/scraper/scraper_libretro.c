@@ -279,7 +279,7 @@ int Libretro_candidates(const char* filename, const char* rom_path, bool folder_
 		if (slash) {
 			*slash = '\0';
 			char* prev = strrchr(tmp, '/');
-			snprintf(first, sizeof(first), "%s", prev ? prev + 1 : tmp);
+			snprintf(first, sizeof(first), "%.*s", (int)sizeof(first) - 1, prev ? prev + 1 : tmp);
 		}
 	}
 	if (!first[0] && filename) {
@@ -305,7 +305,7 @@ int Libretro_candidates(const char* filename, const char* rom_path, bool folder_
 	}
 	if ((folder_game || is_m3u) && bare[0] && !hasDiscTag(bare)) {
 		char disc1[256];
-		snprintf(disc1, sizeof(disc1), "%s (Disc 1)", bare);
+		snprintf(disc1, sizeof(disc1), "%.*s (Disc 1)", (int)sizeof(disc1) - (int)sizeof(" (Disc 1)"), bare);
 		addCandidate(out, &count, disc1);
 	}
 	return count;
