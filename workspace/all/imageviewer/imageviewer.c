@@ -12,7 +12,9 @@
 #include "iv_browser.h"
 #include "iv_fileops.h"
 #include "iv_loader.h"
+#include "iv_picker.h"
 #include "iv_viewer.h"
+#include "shot_link.h"
 #include "ui_buttonhintbar.h"
 #include "ui_confirmdialog.h"
 #include "ui_contextmenu.h"
@@ -30,9 +32,11 @@
 
 #define IV_CTX_RENAME 1
 #define IV_CTX_DELETE 2
+#define IV_CTX_GAMEART 3
 
 typedef enum { SCREEN_BROWSER,
-			   SCREEN_VIEWER } AppScreen;
+			   SCREEN_VIEWER,
+			   SCREEN_PICKER } AppScreen;
 
 static volatile sig_atomic_t quit = false;
 static SDL_Surface* screen;
@@ -223,6 +227,8 @@ static void handle_ctx_rename(ImageEntry* e) {
 	free(newname);
 
 	if (ok) {
+		if (!e->is_dir)
+			ShotLink_rename(e->path, out_path); // the game the screenshot came from goes with it
 		char path_copy[512];
 		snprintf(path_copy, sizeof(path_copy), "%s", browser.current_path);
 		load_image_directory(path_copy);
@@ -260,6 +266,8 @@ static void handle_ctx_delete(ImageEntry* e, int target_index) {
 
 	bool ok = e->is_dir ? IvFileops_deleteTree(e->path) : IvFileops_deleteFile(e->path);
 	if (ok) {
+		if (!e->is_dir)
+			ShotLink_remove(e->path);
 		char path_copy[512];
 		snprintf(path_copy, sizeof(path_copy), "%s", browser.current_path);
 		load_image_directory(path_copy);
@@ -286,6 +294,7 @@ int main(int argc, char* argv[]) {
 	PWR_init();
 	UI_loadIconPair(ICON_FOLDER, &icon_folder, &icon_folder_inv);
 	UI_loadIconPair(ICON_IMAGE, &icon_image, &icon_image_inv);
+	IvPicker_setFolderIcons(icon_folder, icon_folder_inv);
 	UI_initEmptyIcon();
 
 	pane_x = (int)(screen->w * 0.58);
@@ -316,7 +325,15 @@ int main(int argc, char* argv[]) {
 				if (cmr.action == CONTEXTMENU_SELECTED) {
 					if (ctx_target_index >= 0 && ctx_target_index < browser.entry_count) {
 						ImageEntry* e = &browser.entries[ctx_target_index];
-						if (cmr.id == IV_CTX_RENAME)
+						if (cmr.id == IV_CTX_GAMEART) {
+							const char* msg;
+							if (IvPicker_open(e->path, &msg)) {
+								app_screen = SCREEN_PICKER;
+							} else {
+								snprintf(browser_toast, sizeof(browser_toast), "%s", msg);
+								browser_toast_time = SDL_GetTicks();
+							}
+						} else if (cmr.id == IV_CTX_RENAME)
 							handle_ctx_rename(e);
 						else if (cmr.id == IV_CTX_DELETE)
 							handle_ctx_delete(e, ctx_target_index);
@@ -369,12 +386,17 @@ int main(int argc, char* argv[]) {
 					if (act.index >= 0 && act.index < browser.entry_count &&
 						strcmp(browser.entries[act.index].name, "..") != 0) {
 						ctx_target_index = act.index;
-						ContextMenuItem items[2] = {0}; // header false
-						snprintf(items[0].label, sizeof(items[0].label), "Rename");
-						items[0].id = IV_CTX_RENAME;
-						snprintf(items[1].label, sizeof(items[1].label), "Delete");
-						items[1].id = IV_CTX_DELETE;
-						ContextMenu_open(items, 2);
+						ContextMenuItem items[3] = {0}; // header false
+						int n = 0;
+						if (!browser.entries[act.index].is_dir) {
+							snprintf(items[n].label, sizeof(items[n].label), "Use as Game Art");
+							items[n++].id = IV_CTX_GAMEART;
+						}
+						snprintf(items[n].label, sizeof(items[n].label), "Rename");
+						items[n++].id = IV_CTX_RENAME;
+						snprintf(items[n].label, sizeof(items[n].label), "Delete");
+						items[n++].id = IV_CTX_DELETE;
+						ContextMenu_open(items, n);
 						GFX_clearLayers(LAYER_SCROLLTEXT);
 						dirty = true;
 					}
@@ -452,6 +474,19 @@ int main(int argc, char* argv[]) {
 				// layer.
 				UI_tickToast(browser_toast, browser_toast_time, &dirty);
 			}
+		} else if (app_screen == SCREEN_PICKER) {
+			const char* msg;
+			if (IvPicker_update(screen, &dirty, &msg) == IV_PICKER_DONE) {
+				IvPicker_close();
+				app_screen = SCREEN_BROWSER;
+				dirty = true;
+			}
+			if (msg[0]) {
+				snprintf(browser_toast, sizeof(browser_toast), "%s", msg);
+				browser_toast_time = SDL_GetTicks();
+				dirty = true;
+			}
+			UI_tickToast(browser_toast, browser_toast_time, &dirty);
 		} else { // SCREEN_VIEWER
 			IvViewerStatus st = IvViewer_update(screen, &dirty);
 			if (st != IV_VIEWER_CONTINUE) {
@@ -478,24 +513,33 @@ int main(int argc, char* argv[]) {
 
 		PWR_update(&dirty, &show_setting, NULL, NULL);
 
-		if (dirty || (app_screen == SCREEN_BROWSER
-						  ? (UI_listViewBusy(&browser_view) || ContextMenu_isOpen())
-						  : IvViewer_busy())) {
-			if (app_screen == SCREEN_BROWSER)
+		bool busy = app_screen == SCREEN_BROWSER  ? (UI_listViewBusy(&browser_view) || ContextMenu_isOpen())
+					: app_screen == SCREEN_PICKER ? IvPicker_busy()
+												  : IvViewer_busy();
+		if (dirty || busy) {
+			if (app_screen == SCREEN_BROWSER) {
 				render_browser();
-			else
+			} else if (app_screen == SCREEN_PICKER) {
+				IvPicker_render(screen);
+				UI_renderToast(screen, browser_toast, browser_toast_time);
+			} else {
 				IvViewer_render(screen);
+			}
 			GFX_flip(screen);
 			dirty = false;
 		} else {
 			if (app_screen == SCREEN_BROWSER)
 				UI_listViewTickIdle(&browser_view);
+			else if (app_screen == SCREEN_PICKER)
+				IvPicker_tickIdle();
 			GFX_sync();
 		}
 	}
 
 	if (app_screen == SCREEN_VIEWER)
 		IvViewer_close();
+	if (app_screen == SCREEN_PICKER)
+		IvPicker_close();
 	ImageBrowser_freeEntries(&browser);
 	if (preview_surf)
 		SDL_FreeSurface(preview_surf);

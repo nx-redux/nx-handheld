@@ -30,6 +30,7 @@
 #define PAKS_PATH SYSTEM_PATH "/paks"
 #define BIN_PATH SYSTEM_PATH "/bin"
 #define TOOLS_PATH SDCARD_PATH "/Tools"
+#define SCREENSHOTS_PATH SDCARD_PATH "/Images/Screenshots" // screenshot.elf (L2+R2) and minarch's Screenshot shortcut
 #define RECENT_PATH SHARED_USERDATA_PATH "/.minui/recent.txt"
 #define SHORTCUTS_PATH SHARED_USERDATA_PATH "/.minui/shortcuts.txt"
 #define SIMPLE_MODE_PATH SHARED_USERDATA_PATH "/enable-simple-mode"

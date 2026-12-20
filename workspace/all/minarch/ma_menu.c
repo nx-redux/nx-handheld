@@ -2,6 +2,7 @@
 #include "ma_emutime.h"
 #include "netplay.h"
 #include "utils.h"
+#include "shot_link.h"
 #include "arcade_names.h"
 #include "core_netplay.h"
 #include "gbalink.h"
@@ -1490,15 +1491,16 @@ SDL_Surface* Menu_captureScreenSurface(Uint32 pixel_format) {
 }
 // GL-captures the current frame, without notifications, and hands it to the background PNG-save
 // worker at `png_path`; waits for any previous save to finish first.
-void Menu_queueScreenshotSave(const char* png_path) {
+bool Menu_queueScreenshotSave(const char* png_path) {
 	Present_stop();
 	int cw, ch;
 	unsigned char* pixels = GFX_GL_screenCaptureClean(&cw, &ch);
 	if (!pixels) {
 		SDL_Log("Failed to capture screenshot");
-		return;
+		return false;
 	}
 	Menu_startImageSave(pixels, NULL, cw, ch, png_path);
+	return true;
 }
 // Hands a copy of `surface` to the background PNG-save worker at `png_path`.
 // The in-game menu runs at a capped CPU clock, and a shader's scanlines or
@@ -1527,14 +1529,15 @@ void Menu_screenshot(void) {
 	char buffer[100];
 	strftime(buffer, sizeof(buffer), "%Y-%m-%d-%H-%M-%S", t);
 
-	// make sure this actually exists
-	char screenshots_dir[MAX_PATH];
-	snprintf(screenshots_dir, sizeof(screenshots_dir), "%s/Screenshots", SDCARD_PATH);
-	mkdir(screenshots_dir, 0755);
+	// Images/Screenshots, beside the L2+R2 daemon's shots, so the Image Viewer lists them
+	mkdir_p(SCREENSHOTS_PATH);
 
 	char png_path[MAX_PATH];
-	snprintf(png_path, sizeof(png_path), "%s/Screenshots/%s.%s.png", SDCARD_PATH, rom_name, buffer);
-	Menu_queueScreenshotSave(png_path);
+	if (snprintf(png_path, sizeof(png_path), "%s/%s.%s.png", SCREENSHOTS_PATH, rom_name, buffer) >= (int)sizeof(png_path))
+		return; // a cut name would lose the .png
+	// remember the game, for the Image Viewer's "Use as Game Art" (shot_link.h)
+	if (Menu_queueScreenshotSave(png_path))
+		ShotLink_write(png_path, game.path);
 
 	// Show notification if enabled
 	if (CFG_getNotifyScreenshot()) {
