@@ -225,8 +225,8 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		if (infos) {
 			// TODO: store to gamepad_values/gamepad_labels for gamepad_device
 			const struct retro_controller_info* info = &infos[0];
-			// Genesis Plus GX: its "MD Joypad 3 Button" / "MD Joypad 6 Button" beside
-			// the plain joypad (its own pick from the cart header), Auto
+			// Genesis Plus GX: "MD Joypad 3 Button" / "MD Joypad 6 Button", and Auto (the
+			// plain joypad: the core picks from the cart header)
 			int md3 = -1, md6 = -1;
 			for (int i = 0; i < info->num_types; i++) {
 				const struct retro_controller_description* type = &info->types[i];
@@ -235,25 +235,25 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 				else if (type->desc && exactMatch((char*)type->desc, "MD Joypad 6 Button"))
 					md6 = (int)type->id;
 			}
-			int genesis = md3 >= 0 && md6 >= 0;
-			if (genesis)
+			if (md3 >= 0 && md6 >= 0) {
 				Config_useGenesisPads((unsigned)md3, (unsigned)md6);
-			for (int i = 0; !genesis && i < info->num_types; i++) {
-				const struct retro_controller_description* type = &info->types[i];
-				// picodrive: its "6 Button Pad" (genesis_plus_gx names its own differently and
-				// keeps detecting the pad from the cart header)
-				if (type->desc && exactMatch((char*)type->desc, "6 Button Pad")) {
-					Config_useMegaDrivePads(type->id);
-					break;
-				}
-				// PlayStation: pcsx_rearmed names it
-				// "dualshock" (517), SwanStation "Analog Controller (DualShock)" (261)
-				if (type->desc && containsString((char*)type->desc, "dualshock")) {
-					static char dualshock_id[12];
-					snprintf(dualshock_id, sizeof(dualshock_id), "%u", type->id);
-					gamepad_values[1] = dualshock_id;
-					has_custom_controllers = 1;
-					break;
+			} else {
+				for (int i = 0; i < info->num_types; i++) {
+					const struct retro_controller_description* type = &info->types[i];
+					// picodrive: its "6 Button Pad"
+					if (type->desc && exactMatch((char*)type->desc, "6 Button Pad")) {
+						Config_useMegaDrivePads(type->id);
+						break;
+					}
+					// PlayStation: pcsx_rearmed names it
+					// "dualshock" (517), SwanStation "Analog Controller (DualShock)" (261)
+					if (type->desc && containsString((char*)type->desc, "dualshock")) {
+						static char dualshock_id[12];
+						snprintf(dualshock_id, sizeof(dualshock_id), "%u", type->id);
+						gamepad_values[1] = dualshock_id;
+						has_custom_controllers = 1;
+						break;
+					}
 				}
 			}
 		}

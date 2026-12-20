@@ -670,8 +670,7 @@ static int wiz_host_handshake(const WizArgs* a, WizSession* s, int fd,
 				player_num, peer_ip, game, a->game);
 
 	snprintf(s->peer_caps, sizeof(s->peer_caps), "%s", joiner_caps);
-	// The host's Sega Controller Type (pad=) goes only to a joiner that sent its
-	// own, i.e. said it follows; any other joiner plays the old fixed pad.
+	// pad= goes only to a joiner that sent its own (WizCaps_sessionPad)
 	char reply_caps[WIZ_CAPS_MAX];
 	const char* sent_caps = a->caps;
 	char joiner_pad[8];

@@ -78,9 +78,8 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 			esac
 			NP_CAPS="$NP_CAPS,wl=$NP_WL" ;;
 	esac
-	# Mega Drive / Sega CD / 32X: the player's Controller Type (pad=), which a
-	# joiner sends to say it follows the host's, and a host answers with only to
-	# such a joiner (the wizard); minarch then plays the host's on both ports.
+	# Mega Drive / Sega CD / 32X: the player's Controller Type (pad=), which
+	# minarch plays when the session agrees on it (WizCaps_sessionPad).
 	# Read the way minarch reads it: the pak's default.cfg, then its
 	# default-<device>.cfg on top, then the game's cfg, else the console's; the
 	# last one that sets it wins. picodrive's rows are 3-Button / 6-Button,

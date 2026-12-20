@@ -1328,11 +1328,7 @@ static int Config_sessionPadType(const char* pad) {
 	// picodrive has no Auto: NX Redux Mobile's host settles it into 3 or 6
 	return picodrive ? -1 : 0;
 }
-// netplay: both players on the same pad. When both sides traded a Controller
-// Type (pad=, WizCaps_sessionPad) it is the host's; else the old fixed pad
-// (picodrive's 3-Button, Genesis Plus GX's Auto), which older builds and the
-// SMS/GG/SG-1000 folders play. Ports 0 and 1 both get it; the user's own row
-// stays what Config_write saves.
+// netplay: the session's pad on both ports (see np_gamepad_user)
 static void Config_forceNetplayPads(void) {
 	const char* role = getenv("NETPLAY_ROLE"); // a wizard-launched session (minarch's boot-time engine)
 	if (!role || !role[0] || !has_custom_controllers)

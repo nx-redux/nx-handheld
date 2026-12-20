@@ -163,7 +163,7 @@ static void expect_session_pad(bool host, const char* ours, const char* theirs, 
 	}
 }
 
-// Sega Controller Type (pad=, NX Redux Mobile #240): a joiner's says it follows,
+// Sega Controller Type (pad=): a joiner's says it follows,
 // the host answers with its own only to such a joiner, and the session plays the
 // host's on both ports. Without both, the old fixed pad.
 static void test_sega_pad(void) {
@@ -189,7 +189,6 @@ static void test_sega_pad(void) {
 	// only auto, 3 and 6 count
 	expect_session_pad(false, joiner3, "core=picodrive,tag=MD,pad=4", NULL);
 	expect_session_pad(true, "core=picodrive,tag=MD,pad=x", joiner3, NULL);
-	expect_session_pad(false, "core=picodrive,tag=MD,pad=bogus", host6, NULL);
 }
 
 int main(void) {

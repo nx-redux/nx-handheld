@@ -232,7 +232,7 @@ echo 'minarch_screen_scaling = Aspect' > "$UD/MD-picodrive/Streets.md.cfg"
 pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=3"
 echo '-minarch_gamepad_type = 1' > "$TMP/default.cfg"
 pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=6"
-# default-<device>.cfg sits on top of default.cfg (#335): one without the key
+# default-<device>.cfg sits on top of default.cfg: one without the key
 # inherits it, one with the key overrides it
 echo 'minarch_screen_scaling = Native' > "$TMP/default-brick.cfg"
 PAD_DEVICE=brick pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=6"
