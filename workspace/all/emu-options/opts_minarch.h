@@ -37,6 +37,17 @@ int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState
 					  const char* system_cfg_path, const char* default_cfg_path,
 					  const char* config_dir, const char* alt_name);
 
+// Same as opts_minarch_load, with optional per-game preset support: when
+// alt_name, preset_cfg_path, rom_path, and core_tag are provided, detects the
+// game ID from rom_path and layers matching sections of presets.cfg (and any
+// presets-<DEVICE>.cfg) on top of the console baseline. Existing per-game user
+// configs still triumph over presets; resetting to default returns to the
+// preset baseline and removes the redundant per-game file.
+int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState* ost,
+								  const char* system_cfg_path, const char* default_cfg_path,
+								  const char* preset_cfg_path, const char* rom_path, const char* core_tag,
+								  const char* config_dir, const char* alt_name);
+
 // The single write on exit.
 // Global: minimal-diff rewrite of the console file (only keys whose staged
 // value differs from the loaded effective value; unrelated lines byte-for-

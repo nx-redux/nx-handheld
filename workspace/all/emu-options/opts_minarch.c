@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "ma_game_preset.h"
 #include "utils.h"
 
 // Longest line we can parse; anything longer passes through writes verbatim
@@ -329,6 +330,14 @@ static char* render_full(EmuOvlConfig* cfg, const char* base_content,
 int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState* ost,
 					  const char* system_cfg_path, const char* default_cfg_path,
 					  const char* config_dir, const char* alt_name) {
+	return opts_minarch_load_with_preset(cfg, st, ost, system_cfg_path, default_cfg_path,
+										 NULL, NULL, NULL, config_dir, alt_name);
+}
+
+int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState* ost,
+								  const char* system_cfg_path, const char* default_cfg_path,
+								  const char* preset_cfg_path, const char* rom_path, const char* core_tag,
+								  const char* config_dir, const char* alt_name) {
 	if (!cfg || !st || !ost || !config_dir)
 		return -1;
 	memset(st, 0, sizeof(*st));
@@ -359,6 +368,23 @@ int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState
 	char* system_content = system_cfg_path ? allocFile((char*)system_cfg_path) : NULL;
 	char* base_default_content = load_base_sibling_cfg(default_cfg_path, "default");
 	char* default_content = default_cfg_path ? allocFile((char*)default_cfg_path) : NULL;
+	char* base_preset_content = NULL;
+	char* preset_content = NULL;
+	if (st->per_game && preset_cfg_path && rom_path && core_tag) {
+		char game_id[32];
+		if (GamePreset_detectId(rom_path, core_tag, game_id, sizeof(game_id))) {
+			char* base_raw = load_base_sibling_cfg(preset_cfg_path, "presets");
+			char* dev_raw = allocFile((char*)preset_cfg_path);
+			if (base_raw) {
+				base_preset_content = GamePreset_extract(base_raw, game_id);
+				free(base_raw);
+			}
+			if (dev_raw) {
+				preset_content = GamePreset_extract(dev_raw, game_id);
+				free(dev_raw);
+			}
+		}
+	}
 	st->console_content = allocFile((char*)st->console_path);
 	st->game_content = st->per_game ? allocFile((char*)st->game_path) : NULL;
 	st->game_existed = (st->game_content != NULL);
@@ -370,13 +396,14 @@ int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState
 	apply_tier_locks(cfg, base_system_content, system_content, locked);
 	apply_tier_locks(cfg, base_default_content, default_content, locked);
 	apply_locks(cfg, st->console_content, locked);
+	apply_tier_locks(cfg, base_preset_content, preset_content, locked);
 	apply_locks(cfg, st->game_content, locked);
 	prune_locked(cfg, locked);
 
 	// base = schema defaults + system + pak default; console layers on top of
-	// base; the game file, when present, ALSO layers on top of base — it
-	// replaces the console file rather than stacking on it
-	// (Config_load in minarch's ma_config.c).
+	// base, followed by shipped per-game presets (matching minarch's
+	// default -> console -> preset precedence). The user's per-game file, when
+	// present, layers on top of base + preset and always wins.
 	int base[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS];
 	for (int s = 0; s < cfg->section_count; s++)
 		for (int i = 0; i < cfg->sections[s].item_count; i++)
@@ -388,10 +415,14 @@ int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState
 
 	memcpy(st->console_value, base, sizeof(st->console_value));
 	apply_values(cfg, st->console_content, st->console_value);
+	apply_values(cfg, base_preset_content, st->console_value);
+	apply_values(cfg, preset_content, st->console_value);
 
 	int eff[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS];
 	if (st->per_game && st->game_existed) {
 		memcpy(eff, base, sizeof(eff));
+		apply_values(cfg, base_preset_content, eff);
+		apply_values(cfg, preset_content, eff);
 		apply_values(cfg, st->game_content, eff);
 	} else {
 		memcpy(eff, st->console_value, sizeof(eff));
@@ -403,7 +434,7 @@ int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState
 			item->current_value = eff[s][i];
 			item->staged_value = eff[s][i];
 			item->dirty = false;
-			// the shared UI's baseline is always the console tier: the "* "
+			// the shared UI's baseline is always the console+preset tier: the "* "
 			// markers, count_overrides and reset-to-global all key off it
 			ost->global_value[s][i] = st->console_value[s][i];
 			ost->overridden[s][i] = st->per_game && eff[s][i] != st->console_value[s][i];
@@ -414,6 +445,8 @@ int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState
 	free(system_content);
 	free(base_default_content);
 	free(default_content);
+	free(base_preset_content);
+	free(preset_content);
 	return 0;
 }
 

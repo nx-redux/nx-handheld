@@ -416,7 +416,31 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 	case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: {
 		if (!data)
 			return false;
-		*(unsigned*)data = RETRO_HW_CONTEXT_OPENGLES3;
+		*(unsigned*)data = HWR_vulkanEnabled() ? RETRO_HW_CONTEXT_VULKAN : RETRO_HW_CONTEXT_OPENGLES3;
+		return true;
+	}
+	case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
+		if (!HWR_vulkanEnabled() || !data)
+			return false;
+		HWR_setVulkanNegotiation(data);
+		return true;
+	}
+	case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: {
+		if (!HWR_vulkanEnabled() || !data)
+			return false;
+		struct retro_hw_render_context_negotiation_interface* iface =
+			(struct retro_hw_render_context_negotiation_interface*)data;
+		if (iface->interface_type == RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) {
+			iface->interface_version = 1;
+			return true;
+		}
+		return false;
+	}
+	case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: {
+		const void* vk_iface = HWR_getVulkanInterface();
+		if (!vk_iface || !data)
+			return false;
+		*(const void**)data = vk_iface;
 		return true;
 	}
 	case RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE: {

@@ -36,6 +36,8 @@ $CC -I.. -o /tmp/nx_test_config_value ../ma_config_value.c test_config_value.c
 /tmp/nx_test_config_value
 $CC -I.. -o /tmp/nx_test_config_binds ../ma_config_binds.c test_config_binds.c
 /tmp/nx_test_config_binds
+$CC -I.. -o /tmp/nx_test_game_preset ../ma_game_preset.c ../ma_config_value.c test_game_preset.c -lz
+/tmp/nx_test_game_preset
 $CC -I.. -o /tmp/nx_test_file_list ../ma_file_list.c test_file_list.c
 /tmp/nx_test_file_list
 $CC -I.. -o /tmp/nx_test_option_list ../ma_option_list.c test_option_list.c

@@ -14,6 +14,10 @@ cd "$HOME"
 # pak and update with the system; Bios/PSP stays the player's.
 export NX_PPSSPP_ASSETS="$CORES_PATH/PPSSPP"
 
+# Opt into minarch's zero-copy Vulkan DMA-BUF bridge (+ present thread) for PSP.
+# Players can still pick OpenGL per game via Emulator Options -> Backend.
+export NX_HWR_VULKAN=1
+
 # Single cluster: cpu0-3 (Cortex-A53). minarch_cpu_speed = Performance sets the clock.
 echo 1 >/sys/devices/system/cpu/cpu1/online 2>/dev/null
 echo 1 >/sys/devices/system/cpu/cpu2/online 2>/dev/null

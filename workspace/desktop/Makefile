@@ -396,7 +396,7 @@ $(eval $(call DESKTOP_TOOL,gametime,all/gametime,,../libgametimedb))
 # Emulator Settings.pak (options.elf); the EMU_OVL_* limits are the device Makefile's
 emu-options_TARGET := options
 emu-options_CFLAGS := -DEMU_OVL_MAX_SECTIONS=32 -DEMU_OVL_MAX_ITEMS=64 -DEMU_OVL_MAX_DESC=512
-$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,../settings))
+$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,../settings ../minarch))
 
 # RetroAchievements.pak (ratools.elf): the device Makefile's defines and -I dirs;
 # librcheevos as nextui's, libchdr built from the fetched checkout, Homebrew libzip

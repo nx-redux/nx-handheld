@@ -134,6 +134,7 @@ static struct VID_Context {
 // of the CPU upload.
 static struct {
 	GLuint fbo, color_tex, depth_rb;
+	GLuint ext_tex; // externally-owned GL_TEXTURE_2D (e.g. Vulkan DMA-BUF import)
 	unsigned w, h;
 	GLuint copy_fbo, copy_tex;
 	unsigned copy_w, copy_h;
@@ -269,11 +270,242 @@ void PLAT_HWR_setFrame(unsigned w, unsigned h, int flip) {
 		return;
 	// No GL work here: PLAT_GL_Swap samples the FBO itself, or copies it only
 	// when shader passes need a frame-sized, upright texture.
+	hwr.ext_tex = 0;
 	hwr.frame_w = w;
 	hwr.frame_h = h;
 	hwr.frame_flip = flip;
 	hwr.frame_ready = 1;
 	hwr.copy_valid = 0;
+}
+
+void PLAT_HWR_setExternalFrame(unsigned tex, unsigned w, unsigned h, int flip) {
+	hwr.ext_tex = tex;
+	if (!tex || w == 0 || h == 0) {
+		hwr.frame_ready = 0;
+		hwr.copy_valid = 0;
+		return;
+	}
+	hwr.w = w;
+	hwr.h = h;
+	hwr.frame_w = w;
+	hwr.frame_h = h;
+	hwr.frame_flip = flip;
+	hwr.frame_ready = 1;
+	hwr.copy_valid = 0;
+}
+
+#ifndef NX_DESKTOP
+#include <dlfcn.h>
+#define HWR_EGL_NO_DISPLAY ((void*)0)
+#define HWR_EGL_NO_CONTEXT ((void*)0)
+#define HWR_EGL_NO_IMAGE ((void*)0)
+#define HWR_EGL_NO_SYNC ((void*)0)
+#define HWR_EGL_NONE 0x3038
+#define HWR_EGL_EXTENSIONS 0x3055
+#define HWR_EGL_WIDTH 0x3057
+#define HWR_EGL_HEIGHT 0x3056
+#define HWR_EGL_SYNC_NATIVE_FENCE_ANDROID 0x3144
+#define HWR_EGL_SYNC_NATIVE_FENCE_FD_ANDROID 0x3145
+#define HWR_EGL_LINUX_DMA_BUF_EXT 0x3270
+#define HWR_EGL_LINUX_DRM_FOURCC_EXT 0x3271
+#define HWR_EGL_DMA_BUF_PLANE0_FD_EXT 0x3272
+#define HWR_EGL_DMA_BUF_PLANE0_OFFSET_EXT 0x3273
+#define HWR_EGL_DMA_BUF_PLANE0_PITCH_EXT 0x3274
+
+typedef void* (*hwr_eglGetCurrentDisplay_t)(void);
+typedef const char* (*hwr_eglQueryString_t)(void*, int);
+typedef void* (*hwr_eglGetProcAddress_t)(const char*);
+typedef void* (*hwr_eglCreateImageKHR_t)(void*, void*, unsigned, void*, const int*);
+typedef unsigned (*hwr_eglDestroyImageKHR_t)(void*, void*);
+typedef void* (*hwr_eglCreateSyncKHR_t)(void*, unsigned, const int*);
+typedef int (*hwr_eglWaitSyncKHR_t)(void*, void*, int);
+typedef unsigned (*hwr_eglDestroySyncKHR_t)(void*, void*);
+typedef void (*hwr_glEGLImageTargetTexture2DOES_t)(GLenum, void*);
+
+static struct {
+	int loaded;
+	hwr_eglGetCurrentDisplay_t getCurrentDisplay;
+	hwr_eglQueryString_t queryString;
+	hwr_eglCreateImageKHR_t createImage;
+	hwr_eglDestroyImageKHR_t destroyImage;
+	hwr_eglCreateSyncKHR_t createSync;
+	hwr_eglWaitSyncKHR_t waitSync;
+	hwr_eglDestroySyncKHR_t destroySync;
+	hwr_glEGLImageTargetTexture2DOES_t imageTargetTex2D;
+} hwr_egl;
+
+static int hwr_egl_has_ext(const char* exts, const char* name) {
+	if (!exts || !name)
+		return 0;
+	size_t nlen = strlen(name);
+	const char* p = exts;
+	while ((p = strstr(p, name)) != NULL) {
+		if ((p == exts || p[-1] == ' ') && (p[nlen] == '\0' || p[nlen] == ' '))
+			return 1;
+		p += nlen;
+	}
+	return 0;
+}
+
+static int hwr_egl_load(void) {
+	if (hwr_egl.loaded)
+		return hwr_egl.createImage != NULL && hwr_egl.imageTargetTex2D != NULL;
+	hwr_egl.loaded = 1;
+	hwr_eglGetProcAddress_t gpa = NULL;
+	const char* libs[] = {"libEGL.so.1", "libEGL.so", "libmali.so.0", "libmali.so", NULL};
+	for (int i = 0; libs[i]; i++) {
+		void* lib = dlopen(libs[i], RTLD_LAZY);
+		if (!lib)
+			continue;
+		hwr_egl.getCurrentDisplay = (hwr_eglGetCurrentDisplay_t)dlsym(lib, "eglGetCurrentDisplay");
+		hwr_egl.queryString = (hwr_eglQueryString_t)dlsym(lib, "eglQueryString");
+		gpa = (hwr_eglGetProcAddress_t)dlsym(lib, "eglGetProcAddress");
+		if (hwr_egl.getCurrentDisplay && gpa)
+			break;
+		dlclose(lib);
+	}
+	if (!hwr_egl.getCurrentDisplay || !gpa)
+		return 0;
+	hwr_egl.createImage = (hwr_eglCreateImageKHR_t)gpa("eglCreateImageKHR");
+	hwr_egl.destroyImage = (hwr_eglDestroyImageKHR_t)gpa("eglDestroyImageKHR");
+	hwr_egl.createSync = (hwr_eglCreateSyncKHR_t)gpa("eglCreateSyncKHR");
+	hwr_egl.waitSync = (hwr_eglWaitSyncKHR_t)gpa("eglWaitSyncKHR");
+	hwr_egl.destroySync = (hwr_eglDestroySyncKHR_t)gpa("eglDestroySyncKHR");
+	hwr_egl.imageTargetTex2D = (hwr_glEGLImageTargetTexture2DOES_t)gpa("glEGLImageTargetTexture2DOES");
+	return hwr_egl.createImage != NULL && hwr_egl.imageTargetTex2D != NULL;
+}
+#endif
+
+int PLAT_HWR_hasNativeFenceSync(void) {
+#ifdef NX_DESKTOP
+	return 0;
+#else
+	if (!vid.gl_context || !hwr_egl_load())
+		return 0;
+	if (!hwr_egl.queryString || !hwr_egl.createSync || !hwr_egl.waitSync || !hwr_egl.destroySync)
+		return 0;
+	PLAT_HWR_makeCurrent();
+	void* dpy = hwr_egl.getCurrentDisplay();
+	if (dpy == HWR_EGL_NO_DISPLAY)
+		return 0;
+	const char* exts = hwr_egl.queryString(dpy, HWR_EGL_EXTENSIONS);
+	return hwr_egl_has_ext(exts, "EGL_ANDROID_native_fence_sync") &&
+		   hwr_egl_has_ext(exts, "EGL_KHR_wait_sync");
+#endif
+}
+
+int PLAT_HWR_waitNativeFence(int fd) {
+#ifdef NX_DESKTOP
+	if (fd >= 0)
+		close(fd);
+	return 0;
+#else
+	if (fd < 0)
+		return 0;
+	if (!vid.gl_context || !hwr_egl_load() || !hwr_egl.createSync || !hwr_egl.waitSync || !hwr_egl.destroySync) {
+		close(fd);
+		return 0;
+	}
+	void* dpy = hwr_egl.getCurrentDisplay();
+	if (dpy == HWR_EGL_NO_DISPLAY) {
+		close(fd);
+		return 0;
+	}
+	int attrs[] = {
+		HWR_EGL_SYNC_NATIVE_FENCE_FD_ANDROID,
+		fd,
+		HWR_EGL_NONE,
+	};
+	void* sync = hwr_egl.createSync(dpy, HWR_EGL_SYNC_NATIVE_FENCE_ANDROID, attrs);
+	if (sync == HWR_EGL_NO_SYNC) {
+		close(fd);
+		return 0;
+	}
+	// EGL owns `fd` from here; queue server-side GPU wait then release the handle.
+	int ok = hwr_egl.waitSync(dpy, sync, 0) != 0;
+	hwr_egl.destroySync(dpy, sync);
+	return ok;
+#endif
+}
+
+unsigned PLAT_HWR_importDmaBuf(int fd, unsigned w, unsigned h, unsigned drm_fourcc,
+							   unsigned offset, unsigned pitch, void** out_egl_image) {
+#ifdef NX_DESKTOP
+	(void)fd;
+	(void)w;
+	(void)h;
+	(void)drm_fourcc;
+	(void)offset;
+	(void)pitch;
+	if (out_egl_image)
+		*out_egl_image = NULL;
+	return 0;
+#else
+	if (out_egl_image)
+		*out_egl_image = NULL;
+	if (!vid.gl_context || fd < 0 || !hwr_egl_load())
+		return 0;
+	PLAT_HWR_makeCurrent();
+	void* dpy = hwr_egl.getCurrentDisplay();
+	if (dpy == HWR_EGL_NO_DISPLAY)
+		return 0;
+	int attrs[] = {
+		HWR_EGL_WIDTH,
+		(int)w,
+		HWR_EGL_HEIGHT,
+		(int)h,
+		HWR_EGL_LINUX_DRM_FOURCC_EXT,
+		(int)drm_fourcc,
+		HWR_EGL_DMA_BUF_PLANE0_FD_EXT,
+		fd,
+		HWR_EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+		(int)offset,
+		HWR_EGL_DMA_BUF_PLANE0_PITCH_EXT,
+		(int)pitch,
+		HWR_EGL_NONE,
+	};
+	void* eimg = hwr_egl.createImage(dpy, HWR_EGL_NO_CONTEXT, HWR_EGL_LINUX_DMA_BUF_EXT, NULL, attrs);
+	if (eimg == HWR_EGL_NO_IMAGE)
+		return 0;
+	GLuint tex = 0;
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	hwr_egl.imageTargetTex2D(GL_TEXTURE_2D, eimg);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	if (glGetError() != GL_NO_ERROR) {
+		glDeleteTextures(1, &tex);
+		if (hwr_egl.destroyImage)
+			hwr_egl.destroyImage(dpy, eimg);
+		return 0;
+	}
+	if (out_egl_image)
+		*out_egl_image = eimg;
+	return tex;
+#endif
+}
+
+void PLAT_HWR_destroyDmaBuf(unsigned tex, void* egl_image) {
+#ifdef NX_DESKTOP
+	(void)tex;
+	(void)egl_image;
+#else
+	if (!vid.gl_context)
+		return;
+	PLAT_HWR_makeCurrent();
+	if (tex) {
+		GLuint t = tex;
+		glDeleteTextures(1, &t);
+	}
+	if (egl_image && hwr_egl.getCurrentDisplay && hwr_egl.destroyImage) {
+		void* dpy = hwr_egl.getCurrentDisplay();
+		if (dpy != HWR_EGL_NO_DISPLAY)
+			hwr_egl.destroyImage(dpy, egl_image);
+	}
+#endif
 }
 
 // Blit the frame into copy_tex (upright, opaque) for the shader passes.
@@ -479,7 +711,7 @@ void PLAT_HWR_setHud(const void* rgba, int w, int h) {
 // the whole frame for only w*h*4 bytes. w and h must be HWR_AVG_BASE >> n.
 #define HWR_AVG_BASE 256
 int PLAT_HWR_readAverage(void* rgba, int w, int h) {
-	if (!hwr.fbo || !hwr.frame_ready || w <= 0 || h <= 0 || w != h || w > HWR_AVG_BASE)
+	if ((!hwr.fbo && !hwr.ext_tex) || !hwr.frame_ready || w <= 0 || h <= 0 || w != h || w > HWR_AVG_BASE)
 		return 0;
 	int level = 0;
 	while ((HWR_AVG_BASE >> level) > w)
@@ -503,13 +735,64 @@ int PLAT_HWR_readAverage(void* rgba, int w, int h) {
 	// GPU average it down
 	glBindFramebuffer(GL_FRAMEBUFFER, hwr.avg_fbo);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, hwr.avg_tex, 0);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, hwr.fbo);
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hwr.avg_fbo);
 	glDisable(GL_SCISSOR_TEST);
-	if (hwr.frame_flip)
-		glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, HWR_AVG_BASE, HWR_AVG_BASE, 0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	else
-		glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, 0, HWR_AVG_BASE, HWR_AVG_BASE, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	if (hwr.ext_tex) {
+		if (!hwr_present_ready()) {
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			return 0;
+		}
+		static const GLfloat quad[] = {
+			-1.0f,
+			-1.0f,
+			0.0f,
+			0.0f,
+			1.0f,
+			-1.0f,
+			1.0f,
+			0.0f,
+			-1.0f,
+			1.0f,
+			0.0f,
+			1.0f,
+			1.0f,
+			1.0f,
+			1.0f,
+			1.0f,
+		};
+		glViewport(0, 0, HWR_AVG_BASE, HWR_AVG_BASE);
+		glDisable(GL_BLEND);
+		glBindVertexArray(0);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		glUseProgram(hwr.present_program);
+		glUniform4f(hwr.present_uvmap, 0.0f, 0.0f, 1.0f, 1.0f);
+		glUniform4f(hwr.present_uvclamp, 0.0f, 0.0f, 1.0f, 1.0f);
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, hwr.ext_tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		GLint pos_loc = glGetAttribLocation(hwr.present_program, "VertexCoord");
+		GLint tex_loc = glGetAttribLocation(hwr.present_program, "TexCoord");
+		if (pos_loc >= 0) {
+			glEnableVertexAttribArray((GLuint)pos_loc);
+			glVertexAttribPointer((GLuint)pos_loc, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), quad);
+		}
+		if (tex_loc >= 0) {
+			glEnableVertexAttribArray((GLuint)tex_loc);
+			glVertexAttribPointer((GLuint)tex_loc, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), quad + 2);
+		}
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		if (pos_loc >= 0)
+			glDisableVertexAttribArray((GLuint)pos_loc);
+		if (tex_loc >= 0)
+			glDisableVertexAttribArray((GLuint)tex_loc);
+	} else {
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, hwr.fbo);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hwr.avg_fbo);
+		if (hwr.frame_flip)
+			glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, HWR_AVG_BASE, HWR_AVG_BASE, 0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		else
+			glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, 0, HWR_AVG_BASE, HWR_AVG_BASE, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	}
 	glBindTexture(GL_TEXTURE_2D, hwr.avg_tex);
 	glGenerateMipmap(GL_TEXTURE_2D);
 	glBindTexture(GL_TEXTURE_2D, 0);
@@ -3718,12 +4001,47 @@ void PLAT_GL_Swap() {
 	if (hwr.frame_ready) {
 		// GPU core: the frame is already a texture; only its filtering follows
 		// the pipeline's settings (same rule as the CPU-upload texture). With no
-		// shader passes the FBO's own texture goes straight to the screen;
-		// shader passes need it copied to a frame-sized, upright texture.
+		// shader passes the FBO's (or external DMA-BUF's) texture goes straight
+		// to the screen; shader passes need an opaque upright copy_tex first.
 		hwr_direct = nrofshaders == 0 && hwr_present_ready();
-		if (!hwr_direct)
-			hwr_update_copy();
-		frame_tex = hwr_direct ? hwr.color_tex : hwr.copy_tex;
+		if (!hwr_direct) {
+			if (hwr.ext_tex && hwr_present_ready()) {
+				// Copy external DMA-BUF texture through hwr.present_program to force
+				// alpha = 1.0 (PPSSPP leaves 0 on 2D screens) without FBO-readback on EGLImage.
+				if (hwr.copy_w != hwr.frame_w || hwr.copy_h != hwr.frame_h) {
+					hwr_delete_copy();
+					hwr.copy_w = hwr.frame_w;
+					hwr.copy_h = hwr.frame_h;
+				}
+				glUseProgram(hwr.present_program);
+				glUniform4f(hwr.present_uvmap, 0.0f, 0.0f, 1.0f, 1.0f);
+				glUniform4f(hwr.present_uvclamp, 0.0f, 0.0f, 1.0f, 1.0f);
+				Shader copy_sh = {
+					.srcw = hwr.frame_w,
+					.srch = hwr.frame_h,
+					.texw = hwr.frame_w,
+					.texh = hwr.frame_h,
+					.updated = (hwr.copy_tex == 0),
+					.u_FrameDirection = -1,
+					.u_FrameCount = -1,
+					.u_OutputSize = -1,
+					.u_TextureSize = -1,
+					.u_InputSize = -1,
+					.OrigInputSize = -1,
+					.u_OrigTextureSize = -1,
+					.u_OrigTexture = -1,
+					.texLocation = -1,
+					.texelSizeLocation = -1,
+				};
+				runShaderPass(hwr.ext_tex, hwr.present_program, &hwr.copy_tex,
+							  0, 0, hwr.frame_w, hwr.frame_h, &copy_sh, 0,
+							  nrofshaders > 0 ? shaders[0]->filter : finalScaleFilter);
+				hwr.copy_valid = 1;
+			} else if (!hwr.ext_tex) {
+				hwr_update_copy();
+			}
+		}
+		frame_tex = hwr_direct ? (hwr.ext_tex ? hwr.ext_tex : hwr.color_tex) : (hwr.copy_tex ? hwr.copy_tex : hwr.ext_tex);
 		glBindTexture(GL_TEXTURE_2D, frame_tex);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, nrofshaders > 0 ? shaders[0]->filter : finalScaleFilter);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, nrofshaders > 0 ? shaders[0]->filter : finalScaleFilter);

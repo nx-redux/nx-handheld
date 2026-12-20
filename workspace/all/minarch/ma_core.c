@@ -332,6 +332,7 @@ void Core_quit(void) {
 		HWR_contextDestroy();
 		core.unload_game();
 		core.deinit();
+		HWR_shutdown();
 		core.initialized = 0;
 	}
 }

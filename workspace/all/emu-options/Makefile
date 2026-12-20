@@ -21,7 +21,7 @@ SDL?=SDL
 ###########################################################
 
 TARGET = options
-INCDIR = -I. -I../common/ -I../settings/ -I../../$(PLATFORM)/platform/
+INCDIR = -I. -I../common/ -I../minarch/ -I../settings/ -I../../$(PLATFORM)/platform/
 include ../common/ui/ui.mk
 include sources.mk
 
