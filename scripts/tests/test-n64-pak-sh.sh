@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 FAIL=0; fail() { echo "FAIL: $*"; FAIL=1; }
+# The device runs launch.sh under busybox ash, which takes bash's `&>`; dash (Debian/Ubuntu's
+# sh) reads `cmd &> f` as `cmd &` then `> f`, racing the test's check on minarch_env.
+if command -v busybox >/dev/null; then DEVSH="busybox sh"; else DEVSH=bash; fi
 mkdir -p "$TMP/udisk" "$TMP/bin" "$TMP/logs" "$TMP/sd/.userdata/shared" "$TMP/sd/.userdata/tg5040" "$TMP/sd/.userdata/tg5050"
 cat > "$TMP/bin/minarch.elf" <<'EOF'
 #!/bin/sh
@@ -26,7 +29,7 @@ for PLAT in tg5040 tg5050; do
 	PATH="$TMP/bin:$PATH" SDCARD_PATH="$TMP/sd" SAVES_PATH="$TMP/sd/Saves" LOGS_PATH="$TMP/logs" \
 		USERDATA_PATH="$TMP/sd/.userdata/$PLAT" SHARED_USERDATA_PATH="$TMP/sd/.userdata/shared" \
 		SHARED_SYSTEM_PATH="$PWD/skeleton/SYSTEM/shared" NETPLAY_LAUNCH_FLAG="$TMP/no_flag" NX_N64_SYSFS_ROOT="$TMP/sys" NX_UDISK="$TMP/udisk" \
-		sh "$PWD/$PAK/launch.sh" "$TMP/sd/Roms/Nintendo 64 (N64)/Mario Kart 64.z64" >/dev/null 2>&1 || true
+		$DEVSH "$PWD/$PAK/launch.sh" "$TMP/sd/Roms/Nintendo 64 (N64)/Mario Kart 64.z64" >/dev/null 2>&1 || true
 	[ -f "$TMP/minarch_env" ] || { fail "$PLAT: minarch not launched"; continue; }
 	grep -q "CORE=.*/N64.pak/mupen64plus_next_libretro.so" "$TMP/minarch_env" || fail "$PLAT: core path"
 	grep -q "ROM=.*Mario Kart 64.z64" "$TMP/minarch_env" || fail "$PLAT: rom passed"
@@ -45,7 +48,7 @@ for PLAT in tg5040 tg5050; do
 	PATH="$TMP/bin:$PATH" SDCARD_PATH="$TMP/sd" SAVES_PATH="$TMP/sd/Saves" LOGS_PATH="$TMP/logs" \
 		USERDATA_PATH="$TMP/sd/.userdata/$PLAT" SHARED_USERDATA_PATH="$TMP/sd/.userdata/shared" \
 		SHARED_SYSTEM_PATH="$PWD/skeleton/SYSTEM/shared" NETPLAY_LAUNCH_FLAG="$TMP/no_flag" NX_N64_SYSFS_ROOT="$TMP/sys" NX_UDISK="$TMP/udisk" NX_N64_SWAP_MB=1 \
-		sh "$PWD/$PAK/launch.sh" "$TMP/sd/Roms/Nintendo 64 (N64)/Mario Kart 64.z64" >/dev/null 2>&1 || true
+		$DEVSH "$PWD/$PAK/launch.sh" "$TMP/sd/Roms/Nintendo 64 (N64)/Mario Kart 64.z64" >/dev/null 2>&1 || true
 	[ -f "$TMP/udisk/n64_swap" ] || fail "$PLAT: hi-res packs present: swap file created"
 	rm -rf "$TMP/sd/Roms/Nintendo 64 (N64)/.hires_texture" "$TMP/udisk/n64_swap"
 	# Launch with Netplay: the shared lockstep prelaunch (two players, save sync), never the core's own netplay
@@ -55,7 +58,7 @@ for PLAT in tg5040 tg5050; do
 		USERDATA_PATH="$TMP/sd/.userdata/$PLAT" SHARED_USERDATA_PATH="$TMP/sd/.userdata/shared" \
 		SHARED_SYSTEM_PATH="$PWD/skeleton/SYSTEM/shared" NETPLAY_LAUNCH_FLAG="$TMP/flag" NETPLAY_SESSION_FILE="$TMP/session" \
 		NETPLAY_SAVE_STAGE_DIR="$TMP/stage" NETPLAY_SAVE_DATA_DIR="$TMP/fetch" NX_N64_SYSFS_ROOT="$TMP/sys" NX_UDISK="$TMP/udisk" \
-		sh "$PWD/$PAK/launch.sh" "$TMP/sd/Roms/Nintendo 64 (N64)/Mario Kart 64.z64" >/dev/null 2>&1 || true
+		$DEVSH "$PWD/$PAK/launch.sh" "$TMP/sd/Roms/Nintendo 64 (N64)/Mario Kart 64.z64" >/dev/null 2>&1 || true
 	[ -f "$TMP/minarch_env" ] || { fail "$PLAT: netplay: minarch not launched"; continue; }
 	grep -q "ROLE=host" "$TMP/minarch_env" || fail "$PLAT: netplay: lockstep role exported"
 	grep -q "CORENP=UNSET" "$TMP/minarch_env" || fail "$PLAT: netplay: no core netplay"
