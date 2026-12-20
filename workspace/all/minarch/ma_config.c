@@ -378,6 +378,13 @@ char* gamepad_values[] = {
 	NULL,
 	NULL,
 };
+// The core's Controller rows: a cfg's minarch_gamepad_type indexes them
+static int Config_gamepadTypeCount(void) {
+	int count = 0;
+	while (gamepad_labels[count])
+		count++;
+	return count;
+}
 
 // CONFIG_NONE/CONFIG_CONSOLE/CONFIG_GAME live in ma_internal.h
 
@@ -1016,10 +1023,7 @@ void Config_readOptionsString(char* cfg) {
 	if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
 		// An index into gamepad_values[] from a user-editable file: clamp it
 		int type = strtol(value, NULL, 0);
-		int type_count = 0;
-		while (gamepad_labels[type_count])
-			type_count++;
-		Config_setGamepadType((type >= 0 && type < type_count) ? type : 0);
+		Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
 		if (locked)
 			gamepad_type_locked = 1;
 	}
@@ -1413,8 +1417,7 @@ static void Config_readTierScalarExtras(const char* base_cfg, const char* dev_cf
 		int locked = 0;
 		if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
 			int type = strtol(value, NULL, 0);
-			int type_count = (int)(sizeof(gamepad_labels) / sizeof(gamepad_labels[0])) - 1;
-			Config_setGamepadType((type >= 0 && type < type_count) ? type : 0);
+			Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
 			gp_tier_lock = locked;
 			gp_seen = true;
 		}
