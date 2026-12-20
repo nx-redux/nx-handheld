@@ -1,10 +1,12 @@
-// Host-side tests for ma_opts_schema.c (the options.json serializer).
-// Build+run:
-//   cd workspace/all/emu-options/tests && mkdir -p build && \
-//   cc -std=gnu99 -Wall -o build/test_opts_schema test_opts_schema.c \
-//      ../../minarch/ma_opts_schema.c ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
-//      -I.. -I../../common -I../../minarch -I../../minarch/libretro-common/include && \
-//   ./build/test_opts_schema
+/*
+ * Host-side tests for ma_opts_schema.c (the options.json serializer).
+ * Build+run:
+ *   cd workspace/all/emu-options/tests && mkdir -p build && \
+ *   cc -std=gnu99 -Wall -o build/test_opts_schema test_opts_schema.c \
+ *      ../../minarch/ma_opts_schema.c ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
+ *      -I.. -I../../common -I../../minarch -I../../minarch/libretro-common/include && \
+ *   ./build/test_opts_schema
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

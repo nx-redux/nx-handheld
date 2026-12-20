@@ -1,14 +1,16 @@
-// Host-side check of the Ports Launch Options files: both shipped
-// launch_options.json schemas parse, the global launch.ini that
-// launch_options.sh seeds reads back as all-auto, and what options.elf's
-// writers produce (global edit + per-game override) is read back by the
-// shell helper nx_launch_opts.sh.
-// Build+run:
-//   cd workspace/all/emu-options/tests && mkdir -p build && \
-//   cc -std=gnu99 -Wall -o build/test_launch_schema test_launch_schema.c \
-//      ../opts_override.c ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
-//      -I.. -I../../common && \
-//   ./build/test_launch_schema
+/*
+ * Host-side check of the Ports Launch Options files: both shipped
+ * launch_options.json schemas parse, the global launch.ini that
+ * launch_options.sh seeds reads back as all-auto, and what options.elf's
+ * writers produce (global edit + per-game override) is read back by the
+ * shell helper nx_launch_opts.sh.
+ * Build+run:
+ *   cd workspace/all/emu-options/tests && mkdir -p build && \
+ *   cc -std=gnu99 -Wall -o build/test_launch_schema test_launch_schema.c \
+ *      ../opts_override.c ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
+ *      -I.. -I../../common && \
+ *   ./build/test_launch_schema
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

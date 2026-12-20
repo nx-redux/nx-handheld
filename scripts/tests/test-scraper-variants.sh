@@ -54,7 +54,8 @@ for src in \
 	"$CC" "${CFLAGS[@]}" -w -c -o "$TMP/$(basename "${src%.c}").o" "$src"
 done
 
-"$CC" "${CFLAGS[@]}" -Wall -Wextra -Werror -c -o "$TMP/test.o" \
+# -Wno-format-truncation: GCC flags the test's own /tmp path snprintfs, which cannot overflow
+"$CC" "${CFLAGS[@]}" -Wall -Wextra -Werror -Wno-format-truncation -c -o "$TMP/test.o" \
 	scripts/tests/scraper-variants/test_variants.c
 
 "$CC" -o "$TMP/test_variants" "$TMP"/*.o "${SDL_LIBS_ARR[@]}" -lz
@@ -66,7 +67,7 @@ mkdir -p "$TMP/sd/.userdata/shared"
 # prefs TU and utils.o (mkdir_p) only.
 mkdir -p "$TMP/prefs"
 "$CC" "${CFLAGS[@]}" -w -c -o "$TMP/prefs/scraper_prefs.o" workspace/all/scraper/scraper_prefs.c
-"$CC" "${CFLAGS[@]}" -Wall -Wextra -Werror -c -o "$TMP/prefs/test.o" \
+"$CC" "${CFLAGS[@]}" -Wall -Wextra -Werror -Wno-format-truncation -c -o "$TMP/prefs/test.o" \
 	scripts/tests/scraper-variants/test_prefs.c
 "$CC" -o "$TMP/prefs/test_prefs" "$TMP"/prefs/*.o "$TMP/utils.o" "${SDL_LIBS_ARR[@]}" -lz
 "$TMP/prefs/test_prefs" "$TMP"

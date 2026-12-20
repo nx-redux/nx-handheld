@@ -1,6 +1,7 @@
 // Host test for disk_cache.c: the album-art / lyrics cache cap.
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>

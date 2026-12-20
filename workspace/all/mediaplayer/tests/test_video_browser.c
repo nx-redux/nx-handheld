@@ -1,10 +1,12 @@
-// Host-compiled unit test for video_browser.c: extension detection, subtitle
-// discovery and its labels, the HEVC probe and directory listing order.
-// Build & run (from workspace/all/mediaplayer; api.h needs the SDL2 headers
-// only, nothing links SDL):
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DUSE_SDL2 -I. -I../common -I../../tg5040/platform \
-//      -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
-//      video_browser.c ../common/dir_list.c tests/test_video_browser.c -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for video_browser.c: extension detection, subtitle
+ * discovery and its labels, the HEVC probe and directory listing order.
+ * Build & run (from workspace/all/mediaplayer; api.h needs the SDL2 headers
+ * only, nothing links SDL):
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DUSE_SDL2 -I. -I../common -I../../tg5040/platform \
+ *      -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
+ *      video_browser.c ../common/dir_list.c tests/test_video_browser.c -o /tmp/t && /tmp/t
+ */
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>

@@ -44,7 +44,8 @@ static void picked_are(const HomeShelfCands* c, const HomeShelfItem* items, int 
 	char got[64] = "";
 	for (int i = 0; i < n; i++) {
 		char s[8];
-		snprintf(s, sizeof(s), "%c%s", "MNP"[items[i].shelf], HomeShelves_game(c, items[i])->name);
+		snprintf(s, sizeof(s), "%c%.*s", "MNP"[items[i].shelf], (int)sizeof(s) - 2,
+				 HomeShelves_game(c, items[i])->name);
 		strcat(got, s);
 	}
 	if (strcmp(got, want) != 0) {

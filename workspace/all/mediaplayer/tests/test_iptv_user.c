@@ -1,10 +1,12 @@
-// Host-compiled unit test for the user channel list in iptv.c: duplicate
-// URLs refused, the IPTV_MAX_USER_CHANNELS cap, overlong fields cut and
-// terminated, the "General" default group, removal and the JSON round trip.
-// Build & run (from workspace/all/mediaplayer):
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I. -I../common -I../include -I../../tg5040/platform \
-//      -DPLATFORM='"tg5040"' -DIPTV_CHANNELS_DIR='"/tmp/nx_test_iptv_user"' \
-//      iptv.c ../include/parson/parson.c tests/test_iptv_user.c -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for the user channel list in iptv.c: duplicate
+ * URLs refused, the IPTV_MAX_USER_CHANNELS cap, overlong fields cut and
+ * terminated, the "General" default group, removal and the JSON round trip.
+ * Build & run (from workspace/all/mediaplayer):
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I. -I../common -I../include -I../../tg5040/platform \
+ *      -DPLATFORM='"tg5040"' -DIPTV_CHANNELS_DIR='"/tmp/nx_test_iptv_user"' \
+ *      iptv.c ../include/parson/parson.c tests/test_iptv_user.c -o /tmp/t && /tmp/t
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

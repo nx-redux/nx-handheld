@@ -1,7 +1,9 @@
-// Host test for ra_consoles.h: EMU tag -> RetroAchievements console id.
-// mkdir -p /tmp/rcinc && ln -sfn "$PWD/workspace/all/minarch/rcheevos/src/include" /tmp/rcinc/rcheevos
-// cc -I workspace/all/minarch -I /tmp/rcinc workspace/all/minarch/tests/test_ra_consoles.c \
-//    -o /tmp/test_ra_consoles && /tmp/test_ra_consoles
+/*
+ * Host test for ra_consoles.h: EMU tag -> RetroAchievements console id.
+ * mkdir -p /tmp/rcinc && ln -sfn "$PWD/workspace/all/minarch/rcheevos/src/include" /tmp/rcinc/rcheevos
+ * cc -I workspace/all/minarch -I /tmp/rcinc workspace/all/minarch/tests/test_ra_consoles.c \
+ *    -o /tmp/test_ra_consoles && /tmp/test_ra_consoles
+ */
 #include <stdio.h>
 #include <string.h>
 #include <rcheevos/rc_consoles.h>

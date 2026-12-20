@@ -66,11 +66,13 @@ grep -q 'Cheatdb_remoteLastModified(nx_ca_bundle_path(),' "$ROOT/workspace/all/c
   && pass "cheatdb.c: every Last-Modified probe gets the CA bundle" || fail "cheatdb.c: a Last-Modified probe has no CA bundle"
 
 # No other source spells the skip flag (the curl stand-in's -k mapping is
-# the one deliberate exception: curl -k asks for it).
+# one deliberate exception: curl -k asks for it; the desktop build's wget-to-curl
+# shim is the other: it maps the device callers' own flag to -k, never adds it).
 others="$(grep -rlnI -- '--no-check-certificate' "$ROOT/workspace" "$ROOT/skeleton" --include='*.c' --include='*.h' --include='*.sh' 2>/dev/null \
   | grep -v '/tests/' \
   | grep -v -e 'common/wget_fetch.c$' -e 'common/ca_bundle.h$' -e 'cheatdb/cheatdb_data.c$' \
-            -e 'catalog/portmaster/install.sh$' -e 'catalog/gen1recomp/install.sh$' -e 'catalog/portmaster/pak/launch.sh$')"
+            -e 'catalog/portmaster/install.sh$' -e 'catalog/gen1recomp/install.sh$' -e 'catalog/portmaster/pak/launch.sh$' \
+            -e 'desktop/platform/desktop_shell.c$')"
 [ -z "$others" ] && pass "no other source skips TLS verification" || fail "unreviewed --no-check-certificate in: $others"
 
 [ "$FAILS" = 0 ] && say "ALL PASS" || say "$FAILS FAILURE(S)"

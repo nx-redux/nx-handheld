@@ -1,7 +1,9 @@
-// Host test for ma_rewind_budget.c: the rewind buffer is cut to what RAM allows.
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I workspace/all/minarch \
-//      workspace/all/minarch/ma_rewind_budget.c workspace/all/minarch/tests/test_rewind_budget.c \
-//      -o /tmp/test_rewind_budget && /tmp/test_rewind_budget
+/*
+ * Host test for ma_rewind_budget.c: the rewind buffer is cut to what RAM allows.
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I workspace/all/minarch \
+ *      workspace/all/minarch/ma_rewind_budget.c workspace/all/minarch/tests/test_rewind_budget.c \
+ *      -o /tmp/test_rewind_budget && /tmp/test_rewind_budget
+ */
 #include <stdio.h>
 #include <string.h>
 #include "ma_rewind_budget.h"

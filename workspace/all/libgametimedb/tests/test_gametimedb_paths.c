@@ -1,12 +1,14 @@
-// Host-compiled unit test for gametimedb.c's path helpers: the ROM path
-// stored relative to Roms/ (__ensure_rel_path) and the PortMaster exclusion.
-// On the host /mnt/SDCARD/Roms does not exist, so realpath fails and the
-// string fallbacks are what runs (the same ones the device uses for paths
-// that don't resolve).
-// Build & run (from workspace/all/libgametimedb):
-//   cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I. -I../common \
-//      -I../../tg5040/platform -DPLATFORM='"tg5040"' gametimedb.c ../common/utils.c tests/test_gametimedb_paths.c \
-//      -lsqlite3 -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for gametimedb.c's path helpers: the ROM path
+ * stored relative to Roms/ (__ensure_rel_path) and the PortMaster exclusion.
+ * On the host /mnt/SDCARD/Roms does not exist, so realpath fails and the
+ * string fallbacks are what runs (the same ones the device uses for paths
+ * that don't resolve).
+ * Build & run (from workspace/all/libgametimedb):
+ *   cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I. -I../common \
+ *      -I../../tg5040/platform -DPLATFORM='"tg5040"' gametimedb.c ../common/utils.c tests/test_gametimedb_paths.c \
+ *      -lsqlite3 -o /tmp/t && /tmp/t
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

@@ -6,7 +6,8 @@ cd "$(dirname "$0")"
 # fails to compile would otherwise be skipped silently.
 cc -std=gnu99 -Wall -Werror -o /tmp/nx_test_xtras_compat ../../extras/xtras_compat.c test_xtras_compat.c
 /tmp/nx_test_xtras_compat
-cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_art_path ../utils.c test_art_path.c
+# -Wno-format-truncation: GCC flags the test's own /tmp path snprintfs, which cannot overflow
+cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -Wno-format-truncation -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_art_path ../utils.c test_art_path.c
 /tmp/nx_test_art_path
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DCART_LABEL_NO_SDL -o /tmp/nx_test_cart_label ../cart_label.c test_cart_label.c
 /tmp/nx_test_cart_label
@@ -161,7 +162,7 @@ if [ -d "$RC/src/rapi" ]; then
 		-I/tmp/nx_rcinc -I"$RC/include" -I"$RC/src" \
 		-o /tmp/nx_test_ra_offline_net test_ra_offline_net.c ../ra_offline_net.c ../ra_offline.c ../utils.c \
 		"$RC"/src/rapi/*.c "$RC"/src/rcheevos/*.c "$RC/src/rc_util.c" "$RC/src/rc_compat.c" \
-		"$RC/src/rc_version.c" "$RC/src/rhash/md5.c"
+		"$RC/src/rc_version.c" "$RC/src/rhash/md5.c" -lm
 	/tmp/nx_test_ra_offline_net
 else
 	echo "test_ra_offline_net: skipped (rcheevos source not fetched)"

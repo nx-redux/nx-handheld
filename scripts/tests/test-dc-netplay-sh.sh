@@ -10,6 +10,9 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 FAIL=0
 fail() { echo "FAIL: $*"; FAIL=1; }
+# The device runs launch.sh under busybox ash, which takes bash's `&>`; dash (Debian/Ubuntu's
+# sh) reads `cmd &> f` as `cmd &` then `> f`, so use busybox or else bash.
+if command -v busybox >/dev/null; then DEVSH="busybox sh"; else DEVSH=bash; fi
 
 mkdir -p "$TMP/bin"
 # Stub wizard: records argv and the staged files it would serve; writes a
@@ -82,7 +85,7 @@ launch() { # $1 = platform, $2 = ROM file name; env NETPLAY / NPELF_*
 	NETPLAY_SESSION_FILE="$TMP/tmp/netplay_session" NX_DC_NETPLAY_TMP="$TMP/tmp" \
 	NPELF_ROLE="${NPELF_ROLE:-host}" NPELF_PEER_CAPS="${NPELF_PEER_CAPS:-}" \
 	NPELF_FETCH="${NPELF_FETCH:-}" NPELF_RC="${NPELF_RC:-0}" \
-	sh "$ROOT/skeleton/SYSTEM/$1/paks/Emus/DC.pak/launch.sh" "/mnt/SDCARD/Roms/Dreamcast (DC)/$2" || true
+	$DEVSH "$ROOT/skeleton/SYSTEM/$1/paks/Emus/DC.pak/launch.sh" "/mnt/SDCARD/Roms/Dreamcast (DC)/$2" || true
 }
 env_is() { grep -qx "$1" "$T/minarch_env" 2>/dev/null; }
 

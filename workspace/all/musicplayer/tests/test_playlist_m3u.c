@@ -1,9 +1,11 @@
-// Host-compiled unit test for the .m3u playlist file helpers in
-// playlist_m3u.c: load (EXTINF names, missing files skipped), add (dedup,
-// batch dedup), contains, and remove (EXTINF pair, index into the loaded list).
-// Build & run (from workspace/all/musicplayer):
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I. -I../common -I../../tg5040/platform \
-//      -DPLATFORM='"tg5040"' playlist_m3u.c music_format.c tests/test_playlist_m3u.c -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for the .m3u playlist file helpers in
+ * playlist_m3u.c: load (EXTINF names, missing files skipped), add (dedup,
+ * batch dedup), contains, and remove (EXTINF pair, index into the loaded list).
+ * Build & run (from workspace/all/musicplayer):
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I. -I../common -I../../tg5040/platform \
+ *      -DPLATFORM='"tg5040"' playlist_m3u.c music_format.c tests/test_playlist_m3u.c -o /tmp/t && /tmp/t
+ */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

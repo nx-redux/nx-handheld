@@ -1,10 +1,12 @@
-// Host-compiled unit test for iv_rotate.c (surface rotation + the PNG file
-// path; the ffmpeg path is exercised on device).
-// Build & run (from workspace/all/imageviewer; links the host SDL2, so no
-// -fsanitize=address: the Homebrew sdl2-compat fails to load SDL3 under ASan
-// and blocks on an error dialog):
-//   cc -std=gnu99 -DUSE_SDL2 -I. -I../common -I$(sdl2-config --prefix)/include iv_rotate.c tests/test_iv_rotate.c \
-//      $(sdl2-config --libs) -lSDL2_image -o /tmp/test_iv_rotate && /tmp/test_iv_rotate
+/*
+ * Host-compiled unit test for iv_rotate.c (surface rotation + the PNG file
+ * path; the ffmpeg path is exercised on device).
+ * Build & run (from workspace/all/imageviewer; links the host SDL2, so no
+ * -fsanitize=address: the Homebrew sdl2-compat fails to load SDL3 under ASan
+ * and blocks on an error dialog):
+ *   cc -std=gnu99 -DUSE_SDL2 -I. -I../common -I$(sdl2-config --prefix)/include iv_rotate.c tests/test_iv_rotate.c \
+ *      $(sdl2-config --libs) -lSDL2_image -o /tmp/test_iv_rotate && /tmp/test_iv_rotate
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

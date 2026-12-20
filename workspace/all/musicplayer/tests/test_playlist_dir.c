@@ -1,11 +1,13 @@
-// Host-compiled unit test for Playlist_buildFromDirectory (playlist.c): order
-// selected -> after -> before -> subdirectories, symlinks and non-audio files
-// skipped, the depth cap and the PLAYLIST_MAX_TRACKS cap; plus next/prev.
-// Build & run (from workspace/all/musicplayer; api.h needs the SDL2 headers
-// only, nothing links SDL):
-//   cc -std=gnu99 -Wall -Werror -Wno-typedef-redefinition -fsanitize=address -g -DUSE_SDL2 -I. -I../common \
-//      -I../../tg5040/platform -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
-//      playlist.c music_format.c tests/test_playlist_dir.c -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for Playlist_buildFromDirectory (playlist.c): order
+ * selected -> after -> before -> subdirectories, symlinks and non-audio files
+ * skipped, the depth cap and the PLAYLIST_MAX_TRACKS cap; plus next/prev.
+ * Build & run (from workspace/all/musicplayer; api.h needs the SDL2 headers
+ * only, nothing links SDL):
+ *   cc -std=gnu99 -Wall -Werror -Wno-typedef-redefinition -fsanitize=address -g -DUSE_SDL2 -I. -I../common \
+ *      -I../../tg5040/platform -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
+ *      playlist.c music_format.c tests/test_playlist_dir.c -o /tmp/t && /tmp/t
+ */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

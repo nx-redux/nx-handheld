@@ -1,11 +1,13 @@
-// Host-compiled unit test for the viewer prefetch cache (iv_cache.c): LRU
-// eviction, the pixel budget, replacing an entry, take/contains/clear. SDL is
-// stubbed: SDL_GetTicks is a test-controlled clock and SDL_FreeSurface counts
-// frees, so no SDL library is linked (only its headers are needed).
-// Build & run (from workspace/all/imageviewer):
-//   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DUSE_SDL2 -I. -I../common -I../../tg5040/platform \
-//      -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
-//      iv_cache.c tests/test_iv_cache.c -o /tmp/t && /tmp/t
+/*
+ * Host-compiled unit test for the viewer prefetch cache (iv_cache.c): LRU
+ * eviction, the pixel budget, replacing an entry, take/contains/clear. SDL is
+ * stubbed: SDL_GetTicks is a test-controlled clock and SDL_FreeSurface counts
+ * frees, so no SDL library is linked (only its headers are needed).
+ * Build & run (from workspace/all/imageviewer):
+ *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DUSE_SDL2 -I. -I../common -I../../tg5040/platform \
+ *      -DPLATFORM='"tg5040"' $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include \
+ *      iv_cache.c tests/test_iv_cache.c -o /tmp/t && /tmp/t
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

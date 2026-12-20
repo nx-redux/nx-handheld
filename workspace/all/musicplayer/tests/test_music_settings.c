@@ -1,14 +1,16 @@
-// Host-compiled unit test for settings.c (no device toolchain).
-// Build & run (from workspace/all/musicplayer):
-//   cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -I. -I../common -I../../tg5040/platform \
-//      -DMUSIC_SETTINGS_TEST_DIR='"/tmp/nx_music_settings_roundtrip"' \
-//      settings.c tests/test_music_settings.c -o /tmp/test_music_settings -lm && /tmp/test_music_settings
-//
-// Persists every field the public settings.h API exposes to a non-default value,
-// reloads from disk into fresh in-memory state and checks each survived, then
-// checks a missing file yields the documented defaults. The UI settings
-// (screen-off, lyrics) and the owner settings (audio pipeline) are written by
-// their respective owner modes, exactly as musicplayer and musicplayerd do.
+/*
+ * Host-compiled unit test for settings.c (no device toolchain).
+ * Build & run (from workspace/all/musicplayer):
+ *   cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -I. -I../common -I../../tg5040/platform \
+ *      -DMUSIC_SETTINGS_TEST_DIR='"/tmp/nx_music_settings_roundtrip"' \
+ *      settings.c tests/test_music_settings.c -o /tmp/test_music_settings -lm && /tmp/test_music_settings
+ *
+ * Persists every field the public settings.h API exposes to a non-default value,
+ * reloads from disk into fresh in-memory state and checks each survived, then
+ * checks a missing file yields the documented defaults. The UI settings
+ * (screen-off, lyrics) and the owner settings (audio pipeline) are written by
+ * their respective owner modes, exactly as musicplayer and musicplayerd do.
+ */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

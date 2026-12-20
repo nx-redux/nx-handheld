@@ -38,7 +38,10 @@ out=$(PATH="/usr/bin:/bin" SYSTEM_PATH="$SYSTEM_PATH" sh -c '. "$SYSTEM_PATH/bin
 # and even under `set -e -o pipefail` with nextval absent, the failed command
 # substitution must not abort the sourcing shell: a later statement must still
 # run (finding 2 — NDS.pak/launch.sh sources this under exactly those options).
-out=$(PATH="/usr/bin:/bin" SYSTEM_PATH="$SYSTEM_PATH" sh -c 'set -e -o pipefail; . "$SYSTEM_PATH/bin/nx_button_layout.sh"; echo "$NX_BUTTON_LAYOUT reached"')
+# The device's sh (busybox ash) has pipefail; Debian/Ubuntu's sh (dash) does not: bash there.
+PSH=sh
+sh -c 'set -o pipefail' 2>/dev/null || PSH=bash
+out=$(PATH="/usr/bin:/bin" SYSTEM_PATH="$SYSTEM_PATH" "$PSH" -c 'set -e -o pipefail; . "$SYSTEM_PATH/bin/nx_button_layout.sh"; echo "$NX_BUTTON_LAYOUT reached"')
 [ "$out" = "nintendo reached" ] || fail "helper: set -e -o pipefail source without nextval aborted or wrong ('$out')"
 
 # --- portmaster ports_launch.sh controller layout -------------------------
