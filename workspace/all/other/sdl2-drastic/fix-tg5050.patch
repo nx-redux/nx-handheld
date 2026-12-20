@@ -615,7 +615,23 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
          uVar10 = (ulong)uVar9;
          *(byte *)(param_1 + 0x8001c) = (byte)(puVar13[1] >> 0x1f);
          *(uint *)(param_1 + 0x80014) = (uint)*(byte *)(puVar13 + 2);
-@@ -2508,56 +2559,29 @@
+@@ -2454,6 +2505,7 @@
+             nds.menu.drastic.enable = 1;
+             *(uint *)(param_1 + 0x80010) = *(uint *)(param_1 + 0x80010) & 0xfffbffff; // input->button_status = input->button_status & 0xfffbffff;
+             g_advdrastic.ulInput  = 0;
++            memset(&drastic_menu, 0, sizeof(drastic_menu));
+             menu(puVar11,0);
+             nds.menu.drastic.enable = 0;
+             goto LAB_000986b4;
+@@ -2461,6 +2513,7 @@
+         uVar9 = (uint)uVar10; // load new game
+         if ((uVar9 >> 0x19 & 1) != 0) {
+             *(uint *)(param_1 + 0x80010) = *(uint *)(param_1 + 0x80010) & 0xfdffffff;
++            memset(&drastic_menu, 0, sizeof(drastic_menu));
+             menu(puVar11,1);
+             goto LAB_000986b4;
+         }
+@@ -2508,56 +2561,29 @@
          }
      }
  
@@ -687,7 +703,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              }
              else if (g_advdrastic.ulInput & (1L << (0x29 + ADVANCE_CONTROL_INDEX_HOT_CUSTOM_SETTING))) {
                  g_advdrastic.ulInput = 0;
-@@ -2582,21 +2606,16 @@
+@@ -2582,21 +2608,16 @@
                  goto LAB_000986b4;
              }
              else if (g_advdrastic.ulInput & (1L << (0x29 + ADVANCE_CONTROL_INDEX_HOT_CHANGE_THEME))) {
@@ -714,7 +730,15 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                      }
                  }
                  else {
-@@ -2873,7 +2892,6 @@
+@@ -2634,6 +2655,7 @@
+             else if (g_advdrastic.ulInput & (1L << (0x29 + ADVANCE_CONTROL_INDEX_HOT_ENTER_MENU))) {
+                 nds.menu.drastic.enable = 1;
+                 g_advdrastic.ulInput  = 0;
++                memset(&drastic_menu, 0, sizeof(drastic_menu));
+                 menu(puVar11,0);
+                 nds.menu.drastic.enable = 0;
+                 goto LAB_000986b4;               
+@@ -2873,7 +2895,6 @@
      
      //printf("[trngaje] sdl_draw_menu_bg:param_1=%p\n", param_1 - base_addr_rx);
      //printf("[trngaje] save_state_num=%p\n", param_1[1] + 0x458 - base_addr_rx);
@@ -722,7 +746,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      g_save_slot = *(unsigned int *)(param_1[1] + 0x458);
  
  
-@@ -2941,7 +2959,6 @@
+@@ -2941,7 +2962,6 @@
      platform_quit = (nds_platform_quit)FUN_PLATFORM_QUIT;
      save_directory_config_file = (nds_save_directory_config_file)FUN_SAVE_DIRECTORY_CONFIG_FILE;
      
@@ -730,15 +754,32 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      if (g_advdrastic.uiEnableautosavestate > 0) {
          dtr_savestate(g_advdrastic.uiSlotOfAutosavestate);
      }
-@@ -3005,7 +3022,6 @@
+@@ -3005,9 +3025,13 @@
      SDL_Surface *t1 = NULL;
      static int fps_cnt = 0;
  
 -    printf(PREFIX"sdl_print_string:p=%s, fg=0x%x, bg=0x%x, x=%d, y=%d\n", p, fg, bg, x, y);
  
-     if (p && (strlen(p) > 0)) {
+-    if (p && (strlen(p) > 0)) {
++    // The speed counter (x/y 0, white on black) is printed every frame while
++    // playing; capturing it fills drastic_menu before the menu opens, which
++    // drops the menu strings and leaves the menu undrawn
++    int is_speed = (x == 0) && (y == 0) && (fg == 0xffff) && (bg == 0x0000);
++
++    if (p && (strlen(p) > 0) && !is_speed) {
          if (drastic_menu.cnt < MAX_MENU_LINE) {
-@@ -3194,7 +3210,6 @@
+             drastic_menu.item[drastic_menu.cnt].x = x;
+             drastic_menu.item[drastic_menu.cnt].y = y;
+@@ -3021,7 +3045,7 @@
+ 
+     }
+ 
+-    if ((x == 0) && (y == 0) && (fg == 0xffff) && (bg == 0x0000)) {
++    if (is_speed) {
+         if (fps_cnt++ > 60) {
+             fps_cnt = 0;
+ 
+@@ -3194,7 +3218,6 @@
  	set_screen_orientation = (nds_set_screen_orientation)FUN_SET_SCREEN_ORIENTATION;
  	skip_whitespace = (nds_skip_whitespace)FUN_SKIP_WHITESPACE;
  	
@@ -746,7 +787,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	__sprintf_chk(acStack_428,1,0x420,"%s%cconfig%c%s",param_1 + 0x8a338,0x2f,0x2f,param_2);
  	__printf_chk(1,"Loading config file %s\n",acStack_428);
  	__stream = fopen(acStack_428,"rb");
-@@ -4004,13 +4019,11 @@
+@@ -4004,13 +4027,11 @@
  				if (uVar1 != 0xffff) {
  					*(ulong *)((long)__s + (ulong)uVar1 * 8) =
  						*(ulong *)((long)__s + (ulong)uVar1 * 8) | 1L << (uVar4 & 0x3f);
@@ -760,7 +801,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  				}
  				uVar4 = uVar4 + 1;
  			} while (uVar4 != 0x29);
-@@ -4021,16 +4034,14 @@
+@@ -4021,16 +4042,14 @@
  				if (uVar1 != 0xffff) {
  					*(ulong *)((long)__s + (ulong)uVar1 * 8) =
  						*(ulong *)((long)__s + (ulong)uVar1 * 8) | 1L << (uVar4 & 0x3f);
@@ -778,7 +819,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  			uVar5 = 0;
  		}
  	}
-@@ -4045,7 +4056,6 @@
+@@ -4045,7 +4064,6 @@
      unsigned long uVar1;
      char acStack_428 [1056];
    
@@ -786,7 +827,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      __sprintf_chk(acStack_428,1,0x420,"%s%cconfig%c%s",param_1 + 0x8a338,0x2f,0x2f,param_2);
  
      __stream = fopen(acStack_428,"wt");
-@@ -4332,7 +4342,6 @@
+@@ -4332,7 +4350,6 @@
      memset(__s,0,0x4000);
      uVar3 = 0;
      
@@ -794,7 +835,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      do {
          uVar1 = *(ushort *)(param_1 + 0x4c4 + uVar3 * 2);
          uVar2 = uVar3 & 0x3f;
-@@ -4424,15 +4433,14 @@
+@@ -4424,15 +4441,14 @@
      select_quit = (nds_select_quit)FUN_SELECT_QUIT;
      draw_menu_main = (nds_draw_menu_main)FUN_DRAW_MENU_MAIN;
      
@@ -812,7 +853,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	ppcVar1[4] = pcVar2;
  	pcVar3 = (char *)create_menu_options(param_1,ppcVar1);
  	pcVar4 = (char *)create_menu_controls(param_1,ppcVar1);
-@@ -4456,49 +4464,34 @@
+@@ -4456,49 +4472,34 @@
  	ppcVar8[4] = (char *)0x0;
  	ppcVar8[5] = (char *)destroy_select_menu;
  	ppcVar6[6] = pcVar3;
@@ -867,7 +908,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	ppcVar6 = (char **)malloc(0x38);
  	ppcVar8 = ppcVar6;
  	if (ppcVar6 == (char **)0x0) {
-@@ -4506,13 +4499,13 @@
+@@ -4506,13 +4507,13 @@
  	}
  	*ppcVar8 = "Configure Cheats";
  	pcVar3 = (char *)(lVar11 + 0x458);
@@ -883,7 +924,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	ppcVar7 = (char **)malloc(0x50);
  	ppcVar8 = ppcVar7;
  	ppcVar6 = ppcVar7;
-@@ -4532,7 +4525,7 @@
+@@ -4532,7 +4533,7 @@
  	ppcVar7[4] = (char *)focus_savestate;
  	ppcVar7[8] = (char *)modify_snapshot_bg;
  	ppcVar7[9] = (char *)select_load_state;
@@ -892,7 +933,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	ppcVar7 = (char **)malloc(0x50);
  	ppcVar8 = ppcVar7;
  	ppcVar6 = ppcVar7;
-@@ -4552,7 +4545,7 @@
+@@ -4552,7 +4553,7 @@
  	ppcVar7[4] = (char *)focus_savestate;
  	ppcVar7[8] = (char *)modify_snapshot_bg;
  	ppcVar7[9] = (char *)select_save_state;
@@ -901,7 +942,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	ppcVar6 = (char **)malloc(0x38);
  	ppcVar8 = ppcVar6;
  	if (ppcVar6 == (char **)0x0) {
-@@ -4565,7 +4558,7 @@
+@@ -4565,7 +4566,7 @@
  	ppcVar8[4] = (char *)0x0;
  	ppcVar8[5] = (char *)0x0;
  	ppcVar6[6] = (char *)select_load_game;
@@ -910,7 +951,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	ppcVar6 = (char **)malloc(0x38);
  	ppcVar8 = ppcVar6;
  	if (ppcVar6 == (char **)0x0) {
-@@ -4578,7 +4571,7 @@
+@@ -4578,7 +4579,7 @@
  	ppcVar8[4] = (char *)0x0;
  	ppcVar8[5] = (char *)0x0;
  	ppcVar6[6] = (char *)select_restart;
@@ -919,7 +960,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	ppcVar6 = (char **)malloc(0x38);
  	ppcVar8 = ppcVar6;
  	if (ppcVar6 == (char **)0x0) {
-@@ -4591,21 +4584,21 @@
+@@ -4591,21 +4592,21 @@
  	ppcVar8[4] = (char *)0x0;
  	ppcVar8[5] = (char *)0x0;
  	ppcVar6[6] = (char *)select_return;
@@ -944,7 +985,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  	return ppcVar1;
  }
  
-@@ -5562,7 +5555,6 @@
+@@ -5562,7 +5563,6 @@
      delay_us                                     = (nds_delay_us)FUN_DELAY_US;
      
      if (*(char *)(param_2 + 0x48) != '\0') {
@@ -952,7 +993,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
          // 키를 변경 하기 위해서 a 버튼을 누르면 여기로 진입함
          uVar2 = platform_get_config_input();
          if (((uint)(uVar2 >> 10) & 0x3fffff) != 0x3f) {
-@@ -5652,7 +5644,6 @@
+@@ -5652,7 +5652,6 @@
      short local_a;
      long local_8;
    
@@ -960,7 +1001,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      __stream = fopen(param_2,"rb");
      if (__stream == (FILE *)0x0) {
          uVar3 = 0xffffffff;
-@@ -5791,7 +5782,6 @@
+@@ -5791,7 +5790,6 @@
                  }
              }
              else if (nds.menu.drastic.enable) {
@@ -968,7 +1009,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                  if (nds.update_menu) {
                      nds.update_menu = 0;
                      GFX_Copy(-1, nds.menu.drastic.main->pixels, nds.menu.drastic.main->clip_rect, nds.menu.drastic.main->clip_rect, nds.menu.drastic.main->pitch, 0, 0);
-@@ -6096,7 +6086,6 @@
+@@ -6096,7 +6094,6 @@
  
              if (stat(nds.states.path, &st) == -1) {
                  mkdir(nds.states.path, 0755);
@@ -976,7 +1017,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              }
          }
      }
-@@ -6237,38 +6226,44 @@
+@@ -6237,38 +6234,44 @@
  
  static int get_file_path(const char *path, int desire, char *buf, int add_path)
  {
@@ -1047,7 +1088,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      return r;
  }
  
-@@ -6364,7 +6359,6 @@
+@@ -6364,7 +6367,6 @@
  	drmModeAddFB(dri_fd, bo->width, bo->height, 24, 32, bo->pitch,
  			   bo->handle, &bo->fb_id);
  
@@ -1055,7 +1096,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
  	/* map the dumb-buffer to userspace */
  	bo->map.handle = bo->create.handle;
-@@ -6376,12 +6370,8 @@
+@@ -6376,12 +6378,8 @@
  			MAP_SHARED, dri_fd, bo->map.offset);
       	//mmap failed: Invalid argument
  
@@ -1068,7 +1109,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
         		return -1;
      	}
  	/* initialize the dumb-buffer with white-color */
-@@ -6401,48 +6391,79 @@
+@@ -6401,48 +6399,79 @@
  
  int drm_init()
  {
@@ -1165,7 +1206,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
  	return 0;
  }
-@@ -6474,8 +6495,6 @@
+@@ -6474,8 +6503,6 @@
  // [trngaje] fb_init: 0x0, rotate=0
  
      // https://docs.huihoo.com/doxygen/linux/kernel/3.7/structfb__var__screeninfo.html
@@ -1174,7 +1215,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
      return 0;
  }
-@@ -6569,7 +6588,7 @@
+@@ -6569,7 +6596,7 @@
      glLinkProgram(vid.pObject);
      glUseProgram(vid.pObject);
  
@@ -1183,7 +1224,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      vid.posLoc = glGetAttribLocation(vid.pObject, "a_position");
      vid.texLoc = glGetAttribLocation(vid.pObject, "a_texCoord");
      vid.samLoc = glGetUniformLocation(vid.pObject, "s_texture");
-@@ -6659,8 +6678,6 @@
+@@ -6659,8 +6686,6 @@
          //strcat(nds.theme.path, "_640");
          sprintf(nds.theme.path, "%s/%dx%d", buf, g_advdrastic.iDisplay_width, g_advdrastic.iDisplay_height);
          sprintf(buf, "%s/layout.json", nds.theme.path);
@@ -1192,7 +1233,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
          getjsonlayout_initialize(buf);
          printjsonlayout();
-@@ -6735,6 +6752,14 @@
+@@ -6735,6 +6760,14 @@
      // 1:1 ratio 기기에서 좌우 글자 겹침 때문에 아래 구문 추가함
      FONT_SIZE= (g_advdrastic.iDisplay_height * 24 / 480 <= g_advdrastic.iDisplay_width * 24 / 640) ?  g_advdrastic.iDisplay_height * 24 / 480 : g_advdrastic.iDisplay_width * 24 / 640;  
      nds.font = TTF_OpenFont(FONT_PATH, FONT_SIZE);
@@ -1207,7 +1248,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      if (nds.enable_752x560) {
          //TTF_SetFontStyle(nds.font, TTF_STYLE_BOLD);
      }
-@@ -6823,14 +6848,11 @@
+@@ -6823,14 +6856,11 @@
  
      switch(nds.pen.type) {
      case PEN_LT:
@@ -1222,7 +1263,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
          x -= (w * scale);
          break;
      case PEN_RB:
-@@ -7014,17 +7036,22 @@
+@@ -7014,17 +7044,22 @@
  
  void GFX_Flip(void)
  {
@@ -1253,7 +1294,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      bo = gbm_surface_lock_front_buffer(drm_buf.gbm_surface);
      handle = gbm_bo_get_handle(bo).u32;
      pitch = gbm_bo_get_stride(bo);
-@@ -7032,8 +7059,13 @@
+@@ -7032,8 +7067,13 @@
      drmModeAddFB(dri_fd, drm_buf.width, drm_buf.height,
                   24, 32, pitch, handle, &fb);
  
@@ -1269,7 +1310,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
      if (drm_buf.previous_bo) {
          drmModeRmFB(dri_fd, drm_buf.fb_id);
-@@ -7042,6 +7074,7 @@
+@@ -7042,6 +7082,7 @@
  
      drm_buf.fb_id = fb;
      drm_buf.previous_bo = bo;
@@ -1277,7 +1318,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  #endif
  
      if (nds.theme.img) {
-@@ -7165,6 +7198,12 @@
+@@ -7165,6 +7206,12 @@
      char buf[MAX_PATH] = {0};
      SDL_Surface *t = NULL;
  
@@ -1290,7 +1331,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      if (pre_sel != nds.pen.sel) {
          pre_sel = nds.pen.sel;
  
-@@ -7249,7 +7288,6 @@
+@@ -7249,7 +7296,6 @@
      sprintf(buf, "%s/%s", folder, MENU_CURSOR_FILE);
      nds.menu.cursor = IMG_Load(buf);
  
@@ -1298,7 +1339,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      sprintf(buf, "%s/%s", folder, DRASTIC_MENU_BG0_FILE);
      t = IMG_Load(buf);
      if (t) {
-@@ -7269,7 +7307,6 @@
+@@ -7269,7 +7315,6 @@
          nds.menu.drastic.bg1 = SDL_ConvertSurface(t, cvt->format, 0);
          SDL_FreeSurface(t);
      }
@@ -1306,7 +1347,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      sprintf(buf, "%s/%s", folder, DRASTIC_MENU_CURSOR_FILE);
      nds.menu.drastic.cursor = IMG_Load(buf);
  
-@@ -7334,7 +7371,6 @@
+@@ -7334,7 +7379,6 @@
                      int i;
  
                      i = g_advdrastic.ucLayoutIndex[nds.hres_mode];
@@ -1314,7 +1355,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                      //printf("[trngaje] p =%p\n", g_theme.layout[i].bg);
                      //printf("[trngaje] g_theme.layout[i].bg =%s\n", g_theme.layout[i].bg);
                      // printf("[%d] bg=%s\n", i, g_theme.layout[i].bg);
-@@ -7342,7 +7378,6 @@
+@@ -7342,7 +7386,6 @@
                      // 변수를 직점 참조를 하면 오류가 있어서 함수를 통해서 접근하도록 수정함 (10/20)
                      if (getlayout_bg(nds.hres_mode, i)!= NULL) {
                          if (strlen(getlayout_bg(nds.hres_mode, i)) > 0) {
@@ -1322,7 +1363,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                              //printf("[trngaje] g_theme.layout[nds.dis_mode].bg=%s\n", g_theme.layout[i].bg);
                              strcat(buf, "/");
                              strcat(buf, getlayout_bg(nds.hres_mode, i));
-@@ -7405,11 +7440,9 @@
+@@ -7405,11 +7448,9 @@
      char buf[MAX_PATH] = {0};
      SDL_Surface *t = NULL;
  
@@ -1334,7 +1375,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
          if (nds.overlay.img) {
              SDL_FreeSurface(nds.overlay.img);
              nds.overlay.img = NULL;
-@@ -7417,14 +7450,11 @@
+@@ -7417,14 +7458,11 @@
  
          nds.overlay.img = SDL_CreateRGBSurface(SDL_SWSURFACE, g_advdrastic.iDisplay_width, g_advdrastic.iDisplay_height, 32, 0, 0, 0, 0);
          if (nds.overlay.img) {
@@ -1349,7 +1390,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                      SDL_BlitSurface(t, NULL, nds.overlay.img, NULL);
                      SDL_FreeSurface(t);
                  }
-@@ -7435,7 +7465,6 @@
+@@ -7435,7 +7473,6 @@
          }
      }
      
@@ -1357,7 +1398,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      return 0;
  }
  
-@@ -7458,7 +7487,6 @@
+@@ -7458,7 +7495,6 @@
      vid.window = window;
      SDL_SetMouseFocus(window);
      SDL_SetKeyboardFocus(window);
@@ -1365,7 +1406,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      return 0;
  }
  
-@@ -7510,7 +7538,7 @@
+@@ -7510,7 +7546,7 @@
      //detour_hook(FUN_SET_SCREEN_ORIENTATION, (intptr_t)sdl_setscreen_orientation);
      detour_hook(FUN_UPDATE_INPUT, (intptr_t)sdl_update_input);
      detour_hook(FUN_UPDATE_SCREEN_MENU, (intptr_t)sdl_update_screen_menu);
@@ -1374,7 +1415,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      detour_hook(FUN_DRAW_MENU_BG, (intptr_t)sdl_draw_menu_bg);
      detour_hook(FUN_QUIT, (intptr_t)sdl_quit);
      detour_hook(FUN_PLATFORM_GET_INPUT, (intptr_t)sdl_platform_get_input);
-@@ -8090,17 +8118,13 @@
+@@ -8090,17 +8126,13 @@
      load_file = (nds_load_file)FUN_LOAD_FILE;
      load_nds = (nds_load_nds)FUN_LOAD_NDS;
  
@@ -1392,7 +1433,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              // 새로운 롬이 실행이 되면 여기 까지 진입함
              uVar1 = *(undefined4 *)(lVar3 + 0x859b4);
              *(undefined8 *)((long)param_1 + 0x44) = 0x100000001;
-@@ -8213,7 +8237,6 @@
+@@ -8213,7 +8245,6 @@
      action_select_menu = (nds_action_select_menu)FUN_ACTION_SELECT_MENU; // 임시로 추가
       draw_menu_option = (nds_draw_menu_option)FUN_DRAW_MENU_OPTION;
  
@@ -1400,7 +1441,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
      local_528 = *(uint *)(param_1 + 0x859b4);
      puVar1 = (uint *)(param_1 + 0x85568);
-@@ -8269,8 +8292,6 @@
+@@ -8269,8 +8300,6 @@
      //[trngaje] sdl_menu : local_518=105, local_517=99, local_516=0
      //[trngaje] sdl_menu : iVar7=0
      
@@ -1409,7 +1450,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      if (iVar7 == 100000) {
          bVar8 = true;
          uVar5 = 1;
-@@ -8332,28 +8353,20 @@
+@@ -8332,28 +8361,20 @@
      */
      __ptr = (undefined8 *)create_menu_main(&local_578);
  
@@ -1438,7 +1479,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              local_528 = *(uint *)(lVar9 + 0x859b4);
              local_534 = 1;
              iStack_530 = 1;
-@@ -8361,27 +8374,20 @@
+@@ -8361,27 +8382,20 @@
          }
      }
      puVar12 = local_568;
@@ -1466,7 +1507,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
              uVar11 = 0; // 증가 값 초기화
              do {
-@@ -8390,8 +8396,6 @@
+@@ -8390,8 +8404,6 @@
                  uVar5 = iVar7 + 1;
                  uVar11 = (ulong)uVar5;
                  //(**(code **)(lVar9 + 0x10))(&local_578,lVar9,*(int *)(puVar4 + 3) == iVar7); // callback 함수 정의 필요함
@@ -1475,7 +1516,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                  // 아래 두개 함수는 결과가 같음
                  //(*(nds_func3_cb_t *)(lVar9 + 0x10))(&local_578,lVar9,*(int *)(puVar4 + 3) == iVar7);
                  draw_menu_option(&local_578,lVar9,*(int *)(puVar4 + 3) == iVar7);
-@@ -8411,14 +8415,13 @@
+@@ -8411,14 +8423,13 @@
  [SDL] sdl_print_string:p=Load new game, fg=0xffff, bg=0x0, x=180, y=344
  [SDL] sdl_print_string:p=Restart game, fg=0xffff, bg=0x0, x=180, y=352
  [SDL] sdl_print_string:p=Return to game, fg=0xffff, bg=0x0, x=180, y=368
@@ -1491,7 +1532,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              // [trngaje] sdl_menu:step14:offset of*puVar4=0x8e2a0 : void draw_menu_main(void)
  /*
                                   *************************************************************************
-@@ -8443,7 +8446,6 @@
+@@ -8443,7 +8454,6 @@
             0008e2ae 03                ??           03h
             0008e2af d5                ??           D5h
  */
@@ -1499,7 +1540,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              //(*(code *)*puVar4)(&local_578,puVar4); // callback 함수 정의 필요함
  
  
-@@ -8452,9 +8454,7 @@
+@@ -8452,9 +8462,7 @@
              //아래 함수 호출시 죽음
              //(*(nds_func2_cb_t *)(*puVar4))(&local_578, puVar4);
          }
@@ -1509,7 +1550,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
          update_screen_menu();
          if (local_410 == 0) {
              lVar2 = local_578 + 0x5528;
-@@ -8462,18 +8462,14 @@
+@@ -8462,18 +8470,14 @@
                  get_gui_input(lVar2,local_580);
              } while (local_580[0] == 0xb);
          }
@@ -1528,7 +1569,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              if (iVar7 != DRASTIC_GUI_INPUT_DOWN) { // 1
                  if (iVar7 != DRASTIC_GUI_INPUT_UP) { // 0
                      if (iVar7 == DRASTIC_GUI_INPUT_B) { // 5
-@@ -8502,9 +8498,7 @@
+@@ -8502,9 +8506,7 @@
                  iVar7 = -1;
              }
              iVar3 = *(int *)(puVar4 + 3); 
@@ -1538,7 +1579,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                  //(**(code **)(lVar9 + 0x20))(&local_578,lVar9,1);
                  (**(nds_func3_cb_t **)(lVar9 + 0x20))(&local_578,lVar9,1);
              }
-@@ -8523,8 +8517,6 @@
+@@ -8523,8 +8525,6 @@
              //pcVar10 = *(nds_func3_cb_t **)(lVar9 + 0x20);
              pcVar10 = *(nds_func3_cb_t **)(lVar9 + 0x20);
  
@@ -1547,7 +1588,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              *(uint *)(puVar4 + 3) = uVar5; //  여기서 커서 위치 갱신 하는 부분 일  듯
              puVar12 = local_568;
              if (pcVar10 != (nds_func3_cb_t *)0x0) {
-@@ -8534,16 +8526,13 @@
+@@ -8534,16 +8534,13 @@
          }
          goto LAB_000935e0; // loop 시작으로 
      }
@@ -1564,7 +1605,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
          do {
              while( true ) {
                  pvVar13 = *(void **)(__ptr[4] + uVar11 * 8);
-@@ -8561,9 +8550,7 @@
+@@ -8561,9 +8558,7 @@
              free(pvVar13);
          } while (uVar5 < *(uint *)((long)__ptr + 0x14));
      }
@@ -1574,7 +1615,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      free((void *)__ptr[4]);
      free(__ptr);
      uVar5 = local_528;
-@@ -8593,28 +8580,21 @@
+@@ -8593,28 +8588,21 @@
      local_570[8] = (uint)local_518;
      local_570[9] = (uint)local_517;
      local_570[10] = (uint)local_516;
@@ -1603,7 +1644,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              puts("Performing long jmp to reset.");
                      /* WARNING: Subroutine does not return */
              __longjmp_chk(param_1 + 0x3b29840,0);
-@@ -8624,7 +8604,6 @@
+@@ -8624,7 +8612,6 @@
                      /* WARNING: Subroutine does not return */
     // __stack_chk_fail();
    //}
@@ -1611,7 +1652,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      return;	
  }
  
-@@ -8637,7 +8616,6 @@
+@@ -8637,7 +8624,6 @@
      
      print_string                    = (nds_print_string)FUN_PRINT_STRING;
  
@@ -1619,7 +1660,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  
      __sprintf_chk(auStack_108,1,0x100,"%s%s",*param_2,
                  *(undefined8 *)(param_2[8] + (ulong)*(uint *)param_2[6] * 8),
-@@ -8707,7 +8685,6 @@
+@@ -8707,7 +8693,6 @@
  
      delay_us                        = (nds_delay_us)FUN_DELAY_US;
      get_ticks_us                = (nds_get_ticks_us)FUN_GET_TICKS_US;
@@ -1627,7 +1668,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      uVar3 = 0xffffffff;
      uVar4 = 0xffffffff;
      uVar5 = 0;
-@@ -8717,7 +8694,6 @@
+@@ -8717,7 +8702,6 @@
      local_50 = 0;
  
      get_ticks_us(&local_48);
@@ -1635,7 +1676,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
      while( true ) {
          get_ticks_us(&local_50);
           //printf("[trngaje] sdl_platform_get_config_input++2\n");
-@@ -8734,17 +8710,14 @@
+@@ -8734,17 +8718,14 @@
                      //printf("[trngaje] sdl_platform_get_config_input++:step1-1:event.window.event=%d\n", event.window.event);
  
                      if (event.window.windowID != uVar4) {
@@ -1653,7 +1694,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                              // trimui 기기의 L2/R2 값이 plus -> minus 값이 연달아 들어 오는 경우 무시하도록 수정
                              // 첫 실행시에는 minus -> plus -> minus 로 들어오는 경우 존재함
                              continue;
-@@ -8754,21 +8727,18 @@
+@@ -8754,21 +8735,18 @@
                          iVar1 = 3;  // minus
                      }
                      else if (event.jaxis.value > 0) {
@@ -1675,7 +1716,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
                          uVar3 = (uint)event.window.event;
                          lVar7 = local_50;
                          iVar6 = iVar1;
-@@ -8808,7 +8778,6 @@
+@@ -8808,7 +8786,6 @@
               //printf("[trngaje] sdl_platform_get_config_input++step6\n");
              uVar3 = 0xffff;
              LAB_0009b378:
@@ -1683,7 +1724,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
              return uVar3;
          }
          //delay_us("k");
-@@ -8817,15 +8786,12 @@
+@@ -8817,15 +8794,12 @@
  
      uVar3 = (uVar4 & 3) << 8 | 0x400 | uVar3 | iVar6 << 6;
  
@@ -1699,7 +1740,7 @@ diff -ruN --exclude=.git --exclude=build --exclude=*.o --exclude=*.a --exclude=*
  }
  
  void sdl_draw_menu_option(long param_1,undefined8 *param_2,int param_3)
-@@ -8838,7 +8804,6 @@
+@@ -8838,7 +8812,6 @@
          param_3 = 0x17;
      }
  
