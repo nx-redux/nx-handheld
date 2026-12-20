@@ -1,0 +1,89 @@
+---
+name: CI
+
+# yamllint disable-line rule:truthy
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same PR or branch cancels the run still going.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: clang-format
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5.0.0
+
+      # The tree is formatted with this version; another one can disagree on edge cases.
+      - name: Install clang-format
+        run: pipx install clang-format==23.1.3
+
+      - name: Check formatting
+        # .clang-format-ignore keeps vendored trees out
+        run: git ls-files '*.c' '*.h' | xargs clang-format --dry-run --Werror
+
+  host-tests:
+    # scripts/run-host-tests.sh on Linux, like the device (GCC, glibc, arm64).
+    name: Host tests
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5.0.0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsqlite3-dev zlib1g-dev \
+            busybox zip unzip sqlite3
+
+      - name: Fetch libretro-common, rcheevos and libchdr
+        run: sh scripts/fetch-test-deps.sh
+
+      - name: Run host tests
+        run: sh scripts/run-host-tests.sh
+
+  desktop:
+    name: Desktop build (macOS)
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5.0.0
+
+      - name: Install dependencies
+        run: brew install pkg-config sdl2-compat sdl2_image sdl2_ttf libsamplerate libzip cmake
+
+      - name: Build
+        run: make -C workspace/desktop -j"$(sysctl -n hw.ncpu)" all
+
+      - name: Test
+        run: make -C workspace/desktop test
+
+  build:
+    # Launcher, minarch and tools through the toolchain image, without cores
+    # (the release workflow builds and caches those).
+    name: Device build (${{ matrix.platform }})
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - tg5040
+          - tg5050
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5.0.0
+
+      - name: Build
+        run: make build PLATFORM=${{ matrix.platform }}
