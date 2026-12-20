@@ -39,5 +39,5 @@ void OptionSaveChanges_updateDesc(void);
 void OptionAchievements_updateDesc(void);
 int save_screenshot_thread(void* data);
 SDL_Surface* Menu_captureScreenSurface(Uint32 pixel_format);
-void Menu_queueScreenshotSave(const char* png_path);
+bool Menu_queueScreenshotSave(const char* png_path); // false: nothing captured
 void Menu_waitScreenshotSave(void);
