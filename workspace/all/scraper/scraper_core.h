@@ -58,4 +58,11 @@ ScrapeResult scrapeOne(const char* filename, const char* rom_path, const char* t
 					   int system_id, bool folder_game, const char* out_png,
 					   ScrapeProgressCb cb, void* userdata);
 
+// Layout-aware slot-scoped fetch for background browsing (--worker): fetches only the slots in `slot_mask`
+// (ARTMASK_* from art_fetch_mask.h) that are still missing on disk, following each slot's fallback order
+// (SteamGridDB first for square/landscape/portrait/hero, then libretro/ScreenScraper). Returns true if any
+// artwork or game details file was saved.
+bool scrapeSlots(const char* filename, const char* rom_path, const char* tag,
+				 int system_id, bool folder_game, const char* out_png, unsigned int slot_mask);
+
 #endif // SCRAPER_CORE_H

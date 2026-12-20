@@ -146,6 +146,38 @@ void cutViewEnds(const RowGeo* g, float pos, int n, int* first, int* last) {
 		(*last)--;
 }
 
+// Bottom edge (dp in the box) for a left-anchored cut-out caption: sits CAR_LEFT_CAPTION_ROW_GAP above the tallest
+// visible unselected item to the right of `sel` (so shorter wide boxes like SNES don't leave a large gap above the
+// unselected row), never higher than CarLeft_captionBottom.
+float besideBottom(const RowGeo* g, int sel, float pos, int n) {
+	const CarRowGeo* c = &g->car;
+	if (!c->cut || !c->left || c->lp.under)
+		return 0.0f;
+	float base = CarLeft_captionBottom(&c->lp);
+	float min_top = 1e9f;
+	bool found = false;
+	for (int i = sel + 1; i < n; i++) {
+		if (!cutInView(g, i, pos, n))
+			break;
+		float w, h;
+		cutSize(g, i, &w, &h);
+		float t = CarLeft_cutOutTop(&c->lp, 1.0f, h);
+		if (t < min_top)
+			min_top = t;
+		found = true;
+	}
+	if (!found && sel >= 0 && sel < n) {
+		float w, h;
+		cutSize(g, sel, &w, &h);
+		min_top = CarLeft_cutOutTop(&c->lp, 1.0f, h);
+		found = true;
+	}
+	if (!found)
+		return base;
+	float bottom = min_top - CAR_LEFT_CAPTION_ROW_GAP;
+	return bottom > base ? bottom : base;
+}
+
 // Item i's picture: its box art, a game's only (pic->drawn the kind found), or NULL (the placeholder case;
 // pic->loading: none yet, nothing drawn). Its shape is noted as it becomes known.
 static SDL_Surface* cutPicture(const RowGeo* g, int i, Entry* e, TileKind kind, CutPic* pic) {
@@ -279,8 +311,11 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	// the selection's caption first (its game info asked for before the neighbours' made ahead): its glide places the
 	// centred row
 	float bl = besideLeft(g, sel);
+	float bb = besideBottom(g, sel, pos, n);
 	CardCaption cap;
 	cardCaption(g, se, sk, false, bl, &cap);
+	if (bb > 0.0f)
+		cap.spec.max_h = View_dpPx(fmaxf(0.0f, bb + 4.0f));
 	float sel_top = 0;
 	if (!c->left) {
 		CardCaption lay;
@@ -291,7 +326,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	for (int j = 0; j < count; j++)
 		drawCut(screen, g, order[j], pos, sel_top, n, greys, order[j] == sel);
 	CarDraw_cutFades(screen, c, BAR_DP, cut.extent, n, pos, sel_top, rv_frame.sprites);
-	drawCardCaption(screen, g, &cap, sel_top + c->slot.row_h + c->slot.cap_gap, bl);
+	drawCardCaption(screen, g, &cap, sel_top + c->slot.row_h + c->slot.cap_gap, bl, bb);
 }
 
 // One cut-out ahead: its picture asked for (its shape noted), and its texture (and grey copy's) in sprite mode; the

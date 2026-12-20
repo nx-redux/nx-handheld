@@ -1,8 +1,12 @@
 #include "scraper_fetch.h"
 
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
 #include "api.h"		  // SDL + GFX types; SDL_Init
 #include "utils.h"		  // putFile
@@ -101,4 +105,87 @@ int run_headless_fetch(int argc, char* argv[]) {
 	}
 	putFile((char*)status, "error");
 	return 1;
+}
+
+static volatile sig_atomic_t worker_stop = 0;
+
+static void worker_sig_handler(int sig) {
+	(void)sig;
+	worker_stop = 1;
+}
+
+int run_headless_worker(void) {
+	// Keep background scraping gentle on CPU so nextui stays smooth at 60fps
+	(void)nice(10);
+	signal(SIGTERM, worker_sig_handler);
+	signal(SIGINT, worker_sig_handler);
+	signal(SIGPIPE, SIG_IGN);
+
+	// Dedicate the original stdout pipe strictly to structured AUTOART replies;
+	// send LOG_info / library stdout chatter to /dev/null so it never corrupts IPC.
+	int reply_fd = dup(STDOUT_FILENO);
+	if (reply_fd < 0)
+		return 1;
+	int devnull = open("/dev/null", O_WRONLY);
+	if (devnull >= 0) {
+		dup2(devnull, STDOUT_FILENO);
+		close(devnull);
+	}
+	FILE* reply_out = fdopen(reply_fd, "w");
+	if (!reply_out) {
+		close(reply_fd);
+		return 1;
+	}
+	setvbuf(reply_out, NULL, _IOLBF, 0);
+
+	SDL_Init(0);
+	ScraperAPI_init();
+	ScraperSources_init();
+
+	ScraperCreds creds;
+	ScraperCreds_load(&creds);
+	ScraperAPI_setUserCredentials(creds.ss_user, creds.ss_pass);
+	ScraperSources_setSgdbKey(creds.sgdb_key);
+
+	char line[2048];
+	while (!worker_stop && fgets(line, sizeof(line), stdin)) {
+		char* nl = strpbrk(line, "\r\n");
+		if (nl)
+			*nl = '\0';
+		if (!line[0])
+			continue;
+
+		// Format: <mask_hex>\t<tag>\t<rom_path>\t<out_png>
+		char* t1 = strchr(line, '\t');
+		if (!t1)
+			continue;
+		*t1++ = '\0';
+		char* t2 = strchr(t1, '\t');
+		if (!t2)
+			continue;
+		*t2++ = '\0';
+		char* t3 = strchr(t2, '\t');
+		if (!t3)
+			continue;
+		*t3++ = '\0';
+
+		unsigned int mask = (unsigned int)strtoul(line, NULL, 16);
+		const char* tag = t1;
+		const char* rom = t2;
+		const char* out = t3;
+
+		bool ok = false;
+		if (mask != 0 && tag[0] && rom[0] && out[0] && !isExcludedTag(tag)) {
+			int sid = ScraperSystems_getIdForRom(tag, rom);
+			const char* fname = strrchr(rom, '/');
+			fname = fname ? fname + 1 : rom;
+			ok = scrapeSlots(fname, rom, tag, sid, isFolderGamePath(rom), out, mask);
+		}
+		fprintf(reply_out, "AUTOART\t%s\t%s\t%s\n", ok ? "OK" : "MISS", rom, out);
+		fflush(reply_out);
+	}
+
+	fclose(reply_out);
+	ScraperSources_free();
+	return 0;
 }

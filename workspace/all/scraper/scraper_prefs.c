@@ -11,6 +11,7 @@
 void ScraperPrefs_loadFrom(const char* path, ScraperPrefs* out) {
 	out->box2d = out->wheel = out->mix = false;
 	out->square = out->landscape = out->portrait = out->hero = true;
+	out->browse_fetch = true;
 
 	FILE* f = fopen(path, "r");
 	if (!f)
@@ -37,6 +38,8 @@ void ScraperPrefs_loadFrom(const char* path, ScraperPrefs* out) {
 			out->portrait = on;
 		else if (strcmp(key, "hero") == 0)
 			out->hero = on;
+		else if (strcmp(key, "browse") == 0)
+			out->browse_fetch = on;
 	}
 	fclose(f);
 }
@@ -44,10 +47,10 @@ void ScraperPrefs_loadFrom(const char* path, ScraperPrefs* out) {
 // Replaced whole (tmp + rename), never truncated in place: the scrape worker reads the file for each game while
 // the Download options screen saves it, and a read of a half-written file turned every option off for that game.
 bool ScraperPrefs_saveTo(const char* path, const ScraperPrefs* p) {
-	char buf[160];
+	char buf[192];
 	int len = snprintf(buf, sizeof(buf),
-					   "box2d=%d\nwheel=%d\nmix=%d\nsquare=%d\nlandscape=%d\nportrait=%d\nhero=%d\n",
-					   p->box2d, p->wheel, p->mix, p->square, p->landscape, p->portrait, p->hero);
+					   "box2d=%d\nwheel=%d\nmix=%d\nsquare=%d\nlandscape=%d\nportrait=%d\nhero=%d\nbrowse=%d\n",
+					   p->box2d, p->wheel, p->mix, p->square, p->landscape, p->portrait, p->hero, p->browse_fetch);
 	return len > 0 && (size_t)len < sizeof(buf) && writeFileAtomic(path, buf, (size_t)len);
 }
 

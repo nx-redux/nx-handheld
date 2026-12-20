@@ -1227,6 +1227,13 @@ static void am_set_hero(int v) {
 	scraper_prefs.hero = v != 0;
 	ScraperPrefs_save(&scraper_prefs);
 }
+static int am_get_browse(void) {
+	return scraper_prefs.browse_fetch ? 1 : 0;
+}
+static void am_set_browse(int v) {
+	scraper_prefs.browse_fetch = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+}
 static const char* am_needs_key_display(void) {
 	return "Needs key";
 }
@@ -1383,6 +1390,12 @@ static void am_build_settings_page(void) {
 											 am_on_off_values, am_get_hero, am_set_hero, NULL);
 	am_sgdb_items[3]->get_display = am_needs_key_display;
 
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Fetch while browsing",
+		"Automatically download needed art and details for the highlighted game and its neighbors when idle on WiFi",
+		am_on_off_labels, 2, am_on_off_values, am_get_browse, am_set_browse, NULL);
+	it[idx - 1].desc_short = "Auto-fetch needed art while browsing on WiFi.";
+
 	it[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"Reset artwork", "Delete every image the scraper downloaded (your own .media pictures are kept)",
 		am_reset_artwork);
@@ -1468,6 +1481,8 @@ int main(int argc, char* argv[]) {
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--fetch") == 0)
 			return run_headless_fetch(argc, argv);
+		if (strcmp(argv[i], "--worker") == 0)
+			return run_headless_worker();
 		if (strcmp(argv[i], "--scan") == 0)
 			return run_headless_scan();
 	}

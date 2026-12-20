@@ -53,8 +53,13 @@
 #include "desktop_shell.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <mach-o/dyld.h>
+#include <spawn.h>
 #include <stdarg.h>
+
+extern char** environ;
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -1066,7 +1071,87 @@ static void exec_skipped(const char* path, char* const argv[]) {
 	fflush(stderr);
 }
 
+// Resolve <dir-of-current-binary>/tools/scraper (sibling of nextui in both the app
+// bundle Resources/<plat>/ and workspace/desktop/build/<plat>/). Cached once at startup
+// so post-fork callers (desktop_execvp for fetchart.sh) never call malloc/realpath.
+static char cached_scraper_bin[PATH_MAX];
+
+__attribute__((constructor)) static void initDesktopScraperBin(void) {
+	char self[PATH_MAX];
+	uint32_t len = sizeof(self);
+	if (_NSGetExecutablePath(self, &len) != 0)
+		return;
+	char resolved[PATH_MAX];
+	const char* base = realpath(self, resolved) ? resolved : self;
+	const char* slash = strrchr(base, '/');
+	if (!slash)
+		return;
+	char cand[PATH_MAX];
+	int n = snprintf(cand, sizeof(cand), "%.*s/tools/scraper", (int)(slash - base), base);
+	if (n > 0 && (size_t)n < sizeof(cand) && access(cand, X_OK) == 0)
+		snprintf(cached_scraper_bin, sizeof(cached_scraper_bin), "%s", cand);
+}
+
+static bool hasSuffix(const char* s, const char* suffix) {
+	if (!s || !suffix)
+		return false;
+	size_t sl = strlen(s), fl = strlen(suffix);
+	return sl >= fl && strcmp(s + sl - fl, suffix) == 0;
+}
+
+// Fork-safe spawn of the native desktop tools/scraper --worker via posix_spawn,
+// inheriting NXDESKTOP_ROOT / DYLD_INSERT_LIBRARIES while stripping NXDESKTOP_SHM.
+pid_t desktop_spawn_scraper_worker(int stdin_fd, int stdout_fd) {
+	if (!cached_scraper_bin[0]) {
+		fprintf(stderr, "[desktop] autoart: tools/scraper binary not found beside nextui\n");
+		return -1;
+	}
+	posix_spawn_file_actions_t actions;
+	if (posix_spawn_file_actions_init(&actions) != 0)
+		return -1;
+	posix_spawn_file_actions_adddup2(&actions, stdin_fd, STDIN_FILENO);
+	posix_spawn_file_actions_adddup2(&actions, stdout_fd, STDOUT_FILENO);
+	posix_spawn_file_actions_addclose(&actions, stdin_fd);
+	posix_spawn_file_actions_addclose(&actions, stdout_fd);
+	posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+
+	// Copy environ without NXDESKTOP_SHM so the worker never touches nextui's shared framebuffer.
+	size_t count = 0;
+	while (environ && environ[count])
+		count++;
+	char** child_env = malloc((count + 1) * sizeof(char*));
+	if (!child_env) {
+		posix_spawn_file_actions_destroy(&actions);
+		return -1;
+	}
+	size_t out_n = 0;
+	for (size_t i = 0; i < count; i++) {
+		if (strncmp(environ[i], "NXDESKTOP_SHM=", 14) == 0)
+			continue;
+		child_env[out_n++] = environ[i];
+	}
+	child_env[out_n] = NULL;
+
+	char* wargv[] = {cached_scraper_bin, "--worker", NULL};
+	pid_t pid = -1;
+	int rc = posix_spawn(&pid, cached_scraper_bin, &actions, NULL, wargv, child_env);
+	free(child_env);
+	posix_spawn_file_actions_destroy(&actions);
+	if (rc != 0) {
+		fprintf(stderr, "[desktop] autoart: posix_spawn failed: %s\n", strerror(rc));
+		return -1;
+	}
+	fprintf(stderr, "[desktop] autoart: spawned %s --worker (pid=%d)\n", cached_scraper_bin, (int)pid);
+	return pid;
+}
+
 int desktop_execv(const char* path, char* const argv[]) {
+	// AutoArt background worker fallback if invoked via execv.
+	if (hasSuffix(path, "/Artwork Manager.pak/scraper.elf") && argv && argv[1] && strcmp(argv[1], "--worker") == 0 &&
+		cached_scraper_bin[0]) {
+		char* wargv[] = {cached_scraper_bin, "--worker", NULL};
+		execv(cached_scraper_bin, wargv);
+	}
 	exec_skipped(path, argv);
 	_exit(127);
 }
@@ -1111,9 +1196,15 @@ int desktop_posix_spawn(void* pid, const char* path, const void* file_actions, c
 
 // launcher.c's runCommandAsync calls execvp in a forked grandchild to start a device
 // script (eg. the Artwork Manager's fetchart.sh; nobody waits for it), the Settings
-// updater's run_command to run 7zzs: never run (with or without NXDESKTOP_ROOT), the
-// child leaves with 127 like a failed exec so a caller that checks sees the failure.
+// updater's run_command to run 7zzs: Artwork Manager's fetchart.sh is redirected to
+// the native desktop tools/scraper binary; everything else is skipped (exit 127).
 int desktop_execvp(const char* file, char* const argv[]) {
+	if (hasSuffix(file, "/Artwork Manager.pak/fetchart.sh") && argv && argv[1] && argv[2] && argv[3] && argv[4] &&
+		cached_scraper_bin[0]) {
+		char* fargv[] = {cached_scraper_bin, "--fetch", argv[1], "--out", argv[2], "--system", argv[3], "--status",
+						 argv[4], NULL};
+		execv(cached_scraper_bin, fargv);
+	}
 	exec_skipped(file, argv);
 	_exit(127);
 }

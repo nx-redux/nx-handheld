@@ -33,6 +33,9 @@ void Home_reset(void);
 // tool; NULL for Pick a game, This month, the Most played card while the stats are pending and a shelf or Most played
 // game whose file went.
 Entry* Home_focusedEntry(void);
+// Fill `out` with up to `max_out` borrowed game entries in priority order around Home's current focus
+// (focused, +1, -1, +2, -2 up to `radius`) across List, Carousel, and Grid. Returns 0 on Minimal or bar focus.
+int Home_focusWindow(Entry** out, int max_out, int radius);
 // Before Home's layout changes (the Layout panel): the new layout lands on the item focused now.
 void Home_holdFocus(void);
 // Layouts > Home layout: List (home_list_layout.h). With a Continue, Home is one pill list that gamelist.c draws as the

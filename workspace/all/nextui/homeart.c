@@ -41,9 +41,9 @@ enum { KIND_CONTINUE,
 	   KIND_WHEEL,	   // ... the wheel
 	   KIND_BACKDROP,
 	   KIND_BOXPH,			// the placeholder case's abstract plate (box-art pool)
-	   KIND_CARD_SQUARE,	// a Carousel card's picture: .media/square -> screenshot -> abstract
+	   KIND_CARD_SQUARE,	// a Carousel card's picture: .media/square -> .media/boxart2d -> screenshot -> abstract
 	   KIND_CARD_LANDSCAPE, // ... .media/landscape -> .media/hero -> screenshot -> abstract
-	   KIND_CARD_PORTRAIT,	// ... .media/portrait -> .media/boxart2d -> abstract
+	   KIND_CARD_PORTRAIT,	// ... .media/portrait -> .media/boxart2d -> screenshot -> abstract
 	   KIND_MIX };			// a cut-out Carousel's Mix (box-art pool)
 
 #define SHADOW_ALPHA 0.5f // the shadow is the art's alpha at 50%
@@ -514,14 +514,13 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 	SDL_Surface* src = NULL;
 	if (kind == KIND_CARD_PORTRAIT) {
 		src = variantFor(rom, "portrait", &keep);
-		if (!src) {
-			char path[MAX_PATH];
-			if (ROM_findListArt(rom, GAME_LIST_ART_BOXART2D, path, sizeof(path)))
-				src = loadArgb(path);
-		}
+		if (!src)
+			src = variantFor(rom, "boxart2d", &keep);
+		if (!src)
+			src = screenshotFor(rom, &keep);
 		SDL_Surface* out = NULL;
 		if (src) // cropped about its centre: a cover's title and its art sit mid-box
-			out = dropIfCancelled(src) ? NULL : cropFill(src, (HomeArtRect){0, 0, src->w, src->h}, w, h, 1.0f, 0.5f);
+			out = dropIfCancelled(src) ? NULL : cropFill(src, keep, w, h, 1.0f, 0.5f);
 		else if ((src = placeholderFor(rom, false, &keep)) && !dropIfCancelled(src))
 			out = cropFill(src, keep, w, h, 1.0f, 0.5f);
 		if (out && radius > 0)
@@ -544,6 +543,8 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 	if (!src) {
 		if (kind == KIND_CARD_SQUARE || kind == KIND_PIN_SQUARE) {
 			src = variantFor(rom, "square", &keep);
+			if (!src)
+				src = variantFor(rom, "boxart2d", &keep);
 			if (!src)
 				src = screenshotFor(rom, &keep);
 		} else if (kind == KIND_CARD_LANDSCAPE || kind == KIND_PIN_LANDSCAPE || kind == KIND_CONTINUE) {

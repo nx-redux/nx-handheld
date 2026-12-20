@@ -145,4 +145,8 @@ bool GameList_settingsPinAllows(Entry* entry);
 // after a Settings change (every view's state reset, the lists re-windowed), the selection kept.
 void GameList_layoutChanged(void);
 
+// Background "Fetch while browsing" lifecycle & per-frame tick (autoart.h).
+void GameList_autoArtInit(void);
+void GameList_autoArtTick(uint32_t now_ms, int currentScreen, bool* dirty);
+
 #endif // GAMELIST_H

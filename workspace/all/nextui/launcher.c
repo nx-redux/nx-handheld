@@ -14,6 +14,7 @@
 #include "content.h"
 #include "gamelist.h"
 #include "launcher.h"
+#include "autoart.h"
 #include "list_window.h"
 #include "path_stack.h"
 #include "menutabs.h"
@@ -281,6 +282,7 @@ static bool onHomeTab(void) {
 }
 
 void openPak(char* path) {
+	AutoArt_stop();
 	// Launched from the Home tab: save the pinned row's real path as is, so
 	// loadLast reselects that row (the tab lists the pak under this path).
 	char* save_path = path;
@@ -299,6 +301,7 @@ void openPak(char* path) {
 }
 
 void openPakInPlace(char* path) {
+	AutoArt_stop();
 	// F1/F2 tool shortcut: the pak wasn't picked from the list it lives in, so
 	// restore wherever the user was browsing instead — the selected entry,
 	// saved the same way Entry_open would (loadLast reopens its directory and
@@ -340,6 +343,7 @@ bool Launcher_isResumeLaunch(void) {
 }
 
 void openRom(char* path, char* last) {
+	AutoArt_stop();
 	LOG_info("openRom(%s,%s)\n", path, last);
 	resume_launch = false;
 

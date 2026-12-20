@@ -147,4 +147,12 @@ else
 fi
 
 mkdir -p "$FOLDER/.userdata/$PLAT" "$FOLDER/.userdata/shared"
+if [ ! -f "$FOLDER/.userdata/shared/scraper.env" ]; then
+	cat > "$FOLDER/.userdata/shared/scraper.env" <<'EOF'
+# Artwork Manager credentials (also editable in Artwork Manager > Settings)
+SCREENSCRAPER_USER=
+SCREENSCRAPER_PASSWORD=
+STEAMGRIDDB_API_KEY=
+EOF
+fi
 echo "sdcard.sh: prepared $FOLDER ($PLAT)"

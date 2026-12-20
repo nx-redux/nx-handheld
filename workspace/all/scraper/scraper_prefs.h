@@ -9,13 +9,14 @@
 // hero) default true (matching mobile's ArtExtras) and are fetched whenever a
 // SteamGridDB API key is configured.
 typedef struct {
-	bool box2d;		// .media/boxart2d/
-	bool wheel;		// .media/wheel/
-	bool mix;		// .media/mix/<name>.png, built from screenshot + box + wheel
-	bool square;	// .media/square/ (SteamGridDB)
-	bool landscape; // .media/landscape/ (SteamGridDB)
-	bool portrait;	// .media/portrait/ (SteamGridDB)
-	bool hero;		// .media/hero/ (SteamGridDB)
+	bool box2d;		   // .media/boxart2d/
+	bool wheel;		   // .media/wheel/
+	bool mix;		   // .media/mix/<name>.png, built from screenshot + box + wheel
+	bool square;	   // .media/square/ (SteamGridDB)
+	bool landscape;	   // .media/landscape/ (SteamGridDB)
+	bool portrait;	   // .media/portrait/ (SteamGridDB)
+	bool hero;		   // .media/hero/ (SteamGridDB)
+	bool browse_fetch; // automatically fetch needed art & details while browsing game lists
 } ScraperPrefs;
 
 void ScraperPrefs_loadFrom(const char* path, ScraperPrefs* out);

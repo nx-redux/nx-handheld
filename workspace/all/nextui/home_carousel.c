@@ -580,14 +580,44 @@ static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	return path && !got;
 }
 
+static float carCutBesideBottom(int sel, float pos) {
+	if (!cg.row.cut || !cg.row.left || cg.row.lp.under)
+		return 0.0f;
+	float base = CarLeft_captionBottom(&cg.row.lp);
+	float min_top = 1e9f;
+	bool found = false;
+	for (int i = sel + 1; i < car_n; i++) {
+		if (!carCutInView(i, pos))
+			break;
+		float w, h;
+		carCutSize(i, &w, &h);
+		float t = CarLeft_cutOutTop(&cg.row.lp, 1.0f, h);
+		if (t < min_top)
+			min_top = t;
+		found = true;
+	}
+	if (!found && sel >= 0 && sel < car_n) {
+		float w, h;
+		carCutSize(sel, &w, &h);
+		min_top = CarLeft_cutOutTop(&cg.row.lp, 1.0f, h);
+		found = true;
+	}
+	if (!found)
+		return base;
+	float bottom = min_top - CAR_LEFT_CAPTION_ROW_GAP;
+	return bottom > base ? bottom : base;
+}
+
 // The caption at its place: centred from top (dp in the box), left-anchored under the row or beside the selection
 // from beside_left (dp), ending on the side items.
-static void carDrawCaption(SDL_Surface* dst, CarCaption* cc, float top, float beside_left) {
+static void carDrawCaption(SDL_Surface* dst, CarCaption* cc, float top, float beside_left, float beside_bottom) {
 	int h = 0;
 	SDL_Surface* s = CarDraw_captionOrStandIn(&cc->spec, &h, car_frame.sprites, &car_cap_wait);
 	if (!s)
 		return;
 	CarRowRect p = CarRow_captionRect(&cg.row, pxPerDp(), BAR_DP, top, beside_left, s->w, h);
+	if (beside_bottom > 0.0f && cg.row.left && !cg.row.lp.under)
+		p.y = View_dpPx(BAR_DP + beside_bottom) - h;
 	car_frame.selected = true;
 	carLayer(dst, s, (SDL_Rect){p.x, p.y, s->w, s->h}, 255, 0);
 	car_frame.selected = false;
@@ -660,8 +690,11 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 		carCutLayout();
 	}
 	float beside_left = carBesideLeft(car_sel);
+	float beside_bottom = carCutBesideBottom(car_sel, pos);
 	CarCaption cap;
 	carCaption(car_sel, beside_left, dst->w, false, &cap);
+	if (beside_bottom > 0.0f)
+		cap.spec.max_h = View_dpPx(fmaxf(0.0f, beside_bottom + 4.0f));
 	// the caption's height places the centred row: it glides to each item's
 	float shift = 0, sel_top = 0;
 	if (!cg.row.left) {
@@ -692,10 +725,10 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 	}
 	if (cg.row.cut) {
 		CarDraw_cutFades(dst, &cg.row, BAR_DP, cg.extent, car_n, pos, sel_top, car_frame.sprites);
-		carDrawCaption(dst, &cap, sel_top + cg.row.slot.row_h + cg.row.slot.cap_gap, beside_left);
+		carDrawCaption(dst, &cap, sel_top + cg.row.slot.row_h + cg.row.slot.cap_gap, beside_left, beside_bottom);
 	} else {
 		CarDraw_cardFades(dst, &cg.row, BAR_DP, car_n, pos, shift, car_frame.sprites);
-		carDrawCaption(dst, &cap, cg.row.place.caption_top + shift, beside_left);
+		carDrawCaption(dst, &cap, cg.row.place.caption_top + shift, beside_left, 0.0f);
 	}
 }
 
