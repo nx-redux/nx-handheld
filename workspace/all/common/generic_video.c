@@ -299,9 +299,13 @@ void PLAT_HWR_setExternalFrame(unsigned tex, unsigned w, unsigned h, int flip) {
 #define HWR_EGL_NO_DISPLAY ((void*)0)
 #define HWR_EGL_NO_CONTEXT ((void*)0)
 #define HWR_EGL_NO_IMAGE ((void*)0)
+#define HWR_EGL_NO_SYNC ((void*)0)
 #define HWR_EGL_NONE 0x3038
+#define HWR_EGL_EXTENSIONS 0x3055
 #define HWR_EGL_WIDTH 0x3057
 #define HWR_EGL_HEIGHT 0x3056
+#define HWR_EGL_SYNC_NATIVE_FENCE_ANDROID 0x3144
+#define HWR_EGL_SYNC_NATIVE_FENCE_FD_ANDROID 0x3145
 #define HWR_EGL_LINUX_DMA_BUF_EXT 0x3270
 #define HWR_EGL_LINUX_DRM_FOURCC_EXT 0x3271
 #define HWR_EGL_DMA_BUF_PLANE0_FD_EXT 0x3272
@@ -309,18 +313,39 @@ void PLAT_HWR_setExternalFrame(unsigned tex, unsigned w, unsigned h, int flip) {
 #define HWR_EGL_DMA_BUF_PLANE0_PITCH_EXT 0x3274
 
 typedef void* (*hwr_eglGetCurrentDisplay_t)(void);
+typedef const char* (*hwr_eglQueryString_t)(void*, int);
 typedef void* (*hwr_eglGetProcAddress_t)(const char*);
 typedef void* (*hwr_eglCreateImageKHR_t)(void*, void*, unsigned, void*, const int*);
 typedef unsigned (*hwr_eglDestroyImageKHR_t)(void*, void*);
+typedef void* (*hwr_eglCreateSyncKHR_t)(void*, unsigned, const int*);
+typedef int (*hwr_eglWaitSyncKHR_t)(void*, void*, int);
+typedef unsigned (*hwr_eglDestroySyncKHR_t)(void*, void*);
 typedef void (*hwr_glEGLImageTargetTexture2DOES_t)(GLenum, void*);
 
 static struct {
 	int loaded;
 	hwr_eglGetCurrentDisplay_t getCurrentDisplay;
+	hwr_eglQueryString_t queryString;
 	hwr_eglCreateImageKHR_t createImage;
 	hwr_eglDestroyImageKHR_t destroyImage;
+	hwr_eglCreateSyncKHR_t createSync;
+	hwr_eglWaitSyncKHR_t waitSync;
+	hwr_eglDestroySyncKHR_t destroySync;
 	hwr_glEGLImageTargetTexture2DOES_t imageTargetTex2D;
 } hwr_egl;
+
+static int hwr_egl_has_ext(const char* exts, const char* name) {
+	if (!exts || !name)
+		return 0;
+	size_t nlen = strlen(name);
+	const char* p = exts;
+	while ((p = strstr(p, name)) != NULL) {
+		if ((p == exts || p[-1] == ' ') && (p[nlen] == '\0' || p[nlen] == ' '))
+			return 1;
+		p += nlen;
+	}
+	return 0;
+}
 
 static int hwr_egl_load(void) {
 	if (hwr_egl.loaded)
@@ -333,6 +358,7 @@ static int hwr_egl_load(void) {
 		if (!lib)
 			continue;
 		hwr_egl.getCurrentDisplay = (hwr_eglGetCurrentDisplay_t)dlsym(lib, "eglGetCurrentDisplay");
+		hwr_egl.queryString = (hwr_eglQueryString_t)dlsym(lib, "eglQueryString");
 		gpa = (hwr_eglGetProcAddress_t)dlsym(lib, "eglGetProcAddress");
 		if (hwr_egl.getCurrentDisplay && gpa)
 			break;
@@ -342,10 +368,65 @@ static int hwr_egl_load(void) {
 		return 0;
 	hwr_egl.createImage = (hwr_eglCreateImageKHR_t)gpa("eglCreateImageKHR");
 	hwr_egl.destroyImage = (hwr_eglDestroyImageKHR_t)gpa("eglDestroyImageKHR");
+	hwr_egl.createSync = (hwr_eglCreateSyncKHR_t)gpa("eglCreateSyncKHR");
+	hwr_egl.waitSync = (hwr_eglWaitSyncKHR_t)gpa("eglWaitSyncKHR");
+	hwr_egl.destroySync = (hwr_eglDestroySyncKHR_t)gpa("eglDestroySyncKHR");
 	hwr_egl.imageTargetTex2D = (hwr_glEGLImageTargetTexture2DOES_t)gpa("glEGLImageTargetTexture2DOES");
 	return hwr_egl.createImage != NULL && hwr_egl.imageTargetTex2D != NULL;
 }
 #endif
+
+int PLAT_HWR_hasNativeFenceSync(void) {
+#ifdef NX_DESKTOP
+	return 0;
+#else
+	if (!vid.gl_context || !hwr_egl_load())
+		return 0;
+	if (!hwr_egl.queryString || !hwr_egl.createSync || !hwr_egl.waitSync || !hwr_egl.destroySync)
+		return 0;
+	PLAT_HWR_makeCurrent();
+	void* dpy = hwr_egl.getCurrentDisplay();
+	if (dpy == HWR_EGL_NO_DISPLAY)
+		return 0;
+	const char* exts = hwr_egl.queryString(dpy, HWR_EGL_EXTENSIONS);
+	return hwr_egl_has_ext(exts, "EGL_ANDROID_native_fence_sync") &&
+		   hwr_egl_has_ext(exts, "EGL_KHR_wait_sync");
+#endif
+}
+
+int PLAT_HWR_waitNativeFence(int fd) {
+#ifdef NX_DESKTOP
+	if (fd >= 0)
+		close(fd);
+	return 0;
+#else
+	if (fd < 0)
+		return 0;
+	if (!vid.gl_context || !hwr_egl_load() || !hwr_egl.createSync || !hwr_egl.waitSync || !hwr_egl.destroySync) {
+		close(fd);
+		return 0;
+	}
+	void* dpy = hwr_egl.getCurrentDisplay();
+	if (dpy == HWR_EGL_NO_DISPLAY) {
+		close(fd);
+		return 0;
+	}
+	int attrs[] = {
+		HWR_EGL_SYNC_NATIVE_FENCE_FD_ANDROID,
+		fd,
+		HWR_EGL_NONE,
+	};
+	void* sync = hwr_egl.createSync(dpy, HWR_EGL_SYNC_NATIVE_FENCE_ANDROID, attrs);
+	if (sync == HWR_EGL_NO_SYNC) {
+		close(fd);
+		return 0;
+	}
+	// EGL owns `fd` from here; queue server-side GPU wait then release the handle.
+	int ok = hwr_egl.waitSync(dpy, sync, 0) != 0;
+	hwr_egl.destroySync(dpy, sync);
+	return ok;
+#endif
+}
 
 unsigned PLAT_HWR_importDmaBuf(int fd, unsigned w, unsigned h, unsigned drm_fourcc,
 							   unsigned offset, unsigned pitch, void** out_egl_image) {
@@ -630,7 +711,7 @@ void PLAT_HWR_setHud(const void* rgba, int w, int h) {
 // the whole frame for only w*h*4 bytes. w and h must be HWR_AVG_BASE >> n.
 #define HWR_AVG_BASE 256
 int PLAT_HWR_readAverage(void* rgba, int w, int h) {
-	if (!hwr.fbo || !hwr.frame_ready || w <= 0 || h <= 0 || w != h || w > HWR_AVG_BASE)
+	if ((!hwr.fbo && !hwr.ext_tex) || !hwr.frame_ready || w <= 0 || h <= 0 || w != h || w > HWR_AVG_BASE)
 		return 0;
 	int level = 0;
 	while ((HWR_AVG_BASE >> level) > w)
@@ -654,13 +735,64 @@ int PLAT_HWR_readAverage(void* rgba, int w, int h) {
 	// GPU average it down
 	glBindFramebuffer(GL_FRAMEBUFFER, hwr.avg_fbo);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, hwr.avg_tex, 0);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, hwr.fbo);
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hwr.avg_fbo);
 	glDisable(GL_SCISSOR_TEST);
-	if (hwr.frame_flip)
-		glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, HWR_AVG_BASE, HWR_AVG_BASE, 0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	else
-		glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, 0, HWR_AVG_BASE, HWR_AVG_BASE, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	if (hwr.ext_tex) {
+		if (!hwr_present_ready()) {
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			return 0;
+		}
+		static const GLfloat quad[] = {
+			-1.0f,
+			-1.0f,
+			0.0f,
+			0.0f,
+			1.0f,
+			-1.0f,
+			1.0f,
+			0.0f,
+			-1.0f,
+			1.0f,
+			0.0f,
+			1.0f,
+			1.0f,
+			1.0f,
+			1.0f,
+			1.0f,
+		};
+		glViewport(0, 0, HWR_AVG_BASE, HWR_AVG_BASE);
+		glDisable(GL_BLEND);
+		glBindVertexArray(0);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		glUseProgram(hwr.present_program);
+		glUniform4f(hwr.present_uvmap, 0.0f, 0.0f, 1.0f, 1.0f);
+		glUniform4f(hwr.present_uvclamp, 0.0f, 0.0f, 1.0f, 1.0f);
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, hwr.ext_tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		GLint pos_loc = glGetAttribLocation(hwr.present_program, "VertexCoord");
+		GLint tex_loc = glGetAttribLocation(hwr.present_program, "TexCoord");
+		if (pos_loc >= 0) {
+			glEnableVertexAttribArray((GLuint)pos_loc);
+			glVertexAttribPointer((GLuint)pos_loc, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), quad);
+		}
+		if (tex_loc >= 0) {
+			glEnableVertexAttribArray((GLuint)tex_loc);
+			glVertexAttribPointer((GLuint)tex_loc, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), quad + 2);
+		}
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		if (pos_loc >= 0)
+			glDisableVertexAttribArray((GLuint)pos_loc);
+		if (tex_loc >= 0)
+			glDisableVertexAttribArray((GLuint)tex_loc);
+	} else {
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, hwr.fbo);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hwr.avg_fbo);
+		if (hwr.frame_flip)
+			glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, HWR_AVG_BASE, HWR_AVG_BASE, 0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		else
+			glBlitFramebuffer(0, 0, hwr.frame_w, hwr.frame_h, 0, 0, HWR_AVG_BASE, HWR_AVG_BASE, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	}
 	glBindTexture(GL_TEXTURE_2D, hwr.avg_tex);
 	glGenerateMipmap(GL_TEXTURE_2D);
 	glBindTexture(GL_TEXTURE_2D, 0);

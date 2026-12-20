@@ -27,4 +27,11 @@ unsigned PLAT_HWR_importDmaBuf(int fd, unsigned w, unsigned h, unsigned drm_four
 void PLAT_HWR_destroyDmaBuf(unsigned tex, void* egl_image);
 // Present an externally-owned GL_TEXTURE_2D (e.g. imported DMA-BUF) in place of the GL FBO.
 void PLAT_HWR_setExternalFrame(unsigned tex, unsigned w, unsigned h, int flip);
+// GPU-to-GPU sync via EGL_ANDROID_native_fence_sync + EGL_KHR_wait_sync.
+// PLAT_HWR_hasNativeFenceSync() probes extension support on the current EGL display.
+// PLAT_HWR_waitNativeFence(fd) queues a GPU-side wait on a Linux sync_file fd
+// (takes ownership of fd: EGL owns it on success, closed here on failure).
+// Returns 1 if the GPU wait was queued, 0 if caller should fall back to CPU fence wait.
+int PLAT_HWR_hasNativeFenceSync(void);
+int PLAT_HWR_waitNativeFence(int fd);
 #endif

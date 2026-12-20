@@ -20,6 +20,7 @@ typedef struct {
 
 typedef struct {
 	int slot;
+	int sync_fd;
 	unsigned gl_tex;
 	unsigned w, h;
 	GFX_Renderer r;
@@ -41,9 +42,10 @@ static int pending = -1;	// SW slot waiting to be presented
 static int presenting = -1; // SW slot the thread is drawing
 
 // Vulkan mode state (protected by mu)
-static VkPresentItem vk_pending_item;
+static VkPresentItem vk_pending_item = {.slot = -1, .sync_fd = -1};
 static int vk_pending_slot = -1;
 static int vk_presenting_slot = -1;
+static unsigned vk_present_count = 0;
 static uint32_t* vk_hud_buf = NULL;
 static size_t vk_hud_cap = 0;
 static int vk_hud_w = 0, vk_hud_h = 0;
@@ -74,6 +76,7 @@ static void* present_main(void* arg) {
 				break;
 			}
 			item = vk_pending_item;
+			vk_pending_item.sync_fd = -1;
 			vk_presenting_slot = vk_pending_slot;
 			vk_pending_slot = -1;
 			do_hud = vk_hud_dirty;
@@ -82,17 +85,32 @@ static void* present_main(void* arg) {
 			vk_hud_dirty = 0;
 			pthread_mutex_unlock(&mu);
 
-			// Wait for the Vulkan DMA-BUF copy fence on this thread, never stalling retro_run().
-			HWR_vulkanWaitSlot(item.slot);
+			// When no GPU sync_fd is available (e.g. PowerVR), wait on the Vulkan copy
+			// fence off the emulation thread before taking frame_mu.
+			if (item.sync_fd < 0)
+				HWR_vulkanWaitSlot(item.slot);
 
 			pthread_mutex_lock(&frame_mu);
 			PLAT_HWR_makeCurrent();
+			if (item.sync_fd >= 0) {
+				// True GPU-to-GPU wait via EGL_ANDROID_native_fence_sync (Mali-G57).
+				// PLAT_HWR_waitNativeFence takes ownership of item.sync_fd; fall back
+				// to CPU fence wait only if EGL failed to queue the sync.
+				if (!PLAT_HWR_waitNativeFence(item.sync_fd))
+					HWR_vulkanWaitSlot(item.slot);
+			}
 			if (do_hud) {
 				pthread_mutex_lock(&mu);
 				PLAT_HWR_setHud((hw > 0 && hh > 0) ? vk_hud_buf : NULL, hw, hh);
 				pthread_mutex_unlock(&mu);
 			}
 			PLAT_HWR_setExternalFrame(item.gl_tex, item.w, item.h, 0);
+			vk_present_count++;
+			if (ambient_mode && !fast_forward && (vk_present_count % 8) == 0) {
+				static uint32_t vk_avg[32 * 32];
+				if (PLAT_HWR_readAverage(vk_avg, 32, 32))
+					GFX_setAmbientColor(vk_avg, 32, 32, 32 * sizeof(uint32_t), ambient_mode);
+			}
 			GFX_blitRenderer(&item.r);
 			PLAT_GL_Swap();
 			pthread_mutex_unlock(&frame_mu);
@@ -140,6 +158,8 @@ static bool wanted_vk(void) {
 static void start_mode(int mode) {
 	pending = presenting = -1;
 	vk_pending_slot = vk_presenting_slot = -1;
+	vk_pending_item.sync_fd = -1;
+	vk_present_count = 0;
 	stop_req = false;
 	last_submit_us = 0;
 	vk_next_pace_us = 0;
@@ -157,6 +177,10 @@ void Present_stop(void) {
 	if (!running)
 		return;
 	pthread_mutex_lock(&mu);
+	if (vk_pending_slot >= 0 && vk_pending_item.sync_fd >= 0) {
+		close(vk_pending_item.sync_fd);
+		vk_pending_item.sync_fd = -1;
+	}
 	stop_req = true;
 	pthread_cond_signal(&cv);
 	pthread_mutex_unlock(&mu);
@@ -207,10 +231,14 @@ void Present_getVulkanBusySlots(int* presenting_slot, int* pending_slot) {
 	pthread_mutex_unlock(&mu);
 }
 
-void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h,
+void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h, int sync_fd,
 						  const GFX_Renderer* r, const void* hud_rgba, int hud_w, int hud_h, int hud_dirty) {
 	if (slot >= 0 && gl_tex) {
 		pthread_mutex_lock(&mu);
+		if (vk_pending_slot >= 0 && vk_pending_item.sync_fd >= 0) {
+			close(vk_pending_item.sync_fd);
+			vk_pending_item.sync_fd = -1;
+		}
 		if (hud_dirty) {
 			if (hud_rgba && hud_w > 0 && hud_h > 0) {
 				size_t need = (size_t)hud_w * (size_t)hud_h;
@@ -233,6 +261,7 @@ void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h,
 			}
 		}
 		vk_pending_item.slot = slot;
+		vk_pending_item.sync_fd = sync_fd;
 		vk_pending_item.gl_tex = gl_tex;
 		vk_pending_item.w = w;
 		vk_pending_item.h = h;
@@ -240,6 +269,8 @@ void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h,
 		vk_pending_slot = slot;
 		pthread_cond_signal(&cv);
 		pthread_mutex_unlock(&mu);
+	} else if (sync_fd >= 0) {
+		close(sync_fd);
 	}
 
 	GFX_GL_noteFrame();

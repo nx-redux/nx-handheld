@@ -44,6 +44,7 @@ typedef PFN_vkVoidFunction (*PFN_vkGetDeviceProcAddr)(VkDevice, const char*);
 #define VK_STRUCTURE_TYPE_SUBMIT_INFO 4
 #define VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO 5
 #define VK_STRUCTURE_TYPE_FENCE_CREATE_INFO 8
+#define VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO 9
 #define VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO 14
 #define VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO 39
 #define VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO 40
@@ -53,8 +54,11 @@ typedef PFN_vkVoidFunction (*PFN_vkGetDeviceProcAddr)(VkDevice, const char*);
 #define VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO 1000072001
 #define VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO 1000072002
 #define VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR 1000074002
+#define VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO 1000077000
+#define VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR 1000079001
 
 #define VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT 0x00000200
+#define VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT 0x00000010
 #define VK_IMAGE_TYPE_2D 1
 #define VK_FORMAT_R8G8B8A8_UNORM 37
 #define VK_FORMAT_R8G8B8A8_SRGB 43
@@ -322,6 +326,25 @@ typedef struct {
 typedef struct {
 	uint32_t sType;
 	const void* pNext;
+	VkFlags flags;
+} VkSemaphoreCreateInfo;
+
+typedef struct {
+	uint32_t sType;
+	const void* pNext;
+	VkFlags handleTypes;
+} VkExportSemaphoreCreateInfo;
+
+typedef struct {
+	uint32_t sType;
+	const void* pNext;
+	VkSemaphore semaphore;
+	uint32_t handleType;
+} VkSemaphoreGetFdInfoKHR;
+
+typedef struct {
+	uint32_t sType;
+	const void* pNext;
 	uint32_t waitSemaphoreCount;
 	const VkSemaphore* pWaitSemaphores;
 	const VkFlags* pWaitDstStageMask;
@@ -422,6 +445,7 @@ typedef struct {
 	VkDeviceMemory memory;
 	VkCommandBuffer cmd;
 	VkFence fence;
+	VkSemaphore sync_sem;
 	unsigned gl_tex;
 	void* egl_image;
 	bool inited;
@@ -433,12 +457,14 @@ typedef struct {
 static struct {
 	bool active;
 	bool device_alive;
+	bool use_sync_fd;
 	void* lib;
 	PFN_vkGetInstanceProcAddr gipa;
 	PFN_vkGetDeviceProcAddr gdpa;
 
 	// Instance procs
 	VkResult (*vkEnumerateInstanceExtensionProperties)(const char*, uint32_t*, VkExtensionProperties*);
+	VkResult (*vkEnumerateDeviceExtensionProperties)(VkPhysicalDevice, const char*, uint32_t*, VkExtensionProperties*);
 	VkResult (*vkCreateInstance)(const VkInstanceCreateInfo*, const void*, VkInstance*);
 	void (*vkDestroyInstance)(VkInstance, const void*);
 	VkResult (*vkEnumeratePhysicalDevices)(VkInstance, uint32_t*, VkPhysicalDevice*);
@@ -457,6 +483,9 @@ static struct {
 	void (*vkFreeMemory)(VkDevice, VkDeviceMemory, const void*);
 	VkResult (*vkBindImageMemory)(VkDevice, VkImage, VkDeviceMemory, VkDeviceSize);
 	VkResult (*vkGetMemoryFdKHR)(VkDevice, const VkMemoryGetFdInfoKHR*, int*);
+	VkResult (*vkCreateSemaphore)(VkDevice, const VkSemaphoreCreateInfo*, const void*, VkSemaphore*);
+	void (*vkDestroySemaphore)(VkDevice, VkSemaphore, const void*);
+	VkResult (*vkGetSemaphoreFdKHR)(VkDevice, const VkSemaphoreGetFdInfoKHR*, int*);
 	VkResult (*vkCreateCommandPool)(VkDevice, const VkCommandPoolCreateInfo*, const void*, VkCommandPool*);
 	void (*vkDestroyCommandPool)(VkDevice, VkCommandPool, const void*);
 	VkResult (*vkAllocateCommandBuffers)(VkDevice, const VkCommandBufferAllocateInfo*, VkCommandBuffer*);
@@ -625,6 +654,10 @@ static void destroy_slots(void) {
 			s->gl_tex = 0;
 			s->egl_image = NULL;
 		}
+		if (s->sync_sem && vkb.vkDestroySemaphore) {
+			vkb.vkDestroySemaphore(vkb.device, s->sync_sem, NULL);
+			s->sync_sem = 0;
+		}
 		if (s->fence && vkb.vkDestroyFence) {
 			vkb.vkDestroyFence(vkb.device, s->fence, NULL);
 			s->fence = 0;
@@ -765,6 +798,20 @@ static bool alloc_slots(unsigned w, unsigned h, uint32_t fmt) {
 			destroy_slots();
 			return false;
 		}
+		if (vkb.use_sync_fd && vkb.vkCreateSemaphore) {
+			VkExportSemaphoreCreateInfo esci = {
+				.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
+				.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
+			};
+			VkSemaphoreCreateInfo sci = {
+				.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+				.pNext = &esci,
+			};
+			if (vkb.vkCreateSemaphore(vkb.device, &sci, NULL, &s->sync_sem) != VK_SUCCESS) {
+				s->sync_sem = 0;
+				vkb.use_sync_fd = false;
+			}
+		}
 		if (!s->fence_mu_inited) {
 			pthread_mutex_init(&s->fence_mu, NULL);
 			s->fence_mu_inited = true;
@@ -778,8 +825,9 @@ static bool alloc_slots(unsigned w, unsigned h, uint32_t fmt) {
 	vkb.slot_h = h;
 	vkb.slot_fmt = fmt;
 	vkb.prev_slot = -1;
-	printf("[VK] allocated %d DMA-BUF slots %ux%u (vk_fmt=%u, lag=%d, thread=%d)\n",
-		   VK_RING_SIZE, w, h, fmt, vkb.lag_frames, VKBridge_threadEnabled() ? 1 : 0);
+	printf("[VK] allocated %d DMA-BUF slots %ux%u (vk_fmt=%u, lag=%d, thread=%d, sync_fd=%d)\n",
+		   VK_RING_SIZE, w, h, fmt, vkb.lag_frames, VKBridge_threadEnabled() ? 1 : 0,
+		   vkb.use_sync_fd ? 1 : 0);
 	fflush(stdout);
 	return true;
 }
@@ -918,6 +966,8 @@ bool VKBridge_init(void) {
 
 	vkb.vkDestroyInstance = (void*)vkb.gipa(vkb.instance, "vkDestroyInstance");
 	vkb.vkEnumeratePhysicalDevices = (void*)vkb.gipa(vkb.instance, "vkEnumeratePhysicalDevices");
+	vkb.vkEnumerateDeviceExtensionProperties =
+		(void*)vkb.gipa(vkb.instance, "vkEnumerateDeviceExtensionProperties");
 	vkb.vkGetPhysicalDeviceMemoryProperties =
 		(void*)vkb.gipa(vkb.instance, "vkGetPhysicalDeviceMemoryProperties");
 	vkb.vkGetPhysicalDeviceQueueFamilyProperties =
@@ -934,13 +984,34 @@ bool VKBridge_init(void) {
 		return false;
 	}
 
-	const char* req_dexts[] = {
-		"VK_KHR_external_memory",
-		"VK_KHR_external_memory_fd",
-		"VK_EXT_external_memory_dma_buf",
-		"VK_KHR_dedicated_allocation",
-	};
-	unsigned req_dexts_n = sizeof(req_dexts) / sizeof(req_dexts[0]);
+	const char* req_dexts[8];
+	unsigned req_dexts_n = 0;
+	req_dexts[req_dexts_n++] = "VK_KHR_external_memory";
+	req_dexts[req_dexts_n++] = "VK_KHR_external_memory_fd";
+	req_dexts[req_dexts_n++] = "VK_EXT_external_memory_dma_buf";
+	req_dexts[req_dexts_n++] = "VK_KHR_dedicated_allocation";
+
+	bool has_vk_sem_fd = false;
+	bool has_vk_sem_ext = false;
+	if (vkb.vkEnumerateDeviceExtensionProperties) {
+		uint32_t dn = 0;
+		vkb.vkEnumerateDeviceExtensionProperties(vkb.gpu, NULL, &dn, NULL);
+		VkExtensionProperties* dexts = dn ? calloc(dn, sizeof(*dexts)) : NULL;
+		if (dexts) {
+			vkb.vkEnumerateDeviceExtensionProperties(vkb.gpu, NULL, &dn, dexts);
+			for (uint32_t i = 0; i < dn; i++) {
+				if (strcmp(dexts[i].extensionName, "VK_KHR_external_semaphore_fd") == 0)
+					has_vk_sem_fd = true;
+				else if (strcmp(dexts[i].extensionName, "VK_KHR_external_semaphore") == 0)
+					has_vk_sem_ext = true;
+			}
+			free(dexts);
+		}
+	}
+	if (has_vk_sem_ext)
+		req_dexts[req_dexts_n++] = "VK_KHR_external_semaphore";
+	if (has_vk_sem_fd)
+		req_dexts[req_dexts_n++] = "VK_KHR_external_semaphore_fd";
 
 	bool created_by_core = false;
 	if (vkb.neg && vkb.neg->create_device) {
@@ -1010,6 +1081,9 @@ bool VKBridge_init(void) {
 	vkb.vkFreeMemory = (void*)vkb.gdpa(vkb.device, "vkFreeMemory");
 	vkb.vkBindImageMemory = (void*)vkb.gdpa(vkb.device, "vkBindImageMemory");
 	vkb.vkGetMemoryFdKHR = (void*)vkb.gdpa(vkb.device, "vkGetMemoryFdKHR");
+	vkb.vkCreateSemaphore = (void*)vkb.gdpa(vkb.device, "vkCreateSemaphore");
+	vkb.vkDestroySemaphore = (void*)vkb.gdpa(vkb.device, "vkDestroySemaphore");
+	vkb.vkGetSemaphoreFdKHR = (void*)vkb.gdpa(vkb.device, "vkGetSemaphoreFdKHR");
 	vkb.vkCreateCommandPool = (void*)vkb.gdpa(vkb.device, "vkCreateCommandPool");
 	vkb.vkDestroyCommandPool = (void*)vkb.gdpa(vkb.device, "vkDestroyCommandPool");
 	vkb.vkAllocateCommandBuffers = (void*)vkb.gdpa(vkb.device, "vkAllocateCommandBuffers");
@@ -1082,6 +1156,12 @@ bool VKBridge_init(void) {
 	vkb.iface.unlock_queue = lr_unlock_queue;
 	vkb.iface.set_signal_semaphore = lr_set_signal_semaphore;
 
+	const char* sync_fd_env = getenv("NX_VK_SYNC_FD");
+	bool sync_fd_allowed = !(sync_fd_env && strcmp(sync_fd_env, "0") == 0);
+	vkb.use_sync_fd = sync_fd_allowed && has_vk_sem_fd &&
+					  vkb.vkCreateSemaphore != NULL && vkb.vkGetSemaphoreFdKHR != NULL &&
+					  PLAT_HWR_hasNativeFenceSync() != 0;
+
 	vkb.sync_index = 0;
 	vkb.prev_slot = -1;
 	vkb.has_presented = false;
@@ -1090,7 +1170,9 @@ bool VKBridge_init(void) {
 	return true;
 }
 
-static bool submit_copy_to_slot(uint32_t slot, unsigned w, unsigned h) {
+static bool submit_copy_to_slot(uint32_t slot, unsigned w, unsigned h, int* out_sync_fd) {
+	if (out_sync_fd)
+		*out_sync_fd = -1;
 	VkImage src_img = vkb.pending_image.create_info.image;
 	uint32_t src_fmt = vkb.pending_image.create_info.format;
 	uint32_t src_layout = vkb.pending_image.image_layout;
@@ -1185,6 +1267,14 @@ static bool submit_copy_to_slot(uint32_t slot, unsigned w, unsigned h) {
 	for (uint32_t i = 0; i < vkb.num_wait_sems; i++)
 		wait_stages[i] = VK_PIPELINE_STAGE_TRANSFER_BIT;
 
+	VkSemaphore signal_sems[2];
+	uint32_t signal_cnt = 0;
+	if (vkb.signal_sem)
+		signal_sems[signal_cnt++] = vkb.signal_sem;
+	bool export_sync = vkb.use_sync_fd && out_sync_fd != NULL && s->sync_sem != 0 && vkb.vkGetSemaphoreFdKHR != NULL;
+	if (export_sync)
+		signal_sems[signal_cnt++] = s->sync_sem;
+
 	VkSubmitInfo si = {
 		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
 		.waitSemaphoreCount = vkb.num_wait_sems,
@@ -1192,8 +1282,8 @@ static bool submit_copy_to_slot(uint32_t slot, unsigned w, unsigned h) {
 		.pWaitDstStageMask = vkb.num_wait_sems ? wait_stages : NULL,
 		.commandBufferCount = submit_cnt,
 		.pCommandBuffers = submit_cmds,
-		.signalSemaphoreCount = vkb.signal_sem ? 1u : 0u,
-		.pSignalSemaphores = vkb.signal_sem ? &vkb.signal_sem : NULL,
+		.signalSemaphoreCount = signal_cnt,
+		.pSignalSemaphores = signal_cnt ? signal_sems : NULL,
 	};
 
 	if (s->fence_mu_inited)
@@ -1202,6 +1292,16 @@ static bool submit_copy_to_slot(uint32_t slot, unsigned w, unsigned h) {
 	vkb.vkResetFences(vkb.device, 1, &s->fence);
 	VkResult r = vkb.vkQueueSubmit(vkb.queue, 1, &si, s->fence);
 	s->in_flight = (r == VK_SUCCESS);
+	if (r == VK_SUCCESS && export_sync) {
+		int sfd = -1;
+		VkSemaphoreGetFdInfoKHR sgfi = {
+			.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
+			.semaphore = s->sync_sem,
+			.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
+		};
+		if (vkb.vkGetSemaphoreFdKHR(vkb.device, &sgfi, &sfd) == VK_SUCCESS && sfd >= 0)
+			*out_sync_fd = sfd;
+	}
 	pthread_mutex_unlock(&vkb.queue_mu);
 	if (s->fence_mu_inited)
 		pthread_mutex_unlock(&s->fence_mu);
@@ -1226,7 +1326,7 @@ bool VKBridge_submitFrame(unsigned w, unsigned h) {
 		return vkb.has_presented;
 
 	uint32_t cur = vkb.sync_index;
-	if (!submit_copy_to_slot(cur, w, h))
+	if (!submit_copy_to_slot(cur, w, h, NULL))
 		return false;
 
 	int show_slot = (int)cur;
@@ -1245,7 +1345,9 @@ bool VKBridge_submitFrame(unsigned w, unsigned h) {
 }
 
 bool VKBridge_submitAsync(unsigned w, unsigned h, int busy_slot, int pending_slot,
-						  int* out_slot, unsigned* out_gl_tex) {
+						  int* out_slot, unsigned* out_gl_tex, int* out_sync_fd) {
+	if (out_sync_fd)
+		*out_sync_fd = -1;
 	if (!vkb.active)
 		return false;
 	if (!vkb.has_pending_image || !vkb.pending_image.create_info.image || w == 0 || h == 0)
@@ -1264,7 +1366,7 @@ bool VKBridge_submitAsync(unsigned w, unsigned h, int busy_slot, int pending_slo
 		}
 	}
 
-	if (!submit_copy_to_slot(slot, w, h))
+	if (!submit_copy_to_slot(slot, w, h, out_sync_fd))
 		return false;
 
 	vkb.prev_slot = (int)slot;

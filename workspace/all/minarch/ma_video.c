@@ -1061,9 +1061,13 @@ static void video_refresh_hw(const void* data, unsigned width, unsigned height) 
 		Present_getVulkanBusySlots(&busy_slot, &pending_slot);
 		int slot = -1;
 		unsigned gl_tex = 0;
-		bool submitted = HWR_submitFrameAsync(data, width, height, busy_slot, pending_slot, &slot, &gl_tex);
-		if (!submitted && !HWR_hasFrame())
+		int sync_fd = -1;
+		bool submitted = HWR_submitFrameAsync(data, width, height, busy_slot, pending_slot, &slot, &gl_tex, &sync_fd);
+		if (!submitted && !HWR_hasFrame()) {
+			if (sync_fd >= 0)
+				close(sync_fd);
 			return;
+		}
 		present++;
 		if (valid_dims && (renderer.dst_p == 0 || width != renderer.true_w || height != renderer.true_h)) {
 			selectScaler(width, height, width * 4);
@@ -1081,17 +1085,21 @@ static void video_refresh_hw(const void* data, unsigned width, unsigned height) 
 		if (Present_updateVulkan()) {
 			// Always pace & call GFX_GL_noteFrame() even on dupe/skipped vblanks (slot == -1)
 			// so 30 FPS and frameskip games stay locked to 60 Hz vblanks with smooth audio.
-			Present_submitVulkan(slot, gl_tex, width, height, &renderer, hud_rgba, hud_w, hud_h, hud_dirty);
+			Present_submitVulkan(slot, gl_tex, width, height, sync_fd, &renderer, hud_rgba, hud_w, hud_h, hud_dirty);
 			last_flip_time = SDL_GetTicks();
 			return;
 		}
 		// Fallback if thread failed to start: present synchronously on main thread.
 		if (submitted && slot >= 0) {
-			HWR_vulkanWaitSlot(slot);
 			PLAT_HWR_makeCurrent();
+			if (sync_fd < 0 || !PLAT_HWR_waitNativeFence(sync_fd))
+				HWR_vulkanWaitSlot(slot);
 			if (hud_dirty)
 				PLAT_HWR_setHud(hud_rgba, hud_w, hud_h);
 			PLAT_HWR_setExternalFrame(gl_tex, width, height, 0);
+			video_hw_ambient(present);
+		} else if (sync_fd >= 0) {
+			close(sync_fd);
 		}
 		GFX_blitRenderer(&renderer);
 		screen_flip(screen);

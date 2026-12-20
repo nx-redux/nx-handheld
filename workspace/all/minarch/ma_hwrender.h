@@ -25,7 +25,7 @@ void HWR_beforeRun(void);
 bool HWR_submitFrame(const void* data, unsigned w, unsigned h);
 bool HWR_submitFrameAsync(const void* data, unsigned w, unsigned h,
 						  int busy_slot, int pending_slot,
-						  int* out_slot, unsigned* out_gl_tex);
+						  int* out_slot, unsigned* out_gl_tex, int* out_sync_fd);
 void HWR_vulkanWaitSlot(int slot);
 void HWR_clampFrame(unsigned* w, unsigned* h);
 bool HWR_growFramebuffer(unsigned max_w, unsigned max_h); // grow-only; true when resized

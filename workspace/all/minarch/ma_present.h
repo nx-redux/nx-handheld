@@ -25,7 +25,7 @@ void Present_submit(const GFX_Renderer* r);
 // the present thread so vsync never stalls retro_run().
 bool Present_updateVulkan(void);
 void Present_getVulkanBusySlots(int* presenting_slot, int* pending_slot);
-void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h,
+void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h, int sync_fd,
 						  const GFX_Renderer* r, const void* hud_rgba, int hud_w, int hud_h, int hud_dirty);
 
 // Stop the thread and give the GL context back to the main thread. Every
