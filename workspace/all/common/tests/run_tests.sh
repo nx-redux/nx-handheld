@@ -252,3 +252,5 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_str_trim 
 /tmp/nx_test_str_trim
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -I../../nextui -o /tmp/nx_test_autoart_model ../../nextui/autoart_model.c test_autoart_model.c
 /tmp/nx_test_autoart_model
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_shot_link ../shot_link.c test_shot_link.c
+/tmp/nx_test_shot_link

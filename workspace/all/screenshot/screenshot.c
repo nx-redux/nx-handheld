@@ -22,9 +22,12 @@
 #include "../common/capture_defs.h"
 #include "../common/file_util.h"
 #include "../common/proc_spawn.h"
+#include "../common/shot_link.h"
 
 #define PID_FILE "/tmp/screenshot.pid"
 #define SCREENSHOT_DIR "/mnt/SDCARD/Images/Screenshots"
+#define ROMS_DIR "/mnt/SDCARD/Roms"
+#define NEXT_CMD_PATH "/tmp/next" // the running pak's launch command (MinUI.pak/launch.sh)
 #define OSD_TOAST_PATH "/tmp/trimui_osd/osd_toast_msg"
 #define INPUT_COUNT 5
 
@@ -396,6 +399,15 @@ static int capture_screenshot(const char* output_arg, int notify) {
 		remove(drm_raw_path);
 	if (src == SRC_DISP)
 		remove(disp_raw_path);
+	// A default-named shot taken while a game runs remembers that game, so the
+	// Image Viewer's "Use as Game Art" can open on it (common/shot_link.h). Any
+	// other shot clears a stale link left under the same name.
+	if (ok && !output_arg) {
+		char rom[512];
+		if (!ShotLink_romFromCmdFile(NEXT_CMD_PATH, ROMS_DIR, rom, sizeof(rom)) || access(rom, F_OK) != 0 ||
+			!ShotLink_write(output, rom))
+			ShotLink_remove(output);
+	}
 	if (notify)
 		osd_toast(ok ? "Screenshot saved" : "Screenshot failed", 1500);
 	if (ok && !notify)
