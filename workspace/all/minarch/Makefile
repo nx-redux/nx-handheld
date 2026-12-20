@@ -45,6 +45,13 @@ SOURCE += ../netplay/wifi_direct.c
 CFLAGS += -DHAS_WIFIMG
 endif
 
+# Opt-in Vulkan -> GLES zero-copy DMA-BUF bridge (tg5040 PowerVR & tg5050 Mali).
+# Dormant unless NX_HWR_VULKAN=1 is set in the pak's launch.sh.
+ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
+SOURCE += ma_vulkan.c
+CFLAGS += -DNX_VULKAN_BRIDGE
+endif
+
 CC = $(CROSS_COMPILE)gcc
 CFLAGS  += $(OPT)
 CFLAGS  += $(INCDIR) -I../../$(PLATFORM)/libmsettings -DPLATFORM=\"$(PLATFORM)\" -std=gnu99

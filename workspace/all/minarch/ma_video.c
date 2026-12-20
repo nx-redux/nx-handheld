@@ -1,6 +1,7 @@
 #include "ma_internal.h"
 #include "ma_video.h"
 #include "ma_hwrender.h"
+#include "hwr_plat.h"
 #include "ma_emutime.h"
 #include "netplay_helper.h" // Multiplayer_isActive
 #include "ma_present.h"
@@ -976,16 +977,19 @@ static uint32_t* hwr_hud = NULL;
 static size_t hwr_hud_len = 0;
 static int hwr_hud_shown = 0;
 
-static void video_hw_hud(unsigned width, unsigned height, unsigned present) {
+static int video_hw_hud_prepare(unsigned width, unsigned height, unsigned present,
+								const void** out_rgba, int* out_w, int* out_h) {
 	static unsigned long long speed_total = 0;
 	static uint32_t speed_ms = 0;
 	static int speed_pct = -1;
 	if (!show_debug) {
 		if (hwr_hud_shown) {
-			PLAT_HWR_setHud(NULL, 0, 0);
 			hwr_hud_shown = 0;
+			*out_rgba = NULL;
+			*out_w = *out_h = 0;
+			return 1;
 		}
-		return;
+		return 0;
 	}
 	uint32_t now = SDL_GetTicks();
 	if (speed_ms == 0 || now - speed_ms >= 1000) {
@@ -996,12 +1000,12 @@ static void video_hw_hud(unsigned width, unsigned height, unsigned present) {
 		speed_ms = now;
 	}
 	if (hwr_hud_shown && present % HWR_HUD_EVERY != 0)
-		return;
+		return 0;
 	size_t needed = (size_t)width * height;
 	if (hwr_hud_len < needed) {
 		uint32_t* tmp = realloc(hwr_hud, needed * sizeof(uint32_t));
 		if (!tmp)
-			return;
+			return 0;
 		hwr_hud = tmp;
 		hwr_hud_len = needed;
 	}
@@ -1012,8 +1016,18 @@ static void video_hw_hud(unsigned width, unsigned height, unsigned present) {
 		snprintf(text, sizeof(text), "EMU %d%%", speed_pct);
 		blitBitmapText(text, 2 + renderer.src_x, 2 + renderer.src_y + 44, hwr_hud, width, width, height);
 	}
-	PLAT_HWR_setHud(hwr_hud, width, height);
 	hwr_hud_shown = 1;
+	*out_rgba = hwr_hud;
+	*out_w = (int)width;
+	*out_h = (int)height;
+	return 1;
+}
+
+static void video_hw_hud(unsigned width, unsigned height, unsigned present) {
+	const void* rgba = NULL;
+	int hw = 0, hh = 0;
+	if (video_hw_hud_prepare(width, height, present, &rgba, &hw, &hh))
+		PLAT_HWR_setHud(rgba, hw, hh);
 }
 
 // Ambient LEDs for a GPU core: the frame's average colour comes from a small
@@ -1031,6 +1045,62 @@ static void video_hw_ambient(unsigned present) {
 static void video_refresh_hw(const void* data, unsigned width, unsigned height) {
 	static unsigned present = 0;
 	Special_render();
+
+	// Zero-copy Vulkan present-thread path: offloads VkFence wait + GLES PLAT_GL_Swap
+	// (and forced 60 Hz vsync wait on PowerVR) off the emulation thread.
+	if (HWR_isVulkan() && HWR_vulkanThreadEnabled() && !fast_forward) {
+		bool valid_dims = width > 0 && height > 0;
+		bool need_main_gl = valid_dims &&
+							(HWR_vulkanNeedsResize(width, height) ||
+							 renderer.dst_p == 0 || width != renderer.true_w || height != renderer.true_h);
+		if (need_main_gl) {
+			// Return GL context to the main thread for DMA-BUF EGLImage import & scaler/shader setup.
+			Present_stop();
+		}
+		int busy_slot = -1, pending_slot = -1;
+		Present_getVulkanBusySlots(&busy_slot, &pending_slot);
+		int slot = -1;
+		unsigned gl_tex = 0;
+		bool submitted = HWR_submitFrameAsync(data, width, height, busy_slot, pending_slot, &slot, &gl_tex);
+		if (!submitted && !HWR_hasFrame())
+			return;
+		present++;
+		if (valid_dims && (renderer.dst_p == 0 || width != renderer.true_w || height != renderer.true_h)) {
+			selectScaler(width, height, width * 4);
+			GFX_clearAll();
+			if (!shader_reset_suppressed)
+				GFX_resetShaders();
+			else
+				shader_reset_suppressed = 0;
+		}
+		const void* hud_rgba = NULL;
+		int hud_w = 0, hud_h = 0;
+		int hud_dirty = valid_dims ? video_hw_hud_prepare(width, height, present, &hud_rgba, &hud_w, &hud_h) : 0;
+		renderer.src = NULL;
+		renderer.dst = screen->pixels;
+		if (Present_updateVulkan()) {
+			// Always pace & call GFX_GL_noteFrame() even on dupe/skipped vblanks (slot == -1)
+			// so 30 FPS and frameskip games stay locked to 60 Hz vblanks with smooth audio.
+			Present_submitVulkan(slot, gl_tex, width, height, &renderer, hud_rgba, hud_w, hud_h, hud_dirty);
+			last_flip_time = SDL_GetTicks();
+			return;
+		}
+		// Fallback if thread failed to start: present synchronously on main thread.
+		if (submitted && slot >= 0) {
+			HWR_vulkanWaitSlot(slot);
+			PLAT_HWR_makeCurrent();
+			if (hud_dirty)
+				PLAT_HWR_setHud(hud_rgba, hud_w, hud_h);
+			PLAT_HWR_setExternalFrame(gl_tex, width, height, 0);
+		}
+		GFX_blitRenderer(&renderer);
+		screen_flip(screen);
+		last_flip_time = SDL_GetTicks();
+		return;
+	}
+
+	if (HWR_isVulkan())
+		Present_stop();
 	if (!HWR_submitFrame(data, width, height))
 		return;
 	HWR_clampFrame(&width, &height);

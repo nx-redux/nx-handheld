@@ -14,6 +14,10 @@ cd "$HOME"
 # pak and update with the system; Bios/PSP stays the player's.
 export NX_PPSSPP_ASSETS="$CORES_PATH/PPSSPP"
 
+# Enable minarch's zero-copy Vulkan DMA-BUF bridge so Backend = Vulkan works in
+# Emulator Options (default.cfg keeps OpenGL until verified on Smart Pro S hardware).
+export NX_HWR_VULKAN=1
+
 # Bring cpu5 (big cluster) online. PPSSPP's threads are left unpinned
 # (default.cfg sets no minarch_cpu_affinity): pinning them to the big cluster
 # measured slower.

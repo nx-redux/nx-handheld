@@ -19,4 +19,12 @@ void PLAT_HWR_setHud(const void* rgba, int w, int h);
 // Average colour source for ambient LEDs: the frame downsampled on the GPU to
 // w x h RGBA (w*h*4 bytes). Returns 0 when there is no frame yet.
 int PLAT_HWR_readAverage(void* rgba, int w, int h);
+// Zero-copy DMA-BUF texture import (Vulkan -> GLES bridge).
+// Imports a Linux dma_buf fd as an EGLImage bound to a GL_TEXTURE_2D.
+// Returns the GL texture name (0 on failure) and stores the EGLImage in *out_egl_image.
+unsigned PLAT_HWR_importDmaBuf(int fd, unsigned w, unsigned h, unsigned drm_fourcc,
+							   unsigned offset, unsigned pitch, void** out_egl_image);
+void PLAT_HWR_destroyDmaBuf(unsigned tex, void* egl_image);
+// Present an externally-owned GL_TEXTURE_2D (e.g. imported DMA-BUF) in place of the GL FBO.
+void PLAT_HWR_setExternalFrame(unsigned tex, unsigned w, unsigned h, int flip);
 #endif
