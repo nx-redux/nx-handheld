@@ -467,6 +467,10 @@ unsigned PLAT_HWR_importDmaBuf(int fd, unsigned w, unsigned h, unsigned drm_four
 	void* eimg = hwr_egl.createImage(dpy, HWR_EGL_NO_CONTEXT, HWR_EGL_LINUX_DMA_BUF_EXT, NULL, attrs);
 	if (eimg == HWR_EGL_NO_IMAGE)
 		return 0;
+	// Drain any stale GL error from earlier frontend passes so glGetError() below
+	// only checks the EGLImage texture binding itself.
+	while (glGetError() != GL_NO_ERROR) {
+	}
 	GLuint tex = 0;
 	glGenTextures(1, &tex);
 	glBindTexture(GL_TEXTURE_2D, tex);
@@ -496,6 +500,9 @@ void PLAT_HWR_destroyDmaBuf(unsigned tex, void* egl_image) {
 	if (!vid.gl_context)
 		return;
 	PLAT_HWR_makeCurrent();
+	// Ensure GLES has finished sampling the imported DMA-BUF before deleting the
+	// texture/EGLImage and letting Vulkan free its backing VkDeviceMemory.
+	glFinish();
 	if (tex) {
 		GLuint t = tex;
 		glDeleteTextures(1, &t);

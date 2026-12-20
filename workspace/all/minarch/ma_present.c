@@ -43,6 +43,7 @@ static int presenting = -1; // SW slot the thread is drawing
 
 // Vulkan mode state (protected by mu)
 static VkPresentItem vk_pending_item = {.slot = -1, .sync_fd = -1};
+static VkPresentItem vk_active_item = {.slot = -1, .sync_fd = -1};
 static int vk_pending_slot = -1;
 static int vk_presenting_slot = -1;
 static unsigned vk_present_count = 0;
@@ -65,7 +66,6 @@ static void* present_main(void* arg) {
 	(void)arg;
 	for (;;) {
 		if (present_mode == PRESENT_MODE_VULKAN) {
-			VkPresentItem item;
 			int do_hud = 0;
 			int hw = 0, hh = 0;
 			pthread_mutex_lock(&mu);
@@ -75,7 +75,7 @@ static void* present_main(void* arg) {
 				pthread_mutex_unlock(&mu);
 				break;
 			}
-			item = vk_pending_item;
+			vk_active_item = vk_pending_item;
 			vk_pending_item.sync_fd = -1;
 			vk_presenting_slot = vk_pending_slot;
 			vk_pending_slot = -1;
@@ -87,31 +87,34 @@ static void* present_main(void* arg) {
 
 			// When no GPU sync_fd is available (e.g. PowerVR), wait on the Vulkan copy
 			// fence off the emulation thread before taking frame_mu.
-			if (item.sync_fd < 0)
-				HWR_vulkanWaitSlot(item.slot);
+			if (vk_active_item.sync_fd < 0)
+				HWR_vulkanWaitSlot(vk_active_item.slot);
 
 			pthread_mutex_lock(&frame_mu);
 			PLAT_HWR_makeCurrent();
-			if (item.sync_fd >= 0) {
+			if (vk_active_item.sync_fd >= 0) {
 				// True GPU-to-GPU wait via EGL_ANDROID_native_fence_sync (Mali-G57).
-				// PLAT_HWR_waitNativeFence takes ownership of item.sync_fd; fall back
+				// PLAT_HWR_waitNativeFence takes ownership of vk_active_item.sync_fd; fall back
 				// to CPU fence wait only if EGL failed to queue the sync.
-				if (!PLAT_HWR_waitNativeFence(item.sync_fd))
-					HWR_vulkanWaitSlot(item.slot);
+				if (!PLAT_HWR_waitNativeFence(vk_active_item.sync_fd))
+					HWR_vulkanWaitSlot(vk_active_item.slot);
+				vk_active_item.sync_fd = -1;
 			}
 			if (do_hud) {
 				pthread_mutex_lock(&mu);
 				PLAT_HWR_setHud((hw > 0 && hh > 0) ? vk_hud_buf : NULL, hw, hh);
 				pthread_mutex_unlock(&mu);
 			}
-			PLAT_HWR_setExternalFrame(item.gl_tex, item.w, item.h, 0);
+			PLAT_HWR_setExternalFrame(vk_active_item.gl_tex, vk_active_item.w, vk_active_item.h, 0);
 			vk_present_count++;
 			if (ambient_mode && !fast_forward && (vk_present_count % 8) == 0) {
 				static uint32_t vk_avg[32 * 32];
 				if (PLAT_HWR_readAverage(vk_avg, 32, 32))
 					GFX_setAmbientColor(vk_avg, 32, 32, 32 * sizeof(uint32_t), ambient_mode);
 			}
-			GFX_blitRenderer(&item.r);
+			// vk_active_item is static so vid.blit stays valid after Present_stop()
+			// when menu / save-state / quit captures call PLAT_GL_Swap().
+			GFX_blitRenderer(&vk_active_item.r);
 			PLAT_GL_Swap();
 			pthread_mutex_unlock(&frame_mu);
 
