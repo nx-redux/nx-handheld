@@ -24,7 +24,7 @@ TARGET = minarch
 PRODUCT= build/$(PLATFORM)/$(TARGET).elf
 INCDIR = -I. -I./libretro-common/include/ -I../common/ -I../settings/ -I../../$(PLATFORM)/platform/ -I../netplay/ -I../usblink/ -I../cores/sio_lockstep/ -I../cores/gba_wifi_link/ -I../netplay-wizard/
 include ../common/ui/ui.mk
-SOURCE = $(TARGET).c ma_hwrender.c ma_avinfo.c ma_emutime.c ma_game.c ma_cheats.c ma_cheat_parse.c ma_cheat_match.c ma_cheat_mem.c ma_saves.c ma_save_paths.c ma_state_read.c ma_archive_cache.c ma_rewind.c ma_rewind_ring.c ma_rewind_budget.c ma_config.c ma_config_binds.c ma_config_value.c ma_file_list.c ma_shaders.c ma_options.c ma_option_list.c \
+SOURCE = $(TARGET).c ma_hwrender.c ma_avinfo.c ma_emutime.c ma_game.c ma_cheats.c ma_cheat_parse.c ma_cheat_match.c ma_cheat_mem.c ma_saves.c ma_save_paths.c ma_state_read.c ma_archive_cache.c ma_rewind.c ma_rewind_ring.c ma_rewind_budget.c ma_config.c ma_config_binds.c ma_config_value.c ma_game_preset.c ma_file_list.c ma_shaders.c ma_options.c ma_option_list.c \
          ma_png.c ma_input.c ma_turbo.c ma_bench.c ma_cpu_profile.c ma_cpu_affinity.c ma_environment.c ma_video.c ma_audio.c ma_core.c ma_menu.c ma_alias.c ma_frontend_opts.c ma_runframe.c ma_present.c ma_core_progress.c \
          ma_opts_schema.c ma_opts_dump.c ../common/cjson/cJSON.c \
          ../settings/settings_rows.c ../settings/settings_rows_model.c ../settings/settings_page.c ../common/display_helper.c \

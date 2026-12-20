@@ -8,6 +8,7 @@
 #include "ma_rewind.h"
 #include "ma_cpu_profile.h"
 #include "ma_config_value.h"
+#include "ma_game_preset.h"
 #include "netplay_core_rules.h"
 
 char* onoff_labels[] = {
@@ -1130,6 +1131,46 @@ void Config_load(void) {
 									? allocFile(device_default_path)
 									: NULL;
 
+	// Per-game shipped presets: <pak>/presets.cfg (+ optional presets-<DEVICE>.cfg),
+	// matched by canonical game/disc ID extracted from the ROM image.
+	if (!config.game_id[0]) {
+		const char* rom_for_id = game.tmp_path[0] ? game.tmp_path : game.path;
+		if (GamePreset_detectId(rom_for_id, core.tag, config.game_id, sizeof(config.game_id)))
+			LOG_info("Config: detected game ID %s\n", config.game_id);
+	}
+	config.preset_cfg = NULL;
+	config.device_preset_cfg = NULL;
+	if (config.game_id[0]) {
+		char preset_path[MAX_PATH];
+		getEmuPath((char*)core.tag, preset_path);
+		tmp = strrchr(preset_path, '/');
+		strcpy(tmp, "/presets.cfg");
+		if (exists(preset_path)) {
+			char* raw = allocFile(preset_path);
+			if (raw) {
+				config.preset_cfg = GamePreset_extract(raw, config.game_id);
+				free(raw);
+			}
+		}
+		if (config.device_tag) {
+			char device_preset_path[MAX_PATH];
+			getEmuPath((char*)core.tag, device_preset_path);
+			tmp = strrchr(device_preset_path, '/');
+			char filename[64];
+			snprintf(filename, sizeof(filename), "/presets-%s.cfg", config.device_tag);
+			strcpy(tmp, filename);
+			if (exists(device_preset_path)) {
+				char* raw = allocFile(device_preset_path);
+				if (raw) {
+					config.device_preset_cfg = GamePreset_extract(raw, config.game_id);
+					free(raw);
+				}
+			}
+		}
+		if (config.preset_cfg || config.device_preset_cfg)
+			LOG_info("Config: applied per-game preset for %s\n", config.game_id);
+	}
+
 	char path[MAX_PATH];
 	config.loaded = CONFIG_NONE;
 	int override = 0;
@@ -1160,6 +1201,12 @@ void Config_free(void) {
 	if (config.device_default_cfg)
 		free(config.device_default_cfg);
 	config.device_default_cfg = NULL;
+	if (config.preset_cfg)
+		free(config.preset_cfg);
+	config.preset_cfg = NULL;
+	if (config.device_preset_cfg)
+		free(config.device_preset_cfg);
+	config.device_preset_cfg = NULL;
 	if (config.user_cfg)
 		free(config.user_cfg);
 	config.user_cfg = NULL;
@@ -1350,7 +1397,11 @@ static void Config_readTierOptions(char* base_cfg, char* dev_cfg) {
 void Config_readOptions(void) {
 	Config_readTierOptions(config.system_cfg, config.device_system_cfg);
 	Config_readTierOptions(config.default_cfg, config.device_default_cfg);
-	Config_readOptionsString(config.user_cfg);
+	if (config.loaded == CONFIG_CONSOLE)
+		Config_readOptionsString(config.user_cfg);
+	Config_readTierOptions(config.preset_cfg, config.device_preset_cfg);
+	if (config.loaded == CONFIG_GAME)
+		Config_readOptionsString(config.user_cfg);
 	Config_forceNetplayPads(); // after the user's cfg: a session overrides it
 	Config_forceNetplayOptions();
 	Config_forceSessionOption();
@@ -1393,7 +1444,12 @@ static void Config_readShortcuts(void) {
 void Config_readControls(void) {
 	Config_readControlsString(config.default_cfg);
 	Config_readControlsString(config.device_default_cfg);
-	Config_readControlsString(config.user_cfg);
+	if (config.loaded == CONFIG_CONSOLE)
+		Config_readControlsString(config.user_cfg);
+	Config_readControlsString(config.preset_cfg);
+	Config_readControlsString(config.device_preset_cfg);
+	if (config.loaded == CONFIG_GAME)
+		Config_readControlsString(config.user_cfg);
 	Config_readShortcuts();
 }
 static void writeOption(FILE* file, Option* option) {

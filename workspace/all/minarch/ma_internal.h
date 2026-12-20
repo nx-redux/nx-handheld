@@ -178,6 +178,9 @@ struct Config {
 	char* device_system_cfg;  // system-<DEVICE>.cfg overlay on top of system.cfg
 	char* default_cfg;		  // default.cfg based on pak defaults
 	char* device_default_cfg; // default-<DEVICE>.cfg overlay on top of default.cfg
+	char* preset_cfg;		  // presets.cfg section matched by game ID
+	char* device_preset_cfg;  // presets-<DEVICE>.cfg overlay matched by game ID
+	char game_id[32];		  // canonical game/disc ID detected from ROM (e.g. ULUS10469)
 	char* user_cfg;			  // minarch.cfg or game.cfg based on user preference
 	char* shaders_preset;	  // minarch.cfg or game.cfg based on user preference
 	char* device_tag;
