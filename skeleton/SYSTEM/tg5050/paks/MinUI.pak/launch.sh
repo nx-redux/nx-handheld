@@ -35,6 +35,14 @@ mkdir -p "$SAVES_PATH"
 mkdir -p "$CHEATS_PATH"
 mkdir -p "$USERDATA_PATH"
 mkdir -p "$SHARED_USERDATA_PATH/.minui"
+if [ ! -f "$SHARED_USERDATA_PATH/scraper.env" ]; then
+	cat > "$SHARED_USERDATA_PATH/scraper.env" <<'EOF'
+# Artwork Manager credentials (also editable in Artwork Manager > Settings)
+SCREENSCRAPER_USER=
+SCREENSCRAPER_PASSWORD=
+STEAMGRIDDB_API_KEY=
+EOF
+fi
 
 export TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
 if [ "$TRIMUI_MODEL" = "Trimui Smart Pro S" ]; then

@@ -61,17 +61,29 @@ int main(void) {
 		cJSON_Delete(arr);
 	}
 
-	// full response: us/wor/eu name preferred, else the first; every media slot filled
+	// full response: us/wor/eu name preferred, else the first; every media slot and game details filled
 	ScraperGameInfo info;
 	memset(&info, 0, sizeof(info));
 	assert(ScraperParse_gameInfo(
-		"{\"response\":{\"jeu\":{\"noms\":[{\"region\":\"jp\",\"text\":\"Rockman\"},{\"region\":\"ss\",\"text\":\"X\"},"
+		"{\"response\":{\"jeu\":{\"id\":\"987\","
+		"\"noms\":[{\"region\":\"jp\",\"text\":\"Rockman\"},{\"region\":\"ss\",\"text\":\"X\"},"
 		"{\"region\":\"wor\",\"text\":\"Mega Man\"},{\"region\":\"us\",\"text\":\"Mega Man US\"}],"
+		"\"synopsis\":[{\"langue\":\"fr\",\"text\":\"Histoire FR\"},{\"langue\":\"en\",\"text\":\"Stop Dr. Wily&apos;s robots.\"}],"
+		"\"genres\":[{\"noms\":[{\"langue\":\"en\",\"text\":\"Action / Platform\"}]}],"
+		"\"dates\":[{\"region\":\"eu\",\"text\":\"1989-12-13\"},{\"region\":\"jp\",\"text\":\"1987-12-17\"}],"
+		"\"editeur\":{\"text\":\"Capcom &amp; Co.\"},"
 		"\"medias\":[{\"type\":\"sstitle\",\"region\":\"us\",\"url\":\"title\"},"
 		"{\"type\":\"box-2D\",\"region\":\"eu\",\"url\":\"b2d\"},{\"type\":\"wheel\",\"url\":\"wh\"}]}}}",
 		&info));
 	assert(info.found);
 	assert(strcmp(info.game_name, "Mega Man") == 0);
+	assert(strcmp(info.ss_id, "987") == 0);
+	assert(info.has_info);
+	assert(strcmp(info.synopsis, "Stop Dr. Wily's robots.") == 0);
+	assert(strcmp(info.genre, "Action / Platform") == 0);
+	assert(strcmp(info.year, "1987") == 0);
+	assert(strcmp(info.publisher, "Capcom & Co.") == 0);
+	assert(strcmp(info.lang, "en") == 0);
 	assert(strcmp(info.screenshot_url, "title") == 0); // sstitle when there is no ss
 	assert(strcmp(info.boxart_url, "b2d") == 0);	   // 2D when there is no 3D
 	assert(strcmp(info.boxart2d_url, "b2d") == 0);

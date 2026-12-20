@@ -1238,7 +1238,13 @@ static void artFetchLanded(const char* rom, const char* out_png) {
 		ROM_findListArt(rom, fitted[i], variant, sizeof(variant)); // a miss names the screenshot
 		thumbCacheInvalidate(variant);
 	}
+	static const char* extra_variants[] = {"hero", "landscape"};
+	for (size_t i = 0; i < sizeof(extra_variants) / sizeof(extra_variants[0]); i++) {
+		if (ROM_findArtVariant(rom, extra_variants[i], variant, sizeof(variant)))
+			thumbCacheInvalidate(variant);
+	}
 	HomeArt_forget(rom);
+	GameInfo_forget(rom);
 	listArtForget();
 }
 
@@ -1248,7 +1254,21 @@ static void artFetchLanded(const char* rom, const char* out_png) {
 // its art, and the console's own background and logo (.media/bg.png, logo.png) are never a game's. Saves and states
 // are the player's: kept.
 static void deleteGameArt(const char* art_rom) {
-	static const char* variants[] = {NULL, "screenshot", "boxart", "boxart2d", "mix", "wheel"};
+	static const char* variants[] = {
+		NULL,
+		"screenshot",
+		"boxart",
+		"boxart2d",
+		"mix",
+		"wheel",
+		"square",
+		"landscape",
+		"portrait",
+		"hero",
+	};
+	char info_json[MAX_PATH];
+	if (ROM_findInfoJson(art_rom, info_json, sizeof(info_json)))
+		unlink(info_json);
 	for (int i = 0; i < (int)(sizeof(variants) / sizeof(variants[0])); i++) {
 		char png[MAX_PATH];
 		ROM_mediaArtVariantPath(art_rom, variants[i], png, sizeof(png));
@@ -2633,7 +2653,7 @@ static void renderInfoBand(void) {
 	// Play time and achievements show only while button hints are hidden, each part following its INFO toggle.
 	if (entry && GameList_selectedIsGame(entry)) {
 		GameInfo info;
-		InfoSeg segs[3];
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		int n = 0;
 		InfoPage page = INFO_PAGE_SWITCHER;
 		if (!bottomRowShown() && GameInfo_pageShows(page) && GameInfo_get(entry->path, &info) &&

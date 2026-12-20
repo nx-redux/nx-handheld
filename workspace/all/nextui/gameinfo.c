@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include "api.h"
+#include "cjson/cJSON.h"
 #include "content.h"
 #include "defines.h"
 #include "gametimedb.h"
@@ -136,6 +137,48 @@ static bool collectCandidate(const char* cand, void* ctx) {
 	return false; // every candidate
 }
 
+static void loadDetailsFromJson(const char* json_path, GameInfo* info) {
+	FILE* f = fopen(json_path, "rb");
+	if (!f)
+		return;
+	fseek(f, 0, SEEK_END);
+	long sz = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	if (sz <= 0 || sz > 256 * 1024) {
+		fclose(f);
+		return;
+	}
+	char* buf = malloc((size_t)sz + 1);
+	if (!buf) {
+		fclose(f);
+		return;
+	}
+	size_t n = fread(buf, 1, (size_t)sz, f);
+	fclose(f);
+	buf[n] = '\0';
+
+	cJSON* root = cJSON_Parse(buf);
+	free(buf);
+	if (!root || !cJSON_IsObject(root)) {
+		if (root)
+			cJSON_Delete(root);
+		return;
+	}
+
+	cJSON* g = cJSON_GetObjectItem(root, "genre");
+	if (g && cJSON_IsString(g) && g->valuestring[0])
+		snprintf(info->genre, sizeof(info->genre), "%s", g->valuestring);
+	cJSON* y = cJSON_GetObjectItem(root, "year");
+	if (y && cJSON_IsString(y) && y->valuestring[0])
+		snprintf(info->year, sizeof(info->year), "%s", y->valuestring);
+	cJSON* p = cJSON_GetObjectItem(root, "publisher");
+	if (p && cJSON_IsString(p) && p->valuestring[0])
+		snprintf(info->publisher, sizeof(info->publisher), "%s", p->valuestring);
+	info->has_details = info->genre[0] || info->year[0] || info->publisher[0];
+
+	cJSON_Delete(root);
+}
+
 // False when the game time table failed to load and will be retried: the result is then not
 // cached, so the next request for the path recomputes it.
 static bool computeInfo(const char* path, GameInfo* info) {
@@ -175,6 +218,15 @@ static bool computeInfo(const char* path, GameInfo* info) {
 			break;
 		}
 	}
+	for (int i = 0; i < n; i++) {
+		char json_path[MAX_PATH];
+		if (ROM_findInfoJson(cands[i], json_path, sizeof(json_path))) {
+			loadDetailsFromJson(json_path, info);
+			if (info->has_details)
+				break;
+		}
+	}
+
 	return time_loaded || time_failures >= GAMEINFO_TIME_RETRIES;
 }
 
@@ -330,20 +382,42 @@ unsigned GameInfo_generation(void) {
 	return (unsigned)SDL_AtomicGet(&generation);
 }
 
-bool GameInfo_pageShows(InfoPage page) {
-	return CFG_getInfoAch(page) || CFG_getInfoTime(page);
+void GameInfo_forget(const char* path) {
+	if (!worker_running || !path || !path[0])
+		return;
+	pthread_mutex_lock(&lock);
+	for (int i = 0; i < GAMEINFO_CACHE_SIZE; i++) {
+		if (cache[i].age && exactMatch(cache[i].path, path))
+			cache[i].age = 0;
+	}
+	pthread_mutex_unlock(&lock);
+	SDL_AtomicAdd(&generation, 1);
+	SDL_AtomicSet(&loaded, 1);
 }
 
-int GameInfo_segmentsOf(const GameInfo* info, InfoSeg segs[3]) {
-	return GameInfo_segments(time(NULL), info->has_time ? info->last_played : 0, info->has_time ? info->seconds : -1,
-							 info->has_ra ? info->unlocked : 0, info->has_ra ? info->total : 0,
-							 info->has_ra ? info->next : NULL, true, segs);
+bool GameInfo_pageShows(InfoPage page) {
+	return CFG_getInfoDetails(page) || CFG_getInfoAch(page) || CFG_getInfoTime(page);
+}
+
+int GameInfo_segmentsOf(const GameInfo* info, InfoSeg segs[GAMEINFO_MAX_SEGS]) {
+	int n = 0;
+	if (info->has_details)
+		n += GameInfo_detailSegments(info->genre, info->year, info->publisher, segs, GAMEINFO_MAX_SEGS);
+	InfoSeg stats[3];
+	int ns = GameInfo_segments(time(NULL), info->has_time ? info->last_played : 0, info->has_time ? info->seconds : -1,
+							   info->has_ra ? info->unlocked : 0, info->has_ra ? info->total : 0,
+							   info->has_ra ? info->next : NULL, true, stats);
+	for (int i = 0; i < ns && n < GAMEINFO_MAX_SEGS; i++)
+		segs[n++] = stats[i];
+	return n;
 }
 
 bool GameInfo_forPage(InfoPage page, GameInfo* info) {
+	if (!CFG_getInfoDetails(page))
+		info->has_details = false;
 	if (!CFG_getInfoTime(page))
 		info->has_time = false;
 	if (!CFG_getInfoAch(page))
 		info->has_ra = false;
-	return info->has_time || info->has_ra;
+	return info->has_details || info->has_time || info->has_ra;
 }

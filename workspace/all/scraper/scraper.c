@@ -24,7 +24,10 @@
 #include "utils.h"
 
 #include "scraper_api.h"
+#include "scraper_creds.h"
+#include "scraper_libretro.h"
 #include "scraper_names.h"
+#include "scraper_sources.h"
 #include "scraper_systems.h"
 #include "scraper_core.h"
 #include "scraper_fetch.h"
@@ -44,31 +47,21 @@
 
 
 // ============================================
-// User Credentials
+// User Credentials (.userdata/shared/scraper.env)
 // ============================================
 
-static char cred_username[64] = "";
-static char cred_password[128] = "";
+static ScraperCreds creds;
 
 static void loadCredentials(void) {
-	cred_username[0] = '\0';
-	cred_password[0] = '\0';
-	getFile(creds_user_path(), cred_username, sizeof(cred_username));
-	getFile(creds_pass_path(), cred_password, sizeof(cred_password));
-	// Trim newlines
-	char* nl;
-	if ((nl = strchr(cred_username, '\n')))
-		*nl = '\0';
-	if ((nl = strchr(cred_password, '\n')))
-		*nl = '\0';
-	ScraperAPI_setUserCredentials(cred_username, cred_password);
+	ScraperCreds_load(&creds);
+	ScraperAPI_setUserCredentials(creds.ss_user, creds.ss_pass);
+	ScraperSources_setSgdbKey(creds.sgdb_key);
 }
 
 static void saveCredentials(void) {
-	mkdir_p(creds_dir());
-	putFile(creds_user_path(), cred_username);
-	putFile(creds_pass_path(), cred_password);
-	ScraperAPI_setUserCredentials(cred_username, cred_password);
+	ScraperCreds_save(&creds);
+	ScraperAPI_setUserCredentials(creds.ss_user, creds.ss_pass);
+	ScraperSources_setSgdbKey(creds.sgdb_key);
 }
 
 // ============================================
@@ -90,9 +83,10 @@ typedef struct {
 	char path[512];		 // Full path to ROM file
 	char label[256];	 // Display name, relative to the system folder
 	char art_png[512];	 // .media/<name>.png (nextui ROM_mediaArtPath): the base the variant paths derive from
+	bool folder_game;	 // true for <dir>/<name>/<name>.cue|.m3u folder games
 	bool has_artwork;	 // scraped per ScraperPrefs_isComplete: a screenshot or box art, plus the mix when it is on
 	bool has_screenshot; // Whether the .media/screenshot/ variant exists
-	bool has_boxart;	 // Whether the .media/boxart/ variant exists
+	bool has_boxart;	 // Whether .media/boxart/ or .media/boxart2d/ exists
 	bool has_mix;		 // Whether the .media/mix/ mix exists
 } ROMEntry;
 
@@ -163,6 +157,10 @@ static bool count_game_cb(const ScanGame* g, void* ud) {
 	bool has_screenshot = ROM_artExists(variant, sizeof(variant));
 	Scraper_variantPath(g->art_png, "boxart", variant, sizeof(variant));
 	bool has_boxart = ROM_artExists(variant, sizeof(variant));
+	if (!has_boxart) {
+		Scraper_variantPath(g->art_png, "boxart2d", variant, sizeof(variant));
+		has_boxart = ROM_artExists(variant, sizeof(variant));
+	}
 	Scraper_variantPath(g->art_png, "mix", variant, sizeof(variant));
 	bool has_mix = ROM_artExists(variant, sizeof(variant));
 	if (ScraperPrefs_isComplete(&scraper_prefs, has_screenshot, has_boxart, has_mix))
@@ -214,13 +212,15 @@ static void scanSystems(void) {
 		// Unknown tags stay in the list, marked unsupported, so a folder that
 		// cannot be scraped is visible instead of silently missing.
 		int sid = ScraperSystems_getId(tag);
+		const char* lr_sys[LIBRETRO_MAX_SYSTEMS];
+		bool has_lr = Libretro_systems(tag, NULL, lr_sys) > 0;
 
 		SystemEntry* sys = &systems[system_count];
 		Scraper_extractDisplayName(entry->d_name, sys->name, sizeof(sys->name));
 		snprintf(sys->tag, sizeof(sys->tag), "%s", tag);
 		snprintf(sys->path, sizeof(sys->path), "%s/%s", ROMS_PATH, entry->d_name);
 		sys->system_id = sid;
-		sys->supported = sid >= 0;
+		sys->supported = (sid >= 0) || has_lr || ScraperSources_hasSgdbKey();
 		GameCounts counts = countGames(sys->path);
 		sys->rom_count = counts.roms;
 		sys->scraped_count = counts.scraped;
@@ -341,6 +341,7 @@ static bool scan_rom_cb(const ScanGame* g, void* ud) {
 	const char* alias = mapAliasFor(map_dir, map_key);
 	snprintf(rom->label, sizeof(rom->label), "%s", (alias && alias[0]) ? alias : g->label);
 	snprintf(rom->art_png, sizeof(rom->art_png), "%s", g->art_png);
+	rom->folder_game = g->folder_game;
 	refreshRomArt(rom);
 	return true;
 }
@@ -356,6 +357,10 @@ static void refreshRomArt(ROMEntry* rom) {
 	rom->has_screenshot = ROM_artExists(variant, sizeof(variant));
 	Scraper_variantPath(rom->art_png, "boxart", variant, sizeof(variant));
 	rom->has_boxart = ROM_artExists(variant, sizeof(variant));
+	if (!rom->has_boxart) {
+		Scraper_variantPath(rom->art_png, "boxart2d", variant, sizeof(variant));
+		rom->has_boxart = ROM_artExists(variant, sizeof(variant));
+	}
 	Scraper_variantPath(rom->art_png, "mix", variant, sizeof(variant));
 	rom->has_mix = ROM_artExists(variant, sizeof(variant));
 	rom->has_artwork = ScraperPrefs_isComplete(&scraper_prefs, rom->has_screenshot, rom->has_boxart, rom->has_mix);
@@ -420,9 +425,11 @@ static bool queueAddROM(ROMEntry* rom, SystemEntry* sys, bool force) {
 	snprintf(item.rom_path, sizeof(item.rom_path), "%s", rom->path);
 	snprintf(item.system_path, sizeof(item.system_path), "%s", sys->path);
 	snprintf(item.system_name, sizeof(item.system_name), "%s", sys->name);
+	snprintf(item.tag, sizeof(item.tag), "%s", sys->tag);
 	snprintf(item.out_png, sizeof(item.out_png), "%s", rom->art_png);
 	// Per ROM, not per system: the MD/GPGX tags cover several Sega systems.
 	item.system_id = ScraperSystems_getIdForRom(sys->tag, rom->path);
+	item.folder_game = rom->folder_game;
 
 	pthread_mutex_lock(&queue_mutex);
 	int added = ScrapeQueue_add(&scrape_queue, &item); // a failed item is retried
@@ -545,8 +552,8 @@ static void refreshFinishedRoms(void) {
 }
 
 static void scrapeOneQueueItem(const ScrapeQueueItem* item) {
-	ScrapeResult r = scrapeOne(item->filename, item->rom_path, item->system_id,
-							   item->out_png, scrape_status_cb, (void*)item);
+	ScrapeResult r = scrapeOne(item->filename, item->rom_path, item->tag, item->system_id,
+							   item->folder_game, item->out_png, scrape_status_cb, (void*)item);
 
 	pthread_mutex_lock(&queue_mutex);
 	ScrapeQueue_finish(&scrape_queue, item->rom_path,
@@ -1115,30 +1122,53 @@ static int run_headless_scan(void) {
 // ============================================
 
 static SettingsPage am_settings_page;
-static SettingItem am_settings_items[16];
+static SettingItem am_settings_items[24];
 static SettingItem* am_wheel_item;
+static SettingItem* am_sgdb_items[4];	 // Square, Landscape, Portrait, Hero: switchable when SGDB key set
 static SettingItem* am_account_items[3]; // Requests today, Max requests, Logout: while logged in
+static SettingItem* am_sgdb_remove_item; // Remove API key: while SGDB key is set
 static const char* am_on_off_labels[] = {"Off", "On"};
 static int am_on_off_values[] = {0, 1};
 
 #define AM_WHEEL_DESC "Also download the game's logo (wheel)"
 #define AM_WHEEL_MIX_DESC "Needed by Generate mix"
+#define AM_NEEDS_SGDB_DESC "Needs a SteamGridDB API key"
+
+static const char* am_sgdb_descs[4] = {
+	"Square art for Grid and Square Carousel (SteamGridDB)",
+	"Wide art for Landscape Grid and Carousel (SteamGridDB)",
+	"Vertical cover art for Portrait Carousel (SteamGridDB)",
+	"Banner art for full-screen backgrounds (SteamGridDB)",
+};
 
 static bool am_logged_in(void) {
-	return cred_username[0] && cred_password[0];
+	return creds.ss_user[0] && creds.ss_pass[0];
 }
 
-// The rows that follow the state: Wheel stays on (a value, not a switch) while Generate mix needs it; the account's
-// numbers and Logout only while logged in.
+static bool am_has_sgdb_key(void) {
+	return creds.sgdb_key[0] != '\0';
+}
+
+// The rows that follow the state: Wheel stays on (a value, not a switch) while Generate mix needs it; SteamGridDB art
+// toggles are static "Needs key" until a SteamGridDB API key is set; account rows follow login/key state.
 static void am_sync_rows(void) {
 	if (am_wheel_item) {
 		bool locked = scraper_prefs.mix;
 		am_wheel_item->type = locked ? ITEM_STATIC : ITEM_CYCLE;
 		am_wheel_item->desc = locked ? AM_WHEEL_MIX_DESC : AM_WHEEL_DESC;
 	}
+	bool has_sgdb = am_has_sgdb_key();
+	for (int i = 0; i < 4; i++) {
+		if (am_sgdb_items[i]) {
+			am_sgdb_items[i]->type = has_sgdb ? ITEM_CYCLE : ITEM_STATIC;
+			am_sgdb_items[i]->desc = has_sgdb ? am_sgdb_descs[i] : AM_NEEDS_SGDB_DESC;
+		}
+	}
 	for (int i = 0; i < 3; i++)
 		if (am_account_items[i])
 			am_account_items[i]->visible = am_logged_in() ? 1 : 0;
+	if (am_sgdb_remove_item)
+		am_sgdb_remove_item->visible = has_sgdb ? 1 : 0;
 	for (int i = 0; i < am_settings_page.item_count; i++)
 		settings_item_sync(&am_settings_page.items[i]);
 	settings_page_settle(&am_settings_page);
@@ -1169,11 +1199,42 @@ static void am_set_mix(int v) {
 	ScraperPrefs_save(&scraper_prefs);
 	am_sync_rows();
 }
+static int am_get_square(void) {
+	return scraper_prefs.square ? 1 : 0;
+}
+static void am_set_square(int v) {
+	scraper_prefs.square = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+}
+static int am_get_landscape(void) {
+	return scraper_prefs.landscape ? 1 : 0;
+}
+static void am_set_landscape(int v) {
+	scraper_prefs.landscape = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+}
+static int am_get_portrait(void) {
+	return scraper_prefs.portrait ? 1 : 0;
+}
+static void am_set_portrait(int v) {
+	scraper_prefs.portrait = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+}
+static int am_get_hero(void) {
+	return scraper_prefs.hero ? 1 : 0;
+}
+static void am_set_hero(int v) {
+	scraper_prefs.hero = v != 0;
+	ScraperPrefs_save(&scraper_prefs);
+}
+static const char* am_needs_key_display(void) {
+	return "Needs key";
+}
 static const char* am_always_display(void) {
 	return "Always";
 }
 
-// A credential from the keyboard: saved, the account's numbers fetched again once both are set
+// A credential from the keyboard: saved to scraper.env, the account's numbers fetched again once both are set
 static void am_credential_set(char* field, size_t size, const char* text) {
 	snprintf(field, size, "%s", text ? text : "");
 	saveCredentials();
@@ -1183,16 +1244,78 @@ static void am_credential_set(char* field, size_t size, const char* text) {
 	am_sync_rows();
 }
 static const char* am_username_display(void) {
-	return cred_username[0] ? cred_username : "Not set";
+	return creds.ss_user[0] ? creds.ss_user : "Not set";
 }
 static void am_username_set(const char* text) {
-	am_credential_set(cred_username, sizeof(cred_username), text);
+	am_credential_set(creds.ss_user, sizeof(creds.ss_user), text);
 }
 static const char* am_password_display(void) {
-	return cred_password[0] ? "********" : "Not set";
+	return creds.ss_pass[0] ? "********" : "Not set";
 }
 static void am_password_set(const char* text) {
-	am_credential_set(cred_password, sizeof(cred_password), text);
+	am_credential_set(creds.ss_pass, sizeof(creds.ss_pass), text);
+}
+static const char* am_sgdb_key_display(void) {
+	static char buf[24];
+	size_t len = strlen(creds.sgdb_key);
+	if (len == 0)
+		return "Not set";
+	if (len > 4) {
+		snprintf(buf, sizeof(buf), "****%s", creds.sgdb_key + len - 4);
+		return buf;
+	}
+	return "Set";
+}
+static void am_sgdb_key_set(const char* text) {
+	if (!text)
+		return;
+	// Trim surrounding whitespace
+	while (*text == ' ' || *text == '\t')
+		text++;
+	char clean[sizeof(creds.sgdb_key)];
+	snprintf(clean, sizeof(clean), "%s", text);
+	size_t len = strlen(clean);
+	while (len > 0 && (clean[len - 1] == ' ' || clean[len - 1] == '\t' ||
+					   clean[len - 1] == '\r' || clean[len - 1] == '\n'))
+		clean[--len] = '\0';
+
+	if (len == 0) {
+		creds.sgdb_key[0] = '\0';
+		saveCredentials();
+		am_sync_rows();
+		return;
+	}
+
+	if (ScraperAPI_isOnline()) {
+		UI_renderLoadingOverlay(screen, "SteamGridDB", "Checking API key...");
+		GFX_flip(screen);
+		SgdbKeyResult r = ScraperSources_checkSgdbKey(clean);
+		if (r == SGDB_KEY_BAD) {
+			UI_renderLoadingOverlay(screen, "Invalid key", "SteamGridDB refused this API key");
+			GFX_flip(screen);
+			SDL_Delay(1500);
+			return;
+		}
+		snprintf(creds.sgdb_key, sizeof(creds.sgdb_key), "%s", clean);
+		saveCredentials();
+		UI_renderLoadingOverlay(screen, "SteamGridDB",
+								r == SGDB_KEY_OK ? "API key verified and saved"
+												 : "API key saved (could not verify now)");
+		GFX_flip(screen);
+		SDL_Delay(1000);
+	} else {
+		snprintf(creds.sgdb_key, sizeof(creds.sgdb_key), "%s", clean);
+		saveCredentials();
+		UI_renderLoadingOverlay(screen, "SteamGridDB", "API key saved");
+		GFX_flip(screen);
+		SDL_Delay(800);
+	}
+	am_sync_rows();
+}
+static void am_sgdb_remove(void) {
+	creds.sgdb_key[0] = '\0';
+	saveCredentials();
+	am_sync_rows();
 }
 static const char* am_requests_display(void) {
 	static char buf[32];
@@ -1214,8 +1337,8 @@ static void am_reset_artwork(void) {
 	resetArtworkFlow();
 }
 static void am_logout(void) {
-	cred_username[0] = '\0';
-	cred_password[0] = '\0';
+	creds.ss_user[0] = '\0';
+	creds.ss_pass[0] = '\0';
 	saveCredentials();
 	user_info_fetched = false;
 	cached_user_info = (ScraperUserInfo){0};
@@ -1239,20 +1362,50 @@ static void am_build_settings_page(void) {
 		"more storage",
 		am_on_off_labels, 2, am_on_off_values, am_get_mix, am_set_mix, NULL);
 	it[idx - 1].desc_short = "One combined picture for the List layout.";
+
+	am_sgdb_items[0] = &it[idx];
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT("Square art", am_sgdb_descs[0], am_on_off_labels, 2,
+											 am_on_off_values, am_get_square, am_set_square, NULL);
+	am_sgdb_items[0]->get_display = am_needs_key_display;
+
+	am_sgdb_items[1] = &it[idx];
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT("Landscape art", am_sgdb_descs[1], am_on_off_labels, 2,
+											 am_on_off_values, am_get_landscape, am_set_landscape, NULL);
+	am_sgdb_items[1]->get_display = am_needs_key_display;
+
+	am_sgdb_items[2] = &it[idx];
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT("Portrait art", am_sgdb_descs[2], am_on_off_labels, 2,
+											 am_on_off_values, am_get_portrait, am_set_portrait, NULL);
+	am_sgdb_items[2]->get_display = am_needs_key_display;
+
+	am_sgdb_items[3] = &it[idx];
+	it[idx++] = (SettingItem)ITEM_CYCLE_INIT("Hero art", am_sgdb_descs[3], am_on_off_labels, 2,
+											 am_on_off_values, am_get_hero, am_set_hero, NULL);
+	am_sgdb_items[3]->get_display = am_needs_key_display;
+
 	it[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 		"Reset artwork", "Delete every image the scraper downloaded (your own .media pictures are kept)",
 		am_reset_artwork);
 	it[idx++] = (SettingItem)ITEM_SECTION_INIT("ScreenScraper account");
-	it[idx++] = (SettingItem)ITEM_TEXT_INPUT_INIT("Username", "ScreenScraper username", am_username_display,
-												  am_username_set);
-	it[idx++] = (SettingItem)ITEM_TEXT_INPUT_INIT("Password", "ScreenScraper password", am_password_display,
-												  am_password_set);
+	it[idx++] = (SettingItem)ITEM_TEXT_INPUT_INIT(
+		"Username", "ScreenScraper username (or edit .userdata/shared/scraper.env)", am_username_display,
+		am_username_set);
+	it[idx++] = (SettingItem)ITEM_TEXT_INPUT_INIT(
+		"Password", "ScreenScraper password (or edit .userdata/shared/scraper.env)", am_password_display,
+		am_password_set);
 	am_account_items[0] = &it[idx];
 	it[idx++] = (SettingItem)ITEM_STATIC_INIT("Requests today", "API requests used today", am_requests_display);
 	am_account_items[1] = &it[idx];
 	it[idx++] = (SettingItem)ITEM_STATIC_INIT("Max requests", "Daily request limit", am_max_requests_display);
 	am_account_items[2] = &it[idx];
-	it[idx++] = (SettingItem)ITEM_BUTTON_INIT("Logout", "Clear saved credentials", am_logout);
+	it[idx++] = (SettingItem)ITEM_BUTTON_INIT("Logout", "Clear saved ScreenScraper credentials", am_logout);
+
+	it[idx++] = (SettingItem)ITEM_SECTION_INIT("SteamGridDB account");
+	it[idx++] = (SettingItem)ITEM_TEXT_INPUT_INIT(
+		"API key", "SteamGridDB API key (or edit .userdata/shared/scraper.env)", am_sgdb_key_display,
+		am_sgdb_key_set);
+	am_sgdb_remove_item = &it[idx];
+	it[idx++] = (SettingItem)ITEM_BUTTON_INIT("Remove API key", "Clear saved SteamGridDB key", am_sgdb_remove);
 
 	memset(&am_settings_page, 0, sizeof(am_settings_page));
 	am_settings_page.title = "Artwork Manager | Settings";
@@ -1262,8 +1415,8 @@ static void am_build_settings_page(void) {
 	am_settings_page.max_items = idx;
 }
 
-// The Settings page until B: the account's numbers fetched first when logged in; Generate mix changed on the way
-// changes which games count as scraped, so the counts are taken again (as resetArtworkFlow does).
+// The Settings page until B: the account's numbers fetched first when logged in; Generate mix or SteamGridDB key
+// changes on the way can change which games/systems count as scraped or supported, so rescan on exit.
 static void runSettingsPage(void) {
 	static bool built = false;
 	if (!built) {
@@ -1273,6 +1426,7 @@ static void runSettingsPage(void) {
 		built = true;
 	}
 	bool mix_on_entry = scraper_prefs.mix;
+	bool sgdb_on_entry = am_has_sgdb_key();
 	if (ScraperAPI_hasUserCredentials() && !user_info_fetched)
 		fetchUserInfoIfOnline();
 	am_settings_page.selected = 0;
@@ -1303,7 +1457,7 @@ static void runSettingsPage(void) {
 			GFX_sync();
 	}
 
-	if (scraper_prefs.mix != mix_on_entry) {
+	if (scraper_prefs.mix != mix_on_entry || am_has_sgdb_key() != sgdb_on_entry) {
 		scanSystems();
 		if (rom_count > 0 && systems_view.selected < system_count)
 			scanROMs(&systems[systems_view.selected]);
@@ -1326,6 +1480,7 @@ int main(int argc, char* argv[]) {
 	PWR_init();
 	setup_signal_handlers();
 	ScraperAPI_init();
+	ScraperSources_init();
 	loadCredentials();
 	ScraperPrefs_load(&scraper_prefs);
 
@@ -1404,7 +1559,7 @@ int main(int argc, char* argv[]) {
 				SystemEntry* sys = &systems[act.index];
 				if (!sys->supported) {
 					char msg[128];
-					snprintf(msg, sizeof(msg), "ScreenScraper has no system for the (%s) tag", sys->tag);
+					snprintf(msg, sizeof(msg), "No artwork source maps the (%s) tag", sys->tag);
 					UI_renderLoadingOverlay(screen, "Unsupported system", msg);
 					GFX_flip(screen);
 					SDL_Delay(1500);
@@ -1537,6 +1692,7 @@ int main(int argc, char* argv[]) {
 		scraper_running = false;
 		pthread_join(scraper_thread, NULL);
 	}
+	ScraperSources_free();
 	ScrapeQueue_free(&scrape_queue);
 	free(roms);
 

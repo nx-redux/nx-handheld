@@ -17,6 +17,9 @@ static bool isStat(CarLineKind kind) {
 	return kind == CARLINE_TIME || kind == CARLINE_ACH || kind == CARLINE_NEXT;
 }
 
+static bool isDetails(CarLineKind k) {
+	return k == CARLINE_GENRE || k == CARLINE_RELEASE;
+}
 static bool isTime(CarLineKind k) {
 	return k == CARLINE_TIME;
 }
@@ -39,6 +42,12 @@ int CarCap_fromSegs(const InfoSeg* segs, int n, CarLine* out) {
 			break;
 		case INFO_SEG_NEXT:
 			setLine(&out[count++], CARLINE_NEXT, segs[i].text);
+			break;
+		case INFO_SEG_GENRE:
+			setLine(&out[count++], CARLINE_GENRE, segs[i].text);
+			break;
+		case INFO_SEG_RELEASE:
+			setLine(&out[count++], CARLINE_RELEASE, segs[i].text);
 			break;
 		default:
 			break;
@@ -144,6 +153,9 @@ static int copyKinds(const CarLine* lines, int n, bool (*want)(CarLineKind), Car
 
 int CarCap_headerLine(const CarLine* facts, int n, CarLine* out) {
 	int count = copyKinds(facts, n, isTime, out);
+	if (count)
+		return count;
+	count = copyKinds(facts, n, isDetails, out);
 	return count ? count : copyKinds(facts, n, isAch, out);
 }
 

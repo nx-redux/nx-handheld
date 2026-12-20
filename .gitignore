@@ -68,9 +68,10 @@ workspace/all/common/tests/build/
 .clangd-shim
 scripts/bench/results/**/*.log
 
-# ScreenScraper dev credentials (scripts/gen-ss-credentials.sh)
+# ScreenScraper dev credentials (scripts/gen-ss-credentials.sh) and local API keys
 workspace/all/scraper/ss_credentials.h
 .env
+local.properties
 
 # third-party prebuilts built from pinned source (workspace/all/prebuilts/*.sh)
 workspace/all/prebuilts/work

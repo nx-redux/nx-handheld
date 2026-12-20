@@ -34,15 +34,16 @@
 #define CONTINUE_FRAME_Y 0.4f // the crop window sits 40% of the way down the overflow
 
 enum { KIND_CONTINUE,
-	   KIND_PIN,
+	   KIND_PIN_SQUARE,
+	   KIND_PIN_LANDSCAPE,
 	   KIND_BOXART,	   // a cut-out Carousel's items, one kind per Art type (each its own chain): 3D box art
 	   KIND_BOXART_2D, // ... 2D box art
 	   KIND_WHEEL,	   // ... the wheel
 	   KIND_BACKDROP,
 	   KIND_BOXPH,			// the placeholder case's abstract plate (box-art pool)
-	   KIND_CARD_SQUARE,	// a Carousel card's picture, one kind per card type: a type never reuses another's
-	   KIND_CARD_LANDSCAPE, // ... (the screenshot for these two until the art they stand for is fetched)
-	   KIND_CARD_PORTRAIT,	// ... the 2D box art
+	   KIND_CARD_SQUARE,	// a Carousel card's picture: .media/square -> screenshot -> abstract
+	   KIND_CARD_LANDSCAPE, // ... .media/landscape -> .media/hero -> screenshot -> abstract
+	   KIND_CARD_PORTRAIT,	// ... .media/portrait -> .media/boxart2d -> abstract
 	   KIND_MIX };			// a cut-out Carousel's Mix (box-art pool)
 
 #define SHADOW_ALPHA 0.5f // the shadow is the art's alpha at 50%
@@ -170,6 +171,16 @@ static SDL_Surface* cropFill(SDL_Surface* src, HomeArtRect keep, int w, int h, f
 	return dst;
 }
 
+static SDL_Surface* variantFor(const char* rom, const char* variant, HomeArtRect* keep) {
+	char path[MAX_PATH];
+	if (!ROM_findArtVariant(rom, variant, path, sizeof(path)))
+		return NULL;
+	SDL_Surface* s = loadArgb(path);
+	if (s)
+		*keep = (HomeArtRect){0, 0, s->w, s->h};
+	return s;
+}
+
 static SDL_Surface* screenshotFor(const char* rom, HomeArtRect* keep) {
 	char path[MAX_PATH];
 	// the scraped screenshot, else the root .media picture (Ports), else a .p8.png cart's label
@@ -177,6 +188,24 @@ static SDL_Surface* screenshotFor(const char* rom, HomeArtRect* keep) {
 	SDL_Surface* s = loadArgb(path);
 	if (s)
 		*keep = (HomeArtRect){0, 0, s->w, s->h};
+	return s;
+}
+
+static SDL_Surface* landscapeArtFor(const char* rom, HomeArtRect* keep) {
+	SDL_Surface* s = variantFor(rom, "landscape", keep);
+	if (!s)
+		s = variantFor(rom, "hero", keep);
+	if (!s)
+		s = screenshotFor(rom, keep);
+	return s;
+}
+
+static SDL_Surface* backdropArtFor(const char* rom, HomeArtRect* keep) {
+	SDL_Surface* s = variantFor(rom, "hero", keep);
+	if (!s)
+		s = variantFor(rom, "landscape", keep);
+	if (!s)
+		s = screenshotFor(rom, keep);
 	return s;
 }
 
@@ -327,6 +356,8 @@ static SDL_Surface* addShadow(SDL_Surface* art, int pad, int off, int r) {
 // (or it can't be read). The 3D box art's ends in a .p8.png cart's whole picture (ROM_displayArtPath).
 static SDL_Surface* loadCutOut(const char* rom, int art) {
 	char path[MAX_PATH];
+	if (art == CAROUSEL_ART_PORTRAIT)
+		return ROM_findArtVariant(rom, "portrait", path, sizeof(path)) ? loadArgb(path) : NULL;
 	int list = art == CAROUSEL_ART_BOX2D   ? GAME_LIST_ART_BOXART2D
 			   : art == CAROUSEL_ART_WHEEL ? GAME_LIST_ART_WHEEL
 			   : art == CAROUSEL_ART_MIX   ? GAME_LIST_ART_MIX
@@ -376,17 +407,17 @@ static void drawCase(SDL_Surface* art) {
 // soft shadow; a 2D box in a case of its own shape over the same shadow; a wheel or a Mix whole, no shadow. *ox/*oy =
 // the picture's top-left in the result (the shadow's padding, the same on every side; 0 without one).
 static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox, int* oy, int* drawn) {
-	static const int chains[][3] = {
-		{CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D, CAROUSEL_ART_WHEEL},
-		{CAROUSEL_ART_BOX2D, CAROUSEL_ART_BOX3D, CAROUSEL_ART_WHEEL},
-		{CAROUSEL_ART_WHEEL, CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D},
-		{CAROUSEL_ART_MIX, CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D},
+	static const int chains[][4] = {
+		{CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D, CAROUSEL_ART_PORTRAIT, CAROUSEL_ART_WHEEL},
+		{CAROUSEL_ART_BOX2D, CAROUSEL_ART_BOX3D, CAROUSEL_ART_PORTRAIT, CAROUSEL_ART_WHEEL},
+		{CAROUSEL_ART_WHEEL, CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D, CAROUSEL_ART_PORTRAIT},
+		{CAROUSEL_ART_MIX, CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D, CAROUSEL_ART_PORTRAIT},
 	};
 	const int* chain = chains[kind == KIND_BOXART_2D ? 1 : kind == KIND_WHEEL ? 2
 													   : kind == KIND_MIX	  ? 3
 																			  : 0];
 	SDL_Surface* src = NULL;
-	for (int i = 0; i < 3 && !src; i++) {
+	for (int i = 0; i < 4 && !src; i++) {
 		src = loadCutOut(rom, chain[i]);
 		*drawn = chain[i];
 		if (cancelled()) {
@@ -436,12 +467,11 @@ static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox
 	return out;
 }
 
-// The Backdrop picture: the screenshot cropped to fill w×h (centred) at CARPIC_OPACITY over black, evenly top to
-// bottom. Opaque.
+// The Backdrop picture: hero -> landscape -> screenshot cropped to fill w×h (centred) at CARPIC_OPACITY over black.
 static SDL_Surface* buildBackdrop(const char* rom, int w, int h) {
 	HomeArtRect keep = {0};
-	SDL_Surface* src = screenshotFor(rom, &keep);
-	if (!src) // no screenshot: the game's abstract picture (a pin's and a tile's)
+	SDL_Surface* src = backdropArtFor(rom, &keep);
+	if (!src) // no background art: the game's abstract picture (a pin's and a tile's)
 		src = placeholderFor(rom, false, &keep);
 	if (!src || dropIfCancelled(src))
 		return NULL;
@@ -483,9 +513,12 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 	HomeArtRect keep = {0};
 	SDL_Surface* src = NULL;
 	if (kind == KIND_CARD_PORTRAIT) {
-		char path[MAX_PATH];
-		if (ROM_findListArt(rom, GAME_LIST_ART_BOXART2D, path, sizeof(path)))
-			src = loadArgb(path);
+		src = variantFor(rom, "portrait", &keep);
+		if (!src) {
+			char path[MAX_PATH];
+			if (ROM_findListArt(rom, GAME_LIST_ART_BOXART2D, path, sizeof(path)))
+				src = loadArgb(path);
+		}
 		SDL_Surface* out = NULL;
 		if (src) // cropped about its centre: a cover's title and its art sit mid-box
 			out = dropIfCancelled(src) ? NULL : cropFill(src, (HomeArtRect){0, 0, src->w, src->h}, w, h, 1.0f, 0.5f);
@@ -502,14 +535,23 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 			keep = HomeArt_trimLetterbox(src->pixels, src->w, src->h, src->pitch / 4);
 			bool blank = HomeArt_isBlankFrame(src->pixels, keep, src->pitch / 4);
 			SDL_UnlockSurface(src);
-			if (blank) { // a black resume frame shows nothing: the screenshot instead (else the abstract picture)
+			if (blank) { // a black resume frame shows nothing: fall back to landscape/hero/screenshot
 				SDL_FreeSurface(src);
 				src = NULL;
 			}
 		}
 	}
-	if (!src)
-		src = screenshotFor(rom, &keep);
+	if (!src) {
+		if (kind == KIND_CARD_SQUARE || kind == KIND_PIN_SQUARE) {
+			src = variantFor(rom, "square", &keep);
+			if (!src)
+				src = screenshotFor(rom, &keep);
+		} else if (kind == KIND_CARD_LANDSCAPE || kind == KIND_PIN_LANDSCAPE || kind == KIND_CONTINUE) {
+			src = landscapeArtFor(rom, &keep);
+		} else {
+			src = screenshotFor(rom, &keep);
+		}
+	}
 	bool abstract = !src; // no screenshot either: the game's abstract picture, for a pin and for Continue alike
 	if (abstract)
 		src = placeholderFor(rom, false, &keep);
@@ -686,8 +728,8 @@ HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, in
 }
 
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out) {
-	(void)tile; // both kinds frame the screenshot or the abstract picture
-	return lookup(KIND_PIN, rom_path, NULL, w, h, 0, out, NULL, NULL);
+	int kind = (tile == HOMEART_TILE_LANDSCAPE) ? KIND_PIN_LANDSCAPE : KIND_PIN_SQUARE;
+	return lookup(kind, rom_path, NULL, w, h, 0, out, NULL, NULL);
 }
 
 HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, int radius_px, SDL_Surface** out) {
@@ -879,9 +921,8 @@ void HomeArt_listPath(const char* rom_path, const char* preview_path, char* out,
 		return;
 	if (preview_path && preview_path[0] && HomeArt_listPathCont(preview_path, rom_path, out, size))
 		return;
-	// the scraped screenshot, else the root .media picture (Ports), else a .p8.png cart's label (not a file: the
-	// loader's CartLabel_load reads it)
-	if (ROM_findScreenshot(rom_path, out, size))
+	// hero -> landscape -> scraped screenshot -> root .media picture (Ports) -> .p8.png cart's label
+	if (ROM_findBackgroundArt(rom_path, out, size))
 		return;
 	HomeArt_listPathAbs(rom_path, out, size);
 }
@@ -934,7 +975,7 @@ SDL_Surface* HomeArt_loadListPath(const char* path) {
 		SDL_FreeSurface(src);
 	}
 	char shot[MAX_PATH];
-	ROM_findScreenshot(rom, shot, sizeof(shot)); // a .p8.png cart's label too (loadArgb reads it)
+	ROM_findBackgroundArt(rom, shot, sizeof(shot));
 	src = loadArgb(shot);
 	return src ? src : listAbstract(rom);
 }

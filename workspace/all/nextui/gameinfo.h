@@ -15,6 +15,10 @@ typedef struct {
 	bool has_ra;
 	int unlocked, total;
 	char next[128];
+	bool has_details;
+	char genre[128];
+	char year[8];
+	char publisher[128];
 } GameInfo;
 
 // Visits the paths a game's play may be logged under, GameInfo's own lookup order (play_cands.h), checking the card
@@ -35,14 +39,13 @@ bool GameInfo_checkAsyncLoaded(void);
 // How many results the worker has produced: a lookup that missed may hit once it moves (read before the lookup).
 unsigned GameInfo_generation(void);
 
-// Whether a page shows any of a game's info: its INFO Achievements or Play time (Layouts > Home / Games / Game
-// Switcher). Neither: callers ask GameInfo for nothing.
+// Drop any cached entry for `path` (e.g. after Fetch art writes .media/info/<base>.json).
+void GameInfo_forget(const char* path);
+// Whether a page shows any of a game's info: Details, Achievements, or Play time.
 bool GameInfo_pageShows(InfoPage page);
-// *info's segments now, the next goal included (GameInfo_segments): the play time with has_time, the achievements with
-// has_ra. Returns the count (0..3).
-int GameInfo_segmentsOf(const GameInfo* info, InfoSeg segs[3]);
-// *info as the page shows it: the play time dropped (has_time false) with its INFO Play time hidden, the achievements
-// (has_ra false) with its INFO Achievements hidden. True when anything is left.
+// *info's segments now: details (genre, release), play time, and achievements + next goal. Returns count (0..GAMEINFO_MAX_SEGS).
+int GameInfo_segmentsOf(const GameInfo* info, InfoSeg segs[GAMEINFO_MAX_SEGS]);
+// *info as the page shows it: drops fields whose INFO toggle is hidden. True when anything is left.
 bool GameInfo_forPage(InfoPage page, GameInfo* info);
 
 #endif

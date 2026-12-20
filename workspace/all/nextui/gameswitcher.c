@@ -409,7 +409,7 @@ static void drawInfo(const char* rom_path) {
 	if (!font.small || !GameInfo_pageShows(INFO_PAGE_SWITCHER) || !GameInfo_get(rom_path, &info) ||
 		!GameInfo_forPage(INFO_PAGE_SWITCHER, &info))
 		return;
-	InfoSeg segs[3];
+	InfoSeg segs[GAMEINFO_MAX_SEGS];
 	int n = GameInfo_segmentsOf(&info, segs);
 	if (n <= 0)
 		return;

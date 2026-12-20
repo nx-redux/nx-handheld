@@ -85,6 +85,34 @@ int GameInfo_segments(time_t now, time_t last, int seconds, int unlocked, int to
 	return n;
 }
 
+int GameInfo_detailSegments(const char* genre, const char* year, const char* publisher, InfoSeg* out, int max_out) {
+	int n = 0;
+	if (!out || max_out <= 0)
+		return 0;
+	if (genre && genre[0] && n < max_out) {
+		size_t keep = GameInfo_utf8Cut(genre, sizeof(out[n].text) - 1);
+		out[n].kind = INFO_SEG_GENRE;
+		memcpy(out[n].text, genre, keep);
+		out[n].text[keep] = '\0';
+		n++;
+	}
+	bool has_y = year && year[0];
+	bool has_p = publisher && publisher[0];
+	if ((has_y || has_p) && n < max_out) {
+		char buf[320];
+		if (has_y && has_p)
+			snprintf(buf, sizeof(buf), "%s \xc2\xb7 %s", year, publisher);
+		else
+			snprintf(buf, sizeof(buf), "%s", has_y ? year : publisher);
+		size_t keep = GameInfo_utf8Cut(buf, sizeof(out[n].text) - 1);
+		out[n].kind = INFO_SEG_RELEASE;
+		memcpy(out[n].text, buf, keep);
+		out[n].text[keep] = '\0';
+		n++;
+	}
+	return n;
+}
+
 void GameInfo_gamesLabel(int n, char* out, size_t size) {
 	if (n < 0)
 		clearText(out, size);

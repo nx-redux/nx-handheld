@@ -39,15 +39,22 @@ static bool isArtFile(const char* name) {
 	return false;
 }
 
-// Delete every picture directly inside one variant folder. Returns the count deleted.
-static int deleteArtIn(const char* dir_path) {
+static bool isJsonFile(const char* name) {
+	const char* dot = strrchr(name, '.');
+	return dot && dot != name && strcasecmp(dot, ".json") == 0;
+}
+
+// Delete every picture (or .json when json_only) directly inside one folder. Returns the count deleted.
+static int deleteIn(const char* dir_path, bool json_only) {
 	int deleted = 0;
 	DIR* dir = opendir(dir_path);
 	if (!dir)
 		return 0;
 	struct dirent* entry;
 	while ((entry = readdir(dir)) != NULL) {
-		if (entry->d_name[0] == '.' || !isArtFile(entry->d_name))
+		if (entry->d_name[0] == '.')
+			continue;
+		if (json_only ? !isJsonFile(entry->d_name) : !isArtFile(entry->d_name))
 			continue;
 		char art_path[MAX_PATH + 256];
 		snprintf(art_path, sizeof(art_path), "%s/%s", dir_path, entry->d_name);
@@ -59,14 +66,28 @@ static int deleteArtIn(const char* dir_path) {
 }
 
 int Scraper_deleteMediaArtwork(const char* media_path) {
-	static const char* variants[] = {"screenshot", "boxart", "boxart2d", "wheel", "mix"};
+	static const char* variants[] = {
+		"screenshot",
+		"boxart",
+		"boxart2d",
+		"wheel",
+		"mix",
+		"square",
+		"landscape",
+		"portrait",
+		"hero",
+	};
 	int deleted = 0;
 	for (size_t v = 0; v < sizeof(variants) / sizeof(variants[0]); v++) {
 		char variant_path[MAX_PATH];
 		snprintf(variant_path, sizeof(variant_path), "%s/%s", media_path, variants[v]);
-		deleted += deleteArtIn(variant_path);
+		deleted += deleteIn(variant_path, false);
 		rmdir(variant_path); // no-op unless it is now empty
 	}
+	char info_path[MAX_PATH];
+	snprintf(info_path, sizeof(info_path), "%s/info", media_path);
+	deleted += deleteIn(info_path, true);
+	rmdir(info_path);
 	return deleted;
 }
 

@@ -84,7 +84,8 @@ static char* shell_escape(const char* str) {
 }
 
 // Execute curl and capture output
-static HTTP_Response* execute_curl(const char* url, const char* post_data, const char* content_type) {
+static HTTP_Response* execute_curl(const char* url, const char* post_data, const char* content_type,
+								   const char* const* headers, int header_count) {
 	HTTP_Response* response = calloc(1, sizeof(HTTP_Response));
 	if (!response)
 		return NULL;
@@ -136,6 +137,31 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 		snprintf(tls_opt, sizeof(tls_opt), "-k");
 	}
 
+	char extra_headers[2048];
+	size_t extra_len = 0;
+	extra_headers[0] = '\0';
+	for (int i = 0; i < header_count && headers; i++) {
+		if (!headers[i] || !headers[i][0])
+			continue;
+		char* escaped_h = shell_escape(headers[i]);
+		if (!escaped_h) {
+			free(escaped_url);
+			free(escaped_ua);
+			response->error = strdup("Memory allocation failed");
+			return response;
+		}
+		int n = snprintf(extra_headers + extra_len, sizeof(extra_headers) - extra_len,
+						 "-H %s ", escaped_h);
+		free(escaped_h);
+		if (n < 0 || extra_len + (size_t)n >= sizeof(extra_headers)) {
+			free(escaped_url);
+			free(escaped_ua);
+			response->error = strdup("Request too large");
+			return response;
+		}
+		extra_len += (size_t)n;
+	}
+
 	if (post_data) {
 		char* escaped_data = shell_escape(post_data);
 		const char* ct = content_type ? content_type : "application/x-www-form-urlencoded";
@@ -158,6 +184,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 		cmd_len = snprintf(cmd, sizeof(cmd),
 						   "curl -s %s -L --connect-timeout %d -m %d "
 						   "-A %s "
+						   "%s"
 						   "-H %s "
 						   "-d %s "
 						   "-w '\\n%%{http_code}' "
@@ -165,6 +192,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 						   tls_opt,
 						   HTTP_TIMEOUT_SECS, HTTP_TIMEOUT_SECS * 2,
 						   escaped_ua,
+						   extra_headers,
 						   escaped_ct,
 						   escaped_data,
 						   escaped_url);
@@ -175,11 +203,13 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 		cmd_len = snprintf(cmd, sizeof(cmd),
 						   "curl -s %s -L --connect-timeout %d -m %d "
 						   "-A %s "
+						   "%s"
 						   "-w '\\n%%{http_code}' "
 						   "%s 2>/dev/null",
 						   tls_opt,
 						   HTTP_TIMEOUT_SECS, HTTP_TIMEOUT_SECS * 2,
 						   escaped_ua,
+						   extra_headers,
 						   escaped_url);
 	}
 
@@ -262,9 +292,9 @@ static int async_request_thread(void* data) {
 
 	HTTP_Response* response;
 	if (req->post_data) {
-		response = execute_curl(req->url, req->post_data, req->content_type);
+		response = execute_curl(req->url, req->post_data, req->content_type, NULL, 0);
 	} else {
-		response = execute_curl(req->url, NULL, NULL);
+		response = execute_curl(req->url, NULL, NULL, NULL, 0);
 	}
 
 	// Call callback on completion
@@ -382,11 +412,15 @@ static void start_async_request(const char* url, const char* post_data,
  *****************************************************************************/
 
 HTTP_Response* HTTP_get(const char* url) {
-	return execute_curl(url, NULL, NULL);
+	return execute_curl(url, NULL, NULL, NULL, 0);
+}
+
+HTTP_Response* HTTP_getWithHeaders(const char* url, const char* const* headers, int header_count) {
+	return execute_curl(url, NULL, NULL, headers, header_count);
 }
 
 HTTP_Response* HTTP_post(const char* url, const char* post_data, const char* content_type) {
-	return execute_curl(url, post_data, content_type);
+	return execute_curl(url, post_data, content_type, NULL, 0);
 }
 
 void HTTP_getAsync(const char* url, HTTP_Callback callback, void* userdata) {

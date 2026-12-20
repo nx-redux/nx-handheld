@@ -4,12 +4,18 @@
 #include <stdbool.h>
 
 // Which extra art the Artwork Manager downloads next to the 3D box art and
-// screenshot. Stored as key=0|1 lines in creds_dir()/download.txt; a missing
-// file, an unknown key or a value other than 1 leaves the field false.
+// screenshot. Stored as key=0|1 lines in creds_dir()/download.txt.
+// box2d/wheel/mix default false; SteamGridDB kinds (square/landscape/portrait/
+// hero) default true (matching mobile's ArtExtras) and are fetched whenever a
+// SteamGridDB API key is configured.
 typedef struct {
-	bool box2d; // .media/boxart2d/
-	bool wheel; // .media/wheel/
-	bool mix;	// .media/mix/<name>.png, built from screenshot + box + wheel
+	bool box2d;		// .media/boxart2d/
+	bool wheel;		// .media/wheel/
+	bool mix;		// .media/mix/<name>.png, built from screenshot + box + wheel
+	bool square;	// .media/square/ (SteamGridDB)
+	bool landscape; // .media/landscape/ (SteamGridDB)
+	bool portrait;	// .media/portrait/ (SteamGridDB)
+	bool hero;		// .media/hero/ (SteamGridDB)
 } ScraperPrefs;
 
 void ScraperPrefs_loadFrom(const char* path, ScraperPrefs* out);

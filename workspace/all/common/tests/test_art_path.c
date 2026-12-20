@@ -384,6 +384,24 @@ int main(void) {
 	assert(ROM_findListArt(boxed, 4, out, sizeof(out))); // 3D box art as List art: the box, not the cart
 	assert(strcmp(out, want) == 0);
 
+	// 12. SteamGridDB variants (square, landscape, portrait, hero), background priority (hero > landscape > screenshot),
+	// and .media/info/<base>.json lookup
+	snprintf(mk, sizeof(mk), "mkdir -p '%s/square' '%s/landscape' '%s/portrait' '%s/hero' '%s/info'",
+			 gb_media, gb_media, gb_media, gb_media, gb_media);
+	assert(system(mk) == 0);
+	assert(ROM_findBackgroundArt(gbrom, out, sizeof(out)) && strcmp(out, shot) == 0);
+	snprintf(want, sizeof(want), "%s/landscape/Tetris.png", gb_media);
+	mkfile(want);
+	assert(ROM_findArtVariant(gbrom, "landscape", out, sizeof(out)) && strcmp(out, want) == 0);
+	assert(ROM_findBackgroundArt(gbrom, out, sizeof(out)) && strcmp(out, want) == 0);
+	snprintf(want, sizeof(want), "%s/hero/Tetris.png", gb_media);
+	mkfile(want);
+	assert(ROM_findBackgroundArt(gbrom, out, sizeof(out)) && strcmp(out, want) == 0);
+	assert(!ROM_findInfoJson(gbrom, out, sizeof(out)));
+	snprintf(want, sizeof(want), "%s/info/Tetris.json", gb_media);
+	mkfile(want);
+	assert(ROM_findInfoJson(gbrom, out, sizeof(out)) && strcmp(out, want) == 0);
+
 	snprintf(mk, sizeof(mk), "rm -rf '%s'", root);
 	assert(system(mk) == 0);
 	printf("test_art_path: ok\n");

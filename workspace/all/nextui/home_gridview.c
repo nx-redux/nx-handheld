@@ -309,7 +309,7 @@ static void listNameText(const GridPage* pg, GameGridName* out, const char** gly
 	GameInfo info;
 	if (game && GameInfo_pageShows(INFO_PAGE_GAMES) && GameInfo_get(e->path, &info) && // the latest request wins
 		GameInfo_forPage(INFO_PAGE_GAMES, &info)) {
-		InfoSeg segs[3];
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		int ns = GameInfo_segmentsOf(&info, segs);
 		CarLine lines[CARCAP_MAX_LINES];
 		CarRow row;
@@ -471,7 +471,8 @@ void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out) {
 	}
 	ListNameParts show = listNameParts();
 	bool games_tab = GameList_allGamesList();
-	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console, CFG_getInfoTime(INFO_PAGE_GAMES),
+	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console,
+									CFG_getInfoTime(INFO_PAGE_GAMES) || CFG_getInfoDetails(INFO_PAGE_GAMES),
 									CFG_getInfoAch(INFO_PAGE_GAMES));
 	HomeGridFrame f = {dst->w, dst->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
 					   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, true, CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE,

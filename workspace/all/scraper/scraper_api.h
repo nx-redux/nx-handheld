@@ -3,13 +3,20 @@
 
 #include <stdbool.h>
 
-// Media URLs extracted from ScreenScraper API response
+// Media URLs and metadata extracted from ScreenScraper API response
 typedef struct {
 	char screenshot_url[1024];
 	char boxart_url[1024];	 // 3D, else 2D
 	char boxart2d_url[1024]; // 2D only
 	char wheel_url[1024];
 	char game_name[256];
+	char ss_id[32];
+	char synopsis[1024];
+	char genre[128];
+	char year[8];
+	char publisher[128];
+	char lang[16];
+	bool has_info;
 	bool found;
 } ScraperGameInfo;
 
@@ -26,6 +33,9 @@ void ScraperAPI_init(void);
 // Set optional user credentials for higher rate limits
 // Both can be NULL or empty to use anonymous access
 void ScraperAPI_setUserCredentials(const char* username, const char* password);
+
+// Check if ScreenScraper build dev credentials are compiled in
+bool ScraperAPI_hasDevCredentials(void);
 
 // Check if user credentials are configured
 bool ScraperAPI_hasUserCredentials(void);

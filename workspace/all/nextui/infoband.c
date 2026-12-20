@@ -21,7 +21,7 @@
 
 #define SHADOW_ALPHA 153 // black at 60%
 #define SEPARATOR " \xC2\xB7 "
-#define MAX_SEGS 3
+#define MAX_SEGS GAMEINFO_MAX_SEGS
 
 // The trophy is 12 dp next to font.small; another font scales it by its line height.
 static SDL_Surface* trophyIconFor(TTF_Font* f) {

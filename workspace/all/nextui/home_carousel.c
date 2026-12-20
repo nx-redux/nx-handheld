@@ -545,8 +545,8 @@ static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCa
 	int n = 0;
 	GameInfo info;
 	bool got = path && (ahead ? infoAhead(path, &info) : infoFor(path, &info));
-	if (got && (info.has_time || info.has_ra)) {
-		InfoSeg segs[3];
+	if (got && (info.has_details || info.has_time || info.has_ra)) {
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		int ns = GameInfo_segmentsOf(&info, segs);
 		n = CarCap_fromSegs(segs, ns, facts);
 	}

@@ -51,7 +51,7 @@ void captionsClear(void) { // the captions themselves are carousel_draw.c's
 // The caption
 
 // A neighbour's (its caption made ahead) asks behind the selection's request (GameInfo_prefetch), never displacing it.
-static int gameSegments(Entry* e, InfoSeg segs[3]) {
+static int gameSegments(Entry* e, InfoSeg segs[GAMEINFO_MAX_SEGS]) {
 	GameInfo info;
 	int n = top->entries->count;
 	bool sel = n > 0 && top->entries->items[View_selectedIndex(n)] == e;
@@ -129,6 +129,10 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 	CarLine facts[CARCAP_MAX_LINES];
 	int n = 0;
 	if (kind == TILE_GAME && layout) {
+		if (CFG_getInfoDetails(INFO_PAGE_GAMES)) {
+			facts[n++] = (CarLine){CARLINE_GENRE, "0"};
+			facts[n++] = (CarLine){CARLINE_RELEASE, "0"};
+		}
 		if (CFG_getInfoTime(INFO_PAGE_GAMES))
 			facts[n++] = (CarLine){CARLINE_TIME, "0"};
 		if (CFG_getInfoAch(INFO_PAGE_GAMES)) {
@@ -136,7 +140,7 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 			facts[n++] = (CarLine){CARLINE_NEXT, "0"};
 		}
 	} else if (kind == TILE_GAME) {
-		InfoSeg segs[3];
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		n = CarCap_fromSegs(segs, gameSegments(e, segs), facts);
 	}
 	// the page title's line, kept as the caption's one row; beside a left card without the next goal
@@ -568,7 +572,7 @@ static void stackCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool r
 	CarLine facts[CARCAP_MAX_LINES];
 	int n = 0;
 	if (kind == TILE_GAME) {
-		InfoSeg segs[3];
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		n = CarCap_fromSegs(segs, gameSegments(e, segs), facts);
 	}
 	CarCap_rows(facts, n, &out->rows);
