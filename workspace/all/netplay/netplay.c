@@ -956,9 +956,14 @@ int Netplay_update(uint16_t local_input,
 			void* state_data = malloc(state_size);
 			if (state_data) {
 				if (np.mode == NETPLAY_HOST) {
-					// Host sends current state to client
+					// Host sends current state to client, and loads it back first,
+					// as the client will: a core whose state leaves out some of its
+					// timing (Genesis Plus GX's 68k refresh phase and VDP FIFO cycles)
+					// then rebuilds the rest from the same bytes on both sides
 					if (serialize_fn(state_data, state_size)) {
-						if (Netplay_sendState(state_data, state_size) == 0) {
+						if (!unserialize_fn(state_data, state_size)) {
+							LOG_error("Netplay: reloading the sent state failed (size %zu)\n", state_size);
+						} else if (Netplay_sendState(state_data, state_size) == 0) {
 							sync_success = true;
 						}
 					}
