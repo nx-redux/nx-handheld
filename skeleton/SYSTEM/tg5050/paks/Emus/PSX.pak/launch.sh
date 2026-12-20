@@ -14,8 +14,12 @@ cd "$HOME"
 # BIG cluster: bring cpu5 online (default.cfg: minarch_cpu_affinity = big)
 echo 1 >/sys/devices/system/cpu/cpu5/online 2>/dev/null
 
-# GPU: lock to performance for SwanStation's hardware (GLES) renderer
+# GPU: lock to performance for SwanStation's hardware renderer
 echo performance >/sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.gpu/governor 2>/dev/null
+
+# Opt into minarch's zero-copy Vulkan DMA-BUF bridge (+ present thread) for PSX.
+# Players can still pick OpenGL or Software per game via Emulator Options -> GPU Renderer.
+export NX_HWR_VULKAN=1
 
 minarch.elf "$CORES_PATH/${EMU_EXE}_libretro.so" "$ROM" &> "$LOGS_PATH/$EMU_TAG.txt"
 
