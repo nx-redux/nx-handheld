@@ -22,6 +22,10 @@ echo 1 >/sys/devices/system/cpu/cpu5/online 2>/dev/null
 # GPU: lock to performance for flycast rendering
 echo performance >/sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.gpu/governor 2>/dev/null
 
+# Opt into minarch's zero-copy Vulkan DMA-BUF bridge (+ present thread) for DC.
+# Players can still pick OpenGL per game via Emulator Options -> Graphics Backend.
+export NX_HWR_VULKAN=1
+
 minarch.elf "$CORES_PATH/${EMU_EXE}_libretro.so" "$ROM" &> "$LOGS_PATH/$EMU_TAG.txt"
 
 # the wizard's session teardown (hotspot/WiFi restore) and the session's

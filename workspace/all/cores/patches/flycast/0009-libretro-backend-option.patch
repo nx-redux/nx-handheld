@@ -1,0 +1,68 @@
+# license: modifies Flycast (https://github.com/flyinghead/flycast), GPL-2.0 (LICENSE); this patch is distributed under the same license.
+diff --git a/shell/libretro/libretro_core_options.h b/shell/libretro/libretro_core_options.h
+--- a/shell/libretro/libretro_core_options.h
++++ b/shell/libretro/libretro_core_options.h
+@@ -387,6 +387,23 @@
+       },
+       "horizontal",
+    },
++#if defined(HAVE_VULKAN) && (defined(HAVE_OPENGL) || defined(HAVE_OPENGLES))
++   {
++      CORE_OPTION_NAME "_backend",
++      "Graphics Backend",
++      NULL,
++      "Select the graphics API. Auto follows the frontend (Vulkan); choose OpenGL per game if a title has Vulkan glitches. Restart required.",
++      NULL,
++      "video",
++      {
++         { "auto",   "Auto" },
++         { "vulkan", "Vulkan" },
++         { "opengl", "OpenGL" },
++         { NULL, NULL },
++      },
++      "auto",
++   },
++#endif
+    {/* TODO: needs better explanation? */
+       CORE_OPTION_NAME "_alpha_sorting",
+       "Alpha Sorting",
+diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
+--- a/shell/libretro/libretro.cpp
++++ b/shell/libretro/libretro.cpp
+@@ -2476,6 +2476,22 @@
+ 	u32 preferred;
+ 	if (!environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred))
+ 		preferred = RETRO_HW_CONTEXT_DUMMY;
++#if defined(HAVE_VULKAN) && (defined(HAVE_OPENGL) || defined(HAVE_OPENGLES))
++	{
++		struct retro_variable var = { CORE_OPTION_NAME "_backend", nullptr };
++		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value != nullptr)
++		{
++			if (!strcmp(var.value, "vulkan"))
++				preferred = RETRO_HW_CONTEXT_VULKAN;
++			else if (!strcmp(var.value, "opengl"))
++#if defined(HAVE_OPENGLES)
++				preferred = RETRO_HW_CONTEXT_OPENGLES3;
++#else
++				preferred = RETRO_HW_CONTEXT_OPENGL_CORE;
++#endif
++		}
++	}
++#endif
+ 	bool foundRenderApi = false;
+ 
+ 	if (preferred == RETRO_HW_CONTEXT_OPENGL || preferred == RETRO_HW_CONTEXT_OPENGL_CORE
+@@ -2487,6 +2503,13 @@
+ 	else if (preferred == RETRO_HW_CONTEXT_VULKAN)
+ 	{
+ 		foundRenderApi = set_vulkan_hw_render();
++#if defined(HAVE_OPENGLES)
++		if (!foundRenderApi)
++			foundRenderApi = set_opengl_hw_render(RETRO_HW_CONTEXT_OPENGLES3);
++#elif defined(HAVE_OPENGL)
++		if (!foundRenderApi)
++			foundRenderApi = set_opengl_hw_render(RETRO_HW_CONTEXT_OPENGL_CORE);
++#endif
+ 	}
+ 	else if (preferred == RETRO_HW_CONTEXT_DIRECT3D)
+ 	{
