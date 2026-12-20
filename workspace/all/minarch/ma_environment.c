@@ -225,7 +225,20 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		if (infos) {
 			// TODO: store to gamepad_values/gamepad_labels for gamepad_device
 			const struct retro_controller_info* info = &infos[0];
+			// Genesis Plus GX: its "MD Joypad 3 Button" / "MD Joypad 6 Button" beside
+			// the plain joypad (its own pick from the cart header), Auto
+			int md3 = -1, md6 = -1;
 			for (int i = 0; i < info->num_types; i++) {
+				const struct retro_controller_description* type = &info->types[i];
+				if (type->desc && exactMatch((char*)type->desc, "MD Joypad 3 Button"))
+					md3 = (int)type->id;
+				else if (type->desc && exactMatch((char*)type->desc, "MD Joypad 6 Button"))
+					md6 = (int)type->id;
+			}
+			int genesis = md3 >= 0 && md6 >= 0;
+			if (genesis)
+				Config_useGenesisPads((unsigned)md3, (unsigned)md6);
+			for (int i = 0; !genesis && i < info->num_types; i++) {
 				const struct retro_controller_description* type = &info->types[i];
 				// picodrive: its "6 Button Pad" (genesis_plus_gx names its own differently and
 				// keeps detecting the pad from the cart header)

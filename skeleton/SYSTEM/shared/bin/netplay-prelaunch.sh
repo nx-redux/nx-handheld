@@ -78,6 +78,33 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 			esac
 			NP_CAPS="$NP_CAPS,wl=$NP_WL" ;;
 	esac
+	# Mega Drive / Sega CD / 32X: the player's Controller Type (pad=), which a
+	# joiner sends to say it follows the host's, and a host answers with only to
+	# such a joiner (the wizard); minarch then plays the host's on both ports.
+	# Read the way minarch reads it: the pak's default.cfg, then its
+	# default-<device>.cfg on top, then the game's cfg, else the console's; the
+	# last one that sets it wins. picodrive's rows are 3-Button / 6-Button,
+	# Genesis Plus GX's Auto / 3-Button / 6-Button.
+	case "${EMU_TAG:-}" in
+		MD | SEGACD | 32X | GPGX)
+			NP_DEV="${DEVICE:+-$DEVICE}"
+			NP_PAK_DIR=$(dirname "$0")
+			NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/$(basename "$ROM")$NP_DEV.cfg"
+			[ -f "$NP_USER_CFG" ] || NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/minarch$NP_DEV.cfg"
+			NP_PAD_TYPE=""
+			for NP_CFG in "$NP_PAK_DIR/default.cfg" ${NP_DEV:+"$NP_PAK_DIR/default$NP_DEV.cfg"} "$NP_USER_CFG"; do
+				[ -f "$NP_CFG" ] || continue
+				NP_CFG_TYPE=$(sed -n 's/^-\{0,1\}minarch_gamepad_type = \([0-9][0-9]*\).*$/\1/p' "$NP_CFG" | tail -n 1)
+				[ -n "$NP_CFG_TYPE" ] && NP_PAD_TYPE="$NP_CFG_TYPE"
+			done
+			case "${EMU_EXE:-}:$NP_PAD_TYPE" in
+				picodrive:1) NP_CAPS="$NP_CAPS,pad=6" ;;
+				picodrive:*) NP_CAPS="$NP_CAPS,pad=3" ;;
+				genesis_plus_gx:1) NP_CAPS="$NP_CAPS,pad=3" ;;
+				genesis_plus_gx:2) NP_CAPS="$NP_CAPS,pad=6" ;;
+				genesis_plus_gx:*) NP_CAPS="$NP_CAPS,pad=auto" ;;
+			esac ;;
+	esac
 	case "${EMU_EXE:-}" in
 		"" | *[!A-Za-z0-9._-]*) ;;
 		*) case "${EMU_TAG:-}" in
