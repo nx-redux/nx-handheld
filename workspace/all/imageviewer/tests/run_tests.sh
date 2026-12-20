@@ -16,6 +16,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -o /tmp/nx
 /tmp/nx_test_iv_probe
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_iv_view_math test_iv_view_math.c
 /tmp/nx_test_iv_view_math
+cc -std=gnu99 -Wall -Wextra -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../common -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_iv_gameart ../iv_gameart.c ../../common/utils.c ../../common/arcade_names.c test_iv_gameart.c
+/tmp/nx_test_iv_gameart
 if command -v sdl2-config >/dev/null 2>&1; then
 	SDL_PREFIX="$(sdl2-config --prefix)"
 	cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DUSE_SDL2 -I.. -I../../common -I../../../tg5040/platform -DPLATFORM=\"tg5040\" $(sdl2-config --cflags) -I"$SDL_PREFIX/include" -o /tmp/nx_test_iv_cache ../iv_cache.c test_iv_cache.c
