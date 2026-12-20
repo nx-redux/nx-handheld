@@ -78,7 +78,7 @@ run() { # $1 = rom path; env: NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETC
 	PATH="$TMP/bin:$PATH" LOGS_PATH="$TMP/logs" \
 	NETPLAY_LAUNCH_FLAG="$FLAG" NETPLAY_SESSION_FILE="$SESSION" \
 	NETPLAY_SAVE_STAGE_DIR="$TMP/stage" NETPLAY_SAVE_DATA_DIR="$TMP/data" \
-	SAVES_PATH="$TMP/Saves" EMU_TAG="${EMU_TAG:-SFC}" EMU_EXE="${EMU_EXE:-snes9x}" \
+	SAVES_PATH="$TMP/Saves" USERDATA_PATH="$TMP/Userdata" DEVICE="${DEVICE:-}" EMU_TAG="${EMU_TAG:-SFC}" EMU_EXE="${EMU_EXE:-snes9x}" \
 	NPELF_ARGS_OUT="$ARGS" NPELF_SESSION_OUT="$SESSION" NPELF_CLEANUP_OUT="$CLEANUP" \
 	NPELF_PEER_CAPS="${NPELF_PEER_CAPS:-}" NPELF_WL="${NPELF_WL-none}" NPELF_PROBE_OUT="$PROBE" \
 	NPELF_RC="${NPELF_RC:-0}" NPELF_WRITE_SESSION="${NPELF_WRITE_SESSION:-}" \
@@ -87,7 +87,7 @@ run() { # $1 = rom path; env: NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETC
 	# `VAR=x run …` prefixes outlive the call when this runs as `sh` (POSIX
 	# mode keeps assignments made before a function call), so case 3's
 	# NPELF_RC=1 would fail every later wizard. Clear them; no-op under bash.
-	unset NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETCH NPELF_PEER_CAPS NPELF_WL EMU_EXE EMU_TAG
+	unset NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETCH NPELF_PEER_CAPS NPELF_WL EMU_EXE EMU_TAG DEVICE
 }
 
 # 1. Plain launch: no flag -> wizard never invoked, minarch reached, no env.
@@ -204,13 +204,53 @@ NPELF_WRITE_SESSION=1 run "/Roms/SFC/Mario Kart.sfc"
 # 11. Every lockstep core says which core and folder it runs, too.
 touch "$FLAG"; rm -f "$SESSION"
 EMU_EXE=picodrive EMU_TAG=MD NPELF_WRITE_SESSION=1 run "/Roms/MD/Sonic.md"
-grep -q -- '--caps core=picodrive,tag=MD$' "$ARGS" || fail "picodrive: core caps missing: $(cat "$ARGS")"
+grep -q -- '--caps core=picodrive,tag=MD,pad=3$' "$ARGS" || fail "picodrive: core caps missing: $(cat "$ARGS")"
 touch "$FLAG"; rm -f "$SESSION"
 EMU_EXE=genesis_plus_gx EMU_TAG=GPGX NPELF_WRITE_SESSION=1 run "/Roms/GPGX/Sonic.md"
-grep -q -- '--caps core=genesis_plus_gx,tag=GPGX$' "$ARGS" || fail "gpgx: core caps missing: $(cat "$ARGS")"
+grep -q -- '--caps core=genesis_plus_gx,tag=GPGX,pad=auto$' "$ARGS" || fail "gpgx: core caps missing: $(cat "$ARGS")"
 touch "$FLAG"; rm -f "$SESSION"
 NPELF_WRITE_SESSION=1 run "/Roms/SFC/Mario Kart.sfc"
 grep -q -- '--caps core=snes9x,tag=SFC$' "$ARGS" || fail "snes9x: core caps missing: $(cat "$ARGS")"
+
+# 11b. The Sega pad tags send the player's Controller Type (pad=), read as
+#      minarch reads it: pak default.cfg, default-<device>.cfg, then game cfg else console cfg.
+UD="$TMP/Userdata"
+pad_case() { # $1 exe, $2 tag, $3 rom, $4 expected caps
+	touch "$FLAG"; rm -f "$SESSION"
+	EMU_EXE="$1" EMU_TAG="$2" DEVICE="${PAD_DEVICE:-}" NPELF_WRITE_SESSION=1 run "$3"
+	grep -q -- "--caps $4\$" "$ARGS" || fail "$1 $2: expected caps $4: $(cat "$ARGS")"
+	unset PAD_DEVICE # a `VAR=x pad_case` prefix outlives the call under sh (see run)
+}
+mkdir -p "$UD/MD-picodrive" "$UD/GPGX-genesis_plus_gx"
+echo 'minarch_gamepad_type = 1' > "$UD/MD-picodrive/minarch.cfg"
+pad_case picodrive MD "/Roms/MD/Sonic.md" "core=picodrive,tag=MD,pad=6"
+echo 'minarch_gamepad_type = 0' > "$UD/MD-picodrive/Sonic.md.cfg"
+pad_case picodrive MD "/Roms/MD/Sonic.md" "core=picodrive,tag=MD,pad=3"
+pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=6"
+# a game cfg without the key falls through to the pak's default, as minarch reads it
+echo 'minarch_screen_scaling = Aspect' > "$UD/MD-picodrive/Streets.md.cfg"
+pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=3"
+echo '-minarch_gamepad_type = 1' > "$TMP/default.cfg"
+pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=6"
+# default-<device>.cfg sits on top of default.cfg: one without the key
+# inherits it, one with the key overrides it
+echo 'minarch_screen_scaling = Native' > "$TMP/default-brick.cfg"
+PAD_DEVICE=brick pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=6"
+echo 'minarch_gamepad_type = 0' > "$TMP/default-brick.cfg"
+PAD_DEVICE=brick pad_case picodrive MD "/Roms/MD/Streets.md" "core=picodrive,tag=MD,pad=3"
+rm -f "$TMP/default.cfg" "$TMP/default-brick.cfg"
+# the device's own cfg files
+mkdir -p "$UD/SEGACD-picodrive"
+echo 'minarch_gamepad_type = 1' > "$UD/SEGACD-picodrive/minarch-brick.cfg"
+PAD_DEVICE=brick pad_case picodrive SEGACD "/Roms/SEGACD/Sonic CD.chd" "core=picodrive,tag=SEGACD,pad=6"
+pad_case picodrive SEGACD "/Roms/SEGACD/Sonic CD.chd" "core=picodrive,tag=SEGACD,pad=3"
+echo 'minarch_gamepad_type = 2' > "$UD/GPGX-genesis_plus_gx/minarch.cfg"
+pad_case genesis_plus_gx GPGX "/Roms/GPGX/Sonic.md" "core=genesis_plus_gx,tag=GPGX,pad=6"
+echo 'minarch_gamepad_type = 1' > "$UD/GPGX-genesis_plus_gx/minarch.cfg"
+pad_case genesis_plus_gx GPGX "/Roms/GPGX/Sonic.md" "core=genesis_plus_gx,tag=GPGX,pad=3"
+pad_case picodrive 32X "/Roms/32X/Knuckles.32x" "core=picodrive,tag=32X,pad=3"
+# other picodrive folders keep their fixed pad and send none
+pad_case picodrive SMS "/Roms/SMS/Alex Kidd.sms" "core=picodrive,tag=SMS"
 
 # 12. The wizard refuses a different core in its handshake; a session it did
 #     write is never second-guessed here, whatever the peer's caps say.

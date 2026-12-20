@@ -91,6 +91,49 @@ void WizCaps_value(const char* caps, const char* key, char* out, size_t out_size
 	}
 }
 
+void WizCaps_without(const char* caps, const char* key, char* out, size_t out_size) {
+	if (!out || !out_size)
+		return;
+	out[0] = '\0';
+	if (!caps || !key)
+		return;
+	size_t key_len = strlen(key);
+	size_t n = 0;
+	for (const char* p = caps; *p;) {
+		const char* end = strchr(p, ',');
+		size_t len = end ? (size_t)(end - p) : strlen(p);
+		bool skip = len > key_len && strncmp(p, key, key_len) == 0 && p[key_len] == '=';
+		if (!skip && len > 0) {
+			int w = snprintf(out + n, out_size - n, "%s%.*s", n ? "," : "", (int)len, p);
+			if (w < 0 || (size_t)w >= out_size - n) {
+				out[0] = '\0'; // never hand on a cut-off token
+				return;
+			}
+			n += (size_t)w;
+		}
+		if (!end)
+			break;
+		p = end + 1;
+	}
+}
+
+static bool pad_valid(const char* pad) {
+	return strcmp(pad, "auto") == 0 || strcmp(pad, "3") == 0 || strcmp(pad, "6") == 0;
+}
+
+bool WizCaps_sessionPad(bool host, const char* ours, const char* theirs, char* out, size_t out_size) {
+	char own[8];
+	char peer[8];
+	WizCaps_value(ours, "pad", own, sizeof(own));
+	WizCaps_value(theirs, "pad", peer, sizeof(peer));
+	if (out && out_size)
+		out[0] = '\0';
+	if (!pad_valid(own) || !pad_valid(peer) || !out || !out_size)
+		return false;
+	snprintf(out, out_size, "%s", host ? own : peer);
+	return true;
+}
+
 bool WizCaps_coreMismatch(const char* ours, const char* theirs) {
 	char a[WIZ_CAPS_MAX];
 	char b[WIZ_CAPS_MAX];

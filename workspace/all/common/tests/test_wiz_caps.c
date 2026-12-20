@@ -144,7 +144,55 @@ static void test_link_reason(void) {
 	assert(!strcmp(WizCaps_linkModeName("none"), ""));
 }
 
+static void expect_without(const char* caps, const char* key, const char* want) {
+	char got[WIZ_CAPS_MAX];
+	WizCaps_without(caps, key, got, sizeof(got));
+	if (strcmp(got, want) != 0) {
+		fprintf(stderr, "'%s' without %s: expected '%s', got '%s'\n", caps ? caps : "(null)", key, want, got);
+		assert(0);
+	}
+}
+
+static void expect_session_pad(bool host, const char* ours, const char* theirs, const char* want) {
+	char got[8];
+	bool agreed = WizCaps_sessionPad(host, ours, theirs, got, sizeof(got));
+	if (agreed != (want != NULL) || (want && strcmp(got, want) != 0) || (!want && got[0])) {
+		fprintf(stderr, "session pad (%s) '%s' / '%s': expected '%s', got '%s'\n", host ? "host" : "client",
+				ours ? ours : "(null)", theirs ? theirs : "(null)", want ? want : "(none)", got);
+		assert(0);
+	}
+}
+
+// Sega Controller Type (pad=): a joiner's says it follows,
+// the host answers with its own only to such a joiner, and the session plays the
+// host's on both ports. Without both, the old fixed pad.
+static void test_sega_pad(void) {
+	expect_without("core=picodrive,tag=MD,pad=6", "pad", "core=picodrive,tag=MD");
+	expect_without("pad=6,core=picodrive,tag=MD", "pad", "core=picodrive,tag=MD");
+	expect_without("core=picodrive,pad=6,tag=MD", "pad", "core=picodrive,tag=MD");
+	expect_without("core=picodrive,tag=MD", "pad", "core=picodrive,tag=MD");
+	expect_without("pad=6", "pad", "");
+	expect_without("core=picodrive,tag=MD,padx=1", "pad", "core=picodrive,tag=MD,padx=1");
+	expect_without(NULL, "pad", "");
+
+	const char* host6 = "core=picodrive,tag=MD,pad=6";
+	const char* joiner3 = "core=picodrive,tag=MD,pad=3";
+	expect_session_pad(true, host6, joiner3, "6");
+	expect_session_pad(false, joiner3, host6, "6");
+	expect_session_pad(true, "core=genesis_plus_gx,tag=GPGX,pad=auto", "core=genesis_plus_gx,tag=GPGX,pad=6", "auto");
+	expect_session_pad(false, "core=genesis_plus_gx,tag=GPGX,pad=6", "core=genesis_plus_gx,tag=GPGX,pad=auto", "auto");
+	// an old peer either side: nobody follows
+	expect_session_pad(true, host6, "core=picodrive,tag=MD", NULL);
+	expect_session_pad(false, joiner3, "core=picodrive,tag=MD", NULL);
+	expect_session_pad(false, "core=picodrive,tag=MD", host6, NULL);
+	expect_session_pad(true, host6, NULL, NULL);
+	// only auto, 3 and 6 count
+	expect_session_pad(false, joiner3, "core=picodrive,tag=MD,pad=4", NULL);
+	expect_session_pad(true, "core=picodrive,tag=MD,pad=x", joiner3, NULL);
+}
+
 int main(void) {
+	test_sega_pad();
 	test_link_mismatch();
 	test_link_reason();
 	// tokens: short, wire-safe, no spaces

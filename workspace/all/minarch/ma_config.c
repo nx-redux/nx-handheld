@@ -10,6 +10,7 @@
 #include "ma_config_value.h"
 #include "ma_game_preset.h"
 #include "netplay_core_rules.h"
+#include "wiz_caps.h" // WizCaps_sessionPad
 
 char* onoff_labels[] = {
 	"Off",
@@ -362,17 +363,28 @@ static char* overclock_labels[] = {
 	NULL,
 };
 
-// PlayStation's by default; Config_useMegaDrivePads swaps in picodrive's 3/6-button pads
+// PlayStation's by default; Config_useMegaDrivePads swaps in picodrive's 3/6-button
+// pads, Config_useGenesisPads Genesis Plus GX's Auto/3/6. NULL-terminated, with a
+// spare slot for the third row.
 char* gamepad_labels[] = {
 	"Standard",
 	"DualShock",
+	NULL,
 	NULL,
 };
 char* gamepad_values[] = {
 	"1",
 	"517",
 	NULL,
+	NULL,
 };
+// The core's Controller rows: a cfg's minarch_gamepad_type indexes them
+static int Config_gamepadTypeCount(void) {
+	int count = 0;
+	while (gamepad_labels[count])
+		count++;
+	return count;
+}
 
 // CONFIG_NONE/CONFIG_CONSOLE/CONFIG_GAME live in ma_internal.h
 
@@ -1011,8 +1023,7 @@ void Config_readOptionsString(char* cfg) {
 	if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
 		// An index into gamepad_values[] from a user-editable file: clamp it
 		int type = strtol(value, NULL, 0);
-		int type_count = (int)(sizeof(gamepad_labels) / sizeof(gamepad_labels[0])) - 1; // minus the NULL
-		Config_setGamepadType((type >= 0 && type < type_count) ? type : 0);
+		Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
 		if (locked)
 			gamepad_type_locked = 1;
 	}
@@ -1215,12 +1226,14 @@ void Config_free(void) {
 // Netplay pads: a lockstep session gives the game the same pad on every device,
 // so a game that probes the pad takes one path on both sides; a 6-button probe
 // against a 3-button pad desyncs (SF2' SCE, MK3, Comix Zone) and the state-size
-// check can't catch it. picodrive gets its 3-button pad (Controller "3-Button",
-// the RETRO_DEVICE_JOYPAD it takes as its 3BTN) on both ports whatever the user
-// picked for the game; genesis_plus_gx always runs JOYPAD on both ports already.
-// NX Redux Mobile forces the same (NetplayPads.kt). Single player keeps the
-// user's choice, and Config_write saves that choice, not the forced one.
-static int np_gamepad_user = -1; // the user's Controller while a session forces 3-Button
+// check can't catch it. A Mega Drive / Sega CD / 32X session whose two sides
+// traded their Controller Type (pad=) plays the host's on both ports. Any other
+// session plays the fixed pad: picodrive's 3-button (Controller "3-Button", the
+// RETRO_DEVICE_JOYPAD it takes as its 3BTN), genesis_plus_gx's Auto (JOYPAD, the
+// core's pick from the cart header). NX Redux Mobile does the same
+// (NetplayPads.kt). Single player keeps the user's choice, and Config_write
+// saves that choice, not the forced one.
+static int np_gamepad_user = -1; // the user's Controller while a session forces one
 
 void Config_useMegaDrivePads(unsigned six_button_id) {
 	static char six_id[12];
@@ -1229,6 +1242,20 @@ void Config_useMegaDrivePads(unsigned six_button_id) {
 	gamepad_labels[1] = "6-Button";
 	gamepad_values[0] = "1"; // RETRO_DEVICE_JOYPAD: picodrive's 3-button pad
 	gamepad_values[1] = six_id;
+	gamepad_digital = 1;
+	has_custom_controllers = 1;
+}
+void Config_useGenesisPads(unsigned three_button_id, unsigned six_button_id) {
+	static char three_id[12];
+	static char six_id[12];
+	snprintf(three_id, sizeof(three_id), "%u", three_button_id);
+	snprintf(six_id, sizeof(six_id), "%u", six_button_id);
+	gamepad_labels[0] = "Auto";
+	gamepad_labels[1] = "3-Button";
+	gamepad_labels[2] = "6-Button";
+	gamepad_values[0] = "1"; // RETRO_DEVICE_JOYPAD: the core picks 3 or 6 from the cart header
+	gamepad_values[1] = three_id;
+	gamepad_values[2] = six_id;
 	gamepad_digital = 1;
 	has_custom_controllers = 1;
 }
@@ -1291,18 +1318,41 @@ static void Config_restoreNetplayValues(void) {
 		OptionList_setOptionValue(&config.core, session_key, session_value);
 	}
 }
+// A session's Controller row for "auto"/"3"/"6" on this core; -1 when it has none.
+static int Config_sessionPadType(const char* pad) {
+	int picodrive = exactMatch((char*)core.name, "picodrive");
+	if (exactMatch((char*)pad, "6"))
+		return picodrive ? 1 : 2;
+	if (exactMatch((char*)pad, "3"))
+		return picodrive ? 0 : 1;
+	// picodrive has no Auto: NX Redux Mobile's host settles it into 3 or 6
+	return picodrive ? -1 : 0;
+}
+// netplay: the session's pad on both ports (see np_gamepad_user)
 static void Config_forceNetplayPads(void) {
 	const char* role = getenv("NETPLAY_ROLE"); // a wizard-launched session (minarch's boot-time engine)
-	if (!role || !role[0] || !exactMatch((char*)core.name, "picodrive") || !has_custom_controllers)
+	if (!role || !role[0] || !has_custom_controllers)
 		return;
+	if (!exactMatch((char*)core.name, "picodrive") && !exactMatch((char*)core.name, "genesis_plus_gx"))
+		return;
+	int type = 0;
+	char pad[8];
+	if (WizCaps_sessionPad(exactMatch((char*)role, "host"), getenv("NETPLAY_CAPS"), getenv("NETPLAY_PEER_CAPS"), pad,
+						   sizeof(pad))) {
+		int host_type = Config_sessionPadType(pad);
+		if (host_type >= 0)
+			type = host_type;
+		else
+			LOG_info("Netplay pads: the host's pad=%s has no row here; fixed pad\n", pad);
+	}
 	// the user's choice is what this read just left, when it read the user's cfg
 	if (config.user_cfg || np_gamepad_user < 0) {
-		if (gamepad_type != 0)
-			LOG_info("Netplay pads: Controller = %s for the session (user: %s)\n", gamepad_labels[0],
+		if (gamepad_type != type)
+			LOG_info("Netplay pads: Controller = %s for the session (user: %s)\n", gamepad_labels[type],
 					 gamepad_labels[gamepad_type]);
 		np_gamepad_user = gamepad_type;
 	}
-	Config_setGamepadType(0);
+	Config_setGamepadType(type);
 }
 
 // netplay: the core's session options (netplay_core_rules.c), locked; the user's cfg is untouched
@@ -1363,8 +1413,7 @@ static void Config_readTierScalarExtras(const char* base_cfg, const char* dev_cf
 		int locked = 0;
 		if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
 			int type = strtol(value, NULL, 0);
-			int type_count = (int)(sizeof(gamepad_labels) / sizeof(gamepad_labels[0])) - 1;
-			Config_setGamepadType((type >= 0 && type < type_count) ? type : 0);
+			Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
 			gp_tier_lock = locked;
 			gp_seen = true;
 		}

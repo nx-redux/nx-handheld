@@ -130,6 +130,7 @@ extern int gamepad_type;
 extern int gamepad_digital;
 extern int gamepad_type_locked;
 void Config_useMegaDrivePads(unsigned six_button_id);
+void Config_useGenesisPads(unsigned three_button_id, unsigned six_button_id);
 int Config_gamepadRowShown(void);
 
 extern int rewind_cfg_enable;

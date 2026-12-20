@@ -66,6 +66,14 @@ bool WizCaps_linkReason(const char* sender, const char* receiver, bool usb, char
 // Splits a "link-..." reason; false for any other reason or a malformed one.
 bool WizCaps_parseLinkReason(const char* reason, char* core, size_t core_size, char* sender_wl,
 							 size_t sender_size, char* receiver_wl, size_t receiver_size);
+// <caps> with every "<key>=" element left out ("" when nothing is left).
+void WizCaps_without(const char* caps, const char* key, char* out, size_t out_size);
+// The Sega Controller Type a Mega Drive / Sega CD / 32X session plays on both
+// ports ("pad=<auto|3|6>", as NX Redux Mobile sends it): a joiner's pad= says
+// it follows the host, and the host answers with its own only to such a joiner.
+// True with the host's value in out when both sides sent a valid one; false
+// (out "") otherwise, and the session keeps the old fixed pad on both ends.
+bool WizCaps_sessionPad(bool host, const char* ours, const char* theirs, char* out, size_t out_size);
 // What a player calls a Wi-Fi mode ("Wireless Adapter"); "" for none/unknown.
 const char* WizCaps_linkModeName(const char* wl);
 

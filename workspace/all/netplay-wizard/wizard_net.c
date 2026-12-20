@@ -30,6 +30,9 @@
  * REJECT core-<core>.<tag> (wiz_caps.h) — the two would never sync — or,
  * when both sent a Wi-Fi link mode that can't carry the pair,
  * REJECT link-<core>.<host wl>.<joiner wl>.
+ * A Mega Drive / Sega CD / 32X token also carries "pad=<auto|3|6>", the side's
+ * Controller Type: the host echoes its own only to a joiner that sent one, and
+ * minarch then plays the host's on both ports (WizCaps_sessionPad).
  *
  * A rejected or dropped client never ends the host's wait: the host closes that
  * connection and returns to its waiting screen. The client is the side that
@@ -667,8 +670,17 @@ static int wiz_host_handshake(const WizArgs* a, WizSession* s, int fd,
 				player_num, peer_ip, game, a->game);
 
 	snprintf(s->peer_caps, sizeof(s->peer_caps), "%s", joiner_caps);
+	// pad= goes only to a joiner that sent its own (WizCaps_sessionPad)
+	char reply_caps[WIZ_CAPS_MAX];
+	const char* sent_caps = a->caps;
+	char joiner_pad[8];
+	WizCaps_value(joiner_caps, "pad", joiner_pad, sizeof(joiner_pad));
+	if (!joiner_pad[0]) {
+		WizCaps_without(a->caps, "pad", reply_caps, sizeof(reply_caps));
+		sent_caps = reply_caps;
+	}
 	char caps_field[WIZ_CAPS_MAX + 8];
-	WizCaps_field(a->caps, caps_field, sizeof(caps_field));
+	WizCaps_field(sent_caps, caps_field, sizeof(caps_field));
 	wiz_esc_spaces(a->game, escaped, sizeof(escaped));
 	if (wiz_send_line(fd, "HELLO %d %s host %d%s", WIZ_PROTO_VERSION, escaped, player_num, caps_field) != 0)
 		return 1;

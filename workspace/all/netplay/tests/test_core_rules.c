@@ -63,7 +63,18 @@ static void test_other_cores_force_nothing(void) {
 	assert(NetplayRules_forcedOptions(NULL, &n) == NULL && n == 0);
 }
 
+static void test_pcsx_option_set(void) {
+	// NX Redux Mobile's NetplayPads PCSX_LOCKSTEP and CoreRegistry: the compile thread off, no second memory card
+	size_t n = 0;
+	assert(NetplayRules_forcedOptions("pcsx_rearmed", &n) != NULL && n == 2);
+	const char* v = forced("pcsx_rearmed", "pcsx_rearmed_drc_thread");
+	assert(v && strcmp(v, "disabled") == 0);
+	v = forced("pcsx_rearmed", "pcsx_rearmed_memcard2");
+	assert(v && strcmp(v, "none") == 0);
+}
+
 int main(void) {
+	test_pcsx_option_set();
 	test_presync_only_mupen();
 	test_n64_option_set();
 	test_other_cores_force_nothing();
