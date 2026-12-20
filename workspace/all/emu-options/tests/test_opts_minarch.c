@@ -329,6 +329,55 @@ static void test_device_default_overlay(void) {
 	emu_ovl_cfg_free(&cfg);
 }
 
+// 13. Per-game presets.cfg layers over default/console as the per-game baseline,
+// while user per-game overrides still triumph over the preset and reset-to-default
+// returns to the preset and unlinks the redundant per-game file.
+static void test_pergame_preset_precedence(void) {
+	reset_root();
+	write_file(ROOT "/default.cfg", "tc_frameskip = off\ntc_ratio = 4:3\n");
+	write_file(ROOT "/presets.cfg", "[ULUS10466]\ntc_frameskip = auto\n");
+	const char* rom = ROOT "/Tekken 6 [ULUS-10466].iso";
+	const char* alt = "Tekken 6 [ULUS-10466].iso";
+
+	static EmuOvlConfig cfg;
+	static OptsMinarchState st;
+	static OptsOverrideState ost;
+
+	// Case A: no user per-game file -> shows preset value (auto), no '*' marker,
+	// saving unchanged writes no redundant game file.
+	write_file(ROOT "/schema.json", SCHEMA);
+	assert(emu_ovl_cfg_load(&cfg, ROOT "/schema.json") == 0);
+	assert(opts_minarch_load_with_preset(&cfg, &st, &ost, NULL, ROOT "/default.cfg",
+										 ROOT "/presets.cfg", rom, "PSP", ROOT "/cfgdir", alt) == 0);
+	assert(cfg.sections[0].items[0].current_value == 1); // auto from presets.cfg
+	assert(ost.global_value[0][0] == 1);
+	assert(!ost.overridden[0][0]);
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(!file_exists(st.game_path)); // no redundant file written
+
+	// Case B: user overrides tc_frameskip back to off (0) -> writes game file,
+	// and on reload the user's per-game file triumphs over the preset.
+	cfg.sections[0].items[0].staged_value = 0;
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(file_exists(st.game_path));
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+
+	assert(emu_ovl_cfg_load(&cfg, ROOT "/schema.json") == 0);
+	assert(opts_minarch_load_with_preset(&cfg, &st, &ost, NULL, ROOT "/default.cfg",
+										 ROOT "/presets.cfg", rom, "PSP", ROOT "/cfgdir", alt) == 0);
+	assert(cfg.sections[0].items[0].current_value == 0); // user override wins over preset!
+	assert(ost.global_value[0][0] == 1);				 // baseline is still preset (auto)
+	assert(ost.overridden[0][0]);						 // marked overridden vs preset
+
+	// Case C: user resets back to preset baseline (1) -> redundant game file unlinked.
+	cfg.sections[0].items[0].staged_value = 1;
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(!file_exists(st.game_path));
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+}
+
 int main(void) {
 	test_layering();
 	test_game_replaces_console();
@@ -342,6 +391,7 @@ int main(void) {
 	test_crlf();
 	test_long_line_passthrough();
 	test_device_default_overlay();
+	test_pergame_preset_precedence();
 	printf("test_opts_minarch: all tests passed\n");
 	return 0;
 }

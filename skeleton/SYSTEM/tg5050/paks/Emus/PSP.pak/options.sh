@@ -40,6 +40,8 @@ SYS_CFG="$SYSTEM_PATH/system.cfg"
 [ -n "${DEVICE:-}" ] && [ -f "$SYSTEM_PATH/system-$DEVICE.cfg" ] && SYS_CFG="$SYSTEM_PATH/system-$DEVICE.cfg"
 DEF_CFG="$PAK_DIR/default.cfg"
 [ -n "${DEVICE:-}" ] && [ -f "$PAK_DIR/default-$DEVICE.cfg" ] && DEF_CFG="$PAK_DIR/default-$DEVICE.cfg"
+PRESET_CFG="$PAK_DIR/presets.cfg"
+[ -n "${DEVICE:-}" ] && [ -f "$PAK_DIR/presets-$DEVICE.cfg" ] && PRESET_CFG="$PAK_DIR/presets-$DEVICE.cfg"
 
 # Per-game key: minarch's alt_name — the basename WITH extension, collapsed
 # to the folder-named .m3u for multi-disc folder games (ma_game.c, M3U_findForRom).
@@ -57,6 +59,7 @@ if [ -n "${1:-}" ]; then
     ALT="$(nx_minarch_alt_name "$1")"
     options.elf --json "$CACHE" \
         --minarch-system "$SYS_CFG" --minarch-default "$DEF_CFG" \
+        --minarch-preset "$PRESET_CFG" --minarch-rom "$1" --minarch-tag "$EMU_TAG" \
         --minarch-dir "$CONFIG_DIR" --minarch-game "$ALT" \
         --game "$ALT" 2>> "$LOGS_PATH/emu-options.txt"
 else

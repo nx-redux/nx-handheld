@@ -601,6 +601,9 @@ int main(int argc, char* argv[]) {
 	const char* minarch_game = NULL;
 	const char* minarch_system = NULL;
 	const char* minarch_default = NULL;
+	const char* minarch_preset = NULL;
+	const char* minarch_rom = NULL;
+	const char* minarch_tag = NULL;
 	bool pick = false;
 	bool launch_mode = false;
 	int entry_count = 0;
@@ -629,6 +632,12 @@ int main(int argc, char* argv[]) {
 			minarch_system = argv[++i];
 		} else if (strcmp(arg, "--minarch-default") == 0 && has_value) {
 			minarch_default = argv[++i];
+		} else if (strcmp(arg, "--minarch-preset") == 0 && has_value) {
+			minarch_preset = argv[++i];
+		} else if (strcmp(arg, "--minarch-rom") == 0 && has_value) {
+			minarch_rom = argv[++i];
+		} else if (strcmp(arg, "--minarch-tag") == 0 && has_value) {
+			minarch_tag = argv[++i];
 		} else if (strcmp(arg, "--entry") == 0 && i + 2 < argc) {
 			entry_count++;
 			i += 2; // run_picker re-walks argv for these
@@ -687,8 +696,9 @@ int main(int argc, char* argv[]) {
 			fprintf(stderr, "options: failed to load schema %s\n", json_path);
 			UI_showMessage(screen, "Settings unavailable", OPTS_MESSAGE_MS);
 			exit_code = 1;
-		} else if (opts_minarch_load(&cfg, &mst, &st, minarch_system, minarch_default,
-									 minarch_dir, minarch_game) != 0) {
+		} else if (opts_minarch_load_with_preset(&cfg, &mst, &st, minarch_system, minarch_default,
+												 minarch_preset, minarch_rom, minarch_tag,
+												 minarch_dir, minarch_game) != 0) {
 			fprintf(stderr, "options: failed to read minarch config in %s\n", minarch_dir);
 			UI_showMessage(screen, "Settings unavailable", OPTS_MESSAGE_MS);
 			exit_code = 1;
