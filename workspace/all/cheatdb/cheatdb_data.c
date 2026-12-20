@@ -170,8 +170,9 @@ void Cheatdb_removeAll(const CheatdbPaths* p) {
 	FILE* f = fopen(p->manifest, "r");
 	if (f) {
 		char line[600];
-		// Collect unique parent dirs to prune afterwards (bounded, 64 tags).
-		char dirs[64][512];
+		// Collect unique parent dirs to prune afterwards (bounded, 64 tags),
+		// line-sized so a long one is never cut down to some other directory.
+		char dirs[64][sizeof(line)];
 		int ndirs = 0;
 		// A line longer than the buffer arrives in pieces: skip all of them,
 		// so a tail piece is never removed as a path of its own.
@@ -184,7 +185,7 @@ void Cheatdb_removeAll(const CheatdbPaths* p) {
 			if (skip || !line[0])
 				continue;
 			remove(line);
-			char d[512];
+			char d[sizeof(line)];
 			snprintf(d, sizeof(d), "%s", line);
 			char* slash = strrchr(d, '/');
 			if (slash)
@@ -196,7 +197,7 @@ void Cheatdb_removeAll(const CheatdbPaths* p) {
 					break;
 				}
 			if (!seen && ndirs < 64)
-				snprintf(dirs[ndirs++], 512, "%s", d);
+				snprintf(dirs[ndirs++], sizeof(dirs[0]), "%s", d);
 		}
 		fclose(f);
 		for (int i = 0; i < ndirs; i++)

@@ -120,7 +120,7 @@ static void cm_parse(const char* basename, CmParsed* p) {
 		memcpy(p->stem, work, len);
 		p->stem[len] = '\0';
 	} else {
-		snprintf(p->stem, sizeof(p->stem), "%s", work);
+		snprintf(p->stem, sizeof(p->stem), "%.*s", (int)sizeof(p->stem) - 1, work); // cut like the branch above
 	}
 	strTrimSpaceInPlace(p->stem);
 

@@ -35,7 +35,8 @@ DirListEntry* DirList_load(const char* path, const char* root, DirListFilter acc
 	// First pass: count the rows.
 	int total = 0;
 	struct dirent* ent;
-	char full_path[1024];
+	// Sized like a row's path: stat_entry skips a longer one instead of cutting it short.
+	char full_path[sizeof(((DirListEntry*)0)->path)];
 	struct stat st;
 	while ((ent = readdir(dir)) != NULL) {
 		if (!stat_entry(path, ent->d_name, full_path, sizeof(full_path), &st))
