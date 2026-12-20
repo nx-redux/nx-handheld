@@ -39,6 +39,12 @@ typedef void (*HTTP_Callback)(HTTP_Response* response, void* userdata);
 HTTP_Response* HTTP_get(const char* url);
 
 /**
+ * Perform a synchronous HTTP GET request with extra request headers
+ * (each entry in the form "Name: Value").
+ */
+HTTP_Response* HTTP_getWithHeaders(const char* url, const char* const* headers, int header_count);
+
+/**
  * Perform a synchronous HTTP POST request.
  * @param url The URL to post to
  * @param post_data The POST body data (can be NULL for empty POST)

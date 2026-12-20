@@ -73,18 +73,105 @@ static int nameLines(const CarCaptionSpec* c) {
 	return Tiles_textBlockColor(NULL, f, c->name, nameAnchor(c), nameAlign(c), 0, c->w, c->name_lines, any, false) / fh;
 }
 
+// Split a multi-segment info row (e.g. genre + release) into two clean lines when the joined form overflows
+// avail_w, dropping the " · " joiner between line 1 and line 2. Returns 1 if it fits on one line, 2 if split.
+static int splitRowLines(TTF_Font* fi, const CarRow* row, int avail_w, char* line1, size_t s1, char* line2, size_t s2) {
+	char joined[LINE_MAX];
+	CarCap_rowText(row, joined, sizeof(joined));
+	int tw = 0;
+	if (fi && View_hasText(joined))
+		GFX_measureText(fi, joined, &tw, NULL);
+	if (row->n < 2 || tw <= avail_w) {
+		if (line1)
+			snprintf(line1, s1, "%s", joined);
+		if (line2 && s2 > 0)
+			line2[0] = '\0';
+		return 1;
+	}
+	// Line 1: first segment (e.g. genre); Line 2: remaining segments joined by " · " (e.g. year · publisher)
+	if (line1)
+		snprintf(line1, s1, "%s", row->line[0].text);
+	if (line2 && s2 > 0) {
+		CarRow rest = {.n = 0};
+		for (int i = 1; i < row->n && rest.n < CARCAP_MAX_LINES; i++)
+			rest.line[rest.n++] = row->line[i];
+		CarCap_rowText(&rest, line2, s2);
+	}
+	return 2;
+}
+
+// Measure a single info row's wrapped line count (1..max_lines).
+static int measureInfoRow(const CarCaptionSpec* c, TTF_Font* fi, const CarRow* row, int max_lines) {
+	if (max_lines <= 1 || !fi || c->w <= 0)
+		return 1;
+	int lh = TTF_FontHeight(fi);
+	if (lh <= 0)
+		return 1;
+	char text[LINE_MAX];
+	CarCap_rowText(row, text, sizeof(text));
+	if (!View_hasText(text))
+		return 1;
+	const char* glyph = CarDraw_rowGlyph(row);
+	int icon_room = CarDraw_glyph(NULL, glyph, 0, 0, lh, COLOR_GRAY, false);
+	int avail_w = (icon_room > 0 && c->align == CAR_ALIGN_START) ? c->w - icon_room : c->w;
+	if (avail_w <= 0)
+		return 1;
+	if (row->n >= 2)
+		return splitRowLines(fi, row, avail_w, NULL, 0, NULL, 0);
+	int h = Tiles_textBlockColor(NULL, fi, text, 0, -1, 0, avail_w, max_lines, COLOR_GRAY, false);
+	int lines = h / lh;
+	return lines < 1 ? 1 : (lines > max_lines ? max_lines : lines);
+}
+
+static int captionHeightPx(bool over, int nl, int nr, const int* rl, int name_lh, int row_h, int gap) {
+	int parts = (over ? 1 : 0) + (nl > 0 ? 1 : 0) + nr;
+	int info_lines = 0;
+	for (int r = 0; r < nr; r++)
+		info_lines += rl[r];
+	return (over ? row_h : 0) + nl * name_lh + info_lines * row_h + (parts > 1 ? (parts - 1) * gap : 0);
+}
+
+// Compute actual name lines and per-row info lines, trimming extra wrap lines if max_h is set and tight.
+static int fitCaptionPx(const CarCaptionSpec* c, int* out_nl, int out_rl[CARCAP_MAX_ROWS], int* out_row_h) {
+	int gap = View_dpPx(CAR_ROW_GAP);
+	bool over = View_hasText(c->over) || c->over_room;
+	int nl = nameLines(c);
+	TTF_Font* fn = UIFont_getPx(View_dpPx(c->name_dp), true);
+	int name_lh = fn ? TTF_FontHeight(fn) : 0;
+	TTF_Font* fi = UIFont_getPx(View_dpPx(c->info_dp), false);
+	int row_h = fi ? TTF_FontHeight(fi) : 0;
+	if (out_row_h)
+		*out_row_h = row_h;
+	int nr = rowCount(c);
+	int max_info = c->info_lines > 1 ? c->info_lines : 1;
+	for (int r = 0; r < nr; r++)
+		out_rl[r] = measureInfoRow(c, fi, &c->rows->row[r], max_info);
+
+	int h = captionHeightPx(over, nl, nr, out_rl, name_lh, row_h, gap);
+	if (c->max_h > 0 && h > c->max_h) {
+		while (nl > 2 && h > c->max_h) {
+			nl--;
+			h = captionHeightPx(over, nl, nr, out_rl, name_lh, row_h, gap);
+		}
+		for (int r = nr - 1; r >= 0 && h > c->max_h; r--) {
+			while (out_rl[r] > 1 && h > c->max_h) {
+				out_rl[r]--;
+				h = captionHeightPx(over, nl, nr, out_rl, name_lh, row_h, gap);
+			}
+		}
+		while (nl > 1 && h > c->max_h) {
+			nl--;
+			h = captionHeightPx(over, nl, nr, out_rl, name_lh, row_h, gap);
+		}
+	}
+	if (out_nl)
+		*out_nl = nl;
+	return h;
+}
+
 float CarDraw_captionH(const CarCaptionSpec* c) {
-	float row_h = CarDraw_lineH(c->info_dp, false);
-	int parts = 0;
-	float h = 0;
-	if (View_hasText(c->over) || c->over_room)
-		h += row_h, parts++;
-	int lines = nameLines(c);
-	if (lines > 0)
-		h += lines * CarDraw_lineH(c->name_dp, true), parts++;
-	h += rowCount(c) * row_h;
-	parts += rowCount(c);
-	return parts > 1 ? h + (parts - 1) * CAR_ROW_GAP : h;
+	int rl[CARCAP_MAX_ROWS];
+	return fitCaptionPx(c, NULL, rl, NULL) / pxPerDp();
 }
 
 // text cut with "..." to max_w (GFX_truncateText's, as every cut list text); empty when nothing fits
@@ -151,6 +238,40 @@ static void drawLine(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, con
 	SDL_FreeSurface(s);
 }
 
+static void drawRow(SDL_Surface* dst, const CarCaptionSpec* c, TTF_Font* f, const CarRow* row, const char* glyph,
+					SDL_Color col, int y, int max_lines) {
+	if (!f || !row || row->n <= 0)
+		return;
+	char text[LINE_MAX];
+	CarCap_rowText(row, text, sizeof(text));
+	if (!View_hasText(text))
+		return;
+	if (max_lines <= 1) {
+		drawLine(dst, c, f, text, glyph, col, y);
+		return;
+	}
+	int lh = TTF_FontHeight(f);
+	int icon_room = CarDraw_glyph(NULL, glyph, 0, 0, lh, col, false);
+	int avail_w = (icon_room > 0 && c->align == CAR_ALIGN_START) ? c->w - icon_room : c->w;
+	if (row->n >= 2) {
+		char l1[LINE_MAX], l2[LINE_MAX];
+		int n = splitRowLines(f, row, avail_w, l1, sizeof(l1), l2, sizeof(l2));
+		if (n == 1) {
+			drawLine(dst, c, f, l1, glyph, col, y);
+		} else {
+			drawLine(dst, c, f, l1, glyph, col, y);
+			drawLine(dst, c, f, l2, NULL, col, y + lh);
+		}
+		return;
+	}
+	if (icon_room > 0 && c->align == CAR_ALIGN_START) {
+		CarDraw_glyph(dst, glyph, 0, y, lh, col, c->shadow);
+		Tiles_textBlockColor(dst, f, text, icon_room, -1, y, avail_w, max_lines, col, c->shadow);
+	} else {
+		Tiles_textBlockColor(dst, f, text, nameAnchor(c), nameAlign(c), y, c->w, max_lines, col, c->shadow);
+	}
+}
+
 typedef struct {
 	char key[CAPTION_KEY];
 	Uint32 hash;	// of the key
@@ -168,10 +289,10 @@ static unsigned slot_clock = 0;
 // (the same title in two folders, a rename alias) with its own play time or trophies.
 static void keyOf(const CarCaptionSpec* c, char* key, size_t size, Uint32* look) {
 	SDL_Color ac = UI_accent();
-	int n = snprintf(key, size, "%d|%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%08x|%s\x1f%s\x1f", c->w, c->name_lines,
-					 (int)c->align, c->shadow, c->over_room, c->name_dp, c->info_dp, pxPerDp(), ac.r, ac.g, ac.b,
-					 (unsigned)View_fnvStr(2166136261u, c->path ? c->path : ""), c->over ? c->over : "",
-					 c->name ? c->name : "");
+	int n = snprintf(key, size, "%d|%d|%d|%d|%d|%d|%d|%.3f|%.3f|%.4f|%02x%02x%02x|%08x|%s\x1f%s\x1f", c->w,
+					 c->name_lines, c->info_lines, c->max_h, (int)c->align, c->shadow, c->over_room, c->name_dp,
+					 c->info_dp, pxPerDp(), ac.r, ac.g, ac.b, (unsigned)View_fnvStr(2166136261u, c->path ? c->path : ""),
+					 c->over ? c->over : "", c->name ? c->name : "");
 	*look = View_fnvStr(2166136261u, key);
 	for (int r = 0; r < rowCount(c) && n > 0 && (size_t)n < size; r++) {
 		char text[LINE_MAX];
@@ -196,13 +317,9 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 	*content_h = 0;
 	int gap = View_dpPx(CAR_ROW_GAP);
 	bool over_text = View_hasText(c->over), over = over_text || c->over_room;
-	int lines = nameLines(c);
-	TTF_Font* fi = UIFont_getPx(View_dpPx(c->info_dp), false);
-	int row_h = fi ? TTF_FontHeight(fi) : 0;
-	TTF_Font* fn = UIFont_getPx(View_dpPx(c->name_dp), true);
-	int name_h = fn ? lines * TTF_FontHeight(fn) : 0;
-	int parts = (over ? 1 : 0) + (lines > 0 ? 1 : 0) + rowCount(c);
-	int h = (over ? row_h : 0) + name_h + rowCount(c) * row_h + (parts > 1 ? (parts - 1) * gap : 0);
+	int lines = 0, row_h = 0;
+	int rl[CARCAP_MAX_ROWS];
+	int h = fitCaptionPx(c, &lines, rl, &row_h);
 	if (c->w <= 0 || h <= 0)
 		return NULL;
 	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, c->w, h, 32, SDL_PIXELFORMAT_ARGB8888);
@@ -218,17 +335,14 @@ static SDL_Surface* compose(const CarCaptionSpec* c, int* content_h) {
 		y += row_h + gap;
 	}
 	if (lines > 0) {
-		fn = UIFont_getPx(View_dpPx(c->name_dp), true);
-		y += Tiles_textBlockColor(s, fn, c->name, nameAnchor(c), nameAlign(c), y, c->w, c->name_lines, UI_accent(),
-								  c->shadow) +
+		TTF_Font* fn = UIFont_getPx(View_dpPx(c->name_dp), true);
+		y += Tiles_textBlockColor(s, fn, c->name, nameAnchor(c), nameAlign(c), y, c->w, lines, UI_accent(), c->shadow) +
 			 gap;
 	}
-	fi = UIFont_getPx(View_dpPx(c->info_dp), false);
+	TTF_Font* fi = UIFont_getPx(View_dpPx(c->info_dp), false);
 	for (int r = 0; r < rowCount(c); r++) {
-		char text[LINE_MAX];
-		CarCap_rowText(&c->rows->row[r], text, sizeof(text));
-		drawLine(s, c, fi, text, CarDraw_rowGlyph(&c->rows->row[r]), COLOR_GRAY, y);
-		y += row_h + gap;
+		drawRow(s, c, fi, &c->rows->row[r], CarDraw_rowGlyph(&c->rows->row[r]), COLOR_GRAY, y, rl[r]);
+		y += rl[r] * row_h + gap;
 	}
 	return s;
 }
@@ -363,13 +477,25 @@ void CarDraw_gameCaptionTail(CarCaptionSpec* out, const CarRowGeo* c, int screen
 	if (vertical) {
 		out->w = stack_w;
 		out->name_lines = STACK_CAPTION_NAME_LINES;
+		out->info_lines = 1;
+		out->max_h = 0;
 		out->align = right ? CAR_ALIGN_END : CAR_ALIGN_START;
 		out->shadow = c->cut;
 		return;
 	}
 	bool beside = c->left && !c->lp.under;
 	out->w = beside ? screen_w - View_dpPx(NX_EDGE_DP) - View_dpPx(beside_left) : screen_w - 2 * View_dpPx(NX_EDGE_DP);
-	out->name_lines = beside ? c->lp.name_lines : 1;
+	if (beside) {
+		out->name_lines = c->lp.name_lines > 0 ? (c->lp.name_lines < 3 ? 3 : c->lp.name_lines) : 0;
+		out->info_lines = 2;
+		// BAR_DP already leaves breathing room below the top bar's text, so the full height down to
+		// CarLeft_captionBottom (plus 4 dp) fits a 3-line title + 2-line wrapped details cleanly.
+		out->max_h = View_dpPx(fmaxf(0.0f, CarLeft_captionBottom(&c->lp) + 4.0f));
+	} else {
+		out->name_lines = 1;
+		out->info_lines = 1;
+		out->max_h = 0;
+	}
 	out->align = c->left ? CAR_ALIGN_START : CAR_ALIGN_CENTRE;
 }
 

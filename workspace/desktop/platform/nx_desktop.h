@@ -31,6 +31,8 @@ int desktop_execlp(const char* file, const char* arg0, ...);
 int desktop_execle(const char* path, const char* arg0, ...);
 int desktop_posix_spawn(void* pid, const char* path, const void* file_actions, const void* attrp,
 						char* const argv[], char* const envp[]);
+// Desktop AutoArt helper (desktop_shell.c): fork-safe posix_spawn of sibling tools/scraper --worker.
+pid_t desktop_spawn_scraper_worker(int stdin_fd, int stdout_fd);
 
 // Frame export and input (desktop_bridge.c), same signatures as the SDL functions.
 struct SDL_Renderer;

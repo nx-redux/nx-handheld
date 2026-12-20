@@ -29,11 +29,11 @@ HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, in
 // A Home Grid tile's kind of picture: a square tile, or a landscape one (about 2:1).
 typedef enum { HOMEART_TILE_SQUARE,
 			   HOMEART_TILE_LANDSCAPE } HomeArtTile;
-// A Home Grid tile's picture (and the Most played card's), cropped to fill w×h with square corners: the screenshot,
-// else the game's abstract picture. Same ownership.
+// A Home Grid tile's picture (and the Most played card's), cropped to fill w×h with square corners: Square takes
+// .media/square -> .media/boxart2d -> screenshot -> abstract; Landscape takes .media/landscape -> .media/hero -> screenshot -> abstract.
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out);
-// A Carousel card's picture for a CAROUSEL_ART_* card type, cropped to fill w×h: Square and Landscape the screenshot
-// (else the abstract picture), Portrait the 2D box art (.media/boxart2d) cropped to fill, else the abstract picture.
+// A Carousel card's picture for a CAROUSEL_ART_* card type, cropped to fill w×h: Square (.media/square -> .media/boxart2d -> screenshot),
+// Landscape (.media/landscape -> .media/hero -> screenshot), Portrait (.media/portrait -> .media/boxart2d -> screenshot), else abstract.
 // Square corners at radius_px 0, else cut clear round that radius (anti-aliased, as Tiles_roundCorners). Same ownership
 // and async rules as HomeArt_tile.
 HomeArtState HomeArt_card(const char* rom_path, int car_art, int w, int h, int radius_px, SDL_Surface** out);

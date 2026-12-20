@@ -119,8 +119,16 @@ bool ROM_findArt(const char* rom_path, char* out, size_t out_size);
 // picture printed on the cart, ROM_cartLabelPath). false = none exists; out then names the
 // screenshot path, so a caller can still key a cache on it.
 bool ROM_findScreenshot(const char* rom_path, char* out, size_t out_size);
-// Whether the game has art of its own (scraped, fetched or hand-made): ROM_findScreenshot's pick or its 3D box art.
-// A .p8.png cart's own picture or label never counts, so the game list still offers Fetch art for it.
+// Existence-checked lookup for a specific .media/<variant>/ picture (e.g. "square", "landscape",
+// "portrait", "hero", "boxart2d"), including a folder game's disc beside its folder.
+bool ROM_findArtVariant(const char* rom_path, const char* variant, char* out, size_t out_size);
+// Full-screen background picture: .media/hero/ -> .media/landscape/ -> ROM_findScreenshot().
+bool ROM_findBackgroundArt(const char* rom_path, char* out, size_t out_size);
+// Game info JSON path (.media/info/<base>.json), including a folder game's disc beside its folder.
+// Returns true if the JSON file exists on disk.
+bool ROM_findInfoJson(const char* rom_path, char* out, size_t out_size);
+// Whether the game has art of its own (scraped, fetched or hand-made): screenshot, root picture,
+// 3D/2D box art, or SteamGridDB variants. A .p8.png cart's own picture or label never counts.
 bool ROM_hasRealArt(const char* rom_path);
 // The List's game picture for `art`, a GAME_LIST_ART_* value (config.h: 0 Screenshot, 1 Mix, 2 2D box art, 3 Wheel,
 // 4 3D box art; an int so utils.c stays free of config.h). A fitted picture found (true): Mix = .media/mix/<name>.png,

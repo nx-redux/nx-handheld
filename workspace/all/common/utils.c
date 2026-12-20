@@ -1021,12 +1021,69 @@ bool ROM_findScreenshot(const char* rom_path, char* out, size_t out_size) {
 	return findScreenshotArt(rom_path, out, out_size) || cartPictureFallback(rom_path, true, out, out_size);
 }
 
+bool ROM_findArtVariant(const char* rom_path, const char* variant, char* out, size_t out_size) {
+	if (!rom_path || !variant || !variant[0] || !out || out_size == 0)
+		return false;
+	ROM_mediaArtVariantPath(rom_path, variant, out, out_size);
+	if (ROM_artExists(out, out_size))
+		return true;
+	return folderGameArtPath(rom_path, variant, out, out_size);
+}
+
+bool ROM_findBackgroundArt(const char* rom_path, char* out, size_t out_size) {
+	if (ROM_findArtVariant(rom_path, "hero", out, out_size))
+		return true;
+	if (ROM_findArtVariant(rom_path, "landscape", out, out_size))
+		return true;
+	return ROM_findScreenshot(rom_path, out, out_size);
+}
+
+static bool mediaInfoPathFor(const char* path, char* out, size_t out_size) {
+	char png[MAX_PATH];
+	ROM_mediaArtVariantPath(path, "info", png, sizeof(png));
+	size_t len = strlen(png);
+	if (len < 4 || strcasecmp(png + len - 4, ".png") != 0)
+		return false;
+	if (snprintf(out, out_size, "%.*s.json", (int)(len - 4), png) >= (int)out_size)
+		return false;
+	return exists(out);
+}
+
+bool ROM_findInfoJson(const char* rom_path, char* out, size_t out_size) {
+	if (!rom_path || !rom_path[0] || !out || out_size == 0)
+		return false;
+	out[0] = '\0';
+	if (mediaInfoPathFor(rom_path, out, out_size))
+		return true;
+	// Folder game's disc (.m3u/.cue/chd inside folder): check beside the folder
+	char dir[MAX_PATH];
+	snprintf(dir, sizeof(dir), "%s", rom_path);
+	char* slash = strrchr(dir, '/');
+	if (!slash || slash == dir)
+		return false;
+	*slash = '\0';
+	const char* name = strrchr(dir, '/');
+	if (!name)
+		return false;
+	char game[MAX_PATH];
+	if (snprintf(game, sizeof(game), "%s/%s.m3u", dir, name + 1) >= (int)sizeof(game))
+		return false;
+	if (!exists(game)) {
+		if (snprintf(game, sizeof(game), "%s/%s.cue", dir, name + 1) >= (int)sizeof(game) || !exists(game))
+			return false;
+	}
+	return mediaInfoPathFor(dir, out, out_size);
+}
+
 bool ROM_hasRealArt(const char* rom_path) {
 	char p[MAX_PATH];
 	if (findScreenshotArt(rom_path, p, sizeof(p)))
 		return true;
-	ROM_displayArtPath(rom_path, 2, false, p, sizeof(p)); // 2 = ART_TYPE_BOXART (config.h)
-	return strcmp(p, rom_path) != 0 && exists(p);
+	static const char* variants[] = {"boxart", "boxart2d", "square", "landscape", "portrait", "hero"};
+	for (size_t i = 0; i < sizeof(variants) / sizeof(variants[0]); i++)
+		if (ROM_findArtVariant(rom_path, variants[i], p, sizeof(p)))
+			return true;
+	return false;
 }
 
 // The fitted List art's folder for a GAME_LIST_ART_* value (config.h; int-typed so utils.c stays free of config.h):
@@ -1059,8 +1116,8 @@ bool ROM_findListArt(const char* rom_path, int art, char* out, size_t out_size) 
 				return true;
 		}
 	}
-	// the screenshot (false), a .p8.png cart's label with none
-	ROM_findScreenshot(rom_path, out, out_size);
+	// full-screen background (hero -> landscape -> screenshot, false), or a .p8.png cart's label with none
+	ROM_findBackgroundArt(rom_path, out, out_size);
 	return false;
 }
 

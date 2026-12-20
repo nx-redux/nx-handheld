@@ -12,13 +12,15 @@
 typedef enum { CARLINE_TIME,
 			   CARLINE_ACH,
 			   CARLINE_NEXT,
-			   CARLINE_REASON } CarLineKind; // REASON: why the game is on Home
+			   CARLINE_REASON,
+			   CARLINE_GENRE,
+			   CARLINE_RELEASE } CarLineKind; // REASON: why the game is on Home
 typedef struct {
 	CarLineKind kind;
 	char text[160];
 } CarLine;
-#define CARCAP_MAX_LINES 4
-#define CARCAP_MAX_ROWS 4
+#define CARCAP_MAX_LINES 6
+#define CARCAP_MAX_ROWS 6
 #define CARCAP_SEP " \xc2\xb7 " // " · " between a row's lines
 typedef struct {
 	CarLine line[CARCAP_MAX_LINES];

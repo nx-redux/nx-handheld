@@ -1,6 +1,7 @@
 #ifndef SCRAPER_CORE_H
 #define SCRAPER_CORE_H
 
+#include <stdbool.h>
 #include <stdio.h>
 
 #include "defines.h" // SHARED_USERDATA_PATH, MAX_PATH
@@ -41,21 +42,27 @@ void Scraper_variantPath(const char* out_png, const char* variant,
 						 char* out, size_t out_size);
 
 // Reset artwork for one .media directory: delete the pictures (.png, .jpg, .jpeg, .webp) in each scraper variant
-// folder (screenshot/, boxart/, boxart2d/, wheel/, mix/) and remove each folder once it is empty. The root .media
-// pictures are the user's own art (Ports, hand-made pictures) and the folder backgrounds: never touched. Returns the
-// number of files deleted.
+// folder (screenshot/, boxart/, boxart2d/, wheel/, mix/, square/, landscape/, portrait/, hero/) and JSON files in
+// info/, removing each folder once empty. The root .media pictures are the user's own art (Ports, hand-made pictures)
+// and the folder backgrounds: never touched. Returns the number of files deleted.
 int Scraper_deleteMediaArtwork(const char* media_path);
 
 // Reset artwork across `roms_root`: Scraper_deleteMediaArtwork for every folder's .media, nested game folders too
 // (e.g. Roms/GB/Hacks/.media), skipping hidden folders. Returns the number of files deleted.
 int Scraper_deleteAllArtwork(const char* roms_root);
 
-// Search ScreenScraper for `filename` (hashing `rom_path`) under `system_id`, download its screenshot and box art and
-// save each that exists as a PNG under .media/screenshot/ and .media/boxart/ next to `out_png` (the .media/<name>.png
-// base path). The download preferences (scraper_prefs.h) add .media/boxart2d/ and .media/wheel/ (full colour), and the
-// mix composite at .media/mix/ (full colour); `out_png` itself is not written. Reports each stage via `cb` (may be NULL). Pure worker: no GFX, no globals — safe to call from
-// the GUI queue thread or a headless process. OK when the screenshot or the box art saved.
-ScrapeResult scrapeOne(const char* filename, const char* rom_path, int system_id,
-					   const char* out_png, ScrapeProgressCb cb, void* userdata);
+// Fetch artwork and metadata across sources in order: ScreenScraper -> libretro-thumbnails -> SteamGridDB, then
+// optionally build the local .media/mix/ composite. Reports each stage via `cb` (may be NULL). Pure worker: no GFX,
+// no UI globals — safe to call from the GUI queue thread or headless --fetch. OK when any artwork variant saved.
+ScrapeResult scrapeOne(const char* filename, const char* rom_path, const char* tag,
+					   int system_id, bool folder_game, const char* out_png,
+					   ScrapeProgressCb cb, void* userdata);
+
+// Layout-aware slot-scoped fetch for background browsing (--worker): fetches only the slots in `slot_mask`
+// (ARTMASK_* from art_fetch_mask.h) that are still missing on disk, following each slot's fallback order
+// (SteamGridDB first for square/landscape/portrait/hero, then libretro/ScreenScraper). Returns true if any
+// artwork or game details file was saved.
+bool scrapeSlots(const char* filename, const char* rom_path, const char* tag,
+				 int system_id, bool folder_game, const char* out_png, unsigned int slot_mask);
 
 #endif // SCRAPER_CORE_H

@@ -49,6 +49,7 @@
 #include "defines.h"
 #include "utils.h"
 
+#include "autoart_model.h"
 #include "carousel_draw.h"
 #include "carousel_picture.h"
 #include "carousel_place.h"
@@ -438,6 +439,52 @@ Entry* Home_focusedEntry(void) {
 	if (e && (t->kind == HOME_TILE_SHELF || t->kind == HOME_TILE_MOST) && !exists(e->path))
 		return NULL;
 	return e;
+}
+
+int Home_focusWindow(Entry** out, int max_out, int radius) {
+	if (!Home_active() || !out || max_out <= 0)
+		return 0;
+	ensureBuilt();
+	if (bar_focus || minimalMode())
+		return 0;
+
+	int sel = 0, count = 0;
+	bool is_list = listMode();
+	bool is_car = !is_list && carousel();
+	if (is_list) {
+		sel = hl_dir.selected;
+		count = hl_dir.entries ? hl_dir.entries->count : 0;
+	} else if (is_car) {
+		sel = car_sel;
+		count = car_n;
+	} else {
+		sel = grid_sel;
+		count = grid.n;
+	}
+
+	int cap = max_out > 8 ? 8 : max_out;
+	int order[8];
+	int no = AutoArt_neighborOrder(sel, count, radius, order, cap);
+	int n = 0;
+	for (int k = 0; k < no && n < cap; k++) {
+		int idx = order[k];
+		Entry* e = NULL;
+		if (is_list) {
+			e = hl_dir.entries->items[idx];
+		} else if (is_car) {
+			e = carEntry(idx);
+		} else if (idx >= 0 && idx < grid.n) {
+			const HomeTile* t = &grid.tiles[idx];
+			e = (t->kind == HOME_TILE_MOST) ? NULL : tileEntry(t);
+		}
+		if (!e) {
+			if (k == 0)
+				return 0; // focused item isn't a game (stat card, Pick a game, All games)
+			continue;
+		}
+		out[n++] = e;
+	}
+	return n;
 }
 
 // Game Tracker's pak (This month's A): the Tools list read once (a directory walk), only when a card that opens it

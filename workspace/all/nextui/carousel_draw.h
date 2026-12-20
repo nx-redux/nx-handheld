@@ -27,7 +27,9 @@ typedef struct {
 	bool over_room;	  // the line over the name is configured: its room is kept when over is empty (Home's cards)
 	const char* name; // in the accent, bold, name size, up to name_lines lines, the last ellipsized
 	int name_lines;
-	const CarRows* rows; // one line each, hint grey, info size, ellipsized
+	const CarRows* rows; // hint grey, info size; up to info_lines lines per row (<= 1: single ellipsized line)
+	int info_lines;
+	int max_h; // vertical pixel budget (<= 0: unbounded); extra name/info wrap lines are trimmed when tight
 	float name_dp, info_dp;
 	int w; // the column's width (px)
 	CarAlign align;

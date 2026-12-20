@@ -14,17 +14,23 @@ void GameInfo_durationText(int seconds, char* out, size_t size);
 typedef enum { INFO_SEG_TIME,
 			   INFO_SEG_ACH,
 			   INFO_SEG_NEXT,
+			   INFO_SEG_GENRE,
+			   INFO_SEG_RELEASE,
 			   INFO_SEG_COUNT } InfoSegKind;
 typedef struct {
 	InfoSegKind kind;
 	char text[160];
 } InfoSeg;
 
+#define GAMEINFO_MAX_SEGS 5
+
 // The game's segments in order (time, "n of m", "Next: …"), each left out without data:
 // last <= 0 and seconds <= 0 → no time segment; total <= 0 → no achievement segments; full=false drops NEXT.
 // Returns the count (0..3).
 int GameInfo_segments(time_t now, time_t last, int seconds, int unlocked, int total, const char* next, bool full,
 					  InfoSeg out[3]);
+// Detail segments from scraped ScreenScraper facts: genre, then "<year> · <publisher>". Returns count (0..2).
+int GameInfo_detailSegments(const char* genre, const char* year, const char* publisher, InfoSeg* out, int max_out);
 // "1 game" / "N games"; "" for n < 0.
 void GameInfo_gamesLabel(int n, char* out, size_t size);
 // Cut `text` to at most `max_bytes` bytes without splitting a UTF-8 sequence; returns the kept byte count.

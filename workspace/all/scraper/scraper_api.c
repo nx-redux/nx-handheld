@@ -70,6 +70,14 @@ void ScraperAPI_setUserCredentials(const char* username, const char* password) {
 		ss_password[0] = '\0';
 }
 
+bool ScraperAPI_hasDevCredentials(void) {
+#ifdef HAVE_SS_CREDENTIALS
+	return sizeof(ss_devid_enc) > 0 && sizeof(ss_devpass_enc) > 0;
+#else
+	return false;
+#endif
+}
+
 bool ScraperAPI_hasUserCredentials(void) {
 	return ss_username[0] != '\0' && ss_password[0] != '\0';
 }

@@ -38,6 +38,7 @@
 #include "gameswitcher.h"
 #include "imgloader.h"
 #include "artbg.h"
+#include "autoart.h"
 #include "gameinfo.h"
 #include "gameinfo_text.h"
 #include "gamelist_text.h"
@@ -1238,7 +1239,13 @@ static void artFetchLanded(const char* rom, const char* out_png) {
 		ROM_findListArt(rom, fitted[i], variant, sizeof(variant)); // a miss names the screenshot
 		thumbCacheInvalidate(variant);
 	}
+	static const char* extra_variants[] = {"hero", "landscape"};
+	for (size_t i = 0; i < sizeof(extra_variants) / sizeof(extra_variants[0]); i++) {
+		if (ROM_findArtVariant(rom, extra_variants[i], variant, sizeof(variant)))
+			thumbCacheInvalidate(variant);
+	}
 	HomeArt_forget(rom);
+	GameInfo_forget(rom);
 	listArtForget();
 }
 
@@ -1248,7 +1255,21 @@ static void artFetchLanded(const char* rom, const char* out_png) {
 // its art, and the console's own background and logo (.media/bg.png, logo.png) are never a game's. Saves and states
 // are the player's: kept.
 static void deleteGameArt(const char* art_rom) {
-	static const char* variants[] = {NULL, "screenshot", "boxart", "boxart2d", "mix", "wheel"};
+	static const char* variants[] = {
+		NULL,
+		"screenshot",
+		"boxart",
+		"boxart2d",
+		"mix",
+		"wheel",
+		"square",
+		"landscape",
+		"portrait",
+		"hero",
+	};
+	char info_json[MAX_PATH];
+	if (ROM_findInfoJson(art_rom, info_json, sizeof(info_json)))
+		unlink(info_json);
 	for (int i = 0; i < (int)(sizeof(variants) / sizeof(variants[0])); i++) {
 		char png[MAX_PATH];
 		ROM_mediaArtVariantPath(art_rom, variants[i], png, sizeof(png));
@@ -1698,6 +1719,7 @@ static void ctxFetchArt(Entry* entry) {
 		}
 		char status[MAX_PATH];
 		artFetchStatusPath(status, sizeof(status));
+		AutoArt_stop();
 		putFile(status, "starting");
 		openArtFetch(af_rom, af_out, af_tag, status);
 		artFetchModal(entry->name, entry->path, af_out, status); // blocking modal until done/cancel/timeout
@@ -2633,7 +2655,7 @@ static void renderInfoBand(void) {
 	// Play time and achievements show only while button hints are hidden, each part following its INFO toggle.
 	if (entry && GameList_selectedIsGame(entry)) {
 		GameInfo info;
-		InfoSeg segs[3];
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		int n = 0;
 		InfoPage page = INFO_PAGE_SWITCHER;
 		if (!bottomRowShown() && GameInfo_pageShows(page) && GameInfo_get(entry->path, &info) &&
@@ -3413,4 +3435,78 @@ void GameList_render(SDL_Surface* screen, int lastScreen, IndicatorType show_set
 	Home_frameHold(true);
 	renderFrame(screen, lastScreen, show_setting, blackBG);
 	Home_frameHold(false);
+}
+
+void GameList_autoArtInit(void) {
+	AutoArt_init(artFetchLanded);
+}
+
+void GameList_autoArtTick(uint32_t now_ms, int currentScreen, bool* dirty) {
+	if (currentScreen != SCREEN_GAMELIST || ContextMenu_isOpen() || LayoutPanel_isOpen()) {
+		AutoArt_observe(now_ms, NULL, 0, 0);
+	} else if (Home_active()) {
+		AutoArtViewKind view = Home_isCarousel()						  ? AUTOART_VIEW_CAROUSEL
+							   : Home_isList()							  ? AUTOART_VIEW_LIST
+							   : CFG_getHomeStyle() == MENU_STYLE_MINIMAL ? AUTOART_VIEW_MINIMAL
+																		  : AUTOART_VIEW_GRID;
+		unsigned int mask = AutoArt_maskForLayout(view, CFG_getHomeListArt(), CFG_getHomeGridArt(),
+												  CFG_getHomeCarouselArt(), CFG_getHomeCarouselBackdrop(),
+												  CFG_getInfoDetails(INFO_PAGE_HOME));
+		AutoArtTarget targets[5];
+		int nt = 0;
+		Entry* entries[5];
+		int ne = (mask != 0) ? Home_focusWindow(entries, 5, 2) : 0;
+		for (int k = 0; k < ne; k++) {
+			char rom[MAX_PATH], out_png[MAX_PATH], tag[MAX_PATH];
+			if (!entryArtInfo(entries[k], rom, out_png, tag)) {
+				if (k == 0) {
+					nt = 0;
+					break;
+				}
+				continue;
+			}
+			snprintf(targets[nt].rom_path, sizeof(targets[nt].rom_path), "%s", rom);
+			snprintf(targets[nt].entry_path, sizeof(targets[nt].entry_path), "%s", entries[k]->path);
+			snprintf(targets[nt].out_png, sizeof(targets[nt].out_png), "%s", out_png);
+			snprintf(targets[nt].tag, sizeof(targets[nt].tag), "%s", tag);
+			nt++;
+		}
+		AutoArt_observe(now_ms, targets, nt, mask);
+	} else if (!top || !top->entries || top->entries->count <= 0) {
+		AutoArt_observe(now_ms, NULL, 0, 0);
+	} else {
+		AutoArtViewKind view = MinView_active()	   ? AUTOART_VIEW_MINIMAL
+							   : GridView_active() ? AUTOART_VIEW_GRID
+							   : RowView_active()  ? AUTOART_VIEW_CAROUSEL
+												   : AUTOART_VIEW_LIST;
+		unsigned int mask = AutoArt_maskForLayout(view, CFG_getGameListArt(), CFG_getGameListGridArt(),
+												  CFG_getCarouselArt(), CFG_getGameListBackdrop(),
+												  CFG_getInfoDetails(INFO_PAGE_GAMES));
+		int n = top->entries->count;
+		int sel = top->selected;
+		int order[5];
+		int no = (mask != 0) ? AutoArt_neighborOrder(sel, n, 2, order, 5) : 0;
+		AutoArtTarget targets[5];
+		int nt = 0;
+		for (int k = 0; k < no; k++) {
+			Entry* e = top->entries->items[order[k]];
+			char rom[MAX_PATH], out_png[MAX_PATH], tag[MAX_PATH];
+			if (!e || !entryArtInfo(e, rom, out_png, tag)) {
+				if (k == 0) {
+					nt = 0; // focused item isn't a fetchable game (console, collection, tool, plain folder)
+					break;
+				}
+				continue;
+			}
+			snprintf(targets[nt].rom_path, sizeof(targets[nt].rom_path), "%s", rom);
+			snprintf(targets[nt].entry_path, sizeof(targets[nt].entry_path), "%s", e->path);
+			snprintf(targets[nt].out_png, sizeof(targets[nt].out_png), "%s", out_png);
+			snprintf(targets[nt].tag, sizeof(targets[nt].tag), "%s", tag);
+			nt++;
+		}
+		AutoArt_observe(now_ms, targets, nt, mask);
+	}
+
+	if (AutoArt_poll(now_ms) && dirty)
+		*dirty = true;
 }

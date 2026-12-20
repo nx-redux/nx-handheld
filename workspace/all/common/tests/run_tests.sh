@@ -184,8 +184,10 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_ui_image_check
 /tmp/nx_test_ui_image_check
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_ra_badge_policy test_ra_badge_policy.c
 /tmp/nx_test_ra_badge_policy
-cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -o /tmp/nx_test_scraper_parse ../../scraper/scraper_parse.c ../cjson/cJSON.c test_scraper_parse.c
+cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -o /tmp/nx_test_scraper_parse ../../scraper/scraper_parse.c ../../scraper/scraper_title.c ../cjson/cJSON.c test_scraper_parse.c
 /tmp/nx_test_scraper_parse
+cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_scraper_sources ../../scraper/scraper_creds.c ../../scraper/scraper_title.c ../../scraper/scraper_libretro.c ../../scraper/scraper_sgdb.c ../../scraper/scraper_systems.c ../../scraper/scraper_info.c ../cjson/cJSON.c ../utils.c test_scraper_sources.c
+/tmp/nx_test_scraper_sources
 cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_scraper_names ../../scraper/scraper_names.c ../utils.c test_scraper_names.c
 /tmp/nx_test_scraper_names
 # common/ and nextui/ coverage (names, radios, wpa escape, BT lines, shader pragmas, RA login, keyboard, list nav)
@@ -247,3 +249,5 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_file_util
 /tmp/nx_test_file_util
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_str_trim test_str_trim.c
 /tmp/nx_test_str_trim
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -I../../nextui -o /tmp/nx_test_autoart_model ../../nextui/autoart_model.c test_autoart_model.c
+/tmp/nx_test_autoart_model

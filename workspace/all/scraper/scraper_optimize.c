@@ -72,7 +72,15 @@ static void addPngsIn(Collector* c, const char* dir_path) {
 // and the folder backgrounds: left alone. wheel/ and mix/ are left alone too: the scraper saves them full
 // colour on purpose (a logo's or the mix's gradients band at 256 colours; flat 2D box art holds up).
 static void addMediaDir(const char* media, void* userdata) {
-	static const char* variants[] = {"screenshot", "boxart", "boxart2d"};
+	static const char* variants[] = {
+		"screenshot",
+		"boxart",
+		"boxart2d",
+		"square",
+		"landscape",
+		"portrait",
+		"hero",
+	};
 	for (size_t v = 0; v < sizeof(variants) / sizeof(variants[0]); v++) {
 		char variant[1100];
 		snprintf(variant, sizeof(variant), "%s/%s", media, variants[v]);

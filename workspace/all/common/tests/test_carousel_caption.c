@@ -79,7 +79,10 @@ static void cut(void) {
 
 static void header_line(void) {
 	CarLine tan[] = {T, A, N}, an[] = {A, N}, out[CARCAP_MAX_LINES];
+	CarLine g = L(CARLINE_GENRE, "RPG"), rel = L(CARLINE_RELEASE, "1994 \xc2\xb7 Square");
+	CarLine d_an[] = {g, rel, A, N};
 	assert(CarCap_headerLine(tan, 3, out) == 1 && same_line(&out[0], &tan[0]));
+	assert(CarCap_headerLine(d_an, 4, out) == 2 && same_line(&out[0], &g) && same_line(&out[1], &rel));
 	assert(CarCap_headerLine(an, 2, out) == 2 && same_line(&out[0], &an[0]) && same_line(&out[1], &an[1]));
 	assert(CarCap_headerLine(NULL, 0, out) == 0);
 }

@@ -16,6 +16,7 @@
 #include "content.h"
 #include "display_helper.h"
 #include "collcount.h"
+#include "autoart.h"
 #include "gameinfo.h"
 #include "list_title.h"
 #include "home_shelves.h"
@@ -275,6 +276,7 @@ int main(int argc, char* argv[]) {
 
 	initImageLoaderPool();
 	GameInfo_init();
+	GameList_autoArtInit();
 	HomeStats_init();
 	HomeShelves_init();
 	CollCount_init();
@@ -409,6 +411,7 @@ int main(int argc, char* argv[]) {
 			dirty = true;
 		if (HomeShelves_checkAsyncLoaded())
 			dirty = true;
+		GameList_autoArtTick((uint32_t)now, currentScreen, &dirty);
 
 		int gsanimdir = ANIM_NONE;
 
@@ -919,6 +922,7 @@ int main(int argc, char* argv[]) {
 	// External launches replace this process, so the OS can reclaim its memory,
 	// descriptors, and worker threads. The parent reads /tmp/next only after exit.
 	if (startgame || exists("/tmp/next")) {
+		AutoArt_stop();
 		// a resume: minarch puts the state's screenshot up over this frame,
 		// so leaving it there skips a black flash between the two
 		if (Launcher_isResumeLaunch()) {
@@ -946,6 +950,7 @@ int main(int argc, char* argv[]) {
 	UIFont_quit(); // before GFX_quit: TTF fonts close while the TTF state is intact
 
 	// Cleanup worker threads and their synchronization primitives
+	AutoArt_quit();
 	GameInfo_quit();
 	HomeStats_quit();
 	HomeShelves_quit();

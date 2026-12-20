@@ -27,8 +27,10 @@ typedef struct {
 	char rom_path[512];
 	char system_path[512];
 	char system_name[128];
+	char tag[64];
 	char out_png[512];
 	int system_id;
+	bool folder_game;
 	ScrapeStatus status;
 } ScrapeQueueItem;
 

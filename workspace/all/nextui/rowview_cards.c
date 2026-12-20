@@ -51,7 +51,7 @@ void captionsClear(void) { // the captions themselves are carousel_draw.c's
 // The caption
 
 // A neighbour's (its caption made ahead) asks behind the selection's request (GameInfo_prefetch), never displacing it.
-static int gameSegments(Entry* e, InfoSeg segs[3]) {
+static int gameSegments(Entry* e, InfoSeg segs[GAMEINFO_MAX_SEGS]) {
 	GameInfo info;
 	int n = top->entries->count;
 	bool sel = n > 0 && top->entries->items[View_selectedIndex(n)] == e;
@@ -129,6 +129,10 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 	CarLine facts[CARCAP_MAX_LINES];
 	int n = 0;
 	if (kind == TILE_GAME && layout) {
+		if (CFG_getInfoDetails(INFO_PAGE_GAMES)) {
+			facts[n++] = (CarLine){CARLINE_GENRE, "0"};
+			facts[n++] = (CarLine){CARLINE_RELEASE, "0"};
+		}
 		if (CFG_getInfoTime(INFO_PAGE_GAMES))
 			facts[n++] = (CarLine){CARLINE_TIME, "0"};
 		if (CFG_getInfoAch(INFO_PAGE_GAMES)) {
@@ -136,7 +140,7 @@ void cardCaption(const RowGeo* g, Entry* e, TileKind kind, bool layout, float be
 			facts[n++] = (CarLine){CARLINE_NEXT, "0"};
 		}
 	} else if (kind == TILE_GAME) {
-		InfoSeg segs[3];
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		n = CarCap_fromSegs(segs, gameSegments(e, segs), facts);
 	}
 	// the page title's line, kept as the caption's one row; beside a left card without the next goal
@@ -387,12 +391,15 @@ static SDL_Surface* cardCaptionSurface(const CardCaption* cc, int* h) {
 
 // The caption at its place: centred from top (dp in the box), left-anchored under the row or beside the selection
 // from beside_left (dp).
-void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCaption* cc, float top, float beside_left) {
+void drawCardCaption(SDL_Surface* screen, const RowGeo* g, const CardCaption* cc, float top, float beside_left,
+					 float beside_bottom) {
 	int h = 0;
 	SDL_Surface* s = cardCaptionSurface(cc, &h);
 	if (!s)
 		return;
 	CarRowRect p = CarRow_captionRect(&g->car, pxPerDp(), BAR_DP, top, beside_left, s->w, h);
+	if (beside_bottom > 0.0f && g->car.left && !g->car.lp.under)
+		p.y = View_dpPx(BAR_DP + beside_bottom) - h;
 	SDL_Rect r = {p.x, p.y, s->w, s->h};
 	if (rv_frame.sprites)
 		surfaceSprite(screen, s, NULL, r, 255);
@@ -433,7 +440,7 @@ void drawCards(SDL_Surface* screen, const RowGeo* g, int n, int sel, float pos, 
 		rv_frame.selected = false;
 	}
 	CarDraw_cardFades(screen, c, BAR_DP, n, pos, shift, rv_frame.sprites);
-	drawCardCaption(screen, g, &cap, c->place.caption_top + shift, c->lp.caption_left);
+	drawCardCaption(screen, g, &cap, c->place.caption_top + shift, c->lp.caption_left, 0.0f);
 }
 
 // One card ahead: its picture (and grey copy) with their textures in sprite mode, else its composed looks.
@@ -482,6 +489,9 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		Entry* e = top->entries->items[sel];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(sel, e), false, besideLeft(g, sel), &cc);
+		float bb = besideBottom(g, sel, (float)sel, n);
+		if (bb > 0.0f)
+			cc.spec.max_h = View_dpPx(fmaxf(0.0f, bb + 4.0f));
 		CarAhead r = CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL);
 		if (r != CAR_AHEAD_NO_ROOM) // made: one more frame shows it (its texture, if late, comes with a later step)
 			RowView_captionRefreshed();
@@ -499,6 +509,9 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		Entry* e = top->entries->items[i];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(i, e), false, besideLeft(g, i), &cc);
+		float bb = besideBottom(g, i, (float)i, n);
+		if (bb > 0.0f)
+			cc.spec.max_h = View_dpPx(fmaxf(0.0f, bb + 4.0f));
 		if (CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL) != CAR_AHEAD_DONE) {
 			skipped = true;
 			break;
@@ -568,7 +581,7 @@ static void stackCaption(const RowGeo* g, Entry* e, TileKind kind, int w, bool r
 	CarLine facts[CARCAP_MAX_LINES];
 	int n = 0;
 	if (kind == TILE_GAME) {
-		InfoSeg segs[3];
+		InfoSeg segs[GAMEINFO_MAX_SEGS];
 		n = CarCap_fromSegs(segs, gameSegments(e, segs), facts);
 	}
 	CarCap_rows(facts, n, &out->rows);
