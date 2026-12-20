@@ -63,7 +63,25 @@ static void test_other_cores_force_nothing(void) {
 	assert(NetplayRules_forcedOptions(NULL, &n) == NULL && n == 0);
 }
 
+static void test_pcsx_compiles_on_frame_thread(void) {
+	// NX Redux Mobile's NetplayPads PCSX_LOCKSTEP: the dynarec's compile thread drifts a session
+	size_t n = 0;
+	assert(NetplayRules_forcedOptions("pcsx_rearmed", &n) != NULL && n == 2);
+	const char* v = forced("pcsx_rearmed", "pcsx_rearmed_drc_thread");
+	assert(v && strcmp(v, "disabled") == 0);
+	assert(NetplayRules_presyncFrames("pcsx_rearmed") == 0);
+}
+
+static void test_pcsx_has_no_second_card(void) {
+	// The phone never plugs a second memory card in (CoreRegistry); the core's default is a shared card, outside the
+	// synced state, so one side's game would see a card the other's does not
+	const char* v = forced("pcsx_rearmed", "pcsx_rearmed_memcard2");
+	assert(v && strcmp(v, "none") == 0);
+}
+
 int main(void) {
+	test_pcsx_compiles_on_frame_thread();
+	test_pcsx_has_no_second_card();
 	test_presync_only_mupen();
 	test_n64_option_set();
 	test_other_cores_force_nothing();

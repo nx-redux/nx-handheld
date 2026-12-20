@@ -30,6 +30,16 @@ static const NetplayForcedOption n64_options[] = {
 	{"mupen64plus-ThreadedRenderer", "False"},
 };
 
+// pcsx_rearmed compiles its dynarec blocks on a second thread by default ("auto"), running other code while a block
+// compiles: how long that takes differs per device, so interrupts land at other instructions on each side and the session
+// drifts apart within seconds. Compiled on the frame thread, both run the same cycles.
+// Memory card 2: the core's default is a card shared by all games, which the phone never plugs in (its CoreRegistry
+// sets none). The card is outside the synced state, so a game that probes slot 2 takes another path on each side.
+static const NetplayForcedOption pcsx_options[] = {
+	{"pcsx_rearmed_drc_thread", "disabled"},
+	{"pcsx_rearmed_memcard2", "none"},
+};
+
 static int is_mupen(const char* core_name) {
 	return core_name && strcmp(core_name, "mupen64plus_next") == 0;
 }
@@ -42,6 +52,10 @@ const NetplayForcedOption* NetplayRules_forcedOptions(const char* core_name, siz
 	if (is_mupen(core_name)) {
 		*count = sizeof(n64_options) / sizeof(n64_options[0]);
 		return n64_options;
+	}
+	if (core_name && strcmp(core_name, "pcsx_rearmed") == 0) {
+		*count = sizeof(pcsx_options) / sizeof(pcsx_options[0]);
+		return pcsx_options;
 	}
 	*count = 0;
 	return NULL;
