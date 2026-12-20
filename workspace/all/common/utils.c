@@ -53,8 +53,12 @@ int exactMatch(const char* str1, const char* str2) {
 int containsString(char* haystack, char* needle) {
 	return strcasestr(haystack, needle) != NULL;
 }
+// Kept out of the game lists: dot files, .disabled files, map.txt and ROM patch files (romhacks kept beside the ROM;
+// nothing applies them, so as rows they only clutter the list).
 int hide(char* file_name) {
-	return file_name[0] == '.' || suffixMatch(".disabled", file_name) || exactMatch("map.txt", file_name);
+	return file_name[0] == '.' || suffixMatch(".disabled", file_name) || exactMatch("map.txt", file_name) ||
+		   suffixMatch(".ips", file_name) || suffixMatch(".ups", file_name) || suffixMatch(".bps", file_name) ||
+		   suffixMatch(".xdelta", file_name);
 }
 char* splitString(char* str, const char* delim) {
 	char* p = strstr(str, delim);
