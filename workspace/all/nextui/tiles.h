@@ -11,7 +11,7 @@
 #define TILE_COUNT_GREY 0x80
 // A console without a bundled logo: this emblem over its name (Grid and Carousel)
 #define TILE_UNKNOWN_CONSOLE_ICON "menu_icon_unknown.png"
-// A tool without a mapped icon (Tiles_toolIcon misses on its name and its folder): this one
+// A tool without a mapped icon or its own icon.png (Tiles_toolIconFor): this one
 #define TILE_UNKNOWN_TOOL_ICON "menu_icon_tool_unknown.png"
 
 // One main-menu tile (Grid and Carousel), drawn into `dst` at px rect r.
@@ -24,7 +24,7 @@ typedef struct {
 	TileKind kind;
 	const char* name;	   // display name (logo fallback, tool/collection/title text)
 	const char* logo_file; // TILE_LOGO: MenuLogo_fileFor's (a user's logo.png or "menu_logo_<id>.png"), NULL → name
-	const char* icon_file; // TILE_TOOL: "menu_icon_*.png" or NULL (→ name only)
+	const char* icon_file; // TILE_TOOL: Tiles_toolIconFor's, or NULL (→ name only)
 	SDL_Surface* picture;  // TILE_GAME: screenshot already cropped to the tile (owned by the caller's cache)
 	float scale;		   // tile_w / 140: insets and text scale with the tile (never above 1)
 	// The Grid's selected console or collection: "N games" in the accent (NULL or "" = no line). Only the lit look
@@ -80,6 +80,9 @@ void Tiles_gridLogoBox(int tile_w, int tile_h, float s, int* box_w, int* box_h);
 // matched on letters and digits only, case-insensitive (a trailing ".pak" ignored); else NULL. The single mapping
 // (Home and the tiles).
 const char* Tiles_toolIcon(const char* pak_name);
+// A tool's icon file (MenuArt's), never NULL: the bundled one by its shown name, else by its pak's folder name, else the
+// pak's own icon.png (ToolIcon_fileFor: only good until the next call), else TILE_UNKNOWN_TOOL_ICON.
+const char* Tiles_toolIconFor(const char* name, const char* pak_path);
 // The largest size from sp_max down to sp_min (1 sp steps) at which the widest space-separated word of `text` fits
 // max_w px (in the regular or SemiBold face); sp_min when none does (the caller then cuts per line). Names on tiles
 // shrink before they lose letters (Home's tiles and the Grid's tool names).

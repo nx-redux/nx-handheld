@@ -337,15 +337,8 @@ static void composeMost(SDL_Surface* s, int w, int h, int level) {
 	}
 }
 
-// The tool's bundled icon (the one mapping, in tiles.c): by its shown name, else its pak's file name, else the
-// unknown-tool icon.
 const char* toolIcon(Entry* e) {
-	const char* file = Tiles_toolIcon(View_displayName(e));
-	if (!file) {
-		const char* slash = strrchr(e->path, '/');
-		file = Tiles_toolIcon(slash ? slash + 1 : e->path);
-	}
-	return file ? file : TILE_UNKNOWN_TOOL_ICON;
+	return Tiles_toolIconFor(View_displayName(e), e->path);
 }
 
 SDL_Surface* toolIconIn(const char* file, int ink_h, SDL_Rect* ink) {
