@@ -8,6 +8,9 @@
 #include <sys/ioctl.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <sys/file.h>
+#include <sys/wait.h>
+#include <spawn.h>
 #include <dlfcn.h>
 #include <string.h>
 #include <dirent.h>
@@ -270,29 +273,84 @@ int peekVersion(const char* filename) {
 	return version;
 }
 
+// Used when the shared segment can't be created or mapped: this process then
+// works on its own copy loaded from the file.
+static Settings local_settings;
+
+// Cleared by InitSettingsNoApply so its fallback loads without touching
+// the hardware.
+static int apply_on_init = 1;
+
+static void lockFd(int fd, int op) {
+	while (flock(fd, op) != 0 && errno == EINTR)
+		;
+}
+
+// The host holds LOCK_EX from creation until the segment is filled, so a
+// client's LOCK_SH waits for it. A client can still open the segment between
+// the host's create and its lock and see it unsized: retry briefly before
+// settling for a private copy that would drift from the host's.
+static Settings* mapShared(int fd, int host) {
+	if (fd < 0)
+		return NULL;
+	int sized = 0;
+	if (host) {
+		lockFd(fd, LOCK_EX);
+		sized = ftruncate(fd, shm_size) == 0;
+	} else {
+		for (int i = 0; i < 20 && !sized; i++) {
+			if (i)
+				usleep(10000);
+			lockFd(fd, LOCK_SH);
+			struct stat st;
+			sized = fstat(fd, &st) == 0 && st.st_size >= shm_size;
+			lockFd(fd, LOCK_UN);
+		}
+	}
+	if (!sized)
+		return NULL;
+	void* p = mmap(NULL, shm_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	return p == MAP_FAILED ? NULL : p;
+}
+
 // InitSettings re-applies what it just loaded from the file: no need to write
 // it back (each save is an fsync on the card, six of them per app launch)
 static int saving_suppressed = 0;
 void InitSettings(void) {
 	sprintf(SettingsPath, "%s/msettings.bin", getenv("USERDATA_PATH"));
 
+	int load = 0;
 	shm_fd = shm_open(SHM_KEY, O_RDWR | O_CREAT | O_EXCL, 0644); // see if it exists
 	if (shm_fd == -1 && errno == EEXIST) {						 // already exists
 		shm_fd = shm_open(SHM_KEY, O_RDWR, 0644);
-		settings = mmap(NULL, shm_size, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+		settings = mapShared(shm_fd, 0);
 	} else { // host (keymon)
-		is_host = 1;
-		// we created it so set initial size and populate
-		ftruncate(shm_fd, shm_size);
-		settings = mmap(NULL, shm_size, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
-
+		is_host = shm_fd >= 0;
+		settings = mapShared(shm_fd, 1);
+		if (!settings && is_host) {
+			// Size it back to 0 first: a client already holding the fd would
+			// otherwise map an all-zero segment once this lock is released.
+			ftruncate(shm_fd, 0);
+			shm_unlink(SHM_KEY);
+			close(shm_fd);
+			shm_fd = -1;
+			is_host = 0;
+		}
+		load = 1;
+	}
+	if (!settings) {
+		settings = &local_settings;
+		load = 1;
+	}
+	if (load) {
 		// peek the first int from fd, it's the version
 		int version = peekVersion(SettingsPath);
 		if (version > 0) {
 			int fd = open(SettingsPath, O_RDONLY);
 			if (fd >= 0) {
 				if (version == SETTINGS_VERSION) {
-					read(fd, settings, shm_size);
+					if (read(fd, settings, shm_size) != shm_size)
+						memcpy(settings, &DefaultSettings, shm_size);
 				} else {
 					// initialize with defaults
 					memcpy(settings, &DefaultSettings, shm_size);
@@ -301,7 +359,8 @@ void InitSettings(void) {
 					if (version == 2) {
 						printf("Found settings v2.\n");
 						SettingsV2 old;
-						read(fd, &old, sizeof(SettingsV2));
+						if (read(fd, &old, sizeof(SettingsV2)) != sizeof(SettingsV2))
+							goto migrated;
 
 						settings->brightness = old.brightness;
 						settings->colortemperature = old.colortemperature;
@@ -336,7 +395,8 @@ void InitSettings(void) {
 					} else if (version == 1) {
 						printf("Found settings v1.\n");
 						SettingsV1 old;
-						read(fd, &old, sizeof(SettingsV1));
+						if (read(fd, &old, sizeof(SettingsV1)) != sizeof(SettingsV1))
+							goto migrated;
 
 						settings->brightness = old.brightness;
 						settings->colortemperature = old.colortemperature;
@@ -369,7 +429,7 @@ void InitSettings(void) {
 						printf("Found unsupported settings version: %i.\n", version);
 					}
 				}
-
+			migrated:
 				close(fd);
 			} else {
 				// load defaults
@@ -383,11 +443,15 @@ void InitSettings(void) {
 		// these shouldn't be persisted
 		settings->fn_mode = 0;
 		settings->speaker_mute = 0;
+		if (is_host)
+			lockFd(shm_fd, LOCK_UN);
 	}
 	if (settings->game_volume < 1 || settings->game_volume > 21)
 		settings->game_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1;
 	if (settings->music_volume < 1 || settings->music_volume > 21)
 		settings->music_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1;
+	if (!apply_on_init)
+		return;
 	// make sure all these volume-influencing controls are set to defaults, we will set volume with 'DAC Volume'
 	if (GetAudioSink() == AUDIO_SINK_DEFAULT) {
 		setMixerDefaults();
@@ -419,13 +483,20 @@ void InitSettingsNoApply(void) {
 		InitSettings();
 		return;
 	}
-	settings = mmap(NULL, shm_size, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+	settings = mapShared(shm_fd, 0);
+	if (!settings) {
+		close(shm_fd);
+		apply_on_init = 0;
+		InitSettings();
+		apply_on_init = 1;
+	}
 }
 int InitializedSettings(void) {
 	return (settings != NULL);
 }
 void QuitSettings(void) {
-	munmap(settings, shm_size);
+	if (settings != &local_settings)
+		munmap(settings, shm_size);
 	if (is_host)
 		shm_unlink(SHM_KEY);
 }
@@ -777,6 +848,14 @@ void SetFanSpeed(int value) {
 
 ///////// Platform specific scaling
 
+static int clampInt(int value, int lo, int hi) {
+	if (value < lo)
+		return lo;
+	if (value > hi)
+		return hi;
+	return value;
+}
+
 int scaleVolume(int value) {
 	if (value <= 0)
 		return 0;
@@ -793,250 +872,18 @@ int scaleBrightness(int value) {
 	return 10 + 21 * value;
 }
 int scaleColortemp(int value) {
-	int raw;
-
-	switch (value) {
-	case 0:
-		raw = -200;
-		break; // 8
-	case 1:
-		raw = -190;
-		break; // 8
-	case 2:
-		raw = -180;
-		break; // 16
-	case 3:
-		raw = -170;
-		break; // 16
-	case 4:
-		raw = -160;
-		break; // 24
-	case 5:
-		raw = -150;
-		break; // 24
-	case 6:
-		raw = -140;
-		break; // 32
-	case 7:
-		raw = -130;
-		break; // 32
-	case 8:
-		raw = -120;
-		break; // 32
-	case 9:
-		raw = -110;
-		break; // 64
-	case 10:
-		raw = -100;
-		break; // 0
-	case 11:
-		raw = -90;
-		break; // 8
-	case 12:
-		raw = -80;
-		break; // 8
-	case 13:
-		raw = -70;
-		break; // 16
-	case 14:
-		raw = -60;
-		break; // 16
-	case 15:
-		raw = -50;
-		break; // 24
-	case 16:
-		raw = -40;
-		break; // 24
-	case 17:
-		raw = -30;
-		break; // 32
-	case 18:
-		raw = -20;
-		break; // 32
-	case 19:
-		raw = -10;
-		break; // 32
-	case 20:
-		raw = 0;
-		break; // 64
-	case 21:
-		raw = 10;
-		break; // 0
-	case 22:
-		raw = 20;
-		break; // 8
-	case 23:
-		raw = 30;
-		break; // 8
-	case 24:
-		raw = 40;
-		break; // 16
-	case 25:
-		raw = 50;
-		break; // 16
-	case 26:
-		raw = 60;
-		break; // 24
-	case 27:
-		raw = 70;
-		break; // 24
-	case 28:
-		raw = 80;
-		break; // 32
-	case 29:
-		raw = 90;
-		break; // 32
-	case 30:
-		raw = 100;
-		break; // 32
-	case 31:
-		raw = 110;
-		break; // 64
-	case 32:
-		raw = 120;
-		break; // 0
-	case 33:
-		raw = 130;
-		break; // 8
-	case 34:
-		raw = 140;
-		break; // 8
-	case 35:
-		raw = 150;
-		break; // 16
-	case 36:
-		raw = 160;
-		break; // 16
-	case 37:
-		raw = 170;
-		break; // 24
-	case 38:
-		raw = 180;
-		break; // 24
-	case 39:
-		raw = 190;
-		break; // 32
-	case 40:
-		raw = 200;
-		break; // 32
-	}
-	return raw;
+	return 10 * clampInt(value, 0, 40) - 200;
 }
+// -5 (raw 0) is not offered: it might turn the display off completely
 int scaleContrast(int value) {
-	int raw;
-
-	switch (value) {
-	// dont offer -5/ raw 0, looks like it might turn off the display completely?
-	case -4:
-		raw = 10;
-		break;
-	case -3:
-		raw = 20;
-		break;
-	case -2:
-		raw = 30;
-		break;
-	case -1:
-		raw = 40;
-		break;
-	case 0:
-		raw = 50;
-		break;
-	case 1:
-		raw = 60;
-		break;
-	case 2:
-		raw = 70;
-		break;
-	case 3:
-		raw = 80;
-		break;
-	case 4:
-		raw = 90;
-		break;
-	case 5:
-		raw = 100;
-		break;
-	}
-	return raw;
+	return 50 + 10 * clampInt(value, -4, 5);
 }
 int scaleSaturation(int value) {
-	int raw;
-
-	switch (value) {
-	case -5:
-		raw = 0;
-		break;
-	case -4:
-		raw = 10;
-		break;
-	case -3:
-		raw = 20;
-		break;
-	case -2:
-		raw = 30;
-		break;
-	case -1:
-		raw = 40;
-		break;
-	case 0:
-		raw = 50;
-		break;
-	case 1:
-		raw = 60;
-		break;
-	case 2:
-		raw = 70;
-		break;
-	case 3:
-		raw = 80;
-		break;
-	case 4:
-		raw = 90;
-		break;
-	case 5:
-		raw = 100;
-		break;
-	}
-	return raw;
+	return 50 + 10 * clampInt(value, -5, 5);
 }
+// stock OS also avoids setting anything lower, so we do the same here
 int scaleExposure(int value) {
-	int raw;
-
-	switch (value) {
-	// stock OS also avoids setting anything lower, so we do the same here.
-	case -4:
-		raw = 10;
-		break;
-	case -3:
-		raw = 20;
-		break;
-	case -2:
-		raw = 30;
-		break;
-	case -1:
-		raw = 40;
-		break;
-	case 0:
-		raw = 50;
-		break;
-	case 1:
-		raw = 60;
-		break;
-	case 2:
-		raw = 70;
-		break;
-	case 3:
-		raw = 80;
-		break;
-	case 4:
-		raw = 90;
-		break;
-	case 5:
-		raw = 100;
-		break;
-	}
-	return raw;
+	return 50 + 10 * clampInt(value, -4, 5);
 }
 
 int scaleFanSpeed(int value) {
@@ -1068,21 +915,6 @@ static int get_a2dp_simple_control_name(char* buf, size_t buflen) {
 				buf[len] = '\0';
 				if (strstr(buf, "A2DP")) { // first A2DP simple control
 					pclose(fp);
-					char esc_buf[128];
-					char* src = buf;
-					char* dst = esc_buf;
-					while (*src && (dst - esc_buf) < (sizeof(esc_buf) - 4)) {
-						if (*src == '\"') {
-							*dst++ = '\\';
-							*dst++ = '\"';
-						} else {
-							*dst++ = *src;
-						}
-						src++;
-					}
-					*dst = '\0';
-					strncpy(buf, esc_buf, buflen);
-					buf[buflen - 1] = '\0';
 					return 1;
 				}
 			}
@@ -1091,6 +923,27 @@ static int get_a2dp_simple_control_name(char* buf, size_t buflen) {
 
 	pclose(fp);
 	return 0;
+}
+
+extern char** environ;
+
+// No shell: the control name comes from the paired device.
+static void setA2dpVolume(const char* ctl_name, int val) {
+	char pct[16];
+	snprintf(pct, sizeof(pct), "%d%%", val);
+	posix_spawn_file_actions_t actions;
+	if (posix_spawn_file_actions_init(&actions) != 0)
+		return;
+	posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+	posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
+	char* argv[] = {"amixer", "sset", (char*)ctl_name, "-M", pct, NULL};
+	pid_t pid;
+	int rc = posix_spawnp(&pid, "amixer", &actions, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	if (rc != 0)
+		return;
+	while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+		;
 }
 
 void SetRawVolume(int val) { // in: 0-100
@@ -1104,12 +957,8 @@ void SetRawVolume(int val) { // in: 0-100
 	if (GetAudioSink() == AUDIO_SINK_BLUETOOTH) {
 		// bluealsa is a mixer plugin, not exposed as a separate card
 		char ctl_name[128] = {0};
-		if (get_a2dp_simple_control_name(ctl_name, sizeof(ctl_name))) {
-			char cmd[256];
-			// Update volume on the device
-			snprintf(cmd, sizeof(cmd), "amixer sset \"%s\" -M %d%% &> /dev/null", ctl_name, val);
-			system(cmd);
-		}
+		if (get_a2dp_simple_control_name(ctl_name, sizeof(ctl_name)))
+			setA2dpVolume(ctl_name, val);
 	} else if (GetAudioSink() == AUDIO_SINK_USBDAC) {
 		// USB DAC path: find USB audio card dynamically (card number varies)
 		int usb_card = -1;

@@ -114,8 +114,14 @@ static void do_poweroff(void) {
 	// Kill the foreground app so the MinUI loop picks up /tmp/poweroff
 	system("killall -TERM minarch.elf 2>/dev/null");
 	system("killall -TERM nextui.elf 2>/dev/null");
-	// Fallback: direct poweroff after a brief delay
+	// Ports and NDS run without minarch/nextui, so nothing above reaches the
+	// game. A TERM during the wait means a launcher is already shutting down
+	// and will run poweroff_next itself; a second instance would SIGKILL it.
 	usleep(3000000);
+	if (quit)
+		return;
+	// poweroff_next TERMs the game, then syncs and unmounts the SD card.
+	execlp("poweroff_next", "poweroff_next", (char*)NULL);
 	system("poweroff");
 }
 
@@ -237,7 +243,8 @@ int main(int argc, char* argv[]) {
 		if (power_held && power_pressed_at &&
 			now - power_pressed_at >= POWEROFF_HOLD_MS) {
 			do_poweroff();
-			// Should not return, but just in case
+			// Returns when a launcher is already shutting down (quit is set
+			// and the loop ends) or when no power-off command could run
 			power_pressed_at = 0;
 			power_held = 0;
 		}

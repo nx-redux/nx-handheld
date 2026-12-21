@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
@@ -457,6 +458,13 @@ int main(void) {
 	sigaddset(&block_set, SIGINT);
 	sigaddset(&block_set, SIGHUP);
 	sigprocmask(SIG_BLOCK, &block_set, NULL);
+
+	// Two instances would SIGKILL each other in the kill sweep and leave the
+	// device on with nothing running. flock, not O_EXCL: the kernel drops the
+	// lock if the holder dies, so a later attempt can still power off.
+	int lock_fd = open("/tmp/poweroff_next.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+	if (lock_fd >= 0 && flock(lock_fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
+		return 0;
 
 	// Must happen before anything unmounts the SD card (realpath needs the
 	// live symlink), and before CFG_init reads settings off it.
