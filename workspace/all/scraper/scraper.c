@@ -1478,6 +1478,7 @@ static void runSettingsPage(void) {
 }
 
 int main(int argc, char* argv[]) {
+	Scraper_removeStaleTmpDirs();
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--fetch") == 0)
 			return run_headless_fetch(argc, argv);
@@ -1620,17 +1621,17 @@ int main(int argc, char* argv[]) {
 					break;
 				}
 				ROMEntry* rom = &roms[rom_selected];
-				if (isROMQueued(rom->path)) {
-					UI_renderLoadingOverlay(screen, "Already queued",
-											"ROM is already in the queue");
-					GFX_flip(screen);
-					SDL_Delay(800);
-				} else {
-					queueAddROM(rom, &systems[systems_view.selected], true);
+				// a finished or failed item is queued again
+				if (queueAddROM(rom, &systems[systems_view.selected], true)) {
 					UI_renderLoadingOverlay(screen, "Queued",
 											rom->filename);
 					GFX_flip(screen);
 					SDL_Delay(500);
+				} else if (isROMQueued(rom->path)) {
+					UI_renderLoadingOverlay(screen, "Already queued",
+											"ROM is already in the queue");
+					GFX_flip(screen);
+					SDL_Delay(800);
 				}
 				dirty = true;
 				break;
@@ -1712,7 +1713,9 @@ int main(int argc, char* argv[]) {
 	free(roms);
 
 	// Remove temp directory
-	system("rm -rf " TMP_DIR);
+	char rm_cmd[96];
+	snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf %s", TMP_DIR);
+	system(rm_cmd);
 
 	QuitSettings();
 	PWR_quit();

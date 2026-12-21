@@ -1,8 +1,12 @@
 #include "scraper_core.h"
 
+#include <dirent.h>
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "api.h" // LOG_warn
 #include "art_fetch_mask.h"
@@ -111,6 +115,34 @@ static void searchNameFor(const char* filename, const char* rom_path, bool folde
 		if (dot && dot != out)
 			*dot = '\0';
 	}
+}
+
+void Scraper_removeStaleTmpDirs(void) {
+	DIR* root = opendir("/tmp/scraper");
+	if (!root)
+		return;
+	struct dirent* ent;
+	while ((ent = readdir(root))) {
+		char* end;
+		long pid = strtol(ent->d_name, &end, 10);
+		if (pid <= 0 || *end || pid == (long)getpid() || kill((pid_t)pid, 0) == 0 || errno != ESRCH)
+			continue;
+		char dir[64];
+		snprintf(dir, sizeof(dir), "/tmp/scraper/%ld", pid);
+		// only files are written into it
+		DIR* d = opendir(dir);
+		if (d) {
+			struct dirent* f;
+			while ((f = readdir(d))) {
+				char file[MAX_PATH];
+				if (snprintf(file, sizeof(file), "%s/%s", dir, f->d_name) < (int)sizeof(file))
+					unlink(file); // fails harmlessly on "." and ".."
+			}
+			closedir(d);
+		}
+		rmdir(dir);
+	}
+	closedir(root);
 }
 
 ScrapeResult scrapeOne(const char* filename, const char* rom_path, const char* tag,

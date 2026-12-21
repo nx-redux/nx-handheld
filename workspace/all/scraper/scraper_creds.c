@@ -145,7 +145,12 @@ void ScraperCreds_load(ScraperCreds* out) {
 		if (legacy_user[0] || legacy_pass[0]) {
 			snprintf(out->ss_user, sizeof(out->ss_user), "%s", legacy_user);
 			snprintf(out->ss_pass, sizeof(out->ss_pass), "%s", legacy_pass);
-			ScraperCreds_saveTo(path, out);
+			// removed once carried over, or a later logout is undone by the
+			// next import
+			if (ScraperCreds_saveTo(path, out)) {
+				unlink(creds_user_path());
+				unlink(creds_pass_path());
+			}
 		}
 	}
 }

@@ -4,8 +4,10 @@
 #include "png_palette.h"
 #include "scraper_core.h" // Scraper_variantPath
 #include "utils.h"
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 // Compositor_createSingle bound (the screenshot and 3D box art variants)
 #define SINGLE_W 640
@@ -331,6 +333,24 @@ static void makeParentDir(const char* path) {
 	}
 }
 
+// Writes surface beside path and renames it over, flushed first: a power cut
+// must not leave a short file at path, which counts as art already present.
+static bool save_png_atomic(SDL_Surface* surface, const char* path) {
+	char tmp[MAX_PATH];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	bool ok = IMG_SavePNG(surface, tmp) == 0;
+	if (ok) {
+		int fd = open(tmp, O_RDONLY);
+		ok = fd >= 0 && fsync(fd) == 0;
+		if (fd >= 0)
+			close(fd);
+	}
+	ok = ok && rename(tmp, path) == 0;
+	if (!ok)
+		remove(tmp);
+	return ok;
+}
+
 bool Compositor_savePNG(SDL_Surface* surface, const char* path) {
 	if (!surface || !path)
 		return false;
@@ -344,12 +364,7 @@ bool Compositor_savePNG(SDL_Surface* surface, const char* path) {
 		return true;
 	LOG_warn("Scraper: 256-colour save failed, writing a full-colour PNG: %s\n", path);
 
-	SDL_RWops* rw = SDL_RWFromFile(path, "wb");
-	if (!rw)
-		return false;
-
-	int ret = IMG_SavePNG_RW(surface, rw, 1);
-	return ret == 0;
+	return save_png_atomic(surface, path);
 }
 
 bool Compositor_savePNGRGBA(SDL_Surface* surface, const char* path) {
@@ -364,12 +379,7 @@ bool Compositor_savePNGRGBA(SDL_Surface* surface, const char* path) {
 		if (!argb)
 			return false;
 	}
-	// Written beside and renamed over, so a reader never sees half a file.
-	char tmp[MAX_PATH];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-	bool ok = IMG_SavePNG(argb, tmp) == 0 && rename(tmp, path) == 0;
-	if (!ok)
-		remove(tmp);
+	bool ok = save_png_atomic(argb, path);
 	if (argb != surface)
 		SDL_FreeSurface(argb);
 	return ok;

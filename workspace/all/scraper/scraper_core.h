@@ -3,10 +3,23 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #include "defines.h" // SHARED_USERDATA_PATH, MAX_PATH
 
-#define TMP_DIR "/tmp/scraper"
+// One temp folder per process: the GUI, a headless fetch and the worker can run
+// at the same time and must not share file names.
+static inline const char* scraper_tmp_dir(void) {
+	static char buf[64];
+	if (!buf[0])
+		snprintf(buf, sizeof(buf), "/tmp/scraper/%d", (int)getpid());
+	return buf;
+}
+#define TMP_DIR scraper_tmp_dir()
+
+// Removes the temp folders of scraper processes that are gone (killed or
+// crashed mid-download): tmpfs holds them until reboot otherwise.
+void Scraper_removeStaleTmpDirs(void);
 
 // Credential paths under SHARED_USERDATA_PATH, built with snprintf. static
 // inline so each TU that doesn't call one doesn't warn about an unused static
