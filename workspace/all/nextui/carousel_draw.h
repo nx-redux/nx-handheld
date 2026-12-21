@@ -62,6 +62,9 @@ CarAhead CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 d
 // side). Across, the shadow stays the caller's.
 void CarDraw_gameCaptionTail(CarCaptionSpec* out, const CarRowGeo* c, int screen_w, float beside_left, bool vertical,
 							 bool right, int stack_w);
+// A caption beside a left-anchored cut-out ends on its side items, at bottom (dp; <= 0: the row's own bottom stays).
+// The draw and the made-ahead caption both go through it: max_h is part of the caption's key.
+void CarDraw_besideEndsAt(CarCaptionSpec* out, float bottom);
 
 // The selection's caption in a sprite frame. A kept caption of the same game and look whose rows are older (its play
 // time or trophies landed after the selection did) stands in for up to CAR_CAPTION_STALE_MS while the frames between

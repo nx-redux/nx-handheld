@@ -314,8 +314,7 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 	float bb = besideBottom(g, sel, pos, n);
 	CardCaption cap;
 	cardCaption(g, se, sk, false, bl, &cap);
-	if (bb > 0.0f)
-		cap.spec.max_h = View_dpPx(fmaxf(0.0f, bb + 4.0f));
+	CarDraw_besideEndsAt(&cap.spec, bb);
 	float sel_top = 0;
 	if (!c->left) {
 		CardCaption lay;

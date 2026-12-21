@@ -472,6 +472,17 @@ CarAhead CarDraw_prefetchCaption(const CarCaptionSpec* c, bool sprites, Uint32 d
 	return CAR_AHEAD_DONE;
 }
 
+// BAR_DP already leaves breathing room below the top bar's text, so a beside caption may run 4 dp past the bottom it
+// ends on: that fits a 3-line title + 2-line wrapped details cleanly.
+static int besideMaxH(float bottom) {
+	return View_dpPx(fmaxf(0.0f, bottom + 4.0f));
+}
+
+void CarDraw_besideEndsAt(CarCaptionSpec* out, float bottom) {
+	if (bottom > 0.0f)
+		out->max_h = besideMaxH(bottom);
+}
+
 void CarDraw_gameCaptionTail(CarCaptionSpec* out, const CarRowGeo* c, int screen_w, float beside_left, bool vertical,
 							 bool right, int stack_w) {
 	if (vertical) {
@@ -488,9 +499,7 @@ void CarDraw_gameCaptionTail(CarCaptionSpec* out, const CarRowGeo* c, int screen
 	if (beside) {
 		out->name_lines = c->lp.name_lines > 0 ? (c->lp.name_lines < 3 ? 3 : c->lp.name_lines) : 0;
 		out->info_lines = 2;
-		// BAR_DP already leaves breathing room below the top bar's text, so the full height down to
-		// CarLeft_captionBottom (plus 4 dp) fits a 3-line title + 2-line wrapped details cleanly.
-		out->max_h = View_dpPx(fmaxf(0.0f, CarLeft_captionBottom(&c->lp) + 4.0f));
+		out->max_h = besideMaxH(CarLeft_captionBottom(&c->lp));
 	} else {
 		out->name_lines = 1;
 		out->info_lines = 1;
