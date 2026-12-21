@@ -25,12 +25,15 @@ typedef struct {
 	// also mirrored into OptsOverrideState.global_value for the shared UI
 	int console_value[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS];
 	char* console_content; // raw console file bytes, NULL when absent
-	char* game_content;	   // raw game file bytes, NULL when absent
+	// global mode: items "Reset to default" took out of the console file
+	bool cleared[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS];
+	char* game_content; // raw game file bytes, NULL when absent
 } OptsMinarchState;
 
 // Load layers into cfg (current_value/staged_value = launch-effective
 // values), prune locked keys and then empty sections, fill ost with the
-// console baseline. system/default paths may be NULL or missing (empty
+// console baseline. Each item's default_value becomes the value with no user
+// file at all: core default -> system -> pak default(-DEVICE). system/default paths may be NULL or missing (empty
 // layers). alt_name NULL = global mode. Returns 0; -1 when config_dir is
 // NULL/oversized.
 int opts_minarch_load(EmuOvlConfig* cfg, OptsMinarchState* st, OptsOverrideState* ost,
@@ -48,10 +51,18 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 								  const char* preset_cfg_path, const char* rom_path, const char* core_tag,
 								  const char* config_dir, const char* alt_name);
 
+// Global mode "Reset to default" for section s: stages every item's
+// default_value and marks it for removal from the console file, so the save
+// drops its lines instead of writing the value (a later pak update still
+// applies). An item moved off its default afterwards is written as usual.
+void opts_minarch_reset_section(EmuOvlConfig* cfg, OptsMinarchState* st, int s);
+
 // The single write on exit.
 // Global: minimal-diff rewrite of the console file (only keys whose staged
-// value differs from the loaded effective value; unrelated lines byte-for-
-// byte; missing keys appended; file created when absent).
+// value differs from the loaded effective value; keys reset to default lose
+// all their lines; unrelated lines — binds, frontend keys — byte-for-byte;
+// missing keys appended; file created when absent, removed when left blank;
+// an unchanged result is not written).
 // Per-game: candidate = (existing game file, else console file, else empty)
 // with EVERY schema key set to its staged value; reference = console file
 // with every schema key at its console value. candidate == reference ->

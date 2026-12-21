@@ -380,6 +380,99 @@ static void test_pergame_preset_precedence(void) {
 	emu_ovl_cfg_free(&cfg);
 }
 
+// 14. Console "Reset to default" with a pak default.cfg that differs from the
+// core default: the reset keys leave the console file (binds and frontend lines
+// stay), the rows show the pak's values, and a reload runs on the pak's values.
+static void test_global_reset_to_pak(void) {
+	reset_root();
+	write_file(ROOT "/default.cfg", "tc_frameskip = auto\ntc_ratio = 16:9\n");
+	write_file(ROOT "/cfgdir/minarch.cfg",
+			   "minarch_screen_scaling = 2\n"
+			   "tc_frameskip = manual\n"
+			   "bind Up = UP\n"
+			   "tc_ratio = 4:3\n"
+			   "tc_frameskip = off\n");
+	static EmuOvlConfig cfg;
+	static OptsMinarchState st;
+	static OptsOverrideState ost;
+	load(&cfg, &st, &ost, NULL, ROOT "/default.cfg", NULL);
+	assert(cfg.sections[0].items[0].current_value == 2); // manual, the user's
+	opts_minarch_reset_section(&cfg, &st, 0);
+	assert(cfg.sections[0].items[0].staged_value == 1); // auto, the pak's (core: off)
+	assert(cfg.sections[0].items[1].staged_value == 1); // 16:9, the pak's (core: 4:3)
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(strcmp(slurp(ROOT "/cfgdir/minarch.cfg"), "minarch_screen_scaling = 2\nbind Up = UP\n") == 0);
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+
+	load(&cfg, &st, &ost, NULL, ROOT "/default.cfg", NULL);
+	assert(cfg.sections[0].items[0].current_value == 1);
+	assert(cfg.sections[0].items[1].current_value == 1);
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+}
+
+// 15. Reset with default-<device>.cfg over default.cfg: the device tier's value
+// is the default, a console file holding only reset keys is removed, and a row
+// moved off its default after the reset is still written.
+static void test_global_reset_device_default(void) {
+	reset_root();
+	setenv("DEVICE", "brick", 1);
+	write_file(ROOT "/default.cfg", "tc_frameskip = auto\ntc_ratio = 16:9\n");
+	write_file(ROOT "/default-brick.cfg", "tc_frameskip = manual\n");
+	write_file(ROOT "/cfgdir/minarch-brick.cfg", "tc_frameskip = off\ntc_ratio = 4:3\n");
+	static EmuOvlConfig cfg;
+	static OptsMinarchState st;
+	static OptsOverrideState ost;
+	load(&cfg, &st, &ost, NULL, ROOT "/default-brick.cfg", NULL);
+	opts_minarch_reset_section(&cfg, &st, 0);
+	assert(cfg.sections[0].items[0].staged_value == 2); // manual, default-brick.cfg
+	assert(cfg.sections[0].items[1].staged_value == 1); // 16:9, default.cfg
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(!file_exists(ROOT "/cfgdir/minarch-brick.cfg"));
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+
+	write_file(ROOT "/cfgdir/minarch-brick.cfg", "tc_frameskip = off\ntc_ratio = 4:3\n");
+	load(&cfg, &st, &ost, NULL, ROOT "/default-brick.cfg", NULL);
+	opts_minarch_reset_section(&cfg, &st, 0);
+	cfg.sections[0].items[1].staged_value = 0; // 4:3 picked again after the reset
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(strcmp(slurp(ROOT "/cfgdir/minarch-brick.cfg"), "tc_ratio = 4:3\n") == 0);
+	unsetenv("DEVICE");
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+}
+
+// 16. Game "Reset to global" returns to the console's value, not the pak's, and
+// never touches the console file; a partly reset game keeps its other override.
+static void test_pergame_reset_to_console(void) {
+	reset_root();
+	write_file(ROOT "/default.cfg", "tc_frameskip = auto\n");
+	write_file(ROOT "/cfgdir/minarch.cfg", "tc_frameskip = manual\n");
+	write_file(ROOT "/cfgdir/Game.gba.cfg", "tc_frameskip = off\ntc_ratio = 16:9\n");
+	static EmuOvlConfig cfg;
+	static OptsMinarchState st;
+	static OptsOverrideState ost;
+	load(&cfg, &st, &ost, NULL, ROOT "/default.cfg", "Game.gba");
+	cfg.sections[0].items[0].staged_value = ost.global_value[0][0];
+	assert(cfg.sections[0].items[0].staged_value == 2); // manual, the console's
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(strcmp(slurp(ROOT "/cfgdir/Game.gba.cfg"), "tc_frameskip = manual\ntc_ratio = 16:9\n") == 0);
+	assert(strcmp(slurp(ROOT "/cfgdir/minarch.cfg"), "tc_frameskip = manual\n") == 0);
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+
+	load(&cfg, &st, &ost, NULL, ROOT "/default.cfg", "Game.gba");
+	for (int i = 0; i < cfg.sections[0].item_count; i++)
+		cfg.sections[0].items[i].staged_value = ost.global_value[0][i];
+	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
+	assert(!file_exists(ROOT "/cfgdir/Game.gba.cfg"));
+	assert(strcmp(slurp(ROOT "/cfgdir/minarch.cfg"), "tc_frameskip = manual\n") == 0);
+	opts_minarch_free(&st);
+	emu_ovl_cfg_free(&cfg);
+}
+
 int main(void) {
 	test_layering();
 	test_game_replaces_console();
@@ -394,6 +487,9 @@ int main(void) {
 	test_long_line_passthrough();
 	test_device_default_overlay();
 	test_pergame_preset_precedence();
+	test_global_reset_to_pak();
+	test_global_reset_device_default();
+	test_pergame_reset_to_console();
 	printf("test_opts_minarch: all tests passed\n");
 	return 0;
 }
