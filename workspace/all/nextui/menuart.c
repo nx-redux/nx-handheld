@@ -4,6 +4,8 @@
 #include "menuart.h"
 #include "area_scale.h"
 #include "artloader.h"
+#include "icon_flat.h"
+#include "toolicon.h"
 
 #include "defines.h"
 
@@ -47,6 +49,37 @@ static double ownSizeScale(const SDL_Surface* src) {
 	return best < 1 ? best : 1; // never enlarged
 }
 
+// A tool pak's icon as the bundled ones are: a flat white shape (its own colours when it can't be flattened) with no
+// empty margins, so every view draws it at their size. Brought down to ICON_FLAT_MAX_SIDE first. Takes src.
+static SDL_Surface* flatIcon(SDL_Surface* src) {
+	int side = src->w > src->h ? src->w : src->h;
+	if (side > ICON_FLAT_MAX_SIDE) {
+		int w = src->w * ICON_FLAT_MAX_SIDE / side, h = src->h * ICON_FLAT_MAX_SIDE / side;
+		SDL_Surface* small =
+			w > 0 && h > 0 ? SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
+		if (!small)
+			return src;
+		if (AreaScale_argb(src->pixels, src->w, src->h, src->pitch / 4, small->pixels, w, h, small->pitch / 4) != 0) {
+			GFX_freeSurfaceAndTexture(small);
+			return src;
+		}
+		GFX_freeSurfaceAndTexture(src);
+		src = small;
+	}
+	IconFlat_argb(src->pixels, src->w, src->h, src->pitch / 4);
+	SDL_Rect b;
+	if (!IconFlat_bounds(src->pixels, src->w, src->h, src->pitch / 4, &b.x, &b.y, &b.w, &b.h) ||
+		(b.w == src->w && b.h == src->h))
+		return src;
+	SDL_Surface* trimmed = SDL_CreateRGBSurfaceWithFormat(0, b.w, b.h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!trimmed)
+		return src;
+	SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
+	SDL_BlitSurface(src, &b, trimmed, NULL);
+	GFX_freeSurfaceAndTexture(src);
+	return trimmed;
+}
+
 SDL_Surface* MenuArt_load(const char* file, int box_w, int box_h) {
 	char path[MAX_PATH];
 	if (file[0] == '/') // a user's console logo (MenuLogo_fileFor) or a tool pak's icon (ToolIcon_fileFor)
@@ -62,6 +95,8 @@ SDL_Surface* MenuArt_load(const char* file, int box_w, int box_h) {
 	SDL_FreeSurface(raw);
 	if (!src)
 		return NULL;
+	if (ToolIcon_isIcon(file))
+		src = flatIcon(src);
 
 	double scale;
 	if (box_w <= 0 && box_h <= 0) { // its own size: as shipped, or a user's logo no larger than any view draws it

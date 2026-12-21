@@ -64,6 +64,10 @@ int main(void) {
 	assert(ToolIcon_fileFor(NULL) == NULL);
 	assert(ToolIcon_fileFor("") == NULL);
 
+	assert(ToolIcon_isIcon("/a/Own Icon.pak/icon.png"));
+	assert(!ToolIcon_isIcon("/a/Folder/icon.png"));
+	assert(!ToolIcon_isIcon("menu_icon_files.png"));
+
 	writeIcon("Plain.pak", 64, 64);
 	assert(!has("Plain.pak")); // looked up once: the copy shows after a new generation
 	ToolIcon_forget();
