@@ -23,6 +23,7 @@
 #include "menulogo.h"
 #include "recents.h"
 #include "shortcuts.h"
+#include "toolicon.h"
 #include "ui_accent.h"
 
 static MenuTabId tabs[MENU_TAB_COUNT];
@@ -115,11 +116,12 @@ MenuTabId MenuTabs_current(void) {
 
 static unsigned generation = 0;
 
-// A new generation: per-view state resets, and the consoles' own logos (.media/logo.png) are looked for afresh, so
-// one copied in shows on the next rescan or tab switch
+// A new generation: per-view state resets, and the consoles' own logos (.media/logo.png) and the tool paks' own
+// icons (icon.png) are looked for afresh, so one copied in shows on the next rescan or tab switch
 static void nextGeneration(void) {
 	generation++;
 	MenuLogo_forget();
+	ToolIcon_forget();
 }
 
 void MenuTabs_setCurrent(MenuTabId id) {

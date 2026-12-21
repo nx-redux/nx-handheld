@@ -48,7 +48,7 @@ static double ownSizeScale(const SDL_Surface* src) {
 
 SDL_Surface* MenuArt_load(const char* file, int box_w, int box_h) {
 	char path[MAX_PATH];
-	if (file[0] == '/') // a user's console logo (MenuLogo_fileFor)
+	if (file[0] == '/') // a user's console logo (MenuLogo_fileFor) or a tool pak's icon (ToolIcon_fileFor)
 		snprintf(path, sizeof(path), "%s", file);
 	else
 		snprintf(path, sizeof(path), "%s/menu/%s", RES_PATH, file);

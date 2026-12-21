@@ -11,6 +11,7 @@
 #include "infoband.h"
 #include "menuart.h"
 #include "row_model.h"
+#include "toolicon.h"
 #include "ui_accent.h"
 #include "ui_font.h"
 #include "ui_list.h" // UI_getListTextColor
@@ -910,4 +911,15 @@ const char* Tiles_toolIcon(const char* pak_name) {
 			return map[i].icon;
 	}
 	return NULL;
+}
+
+const char* Tiles_toolIconFor(const char* name, const char* pak_path) {
+	const char* icon = Tiles_toolIcon(name);
+	if (!icon) {
+		const char* slash = strrchr(pak_path, '/');
+		icon = Tiles_toolIcon(slash ? slash + 1 : pak_path);
+	}
+	if (!icon)
+		icon = ToolIcon_fileFor(pak_path);
+	return icon ? icon : TILE_UNKNOWN_TOOL_ICON;
 }

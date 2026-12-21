@@ -45,12 +45,7 @@ static const char* entryLogoFile(Entry* e, char* out, size_t size) {
 }
 
 const char* toolIconFile(Entry* e, const char* name) {
-	const char* icon = Tiles_toolIcon(name);
-	if (!icon) {
-		const char* slash = strrchr(e->path, '/');
-		icon = Tiles_toolIcon(slash ? slash + 1 : e->path);
-	}
-	return icon ? icon : TILE_UNKNOWN_TOOL_ICON;
+	return Tiles_toolIconFor(name, e->path);
 }
 
 // "N games" for a Consoles or Collections row ("" while unknown).
