@@ -41,6 +41,7 @@ typedef struct {
 	float exponent;				// the ladder's exponent from the rows below the line
 } MinBody;
 
+// top_row: the top row's height (0: dropped; the band then starts NX_EMPTY_ROW_EDGE_DP under screen top).
 // bottom_row: the bottom row's height (0: dropped; the band then ends NX_EMPTY_ROW_EDGE_DP over screen_h).
 void MinBody_compute(int screen_w, int screen_h, float px_per_dp, float name_dp, int top_row, int bottom_row,
 					 MinBody* out);

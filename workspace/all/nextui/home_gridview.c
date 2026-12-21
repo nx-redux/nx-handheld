@@ -262,7 +262,7 @@ typedef struct {
 static ListNameParts listNameParts(void) {
 	return (ListNameParts){
 		.name = CFG_getTitlePageName(TITLE_PAGE_GAMES),
-		.place = CFG_getTitlePageCount(TITLE_PAGE_GAMES) && GameList_gamesRoot(),
+		.place = CFG_getTitlePageCount(TITLE_PAGE_GAMES) && (GameList_gamesRoot() || !MenuTabs_topRowKept()),
 		.console = CFG_getTitleConsole() && GameList_allGamesList(),
 	};
 }
@@ -272,11 +272,11 @@ static bool toolsList(void) {
 	return GameList_lookTab() == MENU_TAB_TOOLS;
 }
 
-// The Tools tab's name line: the tool's name and, at the root (a pushed list's top row shows it), its place. No console.
+// The Tools tab's name line: the tool's name and, at the root or when the top row has no title, its place. No console.
 static ListNameParts toolsNameParts(void) {
 	return (ListNameParts){
 		.name = CFG_getTitlePageName(TITLE_PAGE_TOOLS),
-		.place = CFG_getTitlePageCount(TITLE_PAGE_TOOLS) && stack->count == 1,
+		.place = CFG_getTitlePageCount(TITLE_PAGE_TOOLS) && (stack->count == 1 || !MenuTabs_topRowKept()),
 	};
 }
 
@@ -332,6 +332,13 @@ static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 		return;
 	UIDevice dev = UIScale_deviceIndex(UI_DEVICE_NAME);
 	int line_top = (int)lroundf(pg->b.name_top), x = Home_edgePx();
+	bool in_top_row = pg->b.name_top < (float)barPx() - 0.5f;
+	int full_room = dst->w - 2 * x;
+	int top_room = MenuTabs_topRowRight(dst->w) - x;
+	if (top_room > full_room)
+		top_room = full_room;
+	if (top_room < 0)
+		top_room = 0;
 	GridNameSpec spec = {
 		.two_rows = pg->list || pg->b.reason_row > 0, // a list's head and tail (the Tools tab's second row 0 tall)
 		.head_px = (int)TextPx_for(TEXT_HOME_NAME, dev),
@@ -339,7 +346,8 @@ static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 		.row1_h = (int)lroundf(pg->b.name_row),
 		.row2_h = (int)lroundf(pg->b.reason_row),
 		.x = x,
-		.room = dst->w - 2 * x,
+		.room = in_top_row ? top_room : full_room,
+		.room2 = in_top_row ? full_room : 0,
 		.w = dst->w,
 		.h = (int)lroundf(pg->b.name_foot) - line_top,
 		.accent = cardBg(true),
@@ -418,9 +426,10 @@ void gridRender(SDL_Surface* dst, const GridPage* pg) {
 	bool scrolled = scroll > 0.5f;
 	int name_top = (int)lroundf(pg->b.name_top), name_foot = (int)lroundf(pg->b.name_foot);
 	int view_bottom = (int)lroundf(pg->b.view_bottom), fade = (int)lroundf(pg->b.fade);
+	int bar_h = barPx();
 	if (scrolled)
-		topRowSave(dst, name_top);
-	int clip_top = scrolled ? 0 : name_top; // at rest nothing reaches above the name line
+		topRowSave(dst, name_top > bar_h ? name_top : bar_h);
+	int clip_top = scrolled ? 0 : name_foot; // at rest nothing reaches above the name line
 	SDL_SetClipRect(dst, &(SDL_Rect){0, clip_top, dst->w, dst->h - clip_top});
 	bool ring_on = HomeGrid_ringShown(CFG_getUnselectedArt(), CFG_getGridRing());
 	int n = tileCount(pg), first = 0, last = n - 1;
@@ -462,21 +471,24 @@ static int list_sel = -1, list_prev = -1; // the focus and the tile the looks cr
 
 void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out) {
 	// by the settings alone, never the selection's facts, so a move never shifts the tiles
+	bool top_empty = !MenuTabs_topRowKept();
 	if (toolsList()) { // one row: the tool's name and place
 		ListNameParts show = toolsNameParts();
 		HomeGridFrame f = {dst->w, dst->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
-						   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, false, false, !show.name && !show.place};
+						   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, false, false, !show.name && !show.place, top_empty};
 		GameGrid_computeTools(&f, n, out);
 		return;
 	}
 	ListNameParts show = listNameParts();
 	bool games_tab = GameList_allGamesList();
-	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console,
-									CFG_getInfoTime(INFO_PAGE_GAMES) || CFG_getInfoDetails(INFO_PAGE_GAMES),
-									CFG_getInfoAch(INFO_PAGE_GAMES));
+	bool has_info = CFG_getInfoTime(INFO_PAGE_GAMES) || CFG_getInfoDetails(INFO_PAGE_GAMES);
+	bool has_row2 = show.console || has_info || CFG_getInfoAch(INFO_PAGE_GAMES);
+	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console, has_info,
+									CFG_getInfoAch(INFO_PAGE_GAMES)) ||
+				 show.place;
 	HomeGridFrame f = {dst->w, dst->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
-					   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, true, CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE,
-					   !shown};
+					   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, has_row2, CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE,
+					   !shown, top_empty};
 	GameGrid_compute(&f, n, out);
 }
 

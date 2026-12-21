@@ -2398,9 +2398,10 @@ static bool atRoot(void) {
 // These Lists carry no game info line: the pill names the selection.
 static ListBody frameBody(bool home_row) {
 	int screen_h = screen ? screen->h : FIXED_HEIGHT;
+	bool top_row = MenuTabs_topRowKept();
 	bool bottom_row = home_row ? bottomRowShown() : MenuTabs_bottomBar();
 	ListBody b;
-	ListBody_compute(screen_h, FIXED_SCALE * 30.0f / 42.0f, BAR_HEIGHT, bottom_row ? BAR_HEIGHT : 0, &b);
+	ListBody_compute(screen_h, FIXED_SCALE * 30.0f / 42.0f, top_row ? BAR_HEIGHT : 0, bottom_row ? BAR_HEIGHT : 0, &b);
 	return b;
 }
 
@@ -2930,10 +2931,14 @@ void GameList_bodyFades(SDL_Surface* screen, int top, int bottom, int fade, bool
 		bool top_edge = edge == 0;
 		if (!(top_edge ? above : below))
 			continue;
-		SDL_Surface* f = UI_smoothFadeSurface(screen->w, fade, 0.9f, top_edge);
+		// When the top row is dropped (top < BAR_HEIGHT), keep the top fade clear of the status icons on the right.
+		int fade_w = (top_edge && top < BAR_HEIGHT) ? MenuTabs_topRowRight(screen->w) : screen->w;
+		if (fade_w <= 0)
+			continue;
+		SDL_Surface* f = UI_smoothFadeSurface(fade_w, fade, 0.9f, top_edge);
 		if (!f)
 			continue;
-		SDL_Rect rect = {0, top_edge ? top : bottom - fade, screen->w, fade};
+		SDL_Rect rect = {0, top_edge ? top : bottom - fade, fade_w, fade};
 		SDL_Texture* tex = sprites ? PLAT_textureForSurface(f) : NULL;
 		if (tex) {
 			PLAT_spriteAdd(tex, NULL, &rect, 255, NULL);
@@ -3173,6 +3178,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			list_pill_target = -1; // back on a row, the pill snaps there instead of gliding in from where it was
 			ScrollText_clear(&list_scroll);
 		}
+		int status_limit = MenuTabs_topRowRight(screen->w);
 		if (list_show_entry_names && !no_sel) {
 			Entry* sel = list->entries->items[list->selected];
 			char* sel_name = sel->name;
@@ -3183,13 +3189,14 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			char sel_buf[sizeof(list_scroll.text)], sel_tag[64];
 			const char* sel_text =
 				listRowName(list, sel, sel_name, sel_unique, sel_buf, sizeof(sel_buf), sel_tag, sizeof(sel_tag));
-			int sel_avail = MAX(0, rows_end - row_pill_x);
+			int target_y = body.top + selected_row * row_h - scroll;
+			int sel_end = (framed && target_y + pill_off < BAR_HEIGHT && status_limit < rows_end) ? status_limit : rows_end;
+			int sel_avail = MAX(0, sel_end - row_pill_x);
 			char sel_trunc[256];
 			int sel_pill_w =
 				UI_calcListPillWidth(list_font, sel_text, sel_trunc, sel_avail,
 									 home_list ? Home_listTagWidth(list->selected)
 											   : searchTagWidth(list_font, sel_tag)); // the pill wraps name and tag
-			int target_y = body.top + selected_row * row_h - scroll;
 			// A page/list change (folder enter/exit, a tab switch: the `top` Directory's serial
 			// changes) snaps the pill to the new selection instead of gliding in
 			// from the previous list's row, which would briefly flash the old position.
@@ -3238,7 +3245,10 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			SDL_Rect prev_clip;
 			SDL_GetClipRect(screen, &prev_clip);
 			SDL_SetClipRect(screen, &pill_clip);
-			SDL_Rect pill = {row_pill_x, pill_y + pill_off, list_pill_anim.current_w, pill_h};
+			int pill_w = list_pill_anim.current_w;
+			if (framed && pill_y + pill_off < BAR_HEIGHT && row_pill_x + pill_w > status_limit)
+				pill_w = MAX(0, status_limit - row_pill_x);
+			SDL_Rect pill = {row_pill_x, pill_y + pill_off, pill_w, pill_h};
 			pill_sprite = row_sprites && UI_listItemBgSprites(&pill, &pill_clip);
 			if (!pill_sprite) {
 				UI_drawListItemBg(screen, &pill, true);
@@ -3270,7 +3280,9 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			char* entry_unique = entry->unique;
 			bool row_is_selected = (i == selected_row);
 
-			int available_width = MAX(0, rows_end - row_pill_x); // the pill's room, its text 14 dp in at each end
+			int y = body.top + i * row_h - scroll;
+			int row_end = (framed && y + pill_off < BAR_HEIGHT && status_limit < rows_end) ? status_limit : rows_end;
+			int available_width = MAX(0, row_end - row_pill_x); // the pill's room, its text 14 dp in at each end
 
 			// Prepare display text: prefer unique name, fall back to entry name
 			trimSortingMeta(&entry_name);
@@ -3279,8 +3291,6 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			char name_buf[sizeof(list_scroll.text)], row_tag[64];
 			const char* display_text =
 				listRowName(list, entry, entry_name, entry_unique, name_buf, sizeof(name_buf), row_tag, sizeof(row_tag));
-
-			int y = body.top + i * row_h - scroll;
 
 			if (list_show_entry_names) {
 				char truncated[256];

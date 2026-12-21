@@ -203,6 +203,34 @@ static void empty_and_clamp(void) {
 	assert(g.n == HOMEGRID_MAX && g.rows == 11); // three games a row
 }
 
+static void top_row_empty(void) {
+	// Brick (two-line): row 1 centred in the 84 px top bar, row 2 directly under it, tiles move up
+	HomeGridFrame f = BRICK;
+	f.top_row_empty = true;
+	HomeGrid g;
+	HomeGrid_compute(&f, ITEMS6, 6, &g);
+	assert(near(g.name_top, (84.0f - g.name_row) / 2.0f));
+	assert(near(g.name_foot, g.name_top + g.name_row + g.reason_row + HOMEGRID_NAME_PAD_DP * f.px_per_dp));
+	assert(g.name_foot > 84.0f && g.name_foot < 120.0f);
+	assert(near(g.top, g.name_foot + HOMEGRID_NAME_GAP_DP * f.px_per_dp));
+
+	// Smart Pro S (one-line): row 1 centred in the 63 px top bar, name_foot clamped to top_row so tiles clear icons
+	f = SMART_PRO_S;
+	f.top_row_empty = true;
+	HomeGrid_compute(&f, ITEMS6, 6, &g);
+	assert(near(g.name_top, (63.0f - g.name_row) / 2.0f));
+	assert(near(g.reason_row, 0));
+	assert(near(g.name_foot, 63.0f));
+	assert(near(g.top, 63.0f + HOMEGRID_NAME_GAP_DP * f.px_per_dp));
+
+	// no_name with top_row_empty: name_foot stays at top_row so tiles still clear the status icons
+	f = BRICK;
+	f.no_name = true;
+	f.top_row_empty = true;
+	HomeGrid_compute(&f, ITEMS6, 6, &g);
+	assert(near(g.name_top, 84.0f) && near(g.name_foot, 84.0f) && near(g.name_row, 0));
+}
+
 int main(void) {
 	brick_units();
 	brick_pack();
@@ -214,6 +242,7 @@ int main(void) {
 	nearest();
 	looks();
 	empty_and_clamp();
+	top_row_empty();
 	printf("test_home_grid: ok\n");
 	return 0;
 }

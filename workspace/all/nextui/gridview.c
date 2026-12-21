@@ -121,16 +121,24 @@ static bool tabHeader(void) {
 	return tabHeaderParts(NULL, NULL);
 }
 
-// The header's line (px): y of the name and count under the top bar, returning the body's top below it (or the bar's
-// bottom when no header shows).
+// The header's line (px): y of the name and count (in the top row when tabs/title are hidden, else under it),
+// returning the body's top below it (or the bar's bottom when no header shows below the bar).
 static int headerLayout(int* line_y) {
 	int bar = barPx();
-	if (line_y)
-		*line_y = bar;
-	if (!tabHeader())
+	if (!tabHeader()) {
+		if (line_y)
+			*line_y = bar;
 		return bar;
+	}
 	TTF_Font* f = UI_pageTitleFont();
 	int fh = f ? TTF_FontHeight(f) : 0;
+	if (!MenuTabs_topRowKept()) {
+		if (line_y)
+			*line_y = (bar - fh) / 2;
+		return bar;
+	}
+	if (line_y)
+		*line_y = bar;
 	int bottom = bar + fh + NX_DP(HEADER_GAP_DP);
 	return bottom > bar ? bottom : bar;
 }
@@ -143,7 +151,12 @@ static void drawHeader(SDL_Surface* screen, int sel) {
 	Entry* e = top->entries->items[sel];
 	int line_y;
 	headerLayout(&line_y);
-	int x = NX_DP(NX_MENU_GUTTER_DP), max_w = screen->w - 2 * x;
+	int x = NX_DP(NX_MENU_GUTTER_DP);
+	int max_w = !MenuTabs_topRowKept() ? MenuTabs_topRowRight(screen->w) - x : screen->w - 2 * x;
+	if (max_w > screen->w - 2 * x)
+		max_w = screen->w - 2 * x;
+	if (max_w <= 0)
+		return;
 	SDL_Rect clip;
 	SDL_GetClipRect(screen, &clip);
 	SDL_SetClipRect(screen, NULL);

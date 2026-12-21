@@ -194,13 +194,33 @@ static SDL_Surface* cropBelowMenuBar(SDL_Surface* src, int bar_h) {
 	return out;
 }
 
+// Crop a sub-rectangle of a captured surface (for the fixed status strip on horizontal slides when the page owns the
+// top-left, or the top bar on vertical slides). Caller frees the returned surface.
+static SDL_Surface* cropSurfaceRect(SDL_Surface* src, SDL_Rect r) {
+	if (!src || r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > src->w || r.y + r.h > src->h)
+		return NULL;
+	SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, r.w, r.h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!out)
+		return NULL;
+	SDL_BlendMode prev;
+	SDL_GetSurfaceBlendMode(src, &prev);
+	SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
+	SDL_BlitSurface(src, &r, out, NULL);
+	SDL_SetSurfaceBlendMode(src, prev);
+	SDL_SetSurfaceBlendMode(out, SDL_BLENDMODE_NONE);
+	return out;
+}
+
 // A pushed list's top-bar title: a console's game list name follows Games > PAGE TITLE: Console, any other pushed
 // list's name follows Top row > Tab name; the selection's place ("  3 / 15") follows Games > PAGE TITLE: Count (or
 // Tools > PAGE TITLE: Count for a pushed Tools tab; none for pushed Consoles/Collections). Both hidden leave "" (no
-// title).
+// title). When the top-row name is hidden on a Grid page (GridView_homeGrid), the Grid's name line moves into the top
+// row and carries the count itself.
 static const char* listTitle(char* out, size_t size, char* count, size_t count_size) {
 	bool show_name = false, show_count = false;
 	MenuTabs_pushedTitleFlags(top ? top->path : NULL, &show_name, &show_count);
+	if (!show_name && GridView_homeGrid())
+		show_count = false;
 	char* name = top->name;
 	trimSortingMeta(&name);
 	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count, show_name,
@@ -584,11 +604,11 @@ int main(int argc, char* argv[]) {
 					menu_title = MenuTabs_label(cur_tab); // one tab, or Tabs hidden: its name in the row's place
 					if (show_count)
 						snprintf(list_count, sizeof(list_count), "  %d / %d", top->selected + 1, top->entries->count);
-				} else if (show_count) {
+				} else if (show_count && !GridView_homeGrid()) {
 					snprintf(list_title, sizeof(list_title), "%d / %d", top->selected + 1, top->entries->count);
 					menu_title = list_title;
 				} else {
-					menu_title = NULL; // clean top row: status icons alone
+					menu_title = NULL; // clean top row: status icons alone (Grid moves its name line here)
 				}
 			} else
 				menu_title = NULL; // the root: the tab row takes the title's place
@@ -647,10 +667,12 @@ int main(int argc, char* argv[]) {
 				}
 				ow = UI_renderMenuBarAt(screen, menu_title, list_count[0] ? list_count : NULL, title_font, title_x, false,
 										over_art);
+				MenuTabs_setStatusWidth(ow);
 				if (currentScreen == SCREEN_GAMELIST && stack->count == 1)
 					MenuTabs_renderRow(screen, ow); // before the capture below: a slide back to a root keeps the tabs
 			} else {
 				ow = UI_renderMenuBar(screen, menu_title);
+				MenuTabs_setStatusWidth(ow);
 			}
 
 			// capture menu bar for fixed overlay during animation
@@ -686,7 +708,8 @@ int main(int argc, char* argv[]) {
 					}
 					GFX_clearLayers(LAYER_TRANSITION);
 					GFX_clearLayers(LAYER_THUMBNAIL);
-					if (menuBarSurface)
+					bool top_owned_by_page = lastScreen == SCREEN_GAMELIST && !MenuTabs_topRowKept();
+					if (menuBarSurface && !top_owned_by_page)
 						GFX_drawOnLayer(menuBarSurface, 0, 0, screen->w,
 										menuBarSurface->h, 1.0f, 0, LAYER_OVERLAY);
 					GFX_flipHidden();
@@ -695,11 +718,31 @@ int main(int argc, char* argv[]) {
 						SDL_SetSurfaceBlendMode(tmpNewScreen, SDL_BLENDMODE_BLEND);
 						GFX_clearLayers(LAYER_THUMBNAIL);
 						// The captured page already holds the list's info lines (LAYER_OVERLAY); keep
-						// only the fixed menu bar on that layer while the pages slide.
+						// only the fixed menu bar on that layer while the pages slide. When the page
+						// owns the top-left (no tabs/title), horizontal slides pin only the right-side
+						// status icons so the page's top-left title/row slides with it.
 						GFX_clearLayers(LAYER_OVERLAY);
-						if (menuBarSurface)
+						SDL_Surface* slideOverlay = NULL;
+						if (top_owned_by_page && (animationdirection == SLIDE_LEFT || animationdirection == SLIDE_RIGHT)) {
+							int sx = MenuTabs_topRowRight(screen->w);
+							if (menuBarSurface && sx < menuBarSurface->w) {
+								slideOverlay = cropSurfaceRect(menuBarSurface,
+															   (SDL_Rect){sx, 0, menuBarSurface->w - sx, menuBarSurface->h});
+								if (slideOverlay)
+									GFX_drawOnLayer(slideOverlay, sx, 0, slideOverlay->w, slideOverlay->h, 1.0f, 0,
+													LAYER_OVERLAY);
+							}
+						} else if (top_owned_by_page &&
+								   (animationdirection == SLIDE_UP || animationdirection == SLIDE_DOWN)) {
+							int bh = UI_menuBarHeight();
+							slideOverlay = cropSurfaceRect(tmpNewScreen, (SDL_Rect){0, 0, tmpNewScreen->w, bh});
+							if (slideOverlay)
+								GFX_drawOnLayer(slideOverlay, 0, 0, slideOverlay->w, slideOverlay->h, 1.0f, 0,
+												LAYER_OVERLAY);
+						} else if (menuBarSurface) {
 							GFX_drawOnLayer(menuBarSurface, 0, 0, screen->w,
 											menuBarSurface->h, 1.0f, 0, LAYER_OVERLAY);
+						}
 						if (animationdirection == SLIDE_LEFT)
 							GFX_animateSlidePages(
 								tmpOldScreen, 0, 0, 0 - FIXED_WIDTH, 0,
@@ -748,6 +791,8 @@ int main(int argc, char* argv[]) {
 						}
 						GFX_clearLayers(LAYER_THUMBNAIL);
 						GFX_clearLayers(LAYER_OVERLAY);
+						if (slideOverlay)
+							SDL_FreeSurface(slideOverlay);
 						// the slide is over: the list's info lines go back on their layer
 						if (lastScreen == SCREEN_GAMELIST)
 							GameList_renderInfoLayer();

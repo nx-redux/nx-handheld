@@ -299,6 +299,15 @@ static void tools(void) {
 	step_is(&g, 3, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_NEXT, 3);
 	step_is(&g, 3, HOME_DIR_DOWN, GAMEGRID_ENDS_TAB, true, GAMEGRID_MOVED, 6);
 	assert(GameGrid_scrollFor(&g, 6) == 0);
+	// Tools Grid with empty top row: tool name centres in the top bar (84 px), name_foot stays at 84 px, grid centres higher
+	HomeGridFrame tf = BRICK_TOOLS;
+	tf.top_row_empty = true;
+	tf.bottom_row = 0;
+	GameGrid_computeTools(&tf, 14, &g);
+	assert(near(g.b.name_top, (84.0f - g.b.name_row) / 2.0f));
+	assert(near(g.b.name_foot, 84.0f) && near(g.b.view_top, 84.0f));
+	assert(g.across == 5 && g.rows == 3 && near(g.scroll_end, 0));
+	assert(g.b.top > 84.0f + HOMEGRID_NAME_GAP_DP * tf.px_per_dp);
 }
 
 static void name_shown(void) {

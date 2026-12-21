@@ -21,8 +21,9 @@ static int px(float dp, float px_per_dp) {
 void MinBody_compute(int screen_w, int screen_h, float px_per_dp, float name_dp, int top_row, int bottom_row,
 					 MinBody* out) {
 	MinBody b;
-	b.top = top_row;
-	b.bottom = bottom_row > 0 ? screen_h - bottom_row : screen_h - px(NX_EMPTY_ROW_EDGE_DP, px_per_dp);
+	int empty_edge = px(NX_EMPTY_ROW_EDGE_DP, px_per_dp);
+	b.top = top_row > 0 ? top_row : empty_edge;
+	b.bottom = bottom_row > 0 ? screen_h - bottom_row : screen_h - empty_edge;
 	b.x = px(NX_EDGE_DP, px_per_dp);
 	// narrower by the grow, so the selected name grown from its left still ends on the side margin
 	b.row_w = (int)((screen_w - 2 * b.x) / MINBODY_GROW);

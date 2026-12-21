@@ -22,6 +22,8 @@ static void compute(void) {
 	assert(b.pitch == 77 && b.pill_h == 65 && b.rows == 7 && b.fade == 43);
 	ListBody_compute(768, BRICK_PPD, 84, 0, &b); // no bottom row: the body ends 12 dp over the screen's bottom
 	assert(b.top == 84 && b.bottom == 742 && b.view == 658 && b.rows == 8);
+	ListBody_compute(768, BRICK_PPD, 0, 0, &b); // no top or bottom row: 12 dp from both edges
+	assert(b.top == 26 && b.bottom == 742 && b.view == 716 && b.rows == 9);
 
 	ListBody_compute(768, BP_PPD, 70, 70, &b);
 	assert(b.top == 70 && b.bottom == 698 && b.view == 628);

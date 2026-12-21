@@ -16,6 +16,7 @@
 
 #include "content.h"
 #include "gamelist.h"
+#include "gridview.h"
 #include "home.h"
 #include "launcher.h"
 #include "list_window.h"
@@ -670,17 +671,42 @@ void MenuTabs_pushedTitleFlags(const char* path, bool* show_name, bool* show_cou
 									  : CFG_getTitlePageCount(TITLE_PAGE_GAMES);
 }
 
+static int status_w = 0;
+
+void MenuTabs_setStatusWidth(int ow) {
+	status_w = ow > 0 ? ow : 0;
+}
+
+int MenuTabs_statusWidth(void) {
+	return status_w;
+}
+
+int MenuTabs_topRowRight(int screen_w) {
+	int limit = screen_w - Home_edgePx() - status_w - NX_DP(8);
+	if (limit < 0)
+		return 0;
+	if (limit > screen_w)
+		return screen_w;
+	return limit;
+}
+
 bool MenuTabs_topRowKept(void) {
 	if (stack && stack->count == 1) {
 		if (MenuTabs_rowShown() || CFG_getTabName())
 			return true;
+		if (GridView_homeGrid())
+			return false;
 		MenuTabId cur = MenuTabs_current();
 		return (cur == MENU_TAB_GAMES && CFG_getTitlePageCount(TITLE_PAGE_GAMES)) ||
 			   (cur == MENU_TAB_TOOLS && CFG_getTitlePageCount(TITLE_PAGE_TOOLS));
 	}
 	bool show_name = false, show_count = false;
 	MenuTabs_pushedTitleFlags(top ? top->path : NULL, &show_name, &show_count);
-	return show_name || show_count;
+	if (show_name)
+		return true;
+	if (GridView_homeGrid())
+		return false;
+	return show_count;
 }
 
 void MenuTabs_renderRow(SDL_Surface* screen, int ow) {

@@ -21,8 +21,9 @@ static int clampi(int v, int lo, int hi) {
 
 void ListBody_compute(int screen_h, float px_per_dp, int top_row, int bottom_row, ListBody* out) {
 	ListBody b;
-	b.top = top_row;
-	b.bottom = bottom_row > 0 ? screen_h - bottom_row : screen_h - (int)(LISTBODY_EMPTY_EDGE_DP * px_per_dp + 0.5f);
+	int empty_edge = (int)(LISTBODY_EMPTY_EDGE_DP * px_per_dp + 0.5f);
+	b.top = top_row > 0 ? top_row : empty_edge;
+	b.bottom = bottom_row > 0 ? screen_h - bottom_row : screen_h - empty_edge;
 	b.view = b.bottom - b.top;
 	b.pitch = (int)(LISTBODY_PITCH_DP * px_per_dp + 0.5f);
 	b.pill_h = (int)(b.pitch * LISTBODY_PILL_SHARE + 0.5f);

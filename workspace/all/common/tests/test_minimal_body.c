@@ -30,6 +30,9 @@ static void compute(void) {
 	MinBody_compute(1024, 768, BRICK_PPD, 30, 84, 0, &b); // no bottom row: the band ends 12 dp over the screen's bottom
 	assert(b.top == 84 && b.bottom == 742);
 	assert(near(b.line, 301.14f) && near(b.reach_down, 475.36f) && near(b.exponent, 1.59732f));
+	MinBody_compute(1024, 768, BRICK_PPD, 30, 0, 0, &b); // no top or bottom row: 12 dp from both edges
+	assert(b.top == 26 && b.bottom == 742);
+	assert(near(b.line, 26 + 0.33f * (742 - 26)));
 
 	MinBody_compute(1024, 768, BP_PPD, 38, 70, 70, &b);
 	assert(b.top == 70 && b.bottom == 698 && b.x == 36 && b.row_w == 915);
