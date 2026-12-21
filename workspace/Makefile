@@ -36,6 +36,7 @@ endif
 	cd ./all/gametime/ && make
 	cd ./all/syncsettings/ && make
 	cd ./all/taskset/ && make
+	cd ./all/nxglibc/ && make
 	cd ./all/nextval/ && make
 	cd ./all/settings/ && make
 ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
@@ -83,6 +84,7 @@ clean:
 	cd ./$(PLATFORM)/sleepmon && make clean
 	cd ./all/syncsettings/ && make cleans
 	cd ./all/taskset/ && make clean
+	cd ./all/nxglibc/ && make clean
 	cd ./all/show2/ && make clean
 ifeq ($(PLATFORM), tg5040)
 	cd ./$(PLATFORM)/rfkill && make clean
