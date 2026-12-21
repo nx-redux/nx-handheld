@@ -443,9 +443,13 @@ static inline void SaveSettings(void) {
 ///////// Getters exposed in public API
 
 int GetBrightness(void) { // 0-10
+	if (settings->fn_mode && GetFnBrightness() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnBrightness();
 	return settings->brightness;
 }
 int GetColortemp(void) { // 0-10
+	if (settings->fn_mode && GetFnColortemp() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnColortemp();
 	return settings->colortemperature;
 }
 int GetVolume(void) { // 0-20
@@ -520,12 +524,18 @@ void SetRumbleStrength(int level) {
 	SaveSettings();
 }
 int GetContrast(void) {
+	if (settings->fn_mode && GetFnContrast() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnContrast();
 	return settings->contrast;
 }
 int GetSaturation(void) {
+	if (settings->fn_mode && GetFnSaturation() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnSaturation();
 	return settings->saturation;
 }
 int GetExposure(void) {
+	if (settings->fn_mode && GetFnExposure() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnExposure();
 	return settings->exposure;
 }
 int GetFnBrightness(void) {
@@ -586,11 +596,15 @@ int GetFanSpeed(void) {
 ///////// Setters exposed in public API
 
 void SetBrightness(int value) {
+	if (settings->fn_mode && GetFnBrightness() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawBrightness(scaleBrightness(GetFnBrightness()));
 	SetRawBrightness(scaleBrightness(value));
 	settings->brightness = value;
 	SaveSettings();
 }
 void SetColortemp(int value) {
+	if (settings->fn_mode && GetFnColortemp() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawColortemp(scaleColortemp(GetFnColortemp()));
 	SetRawColortemp(scaleColortemp(value));
 	settings->colortemperature = value;
 	SaveSettings();
@@ -656,16 +670,22 @@ void SetSpeakerMute(int value) {
 	SetRawVolume(scaleVolume(GetVolume()));
 }
 void SetContrast(int value) {
+	if (settings->fn_mode && GetFnContrast() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawContrast(scaleContrast(GetFnContrast()));
 	SetRawContrast(scaleContrast(value));
 	settings->contrast = value;
 	SaveSettings();
 }
 void SetSaturation(int value) {
+	if (settings->fn_mode && GetFnSaturation() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawSaturation(scaleSaturation(GetFnSaturation()));
 	SetRawSaturation(scaleSaturation(value));
 	settings->saturation = value;
 	SaveSettings();
 }
 void SetExposure(int value) {
+	if (settings->fn_mode && GetFnExposure() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawExposure(scaleExposure(GetFnExposure()));
 	SetRawExposure(scaleExposure(value));
 	settings->exposure = value;
 	SaveSettings();
