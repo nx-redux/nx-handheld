@@ -110,14 +110,22 @@ jobs:
           for f in $(find workspace/all/cores/${{ matrix.core }} -type f 2>/dev/null | sort); do
             FILES="$FILES $f"
           done
-          # - the shared lockstep link code gpSP and mGBA compile in
+          # - first-party code and build files another core's directory holds
+          #   but this core compiles in or builds with (must match the
+          #   cores Makefiles' _MAKE/_DEPS), or a change there would hit a
+          #   stale cached core
+          SHARED=""
           case "${{ matrix.core }}" in
-            gpsp|mgba)
-              for f in $(find workspace/all/cores/sio_lockstep -type f 2>/dev/null | sort); do
-                FILES="$FILES $f"
-              done
-              ;;
+            gpsp) SHARED="workspace/all/cores/sio_lockstep" ;;
+            mgba) SHARED="workspace/all/cores/sio_lockstep workspace/all/cores/gba_wifi_link workspace/all/cores/flycast/toolchain-aarch64.cmake" ;;
+            ppsspp) SHARED="workspace/all/cores/flycast/toolchain-aarch64.cmake" ;;
           esac
+          # (guarded: find with no path searches the current directory)
+          if [ -n "$SHARED" ]; then
+            for f in $(find $SHARED -type f | sort); do
+              FILES="$FILES $f"
+            done
+          fi
           HASH=$(cat $FILES | sha256sum | cut -d' ' -f1)
           echo "hash=$HASH" >> $GITHUB_OUTPUT
 

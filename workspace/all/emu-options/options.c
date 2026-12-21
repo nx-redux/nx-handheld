@@ -266,11 +266,17 @@ static int run_picker(int argc, char** argv, const char** out_path) {
 // Editing
 //////////////////////////////////
 
-// Per-game mode: back to the device-global value. Global mode: back to the
-// schema default (the same primitive the in-game overlay's reset row uses).
+static bool minarch_mode;
+
+// Per-game mode: back to the console value. Global mode: back to the default;
+// for minarch that is the pak's tuning, reached by taking the keys out of the
+// user's console file rather than writing values over it.
 static void reset_section(int s, bool per_game) {
 	if (!per_game) {
-		emu_ovl_cfg_reset_section_to_defaults(&cfg.sections[s]);
+		if (minarch_mode)
+			opts_minarch_reset_section(&cfg, &mst, s);
+		else
+			emu_ovl_cfg_reset_section_to_defaults(&cfg.sections[s]);
 		return;
 	}
 	for (int i = 0; i < cfg.sections[s].item_count; i++)
@@ -707,6 +713,7 @@ int main(int argc, char* argv[]) {
 			// per-game markers, counts and resets below are the exact same
 			// machinery the --override path uses.
 			bool per_game = (minarch_game != NULL);
+			minarch_mode = true;
 			run_editor(game_name ? game_name : "Emulator Settings", per_game);
 			if (opts_minarch_save(&cfg, &mst, &st) < 0) {
 				fprintf(stderr, "options: failed to save minarch config\n");

@@ -122,6 +122,8 @@ bool ROM_findScreenshot(const char* rom_path, char* out, size_t out_size);
 // Existence-checked lookup for a specific .media/<variant>/ picture (e.g. "square", "landscape",
 // "portrait", "hero", "boxart2d"), including a folder game's disc beside its folder.
 bool ROM_findArtVariant(const char* rom_path, const char* variant, char* out, size_t out_size);
+// A small thumbnail's picture (the tools' game rows): .media/square/ -> .media/boxart2d/ -> ROM_findScreenshot().
+bool ROM_findThumbArt(const char* rom_path, char* out, size_t out_size);
 // Full-screen background picture: .media/hero/ -> .media/landscape/ -> ROM_findScreenshot().
 bool ROM_findBackgroundArt(const char* rom_path, char* out, size_t out_size);
 // Game info JSON path (.media/info/<base>.json), including a folder game's disc beside its folder.

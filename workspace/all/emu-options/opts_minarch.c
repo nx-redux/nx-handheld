@@ -412,6 +412,10 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 	apply_values(cfg, system_content, base);
 	apply_values(cfg, base_default_content, base);
 	apply_values(cfg, default_content, base);
+	// "Reset to default" stages default_value: it has to be the pak's tuning, not the core's own default
+	for (int s = 0; s < cfg->section_count; s++)
+		for (int i = 0; i < cfg->sections[s].item_count; i++)
+			cfg->sections[s].items[i].default_value = base[s][i];
 
 	memcpy(st->console_value, base, sizeof(st->console_value));
 	apply_values(cfg, st->console_content, st->console_value);
@@ -450,26 +454,33 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 	return 0;
 }
 
-// Minimal-diff rewrite of the console file: only keys whose staged value
-// moved off the loaded effective value are touched (first occurrence
-// replaced, later duplicates of a CHANGED key dropped — minarch reads the
-// first match, a stale second line would win on the next plain-text edit);
-// everything else is byte-for-byte. Missing changed keys are appended,
-// newline-guarded. No change at all -> the file is never opened.
+static bool is_blank(const char* s) {
+	for (; *s; s++)
+		if (!isspace((unsigned char)*s))
+			return false;
+	return true;
+}
+
+// Minimal-diff rewrite of the console file: keys whose staged value moved off
+// the loaded effective value are rewritten (first occurrence replaced, later
+// duplicates of a CHANGED key dropped — minarch reads the first match, a stale
+// second line would win on the next plain-text edit); keys reset to default
+// lose every line, so the pak's default.cfg decides again, including after a
+// pak update. Everything else is byte-for-byte. Missing changed keys are
+// appended, newline-guarded. A file left with nothing in it is removed, and an
+// unchanged result is never written.
 static int write_global(EmuOvlConfig* cfg, OptsMinarchState* st) {
 	bool changed[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS] = {{false}};
-	bool any = false;
+	bool dropped[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS] = {{false}};
 	for (int s = 0; s < cfg->section_count; s++) {
 		for (int i = 0; i < cfg->sections[s].item_count; i++) {
 			EmuOvlItem* item = &cfg->sections[s].items[i];
-			if (item->staged_value != item->current_value) {
+			if (st->cleared[s][i] && item->staged_value == item->default_value)
+				dropped[s][i] = true;
+			else if (item->staged_value != item->current_value)
 				changed[s][i] = true;
-				any = true;
-			}
 		}
 	}
-	if (!any)
-		return 0;
 
 	char* out_buf = NULL;
 	size_t out_len = 0;
@@ -479,7 +490,8 @@ static int write_global(EmuOvlConfig* cfg, OptsMinarchState* st) {
 
 	bool emitted[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS] = {{false}};
 	bool ends_nl = true;
-	const char* cursor = st->console_content ? st->console_content : "";
+	const char* original = st->console_content ? st->console_content : "";
+	const char* cursor = original;
 	char buf[LINE_MAX_LEN];
 	while (*cursor) {
 		size_t raw_len = peek_line(cursor, buf, sizeof(buf));
@@ -487,8 +499,8 @@ static int write_global(EmuOvlConfig* cfg, OptsMinarchState* st) {
 		bool lock;
 		int s, i;
 		if (parse_cfg_line(buf, &key, &val, &lock) && !lock &&
-			find_schema_item(cfg, key, &s, &i) && changed[s][i]) {
-			if (!emitted[s][i]) {
+			find_schema_item(cfg, key, &s, &i) && (changed[s][i] || dropped[s][i])) {
+			if (changed[s][i] && !emitted[s][i]) {
 				EmuOvlItem* item = &cfg->sections[s].items[i];
 				char value[64];
 				fprintf(out, "%s = %s\n", item->key, emu_ovl_cfg_value_str(item, item->staged_value, value, sizeof(value)));
@@ -518,7 +530,13 @@ static int write_global(EmuOvlConfig* cfg, OptsMinarchState* st) {
 		free(out_buf);
 		return -1;
 	}
-	int ret = write_atomic(st->console_path, out_buf);
+	int ret = 0;
+	if (strcmp(out_buf, original) != 0) {
+		if (!is_blank(out_buf))
+			ret = write_atomic(st->console_path, out_buf);
+		else if (unlink(st->console_path) == 0)
+			sync();
+	}
 	free(out_buf);
 	return ret;
 }
@@ -552,6 +570,15 @@ static int write_pergame(EmuOvlConfig* cfg, OptsMinarchState* st) {
 	free(candidate);
 	free(reference);
 	return ret;
+}
+
+void opts_minarch_reset_section(EmuOvlConfig* cfg, OptsMinarchState* st, int s) {
+	if (!cfg || !st || s < 0 || s >= cfg->section_count)
+		return;
+	for (int i = 0; i < cfg->sections[s].item_count; i++) {
+		cfg->sections[s].items[i].staged_value = cfg->sections[s].items[i].default_value;
+		st->cleared[s][i] = true;
+	}
 }
 
 int opts_minarch_save(EmuOvlConfig* cfg, OptsMinarchState* st, const OptsOverrideState* ost) {

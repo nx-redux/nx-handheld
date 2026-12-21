@@ -204,6 +204,22 @@ static void test_output_bound(void) {
 	CHECK(all_equal(small + 1024 + 400, 16, 0xEE));
 }
 
+static void test_in_place(void) {
+	// The stream thread demuxes a segment into its own buffer; with the PID
+	// known from an earlier segment, output and input overlap from packet one
+	ts_len = 0;
+	put_pes_start(0x61, -1); // 170 bytes
+	for (int i = 0; i < 20; i++)
+		put_pes_cont((uint8_t)(0x70 + i));
+	int pid = AUDIO_PID;
+	bool detected = true;
+	int n = radio_hls_demux_ts(ts, ts_len, ts, sizeof(ts), &pid, &detected);
+	CHECK(n == 170 + 20 * 184);
+	CHECK(all_equal(ts, 170, 0x61));
+	for (int i = 0; i < 20; i++)
+		CHECK(all_equal(ts + 170 + i * 184, 184, (uint8_t)(0x70 + i)));
+}
+
 static void check_resolve(const char* base, const char* rel, const char* want) {
 	char result[256];
 	radio_hls_resolve_url(base, rel, result, sizeof(result));
@@ -250,6 +266,7 @@ int main(void) {
 	test_resync_and_truncated_tail();
 	test_bad_adaptation_length_stops();
 	test_output_bound();
+	test_in_place();
 	test_urls();
 	if (failures) {
 		fprintf(stderr, "test_radio_hls_ts: %d failure(s)\n", failures);

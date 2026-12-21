@@ -1,7 +1,9 @@
 #include "music_client.h"
 #include "music_service_client.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -22,6 +24,15 @@
  * open, then SDL audio, radio and podcast init) under the Music Player pak's
  * CPU cap. Give it a wall-clock deadline, not an attempt count. */
 #define MUSIC_CLIENT_INIT_TIMEOUT_MS 5000
+/* The owner serves requests from the same loop that changes tracks and reopens
+ * the PCM after a sink change (device close, SDL audio re-init, open, up to 1 s
+ * of prebuffer), so a snapshot can miss its 100 ms budget while playback goes
+ * on. Keep the last snapshot over such a stall, or every screen that follows
+ * the owner reads "stopped" and closes. An owner silent for longer than this
+ * is treated as gone. */
+#ifndef MUSIC_CLIENT_BUSY_GRACE_MS
+#define MUSIC_CLIENT_BUSY_GRACE_MS 3000
+#endif
 
 static int client_fd = -1;
 static MusicSnapshotWire current_snapshot;
@@ -29,6 +40,7 @@ static char current_error[MUSIC_SERVICE_MAX_ERROR];
 static char owner_path[MUSIC_SERVICE_MAX_PATH];
 static int64_t next_reconnect_ms;
 static int64_t last_poll_ms; /* 0 = poll on the next update */
+static int64_t last_answer_ms;
 #define MUSIC_CLIENT_SPAWN_BACKOFF_MIN_MS 1000
 #define MUSIC_CLIENT_SPAWN_BACKOFF_MAX_MS 30000
 static int64_t next_spawn_ms;
@@ -47,12 +59,25 @@ static void clear_snapshot(void) {
 	current_error[0] = '\0';
 }
 
-static void detach(void) {
+static void detach_keeping(bool keep_snapshot) {
 	if (client_fd >= 0)
 		MusicService_disconnect(client_fd);
 	client_fd = -1;
-	clear_snapshot();
+	if (!keep_snapshot)
+		clear_snapshot();
 	next_reconnect_ms = monotonic_ms() + MUSIC_CLIENT_RECONNECT_INTERVAL_MS;
+}
+
+static void detach(void) {
+	detach_keeping(false);
+}
+
+// A peer that closed or reset the socket is gone; one that has not answered yet
+// still holds it open.
+static bool owner_holds_socket(int fd) {
+	char byte;
+	ssize_t n = recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+	return n > 0 || (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR));
 }
 
 static void close_inherited_fds(void) {
@@ -120,6 +145,7 @@ static bool attach(bool allow_start) {
 		return true;
 	}
 	next_reconnect_ms = now + MUSIC_CLIENT_RECONNECT_INTERVAL_MS;
+	clear_snapshot();
 	/* Respawn a crashed owner with exponential backoff rather than every reconnect
 	 * tick forever. The owner lock stays the singleton guard. The first failed
 	 * connect still spawns immediately (MusicClient_init's retry loop relies on
@@ -140,9 +166,13 @@ static int request(uint16_t command, const void* payload, size_t length, int tim
 	MusicResponseWire response;
 	int status = MusicService_request(client_fd, command, payload, length, &response, timeout_ms);
 	if (status == MUSIC_SERVICE_TRANSPORT_ERROR) {
-		detach();
+		/* Drop the socket either way: a reply that lands after the timeout
+		 * would otherwise be read as the answer to the next request. */
+		detach_keeping(owner_holds_socket(client_fd) &&
+					   monotonic_ms() - last_answer_ms < MUSIC_CLIENT_BUSY_GRACE_MS);
 		return status;
 	}
+	last_answer_ms = monotonic_ms();
 	/* An application rejection is a valid response from the owner. Keep the
 	 * connection and publish its current state; only transport failure detaches. */
 	current_snapshot = response.snapshot;

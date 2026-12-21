@@ -22,6 +22,7 @@
 #include "defines.h"
 #include "spk_guard.h"
 #include "audiomon_parse.h"
+#include "audiomon_route.h"
 #include "settings_kv.h"
 
 #define AUDIO_FILE USERDATA_PATH "/.asoundrc"
@@ -38,10 +39,9 @@ static volatile sig_atomic_t running = 1;
 // Forward declaration for use in publish functions
 static void audiomon_log(const char* msg);
 
-// Track current USB card number for disconnect verification
+// Connected external sinks, kept while another one is routed so a disconnect
+// can fall back to the one still present. Empty = not connected.
 static char current_usb_card[16] = "";
-
-// Track current BT device for sink-state publishing
 static char current_bt_mac[18] = "";
 static volatile sig_atomic_t republish_requested = 0;
 static volatile sig_atomic_t game_volume_requested = 0;
@@ -56,9 +56,7 @@ static int logged_game_volume_error = -1;
 
 // Mirrors what write_audio_file()/clear_audio_file() last routed —
 // publish must reflect actual routing, which is last-event-wins.
-enum { ROUTED_DEFAULT,
-	   ROUTED_BLUETOOTH,
-	   ROUTED_USB } current_route = ROUTED_DEFAULT;
+static enum AudiomonRoute current_route = ROUTED_DEFAULT;
 
 // Sink state published for apps/scripts (see DEV docs: sink=, rates=, card=)
 #define SINK_STATE_FILE "/tmp/nx_audio_sink"
@@ -540,6 +538,72 @@ static void clear_audio_file(void) {
 	}
 }
 
+static void route_to_speaker(void) {
+	clear_audio_file();
+	write_default_audio_file();
+	current_route = ROUTED_DEFAULT;
+	publish_sink_state();
+	SetAudioSink(AUDIO_SINK_DEFAULT);
+}
+
+static void route_to_bluetooth(void) {
+	write_audio_file(current_bt_mac, DEVICE_BLUETOOTH);
+	current_route = ROUTED_BLUETOOTH;
+	publish_sink_state();
+	SetAudioSink(AUDIO_SINK_BLUETOOTH);
+
+	// Set BT A2DP mixer to max for software volume control
+	system("amixer scontrols 2>/dev/null | grep -i 'A2DP' | "
+		   "sed \"s/.*'\\([^']*\\)'.*/\\1/\" | "
+		   "while read ctrl; do amixer sset \"$ctrl\" 127 2>/dev/null; done");
+	audiomon_log("Set BT A2DP mixer volume to max");
+
+	// Apply user's saved volume immediately
+	SetVolume(GetVolume());
+}
+
+static void route_to_usb(void) {
+	// The shared hardware rate must be chosen before the dmix slave is written
+	int rates[8];
+	int rate_count = probe_usb_rates(current_usb_card, rates, 8);
+	active_rate = rate_count > 0 ? rates[0] : 48000;
+
+	write_audio_file(current_usb_card, DEVICE_USB_AUDIO);
+	current_route = ROUTED_USB;
+	publish_sink_state();
+	SetAudioSink(AUDIO_SINK_USBDAC);
+
+	// Set USB DAC mixer controls to 100%
+	const char* card = current_usb_card;
+	char cmd[512];
+	snprintf(cmd, sizeof(cmd),
+			 "amixer -c %s sset PCM 100%% 2>/dev/null; "
+			 "amixer -c %s sset Master 100%% 2>/dev/null; "
+			 "amixer -c %s sset Speaker 100%% 2>/dev/null; "
+			 "amixer -c %s sset Headphone 100%% 2>/dev/null; "
+			 "amixer -c %s sset Headset 100%% 2>/dev/null",
+			 card, card, card, card, card);
+	system(cmd);
+	audiomon_log("Set USB DAC mixer volume to 100%");
+
+	// Apply user's saved volume to the new DAC immediately
+	SetVolume(GetVolume());
+}
+
+// Call after forgetting the sink that went away.
+static void reroute_after_disconnect(enum AudiomonRoute gone) {
+	enum AudiomonRoute next = audiomon_route_after_disconnect(current_route, gone, current_bt_mac[0] != '\0',
+															  current_usb_card[0] != '\0');
+	if (next == current_route)
+		return;
+	if (next == ROUTED_USB)
+		route_to_usb();
+	else if (next == ROUTED_BLUETOOTH)
+		route_to_bluetooth();
+	else
+		route_to_speaker();
+}
+
 // Extract MAC address from D-Bus object path (see audiomon_parse.h)
 static int path_to_mac(const char* path, char* out, size_t out_size) {
 	return audiomon_path_to_mac(path, out, out_size);
@@ -640,39 +704,23 @@ static void handle_bt_connected(DBusConnection* conn, const char* path) {
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Audio device connected: %s", mac);
 		audiomon_log(log_buf);
-		write_audio_file(mac, DEVICE_BLUETOOTH);
 		snprintf(current_bt_mac, sizeof(current_bt_mac), "%s", mac);
-		current_route = ROUTED_BLUETOOTH;
-		publish_sink_state();
-		SetAudioSink(AUDIO_SINK_BLUETOOTH);
-
-		// Set BT A2DP mixer to max for software volume control
-		system("amixer scontrols 2>/dev/null | grep -i 'A2DP' | "
-			   "sed \"s/.*'\\([^']*\\)'.*/\\1/\" | "
-			   "while read ctrl; do amixer sset \"$ctrl\" 127 2>/dev/null; done");
-		audiomon_log("Set BT A2DP mixer volume to max");
-
-		// Apply user's saved volume immediately
-		SetVolume(GetVolume());
+		route_to_bluetooth();
 	}
 }
 
-static void handle_bt_disconnected(DBusConnection* conn, const char* path) {
+// Only the remembered A2DP sink matters: any other device (a controller, a
+// second headset that was never routed) disconnecting leaves the route alone.
+static void handle_bt_disconnected(const char* path) {
 	char mac[18];
-	if (!path_to_mac(path, mac, sizeof(mac)))
+	if (!path_to_mac(path, mac, sizeof(mac)) || strcmp(mac, current_bt_mac) != 0)
 		return;
 
-	if (has_uuid(conn, path, UUID_A2DP)) {
-		char log_buf[256];
-		snprintf(log_buf, sizeof(log_buf), "Audio device disconnected: %s", mac);
-		audiomon_log(log_buf);
-		clear_audio_file();
-		write_default_audio_file();
-		current_bt_mac[0] = '\0';
-		current_route = ROUTED_DEFAULT;
-		publish_sink_state();
-		SetAudioSink(AUDIO_SINK_DEFAULT);
-	}
+	char log_buf[256];
+	snprintf(log_buf, sizeof(log_buf), "Audio device disconnected: %s", mac);
+	audiomon_log(log_buf);
+	current_bt_mac[0] = '\0';
+	reroute_after_disconnect(ROUTED_BLUETOOTH);
 }
 
 // BlueZ removes org.bluez.MediaTransport1 when the A2DP stream link drops.
@@ -693,7 +741,7 @@ static void handle_interfaces_removed(DBusMessage* msg) {
 	char mac[18];
 	if (!path_to_mac(path, mac, sizeof(mac)))
 		return;
-	if (current_route != ROUTED_BLUETOOTH || strcmp(mac, current_bt_mac) != 0)
+	if (strcmp(mac, current_bt_mac) != 0)
 		return;
 
 	if (!dbus_message_iter_next(&args) ||
@@ -706,13 +754,9 @@ static void handle_interfaces_removed(DBusMessage* msg) {
 		const char* iface = NULL;
 		dbus_message_iter_get_basic(&arr, &iface);
 		if (iface && strcmp(iface, "org.bluez.MediaTransport1") == 0) {
-			audiomon_log("A2DP transport removed (LE link may remain) - reverting audio route");
-			clear_audio_file();
-			write_default_audio_file();
+			audiomon_log("A2DP transport removed (LE link may remain)");
 			current_bt_mac[0] = '\0';
-			current_route = ROUTED_DEFAULT;
-			publish_sink_state();
-			SetAudioSink(AUDIO_SINK_DEFAULT);
+			reroute_after_disconnect(ROUTED_BLUETOOTH);
 			return;
 		}
 		dbus_message_iter_next(&arr);
@@ -772,35 +816,11 @@ static void handle_usb_audio_connected(struct udev_device* dev) {
 	if (!card)
 		return;
 
-	// Store current card number for disconnect verification and select the
-	// shared hardware rate before writing the dmix slave configuration.
-	snprintf(current_usb_card, sizeof(current_usb_card), "%s", card);
-	int rates[8];
-	int rate_count = probe_usb_rates(card, rates, 8);
-	active_rate = rate_count > 0 ? rates[0] : 48000;
-
 	char log_buf[256];
 	snprintf(log_buf, sizeof(log_buf), "USB audio device connected: card %s", card);
 	audiomon_log(log_buf);
-	write_audio_file(card, DEVICE_USB_AUDIO);
-	current_route = ROUTED_USB;
-	publish_sink_state();
-	SetAudioSink(AUDIO_SINK_USBDAC);
-
-	// Set USB DAC mixer controls to 100%
-	char cmd[512];
-	snprintf(cmd, sizeof(cmd),
-			 "amixer -c %s sset PCM 100%% 2>/dev/null; "
-			 "amixer -c %s sset Master 100%% 2>/dev/null; "
-			 "amixer -c %s sset Speaker 100%% 2>/dev/null; "
-			 "amixer -c %s sset Headphone 100%% 2>/dev/null; "
-			 "amixer -c %s sset Headset 100%% 2>/dev/null",
-			 card, card, card, card, card);
-	system(cmd);
-	audiomon_log("Set USB DAC mixer volume to 100%");
-
-	// Apply user's saved volume to the new DAC immediately
-	SetVolume(GetVolume());
+	snprintf(current_usb_card, sizeof(current_usb_card), "%s", card);
+	route_to_usb();
 }
 
 static void handle_usb_audio_disconnected(void) {
@@ -808,11 +828,7 @@ static void handle_usb_audio_disconnected(void) {
 		return; // already handled
 	audiomon_log("USB audio device disconnected");
 	current_usb_card[0] = '\0';
-	clear_audio_file();
-	write_default_audio_file();
-	current_route = ROUTED_DEFAULT;
-	publish_sink_state();
-	SetAudioSink(AUDIO_SINK_DEFAULT);
+	reroute_after_disconnect(ROUTED_USB);
 }
 
 static void signal_handler(int sig) {
@@ -930,7 +946,7 @@ static void process_dbus_events(DBusConnection* conn) {
 						audiomon_log(log_buf);
 					}
 				} else {
-					handle_bt_disconnected(conn, path);
+					handle_bt_disconnected(path);
 				}
 			}
 
@@ -962,7 +978,12 @@ static void process_udev_events(struct udev_monitor* mon) {
 				add_dev = dev;
 				dev = NULL; // don't unref below
 			} else if (strcmp(action, "remove") == 0 && is_usb_audio_device(dev, false)) {
-				saw_remove = true;
+				// The remove uevent still carries DEVNAME (snd/controlC<N>), so
+				// the card is known: a second USB sound device going away must
+				// not make audiomon forget the one it routes or falls back to.
+				const char* card = get_usb_audio_card_number(dev);
+				if (card && strcmp(card, current_usb_card) == 0)
+					saw_remove = true;
 			}
 		}
 

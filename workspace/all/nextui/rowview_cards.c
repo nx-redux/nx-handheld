@@ -489,9 +489,7 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		Entry* e = top->entries->items[sel];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(sel, e), false, besideLeft(g, sel), &cc);
-		float bb = besideBottom(g, sel, (float)sel, n);
-		if (bb > 0.0f)
-			cc.spec.max_h = View_dpPx(fmaxf(0.0f, bb + 4.0f));
+		CarDraw_besideEndsAt(&cc.spec, besideBottom(g, sel, (float)sel, n));
 		CarAhead r = CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL);
 		if (r != CAR_AHEAD_NO_ROOM) // made: one more frame shows it (its texture, if late, comes with a later step)
 			RowView_captionRefreshed();
@@ -509,9 +507,7 @@ bool prefetchCards(const RowGeo* g, int n, int sel, Uint32 deadline) {
 		Entry* e = top->entries->items[i];
 		CardCaption cc;
 		cardCaption(g, e, kindFor(i, e), false, besideLeft(g, i), &cc);
-		float bb = besideBottom(g, i, (float)i, n);
-		if (bb > 0.0f)
-			cc.spec.max_h = View_dpPx(fmaxf(0.0f, bb + 4.0f));
+		CarDraw_besideEndsAt(&cc.spec, besideBottom(g, i, (float)i, n));
 		if (CarDraw_prefetchCaption(&cc.spec, sprites, deadline, NULL) != CAR_AHEAD_DONE) {
 			skipped = true;
 			break;

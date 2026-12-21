@@ -670,6 +670,15 @@ static float carBesideLeft(int i) {
 	return cg.row.cut ? CarLeft_cutOutCaptionLeft(&cg.row.lp, cg.extent[i]) : cg.row.lp.caption_left;
 }
 
+// Item i's caption on the row (across) at pos, as the frame draws it and as it is made ahead: one spec, so both share
+// its key. *beside_bottom: where a caption beside item i ends (dp; 0: the row's own bottom).
+static bool carRowCaption(int i, float pos, int screen_w, bool ahead, CarCaption* out, float* beside_bottom) {
+	bool no_info = carCaption(i, carBesideLeft(i), screen_w, ahead, out);
+	*beside_bottom = cg.vert ? 0.0f : carCutBesideBottom(i, pos);
+	CarDraw_besideEndsAt(&out->spec, *beside_bottom);
+	return no_info;
+}
+
 // The row: its items far to near (the selection lands on top), the edge fades, the caption; first..last: the items
 // within reach.
 static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
@@ -684,11 +693,9 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 		carCutLayout();
 	}
 	float beside_left = carBesideLeft(car_sel);
-	float beside_bottom = carCutBesideBottom(car_sel, pos);
+	float beside_bottom;
 	CarCaption cap;
-	carCaption(car_sel, beside_left, dst->w, false, &cap);
-	if (beside_bottom > 0.0f)
-		cap.spec.max_h = View_dpPx(fmaxf(0.0f, beside_bottom + 4.0f));
+	carRowCaption(car_sel, pos, dst->w, false, &cap, &beside_bottom);
 	// the caption's height places the centred row: it glides to each item's
 	float shift = 0, sel_top = 0;
 	if (!cg.row.left) {
@@ -933,7 +940,8 @@ void carRender(SDL_Surface* dst) {
 // (armed in sprite frames only); false when it stopped at the deadline. *lacks (when done): carCaption's.
 static bool carPrefetchCaption(int i, bool ahead, Uint32 deadline, bool* lacks) {
 	CarCaption cc;
-	bool no_info = carCaption(i, carBesideLeft(i), car_pf.screen_w, ahead, &cc);
+	float beside_bottom;
+	bool no_info = carRowCaption(i, (float)i, car_pf.screen_w, ahead, &cc, &beside_bottom);
 	if (CarDraw_prefetchCaption(&cc.spec, true, deadline, &car_warm) != CAR_AHEAD_DONE)
 		return false;
 	*lacks = no_info;

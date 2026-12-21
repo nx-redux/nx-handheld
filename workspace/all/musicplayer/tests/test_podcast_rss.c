@@ -75,6 +75,22 @@ int main(void) {
 	const char* upper = "<RSS><channel/></RSS>";
 	assert(podcast_rss_is_complete(upper, (int)strlen(upper)));
 
+	// The enclosure type is kept to name files whose URL has no extension
+	const char* typed = "<rss><channel><title>Show</title>"
+						"<item><title>A</title><guid>a</guid>"
+						"<enclosure type=\"audio/x-m4a\" url=\"https://example.com/play?id=1\" length=\"1\"/></item>"
+						"<item><title>B</title><guid>b</guid>"
+						"<enclosure url=\"https://example.com/b.mp3\" length=\"1\"/></item>"
+						"</channel></rss>";
+	memset(&feed, 0, sizeof(feed));
+	memset(eps, 0, 2000 * sizeof(PodcastEpisode));
+	count = 0;
+	assert(podcast_rss_parse_with_episodes(typed, (int)strlen(typed), &feed, eps, 2000, &count) == 0);
+	assert(count == 2);
+	assert(strcmp(eps[0].url, "https://example.com/play?id=1") == 0);
+	assert(strcmp(eps[0].mime_type, "audio/x-m4a") == 0);
+	assert(strcmp(eps[1].mime_type, "") == 0);
+
 	free(eps);
 	free(rss);
 	free(atom);

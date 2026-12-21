@@ -29,8 +29,12 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_http_chun
 /tmp/nx_test_http_chunk
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_audio_downmix test_audio_downmix.c
 /tmp/nx_test_audio_downmix
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_resample_budget test_resample_budget.c -lm
+/tmp/nx_test_resample_budget
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../include/yxml -o /tmp/nx_test_podcast_rss ../podcast_rss.c ../include/yxml/yxml.c test_podcast_rss.c
 /tmp/nx_test_podcast_rss
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_podcast_path ../podcast_path.c test_podcast_path.c
+/tmp/nx_test_podcast_path
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -fsanitize=address -g -I.. -o /tmp/nx_test_disk_cache ../disk_cache.c test_disk_cache.c
 /tmp/nx_test_disk_cache
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_tag_meta_id3 ../tag_meta.c test_tag_meta_id3.c
@@ -49,6 +53,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -I../../..
 NOSIGNAL_FLAG=$([ "$(uname)" = Darwin ] && echo -DMSG_NOSIGNAL=0 || true)
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE $NOSIGNAL_FLAG -I.. -o /tmp/nx_test_music_service_query ../music_service_client.c test_music_service_query.c
 /tmp/nx_test_music_service_query
+cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE $NOSIGNAL_FLAG -DMUSIC_CLIENT_BUSY_GRACE_MS=800 -I.. -o /tmp/nx_test_music_client_busy ../music_client.c ../music_service_client.c test_music_client_busy.c
+/tmp/nx_test_music_client_busy
 if command -v sdl2-config >/dev/null 2>&1; then
 	SDL_HEADERS="-DUSE_SDL2 $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include"
 	# -Wno-typedef-redefinition: player.h forward-declares SDL_Surface (C11 allows the repeat, gnu99 warns)

@@ -95,13 +95,7 @@ void free_play_activities(PlayActivities* pa_ptr) {
 void get_rom_image_path(char* rom_file, char* out_image_path) {
 	char rom_abs[MAX_PATH];
 	snprintf(rom_abs, sizeof(rom_abs), "%s/%s", ROMS_PATH, rom_file);
-	// the game's screenshot, else an older library's root .media mix
-	// (either as a .png, or a .jpg/.jpeg the companion app saved)
-	ROM_mediaArtVariantPath(rom_abs, "screenshot", out_image_path, STR_MAX - 1);
-	if (!ROM_artExists(out_image_path, STR_MAX - 1)) {
-		ROM_mediaArtPath(rom_abs, out_image_path, STR_MAX - 1);
-		ROM_artExists(out_image_path, STR_MAX - 1);
-	}
+	ROM_findThumbArt(rom_abs, out_image_path, STR_MAX - 1);
 }
 
 int play_activity_db_execute(char* sql) {

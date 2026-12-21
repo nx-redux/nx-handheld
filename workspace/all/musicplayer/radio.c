@@ -7,6 +7,7 @@
 #include "tag_meta.h"
 #include "radio_catalog.h"
 #include "player.h"
+#include "audio_downmix.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,11 +15,9 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <netinet/in.h>
-#include <netdb.h>
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -118,7 +117,6 @@ typedef struct {
 	drmp3dec mp3_decoder;
 	bool mp3_initialized;
 	int mp3_sample_rate;
-	int mp3_channels;
 
 	// AAC decoder (FDK-AAC)
 	HANDLE_AACDECODER aac_decoder;
@@ -126,20 +124,20 @@ typedef struct {
 	uint8_t aac_inbuf[768 * 2 * 2]; // Buffer for ADTS stream data (matches old AAC_MAINBUF_SIZE * 2)
 	int aac_inbuf_size;
 	int aac_sample_rate;
-	int aac_channels;
 
 	// HLS support
 	StreamType stream_type;
 	HLSContext hls;
-	uint8_t* hls_segment_buffer; // Buffer for downloading segments
-	int hls_segment_buffer_size;
-	int hls_segment_buffer_pos;
 
-	// Pre-allocated HLS buffers (to reduce memory fragmentation)
-	uint8_t* hls_segment_buf;		  // Segment download buffer
-	uint8_t* hls_aac_buf;			  // AAC decode buffer
-	uint8_t* hls_prefetch_buf;		  // Prefetch buffer for next segment
+	// HLS buffers, held only while an HLS station plays. The stream thread
+	// owns the segment buffer, a running prefetch thread the prefetch buffer,
+	// and a finished prefetch is taken by swapping the two
+	uint8_t* hls_segment_buf; // Segment download buffer, demuxed in place
+	int hls_segment_size;
+	uint8_t* hls_prefetch_buf; // Prefetch buffer for next segment
+	int hls_prefetch_size;
 	int hls_prefetch_len;			  // Length of prefetched data
+	bool hls_prefetch_whole;		  // The prefetched segment arrived complete
 	int hls_prefetch_segment;		  // Which segment index is prefetched (-1 if none)
 	volatile bool hls_prefetch_ready; // Is prefetch data ready to use?
 	int hls_epoch;					  // Bumped whenever the live playlist is re-parsed;
@@ -155,6 +153,8 @@ typedef struct {
 	pthread_t stream_thread;
 	bool thread_running;
 	bool should_stop;
+	RadioNetCancel stream_cancel;
+	RadioNetCancel prefetch_cancel;
 
 	// Stations
 	RadioStation stations[RADIO_MAX_STATIONS];
@@ -228,23 +228,23 @@ static void radio_ring_write(const int16_t* samples, int count) {
 
 // Rebuild only the resampler (device stays open at its picked rate, so a
 // mid-stream rate change never causes a device reopen gap)
-static void radio_update_stream_rate(int stream_rate, int channels) {
+static void radio_update_stream_rate(int stream_rate) {
 	radio.stream_rate = stream_rate;
 	if (radio.resampler) {
 		src_delete(radio.resampler);
 		radio.resampler = NULL;
 	}
-	if (radio.device_rate != stream_rate && stream_rate > 0 && channels > 0) {
+	if (radio.device_rate != stream_rate && stream_rate > 0) {
 		int error = 0;
 		// Fixed FASTEST: live streams need predictable decode-thread CPU
-		radio.resampler = src_new(SRC_SINC_FASTEST, channels, &error);
+		radio.resampler = src_new(SRC_SINC_FASTEST, AUDIO_CHANNELS, &error);
 		radio.src_ratio = (double)radio.device_rate / (double)stream_rate;
 	}
 }
 
 // First decoded frame: pick a sink-compatible device rate for the stream,
 // open the device there, and set up stream->device resampling
-static bool radio_configure_rate(int stream_rate, int channels) {
+static bool radio_configure_rate(int stream_rate) {
 	int requested_rate = AudioMgr_pickRate(stream_rate);
 	pthread_mutex_lock(&radio.control_mutex);
 	unsigned int generation = ++radio.config_generation;
@@ -264,16 +264,15 @@ static bool radio_configure_rate(int stream_rate, int channels) {
 	// The decoder must not create a resampler until the control thread has
 	// opened the device and reported the rate SDL actually obtained.
 	radio.device_rate = actual_rate;
-	radio_update_stream_rate(stream_rate, channels);
+	radio_update_stream_rate(stream_rate);
 	return true;
 }
 
-// Convert decoded stream-rate samples to device rate and push to the ring.
-// Runs on the decode thread; the SRC instance keeps filter state across
+// Convert decoded stereo stream-rate frames to device rate and push to the
+// ring. Runs on the decode thread; the SRC instance keeps filter state across
 // calls for a continuous signal.
-static void radio_push_samples(const int16_t* samples, int total_samples, int channels) {
-	if (total_samples <= 0 || channels <= 0)
-		return;
+static void radio_push_stereo(const int16_t* samples, int frames) {
+	const int channels = AUDIO_CHANNELS;
 
 	// A sink hotplug can reopen the device at a different rate mid-stream
 	// (e.g. speaker 48k -> BT 44.1k). Track it, rebuild the resampler, and
@@ -281,7 +280,7 @@ static void radio_push_samples(const int16_t* samples, int total_samples, int ch
 	int out_rate = Player_getOutputSampleRate();
 	if (out_rate > 0 && out_rate != radio.device_rate) {
 		radio.device_rate = out_rate;
-		radio_update_stream_rate(radio.stream_rate, channels);
+		radio_update_stream_rate(radio.stream_rate);
 		pthread_mutex_lock(&radio.audio_mutex);
 		radio.audio_ring_read = radio.audio_ring_write;
 		radio.audio_ring_count = 0;
@@ -289,7 +288,7 @@ static void radio_push_samples(const int16_t* samples, int total_samples, int ch
 	}
 
 	if (!radio.resampler) {
-		radio_ring_write(samples, total_samples);
+		radio_ring_write(samples, frames * channels);
 		return;
 	}
 
@@ -299,10 +298,9 @@ static void radio_push_samples(const int16_t* samples, int total_samples, int ch
 	int in_frames_cap = (int)(sizeof(in_f) / sizeof(float)) / channels;
 	int out_frames_cap = (int)(sizeof(out_f) / sizeof(float)) / channels;
 
-	int frames_in = total_samples / channels;
 	int pos = 0;
-	while (pos < frames_in) {
-		int chunk = frames_in - pos;
+	while (pos < frames) {
+		int chunk = frames - pos;
 		if (chunk > in_frames_cap)
 			chunk = in_frames_cap;
 		src_short_to_float_array(samples + pos * channels, in_f, chunk * channels);
@@ -323,6 +321,25 @@ static void radio_push_samples(const int16_t* samples, int total_samples, int ch
 		if (d.input_frames_used <= 0)
 			break; // converter stalled; avoid spinning
 		pos += (int)d.input_frames_used;
+	}
+}
+
+// The audio callback reads the ring as interleaved stereo, so mono decoder
+// output is duplicated to both sides before it goes in (pushed as is it would
+// play at twice the speed, an octave up)
+static void radio_push_samples(const int16_t* samples, int frames, int channels) {
+	if (frames <= 0 || channels <= 0)
+		return;
+	if (channels == AUDIO_CHANNELS) {
+		radio_push_stereo(samples, frames);
+		return;
+	}
+	static int16_t stereo[2048 * AUDIO_CHANNELS];
+	const int chunk_cap = (int)(sizeof(stereo) / sizeof(stereo[0])) / AUDIO_CHANNELS;
+	for (int pos = 0; pos < frames; pos += chunk_cap) {
+		int chunk = frames - pos < chunk_cap ? frames - pos : chunk_cap;
+		AudioDownmix_toStereo(samples + pos * channels, channels, (size_t)chunk, stereo);
+		radio_push_stereo(stereo, chunk);
 	}
 }
 
@@ -366,76 +383,6 @@ static int radio_recv(void* buf, size_t len) {
 	}
 }
 
-// Blocking TCP connect bounded by a wall-clock timeout (non-blocking connect +
-// select), returning a connected fd with SO_RCVTIMEO/SO_SNDTIMEO applied, or -1.
-// Without the bound, a server that accepts the SYN then stalls freezes the
-// stream thread (and a Radio_stop waiting on it) for the kernel's multi-minute
-// connect and recv timeouts.
-static int tcp_connect_timeout(const char* host, int port, int timeout_sec) {
-	struct addrinfo hints, *result = NULL;
-	memset(&hints, 0, sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
-
-	char port_str[16];
-	snprintf(port_str, sizeof(port_str), "%d", port);
-	if (getaddrinfo(host, port_str, &hints, &result) != 0 || !result)
-		return -1;
-
-	int fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
-	if (fd < 0) {
-		freeaddrinfo(result);
-		return -1;
-	}
-
-	// Non-blocking connect so select() can bound it
-	int flags = fcntl(fd, F_GETFL, 0);
-	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-
-	int rc = connect(fd, result->ai_addr, result->ai_addrlen);
-	freeaddrinfo(result);
-
-	if (rc < 0 && errno == EINPROGRESS) {
-		// Poll in short slices so Radio_stop (should_stop) can abort a connect
-		// to a dead server promptly, instead of waiting the full timeout.
-		bool connected = false;
-		for (int elapsed_ms = 0; elapsed_ms < timeout_sec * 1000 && !radio.should_stop; elapsed_ms += 200) {
-			fd_set wfds;
-			FD_ZERO(&wfds);
-			FD_SET(fd, &wfds);
-			struct timeval tv = {0, 200 * 1000};
-			int s = select(fd + 1, NULL, &wfds, NULL, &tv);
-			if (s > 0) {
-				connected = true;
-				break;
-			}
-			if (s < 0 && errno != EINTR)
-				break;
-		}
-		if (!connected) {
-			close(fd);
-			return -1; // timed out, aborted, or select error
-		}
-		int soerr = 0;
-		socklen_t slen = sizeof(soerr);
-		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0 || soerr != 0) {
-			close(fd);
-			return -1;
-		}
-	} else if (rc < 0) {
-		close(fd);
-		return -1;
-	}
-
-	// Restore blocking mode and bound every subsequent recv/send (handshake,
-	// header read, streaming) so a mid-transfer stall can't hang the thread.
-	fcntl(fd, F_SETFL, flags);
-	struct timeval tv = {timeout_sec, 0};
-	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-	return fd;
-}
-
 // Connect to stream server (supports HTTP and HTTPS)
 static int connect_stream(const char* url) {
 	char host[256], path[512];
@@ -451,21 +398,15 @@ static int connect_stream(const char* url) {
 	radio.use_ssl = is_https;
 
 	if (is_https) {
-		// HTTPS connection using mbedTLS
-		char port_str[16];
-		snprintf(port_str, sizeof(port_str), "%d", port);
-
 		// Initialize SSL
 		if (ssl_init(host) != 0) {
 			snprintf(radio.error_msg, sizeof(radio.error_msg), "SSL init failed");
 			return -1;
 		}
 
-		// Bounded TCP connect (see tcp_connect_timeout); hand the fd to mbedTLS.
-		// Using our own connect instead of mbedtls_net_connect gives us a
-		// connect timeout and read/write timeouts the blocking mbedTLS helper
-		// doesn't provide.
-		radio.ssl_net.fd = tcp_connect_timeout(host, port, 10);
+		// Bounded connect instead of mbedtls_net_connect, which has no
+		// timeout; the fd is handed to mbedTLS
+		radio.ssl_net.fd = radio_net_connect(host, port, 10);
 		if (radio.ssl_net.fd < 0) {
 			LOG_error("radio TCP connect failed/timed out host=%s\n", host);
 			ssl_cleanup();
@@ -477,9 +418,9 @@ static int connect_stream(const char* url) {
 		mbedtls_ssl_set_bio(&radio.ssl, &radio.ssl_net,
 							mbedtls_net_send, mbedtls_net_recv, NULL);
 
-		// SSL handshake, bounded by wall clock. The fd carries SO_RCVTIMEO, so a
-		// stalled peer surfaces as WANT_READ (EAGAIN) every ~10s rather than
-		// blocking forever; the deadline caps how long we retry.
+		// SSL handshake. The fd carries SO_RCVTIMEO, so a stalled peer fails
+		// it with a receive error after ~10s; WANT_READ/WANT_WRITE only follow
+		// a signal, and the deadline caps how long those retries go on.
 		time_t handshake_deadline = time(NULL) + 15;
 		while ((ret = mbedtls_ssl_handshake(&radio.ssl)) != 0) {
 			// TLS 1.3: session ticket received means handshake is complete
@@ -505,8 +446,7 @@ static int connect_stream(const char* url) {
 		// Store socket fd for select() compatibility
 		radio.socket_fd = radio.ssl_net.fd;
 	} else {
-		// Plain HTTP: same bounded connect (connect deadline + recv/send timeouts)
-		radio.socket_fd = tcp_connect_timeout(host, port, 10);
+		radio.socket_fd = radio_net_connect(host, port, 10);
 		if (radio.socket_fd < 0) {
 			snprintf(radio.error_msg, sizeof(radio.error_msg), "Connection failed");
 			return -1;
@@ -529,7 +469,7 @@ static int connect_stream(const char* url) {
 		if (radio.use_ssl) {
 			ssl_cleanup();
 		} else {
-			close(radio.socket_fd);
+			radio_net_close(radio.socket_fd);
 		}
 		radio.socket_fd = -1;
 		snprintf(radio.error_msg, sizeof(radio.error_msg), "Send failed");
@@ -724,9 +664,30 @@ static void parse_icy_metadata(const uint8_t* data, int len) {
 static pthread_t hls_prefetch_thread;
 static volatile bool hls_prefetch_thread_active = false;
 
+// Fetches a whole segment into *buf, doubling the buffer and fetching again
+// while the segment does not fit (a cut segment would skip seconds of audio).
+// *whole is false when only part of the segment could be had.
+static int hls_fetch_segment(const char* url, uint8_t** buf, int* size, bool* whole) {
+	for (;;) {
+		RadioNetBody body;
+		int len = radio_net_fetch_body(url, *buf, *size, &body);
+		*whole = !body.truncated && !body.cut_short;
+		if (len <= 0 || !body.truncated || radio.should_stop)
+			return len;
+		uint8_t* grown = *size < HLS_SEGMENT_BUF_MAX ? realloc(*buf, (size_t)*size * 2) : NULL;
+		if (!grown) {
+			LOG_error("[HLS] segment over %d bytes, its end is skipped: %s\n", *size - 1, url);
+			return len;
+		}
+		*buf = grown;
+		*size *= 2;
+	}
+}
+
 // HLS segment prefetch worker thread
 static void* hls_prefetch_thread_func(void* arg) {
 	int seg_idx = (int)(intptr_t)arg;
+	radio_net_cancel_bind(&radio.prefetch_cancel);
 
 	// Validate segment index under mutex and capture the playlist epoch this
 	// prefetch belongs to.
@@ -748,15 +709,20 @@ static void* hls_prefetch_thread_func(void* arg) {
 	}
 
 	// Fetch segment into prefetch buffer (outside mutex - network I/O)
-	int len = radio_net_fetch(local_url, radio.hls_prefetch_buf,
-							  HLS_SEGMENT_BUF_SIZE, NULL, 0);
+	uint8_t* buf = radio.hls_prefetch_buf;
+	int size = radio.hls_prefetch_size;
+	bool whole = false;
+	int len = hls_fetch_segment(local_url, &buf, &size, &whole);
 
 	// Only mark ready if the fetch succeeded, we're not stopping, AND the
 	// playlist wasn't re-parsed while we fetched (a refresh renumbers segments,
 	// so seg_idx would now point at a different URL).
 	pthread_mutex_lock(&radio.hls_mutex);
+	radio.hls_prefetch_buf = buf;
+	radio.hls_prefetch_size = size;
 	if (len > 0 && !radio.should_stop && radio.hls_epoch == my_epoch) {
 		radio.hls_prefetch_len = len;
+		radio.hls_prefetch_whole = whole;
 		radio.hls_prefetch_segment = seg_idx;
 		radio.hls_prefetch_ready = true;
 	}
@@ -767,16 +733,23 @@ static void* hls_prefetch_thread_func(void* arg) {
 
 // Start prefetching a segment in the background
 static void start_segment_prefetch(int segment_idx) {
-	// Don't prefetch if stopping or buffer not allocated
-	if (radio.should_stop || !radio.hls_prefetch_buf) {
+	if (radio.should_stop)
 		return;
-	}
 
 	// Wait for previous prefetch thread to complete
 	if (hls_prefetch_thread_active) {
 		pthread_join(hls_prefetch_thread, NULL);
 		hls_prefetch_thread_active = false;
 	}
+
+	// The joined thread may have just finished: keep its data if it is the
+	// wanted segment, otherwise it is stale and the buffer is free again
+	pthread_mutex_lock(&radio.hls_mutex);
+	bool have = radio.hls_prefetch_ready && radio.hls_prefetch_segment == segment_idx;
+	radio.hls_prefetch_ready = have;
+	pthread_mutex_unlock(&radio.hls_mutex);
+	if (have)
+		return;
 
 	// Validate segment index
 	if (segment_idx < 0 || segment_idx >= radio.hls.segment_count) {
@@ -790,15 +763,83 @@ static void start_segment_prefetch(int segment_idx) {
 	}
 }
 
+// Feeds one segment's ADTS bytes to the decoder and plays every whole frame.
+// A frame cut by the segment end stays queued inside the decoder and is
+// completed by the next segment's bytes. Returns false when stopping.
+static bool hls_decode_aac(const uint8_t* data, int len) {
+	int pos = 0;
+	while (!radio.should_stop) {
+		// Backpressure INSIDE the decode loop: the pre-fetch gate only
+		// leaves ~1s of headroom, then a whole multi-second segment is
+		// decoded at once and the overflow is silently dropped by
+		// radio_ring_write. Pause here until the callback drains the ring.
+		while (radio_ring_count_snapshot() > AUDIO_RING_SIZE * 9 / 10 && !radio.should_stop) {
+			usleep(20000); // 20ms
+		}
+		if (radio.should_stop)
+			break;
+
+		UINT free_before = 0;
+		aacDecoder_GetFreeBytes(radio.aac_decoder, &free_before);
+		int filled = 0;
+		if (pos < len) {
+			UCHAR* inBuffer[] = {(UCHAR*)data + pos};
+			UINT inBufferLength[] = {(UINT)(len - pos)};
+			UINT bytesValid[] = {(UINT)(len - pos)};
+			aacDecoder_Fill(radio.aac_decoder, inBuffer, inBufferLength, bytesValid);
+			filled = (len - pos) - (int)bytesValid[0];
+			pos += filled;
+		}
+
+		INT_PCM decode_buf[2048 * 2]; // HE-AAC can output 2048 frames stereo
+		AAC_DECODER_ERROR err = aacDecoder_DecodeFrame(radio.aac_decoder, decode_buf, sizeof(decode_buf) / sizeof(INT_PCM), 0);
+
+		if (IS_OUTPUT_VALID(err)) {
+			CStreamInfo* info = aacDecoder_GetStreamInfo(radio.aac_decoder);
+
+			// Update sample rate/channels on first successful decode
+			if (info && radio.aac_sample_rate == 0 && info->sampleRate > 0) {
+				radio.aac_sample_rate = info->sampleRate;
+				// Open device at a sink-compatible rate; resample in-app
+				if (!radio_configure_rate(info->sampleRate))
+					return false;
+			} else if (info && info->sampleRate > 0 && info->sampleRate != radio.aac_sample_rate) {
+				// Station changed rate mid-stream — rebuild resampler only
+				radio.aac_sample_rate = info->sampleRate;
+				radio_update_stream_rate(info->sampleRate);
+			}
+
+			if (info && info->frameSize > 0)
+				radio_push_samples(decode_buf, info->frameSize, info->numChannels);
+		} else if (err == AAC_DEC_NOT_ENOUGH_BITS) {
+			if (pos >= len)
+				break;
+			// Input left but none taken: the queued bytes (a bad header claiming
+			// a frame larger than the decoder buffer) can never complete
+			if (filled == 0)
+				aacDecoder_SetParam(radio.aac_decoder, AAC_TPDEC_CLEAR_BUFFER, 1);
+		} else {
+			UINT free_after = 0;
+			aacDecoder_GetFreeBytes(radio.aac_decoder, &free_after);
+			// An error that took no input and freed nothing would repeat
+			// forever: drop the queued bytes so decoding resyncs on new input
+			if (filled == 0 && free_after <= free_before)
+				aacDecoder_SetParam(radio.aac_decoder, AAC_TPDEC_CLEAR_BUFFER, 1);
+		}
+	}
+	return !radio.should_stop;
+}
+
 // HLS streaming thread
 static void* hls_stream_thread_func(void* arg) {
 	(void)arg;
 
-	// Use pre-allocated buffers from RadioContext to reduce memory fragmentation
-	uint8_t* segment_buf = radio.hls_segment_buf;
-	uint8_t* aac_buf = radio.hls_aac_buf;
-
-	if (!segment_buf || !aac_buf) {
+	// Freed again by Radio_stop once this thread and the prefetch are joined
+	radio.hls_segment_buf = malloc(HLS_SEGMENT_BUF_SIZE);
+	radio.hls_segment_size = HLS_SEGMENT_BUF_SIZE;
+	radio.hls_prefetch_buf = malloc(HLS_SEGMENT_BUF_SIZE);
+	radio.hls_prefetch_size = HLS_SEGMENT_BUF_SIZE;
+	if (!radio.hls_segment_buf || !radio.hls_prefetch_buf) {
 		radio_state_store(RADIO_STATE_ERROR);
 		snprintf(radio.error_msg, sizeof(radio.error_msg), "HLS buffers not allocated");
 		return NULL;
@@ -920,13 +961,21 @@ static void* hls_stream_thread_func(void* arg) {
 
 		// Check if segment was already prefetched (protected by mutex)
 		int seg_len;
+		bool seg_whole = false;
 		bool use_prefetch = false;
 		pthread_mutex_lock(&radio.hls_mutex);
 		if (radio.hls_prefetch_ready &&
 			radio.hls_prefetch_segment == radio.hls.current_segment) {
-			// Use prefetched data - instant, no network wait
+			// Use prefetched data - instant, no network wait: take the
+			// prefetch buffer and leave ours for the next prefetch
+			uint8_t* buf = radio.hls_segment_buf;
+			int size = radio.hls_segment_size;
+			radio.hls_segment_buf = radio.hls_prefetch_buf;
+			radio.hls_segment_size = radio.hls_prefetch_size;
+			radio.hls_prefetch_buf = buf;
+			radio.hls_prefetch_size = size;
 			seg_len = radio.hls_prefetch_len;
-			memcpy(segment_buf, radio.hls_prefetch_buf, seg_len);
+			seg_whole = radio.hls_prefetch_whole;
 			radio.hls_prefetch_ready = false;
 			use_prefetch = true;
 		}
@@ -938,7 +987,8 @@ static void* hls_stream_thread_func(void* arg) {
 			int retry_count = 0;
 			const int max_retries = 3;
 			while (retry_count < max_retries) {
-				seg_len = radio_net_fetch(seg_url, segment_buf, HLS_SEGMENT_BUF_SIZE, NULL, 0);
+				seg_len = hls_fetch_segment(seg_url, &radio.hls_segment_buf, &radio.hls_segment_size,
+											&seg_whole);
 				if (seg_len > 0)
 					break;
 				retry_count++;
@@ -956,11 +1006,14 @@ static void* hls_stream_thread_func(void* arg) {
 		// Start prefetching next segment in background while we process current one
 		int next_seg = radio.hls.current_segment + 1;
 		pthread_mutex_lock(&radio.hls_mutex);
-		bool should_prefetch = (next_seg < radio.hls.segment_count && !radio.hls_prefetch_ready);
+		bool should_prefetch = next_seg < radio.hls.segment_count &&
+							   !(radio.hls_prefetch_ready && radio.hls_prefetch_segment == next_seg);
 		pthread_mutex_unlock(&radio.hls_mutex);
 		if (should_prefetch) {
 			start_segment_prefetch(next_seg);
 		}
+
+		uint8_t* segment_buf = radio.hls_segment_buf;
 
 		// Calculate and update bitrate from segment size and duration
 		float seg_duration = radio.hls.segments[radio.hls.current_segment].duration;
@@ -1005,87 +1058,27 @@ static void* hls_stream_thread_func(void* arg) {
 		}
 
 		// Check if segment is MPEG-TS (starts with 0x47) or raw AAC (starts with 0xFF for ADTS)
-		int aac_len = 0;
+		int aac_len = seg_len;
 		if (seg_len > 0 && segment_buf[0] == TS_SYNC_BYTE) {
-			// MPEG-TS container - demux to get AAC
-			aac_len = radio_hls_demux_ts(segment_buf, seg_len, aac_buf, HLS_AAC_BUF_SIZE,
+			// MPEG-TS container - demux the AAC in place. The bound is the whole
+			// buffer, not seg_len: the demuxer stops 1 KB short of its bound, and
+			// audio (at most 184 of every 188 bytes) never gets that close to it
+			aac_len = radio_hls_demux_ts(segment_buf, seg_len, segment_buf, radio.hls_segment_size,
 										 &radio.ts_aac_pid, &radio.ts_pid_detected);
-		} else {
-			// Raw AAC/ADTS - use directly
-			aac_len = seg_len < HLS_AAC_BUF_SIZE ? seg_len : HLS_AAC_BUF_SIZE;
-			memcpy(aac_buf, segment_buf, aac_len);
 		}
 
-		// Decode AAC - process entire segment using FDK-AAC
-		if (aac_len > 0) {
-			// Clear transport buffer between segments to prevent overlapped audio
+		// A frame left queued in the decoder only continues into the segment
+		// right after it; drop it before a jump (expired or failed segments)
+		int sequence = radio.hls.media_sequence + radio.hls.current_segment;
+		if (radio.hls.last_played_sequence >= 0 && sequence != radio.hls.last_played_sequence + 1)
 			aacDecoder_SetParam(radio.aac_decoder, AAC_TPDEC_CLEAR_BUFFER, 1);
 
-			int frames_decoded = 0;
-			int aac_pos = 0; // Current position in aac_buf
-
-			// Process all AAC data from segment
-			while (aac_pos < aac_len && !radio.should_stop) {
-				// Backpressure INSIDE the decode loop: the pre-fetch gate only
-				// leaves ~1s of headroom, then a whole multi-second segment is
-				// decoded at once and the overflow is silently dropped by
-				// radio_ring_write. Pause here until the callback drains the ring.
-				while (radio_ring_count_snapshot() > AUDIO_RING_SIZE * 9 / 10 && !radio.should_stop) {
-					usleep(20000); // 20ms
-				}
-				if (radio.should_stop)
-					break;
-
-				// Feed data to FDK-AAC (it handles ADTS sync internally)
-				UCHAR* inBuffer[] = {aac_buf + aac_pos};
-				UINT inBufferLength[] = {(UINT)(aac_len - aac_pos)};
-				UINT bytesValid[] = {(UINT)(aac_len - aac_pos)};
-
-				aacDecoder_Fill(radio.aac_decoder, inBuffer, inBufferLength, bytesValid);
-
-				// Decode frames until no more data
-				INT_PCM decode_buf[2048 * 2]; // HE-AAC can output 2048 frames stereo
-				AAC_DECODER_ERROR err = aacDecoder_DecodeFrame(radio.aac_decoder, decode_buf, sizeof(decode_buf) / sizeof(INT_PCM), 0);
-
-				// Update position based on consumed bytes
-				int consumed = (aac_len - aac_pos) - bytesValid[0];
-				aac_pos += consumed;
-
-				if (IS_OUTPUT_VALID(err)) {
-					CStreamInfo* info = aacDecoder_GetStreamInfo(radio.aac_decoder);
-
-					// Update sample rate/channels on first successful decode
-					if (info && radio.aac_sample_rate == 0 && info->sampleRate > 0) {
-						radio.aac_sample_rate = info->sampleRate;
-						radio.aac_channels = info->numChannels;
-						// Open device at a sink-compatible rate; resample in-app
-						if (!radio_configure_rate(info->sampleRate, info->numChannels))
-							return NULL;
-					} else if (info && info->sampleRate > 0 && info->sampleRate != radio.aac_sample_rate) {
-						// Station changed rate mid-stream — rebuild resampler only
-						radio.aac_sample_rate = info->sampleRate;
-						radio.aac_channels = info->numChannels;
-						radio_update_stream_rate(info->sampleRate, info->numChannels);
-					}
-
-					if (info && info->frameSize > 0) {
-						frames_decoded++;
-						radio_push_samples(decode_buf, info->frameSize * info->numChannels,
-										   info->numChannels);
-					}
-				} else if (err == AAC_DEC_NOT_ENOUGH_BITS) {
-					break;
-				} else if (err == AAC_DEC_TRANSPORT_SYNC_ERROR) {
-					// Sync lost, try to continue with remaining data
-					if (consumed == 0)
-						aac_pos++; // Skip a byte to avoid infinite loop
-				} else {
-					// Other error, skip a byte and try again
-					if (consumed == 0)
-						aac_pos++;
-				}
-			}
-		}
+		if (aac_len > 0 && !hls_decode_aac(segment_buf, aac_len))
+			return NULL;
+		// The end of a cut segment is half a frame the next segment cannot
+		// complete
+		if (!seg_whole || aac_len <= 0)
+			aacDecoder_SetParam(radio.aac_decoder, AAC_TPDEC_CLEAR_BUFFER, 1);
 
 		// Transition to PLAYING once the ring is ~2/3 full. The old threshold
 		// (> AUDIO_RING_SIZE, i.e. the whole 10s ring) was unsatisfiable because
@@ -1098,9 +1091,6 @@ static void* hls_stream_thread_func(void* arg) {
 
 		radio.hls.current_segment++;
 	}
-
-
-	// Note: segment_buf and aac_buf are pre-allocated in RadioContext, not freed here
 
 	return NULL;
 }
@@ -1266,7 +1256,6 @@ static void* stream_thread_func(void* arg) {
 					drmp3dec_init(&radio.mp3_decoder);
 					radio.mp3_initialized = true;
 					radio.mp3_sample_rate = 0; // Will be set on first frame
-					radio.mp3_channels = 0;
 					radio_state_store(RADIO_STATE_BUFFERING);
 				} else {
 					LOG_error("No MP3 sync found in buffer\n");
@@ -1316,20 +1305,17 @@ static void* stream_thread_func(void* arg) {
 					// Update sample rate/channels on first successful decode
 					if (info && radio.aac_sample_rate == 0 && info->sampleRate > 0) {
 						radio.aac_sample_rate = info->sampleRate;
-						radio.aac_channels = info->numChannels;
 						// Open device at a sink-compatible rate; resample in-app
-						if (!radio_configure_rate(info->sampleRate, info->numChannels))
+						if (!radio_configure_rate(info->sampleRate))
 							return NULL;
 					} else if (info && info->sampleRate > 0 && info->sampleRate != radio.aac_sample_rate) {
 						// Station changed rate mid-stream — rebuild resampler only
 						radio.aac_sample_rate = info->sampleRate;
-						radio.aac_channels = info->numChannels;
-						radio_update_stream_rate(info->sampleRate, info->numChannels);
+						radio_update_stream_rate(info->sampleRate);
 					}
 
 					if (info && info->frameSize > 0) {
-						radio_push_samples(decode_buf, info->frameSize * info->numChannels,
-										   info->numChannels);
+						radio_push_samples(decode_buf, info->frameSize, info->numChannels);
 					}
 				} else if (err == AAC_DEC_NOT_ENOUGH_BITS) {
 					// Need more data
@@ -1388,16 +1374,14 @@ static void* stream_thread_func(void* arg) {
 					// Update sample rate/channels on first successful decode
 					if (radio.mp3_sample_rate == 0) {
 						radio.mp3_sample_rate = frame_info.sample_rate;
-						radio.mp3_channels = frame_info.channels;
 						// Open device at a sink-compatible rate; resample in-app
-						if (!radio_configure_rate(frame_info.sample_rate, frame_info.channels))
+						if (!radio_configure_rate(frame_info.sample_rate))
 							return NULL;
 					} else if (frame_info.sample_rate > 0 &&
 							   frame_info.sample_rate != radio.mp3_sample_rate) {
 						// Station changed rate mid-stream — rebuild resampler only
 						radio.mp3_sample_rate = frame_info.sample_rate;
-						radio.mp3_channels = frame_info.channels;
-						radio_update_stream_rate(frame_info.sample_rate, frame_info.channels);
+						radio_update_stream_rate(frame_info.sample_rate);
 					}
 
 					// Consume the frame
@@ -1405,8 +1389,7 @@ static void* stream_thread_func(void* arg) {
 							radio.stream_buffer_pos - frame_info.frame_bytes);
 					radio.stream_buffer_pos -= frame_info.frame_bytes;
 
-					radio_push_samples(decode_buf, samples * frame_info.channels,
-									   frame_info.channels);
+					radio_push_samples(decode_buf, samples, frame_info.channels);
 				} else if (frame_info.frame_bytes > 0) {
 					// Invalid frame, skip it
 					memmove(radio.stream_buffer, radio.stream_buffer + frame_info.frame_bytes,
@@ -1446,6 +1429,8 @@ int Radio_init(void) {
 	pthread_mutex_init(&radio.hls_mutex, NULL);
 	pthread_mutex_init(&radio.control_mutex, NULL);
 	pthread_cond_init(&radio.control_cond, NULL);
+	radio_net_cancel_init(&radio.stream_cancel);
+	radio_net_cancel_init(&radio.prefetch_cancel);
 	radio_initialized = true;
 
 	// Allocate buffers
@@ -1453,25 +1438,19 @@ int Radio_init(void) {
 	radio.stream_buffer = malloc(radio.stream_buffer_size);
 	radio.audio_ring = malloc(AUDIO_RING_SIZE * sizeof(int16_t));
 
-	// Pre-allocate HLS buffers to reduce memory fragmentation
-	radio.hls_segment_buf = malloc(HLS_SEGMENT_BUF_SIZE);
-	radio.hls_aac_buf = malloc(HLS_AAC_BUF_SIZE);
-	radio.hls_prefetch_buf = malloc(HLS_SEGMENT_BUF_SIZE);
 	radio.hls_prefetch_segment = -1;
 	radio.hls_prefetch_ready = false;
 
-	if (!radio.stream_buffer || !radio.audio_ring ||
-		!radio.hls_segment_buf || !radio.hls_aac_buf || !radio.hls_prefetch_buf) {
+	if (!radio.stream_buffer || !radio.audio_ring) {
 		LOG_error("Radio_init: Failed to allocate buffers\n");
 		free(radio.stream_buffer);
 		free(radio.audio_ring);
-		free(radio.hls_segment_buf);
-		free(radio.hls_aac_buf);
-		free(radio.hls_prefetch_buf);
 		pthread_mutex_destroy(&radio.audio_mutex);
 		pthread_mutex_destroy(&radio.hls_mutex);
 		pthread_mutex_destroy(&radio.control_mutex);
 		pthread_cond_destroy(&radio.control_cond);
+		pthread_mutex_destroy(&radio.stream_cancel.lock);
+		pthread_mutex_destroy(&radio.prefetch_cancel.lock);
 		radio_initialized = false;
 		return -1;
 	}
@@ -1507,6 +1486,8 @@ void Radio_quit(void) {
 	pthread_mutex_destroy(&radio.hls_mutex);
 	pthread_mutex_destroy(&radio.control_mutex);
 	pthread_cond_destroy(&radio.control_cond);
+	pthread_mutex_destroy(&radio.stream_cancel.lock);
+	pthread_mutex_destroy(&radio.prefetch_cancel.lock);
 
 	if (radio.stream_buffer) {
 		free(radio.stream_buffer);
@@ -1515,18 +1496,6 @@ void Radio_quit(void) {
 	if (radio.audio_ring) {
 		free(radio.audio_ring);
 		radio.audio_ring = NULL;
-	}
-	if (radio.hls_segment_buf) {
-		free(radio.hls_segment_buf);
-		radio.hls_segment_buf = NULL;
-	}
-	if (radio.hls_aac_buf) {
-		free(radio.hls_aac_buf);
-		radio.hls_aac_buf = NULL;
-	}
-	if (radio.hls_prefetch_buf) {
-		free(radio.hls_prefetch_buf);
-		radio.hls_prefetch_buf = NULL;
 	}
 
 	radio_initialized = false;
@@ -1735,7 +1704,7 @@ connect_attempt:
 				ssl_cleanup();
 				radio.use_ssl = false;
 			} else {
-				close(radio.socket_fd);
+				radio_net_close(radio.socket_fd);
 			}
 			radio.socket_fd = -1;
 
@@ -1758,7 +1727,7 @@ connect_attempt:
 				ssl_cleanup();
 				radio.use_ssl = false;
 			} else {
-				close(radio.socket_fd);
+				radio_net_close(radio.socket_fd);
 			}
 			radio.socket_fd = -1;
 			return -1;
@@ -1772,6 +1741,7 @@ connect_attempt:
 // returns immediately in CONNECTING state and every network stall stays here.
 static void* radio_stream_thread_func(void* arg) {
 	(void)arg;
+	radio_net_cancel_bind(&radio.stream_cancel);
 
 	if (radio.stream_type == STREAM_TYPE_HLS) {
 		if (hls_connect() != 0) {
@@ -1895,11 +1865,10 @@ void Radio_stop(void) {
 	pthread_cond_broadcast(&radio.control_cond);
 	pthread_mutex_unlock(&radio.control_mutex);
 
-	// Close socket immediately to unblock any pending recv() calls
-	// This makes the thread exit faster instead of waiting for timeout
-	if (radio.socket_fd >= 0) {
-		shutdown(radio.socket_fd, SHUT_RDWR); // Unblock recv()
-	}
+	// Wake the stream and prefetch threads out of a connect or blocked read
+	// on whichever socket each is using
+	radio_net_cancel(&radio.stream_cancel);
+	radio_net_cancel(&radio.prefetch_cancel);
 
 	if (radio.thread_running) {
 		pthread_join(radio.stream_thread, NULL);
@@ -1913,21 +1882,28 @@ void Radio_stop(void) {
 	}
 	radio.hls_prefetch_ready = false;
 	radio.hls_prefetch_segment = -1;
+	free(radio.hls_segment_buf);
+	free(radio.hls_prefetch_buf);
+	radio.hls_segment_buf = NULL;
+	radio.hls_prefetch_buf = NULL;
+	radio.hls_segment_size = 0;
+	radio.hls_prefetch_size = 0;
 
 	// Cleanup SSL if active
 	if (radio.use_ssl) {
 		ssl_cleanup();
 		radio.use_ssl = false;
-	} else if (radio.socket_fd >= 0) {
-		close(radio.socket_fd);
+	} else {
+		radio_net_close(radio.socket_fd);
 	}
 	radio.socket_fd = -1;
+	radio_net_cancel_reset(&radio.stream_cancel);
+	radio_net_cancel_reset(&radio.prefetch_cancel);
 
 	if (radio.mp3_initialized) {
 		// Low-level drmp3dec doesn't need uninit
 		radio.mp3_initialized = false;
 		radio.mp3_sample_rate = 0;
-		radio.mp3_channels = 0;
 	}
 
 	if (radio.aac_initialized) {
@@ -1936,7 +1912,6 @@ void Radio_stop(void) {
 		radio.aac_initialized = false;
 		radio.aac_inbuf_size = 0;
 		radio.aac_sample_rate = 0;
-		radio.aac_channels = 0;
 	}
 
 	// Tear down the stream->device resampler

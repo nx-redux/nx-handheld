@@ -609,12 +609,14 @@ void PLAT_setBigCoreOnline(bool online) {
 #define MAX_STRENGTH 0xFFFF
 
 void PLAT_setRumble(int strength) {
-	if (strength > 0 && strength < MAX_STRENGTH) {
-		putInt(RUMBLE_LEVEL_PATH, strength);
-	} else {
-		putInt(RUMBLE_LEVEL_PATH, 0);
-	}
+	// Level 0 is motor off, so a full-strength request must clamp to the top
+	// level rather than fall through to 0.
+	if (strength <= 0)
+		strength = 0;
+	else if (strength > MAX_STRENGTH)
+		strength = MAX_STRENGTH;
 
+	putInt(RUMBLE_LEVEL_PATH, strength);
 	putInt(RUMBLE_PATH, (strength) ? 1 : 0);
 }
 

@@ -16,6 +16,7 @@
 #define PODCAST_MAX_DESCRIPTION 1024
 #define PODCAST_MAX_GUID 128
 #define PODCAST_MAX_GENRE 64
+#define PODCAST_MAX_MIME_TYPE 64
 
 // Continue Listening
 #define PODCAST_MAX_CONTINUE_LISTENING 10
@@ -41,12 +42,14 @@ typedef struct {
 typedef struct {
 	char guid[PODCAST_MAX_GUID];
 	char title[PODCAST_MAX_TITLE];
-	char url[PODCAST_MAX_URL]; // Audio file URL
+	char url[PODCAST_MAX_URL];			   // Audio file URL
+	char mime_type[PODCAST_MAX_MIME_TYPE]; // Enclosure type, names the file when the URL has no extension
 	char description[PODCAST_MAX_DESCRIPTION];
 	int duration_sec;
 	uint32_t pub_date; // Unix timestamp
 	int progress_sec;  // Resume position
 	bool downloaded;
+	// Where its finished download was saved; empty when the file is found by name
 	char local_path[PODCAST_MAX_URL];
 	bool is_new; // True if episode was added by a refresh (not initial subscribe)
 } PodcastEpisode;
@@ -302,9 +305,6 @@ int Podcast_cancelEpisodeDownload(const char* feed_url, const char* episode_guid
 // Returns: -1 if not in queue, otherwise PodcastDownloadStatus enum
 // progress_out: set to 0-100 if downloading, 0 otherwise
 int Podcast_getEpisodeDownloadStatus(const char* feed_url, const char* episode_guid, int* progress_out);
-
-// Generate local file path for an episode (does not check if file exists)
-void Podcast_getEpisodeLocalPath(PodcastFeed* feed, int episode_index, char* buf, int buf_size);
 
 // Check if episode file exists locally
 bool Podcast_episodeFileExists(PodcastFeed* feed, int episode_index);

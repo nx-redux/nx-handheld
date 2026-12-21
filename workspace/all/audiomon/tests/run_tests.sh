@@ -10,3 +10,5 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_spk_guard
 /tmp/nx_test_spk_guard
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_audiomon_parse test_audiomon_parse.c
 /tmp/nx_test_audiomon_parse
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_audiomon_route test_audiomon_route.c
+/tmp/nx_test_audiomon_route

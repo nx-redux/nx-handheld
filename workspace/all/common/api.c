@@ -4251,10 +4251,14 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 	}
 
 	if (PAD_justReleased(BTN_POWEROFF) || (power_pressed_at && now - power_pressed_at >= 1000)) {
-		if (before_sleep)
-			before_sleep();
-		system("gametimectl.elf stop_all");
-		PWR_powerOff(0);
+		// cleared so a hold where power-off is disabled fires once, not every frame
+		power_pressed_at = 0;
+		if (pwr.can_poweroff) {
+			if (before_sleep)
+				before_sleep();
+			system("gametimectl.elf stop_all");
+			PWR_powerOff(0);
+		}
 	}
 
 	if (PAD_justPressed(BTN_POWER)) {
@@ -4292,6 +4296,10 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 		power_pressed_at = 0;
 		dirty = true;
 	}
+	// A tap that did not sleep (sleep disabled) must not leave the hold timer
+	// running, or the power-off check above fires a second later.
+	if (PAD_justReleased(BTN_POWER))
+		power_pressed_at = 0;
 
 	bool was_dirty = dirty; // dirty list (not including settings/battery)
 

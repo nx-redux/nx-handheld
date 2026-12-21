@@ -10,8 +10,11 @@
 // Largest playlist read (long live windows list hundreds of segments)
 #define HLS_PLAYLIST_BUF_SIZE (256 * 1024)
 #define HLS_MAX_URL_LEN 1024
-#define HLS_SEGMENT_BUF_SIZE (256 * 1024)
-#define HLS_AAC_BUF_SIZE (128 * 1024)
+// Segment download buffers start at HLS_SEGMENT_BUF_SIZE, which holds 12 s of
+// 320 kbps AAC with its MPEG-TS overhead, and double (refetching the segment)
+// for a segment that does not fit, up to HLS_SEGMENT_BUF_MAX
+#define HLS_SEGMENT_BUF_SIZE (512 * 1024)
+#define HLS_SEGMENT_BUF_MAX (4 * 1024 * 1024)
 
 // HLS segment info
 typedef struct {
@@ -67,7 +70,8 @@ int radio_hls_parse_id3_metadata(const uint8_t* data, int len,
 
 // MPEG-TS demuxer
 // Extract AAC audio from MPEG-TS data
-// Returns number of AAC bytes extracted
+// Returns number of AAC bytes extracted. aac_out may be ts_data itself: no
+// output byte is written past the end of the packet it comes from.
 int radio_hls_demux_ts(const uint8_t* ts_data, int ts_len,
 					   uint8_t* aac_out, int aac_out_size,
 					   int* audio_pid, bool* pid_detected);
