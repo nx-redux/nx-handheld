@@ -35,7 +35,7 @@
 #include <arpa/inet.h>
 
 #ifndef POLLRDHUP
-#define POLLRDHUP 0 // Linux-only; the desktop (macOS) build sees a closed peer only as POLLHUP
+#define POLLRDHUP 0 // Linux-only; the desktop (macOS) build gets the close as POLLHUP, which it must ask for
 #endif
 
 // Protocol constants (internal)
@@ -960,7 +960,7 @@ void Netplay_pollWhilePaused(void) {
 	pthread_mutex_unlock(&np.mutex);
 	if (fd < 0)
 		return;
-	struct pollfd pfd = {.fd = fd, .events = POLLRDHUP};
+	struct pollfd pfd = {.fd = fd, .events = POLLRDHUP | POLLHUP};
 	if (poll(&pfd, 1, 0) > 0 && (pfd.revents & (POLLRDHUP | POLLHUP | POLLERR)))
 		handle_recv_disconnect(fd);
 }
@@ -1079,10 +1079,10 @@ static bool send_packet(uint8_t cmd, uint32_t frame, const void* data, uint16_t 
 	return true;
 }
 
-// Helper to handle disconnect within recv_packet (called with mutex NOT held).
-// fd is the descriptor recv_packet was reading; only tear down if it is still
-// the current connection - another thread may have closed/replaced np.tcp_fd
-// while recv_packet was blocked in select/recv.
+// Tears the connection down after a failed read or a hang-up seen while paused
+// (called with mutex NOT held). fd is the descriptor the caller was watching:
+// only tear down if it is still the current connection - another thread may
+// have closed/replaced np.tcp_fd in the meantime.
 static void handle_recv_disconnect(int fd) {
 	pthread_mutex_lock(&np.mutex);
 

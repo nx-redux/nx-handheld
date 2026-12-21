@@ -53,6 +53,10 @@ bool PngPalette_encode(const PngPaletteImage* img, uint8_t** out_data, size_t* o
 // removed on failure.
 bool PngPalette_writeFileAtomic(const char* path, const uint8_t* data, size_t len);
 
+// Renames a finished tmp file over path, with the same FAT fallback as
+// PngPalette_writeFileAtomic. The tmp file is removed on failure.
+bool PngPalette_renameIntoPlace(const char* tmp, const char* path);
+
 // Quantize + encode + atomic write in one call (the scraper's save path).
 bool PngPalette_saveARGB(const uint32_t* argb, int w, int h, int pitch_px, const char* path);
 

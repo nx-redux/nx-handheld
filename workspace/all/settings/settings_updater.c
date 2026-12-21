@@ -588,9 +588,13 @@ static int verify_update_hash(const char* zip_path, const char* expected_sha256)
 static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	pthread_t tid;
 
-	int is_charging = 0, charge = 100;
-	PLAT_getBatteryStatusFine(&is_charging, &charge);
-	if (!is_charging && charge < UPDATE_MIN_BATTERY) {
+	// The gauge reports "not charging" while a plugged-in charger is paused
+	// (heat, or just after plugging in), so external power is read directly.
+	// A level of 0 is an unread gauge, which must not block updates.
+	int charge = 0;
+	PLAT_getBatteryStatusFine(NULL, &charge);
+	bool on_power = getInt("/sys/class/power_supply/axp2202-usb/online") == 1;
+	if (!on_power && charge > 0 && charge < UPDATE_MIN_BATTERY) {
 		char msg[64];
 		snprintf(msg, sizeof(msg), "Charge to %d%% or plug in to update.", UPDATE_MIN_BATTERY);
 		show_message_page(screen, "Battery too low", msg);

@@ -22,7 +22,7 @@
 
 typedef struct {
 	char imagePath[MAX_PATH];
-	int compose;	 // thumbnails: THUMB_COMPOSE_* (the background loader leaves it 0)
+	int compose;	 // thumbnails only: THUMB_COMPOSE_*
 	unsigned bg_gen; // the folder background: bg_gen when it was asked for
 } LoadBackgroundTask;
 
@@ -403,7 +403,6 @@ void startLoadFolderBackground(const char* imagePath) {
 		return;
 
 	snprintf(task->imagePath, sizeof(task->imagePath), "%s", imagePath);
-	task->compose = THUMB_COMPOSE_BG;
 	SDL_LockMutex(bgMutex);
 	task->bg_gen = ++bg_gen;
 	SDL_UnlockMutex(bgMutex);

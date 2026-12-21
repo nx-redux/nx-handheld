@@ -1377,11 +1377,7 @@ static void Config_forceNetplayOptions(void) {
 			continue;
 		// recorded once: a re-read leaves the forced value on a key no cfg names,
 		// and the user cannot change a forced option (Restore Defaults resets it)
-		static int untracked_logged = 0;
-		if (i >= NP_FORCED_MAX) {
-			if (!untracked_logged++)
-				LOG_warn("Netplay: more than %d forced options; Save drops the rest\n", NP_FORCED_MAX);
-		} else if (!np_forced_user[i])
+		if (i < NP_FORCED_MAX && !np_forced_user[i])
 			np_forced_user[i] = option->value + 1;
 		OptionList_setOptionValue(&config.core, forced[i].key, forced[i].value);
 		option->lock = 1;

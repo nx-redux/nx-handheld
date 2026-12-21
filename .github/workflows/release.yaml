@@ -302,7 +302,7 @@ jobs:
         run: |
           git config --global user.email "action@github.com"
           git config --global user.name "GitHub Action"
-          # a re-run after a failed Release step finds the tag already pushed
+          # "Re-run failed jobs" after a failed Release step finds the tag already pushed
           if ! git rev-parse -q --verify "refs/tags/$GIT_NEXT_TAG" >/dev/null; then
             git tag "$GIT_NEXT_TAG"
             git push origin "$GIT_NEXT_TAG"

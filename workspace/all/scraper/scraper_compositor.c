@@ -337,7 +337,8 @@ static void makeParentDir(const char* path) {
 // must not leave a short file at path, which counts as art already present.
 static bool save_png_atomic(SDL_Surface* surface, const char* path) {
 	char tmp[MAX_PATH];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
+		return false;
 	bool ok = IMG_SavePNG(surface, tmp) == 0;
 	if (ok) {
 		int fd = open(tmp, O_RDONLY);
@@ -345,10 +346,11 @@ static bool save_png_atomic(SDL_Surface* surface, const char* path) {
 		if (fd >= 0)
 			close(fd);
 	}
-	ok = ok && rename(tmp, path) == 0;
-	if (!ok)
+	if (!ok) {
 		remove(tmp);
-	return ok;
+		return false;
+	}
+	return PngPalette_renameIntoPlace(tmp, path);
 }
 
 bool Compositor_savePNG(SDL_Surface* surface, const char* path) {

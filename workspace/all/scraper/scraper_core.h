@@ -9,10 +9,11 @@
 
 // One temp folder per process: the GUI, a headless fetch and the worker can run
 // at the same time and must not share file names.
+#define SCRAPER_TMP_ROOT "/tmp/scraper"
 static inline const char* scraper_tmp_dir(void) {
 	static char buf[64];
 	if (!buf[0])
-		snprintf(buf, sizeof(buf), "/tmp/scraper/%d", (int)getpid());
+		snprintf(buf, sizeof(buf), SCRAPER_TMP_ROOT "/%d", (int)getpid());
 	return buf;
 }
 #define TMP_DIR scraper_tmp_dir()

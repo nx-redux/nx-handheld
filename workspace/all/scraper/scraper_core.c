@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "api.h" // LOG_warn
@@ -118,25 +119,32 @@ static void searchNameFor(const char* filename, const char* rom_path, bool folde
 }
 
 void Scraper_removeStaleTmpDirs(void) {
-	DIR* root = opendir("/tmp/scraper");
+	DIR* root = opendir(SCRAPER_TMP_ROOT);
 	if (!root)
 		return;
 	struct dirent* ent;
 	while ((ent = readdir(root))) {
-		char* end;
-		long pid = strtol(ent->d_name, &end, 10);
-		if (pid <= 0 || *end || pid == (long)getpid() || kill((pid_t)pid, 0) == 0 || errno != ESRCH)
+		// a pid folder: digits only, at most 10 of them
+		size_t len = strspn(ent->d_name, "0123456789");
+		if (len == 0 || len > 10 || ent->d_name[len])
 			continue;
-		char dir[64];
-		snprintf(dir, sizeof(dir), "/tmp/scraper/%ld", pid);
+		long pid = strtol(ent->d_name, NULL, 10);
+		if (pid <= 0 || pid == (long)getpid() || kill((pid_t)pid, 0) == 0 || errno != ESRCH)
+			continue;
+		char dir[32];
+		snprintf(dir, sizeof(dir), SCRAPER_TMP_ROOT "/%s", ent->d_name);
+		// never follow a link out of the temp root
+		struct stat st;
+		if (lstat(dir, &st) != 0 || !S_ISDIR(st.st_mode))
+			continue;
 		// only files are written into it
 		DIR* d = opendir(dir);
 		if (d) {
 			struct dirent* f;
 			while ((f = readdir(d))) {
 				char file[MAX_PATH];
-				if (snprintf(file, sizeof(file), "%s/%s", dir, f->d_name) < (int)sizeof(file))
-					unlink(file); // fails harmlessly on "." and ".."
+				snprintf(file, sizeof(file), "%s/%s", dir, f->d_name);
+				unlink(file); // fails harmlessly on "." and ".."
 			}
 			closedir(d);
 		}

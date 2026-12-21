@@ -8,7 +8,6 @@
 #include "ui_menubar.h"
 #include "utils.h"
 
-#include <stdio.h>
 #include <time.h>
 
 // ============================================

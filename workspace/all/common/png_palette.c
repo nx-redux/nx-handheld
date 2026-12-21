@@ -661,6 +661,25 @@ bool PngPalette_encode(const PngPaletteImage* img, uint8_t** out_data, size_t* o
 
 // ---- files --------------------------------------------------------------------
 
+bool PngPalette_renameIntoPlace(const char* tmp, const char* path) {
+	if (rename(tmp, path) != 0) {
+		// some FAT drivers refuse to rename over an existing file: move the original aside first, and put it back if
+		// the replacement still can't take its place (the original is never lost, only the new copy)
+		char bak[1024];
+		if (snprintf(bak, sizeof(bak), "%s.bak", path) >= (int)sizeof(bak) || rename(path, bak) != 0) {
+			remove(tmp);
+			return false;
+		}
+		if (rename(tmp, path) != 0) {
+			rename(bak, path);
+			remove(tmp);
+			return false;
+		}
+		remove(bak);
+	}
+	return true;
+}
+
 bool PngPalette_writeFileAtomic(const char* path, const uint8_t* data, size_t len) {
 	if (!path || !data)
 		return false;
@@ -679,22 +698,7 @@ bool PngPalette_writeFileAtomic(const char* path, const uint8_t* data, size_t le
 		remove(tmp);
 		return false;
 	}
-	if (rename(tmp, path) != 0) {
-		// some FAT drivers refuse to rename over an existing file: move the original aside first, and put it back if
-		// the replacement still can't take its place (the original is never lost, only the new copy)
-		char bak[1024];
-		if (snprintf(bak, sizeof(bak), "%s.bak", path) >= (int)sizeof(bak) || rename(path, bak) != 0) {
-			remove(tmp);
-			return false;
-		}
-		if (rename(tmp, path) != 0) {
-			rename(bak, path);
-			remove(tmp);
-			return false;
-		}
-		remove(bak);
-	}
-	return true;
+	return PngPalette_renameIntoPlace(tmp, path);
 }
 
 bool PngPalette_saveARGB(const uint32_t* argb, int w, int h, int pitch_px, const char* path) {
