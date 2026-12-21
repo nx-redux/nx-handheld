@@ -232,6 +232,50 @@ nx_app_layer_opaque() {
     nxlayer.elf alpha 1 255 && touch "$NX_APP_LAYER_MARK"
 }
 
+# Ports built against glibc 2.34 or later (port.json min_glibc; #300: LTris,
+# FNAF 1-4, GTA2 and others) can't start on this firmware's glibc 2.33. They
+# run on the glibc 2.36 runtime in .system/shared/glibc (prebuilts/glibc.sh):
+# nxglibc.elf points their executables' ELF interpreter at its loader through
+# /tmp/nx_glibc (exFAT can't hold the link), and that loader finds the
+# runtime's libc and libstdc++ before the firmware's. Nothing else runs on it:
+# the port script, gptokeyb and the firmware's programs keep the system glibc.
+# Patched before every launch, for a PortMaster update that puts back the
+# stock binary.
+NX_GLIBC_LINK="/tmp/nx_glibc"
+nx_glibc_runtime() {
+    local pj want
+    for pj in "$PORTS_DIR"/*/port.json; do
+        grep -qF "\"$ROM_NAME\"" "$pj" 2>/dev/null || continue
+        want="$(sed -n 's/.*"min_glibc": *"\([0-9][0-9.]*\)".*/\1/p' "$pj" | head -n 1)"
+        [ -n "$want" ] || continue
+        awk -v v="$want" 'BEGIN { split(v, p, "."); exit !(p[1] > 2 || (p[1] == 2 && p[2] > 33)) }' || continue
+        if [ ! -f "$SHARED_SYSTEM_PATH/glibc/ld.so.1" ]; then
+            echo "warning: ${pj%/*} needs glibc $want and the glibc runtime is missing"
+            continue
+        fi
+        [ -e "$NX_GLIBC_LINK/ld.so.1" ] ||
+            { rm -rf "$NX_GLIBC_LINK"; ln -s "$SHARED_SYSTEM_PATH/glibc" "$NX_GLIBC_LINK"; }
+        echo "${pj%/*} needs glibc $want: running it on the glibc runtime"
+        nx_glibc_patch "${pj%/*}" "$pj"
+    done
+}
+
+# Scanning a whole port opens every file, seconds on a cold exFAT card for
+# a port with thousands of data files, so the first scan's list of
+# executables is kept in .nx_glibc with port.json's checksum, and later
+# launches re-check only those (a reinstall puts back unpatched copies).
+# A changed port.json (an update) or an empty list means a new scan.
+nx_glibc_patch() { # $1 = port folder, $2 = its port.json
+    local mark="$1/.nx_glibc" sum list f
+    sum="$(md5sum <"$2")"
+    if [ "$(head -n 1 "$mark" 2>/dev/null)" = "$sum" ]; then
+        tail -n +2 "$mark" | while IFS= read -r f; do nxglibc.elf "$f" >/dev/null; done
+        return
+    fi
+    list="$(nxglibc.elf "$1")" || { rm -f "$mark"; return; }
+    if [ -n "$list" ]; then printf '%s\n%s\n' "$sum" "$list" >"$mark"; else rm -f "$mark"; fi
+}
+
 # Per-port workarounds live in the system's copy of this catalog,
 # pak/port_fixes/<name>.sh, so a system update refreshes them. Each file
 # defines <name>_pre, run before the port, and may define <name>_retry, run
@@ -298,6 +342,7 @@ main() {
            -e "s|/roms/ports/|$TEMP_DATA_DIR/ports/|g" \
            -e "s|/mnt/SDCARD/Emus/tg50[45]0/PORTS.pak/PortMaster|$EMU_DIR|g" \
            -e '1s|^#!/bin/bash|#!/usr/bin/env bash|' "$ROM_PATH"
+    nx_glibc_runtime
 
     # Re-apply the saved audio sink, volume and brightness once the emulator has
     # finished its own SDL/ALSA init, which clobbers the mixer. The old pre-launch

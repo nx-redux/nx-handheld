@@ -11,8 +11,9 @@
 #   - NxRedux patches re-applied BEFORE and AFTER every run (pugwash's
 #     first_run / self-update overwrite them): control.txt (plus the
 #     exFAT `ln -s` fallback and curl stand-in port scripts get),
-#     device_info.txt (TrimUI model, Brick Pro sticks and the trimui
-#     capability on the 2026.09.19+ probe), platform/trimui.py or platform.py
+#     device_info.txt (TrimUI model, Brick Pro sticks, the glibc runtime's
+#     version and the trimui capability on the 2026.09.19+ probe),
+#     platform/trimui.py or platform.py
 #     (paths + portmaster_install and gamelist_add disabled), mod_TrimUI.txt (HOME),
 #     pugwash (800x600 UI on the Brick / Brick Pro)
 #   - a pending pylibs.zip (self-update, first run) extracted here before
@@ -397,6 +398,27 @@ drop_device_info_trimui_cap() { # $1 = device_info.txt
     rm -f "${1%/*}"/device_info_trimui_*.env
 }
 
+# Ports built for glibc 2.34 or later run on NX Redux's glibc 2.36 runtime
+# (ports_launch.sh, nx_glibc_runtime), but PortMaster hides every port whose
+# port.json min_glibc is above the probe's CFW_GLIBC, the firmware's 2.33.
+# Report the runtime's version while it is on the card. The TrimUI probe
+# cache is dropped when the script is patched.
+patch_device_info_glibc() { # $1 = device_info.txt
+    [ -d /usr/trimui ] || return 0
+    grep -q 'NX Redux: glibc runtime' "$1" 2>/dev/null && return 0
+    grep -q '^export DEVICE_KERNEL_VERSION=' "$1" 2>/dev/null || return 0
+    awk '
+        !done && /^export DEVICE_KERNEL_VERSION=/ {
+            print "# NX Redux: glibc runtime (ports needing glibc 2.34+ run on .system/shared/glibc)"
+            print "[ -f /mnt/SDCARD/.system/shared/glibc/ld.so.1 ] && export CFW_GLIBC=\"236\""
+            print ""
+            done = 1
+        }
+        { print }
+    ' "$1" >"$1.nxtmp" && mv -f "$1.nxtmp" "$1"
+    rm -f "${1%/*}"/device_info_trimui_*.env
+}
+
 # pugwash runs device_info.txt itself when no probe cache exists, but gives
 # it 5 s; the 2026.09.19+ probe takes ~17 s on the Smart Pro S, so pugwash
 # gave up and ran as "unknown" (no Xbox A/B fix). Write the cache here first;
@@ -459,6 +481,7 @@ apply_patches() {
     extract_pylibs
     patch_device_info_trimui "$DI"
     drop_device_info_trimui_cap "$DI"
+    patch_device_info_glibc "$DI"
     patch_device_info_brickpro_sticks "$DI"
     patch_control_txt
     patch_platform_py

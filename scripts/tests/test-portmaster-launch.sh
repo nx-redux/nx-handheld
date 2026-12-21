@@ -539,6 +539,81 @@ for plat in tg5040 tg5050; do
     || fail "udevadm shim $plat: wrong rewrite: $(printf '%s' "$OUT" | tr '\n' ' ')"
 done
 
+# ---- 14. device_info.txt reports the glibc runtime's version -----------------
+# PortMaster hides ports whose min_glibc is above CFW_GLIBC; with the runtime on
+# the card the probe reports 2.36. Run with the card path pointed at a fixture.
+GD="$TMP/glibc-di"; mkdir -p "$GD/rt"
+for plat in tg5040 tg5050; do
+  L="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/launch.sh"
+  awk '/^patch_device_info_glibc\(\) \{/,/^}$/' "$L" | sed 's#\[ -d /usr/trimui \] || return 0#:#' > "$GD/fn.sh"
+  awk '/^apply_patches\(\) \{/,/^}$/' "$L" | grep -q '^    patch_device_info_glibc "\$DI"$' \
+    && pass "glibc di $plat: applied with the other patches" || fail "glibc di $plat: apply_patches does not call it"
+  printf '%s\n' 'export CFW_GLIBC="233"' 'export DEVICE_KERNEL_VERSION="$(uname -r)"' 'echo "$CFW_GLIBC"' > "$GD/device_info.txt"
+  echo cached > "$GD/device_info_trimui_trimui_brick.env"
+  (cd "$GD" && . ./fn.sh && patch_device_info_glibc "$GD/device_info.txt" && patch_device_info_glibc "$GD/device_info.txt")
+  [ "$(grep -c 'NX Redux: glibc runtime' "$GD/device_info.txt")" = 1 ] && pass "glibc di $plat: applied once" || fail "glibc di $plat: not applied once"
+  [ ! -e "$GD/device_info_trimui_trimui_brick.env" ] && pass "glibc di $plat: probe cache dropped" || fail "glibc di $plat: stale probe cache kept"
+  sed -i.bak "s#/mnt/SDCARD/.system/shared/glibc#$GD/rt#" "$GD/device_info.txt"
+  [ "$(bash "$GD/device_info.txt")" = 233 ] && pass "glibc di $plat: firmware version without the runtime" || fail "glibc di $plat: reported a runtime that is missing"
+  : > "$GD/rt/ld.so.1"
+  [ "$(bash "$GD/device_info.txt")" = 236 ] && pass "glibc di $plat: 2.36 with the runtime" || fail "glibc di $plat: runtime version not reported"
+  rm -f "$GD/rt/ld.so.1"
+  printf 'export CFW_GLIBC="233"\n' > "$GD/plain.txt"; cp "$GD/plain.txt" "$GD/plain.orig"
+  (cd "$GD" && . ./fn.sh && patch_device_info_glibc "$GD/plain.txt")
+  cmp -s "$GD/plain.txt" "$GD/plain.orig" && pass "glibc di $plat: probe without the anchor left alone" || fail "glibc di $plat: changed a probe without the anchor"
+done
+
+# ---- 15. ports_launch.sh: ports needing glibc 2.34+ get the glibc runtime ---
+# nx_glibc_runtime finds the launched script's port.json and runs nxglibc.elf
+# on its folder when min_glibc is above the firmware's 2.33. The stub logs its
+# argument and, like the tool, prints the executables on the runtime: a
+# folder's game.aarch64 (none when the folder holds a no-exe file).
+GR="$TMP/glibc-rt"; mkdir -p "$GR/bin" "$GR/shared/glibc" "$GR/ports"
+cat > "$GR/bin/nxglibc.elf" <<STUB
+#!/bin/sh
+echo "\$1" >> "$GR/calls"
+if [ -d "\$1" ]; then [ -e "\$1/no-exe" ] || echo "\$1/game.aarch64"; else echo "\$1"; fi
+STUB
+chmod +x "$GR/bin/nxglibc.elf"
+mkport() { # dir, script, min_glibc (empty: none)
+  mkdir -p "$GR/ports/$1"
+  { printf '{\n    "items": [\n        "%s",\n        "%s"\n    ],\n    "attr": {\n' "$2" "$1"
+    [ -n "$3" ] && printf '        "min_glibc": "%s",\n' "$3"
+    printf '        "title": "x"\n    }\n}\n'; } > "$GR/ports/$1/port.json"
+}
+mkport ltris "LTris.sh" 2.34; mkport fnaf "Five Nights.sh" 2.35; mkport old "Old.sh" 2.31
+mkport fw "Fw.sh" 2.33; mkport none "None.sh" ""; mkport next "Next.sh" 3.0
+for plat in tg5040 tg5050; do
+  P="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/ports_launch.sh"
+  grep -q '^    nx_glibc_runtime$' "$P" && pass "glibc rt $plat: main() runs it" || fail "glibc rt $plat: nx_glibc_runtime not called"
+  FN="$(awk '/^NX_GLIBC_LINK=/ { on = 1 } on { print } on && /^}$/ && ++n == 2 { exit }' "$P" | sed "s#^NX_GLIBC_LINK=.*#NX_GLIBC_LINK=$GR/link#")"
+  glibc_run() { # $1 = launched script name; prints the folders nxglibc.elf was run on
+    rm -f "$GR/calls"
+    PATH="$GR/bin:$PATH" PORTS_DIR="$GR/ports" SHARED_SYSTEM_PATH="$GR/shared" ROM_NAME="$1" \
+      bash -c "$FN"$'\n''nx_glibc_runtime' >/dev/null
+    [ -f "$GR/calls" ] && sed "s#^$GR/ports/##" "$GR/calls"
+  }
+  : > "$GR/shared/glibc/ld.so.1"; rm -rf "$GR/link"; mkdir "$GR/link"; rm -f "$GR"/ports/*/.nx_glibc "$GR"/ports/*/no-exe
+  [ "$(glibc_run LTris.sh)" = ltris ] && pass "glibc rt $plat: 2.34 port patched" || fail "glibc rt $plat: 2.34 port not patched"
+  [ "$(readlink "$GR/link")" = "$GR/shared/glibc" ] && pass "glibc rt $plat: loader link points at the runtime, over a stray folder" || fail "glibc rt $plat: link is '$(readlink "$GR/link")'"
+  [ "$(glibc_run LTris.sh)" = ltris/game.aarch64 ] && pass "glibc rt $plat: later launches re-check only the listed executables" || fail "glibc rt $plat: second launch ran '$(glibc_run LTris.sh)'"
+  echo ' ' >> "$GR/ports/ltris/port.json"
+  [ "$(glibc_run LTris.sh)" = ltris ] && pass "glibc rt $plat: changed port.json scans the port again" || fail "glibc rt $plat: no new scan after an update"
+  : > "$GR/ports/ltris/no-exe"; echo ' ' >> "$GR/ports/ltris/port.json"; glibc_run LTris.sh >/dev/null
+  [ "$(glibc_run LTris.sh)" = ltris ] && pass "glibc rt $plat: a scan that found nothing is not kept" || fail "glibc rt $plat: empty scan kept"
+  rm -f "$GR/ports/ltris/no-exe"
+  [ "$(glibc_run "Five Nights.sh")" = fnaf ] && pass "glibc rt $plat: 2.35 port, name with a space" || fail "glibc rt $plat: 2.35 port not patched"
+  [ "$(glibc_run Next.sh)" = next ] && pass "glibc rt $plat: 3.0 port patched" || fail "glibc rt $plat: 3.0 port not patched"
+  [ -z "$(glibc_run Old.sh)$(glibc_run Fw.sh)$(glibc_run None.sh)" ] \
+    && pass "glibc rt $plat: ports for 2.33 or older (or no min_glibc) untouched" || fail "glibc rt $plat: patched a port the firmware runs"
+  [ -z "$(glibc_run Missing.sh)" ] && pass "glibc rt $plat: script without a port.json untouched" || fail "glibc rt $plat: patched without a port.json"
+  rm -f "$GR/shared/glibc/ld.so.1"
+  [ -z "$(glibc_run LTris.sh)" ] && pass "glibc rt $plat: nothing patched without the runtime" || fail "glibc rt $plat: patched without the runtime"
+done
+glibc_fns() { awk '/^NX_GLIBC_LINK=/ { on = 1 } on { print } on && /^}$/ && ++n == 2 { exit }' "$1"; }
+[ "$(glibc_fns "$P40")" = "$(glibc_fns "$ROOT/skeleton/SYSTEM/tg5050/paks/Tools/Xtras.pak/catalog/portmaster/pak/ports_launch.sh")" ] \
+  && pass "glibc rt: same code on both platforms" || fail "glibc rt: tg5040/tg5050 differ"
+
 pkill -f "$BIN/show2.elf" >/dev/null 2>&1
 [ "$FAILS" = 0 ] && say "test-portmaster-launch: OK" || say "test-portmaster-launch: $FAILS FAILURE(S)"
 exit "$FAILS"
