@@ -243,9 +243,3 @@ void MinOpen_draw(MinOpen* o, const MinMetrics* m, bool sprite, SDL_Surface* dst
 		MinDraw_blit(o->name, r, 1.0f, &whole, shade, sprite, dst);
 	}
 }
-
-void MinOpen_free(MinOpen* o) {
-	GFX_freeSurfaceAndTexture(o->name);
-	GFX_freeSurfaceAndTexture(o->band);
-	*o = (MinOpen){0};
-}

@@ -77,13 +77,6 @@ static void drawBar(SDL_Surface* s, int dy) {
 static SDL_Surface* tools_scrim = NULL;
 static Uint8 tools_scrim_a = 0;
 
-void hintsSurfacesFree(void) {
-	if (tools_scrim)
-		SDL_FreeSurface(tools_scrim);
-	tools_scrim = NULL;
-	tools_scrim_a = 0;
-}
-
 // The bottom row with tools into s (its top at `top`, the screen's y moved by dy there): the hint bar's scrim at
 // ground (0: none, the Grid lays its own ground under the row), the tools from the left margin and, with pairs (or an
 // active hardware setting indicator), the hints ending at the right margin: at most two, in the room the bar leaves.

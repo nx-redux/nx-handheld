@@ -238,9 +238,3 @@ void DirectoryArray_pop(Array* self) {
 	if (dir)
 		Directory_free(dir);
 }
-void DirectoryArray_free(Array* self) {
-	for (int i = 0; i < self->count; i++) {
-		Directory_free(self->items[i]);
-	}
-	Array_free(self);
-}

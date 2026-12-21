@@ -625,12 +625,6 @@ static void shelvesPick(void) {
 	}
 }
 
-static void shelvesFree(void) {
-	for (int i = 0; i < nshelf; i++)
-		Entry_free(shelf_games[i]);
-	nshelf = 0;
-}
-
 // The worker's latest shelves, copied once per result (the Grid and the List pick from the copy).
 static void shelvesSync(void) {
 	if (HomeShelves_gen() != shelf_gen) {
@@ -1193,45 +1187,6 @@ void Home_frameHold(bool hold) {
 	if (hold)
 		ensureBuilt(); // the frame's one update: new shelves land here, before anything reads the List
 	frame_held = hold;
-}
-
-void Home_quit(void) {
-	MinNames_clear(&min_names);
-	MinOpen_free(&min_open);
-	if (cont)
-		Entry_free(cont);
-	cont = NULL;
-	cont_info_ready = false;
-	ngames = ntools = 0;
-	shelvesFree();
-	if (most_entry)
-		Entry_free(most_entry);
-	most_entry = NULL;
-	most_path[0] = '\0';
-	grid.n = 0;
-	trackerFree();
-	if (hl_entries)
-		Array_free(hl_entries); // the list only: its entries are borrowed
-	hl_entries = NULL;
-	hl_dir.entries = NULL;
-	for (int i = 0; i < LIST_TAGS; i++) {
-		GFX_freeSurfaceAndTexture(list_tags[i].s);
-		list_tags[i].s = NULL;
-	}
-	if (hint_bar)
-		SDL_FreeSurface(hint_bar);
-	hint_bar = NULL;
-	hint_key[0] = '\0';
-	hintsSurfacesFree();
-	gridSurfacesFree();
-	pickArtFree();
-	cardCacheClear();
-	carSurfacesFree();
-	if (pic_mine)
-		CarPicture_set(NULL, 0);
-	pic_mine = pic_shown = false;
-	car_n = 0;
-	need_rebuild = true;
 }
 
 ///////////////////////////////////////

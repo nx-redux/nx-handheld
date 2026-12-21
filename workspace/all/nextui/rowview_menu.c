@@ -103,11 +103,6 @@ static struct {
 } slot_names[SLOT_NAME_SLOTS];
 static int slot_name_next = 0;
 
-void slotNamesClear(void) {
-	memset(slot_names, 0, sizeof(slot_names));
-	slot_name_next = 0;
-}
-
 // The name as kind's slot draws it in g's full-size slot; good until the next call.
 static const SlotName* slotName(const RowGeo* g, const char* name, TileKind kind) {
 	float pd = pxPerDp();
@@ -220,14 +215,6 @@ static void slotDpSync(const RowGeo* g, int n) {
 	}
 	for (int i = 0; slot_dp && i < n; i++)
 		slot_dp[i] = -1.0f;
-}
-
-void slotDpFree(void) {
-	free(slot_dp);
-	slot_dp = NULL;
-	slot_dp_cap = 0;
-	slot_dp_n = -1;
-	slot_dp_top = 0;
 }
 
 // The content widths (dp) of items lo .. hi filled in (clamped to the list), so Cut_dx can read every width between
@@ -401,14 +388,6 @@ static LogoMip* logoMip(const char* file, bool* pending) {
 	return m->failed ? NULL : m;
 }
 
-void mipsClear(void) {
-	for (int i = 0; i < LOGO_MIPS; i++) {
-		GFX_freeSurfaceAndTexture(mips[i].level);
-		GFX_freeSurfaceAndTexture(mips[i].small);
-	}
-	memset(mips, 0, sizeof(mips));
-}
-
 // The logo's size in a slot_w x slot_h slot as MenuArt fits it (its own size: the level's)
 static void logoFit(const LogoMip* m, int slot_w, int slot_h, int* w, int* h) {
 	double sw = m->level->w, sh = m->level->h;
@@ -519,15 +498,6 @@ static SDL_Surface* itemCountSurface(const char* text) {
 	item_counts[victim].s = t;
 	item_counts[victim].stamp = ++item_count_clock;
 	return t;
-}
-
-void itemCountsClear(void) {
-	for (int i = 0; i < ITEM_COUNT_SLOTS; i++) {
-		if (item_counts[i].s)
-			GFX_freeSurfaceAndTexture(item_counts[i].s);
-	}
-	memset(item_counts, 0, sizeof(item_counts));
-	item_count_clock = 0;
 }
 
 // Item e's count and its top's offset from the item's centre at full size (px); NULL when it shows none: an unknown

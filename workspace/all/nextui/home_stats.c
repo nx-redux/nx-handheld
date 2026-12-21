@@ -181,27 +181,19 @@ static pthread_t worker;
 static bool worker_running = false;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
-static bool quitting = false;
 static bool pending = false;	  // a recompute is queued
 static HomeStats result;		  // the latest published result
 static HomeStatsKey result_key;	  // the inputs `result` was computed from (worker thread only)
 static bool result_keyed = false; // result_key is valid: `result` is current for it (worker thread only)
 static SDL_atomic_t loaded;
-static SDL_atomic_t gen;		 // bumped whenever `result` changes (HomeStats_gen)
-static SDL_atomic_t cancel_scan; // set by quit: the RA scan stops before the next cached hash
-
-static bool scanCancelled(void) {
-	return SDL_AtomicGet(&cancel_scan) != 0;
-}
+static SDL_atomic_t gen; // bumped whenever `result` changes (HomeStats_gen)
 
 static void* workerMain(void* arg) {
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	for (;;) {
-		while (!quitting && !pending)
+		while (!pending)
 			pthread_cond_wait(&wake, &lock);
-		if (quitting)
-			break;
 		pending = false;
 		bool have_result = result.ready;
 		pthread_mutex_unlock(&lock);
@@ -234,11 +226,11 @@ static void* workerMain(void* arg) {
 		bool ok = loadSessions(HomeStats_windowStart(now), &sessions, &count);
 		HomeStats_compute(sessions, count, now, &stats);
 		free(sessions);
-		stats.unlocks = signed_in ? RAT_unlocksSinceCancellable((time_t)stats.window_start, scanCancelled) : -1;
-		// -1 while signed in = the scan was cancelled (quitting) or ran out of memory: publish nothing
+		stats.unlocks = signed_in ? RAT_unlocksSinceCancellable((time_t)stats.window_start, NULL) : -1;
+		// -1 while signed in = the scan ran out of memory: publish nothing
 		bool scan_failed = signed_in && stats.unlocks < 0;
 
-		// only a complete result is cached (and keyed): a DB error or a cancelled scan retries on the next request
+		// only a complete result is cached (and keyed): a DB error or a failed scan retries on the next request
 		bool complete = ok && !scan_failed;
 		if (complete) {
 			writeCache(&key, &stats);
@@ -254,8 +246,6 @@ static void* workerMain(void* arg) {
 			SDL_AtomicSet(&loaded, 1);
 		}
 	}
-	pthread_mutex_unlock(&lock);
-	return NULL;
 }
 
 // RAT_unlocksSinceCancellable reads the RA cache through ra_offline.c's process-wide root, which is empty until
@@ -274,26 +264,12 @@ void HomeStats_init(void) {
 	if (worker_running)
 		return;
 	initRaRoot();
-	quitting = false;
 	pending = false;
-	SDL_AtomicSet(&cancel_scan, 0);
 	memset(&result, 0, sizeof(result));
 	SDL_AtomicIncRef(&gen);
 	result_keyed = false;
 	SDL_AtomicSet(&loaded, 0);
 	worker_running = pthread_create(&worker, NULL, workerMain, NULL) == 0;
-}
-
-void HomeStats_quit(void) {
-	if (!worker_running)
-		return;
-	SDL_AtomicSet(&cancel_scan, 1); // don't wait out a full RA cache scan (nextui quits on every launch)
-	pthread_mutex_lock(&lock);
-	quitting = true;
-	pthread_cond_signal(&wake);
-	pthread_mutex_unlock(&lock);
-	pthread_join(worker, NULL);
-	worker_running = false;
 }
 
 void HomeStats_request(void) {

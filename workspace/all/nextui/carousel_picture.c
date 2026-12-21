@@ -618,7 +618,3 @@ SDL_Surface* CarPicture_edges(int top, int h, unsigned* gen) {
 		groundRowsMixed(top, top + h);
 	return ground.s;
 }
-
-void CarPicture_quit(void) {
-	CarPicture_set(NULL, 0);
-}

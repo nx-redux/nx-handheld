@@ -21,5 +21,4 @@ bool ControllerArt_listPending(void);
 // Ask for console `id`'s List pad ahead (a neighbour of the selection), nearer first by prio; a finished one goes into
 // the cache and is returned. NULL with *pending set while it is still being decoded.
 SDL_Surface* ControllerArt_listPrefetch(const char* id, int screen_w, int screen_h, int prio, bool* pending);
-void ControllerArt_quit(void); // free the caches
 #endif

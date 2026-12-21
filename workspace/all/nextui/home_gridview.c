@@ -379,14 +379,6 @@ static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 		GridDraw_overPremul(s, dst, 0, line_top);
 }
 
-void gridSurfacesFree(void) {
-	if (top_row)
-		SDL_FreeSurface(top_row);
-	top_row = NULL;
-	GridName_free(&name_line);
-	GridName_free(&list_name);
-}
-
 void gridMotionFocus(GridMotion* m, float target) {
 	tweenStart(&m->look);
 	if (fabsf(target - m->to) > 0.001f) {

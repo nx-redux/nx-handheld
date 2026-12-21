@@ -166,16 +166,3 @@ bool ControllerArt_listPending(void) {
 SDL_Surface* ControllerArt_listPrefetch(const char* id, int screen_w, int screen_h, int prio, bool* pending) {
 	return listGet(id, screen_w, screen_h, prio, pending);
 }
-
-void ControllerArt_quit(void) {
-	for (int i = 0; i < PAD_SLOTS; i++)
-		if (slots[i].surface)
-			GFX_freeSurfaceAndTexture(slots[i].surface);
-	memset(slots, 0, sizeof(slots));
-	next_stamp = 0;
-	for (int i = 0; i < LIST_SLOTS; i++)
-		if (list_slots[i].surface)
-			GFX_freeSurfaceAndTexture(list_slots[i].surface);
-	memset(list_slots, 0, sizeof(list_slots));
-	list_pending = false;
-}

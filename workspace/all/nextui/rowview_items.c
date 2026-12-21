@@ -75,16 +75,6 @@ SDL_Surface* itemStore(const char* key, SDL_Surface* s) {
 	return s;
 }
 
-void itemsClear(void) {
-	for (int i = 0; i < ITEM_SLOTS; i++) {
-		if (items[i].s)
-			GFX_freeSurfaceAndTexture(items[i].s);
-	}
-	memset(items, 0, sizeof(items));
-	item_clock = 0;
-	slotNamesClear();
-}
-
 // A neighbour at rest: the selected-size surface `full` (cached under full_key) area-scaled by `scale`, kept, keyed on
 // that surface's own key, so an item settling into (or leaving) the neighbour size never swaps to another fit of its
 // text: one composition, scaled.

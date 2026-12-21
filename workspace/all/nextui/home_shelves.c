@@ -131,8 +131,6 @@ static bool lookupPlay(const char* cand, void* ctx) {
 	return value && sscanf(value, "%d %lld", &look->row->seconds, &look->row->last) == 2;
 }
 
-static SDL_atomic_t cancel_scan; // set by quit: the index pass skips the rest of its lines
-
 typedef struct {
 	Hash* totals;
 	HomeShelfRow* rows;
@@ -142,7 +140,7 @@ typedef struct {
 
 static void indexLine(char* path, char* label, void* arg) {
 	IndexScan* scan = arg;
-	if (scan->failed || SDL_AtomicGet(&cancel_scan) || play_activity_is_excluded(path))
+	if (scan->failed || play_activity_is_excluded(path))
 		return;
 	if (scan->n == scan->cap) {
 		int grown = scan->cap ? scan->cap * 2 : 256;
@@ -187,7 +185,7 @@ static void freeRows(IndexScan* scan) {
 }
 
 // The candidates from the play log and the ROM index into out. False when either can't be read (a DB error, no index
-// yet, out of memory, quitting): nothing is published or cached and the next request tries again.
+// yet, out of memory): nothing is published or cached and the next request tries again.
 static bool compute(long long now, int day, HomeShelfCands* out) {
 	Hash* totals = Hash_new();
 	if (!totals)
@@ -195,8 +193,7 @@ static bool compute(long long now, int day, HomeShelfCands* out) {
 	bool ok = loadTotals(totals);
 	IndexScan scan = {.totals = totals};
 	if (ok)
-		ok = EntryCache_forEachLine(ROMINDEX_CACHE_PATH, NULL, NULL, indexLine, &scan) >= 0 && !scan.failed &&
-			 !SDL_AtomicGet(&cancel_scan);
+		ok = EntryCache_forEachLine(ROMINDEX_CACHE_PATH, NULL, NULL, indexLine, &scan) >= 0 && !scan.failed;
 	if (ok)
 		HomeShelves_candidates(scan.rows, scan.n, now, day, out);
 	freeRows(&scan);
@@ -211,7 +208,6 @@ static pthread_t worker;
 static bool worker_running = false;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
-static bool quitting = false;
 static bool pending = false;	  // a recompute is queued
 static HomeShelfCands result;	  // the latest published result
 static bool have_result = false;  // result holds one
@@ -237,10 +233,8 @@ static void* workerMain(void* arg) {
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	for (;;) {
-		while (!quitting && !pending)
+		while (!pending)
 			pthread_cond_wait(&wake, &lock);
-		if (quitting)
-			break;
 		pending = false;
 		pthread_mutex_unlock(&lock);
 
@@ -267,40 +261,24 @@ static void* workerMain(void* arg) {
 				publish(&work);
 				LOG_info("shelves: %d games, %d most, %d pick up, %d not started (%llu ms)\n", work.games, work.nmost,
 						 work.npick, work.nfresh, (unsigned long long)((getMicroseconds() - start) / 1000));
-			} else if (!SDL_AtomicGet(&cancel_scan)) { // a quit for a launch is not a failure
+			} else {
 				LOG_info("shelves: play log or ROM index not read, retried on the next request\n");
 			}
 		}
 		pthread_mutex_lock(&lock);
 	}
-	pthread_mutex_unlock(&lock);
-	return NULL;
 }
 
 void HomeShelves_init(void) {
 	if (worker_running)
 		return;
-	quitting = false;
 	pending = false;
 	have_result = false;
 	result_keyed = false;
 	cache_tried = false;
 	cache_keyed = false;
-	SDL_AtomicSet(&cancel_scan, 0);
 	SDL_AtomicSet(&loaded, 0);
 	worker_running = pthread_create(&worker, NULL, workerMain, NULL) == 0;
-}
-
-void HomeShelves_quit(void) {
-	if (!worker_running)
-		return;
-	SDL_AtomicSet(&cancel_scan, 1); // nextui quits on every launch: don't finish a library's pass
-	pthread_mutex_lock(&lock);
-	quitting = true;
-	pthread_cond_signal(&wake);
-	pthread_mutex_unlock(&lock);
-	pthread_join(worker, NULL);
-	worker_running = false;
 }
 
 // The cached result, published on the calling thread before the first request reaches the worker or the first get

@@ -75,7 +75,6 @@ static int lastDrawn = CAROUSEL_ART_BOX3D; // the box art the latest READY HomeA
 static SDL_mutex* mutex = NULL;
 static SDL_cond* cond = NULL;
 static SDL_Thread* worker = NULL;
-static SDL_atomic_t shutdownFlag;
 static SDL_atomic_t loadedFlag;
 static SDL_atomic_t changes; // finished loads and forgets (HomeArt_changes)
 
@@ -575,7 +574,7 @@ static int workerMain(void* arg) {
 	(void)arg;
 	PWR_pinHelperThread(); // the app's helper core set, when one is recorded (no-op otherwise)
 	SDL_LockMutex(mutex);
-	while (!SDL_AtomicGet(&shutdownFlag)) {
+	for (;;) {
 		// newest request first: it is what the screen shows now
 		Slot* pick = NULL;
 		for (int i = 0; i < HOMEART_CACHE_SIZE; i++)
@@ -618,14 +617,6 @@ static int workerMain(void* arg) {
 			SDL_FreeSurface(result); // evicted while decoding
 		}
 	}
-	SDL_UnlockMutex(mutex);
-	// stopping (nextui quits on every launch): the placeholders not on the card yet are dropped, not written (~100+ ms
-	// each); placeholderFor makes a missing one again on its next view. A write under way finished before the
-	// shutdown check above (and goes through a .tmp rename), so no half-written file is left.
-	for (int i = 0; i < pendingPngCount; i++)
-		SDL_FreeSurface(pendingPngs[i].surface);
-	pendingPngCount = 0;
-	return 0;
 }
 
 static bool ensureStarted(void) {
@@ -637,7 +628,6 @@ static bool ensureStarted(void) {
 		cond = SDL_CreateCond();
 	if (!mutex || !cond)
 		return false;
-	SDL_AtomicSet(&shutdownFlag, 0);
 	worker = SDL_CreateThread(workerMain, "HomeArtWorker", NULL);
 	if (!worker)
 		fprintf(stderr, "homeart: failed to create worker thread\n");
@@ -841,13 +831,6 @@ typedef struct {
 static DrainedSlot drained[DRAINED_MAX];
 static unsigned drained_clock = 0;
 
-static void drainedFree(void) {
-	for (int i = 0; i < DRAINED_MAX; i++) {
-		GFX_freeSurfaceAndTexture(drained[i].surf);
-		drained[i] = (DrainedSlot){0};
-	}
-}
-
 SDL_Surface* HomeArt_drained(SDL_Surface* pic, unsigned gen, int level) {
 	if (!pic || pic->w <= 0 || pic->h <= 0)
 		return NULL;
@@ -874,35 +857,6 @@ SDL_Surface* HomeArt_drained(SDL_Surface* pic, unsigned gen, int level) {
 	GFX_freeSurfaceAndTexture(victim->surf);
 	*victim = (DrainedSlot){.src = pic, .gen = gen, .lru = ++drained_clock, .w = pic->w, .h = pic->h, .level = level, .surf = s};
 	return s;
-}
-
-void HomeArt_quit(void) {
-	drainedFree();
-	if (worker) {
-		SDL_LockMutex(mutex);
-		SDL_AtomicSet(&shutdownFlag, 1);
-		SDL_CondSignal(cond);
-		SDL_UnlockMutex(mutex);
-		SDL_WaitThread(worker, NULL);
-		worker = NULL;
-	}
-	for (int i = 0; i < HOMEART_CACHE_SIZE; i++) {
-		if (slots[i].surface) {
-			PLAT_freeSurfaceTexture(slots[i].surface);
-			SDL_FreeSurface(slots[i].surface);
-		}
-		slots[i] = (Slot){0};
-	}
-	lruCounter = 0;
-	if (cond) {
-		SDL_DestroyCond(cond);
-		cond = NULL;
-	}
-	if (mutex) {
-		SDL_DestroyMutex(mutex);
-		mutex = NULL;
-	}
-	SDL_AtomicSet(&loadedFlag, 0);
 }
 
 ///////////////////////////////////////

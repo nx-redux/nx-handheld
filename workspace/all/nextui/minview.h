@@ -30,7 +30,5 @@ void MinView_beforeBack(void);
 bool MinView_afterBack(void);
 // The slide or the open band is running (one settled frame after the slide).
 bool MinView_animating(void);
-// Free the cached names.
-void MinView_quit(void);
 
 #endif // MINVIEW_H

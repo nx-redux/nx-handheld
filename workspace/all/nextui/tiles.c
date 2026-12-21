@@ -911,14 +911,3 @@ const char* Tiles_toolIcon(const char* pak_name) {
 	}
 	return NULL;
 }
-
-void Tiles_quit(void) {
-	for (int i = 0; i < MASK_SLOTS; i++) {
-		if (masks[i].surface)
-			GFX_freeSurfaceAndTexture(masks[i].surface);
-	}
-	memset(masks, 0, sizeof(masks));
-	if (scratch)
-		GFX_freeSurfaceAndTexture(scratch);
-	scratch = NULL;
-}

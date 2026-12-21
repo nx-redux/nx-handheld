@@ -66,7 +66,6 @@ void Home_renderListHints(SDL_Surface* dst); // Home's hint bar (as Grid's and t
 int Home_listTagWidth(int row);
 void Home_listDrawTag(SDL_Surface* dst, int row, int x, int text_y, int text_h, bool lit, bool sprite,
 					  const SDL_Rect* clip);
-void Home_quit(void); // free the drawing surfaces and Continue's entry
 
 // A game list or the Tools tab on Grid (gridview.c hands their Grid here): Home's Grid page over the current Directory's
 // entries, with its own focus and motion. A game list's tiles are Home's game cards at Layouts > Games > Art type; the

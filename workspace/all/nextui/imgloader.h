@@ -33,7 +33,6 @@ int getNeedDraw(void);
 
 // Lifecycle
 void initImageLoaderPool(void);
-void cleanupImageLoaderPool(void);
 
 // Background loading
 void startLoadFolderBackground(const char* imagePath, BackgroundLoadedCallback callback);

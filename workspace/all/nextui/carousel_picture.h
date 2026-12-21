@@ -32,6 +32,5 @@ bool CarPicture_animating(void);
 // hold it (a sprite frame mixes the rows the fades cover as they ask). NULL while it is all black. *gen changes
 // whenever its pixels do.
 SDL_Surface* CarPicture_edges(int top, int h, unsigned* gen);
-void CarPicture_quit(void);
 
 #endif // CAROUSEL_PICTURE_H

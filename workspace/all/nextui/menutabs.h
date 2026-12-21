@@ -19,8 +19,6 @@ void MenuTabs_releaseStack(void);
 // Something changed what a tab that isn't current lists, without a MenuTabs_reload (a new collection from Add to
 // Collection): its parked root is dropped and rebuilt on its next visit. No-op for the current tab.
 void MenuTabs_dropCached(MenuTabId id);
-// Menu_quit: free the parked roots.
-void MenuTabs_quit(void);
 bool MenuTabs_isVisible(MenuTabId id);
 // The root context menu offers `id` (Games, Consoles, Collections or Tools) as a list pushed over the current tab: the
 // tab is hidden, has something to list, and simple mode is off.

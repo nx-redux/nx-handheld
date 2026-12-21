@@ -41,6 +41,5 @@ bool AutoArt_poll(uint32_t now_ms);
 // a game, opening Artwork Manager, or exiting nextui).
 void AutoArt_stop(void);
 
-void AutoArt_quit(void);
 
 #endif // AUTOART_H

@@ -93,7 +93,6 @@ bool GameList_keepsOverlay(void);
 bool GameList_listBodyClear(SDL_Rect* row);
 bool GameList_scrollIsScrolling(void); // actively scrolling right now
 void GameList_scrollTickIdle(void);	   // advance marquee on non-dirty frames
-void GameList_clearScroll(void);	   // drop cached scroll state (screen switch/exit)
 // A Minimal page's selected name on the List's marquee (one marquee: one page shows at a time), called last on every
 // full frame, after every sprite. text NULL (the names moving, the bottom row focused, a context menu up): the
 // marquee and its layer cleared. Else the whole name in f (the grown size) at (x, y), w wide, in c on a clear ground:

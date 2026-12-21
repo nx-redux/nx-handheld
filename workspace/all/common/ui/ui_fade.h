@@ -52,7 +52,5 @@ void UI_blitOpaque(SDL_Surface* src, SDL_Surface* under, int sx, int sy, int w, 
 // ARGB8888 (or a locked surface): an SDL blit at that alpha mod.
 void UI_blitBlendOpaque(SDL_Surface* src, const SDL_Rect* srect, SDL_Surface* dst, int dx, int dy, int alpha);
 
-// Free every cached surface (call on quit).
-void UI_fadeCacheClear(void);
 
 #endif // UI_FADE_H

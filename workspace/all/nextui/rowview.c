@@ -574,30 +574,3 @@ void RowView_syncKinds(int n) {
 TileKind RowView_kindFor(int index, Entry* e) {
 	return kindFor(index, e);
 }
-
-void RowView_quit(void) {
-	pf.armed = false;
-	free(kinds);
-	kinds = NULL;
-	kinds_cap = 0;
-	kinds_top = 0;
-	kinds_n = -1;
-	slotDpFree();
-	itemsClear();
-	mipsClear();
-	captionsClear();
-	CarPicture_quit();
-	pic_mine = pic_on = pic_busy = false;
-	pic_top = 0;
-	MenuTransition_exitCancel(&exit_fade);
-	if (stretch_scratch)
-		GFX_freeSurfaceAndTexture(stretch_scratch);
-	stretch_scratch = NULL;
-	cardOverlaysClear();
-	cutFree();
-	CarDraw_quit();
-	GFX_freeSurfaceAndTexture(ph_shadow);
-	ph_shadow = NULL;
-	StackView_quit();
-	itemCountsClear();
-}
