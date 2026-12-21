@@ -39,7 +39,7 @@ diff --git a/core/rend/vulkan/vulkan_context.cpp b/core/rend/vulkan/vulkan_conte
  		}
  	}
  	VulkanContext::Instance()->dedicatedAllocationSupported &= getMemReq2Supported;
-@@ -151,7 +163,9 @@
+@@ -151,7 +161,9 @@
  			vk::DeviceQueueCreateInfo(vk::DeviceQueueCreateFlags(), context->queue_family_index, 1, &queuePriority),
  			vk::DeviceQueueCreateInfo(vk::DeviceQueueCreateFlags(), context->presentation_queue_family_index, 1, &queuePriority),
  	};
@@ -82,6 +82,25 @@ diff --git a/core/rend/vulkan/oit/oit_drawer.cpp b/core/rend/vulkan/oit/oit_draw
  		vk::ImageView attachments[] = {
  				finalColorAttachments.back()->GetImageView(),
  				colorAttachments[0]->GetImageView(),
+@@ -653,6 +653,7 @@
+ 
+ vk::CommandBuffer OITScreenDrawer::NewFrame()
+ {
++	GetContext()->WaitIdle();
+ 	NewImage();
+ 	vk::CommandBuffer commandBuffer = commandPool->Allocate();
+ 	commandBuffer.begin(vk::CommandBufferBeginInfo(vk::CommandBufferUsageFlagBits::eOneTimeSubmit));
+diff --git a/core/rend/vulkan/vulkan_renderer.h b/core/rend/vulkan/vulkan_renderer.h
+--- a/core/rend/vulkan/vulkan_renderer.h
++++ b/core/rend/vulkan/vulkan_renderer.h
+@@ -124,6 +124,7 @@
+ 		int height;
+ 		ReadFramebuffer(pb, width, height);
+ 
++		GetContext()->WaitIdle();
+ 		if (framebufferTextures.size() != GetContext()->GetSwapChainSize())
+ 			framebufferTextures.resize(GetContext()->GetSwapChainSize());
+ 		std::unique_ptr<Texture>& curTexture = framebufferTextures[GetContext()->GetCurrentImageIndex()];
 diff --git a/core/rend/vulkan/texture.cpp b/core/rend/vulkan/texture.cpp
 --- a/core/rend/vulkan/texture.cpp
 +++ b/core/rend/vulkan/texture.cpp
