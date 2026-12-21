@@ -97,6 +97,19 @@ main() {
     mount -o bind "$SDCARD_PATH/Cheats/NDS" "$EMU_DIR/cheats"
     mount -o bind "$SHARED_USERDATA_PATH/NDS-advanced-drastic" "$EMU_DIR/savestates"
 
+    # Game switcher resume, as minarch's auto-resume slot: on quit the
+    # hook saves a hidden state, its preview and this marker, and it loads the
+    # state when the launcher asks for a resume (slot 9, AUTO_RESUME_SLOT)
+    RESUME_DIR="$SHARED_USERDATA_PATH/.minui/$(basename "$PAK_DIR" .pak)"
+    ROM_FILE="$(basename "$*")"
+    mkdir -p "$RESUME_DIR"
+    export NX_RESUME_MARKER="$RESUME_DIR/$ROM_FILE.txt"
+    export NX_RESUME_PREVIEW="$RESUME_DIR/$ROM_FILE.9.bmp"
+    if [ "$(cat /tmp/resume_slot.txt 2>/dev/null)" = 9 ] && [ -f "$NX_RESUME_MARKER" ]; then
+        export NX_RESUME_LOAD=1
+    fi
+    rm -f /tmp/resume_slot.txt
+
     # Launch drastic — use dummy video driver (DRM rendering handled by hook patch)
     cd "$EMU_DIR"
     export HOME="$USERDATA_PATH"
