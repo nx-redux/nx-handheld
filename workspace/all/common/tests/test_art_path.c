@@ -402,6 +402,32 @@ int main(void) {
 	mkfile(want);
 	assert(ROM_findInfoJson(gbrom, out, sizeof(out)) && strcmp(out, want) == 0);
 
+	// a thumbnail's picture: square, then 2D box art, then the screenshot chain (the root picture last)
+	char th_dir[512], th_media[512], th_rom[512];
+	snprintf(th_dir, sizeof(th_dir), "%s/Roms/Thumb (TH)", root);
+	snprintf(th_media, sizeof(th_media), "%s/.media", th_dir);
+	snprintf(mk, sizeof(mk), "mkdir -p '%s/square' '%s/boxart2d' '%s/screenshot' '%s/boxart'", th_media, th_media,
+			 th_media, th_media);
+	assert(system(mk) == 0);
+	snprintf(th_rom, sizeof(th_rom), "%s/Game.th", th_dir);
+	mkfile(th_rom);
+	assert(!ROM_findThumbArt(th_rom, out, sizeof(out)));
+	snprintf(want, sizeof(want), "%s/boxart/Game.png", th_media); // 3D box art is not a thumbnail source
+	mkfile(want);
+	assert(!ROM_findThumbArt(th_rom, out, sizeof(out)));
+	snprintf(want, sizeof(want), "%s/Game.png", th_media);
+	mkfile(want);
+	assert(ROM_findThumbArt(th_rom, out, sizeof(out)) && strcmp(out, want) == 0);
+	snprintf(want, sizeof(want), "%s/screenshot/Game.png", th_media);
+	mkfile(want);
+	assert(ROM_findThumbArt(th_rom, out, sizeof(out)) && strcmp(out, want) == 0);
+	snprintf(want, sizeof(want), "%s/boxart2d/Game.png", th_media);
+	mkfile(want);
+	assert(ROM_findThumbArt(th_rom, out, sizeof(out)) && strcmp(out, want) == 0);
+	snprintf(want, sizeof(want), "%s/square/Game.png", th_media);
+	mkfile(want);
+	assert(ROM_findThumbArt(th_rom, out, sizeof(out)) && strcmp(out, want) == 0);
+
 	snprintf(mk, sizeof(mk), "rm -rf '%s'", root);
 	assert(system(mk) == 0);
 	printf("test_art_path: ok\n");

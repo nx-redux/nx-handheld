@@ -1034,6 +1034,14 @@ bool ROM_findArtVariant(const char* rom_path, const char* variant, char* out, si
 	return folderGameArtPath(rom_path, variant, out, out_size);
 }
 
+bool ROM_findThumbArt(const char* rom_path, char* out, size_t out_size) {
+	if (ROM_findArtVariant(rom_path, "square", out, out_size))
+		return true;
+	if (ROM_findArtVariant(rom_path, "boxart2d", out, out_size))
+		return true;
+	return ROM_findScreenshot(rom_path, out, out_size);
+}
+
 bool ROM_findBackgroundArt(const char* rom_path, char* out, size_t out_size) {
 	if (ROM_findArtVariant(rom_path, "hero", out, out_size))
 		return true;

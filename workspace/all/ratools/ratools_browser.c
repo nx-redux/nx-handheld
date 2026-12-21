@@ -41,18 +41,13 @@ static void rat_badge_path(const char* badge_dir, const char* badge_name, bool l
 	RA_BadgePath_inDir(badge_dir, badge_name, locked, buf, n);
 }
 
-// Resolve a game's box art from its recorded rom path, mirroring nxredux's
-// thumbnail conventions (ROM_findArt, common/utils.c; a .jpg/.jpeg/.webp of the same name too):
-//   single-file rom:  <dir>/.media/<rom-name>.png
-//   multi-file rom (cue/bin/m3u in its own folder): nxredux shows the FOLDER
-//   as the game entry, so the art is keyed off the folder name one level up:
-//                     <parent>/.media/<folder-name>.png
+// A game's picture for its round thumbnail, from its recorded rom path.
 static bool rat_game_art_path(const char* game_hash, char* out, size_t out_size) {
 	char rom_path[512];
 	if (!RA_Offline_getGameRomPath(game_hash, rom_path, sizeof(rom_path)))
 		return false;
 
-	ROM_findArt(rom_path, out, out_size);
+	ROM_findThumbArt(rom_path, out, out_size);
 	return true; // a missing file just means no image (loader returns NULL)
 }
 
@@ -290,7 +285,7 @@ static void rat_render_rich_row(SDL_Surface* screen, const ListLayout* layout, S
 
 // Load a rich row's round thumbnail (NULL when missing): centre-cropped, over a neutral dark disc so art with
 // transparent areas (mix images) still fills the circle, with an anti-aliased mask on the final surface. Image_load:
-// a game's art may be a WebP (ROM_findArt); the badges are PNGs.
+// a game's art may be a WebP; the badges are PNGs.
 static SDL_Surface* rat_load_thumb(const char* path, int size) {
 	SDL_Surface* raw = Image_load(path);
 	if (!raw)
