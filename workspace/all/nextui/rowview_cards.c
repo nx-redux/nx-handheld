@@ -225,9 +225,9 @@ static SDL_Surface* cardTile(const RowGeo* g, Entry* e, TileKind kind, bool lit,
 	char name[256];
 	const char* shown = GameList_entryName(e, name, sizeof(name)); // a title card's as its caption has it
 	char key[ITEM_KEY];
-	snprintf(key, sizeof(key), "K|%d|%d|%d|%d|%d|%d|%d|%02x%02x%02x%02x%02x%02x%02x%02x%02x|%d|%u|%s|%s", w, h,
+	snprintf(key, sizeof(key), "K|%d|%d|%d|%d|%d|%d|%d|%02x%02x%02x%02x%02x%02x%02x%02x%02x|%d|%u|%d|%s|%s", w, h,
 			 (int)kind, lit, grey, g->car.art, clear, ac.r, ac.g, ac.b, ink.r, ink.g, ink.b, edge.r, edge.g, edge.b,
-			 state, gen, e->path, shown);
+			 state, gen, toolIconOwn(e, kind, shown), e->path, shown);
 	SDL_Surface* s;
 	if (itemFind(key, &s))
 		return s;

@@ -67,7 +67,10 @@ void Tiles_roundCorners(SDL_Surface* s, int rad);
 SDL_Surface* Tiles_inkEdgeOverlay(int w, int h);
 // The theme's list text colour at CAR_INK_EDGE_ALPHA: a card's shape kept off a dark picture, faintly.
 SDL_Color Tiles_inkEdgeColor(void);
-// A tool icon sized by what it shows: its pixels ink_h tall (the art's own transparent margins left out), at most
+// A tool icon fitted in box x box (MenuArt's: cached, not to be freed), *ink the rect its pixels cover. A pak's own icon
+// that can't be decoded or is fully clear is replaced by TILE_UNKNOWN_TOOL_ICON, *file too. NULL when the file is missing.
+SDL_Surface* Tiles_toolIconArt(const char** file, int box, SDL_Rect* ink);
+// Tiles_toolIconArt sized by what it shows: its pixels ink_h tall (the art's own transparent margins left out), at most
 // 1.5 × ink_h wide (a wider one shrinks to that, keeping its shape), so every tool's icon is one height and its name
 // sits at one place. *ink: those pixels' rect in the returned surface (MenuArt's: cached, not to be freed). NULL when
 // the file is missing.
