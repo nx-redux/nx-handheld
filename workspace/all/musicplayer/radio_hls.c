@@ -541,7 +541,7 @@ int radio_hls_demux_ts(const uint8_t* ts_data, int ts_len,
 						if (pes_header_len < pes_len) {
 							int audio_len = pes_len - pes_header_len;
 							if (aac_pos + audio_len < aac_out_size) {
-								memcpy(aac_out + aac_pos, pes + pes_header_len, audio_len);
+								memmove(aac_out + aac_pos, pes + pes_header_len, audio_len);
 								aac_pos += audio_len;
 							}
 						}
@@ -549,7 +549,7 @@ int radio_hls_demux_ts(const uint8_t* ts_data, int ts_len,
 				} else {
 					// Continuation of PES packet - raw audio data
 					if (aac_pos + pes_len < aac_out_size) {
-						memcpy(aac_out + aac_pos, pes, pes_len);
+						memmove(aac_out + aac_pos, pes, pes_len);
 						aac_pos += pes_len;
 					}
 				}

@@ -7,6 +7,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netdb.h>
@@ -30,6 +33,141 @@
 static mbedtls_x509_crt tls_ca_chain;
 static bool tls_ca_loaded;
 static pthread_once_t tls_ca_once = PTHREAD_ONCE_INIT;
+
+static __thread RadioNetCancel* bound_cancel;
+
+void radio_net_cancel_init(RadioNetCancel* c) {
+	pthread_mutex_init(&c->lock, NULL);
+	c->stop = false;
+	c->fd = -1;
+}
+
+void radio_net_cancel_bind(RadioNetCancel* c) {
+	bound_cancel = c;
+}
+
+void radio_net_cancel(RadioNetCancel* c) {
+	pthread_mutex_lock(&c->lock);
+	c->stop = true;
+	// shutdown, not close: the bound thread may be inside a call on this fd,
+	// and a closed fd number can be reused by another thread's open
+	if (c->fd >= 0)
+		shutdown(c->fd, SHUT_RDWR);
+	pthread_mutex_unlock(&c->lock);
+}
+
+void radio_net_cancel_reset(RadioNetCancel* c) {
+	pthread_mutex_lock(&c->lock);
+	c->stop = false;
+	c->fd = -1;
+	pthread_mutex_unlock(&c->lock);
+}
+
+static bool cancel_requested(void) {
+	RadioNetCancel* c = bound_cancel;
+	if (!c)
+		return false;
+	pthread_mutex_lock(&c->lock);
+	bool stop = c->stop;
+	pthread_mutex_unlock(&c->lock);
+	return stop;
+}
+
+// Records fd as the bound thread's socket, unless a stop has already come
+// (it would never be shut down otherwise)
+static bool cancel_track(int fd) {
+	RadioNetCancel* c = bound_cancel;
+	if (!c)
+		return true;
+	pthread_mutex_lock(&c->lock);
+	bool ok = !c->stop;
+	if (ok)
+		c->fd = fd;
+	pthread_mutex_unlock(&c->lock);
+	return ok;
+}
+
+static void cancel_forget(int fd) {
+	RadioNetCancel* c = bound_cancel;
+	if (!c || fd < 0)
+		return;
+	pthread_mutex_lock(&c->lock);
+	if (c->fd == fd)
+		c->fd = -1;
+	pthread_mutex_unlock(&c->lock);
+}
+
+void radio_net_close(int fd) {
+	if (fd < 0)
+		return;
+	cancel_forget(fd);
+	close(fd);
+}
+
+int radio_net_connect(const char* host, int port, int timeout_sec) {
+	if (cancel_requested())
+		return -1;
+
+	struct addrinfo hints, *result = NULL;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_STREAM;
+	char port_str[16];
+	snprintf(port_str, sizeof(port_str), "%d", port);
+	int gai_ret = getaddrinfo(host, port_str, &hints, &result);
+	if (gai_ret != 0 || !result) {
+		LOG_error("[RadioNet] getaddrinfo failed for host: %s (error: %d)\n", host, gai_ret);
+		if (result)
+			freeaddrinfo(result);
+		return -1;
+	}
+
+	int fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
+	if (fd < 0 || !cancel_track(fd)) {
+		if (fd >= 0)
+			close(fd);
+		freeaddrinfo(result);
+		return -1;
+	}
+
+	// Non-blocking so the wait below is bounded: a blocking connect to a host
+	// that drops SYNs lasts the kernel's multi-minute retry limit
+	int flags = fcntl(fd, F_GETFL, 0);
+	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	int rc = connect(fd, result->ai_addr, result->ai_addrlen);
+	freeaddrinfo(result);
+	if (rc < 0 && errno != EINPROGRESS) {
+		radio_net_close(fd);
+		return -1;
+	}
+	if (rc < 0) {
+		// Short slices so a stop request is seen promptly
+		bool ready = false;
+		for (int waited_ms = 0; waited_ms < timeout_sec * 1000 && !cancel_requested(); waited_ms += 200) {
+			struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+			int n = poll(&pfd, 1, 200);
+			if (n > 0) {
+				ready = true;
+				break;
+			}
+			if (n < 0 && errno != EINTR)
+				break;
+		}
+		int soerr = 0;
+		socklen_t slen = sizeof(soerr);
+		if (!ready || cancel_requested() ||
+			getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0 || soerr != 0) {
+			radio_net_close(fd);
+			return -1;
+		}
+	}
+
+	fcntl(fd, F_SETFL, flags);
+	struct timeval tv = {timeout_sec, 0};
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+	return fd;
+}
 
 static void tls_ca_load(void) {
 	mbedtls_x509_crt_init(&tls_ca_chain);
@@ -93,6 +231,7 @@ void radio_net_tls_free(mbedtls_net_context* net, mbedtls_ssl_context* ssl,
 						mbedtls_ctr_drbg_context* ctr_drbg, bool close_notify) {
 	if (close_notify)
 		mbedtls_ssl_close_notify(ssl);
+	cancel_forget(net->fd);
 	mbedtls_net_free(net);
 	mbedtls_ssl_free(ssl);
 	mbedtls_ssl_config_free(conf);
@@ -133,20 +272,61 @@ static void fetch_ssl_free(FetchSSLContext* ctx) {
 // Network timeout in seconds (configurable for slow WiFi connections)
 #define RADIO_NET_TIMEOUT_SECONDS 15
 
+// On these blocking sockets a receive timeout fails the handshake outright;
+// WANT_READ/WANT_WRITE only come back after a signal, and the deadline caps
+// how long such retries can go on
+static int tls_handshake(mbedtls_ssl_context* ssl, const char* host) {
+	time_t deadline = time(NULL) + RADIO_NET_TIMEOUT_SECONDS;
+	int ret;
+	while ((ret = mbedtls_ssl_handshake(ssl)) != 0) {
+		// TLS 1.3: session ticket received means handshake is complete
+		if (ret == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
+			return 0;
+		if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
+			LOG_error("[RadioNet] SSL handshake failed: -0x%04X host=%s\n", -ret, host);
+			return ret;
+		}
+		if (time(NULL) >= deadline || cancel_requested()) {
+			LOG_error("[RadioNet] SSL handshake timeout host=%s\n", host);
+			return -1;
+		}
+	}
+	return 0;
+}
+
+// After the body filled the buffer: whether more of it follows
+static bool body_continues(FetchSSLContext* ssl_ctx, int sock_fd) {
+	unsigned char c;
+	for (int tries = 0; tries < 10; tries++) {
+		int r = ssl_ctx ? mbedtls_ssl_read(&ssl_ctx->ssl, &c, 1) : (int)recv(sock_fd, &c, 1, 0);
+		if (!ssl_ctx || !SSL_READ_IS_RETRYABLE(r))
+			return r > 0;
+	}
+	return false;
+}
+
 // Internal fetch with redirect depth tracking
 static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer_size,
-									char* content_type, int ct_size, int redirect_depth);
+									char* content_type, int ct_size, RadioNetBody* body,
+									int redirect_depth);
 
 // Fetch content from URL into buffer
 // Returns bytes read, or -1 on error
 int radio_net_fetch(const char* url, uint8_t* buffer, int buffer_size,
 					char* content_type, int ct_size) {
-	return radio_net_fetch_internal(url, buffer, buffer_size, content_type, ct_size, 0);
+	return radio_net_fetch_internal(url, buffer, buffer_size, content_type, ct_size, NULL, 0);
+}
+
+int radio_net_fetch_body(const char* url, uint8_t* buffer, int buffer_size, RadioNetBody* body) {
+	body->truncated = false;
+	body->cut_short = false;
+	return radio_net_fetch_internal(url, buffer, buffer_size, NULL, 0, body, 0);
 }
 
 // Internal fetch with redirect depth tracking
 static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer_size,
-									char* content_type, int ct_size, int redirect_depth) {
+									char* content_type, int ct_size, RadioNetBody* body,
+									int redirect_depth) {
 	if (!url || !buffer || buffer_size <= 0) {
 		LOG_error("[RadioNet] Invalid parameters\n");
 		return -1;
@@ -195,94 +375,24 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 		if (fetch_ssl_setup(ssl_ctx, "radio_net_fetch", host) != 0)
 			goto cleanup;
 
-		char port_str[16];
-		snprintf(port_str, sizeof(port_str), "%d", port);
-
-		int connect_ret = mbedtls_net_connect(&ssl_ctx->net, host, port_str, MBEDTLS_NET_PROTO_TCP);
-		if (connect_ret != 0) {
-			LOG_error("[RadioNet] mbedtls_net_connect failed: %d (host=%s, port=%s)\n", connect_ret, host, port_str);
+		ssl_ctx->net.fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
+		if (ssl_ctx->net.fd < 0) {
+			LOG_error("[RadioNet] connect failed (host=%s, port=%d)\n", host, port);
 			goto cleanup;
 		}
 
-		// Set socket timeout for SSL operations to prevent indefinite blocking
-		int ssl_sock_fd = ssl_ctx->net.fd;
-		struct timeval tv = {RADIO_NET_TIMEOUT_SECONDS, 0};
-		setsockopt(ssl_sock_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-		setsockopt(ssl_sock_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
 		mbedtls_ssl_set_bio(&ssl_ctx->ssl, &ssl_ctx->net, mbedtls_net_send, mbedtls_net_recv, NULL);
-
-		// SSL handshake with timeout protection (max 10 seconds)
-		int ret;
-		int handshake_retries = 0;
-		const int max_handshake_retries = 100; // 100 * 100ms = 10 seconds max
-		while ((ret = mbedtls_ssl_handshake(&ssl_ctx->ssl)) != 0) {
-			// TLS 1.3: session ticket received means handshake is complete
-			if (ret == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
-				break;
-			}
-			if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
-				LOG_error("[RadioNet] SSL handshake failed: -0x%04X host=%s\n", -ret, host);
-				goto cleanup;
-			}
-			if (++handshake_retries > max_handshake_retries) {
-				LOG_error("[RadioNet] SSL handshake timeout\n");
-				goto cleanup;
-			}
-			usleep(100000); // 100ms between retries
-		}
+		if (tls_handshake(&ssl_ctx->ssl, host) != 0)
+			goto cleanup;
 
 		ssl_ctx->initialized = true;
 		sock_fd = ssl_ctx->net.fd;
 	} else {
-		// Use getaddrinfo instead of gethostbyname (thread-safe)
-		struct addrinfo hints, *result = NULL;
-		memset(&hints, 0, sizeof(hints));
-		hints.ai_family = AF_INET;
-		hints.ai_socktype = SOCK_STREAM;
-
-		char port_str[16];
-		snprintf(port_str, sizeof(port_str), "%d", port);
-
-		int gai_ret = getaddrinfo(host, port_str, &hints, &result);
-		if (gai_ret != 0 || !result) {
-			LOG_error("[RadioNet] getaddrinfo failed for host: %s (error: %d)\n", host, gai_ret);
-			if (result)
-				freeaddrinfo(result);
-			free(host);
-			free(path);
-			return -1;
-		}
-
-		sock_fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
+		sock_fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
 		if (sock_fd < 0) {
-			LOG_error("[RadioNet] socket() failed\n");
-			freeaddrinfo(result);
-			free(host);
-			free(path);
-			return -1;
+			LOG_error("[RadioNet] connect failed (host=%s, port=%d)\n", host, port);
+			goto cleanup;
 		}
-
-		struct timeval tv = {RADIO_NET_TIMEOUT_SECONDS, 0}; // Configurable timeout for slow WiFi
-		if (setsockopt(sock_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) < 0 ||
-			setsockopt(sock_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) < 0) {
-			LOG_error("[RadioNet] setsockopt() failed\n");
-			close(sock_fd);
-			freeaddrinfo(result);
-			free(host);
-			free(path);
-			return -1;
-		}
-
-		if (connect(sock_fd, result->ai_addr, result->ai_addrlen) < 0) {
-			LOG_error("[RadioNet] connect() failed: %s\n", strerror(errno));
-			close(sock_fd);
-			freeaddrinfo(result);
-			free(host);
-			free(path);
-			return -1;
-		}
-		freeaddrinfo(result);
 	}
 
 	// Send HTTP request (use HTTP/1.1 with proper headers for CDN compatibility)
@@ -401,14 +511,15 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 			if (ssl_ctx) {
 				fetch_ssl_free(ssl_ctx);
 			} else {
-				close(sock_fd);
+				radio_net_close(sock_fd);
 			}
 			free(header_buf);
 			free(host);
 			free(path);
 
 			// Follow redirect with incremented depth
-			return radio_net_fetch_internal(redirect_url, buffer, buffer_size, content_type, ct_size, redirect_depth + 1);
+			return radio_net_fetch_internal(redirect_url, buffer, buffer_size, content_type, ct_size,
+											body, redirect_depth + 1);
 		}
 		LOG_error("[RadioNet] Redirect response has no Location header\n");
 		goto cleanup;
@@ -465,6 +576,13 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 		}
 	}
 
+	long content_length = -1;
+	{
+		char* cl = strcasestr(header_buf, "\nContent-Length:");
+		if (cl)
+			content_length = strtol(cl + 16, NULL, 10);
+	}
+
 	// Read body with timeout protection
 	int total_read = 0;
 	int read_retries = 0;
@@ -474,8 +592,9 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 		// Handle chunked transfer encoding - read and decode incrementally
 		char chunk_size_buf[20];
 		int chunk_size_pos = 0;
+		bool chunks_ended = false;
 
-		while (total_read < buffer_size - 1) {
+		for (;;) {
 			// Read chunk size line (hex number followed by \r\n)
 			chunk_size_pos = 0;
 			while (chunk_size_pos < (int)sizeof(chunk_size_buf) - 1) {
@@ -505,8 +624,10 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 
 			// Parse chunk size (rejects garbage and sizes past INT_MAX)
 			long chunk_size = HttpChunk_parseSize(chunk_size_buf);
-			if (chunk_size <= 0)
+			if (chunk_size <= 0) {
+				chunks_ended = true;
 				break; // End of chunks or error
+			}
 
 			// Read chunk data
 			long chunk_read = 0;
@@ -533,8 +654,11 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 
 			// Buffer full mid-chunk: the body is truncated and nothing more fits,
 			// so stop instead of draining the rest of the chunk.
-			if (chunk_read < chunk_size)
+			if (chunk_read < chunk_size) {
+				if (body)
+					body->truncated = true;
 				goto chunked_done;
+			}
 
 			// Skip trailing \r\n after chunk data
 			char crlf[2];
@@ -558,7 +682,9 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 				crlf_read++;
 			}
 		}
-	chunked_done:;
+	chunked_done:
+		if (body && !chunks_ended && !body->truncated)
+			body->cut_short = true;
 	} else {
 		// Non-chunked: read directly
 		while (total_read < buffer_size - 1) {
@@ -581,6 +707,10 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 				break;
 			total_read += r;
 		}
+		if (body && total_read == buffer_size - 1)
+			body->truncated = body_continues(ssl_ctx, sock_fd);
+		else if (body && content_length >= 0 && total_read < content_length)
+			body->cut_short = true;
 	}
 
 	// Decompress gzip if Content-Encoding indicates it or gzip magic bytes detected
@@ -618,6 +748,8 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 					int decompressed_size = strm.total_out;
 					memcpy(buffer, decompressed, decompressed_size);
 					total_read = decompressed_size;
+					if (body && zret == Z_OK && strm.avail_out == 0)
+						body->truncated = true;
 				} else {
 					LOG_error("[RadioNet] gzip decompression failed: %d\n", zret);
 				}
@@ -631,7 +763,7 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 	if (ssl_ctx) {
 		fetch_ssl_free(ssl_ctx);
 	} else {
-		close(sock_fd);
+		radio_net_close(sock_fd);
 	}
 
 	free(header_buf);
@@ -643,7 +775,7 @@ cleanup:
 	if (ssl_ctx) {
 		fetch_ssl_free(ssl_ctx);
 	} else if (sock_fd >= 0) {
-		close(sock_fd);
+		radio_net_close(sock_fd);
 	}
 	free(header_buf);
 	free(host);
@@ -694,64 +826,19 @@ int radio_net_resolve_url(const char* url, char* resolved_url, int resolved_url_
 			if (fetch_ssl_setup(ssl_ctx, "radio_net_resolve", host) != 0)
 				goto resolve_cleanup;
 
-			char port_str[16];
-			snprintf(port_str, sizeof(port_str), "%d", port);
-			if (mbedtls_net_connect(&ssl_ctx->net, host, port_str, MBEDTLS_NET_PROTO_TCP) != 0) {
+			ssl_ctx->net.fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
+			if (ssl_ctx->net.fd < 0)
 				goto resolve_cleanup;
-			}
-
-			struct timeval tv = {RADIO_NET_TIMEOUT_SECONDS, 0};
-			setsockopt(ssl_ctx->net.fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-			setsockopt(ssl_ctx->net.fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
 			mbedtls_ssl_set_bio(&ssl_ctx->ssl, &ssl_ctx->net, mbedtls_net_send, mbedtls_net_recv, NULL);
-
-			int ret, handshake_retries = 0;
-			while ((ret = mbedtls_ssl_handshake(&ssl_ctx->ssl)) != 0) {
-				if (ret == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
-					break;
-				if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
-					LOG_error("[RadioNet] resolve SSL handshake failed: -0x%04X host=%s\n", -ret, host);
-					goto resolve_cleanup;
-				}
-				if (++handshake_retries > 100)
-					goto resolve_cleanup;
-				usleep(100000);
-			}
+			if (tls_handshake(&ssl_ctx->ssl, host) != 0)
+				goto resolve_cleanup;
 			ssl_ctx->initialized = true;
 			sock_fd = ssl_ctx->net.fd;
 		} else {
-			struct addrinfo hints, *result = NULL;
-			memset(&hints, 0, sizeof(hints));
-			hints.ai_family = AF_INET;
-			hints.ai_socktype = SOCK_STREAM;
-			char port_str[16];
-			snprintf(port_str, sizeof(port_str), "%d", port);
-			if (getaddrinfo(host, port_str, &hints, &result) != 0 || !result) {
-				if (result)
-					freeaddrinfo(result);
-				free(host);
-				free(path);
-				return -1;
-			}
-			sock_fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
-			if (sock_fd >= 0) {
-				// Bound recv/send so a stalled server can't hang the resolve
-				// (on the radio stream thread). The SSL branch above already
-				// sets these.
-				struct timeval tv = {RADIO_NET_TIMEOUT_SECONDS, 0};
-				setsockopt(sock_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-				setsockopt(sock_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-			}
-			if (sock_fd < 0 || connect(sock_fd, result->ai_addr, result->ai_addrlen) < 0) {
-				if (sock_fd >= 0)
-					close(sock_fd);
-				freeaddrinfo(result);
-				free(host);
-				free(path);
-				return -1;
-			}
-			freeaddrinfo(result);
+			sock_fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
+			if (sock_fd < 0)
+				goto resolve_cleanup;
 		}
 
 		// Send minimal GET request
@@ -776,12 +863,17 @@ int radio_net_resolve_url(const char* url, char* resolved_url, int resolved_url_
 		// Read response headers
 		char header_buf[4096];
 		int header_pos = 0;
+		// A receive timeout ends the loop as a failed read; the deadline caps
+		// the WANT_READ retries (signals, TLS messages carrying no data)
+		time_t header_deadline = time(NULL) + RADIO_NET_TIMEOUT_SECONDS;
 		while (header_pos < (int)sizeof(header_buf) - 1) {
 			char c;
 			int r;
 			if (ssl_ctx) {
 				r = mbedtls_ssl_read(&ssl_ctx->ssl, (unsigned char*)&c, 1);
 				if (SSL_READ_IS_RETRYABLE(r)) {
+					if (time(NULL) >= header_deadline)
+						break;
 					usleep(10000);
 					continue;
 				}
@@ -803,7 +895,7 @@ int radio_net_resolve_url(const char* url, char* resolved_url, int resolved_url_
 			fetch_ssl_free(ssl_ctx);
 			ssl_ctx = NULL;
 		} else {
-			close(sock_fd);
+			radio_net_close(sock_fd);
 			sock_fd = -1;
 		}
 
@@ -857,7 +949,7 @@ int radio_net_resolve_url(const char* url, char* resolved_url, int resolved_url_
 		if (ssl_ctx) {
 			fetch_ssl_free(ssl_ctx);
 		} else if (sock_fd >= 0) {
-			close(sock_fd);
+			radio_net_close(sock_fd);
 		}
 		free(host);
 		free(path);

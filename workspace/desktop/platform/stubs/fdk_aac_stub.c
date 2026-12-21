@@ -40,10 +40,20 @@ void aacDecoder_Close(HANDLE_AACDECODER self) {
 	free(self);
 }
 
+// AAC_TPDEC_CLEAR_BUFFER drops the queued input, as the radio's resync relies on
 AAC_DECODER_ERROR aacDecoder_SetParam(const HANDLE_AACDECODER self, const AACDEC_PARAM param, const INT value) {
-	(void)param;
-	(void)value;
-	return self ? AAC_DEC_OK : AAC_DEC_INVALID_HANDLE;
+	if (!self)
+		return AAC_DEC_INVALID_HANDLE;
+	if (param == AAC_TPDEC_CLEAR_BUFFER && value)
+		self->len = 0;
+	return AAC_DEC_OK;
+}
+
+AAC_DECODER_ERROR aacDecoder_GetFreeBytes(const HANDLE_AACDECODER self, UINT* pFreeBytes) {
+	if (!self)
+		return AAC_DEC_INVALID_HANDLE;
+	*pFreeBytes = (UINT)(STUB_BUF - self->len);
+	return AAC_DEC_OK;
 }
 
 // AudioSpecificConfig: 5 bits object type, 4 bits sampling frequency index, 4 bits
