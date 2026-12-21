@@ -21,10 +21,15 @@
 #define NETPLAY_FRAME_BUFFER_SIZE 64
 #define NETPLAY_FRAME_MASK (NETPLAY_FRAME_BUFFER_SIZE - 1)
 
-// Stall/timeout constants - extended for reliability on lossy networks
-// Pokemon games can pause 2+ seconds during save operations
-#define NETPLAY_STALL_TIMEOUT_FRAMES 180	 // 3 seconds at 60fps (was 30 frames/500ms)
-#define NETPLAY_KEEPALIVE_INTERVAL_FRAMES 30 // Send keepalive every 500ms during stall
+// How long the lockstep may wait for the peer's input before the link is
+// treated as dead. Long enough for a lossy network and for a game that holds
+// a frame for 2+ seconds (a Pokemon save).
+#define NETPLAY_STALL_TIMEOUT_MS 3000
+// The same while the peer's menu is open, counted from the last packet it
+// sent: a paused peer sends a keepalive every interval, so only one that went
+// silent (powered off, out of Wi-Fi range) runs this out.
+#define NETPLAY_PAUSED_STALL_TIMEOUT_MS 30000
+#define NETPLAY_KEEPALIVE_INTERVAL_MS 500
 
 // Input latency frames (to hide network jitter)
 #define NETPLAY_INPUT_LATENCY_FRAMES 2

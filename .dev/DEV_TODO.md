@@ -205,3 +205,71 @@ that is named, so the more of it we rewrite, the smaller it gets.
 - [ ] Replace `licenses/nextcommander.txt` with the OD Commander MIT text; update the README
       credit line (`skeleton/BASE/README.txt`, "Licenses and credits").
 - [ ] Device-test on Brick + Smart Pro S (browse, copy/move, text/image viewer, keyboard).
+
+---
+
+## Netplay wizard: harden the 3-4 player lobby before enabling it
+
+The lobby in `workspace/all/netplay-wizard/wizard_net.c` (`wiz_host_rendezvous`) already
+handles up to four players, but no launcher passes `--max-players` above 2, so only the
+two-player auto-start runs today. These faults only show with three or more players and must
+be fixed before the limit is raised:
+
+- **A joiner can launch with no host.** The host sends `START <count>` to every joiner, then
+  reads the echoes one by one and aborts on the first failure. A joiner launches as soon as it
+  has echoed. One dead joiner therefore strands the others in a game with no host.
+- **The host never notices a joiner that left.** The lobby loop does not read the joiner
+  sockets it holds, so the count on screen stays wrong and START still goes to the dead one.
+- **The joiner gives up after 60 s** (`WIZ_NET_RECV_TIMEOUT_MS * 12`) while the host's lobby
+  has no limit, so the first joiner leaves while the host waits for more players.
+- **Seats are handed out as `njoin + 2`**, which repeats a seat number once a joiner has been
+  dropped from the table.
+
+Constraints: the phone app speaks the same protocol and gives up after 60 s too, so prefer a
+fix with no new wire messages. The seat is told to the joiner in the HELLO reply and the count
+in `START`, and neither can be changed afterwards.
+
+- [ ] Drop joiners whose socket closed while in the lobby, and reuse their seat.
+- [ ] Remove the joiner's 60 s limit (B already cancels the wait).
+- [ ] Once a START is out, start the host too and treat a joiner that does not echo as a
+      player who left; fail only when nobody echoes.
+- [ ] Decide what the game does with an empty seat in the middle (seats 1 and 3, no 2).
+
+---
+
+## Device tests owed for the code review fixes
+
+Fixes that passed host tests and builds but have not run on hardware, because they need a
+second device or an accessory.
+
+Two handhelds in a netplay session:
+
+- [ ] MENU opens while the session is stalled, and closing it resumes play.
+- [ ] A peer powered off while in its menu ends the session about 30 s later.
+- [ ] A peer sitting in its menu for longer than 30 s keeps the session alive.
+- [ ] Normal play does not drop under the 3 s stall limit on real Wi-Fi
+      (`NETPLAY_STALL_TIMEOUT_MS` in `netplay.h` is the value to raise if it does).
+- [ ] A two-player wizard start still works, and a start that fails shows a message.
+
+Two devices in Device Sync:
+
+- [ ] A short sync still completes, handheld to handheld and phone to handheld.
+- [ ] A sync longer than one hour is not cut.
+- [ ] A client pulled mid-transfer still ends in a timeout on the server.
+
+A paired Bluetooth accessory:
+
+- [ ] With Bluetooth off, open Settings > Bluetooth, turn it on and let it scan: paired
+      accessories that are not connected stay paired.
+- [ ] Sound moves to the speaker when the accessory disconnects, and back when it returns.
+
+A Wi-Fi network (check before changing any code; the finding is unverified):
+
+- [ ] A network name with a non-ASCII character (for example `Ana’s iPhone`) shows correctly
+      and connects.
+- [ ] A password containing `"` or `\` connects.
+
+Other:
+
+- [ ] tg5050: FN mode on the display settings and full-strength rumble.
+- [ ] A full `make package`, then an in-app update replaces a stock overlay on the card.

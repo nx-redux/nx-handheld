@@ -897,7 +897,12 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 				ok = 0;
 			}
 		}
-		result = ok ? 0 : (result == -2 ? -2 : 1);
+		if (ok) {
+			result = 0;
+		} else if (result != -2) {
+			wiz_net_error("Could not start the game.\n\nPlease try again.");
+			result = -1;
+		}
 	}
 
 	for (int i = 0; i < njoin; i++)

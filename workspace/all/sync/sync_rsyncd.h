@@ -17,4 +17,8 @@ int sync_rsyncd_start(const char* conf_path, const char* pid_path);
 // conf_path. Idempotent.
 void sync_rsyncd_stop(const char* pid_path, const char* conf_path);
 
+// 1 while the daemon named in pid_path serves a connection (it forks a child
+// per connection), else 0. Reads /proc: always 0 where there is none.
+int sync_rsyncd_busy(const char* pid_path);
+
 #endif
