@@ -16,7 +16,37 @@ const char* sync_rsyncd_bin(void) {
 	return path;
 }
 
+// A stale pidfile's pid may belong to another process by now
+static int pid_is_rsync(int pid) {
+	char path[32], comm[32] = {0};
+	snprintf(path, sizeof(path), "/proc/%d/comm", pid);
+	FILE* fp = fopen(path, "r");
+	if (!fp)
+		return 0;
+	int ok = fgets(comm, sizeof(comm), fp) && strncmp(comm, "rsync\n", 7) == 0;
+	fclose(fp);
+	return ok;
+}
+
+// Ends the daemon a pidfile names and removes the pidfile. Waits up to 1 s for
+// it to exit, so a daemon started next can bind the port.
+static void stop_pidfile_daemon(const char* pid_path) {
+	FILE* fp = fopen(pid_path, "r");
+	if (!fp)
+		return;
+	int pid = 0;
+	if (fscanf(fp, "%d", &pid) == 1 && pid > 0 && pid_is_rsync(pid) && kill(pid, SIGTERM) == 0)
+		for (int i = 0; i < 20 && kill(pid, 0) == 0; i++)
+			usleep(50000);
+	fclose(fp);
+	unlink(pid_path);
+}
+
 int sync_rsyncd_start(const char* conf_path, const char* pid_path) {
+	// A pidfile left by a killed app would read as this start's success, and its
+	// daemon (allowing an older peer) would hold the port
+	stop_pidfile_daemon(pid_path);
+
 	// No user data in this command line; quote the binary against spaces all
 	// the same (an escape that doesn't fit leaves '' and the start fails)
 	char bin_q[MAX_PATH * 4];
