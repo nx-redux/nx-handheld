@@ -25,6 +25,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -32,6 +33,10 @@
 #include <time.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+
+#ifndef POLLRDHUP
+#define POLLRDHUP 0 // Linux-only; the desktop (macOS) build sees a closed peer only as POLLHUP
+#endif
 
 // Protocol constants (internal)
 #define NP_DISCOVERY_RESP 0x4E584452 // "NXDR" - NX Redux Discovery Response
@@ -152,6 +157,7 @@ static void send_input(uint32_t frame);
 static void* listen_thread_func(void* arg);
 static FrameInput* get_frame_slot(uint32_t frame);
 static void init_frame_buffer(void);
+static void handle_recv_disconnect(int fd);
 
 static uint64_t now_ms(void) {
 	struct timespec ts;
@@ -532,6 +538,26 @@ void Netplay_disconnect(void) {
 	}
 }
 
+// The peer went away. Caller holds np.mutex. A host goes back to waiting for a new
+// client; pause flags belong to the dropped session and must not reach the next one.
+static void drop_connection(void) {
+	if (np.tcp_fd >= 0) {
+		close(np.tcp_fd);
+		np.tcp_fd = -1;
+	}
+	np.audio_should_silence = false;
+	np.local_paused = false;
+	np.remote_paused = false;
+	np.stall_start_ms = 0;
+	if (np.mode == NETPLAY_HOST) {
+		np.state = NETPLAY_STATE_WAITING;
+		np.needs_state_sync = true;
+		Netplay_restartBroadcast();
+	} else {
+		np.state = NETPLAY_STATE_DISCONNECTED;
+	}
+}
+
 //////////////////////////////////////////////////////////////////////////////
 // Frame Synchronization (Core Netplay Logic)
 //////////////////////////////////////////////////////////////////////////////
@@ -634,20 +660,7 @@ bool Netplay_preFrame(void) {
 					remote_slot->have_p1 = true;
 				}
 			} else if (hdr.cmd == CMD_DISCONNECT) {
-				// Close TCP connection
-				close(np.tcp_fd);
-				np.tcp_fd = -1;
-				np.audio_should_silence = false;
-
-				// For host, go back to waiting and restart broadcast
-				if (np.mode == NETPLAY_HOST) {
-					np.state = NETPLAY_STATE_WAITING;
-					np.needs_state_sync = true;
-					np.stall_start_ms = 0;
-					Netplay_restartBroadcast();
-				} else {
-					np.state = NETPLAY_STATE_DISCONNECTED;
-				}
+				drop_connection();
 				pthread_mutex_unlock(&np.mutex);
 				return false;
 			} else if (hdr.cmd == CMD_PAUSE) {
@@ -940,15 +953,16 @@ void Netplay_pollWhilePaused(void) {
 	}
 	pthread_mutex_unlock(&np.mutex);
 
-	int error = 0;
-	socklen_t len = sizeof(error);
-	if (getsockopt(np.tcp_fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
-		pthread_mutex_lock(&np.mutex);
-		np.state = NETPLAY_STATE_DISCONNECTED;
-		close(np.tcp_fd);
-		np.tcp_fd = -1;
-		pthread_mutex_unlock(&np.mutex);
-	}
+	// SO_ERROR stays 0 after an orderly close, and nothing reads the socket while
+	// paused, so the peer's FIN sits behind its unread packets: POLLRDHUP sees it anyway
+	pthread_mutex_lock(&np.mutex);
+	int fd = np.tcp_fd;
+	pthread_mutex_unlock(&np.mutex);
+	if (fd < 0)
+		return;
+	struct pollfd pfd = {.fd = fd, .events = POLLRDHUP};
+	if (poll(&pfd, 1, 0) > 0 && (pfd.revents & (POLLRDHUP | POLLHUP | POLLERR)))
+		handle_recv_disconnect(fd);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1078,21 +1092,8 @@ static void handle_recv_disconnect(int fd) {
 		return;
 	}
 
-	// Close socket under mutex protection
-	close(np.tcp_fd);
-	np.tcp_fd = -1;
-
-	// For host, go back to waiting and restart broadcast
-	if (np.mode == NETPLAY_HOST) {
-		np.state = NETPLAY_STATE_WAITING;
-		np.needs_state_sync = true;
-		np.stall_start_ms = 0;
-		pthread_mutex_unlock(&np.mutex);
-		Netplay_restartBroadcast(); // Can be called without mutex
-	} else {
-		np.state = NETPLAY_STATE_DISCONNECTED;
-		pthread_mutex_unlock(&np.mutex);
-	}
+	drop_connection();
+	pthread_mutex_unlock(&np.mutex);
 }
 
 static bool recv_packet(PacketHeader* hdr, void* data, uint16_t max_size, int timeout_ms) {
