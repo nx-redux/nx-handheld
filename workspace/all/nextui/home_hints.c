@@ -112,7 +112,7 @@ void renderHints(SDL_Surface* dst) {
 		pairs[p++] = "SELECT";
 		pairs[p++] = "RECENT";
 	}
-	if (CFG_getShowSearchHint() && !GetHDMI()) { // Search hint (START still searches when it is hidden)
+	if (CFG_getShowSearchHint()) { // Search hint (START still searches when it is hidden)
 		pairs[p++] = "START";
 		pairs[p++] = "SEARCH";
 	}

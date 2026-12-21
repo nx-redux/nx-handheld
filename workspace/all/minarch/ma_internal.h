@@ -290,6 +290,3 @@ struct Cheats; // forward declaration for Core_applyCheats
 // Special per-game hooks (defined in minarch.c)
 void Special_updatedDMGPalette(int frames);
 void Special_render(void);
-
-// HDMI hotplug monitor (defined in minarch.c)
-void hdmimon(void);

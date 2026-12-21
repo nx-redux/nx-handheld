@@ -54,9 +54,6 @@ void SetJack(int value); // 0-1
 int GetAudioSink(void);
 void SetAudioSink(int value);
 
-int GetHDMI(void);
-void SetHDMI(int value); // 0-1
-
 int GetFnMode(void);
 void SetFnMode(int value); // 0-1
 // OSD output mute (settings->speaker_mute): pure output silence, independent of FN mode

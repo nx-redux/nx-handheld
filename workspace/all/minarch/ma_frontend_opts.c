@@ -39,8 +39,6 @@ static int Menu_messageWithFont(char* message, char** pairs, TTF_Font* f) {
 		} else {
 			GFX_delay();
 		}
-
-		hdmimon();
 	}
 	GFX_setMode(MODE_MENU);
 	return MENU_CALLBACK_NOP; // TODO: this should probably be an arg
@@ -305,7 +303,6 @@ static int OptionBind_pollLoop(MenuItem* item, ButtonMapping* button) {
 			}
 		}
 		GFX_delay();
-		hdmimon();
 	}
 	unlink(OSD_SUPPRESS_PATH);
 	return MENU_CALLBACK_NEXT_ITEM;
@@ -865,7 +862,6 @@ static int OptionShaders_previewPreset(MenuList* list, int i) {
 			frames--;
 		} else
 			GFX_delay();
-		hdmimon();
 	}
 
 	if (notif)

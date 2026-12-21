@@ -29,7 +29,6 @@ typedef struct {
 	int music_volume;
 	int jack;
 	int audiosink;
-	int hdmi;
 	int fn_mode;
 	int speaker_mute;
 	int rumble;
@@ -191,12 +190,6 @@ int GetAudioSink(void) {
 }
 void SetAudioSink(int value) {
 	s.audiosink = value;
-}
-int GetHDMI(void) {
-	return s.hdmi;
-}
-void SetHDMI(int value) {
-	s.hdmi = value;
 }
 int GetFnMode(void) {
 	return s.fn_mode;

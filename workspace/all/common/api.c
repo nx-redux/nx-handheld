@@ -2304,7 +2304,7 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 	// page title starts on it
 	int pad = NX_DP(NX_EDGE_DP) - HW1(BUTTON_MARGIN);
 
-	if (show_setting && !GetHDMI()) {
+	if (show_setting) {
 		// the indicator keeps its own size (INDICATOR_SCALE), centred in the top bar
 		int oh;
 		GFX_hardwareIndicatorSize(&ow, &oh);
@@ -4140,7 +4140,7 @@ int PWR_ignoreSettingInput(int btn, IndicatorType show_setting) {
 }
 
 IndicatorType PWR_getShowSetting(void) {
-	return GetHDMI() ? INDICATOR_NONE : pwr.show_setting;
+	return pwr.show_setting;
 }
 
 // Screen off instead of sleep (PWR_setScreenOffCheck): only the backlight goes
@@ -4274,7 +4274,7 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 	const bool power_tap = pwr.can_sleep && PAD_justReleased(BTN_SLEEP) && power_pressed_at;
 	bool sleep_now = pwr.requested_sleep || power_tap || autosleep_expired;
 
-	if (power_tap && pwr.screen_off_check && !GetHDMI() && pwr.screen_off_check()) {
+	if (power_tap && pwr.screen_off_check && pwr.screen_off_check()) {
 		sleep_now = PWR_screenOff();
 		last_input_at = now = SDL_GetTicks();
 		power_pressed_at = 0;
@@ -4393,15 +4393,7 @@ void PWR_enablePowerOff(void) {
 }
 void PWR_powerOff(int reboot) {
 	if (pwr.can_poweroff) {
-		int w = FIXED_WIDTH;
-		int h = FIXED_HEIGHT;
-		int p = FIXED_PITCH;
-		if (GetHDMI()) {
-			w = HDMI_WIDTH;
-			h = HDMI_HEIGHT;
-			p = HDMI_PITCH;
-		}
-		gfx.screen = GFX_resize(w, h, p);
+		gfx.screen = GFX_resize(FIXED_WIDTH, FIXED_HEIGHT, FIXED_PITCH);
 
 		char* msg;
 		if (HAS_POWER_BUTTON || HAS_POWEROFF_BUTTON) {
@@ -4436,17 +4428,11 @@ static void PWR_enterSleep(void) {
 	system("musicplayerctl.elf sleep >/dev/null 2>&1");
 	SND_pauseAudio(true);
 	LEDS_pushProfileOverride(LIGHT_PROFILE_SLEEP);
-	if (GetHDMI()) {
-		PLAT_clearVideo(gfx.screen);
-		PLAT_flip(gfx.screen, 0);
-	} else {
-		if (CFG_getHaptics()) {
-			VIB_singlePulse(VIB_sleepStrength, VIB_sleepDuration_ms);
-		}
-		PLAT_enableBacklight(0);
+	if (CFG_getHaptics()) {
+		VIB_singlePulse(VIB_sleepStrength, VIB_sleepDuration_ms);
 	}
-	if (!GetHDMI())
-		SetRawVolume(MUTE_VOLUME_RAW);
+	PLAT_enableBacklight(0);
+	SetRawVolume(MUTE_VOLUME_RAW);
 	system("killall -STOP keymon.elf");
 	system("killall -STOP audiomon.elf");
 
@@ -4462,22 +4448,16 @@ static void PWR_exitSleep(void) {
 	system("killall -CONT keymon.elf");
 	system("killall -CONT audiomon.elf");
 
-	if (GetHDMI()) {
-		// buh
-	} else {
-		if (CFG_getHaptics()) {
-			VIB_singlePulse(VIB_sleepStrength, VIB_sleepDuration_ms);
-		}
-		PLAT_enableBacklight(1);
+	if (CFG_getHaptics()) {
+		VIB_singlePulse(VIB_sleepStrength, VIB_sleepDuration_ms);
 	}
+	PLAT_enableBacklight(1);
 	// reinitialize audio after sleep otherwise it doesnt come back on sometimes
 	LOG_info("Reinitialize audio after sleep\n");
 	SND_resetAudio(snd.sample_rate_in, snd.frame_rate);
 
 	// Restore volume (also unmutes speaker amp) AFTER audio device is reinitialized
-	if (!GetHDMI()) {
-		SetVolume(GetVolume());
-	}
+	SetVolume(GetVolume());
 	/* audiomon is running again and has republished routing before the owner
 	 * is asked to reopen its stream. */
 	system("musicplayerctl.elf wake >/dev/null 2>&1");
@@ -4579,7 +4559,7 @@ int PWR_preventAutosleep(void) {
 #ifdef NX_DESKTOP
 	return 1; // the desktop never sleeps when idle (a Power tap still does)
 #endif
-	return !pwr.can_autosleep || GetHDMI() ||
+	return !pwr.can_autosleep ||
 		   (CFG_getKeepAwakeUSB() && SDL_AtomicGet(&pwr.is_usb_connected));
 }
 

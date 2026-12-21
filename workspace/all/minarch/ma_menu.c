@@ -529,8 +529,6 @@ static int OptionAchievements_showDetail(MenuList* list, int i) {
 			GFX_flip(screen);
 			dirty = false;
 		}
-
-		hdmimon();
 	}
 
 	SDL_FreeSurface(detail_canvas);
@@ -1371,8 +1369,6 @@ int Menu_options(MenuList* list) {
 		} else {
 			GFX_delay();
 		}
-
-		hdmimon();
 	}
 
 	free(m.rows);
@@ -2112,7 +2108,6 @@ void Menu_loop(void) {
 			// please dont flip cause it will cause current_fps dip and audio is weird first seconds
 			GFX_delay();
 		}
-		hdmimon();
 	}
 
 	SDL_FreeSurface(preview);
