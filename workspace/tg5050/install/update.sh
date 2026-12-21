@@ -108,6 +108,11 @@ rm -f "${SDCARD_PATH}"/btmgr_*.tar
 # pakz before MinUI.zip), so anything left is stale.
 rm -rf "${SDCARD_PATH}/.update_bluez"
 
+# Compiled shader cache: entries are keyed by a hash of the driver and the
+# shader source, so files left by a build that named them by shader alone are
+# never read again.
+rm -rf "$SDCARD_PATH/.shadercache" 2>/dev/null
+
 # --------------------------------------
 # --- portmaster-refresh-begin
 # PortMaster (an Xtras entry) installs its GUI pak and the Ports console

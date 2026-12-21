@@ -83,6 +83,32 @@ LightSettings (*lights)[MAX_LIGHTS] = NULL;
 int profile_override_top = -1;
 enum LightProfile profile_override[PROFILE_OVERRIDE_SIZE];
 
+// The battery thread applies the LED rules too, so the profile state, the
+// override stack and the LED writes take this lock. Recursive: the LEDS_
+// functions call each other. Cancellation is held off while it is taken, as
+// PWR_quit cancels the battery thread and a cancel inside would leave it locked.
+static pthread_mutex_t leds_mutex;
+static pthread_once_t leds_mutex_once = PTHREAD_ONCE_INIT;
+static void leds_mutex_init(void) {
+	pthread_mutexattr_t attr;
+	pthread_mutexattr_init(&attr);
+	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+	pthread_mutex_init(&leds_mutex, &attr);
+	pthread_mutexattr_destroy(&attr);
+}
+static int leds_lock(void) {
+	int cancel_state;
+	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
+	pthread_once(&leds_mutex_once, leds_mutex_init);
+	pthread_mutex_lock(&leds_mutex);
+	return cancel_state;
+}
+static void leds_unlock(int cancel_state) {
+	pthread_mutex_unlock(&leds_mutex);
+	int ignored;
+	pthread_setcancelstate(cancel_state, &ignored);
+}
+
 ///////////////////////////////
 
 static struct GFX_Context {
@@ -1279,79 +1305,79 @@ int GFX_wrapText(TTF_Font* font, char* str, int max_width, int max_lines) {
 	return TextWrap_wrap(GFX_measureWidth, font, str, max_width, max_lines);
 }
 
+static int blitCenteredLine(TTF_Font* font, const char* line, SDL_Color color, SDL_Surface* surface, int y) {
+	SDL_Surface* line_surface = GFX_renderText(font, line, color);
+	if (line_surface) {
+		SDL_BlitSurface(line_surface, NULL, surface, &(SDL_Rect){surface->w / 2 - line_surface->w / 2, y});
+		y += line_surface->h;
+		SDL_FreeSurface(line_surface);
+	}
+	return y;
+}
+
+// Word-wraps text to max_width, with each '\n' as a hard break; the last
+// allowed line ends in "..." when text remains.
 int GFX_blitWrappedText(TTF_Font* font, const char* text, int max_width, int max_lines, SDL_Color color, SDL_Surface* surface, int y) {
 	if (!text || !text[0])
 		return y;
-
-	int center_x = surface->w / 2;
 
 	char* text_copy = strdup(text);
 	if (!text_copy)
 		return y;
 
-	char* words[256];
-	int word_count = 0;
-
-	// Split text into words
-	char* token = strtok(text_copy, " ");
-	while (token && word_count < 256) {
-		words[word_count++] = token;
-		token = strtok(NULL, " ");
-	}
-
-	// Build and render lines
+	const char* blank = " \r\t\n";
 	char line[512] = "";
 	int line_num = 0;
-	for (int w = 0; w < word_count; w++) {
-		char test_line[512];
-		if (line[0] == '\0') {
-			snprintf(test_line, sizeof(test_line), "%s", words[w]);
-		} else {
-			snprintf(test_line, sizeof(test_line), "%s %s", line, words[w]);
-		}
-
-		int test_width, test_height;
-		GFX_measureText(font, test_line, &test_width, &test_height);
-
-		if (test_width > max_width && line[0] != '\0') {
-			// Current line is full
-			if (!max_lines || line_num < max_lines - 1) {
-				// Render line and continue to next
-				SDL_Surface* line_surface = GFX_renderText(font, line, color);
-				if (line_surface) {
-					SDL_BlitSurface(line_surface, NULL, surface, &(SDL_Rect){center_x - line_surface->w / 2, y});
-					y += line_surface->h;
-					SDL_FreeSurface(line_surface);
-				}
-				line_num++;
-				snprintf(line, sizeof(line), "%s", words[w]);
+	int done = 0;
+	char* rest = text_copy;
+	char* para;
+	while (!done && (para = strsep(&rest, "\n"))) {
+		char* save = NULL;
+		for (char* word = strtok_r(para, blank, &save); word; word = strtok_r(NULL, blank, &save)) {
+			char test_line[512];
+			if (line[0] == '\0') {
+				snprintf(test_line, sizeof(test_line), "%s", word);
 			} else {
-				// Last allowed line with more words remaining - add ellipsis
-				char truncated[512];
-				snprintf(truncated, sizeof(truncated), "%s...", line);
-				SDL_Surface* line_surface = GFX_renderText(font, truncated, color);
-				if (line_surface) {
-					SDL_BlitSurface(line_surface, NULL, surface, &(SDL_Rect){center_x - line_surface->w / 2, y});
-					y += line_surface->h;
-					SDL_FreeSurface(line_surface);
-				}
-				line[0] = '\0'; // Mark as rendered
-				break;
+				snprintf(test_line, sizeof(test_line), "%s %s", line, word);
 			}
-		} else {
-			snprintf(line, sizeof(line), "%s", test_line);
+
+			int test_width, test_height;
+			GFX_measureText(font, test_line, &test_width, &test_height);
+
+			if (test_width > max_width && line[0] != '\0') {
+				if (!max_lines || line_num < max_lines - 1) {
+					y = blitCenteredLine(font, line, color, surface, y);
+					line_num++;
+					snprintf(line, sizeof(line), "%s", word);
+				} else {
+					char truncated[516];
+					snprintf(truncated, sizeof(truncated), "%s...", line);
+					y = blitCenteredLine(font, truncated, color, surface, y);
+					line[0] = '\0';
+					done = 1;
+					break;
+				}
+			} else {
+				snprintf(line, sizeof(line), "%s", test_line);
+			}
+		}
+		// end of paragraph: hard break, unless nothing but blank text follows
+		if (!done && line[0] != '\0' && rest && rest[strspn(rest, blank)]) {
+			if (!max_lines || line_num < max_lines - 1) {
+				y = blitCenteredLine(font, line, color, surface, y);
+				line_num++;
+			} else {
+				char truncated[516];
+				snprintf(truncated, sizeof(truncated), "%s...", line);
+				y = blitCenteredLine(font, truncated, color, surface, y);
+				done = 1;
+			}
+			line[0] = '\0';
 		}
 	}
 
-	// Render any remaining text
-	if (line[0] != '\0') {
-		SDL_Surface* line_surface = GFX_renderText(font, line, color);
-		if (line_surface) {
-			SDL_BlitSurface(line_surface, NULL, surface, &(SDL_Rect){center_x - line_surface->w / 2, y});
-			y += line_surface->h;
-			SDL_FreeSurface(line_surface);
-		}
-	}
+	if (line[0] != '\0')
+		y = blitCenteredLine(font, line, color, surface, y);
 
 	free(text_copy);
 	return y;
@@ -3552,80 +3578,21 @@ FALLBACK_IMPLEMENTATION void PLAT_pollInput(void) {
 				id = BTN_ID_HOME;
 			}
 		} else if (event.type == SDL_JOYHATMOTION) {
-			int hats[4] = {-1, -1, -1, -1}; // -1=no change,0=up,1=down,2=left,3=right btn_ids
+			// SDL hat bits in BTN_ID_DPAD_UP..RIGHT order
+			static const Uint8 hat_bits[4] = {SDL_HAT_UP, SDL_HAT_DOWN, SDL_HAT_LEFT, SDL_HAT_RIGHT};
 			int hat = event.jhat.value;
-			// TODO: safe to assume hats will always be the primary dpad?
-			// TODO: this is literally a bitmask, make it one (oh, except there's 3 states...)
-			switch (hat) {
-			case SDL_HAT_UP:
-				hats[0] = 1;
-				hats[1] = 0;
-				hats[2] = 0;
-				hats[3] = 0;
-				break;
-			case SDL_HAT_DOWN:
-				hats[0] = 0;
-				hats[1] = 1;
-				hats[2] = 0;
-				hats[3] = 0;
-				break;
-			case SDL_HAT_LEFT:
-				hats[0] = 0;
-				hats[1] = 0;
-				hats[2] = 1;
-				hats[3] = 0;
-				break;
-			case SDL_HAT_RIGHT:
-				hats[0] = 0;
-				hats[1] = 0;
-				hats[2] = 0;
-				hats[3] = 1;
-				break;
-			case SDL_HAT_LEFTUP:
-				hats[0] = 1;
-				hats[1] = 0;
-				hats[2] = 1;
-				hats[3] = 0;
-				break;
-			case SDL_HAT_LEFTDOWN:
-				hats[0] = 0;
-				hats[1] = 1;
-				hats[2] = 1;
-				hats[3] = 0;
-				break;
-			case SDL_HAT_RIGHTUP:
-				hats[0] = 1;
-				hats[1] = 0;
-				hats[2] = 0;
-				hats[3] = 1;
-				break;
-			case SDL_HAT_RIGHTDOWN:
-				hats[0] = 0;
-				hats[1] = 1;
-				hats[2] = 0;
-				hats[3] = 1;
-				break;
-			case SDL_HAT_CENTERED:
-				hats[0] = 0;
-				hats[1] = 0;
-				hats[2] = 0;
-				hats[3] = 0;
-				break;
-			default:
-				break;
-			}
-
 			for (id = 0; id < 4; id++) {
-				int state = hats[id];
 				btn = 1 << id;
-				if (state == 0) {
-					pad.is_pressed &= ~btn;	   // unset
-					pad.just_repeated &= ~btn; // unset
-					pad.just_released |= btn;  // set
-				} else if (state == 1 && (pad.is_pressed & btn) == BTN_NONE) {
-					pad.just_pressed |= btn;  // set
-					pad.just_repeated |= btn; // set
-					pad.is_pressed |= btn;	  // set
+				if (!(hat & hat_bits[id])) {
+					if (pad.is_pressed & btn) {
+						pad.is_pressed &= ~btn;
+						pad.just_repeated &= ~btn;
+						pad.just_released |= btn;
+					}
+				} else if ((pad.is_pressed & btn) == BTN_NONE) {
+					pad.just_pressed |= btn;
+					pad.just_repeated |= btn;
+					pad.is_pressed |= btn;
 					pad.repeat_at[id] = tick + PAD_REPEAT_DELAY;
 				}
 			}
@@ -4601,7 +4568,7 @@ FALLBACK_IMPLEMENTATION void PLAT_setLedInbrightness(LightSettings* led) {}
 FALLBACK_IMPLEMENTATION void PLAT_setLedEffectCycles(LightSettings* led) {}
 FALLBACK_IMPLEMENTATION void PLAT_setLedEffectSpeed(LightSettings* led) {}
 
-void LEDS_setProfile(int profile) {
+static void leds_setProfileLocked(int profile) {
 	if (lights_initialized == 0)
 		return;
 
@@ -4648,7 +4615,13 @@ void LEDS_setProfile(int profile) {
 	LEDS_updateLeds(indicator);
 }
 
-void LEDS_applyRules() {
+void LEDS_setProfile(int profile) {
+	int cancel_state = leds_lock();
+	leds_setProfileLocked(profile);
+	leds_unlock(cancel_state);
+}
+
+static void leds_applyRulesLocked(void) {
 	if (lights_initialized == 0) {
 		LOG_error("LEDS_applyRules: lights not initialized, skipping\n");
 		return;
@@ -4687,7 +4660,13 @@ void LEDS_applyRules() {
 	}
 }
 
-void LEDS_updateLeds(bool indicator_only) {
+void LEDS_applyRules() {
+	int cancel_state = leds_lock();
+	leds_applyRulesLocked();
+	leds_unlock(cancel_state);
+}
+
+static void leds_updateLedsLocked(bool indicator_only) {
 	if (lights_initialized == 0) {
 		LOG_error("LEDS_updateLeds: lights not initialized, skipping\n");
 		return;
@@ -4723,7 +4702,14 @@ void LEDS_updateLeds(bool indicator_only) {
 	}
 }
 
+void LEDS_updateLeds(bool indicator_only) {
+	int cancel_state = leds_lock();
+	leds_updateLedsLocked(indicator_only);
+	leds_unlock(cancel_state);
+}
+
 void LEDS_initLeds() {
+	int cancel_state = leds_lock();
 	PLAT_initLeds(lightsDefault);
 
 	int lightsize = sizeof(lightsDefault) / sizeof(LightSettings);
@@ -4768,43 +4754,46 @@ void LEDS_initLeds() {
 
 	// once is enough to get us started, will be called by the main loop afterwards
 	LEDS_applyRules();
+	leds_unlock(cancel_state);
 }
 
 bool LEDS_pushProfileOverride(int profile) {
-	if (profile_override_top == PROFILE_OVERRIDE_SIZE - 1) {
+	int cancel_state = leds_lock();
+	bool pushed = profile_override_top < PROFILE_OVERRIDE_SIZE - 1;
+	if (pushed) {
+		profile_override[++profile_override_top] = profile;
+		LEDS_applyRules();
+	} else {
 		LOG_debug("LED_profile stack is full, ignoring.\n");
-		return false;
 	}
-	profile_override[++profile_override_top] = profile;
-	LEDS_applyRules();
-
-	return true;
+	leds_unlock(cancel_state);
+	return pushed;
 }
 
 bool LEDS_popProfileOverride(int profile) {
+	int cancel_state = leds_lock();
+	bool popped = false;
 	if (profile_override_top == -1) {
 		LOG_debug("LED_profile stack is empty, nothing to pop.\n");
-		return false;
+	} else if (profile_override[profile_override_top] != profile) {
+		LOG_debug("LEDS_popProfileOverride attempted to remove %d, but top of stack is %d\n", profile,
+				  profile_override[profile_override_top]);
+	} else {
+		profile_override_top--;
+		LEDS_applyRules();
+		popped = true;
 	}
-	if (LEDS_getProfileOverride() != profile) {
-		LOG_debug("LEDS_popProfileOverride attempted to remove %d, but top of stack is %d\n", profile, LEDS_getProfileOverride());
-		return false;
-	}
-	profile_override_top--;
-	LEDS_applyRules();
-
-	return true;
+	leds_unlock(cancel_state);
+	return popped;
 }
 
 // returns top of stack, or default if stack is empty
 int LEDS_getProfileOverride() {
-	if (profile_override_top == -1) {
-		LOG_debug("LED_profile stack is empty, returning default profile.\n");
-		return LIGHT_PROFILE_DEFAULT;
-	}
-
-	LOG_debug("LEDS_getProfileOverride: %i\n", profile_override[profile_override_top]);
-	return profile_override[profile_override_top];
+	int cancel_state = leds_lock();
+	int profile = profile_override_top == -1 ? LIGHT_PROFILE_DEFAULT : (int)profile_override[profile_override_top];
+	leds_unlock(cancel_state);
+	LOG_debug("LEDS_getProfileOverride: %i\n", profile);
+	return profile;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

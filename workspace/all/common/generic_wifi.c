@@ -215,7 +215,10 @@ int PLAT_wifiScan(struct WIFI_network* networks, int max) {
 			network->security = SECURITY_WPA_PSK;
 		else if (containsString(features, "WEP"))
 			network->security = SECURITY_WEP;
-		else if (containsString(features, "EAP"))
+		// any other WPA/RSN flag (EAP, WPA3-only SAE, FT-PSK) is a secured
+		// network that a plain WPA-PSK profile cannot join
+		else if (containsString(features, "EAP") || containsString(features, "[WPA") ||
+				 containsString(features, "[RSN"))
 			network->security = SECURITY_UNSUPPORTED;
 
 		count++;
@@ -669,7 +672,7 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 		// Request IP via DHCP (persistent so lease renewals keep working)
 		// Kill existing instance first to force a fresh lease on the new network
 		wifilog("Requesting IP address via DHCP...\n");
-		system("kill $(pgrep -f udhcpc) 2>/dev/null; sleep 0.1");
+		system("killall udhcpc 2>/dev/null; sleep 0.1");
 		char dhcp_cmd[128];
 		snprintf(dhcp_cmd, sizeof(dhcp_cmd), "udhcpc -i %s -b 2>/dev/null &", WIFI_INTERFACE);
 		system(dhcp_cmd);

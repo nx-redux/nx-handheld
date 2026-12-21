@@ -46,6 +46,11 @@ rm -f "$SDCARD_PATH/.tmp_update.zip" "$SDCARD_PATH/.tmp_update.zip.done" "$SDCAR
 rm -rf "$SDCARD_PATH/.update_bluez" 2>/dev/null
 rm -f "$SDCARD_PATH"/btmgr_*.zip 2>/dev/null
 
+# Compiled shader cache: entries are keyed by a hash of the driver and the
+# shader source, so files left by a build that named them by shader alone are
+# never read again.
+rm -rf "$SDCARD_PATH/.shadercache" 2>/dev/null
+
 # --------------------------------------
 # --- psp-standalone-cleanup-begin
 # PSP moved from the standalone PPSSPP pak (ben16w/minui-psp, installed from

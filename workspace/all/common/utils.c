@@ -669,16 +669,11 @@ void getFile(char* path, char* buffer, size_t buffer_size) {
 		return; // no room even for a terminator
 	FILE* file = fopen(path, "r");
 	if (file) {
-		fseek(file, 0L, SEEK_END);
-		long ftell_size = ftell(file);
-		// ftell can fail (unseekable file / error) — treat as empty
-		size_t size = ftell_size < 0 ? 0 : (size_t)ftell_size;
-		if (size > buffer_size - 1)
-			size = buffer_size - 1;
-		rewind(file);
-		fread(buffer, sizeof(char), size, file);
+		// Read, don't trust the reported size: sysfs and procfs files report a
+		// page size (or 0) whatever their text is.
+		size_t got = fread(buffer, sizeof(char), buffer_size - 1, file);
 		fclose(file);
-		buffer[size] = '\0';
+		buffer[got] = '\0';
 	}
 }
 char* allocFile(char* path) { // caller must free!
