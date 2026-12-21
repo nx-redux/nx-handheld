@@ -243,7 +243,7 @@ ppsspp_DEPS = ../../all/cores/ppsspp/build-libretro.sh ../../all/cores/ppsspp/ou
 # arm64 dynarec stub (ngen_arm64.S) needs the C preprocessor, so gcc assembles it.
 flycast_legacy_REPO = https://github.com/libretro/flycast
 flycast_legacy_HASH = 4c293f306bc16a265c2d768af5d0cea138426054
-flycast_legacy_MAKE = make platform=arm64 ARCH=aarch64 TARGET_NAME=flycast_legacy HAVE_OPENMP=0 CC_AS="$(CC)"
+flycast_legacy_MAKE = make platform=arm64 ARCH=aarch64 TARGET_NAME=flycast_legacy HAVE_VULKAN=1 HAVE_OPENMP=0 CC_AS="$(CC)"
 
 # mupen64plus-next (N64.pak): GLES3, GLideN64 + new aarch64 dynarec and the
 # Rice video plugin built in (patch 0003 + build-rice.sh) for the PowerVR

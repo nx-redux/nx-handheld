@@ -1,0 +1,108 @@
+# license: modifies Flycast (https://github.com/libretro/flycast), GPL-2.0 (LICENSE); this patch is distributed under the same license.
+diff --git a/core/rend/vulkan/vulkan_context.cpp b/core/rend/vulkan/vulkan_context.cpp
+--- a/core/rend/vulkan/vulkan_context.cpp
++++ b/core/rend/vulkan/vulkan_context.cpp
+@@ -129,20 +129,30 @@
+ 	// Enable VK_KHR_dedicated_allocation if available
+ 	bool getMemReq2Supported = false;
+ 	VulkanContext::Instance()->dedicatedAllocationSupported = false;
+-	std::vector<const char *> deviceExtensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+-	for (int i = 0; i < num_required_device_extensions; i++)
+-		deviceExtensions.push_back(required_device_extensions[i]);
++	std::vector<const char *> deviceExtensions;
++	auto addUniqueExt = [&deviceExtensions](const char *name) {
++		for (const char *existing : deviceExtensions)
++			if (!strcmp(existing, name))
++				return;
++		deviceExtensions.push_back(name);
++	};
++	for (unsigned i = 0; i < num_required_device_extensions; i++)
++		addUniqueExt(required_device_extensions[i]);
+ 	for (const auto& property : physicalDevice.enumerateDeviceExtensionProperties())
+ 	{
+-		if (!strcmp(property.extensionName, VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME))
++		if (!strcmp(property.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+ 		{
+-			deviceExtensions.push_back(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
++			addUniqueExt(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
++		}
++		else if (!strcmp(property.extensionName, VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME))
++		{
++			addUniqueExt(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
+ 			getMemReq2Supported = true;
+ 		}
+ 		else if (!strcmp(property.extensionName, VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME))
+ 		{
+-			deviceExtensions.push_back(VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME);
++			addUniqueExt(VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME);
+ 			VulkanContext::Instance()->dedicatedAllocationSupported = true;
+ 		}
+ 	}
+ 	VulkanContext::Instance()->dedicatedAllocationSupported &= getMemReq2Supported;
+@@ -151,7 +163,9 @@
+ 			vk::DeviceQueueCreateInfo(vk::DeviceQueueCreateFlags(), context->queue_family_index, 1, &queuePriority),
+ 			vk::DeviceQueueCreateInfo(vk::DeviceQueueCreateFlags(), context->presentation_queue_family_index, 1, &queuePriority),
+ 	};
+-	vk::PhysicalDeviceFeatures features(*required_features);
++	vk::PhysicalDeviceFeatures features{};
++	if (required_features != nullptr)
++		features = *required_features;
+ 	if (fragmentStoresAndAtomics)
+ 		features.fragmentStoresAndAtomics = true;
+ 	if (VulkanContext::Instance()->samplerAnisotropy)
+diff --git a/core/rend/vulkan/drawer.cpp b/core/rend/vulkan/drawer.cpp
+--- a/core/rend/vulkan/drawer.cpp
++++ b/core/rend/vulkan/drawer.cpp
+@@ -652,7 +652,7 @@
+ 			colorAttachments.push_back(std::unique_ptr<FramebufferAttachment>(
+ 					new FramebufferAttachment(GetContext()->GetPhysicalDevice(), GetContext()->GetDevice())));
+ 			colorAttachments.back()->Init(viewport.width, viewport.height, GetContext()->GetColorFormat(),
+-					vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled);
++					vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc);
+ 			attachments[0] = colorAttachments.back()->GetImageView();
+ 			vk::FramebufferCreateInfo createInfo(vk::FramebufferCreateFlags(), *renderPass,
+ 					ARRAY_SIZE(attachments), attachments, viewport.width, viewport.height, 1);
+@@ -668,6 +668,7 @@
+ 
+ vk::CommandBuffer ScreenDrawer::BeginRenderPass()
+ {
++	GetContext()->WaitIdle();
+ 	NewImage();
+ 	vk::CommandBuffer commandBuffer = commandPool->Allocate();
+ 	commandBuffer.begin(vk::CommandBufferBeginInfo(vk::CommandBufferUsageFlagBits::eOneTimeSubmit));
+diff --git a/core/rend/vulkan/oit/oit_drawer.cpp b/core/rend/vulkan/oit/oit_drawer.cpp
+--- a/core/rend/vulkan/oit/oit_drawer.cpp
++++ b/core/rend/vulkan/oit/oit_drawer.cpp
+@@ -450,7 +450,7 @@
+ 		finalColorAttachments.push_back(std::unique_ptr<FramebufferAttachment>(
+ 				new FramebufferAttachment(GetContext()->GetPhysicalDevice(), GetContext()->GetDevice())));
+ 		finalColorAttachments.back()->Init(viewport.extent.width, viewport.extent.height, GetContext()->GetColorFormat(),
+-				vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled);
++				vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc);
+ 		vk::ImageView attachments[] = {
+ 				finalColorAttachments.back()->GetImageView(),
+ 				colorAttachments[0]->GetImageView(),
+diff --git a/core/rend/vulkan/texture.cpp b/core/rend/vulkan/texture.cpp
+--- a/core/rend/vulkan/texture.cpp
++++ b/core/rend/vulkan/texture.cpp
+@@ -208,7 +208,7 @@
+ 		imageTiling = vk::ImageTiling::eLinear;
+ 	needsStaging = imageTiling != vk::ImageTiling::eLinear;
+ 	vk::ImageLayout initialLayout;
+-	vk::ImageUsageFlags usageFlags = vk::ImageUsageFlagBits::eSampled;
++	vk::ImageUsageFlags usageFlags = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc;
+ 	if (needsStaging)
+ 	{
+ 		stagingBufferData = std::unique_ptr<BufferData>(new BufferData(dataSize, vk::BufferUsageFlagBits::eTransferSrc));
+diff --git a/core/libretro/libretro.cpp b/core/libretro/libretro.cpp
+--- a/core/libretro/libretro.cpp
++++ b/core/libretro/libretro.cpp
+@@ -1742,7 +1742,7 @@
+ 
+ static bool set_vulkan_hw_render()
+ {
+-	retro_hw_render_callback hw_render;
++	retro_hw_render_callback hw_render = {};
+ 	hw_render.context_type = RETRO_HW_CONTEXT_VULKAN;
+ 	hw_render.version_major = VK_API_VERSION_1_0;
+ 	hw_render.version_minor = 0;

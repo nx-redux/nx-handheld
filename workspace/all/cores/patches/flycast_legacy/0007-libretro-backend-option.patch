@@ -1,0 +1,68 @@
+# license: modifies Flycast (https://github.com/libretro/flycast), GPL-2.0 (LICENSE); this patch is distributed under the same license.
+diff --git a/core/libretro/libretro_core_options.h b/core/libretro/libretro_core_options.h
+--- a/core/libretro/libretro_core_options.h
++++ b/core/libretro/libretro_core_options.h
+@@ -218,6 +218,23 @@
+       },
+       "horizontal",
+    },
++#if defined(HAVE_VULKAN) && (defined(HAVE_OPENGL) || defined(HAVE_OPENGLES))
++   {
++      CORE_OPTION_NAME "_backend",
++      "Graphics Backend",
++      NULL,
++      "Select the graphics API. Auto follows the frontend (Vulkan); choose OpenGL per game if a title has Vulkan glitches. Restart required.",
++      NULL,
++      "video",
++      {
++         { "auto",   "Auto" },
++         { "vulkan", "Vulkan" },
++         { "opengl", "OpenGL" },
++         { NULL, NULL },
++      },
++      "auto",
++   },
++#endif
+    {/* TODO: needs explanation */
+       CORE_OPTION_NAME "_alpha_sorting",
+       "Alpha Sorting",
+diff --git a/core/libretro/libretro.cpp b/core/libretro/libretro.cpp
+--- a/core/libretro/libretro.cpp
++++ b/core/libretro/libretro.cpp
+@@ -1985,6 +1985,22 @@
+    u32 preferred;
+    if (!environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred))
+       preferred = RETRO_HW_CONTEXT_DUMMY;
++#if defined(HAVE_VULKAN) && (defined(HAVE_OPENGL) || defined(HAVE_OPENGLES))
++   {
++      struct retro_variable var = { CORE_OPTION_NAME "_backend", nullptr };
++      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value != nullptr)
++      {
++         if (!strcmp(var.value, "vulkan"))
++            preferred = RETRO_HW_CONTEXT_VULKAN;
++         else if (!strcmp(var.value, "opengl"))
++#if defined(HAVE_OPENGLES)
++            preferred = RETRO_HW_CONTEXT_OPENGLES3;
++#else
++            preferred = RETRO_HW_CONTEXT_OPENGL_CORE;
++#endif
++      }
++   }
++#endif
+    bool foundRenderApi = false;
+ 
+    if (preferred == RETRO_HW_CONTEXT_OPENGL || preferred == RETRO_HW_CONTEXT_OPENGL_CORE
+@@ -1996,6 +2012,13 @@
+    else if (preferred == RETRO_HW_CONTEXT_VULKAN)
+    {
+       foundRenderApi = set_vulkan_hw_render();
++#if defined(HAVE_OPENGLES)
++      if (!foundRenderApi)
++         foundRenderApi = set_opengl_hw_render(RETRO_HW_CONTEXT_OPENGLES3);
++#elif defined(HAVE_OPENGL)
++      if (!foundRenderApi)
++         foundRenderApi = set_opengl_hw_render(RETRO_HW_CONTEXT_OPENGL_CORE);
++#endif
+    }
+    else
+    {

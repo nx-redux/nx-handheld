@@ -247,7 +247,7 @@ flycast_legacy_HASH = 4c293f306bc16a265c2d768af5d0cea138426054
 # the Khronos header is vendored in all/cores/flycast_legacy/include. Its
 # libGLESv2 is a stub whose symbols live in libmali, so link that too (the
 # fork links with --no-undefined).
-flycast_legacy_MAKE = CPATH=$(CURDIR)/../../all/cores/flycast_legacy/include make platform=arm64 ARCH=aarch64 TARGET_NAME=flycast_legacy HAVE_OPENMP=0 CC_AS="$(CC)" GL_LIB="-lGLESv2 -lmali"
+flycast_legacy_MAKE = CPATH=$(CURDIR)/../../all/cores/flycast_legacy/include make platform=arm64 ARCH=aarch64 TARGET_NAME=flycast_legacy HAVE_VULKAN=1 HAVE_OPENMP=0 CC_AS="$(CC)" GL_LIB="-lGLESv2 -lmali"
 
 # mupen64plus-next (N64.pak): GLES3, GLideN64 + new aarch64 dynarec and the
 # Rice video plugin built in (patch 0003 + build-rice.sh) for the PowerVR
