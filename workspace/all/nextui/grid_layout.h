@@ -14,7 +14,7 @@ typedef struct {
 	bool sliding;	// more rows than the body shows: the rows scroll up and down, a whole row at a time
 	int rows;		// the rows the body shows: 1 (n <= cols) or 2
 	float rows_top; // y of the top shown row (offset 0): the shown rows centred in the body as a block
-	float frame_x0; // x of column 0: the columns centred across
+	float frame_x0; // x of column 0: the columns (a shorter single row: its tiles) centred across
 	bool centred;	// GridLayout_computeFit's columns (exactly fit_cols across)
 } GridLayout;
 
