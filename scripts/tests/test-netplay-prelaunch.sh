@@ -249,6 +249,12 @@ pad_case genesis_plus_gx GPGX "/Roms/GPGX/Sonic.md" "core=genesis_plus_gx,tag=GP
 echo 'minarch_gamepad_type = 1' > "$UD/GPGX-genesis_plus_gx/minarch.cfg"
 pad_case genesis_plus_gx GPGX "/Roms/GPGX/Sonic.md" "core=genesis_plus_gx,tag=GPGX,pad=3"
 pad_case picodrive 32X "/Roms/32X/Knuckles.32x" "core=picodrive,tag=32X,pad=3"
+# a multi-disc folder game launches its first disc; its cfg is the folder's .m3u
+DISC_DIR="$TMP/Roms/SEGACD/Snatcher"
+mkdir -p "$DISC_DIR"
+: > "$DISC_DIR/Snatcher.m3u"
+echo 'minarch_gamepad_type = 1' > "$UD/SEGACD-picodrive/Snatcher.m3u.cfg"
+pad_case picodrive SEGACD "$DISC_DIR/Snatcher (Disc 1).chd" "core=picodrive,tag=SEGACD,pad=6"
 # other picodrive folders keep their fixed pad and send none
 pad_case picodrive SMS "/Roms/SMS/Alex Kidd.sms" "core=picodrive,tag=SMS"
 

@@ -501,7 +501,7 @@ package: tidy
 # get a file are staged: the empty per-console folders stay full-zip
 # placeholders. The release zip takes the folders from build/BASE/Overlays
 # (720p/768p sources excluded) and the files from the staged set.
-	@for dev_entry in $(DEVICES); do \
+	@set -e; for dev_entry in $(DEVICES); do \
 		dev=$$(echo $$dev_entry | cut -d= -f1); \
 		dev_config=$$(echo $$dev_entry | cut -d= -f2); \
 		plat=$$(echo $$dev_config | cut -d, -f1); \
@@ -566,7 +566,7 @@ package: tidy
 			-x '*/720p/*' -x '*/768p/*' -x 'Emus/shared/*') || exit 1; \
 		(cd ./build/PAYLOAD-$$dev && zip -r ../../releases/$(RELEASE_NAME)-$$dev.zip MinUI.zip Overlays) || exit 1; \
 		if [ -d ./build/PAKZ/$$plat ]; then \
-			cd ./build/PAKZ/$$plat && zip -r ../../../releases/$(RELEASE_NAME)-$$dev.zip *.pakz && cd ../../..; \
+			(cd ./build/PAKZ/$$plat && zip -r ../../../releases/$(RELEASE_NAME)-$$dev.zip *.pakz) || exit 1; \
 		fi; \
 		\
 		rm -rf ./build/PAYLOAD-$$dev; \

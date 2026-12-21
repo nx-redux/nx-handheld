@@ -73,6 +73,15 @@ expect "locked key" "simple_ondemand boost=simple_ondemand on=0"
 # the device's own game config
 printf 'minarch_nrofshaders = 3\n' > "$CFGDIR/Pokemon - FireRed.gba-smartpros.cfg"
 expect "device game config" "performance boost=simple_ondemand on=1" smartpros
+rm "$CFGDIR"/*.cfg
+
+# a multi-disc folder game: the launch gets the first disc, the config is the folder's .m3u
+DISC="$TMP/Roms/Final Fantasy VII/Final Fantasy VII (Disc 1).cue"
+mkdir -p "${DISC%/*}"
+: > "$DISC"
+: > "${DISC%/*}/Final Fantasy VII.m3u"
+printf 'minarch_nrofshaders = off\n' > "$CFGDIR/Final Fantasy VII.m3u.cfg"
+ROM="$DISC" expect "multi-disc game config" "simple_ondemand boost=simple_ondemand on=0"
 rm "$CFGDIR"/*.cfg "$PAK/default.cfg"
 
 # the system config is the last fallback

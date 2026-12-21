@@ -27,6 +27,8 @@ export LD_LIBRARY_PATH="$PAK_DIR/libs:$EMU_DIR/libs:$LD_LIBRARY_PATH"
 . "$SYSTEM_PATH/bin/nx_button_layout.sh"
 
 cleanup() {
+    killall sleepmon.elf 2>/dev/null || true
+    [ -z "$SYNC_PID" ] || kill "$SYNC_PID" 2>/dev/null || true
     rm -f /tmp/stay_awake
     umount "$EMU_DIR/config" 2>/dev/null || true
     umount "$EMU_DIR/backup" 2>/dev/null || true
@@ -127,9 +129,6 @@ main() {
     sleepmon.elf &
 
     "$EMU_DIR/drastic" "$*"
-
-    killall sleepmon.elf 2>/dev/null || true
-    kill $SYNC_PID 2>/dev/null || true
 }
 
 main "$@"
