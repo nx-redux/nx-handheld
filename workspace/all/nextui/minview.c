@@ -48,6 +48,7 @@ static bool have_m = false;
 static unsigned seen_top = 0; // the Directory serial (0: none)
 static unsigned seen_gen = 0;
 static int seen_n = -1, seen_w = 0, seen_scale = 0;
+static bool seen_top_bar = true;
 static bool seen_bottom_bar = false;
 static Uint32 seen_accent = 0;
 
@@ -98,10 +99,11 @@ static bool fonts(void) {
 static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	SDL_Color a = UI_accent();
 	Uint32 accent = (Uint32)a.r << 16 | (Uint32)a.g << 8 | a.b;
+	bool top_bar = MenuTabs_topRowKept();
 	bool bottom_bar = MenuTabs_bottomBar();
 	bool changed = top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n || dst->w != seen_w ||
-				   View_scaleKey() != seen_scale || bottom_bar != seen_bottom_bar || accent != seen_accent ||
-				   lastScreen != SCREEN_GAMELIST;
+				   View_scaleKey() != seen_scale || top_bar != seen_top_bar || bottom_bar != seen_bottom_bar ||
+				   accent != seen_accent || lastScreen != SCREEN_GAMELIST;
 	if (!changed)
 		return false;
 	seen_top = top->serial;
@@ -109,10 +111,11 @@ static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	seen_n = n;
 	seen_w = dst->w;
 	seen_scale = View_scaleKey();
+	seen_top_bar = top_bar;
 	seen_bottom_bar = bottom_bar;
 	seen_accent = accent;
 	MinBody_compute(dst->w, dst->h, pxPerDp(), UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp,
-					BAR_HEIGHT, bottom_bar ? BAR_HEIGHT : 0, &body);
+					top_bar ? BAR_HEIGHT : 0, bottom_bar ? BAR_HEIGHT : 0, &body);
 	fonts();
 	MinNames_clear(&names);
 	return true;

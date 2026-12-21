@@ -21,6 +21,7 @@ typedef struct {
 	int fade;			   // (int)(20 dp + 0.5)
 } ListBody;
 
+// top_row: the top row's height (0: dropped; the body then starts 12 dp under screen top).
 // bottom_row: the bottom row's height (0: dropped; the body then ends 12 dp over screen_h).
 void ListBody_compute(int screen_h, float px_per_dp, int top_row, int bottom_row, ListBody* out);
 // The scroll (px) that keeps `margin` rows past `sel` in view and `clear` px past it either way, from `current`:

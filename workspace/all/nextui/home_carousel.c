@@ -813,15 +813,18 @@ static void carStackGrounds(SDL_Surface* dst, int top, int bottom) {
 	for (int k = 0; k < 2; k++) {
 		if (!past[k])
 			continue;
+		int strip_w = (k == 0 && top < barPx()) ? MenuTabs_topRowRight(dst->w) : dst->w;
+		if (strip_w <= 0)
+			continue;
 		if (!car_frame.sprites) {
 			for (int r = 0; r < band; r++)
 				if (rows[k][r])
-					UI_dimRect(dst, &(SDL_Rect){0, y[k] + r, dst->w, 1}, rows[k][r]);
+					UI_dimRect(dst, &(SDL_Rect){0, y[k] + r, strip_w, 1}, rows[k][r]);
 			continue;
 		}
 		SDL_Texture* t = CarStrip_texture(&ground_strips[k], band, true, rows[k], ground);
 		if (t)
-			PLAT_spriteAdd(t, NULL, &(SDL_Rect){0, y[k], dst->w, band}, 255, &clip);
+			PLAT_spriteAdd(t, NULL, &(SDL_Rect){0, y[k], strip_w, band}, 255, &clip);
 	}
 }
 
@@ -830,8 +833,10 @@ static void carStackGrounds(SDL_Surface* dst, int top, int bottom) {
 static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
 	float pd = pxPerDp();
 	int top = barPx(), h = carBodyH(dst);
+	int vis_top = MenuTabs_topRowKept() ? top : 0;
+	int vis_h = top + h - vis_top;
 	carStackLayout(pos, first, last);
-	StackView_edgeFadeBegin(dst, top, h, pic_shown, car_frame.sprites);
+	StackView_edgeFadeBegin(dst, vis_top, vis_h, pic_shown, car_frame.sprites);
 	int order[STACK_ORDER_MAX];
 	int count = Car_farToNear(pos, *first, *last, order, STACK_ORDER_MAX);
 	float sel_y = cg.body_top + Stack_selectionY(cg.body_h, 0); // dp from the screen's top
@@ -866,7 +871,7 @@ static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
 		car_frame.selected = false;
 	}
 	StackView_edgeFadeEnd(dst);
-	carStackGrounds(dst, top, top + h);
+	carStackGrounds(dst, vis_top, vis_top + vis_h);
 }
 
 ///////////////////////////////////////

@@ -17,7 +17,8 @@ typedef struct {
 	const char *head, *tail, *lead, *glyph, *body, *facts, *facts_short;
 	int head_px, body_px; // regular faces (TEXT_HOME_NAME / TEXT_HOME_REASON)
 	int row1_h, row2_h;	  // px; text centred in each (drawInLine)
-	int x, room, w, h;	  // text start, its room, the surface's size
+	int x, room, w, h;	  // text start, row 1's room, the surface's size
+	int room2;			  // row 2's room when row 1 is shown (0: same as room); used when row 1 sits beside status icons
 	SDL_Color accent;
 } GridNameSpec;
 typedef struct {

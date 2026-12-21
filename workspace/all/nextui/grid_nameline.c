@@ -19,8 +19,8 @@ static Uint32 keyOf(const GridNameSpec* p) {
 	const char* text[] = {p->head, p->tail, p->lead, p->glyph, p->body, p->facts, p->facts_short};
 	for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); i++)
 		key = keyStr(key, text[i]);
-	int v[13] = {p->two_rows, p->head_px, p->body_px, p->row1_h, p->row2_h, p->x,
-				 p->room, p->w, p->h, p->accent.r, p->accent.g, p->accent.b, p->accent.a};
+	int v[14] = {p->two_rows, p->head_px, p->body_px, p->row1_h, p->row2_h, p->x, p->room,
+				 p->room2, p->w, p->h, p->accent.r, p->accent.g, p->accent.b, p->accent.a};
 	return View_fnv(key, v, sizeof(v));
 }
 
@@ -39,9 +39,10 @@ static void composeTwoRows(SDL_Surface* s, const GridNameSpec* p) {
 	}
 	TTF_Font* f = UIFont_getPx(p->body_px, false);
 	int row2_y = has_row1 ? p->row1_h : 0;
+	int r2_room = has_row1 && p->room2 > 0 ? p->room2 : p->room;
 	int bx = p->x;
 	if (View_hasText(p->lead)) {
-		ellipsize(f, p->lead, line, p->room);
+		ellipsize(f, p->lead, line, r2_room);
 		drawInLine(s, f, line, COLOR_GRAY, bx, row2_y, p->row2_h);
 		bx += textW(f, line);
 	}
@@ -49,7 +50,7 @@ static void composeTwoRows(SDL_Surface* s, const GridNameSpec* p) {
 		return;
 	int fh = TTF_FontHeight(f), gy = row2_y + (p->row2_h - fh) / 2;
 	int glyph_room = View_hasText(p->glyph) ? CarDraw_glyph(NULL, p->glyph, 0, 0, fh, COLOR_GRAY, false) : 0;
-	ellipsize(f, View_hasText(p->body) ? p->body : "", line, p->x + p->room - bx - glyph_room);
+	ellipsize(f, View_hasText(p->body) ? p->body : "", line, p->x + r2_room - bx - glyph_room);
 	if (!line[0])
 		return;
 	if (glyph_room > 0)

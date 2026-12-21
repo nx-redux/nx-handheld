@@ -35,10 +35,20 @@ void HomeGrid_frame(const HomeGridFrame* f, HomeGridBands* out) {
 	out->cols = cols;
 	out->unit = unitFor(w, out->gap, cols);
 
-	out->name_top = (float)f->top_row;
 	out->name_row = f->no_name ? 0 : HOMEGRID_NAME_ROW_SP * f->px_per_sp;
 	out->reason_row = f->two_line && !f->no_name ? HOMEGRID_REASON_ROW_SP * f->px_per_sp : 0;
-	out->name_foot = out->name_top + out->name_row + out->reason_row + (f->no_name ? 0 : HOMEGRID_NAME_PAD_DP * dp);
+	if (f->top_row_empty && !f->no_name) {
+		// Top row's left is free (only status icons on the right): centre row 1 inside top_row; a second row follows
+		// directly beneath it, clear of the icons, and name_foot never sits above top_row so tiles clear the icons.
+		float bar = (float)f->top_row;
+		float top = (bar - out->name_row) / 2.0f;
+		out->name_top = top > 0 ? top : 0;
+		float foot = out->name_top + out->name_row + out->reason_row + HOMEGRID_NAME_PAD_DP * dp;
+		out->name_foot = foot > bar ? foot : bar;
+	} else {
+		out->name_top = (float)f->top_row;
+		out->name_foot = out->name_top + out->name_row + out->reason_row + (f->no_name ? 0 : HOMEGRID_NAME_PAD_DP * dp);
+	}
 	out->top = out->name_foot + HOMEGRID_NAME_GAP_DP * dp;
 	out->view_top = out->name_foot;
 	out->view_bottom = f->bottom_row > 0 ? (float)(f->screen_h - f->bottom_row)

@@ -31,12 +31,13 @@
 typedef struct {
 	int screen_w, screen_h;
 	float px_per_dp, px_per_sp;
-	int edge;		// the side margin (Home_edgePx)
-	int top_row;	// the top row's foot (BAR_HEIGHT)
-	int bottom_row; // the bottom row's height; 0 when it is dropped
-	bool two_line;	// the name over its reason (UILayout_profile small_screen)
-	bool landscape; // Art type Landscape
-	bool no_name;	// nothing on the name line: its rows and pad 0, the first row the ring's room under the top row
+	int edge;			// the side margin (Home_edgePx)
+	int top_row;		// the top row's foot (BAR_HEIGHT)
+	int bottom_row;		// the bottom row's height; 0 when it is dropped
+	bool two_line;		// the name over its reason (UILayout_profile small_screen)
+	bool landscape;		// Art type Landscape
+	bool no_name;		// nothing on the name line: its rows and pad 0, the first row the ring's room under the top row
+	bool top_row_empty; // nothing on the top row's left (no tabs, tab/console title or count): row 1 moves into top_row
 } HomeGridFrame;
 
 // The frame's unit grid, bands and view: what Home's Grid and the game lists' Grid share (fields as HomeGrid's).

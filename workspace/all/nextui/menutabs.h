@@ -89,8 +89,14 @@ bool MenuTabs_rowShown(void);
 // without a bar stops above it.
 bool MenuTabs_bottomBar(void);
 // The top bar's row holds something over the page: the tab row at the root, a tab or list name, or a list's count.
-// Content keeps clear of it then; with none of them, what reaches up shows under the status icons.
+// Content keeps clear of it then; with none of them, what reaches up shows under the status icons, or a Grid's name
+// line moves into the top row.
 bool MenuTabs_topRowKept(void);
+// Width (px) of the hardware status group drawn on the top row's right this frame (as UI_renderMenuBarAt returned it),
+// and the right-side x limit for content placed in the top row clear of those icons.
+void MenuTabs_setStatusWidth(int ow);
+int MenuTabs_statusWidth(void);
+int MenuTabs_topRowRight(int screen_w);
 // Pushed-list top-row title toggles for `path`: console game lists follow Games > Page title > Console, other pushed
 // lists follow Top row > Tab name; counts follow Tools/Games > Page title > Count (none for pushed Consoles/Collections).
 void MenuTabs_pushedTitleFlags(const char* path, bool* show_name, bool* show_count);

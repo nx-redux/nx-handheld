@@ -157,6 +157,7 @@ static HomeTile bar_tile; // the focused tool as a tile (focusedTile)
 
 // The layout as built (Layouts > Home layout; checked each frame so live LayoutPanel changes trigger a rebuild)
 static int built_style = -1;
+static int built_top = -1;	  // MenuTabs_topRowKept() as the layout was built
 static int built_bottom = -1; // bottomRow() as the layout was built (it sizes the page)
 // The Carousel: its items in row order (HomeCar_rows) and its selection, kept while the bar holds the focus (the item
 // the bar was entered from, where UP or DOWN return). What the items were built from (the stats' cards, the Most
@@ -837,7 +838,8 @@ static void gridRelayout(void) {
 	built_cards = cards;
 	UILayoutProfile prof = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME));
 	HomeGridFrame f = {screen->w, screen->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
-					   bottomRow() ? BAR_HEIGHT : 0, prof.small_screen, built_art == HOME_GRID_ART_LANDSCAPE};
+					   bottomRow() ? BAR_HEIGHT : 0, prof.small_screen, built_art == HOME_GRID_ART_LANDSCAPE, false,
+					   !MenuTabs_topRowKept()};
 	HomeGrid_compute(&f, grid_items, n, &grid);
 	int at = gridFind(kind, ref, path);
 	if (at >= 0)
@@ -888,8 +890,8 @@ bool minFonts(void) {
 // composed again on the next draw (their rows may hold other games now).
 static void minRelayout(void) {
 	MinBody_compute(screen->w, screen->h, pxPerDp(),
-					UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp, BAR_HEIGHT,
-					bottomRow() ? BAR_HEIGHT : 0, &min_body);
+					UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).minimal_name_dp,
+					MenuTabs_topRowKept() ? BAR_HEIGHT : 0, bottomRow() ? BAR_HEIGHT : 0, &min_body);
 	minFonts();
 	min_sel = HomeList_clampSel(min_sel, ngames, nshelf);
 	CarSlide_to(&home_slide, (float)min_sel, true);
@@ -983,6 +985,7 @@ static void rebuild(void) {
 			game_file[ngames][0] = '\0';
 		games[ngames++] = e;
 	}
+	built_top = MenuTabs_topRowKept();
 	built_bottom = bottomRow(); // the tools first: they keep the row
 	if (listMode())
 		listBuild(reset);
@@ -1118,7 +1121,7 @@ static void ensureBuilt(void) {
 	// generation: stepping tabs alone changes nothing Home shows.
 	if (need_rebuild || built_root != ((Directory*)stack->items[0])->serial || built_w != screen->w ||
 		built_h != screen->h || built_scale != homeScale() || built_style != style ||
-		built_bottom != (int)bottomRow()) {
+		built_top != (int)MenuTabs_topRowKept() || built_bottom != (int)bottomRow()) {
 		rebuild();
 		if (stats_wanted && !((style == HOME_STYLE_LIST && cont) || style == HOME_STYLE_MINIMAL)) {
 			stats_wanted = false;
@@ -1318,8 +1321,9 @@ void Home_render(SDL_Surface* dst, int lastScreen) {
 	carFrameBegin(!ContextMenu_isOpen());
 	if (body_h > 0) {
 		// the screen under the band is still clear here (nextui.c drew only the bars, and the Backdrop picture under
-		// them), so the items go straight on
-		SDL_SetClipRect(dst, &(SDL_Rect){0, bar_h, dst->w, body_h});
+		// them), so the items go straight on; an empty top row stays open so what reaches up still shows
+		int vis_top = MenuTabs_topRowKept() ? bar_h : 0;
+		SDL_SetClipRect(dst, &(SDL_Rect){0, vis_top, dst->w, bar_h + body_h - vis_top});
 		carRender(dst);
 		SDL_SetClipRect(dst, NULL);
 	}
