@@ -986,9 +986,12 @@ GLuint link_program(GLuint vertex_shader, GLuint fragment_shader, const char* ca
 		glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLength);
 		char* log = (char*)malloc(logLength);
 		glGetProgramInfoLog(program, logLength, &logLength, log);
-		LOG_error("Program link error: %s\n", log);
+		LOG_error("Program link error: %s\n", log ? log : "");
 		free(log);
-		return program;
+		// 0 lets the draw path fall back to g_noshader instead of drawing
+		// black with an unlinked program.
+		glDeleteProgram(program);
+		return 0;
 	}
 
 	GLint binaryLength;
@@ -1537,14 +1540,6 @@ void PLAT_updateShader(int i, const char* filename, int* scale, int* filter, int
 
 		if (shader->shader_p == 0) {
 			LOG_info("Shader linking failed for %s\n", filename);
-		}
-
-		GLint success = 0;
-		glGetProgramiv(shader->shader_p, GL_LINK_STATUS, &success);
-		if (!success) {
-			char infoLog[512];
-			glGetProgramInfoLog(shader->shader_p, 512, NULL, infoLog);
-			LOG_info("Shader Program Linking Failed: %s\n", infoLog);
 		} else {
 			LOG_info("Shader Program Linking Success %s shader ID is %i\n", filename, shader->shader_p);
 		}
@@ -3589,7 +3584,10 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 		}
 		last_program = 0;
 		last_texelSize[0] = last_texelSize[1] = -1.0f;
-		fbo = 0;
+		if (fbo) {
+			glDeleteFramebuffers(1, &fbo);
+			fbo = 0;
+		}
 		last_bound_texture = 0;
 	}
 
@@ -3908,6 +3906,9 @@ void PLAT_GL_Swap() {
 	SDL_Rect dst_rect = {0, 0, device_width, device_height};
 	if (vid.blit)
 		setRectToAspectRatio(&dst_rect);
+	// A GPU core's frame still arrives after vid.blit is gone
+	const int frame_w = vid.blit ? vid.blit->src_w : (int)hwr.frame_w;
+	const int frame_h = vid.blit ? vid.blit->src_h : (int)hwr.frame_h;
 
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
 
@@ -4077,12 +4078,12 @@ void PLAT_GL_Swap() {
 	// Mid-frame GL work above may have changed the unit-0 binding.
 	hwr.state_dirty = hwr.state_dirty || hwr.frame_ready;
 
-	last_w = vid.blit->src_w;
-	last_h = vid.blit->src_h;
+	last_w = frame_w;
+	last_h = frame_h;
 
 	orig_texture_gl = frame_tex;
-	orig_frame_w = vid.blit->src_w;
-	orig_frame_h = vid.blit->src_h;
+	orig_frame_w = frame_w;
+	orig_frame_h = frame_h;
 
 	for (int i = 0; i < nrofshaders; i++) {
 		int src_w = last_w;
@@ -4097,17 +4098,17 @@ void PLAT_GL_Swap() {
 
 		if (reloadShaderTextures) {
 			for (int j = i; j < nrofshaders; j++) {
-				int real_input_w = (i == 0) ? vid.blit->src_w : last_w;
-				int real_input_h = (i == 0) ? vid.blit->src_h : last_h;
+				int real_input_w = (i == 0) ? frame_w : last_w;
+				int real_input_h = (i == 0) ? frame_h : last_h;
 
-				shaders[i]->srcw = shaders[i]->srctype == 0 ? vid.blit->src_w : shaders[i]->srctype == 2 ? dst_rect.w
-																										 : real_input_w;
-				shaders[i]->srch = shaders[i]->srctype == 0 ? vid.blit->src_h : shaders[i]->srctype == 2 ? dst_rect.h
-																										 : real_input_h;
-				shaders[i]->texw = shaders[i]->scaletype == 0 ? vid.blit->src_w : shaders[i]->scaletype == 2 ? dst_rect.w
-																											 : real_input_w;
-				shaders[i]->texh = shaders[i]->scaletype == 0 ? vid.blit->src_h : shaders[i]->scaletype == 2 ? dst_rect.h
-																											 : real_input_h;
+				shaders[i]->srcw = shaders[i]->srctype == 0 ? frame_w : shaders[i]->srctype == 2 ? dst_rect.w
+																								 : real_input_w;
+				shaders[i]->srch = shaders[i]->srctype == 0 ? frame_h : shaders[i]->srctype == 2 ? dst_rect.h
+																								 : real_input_h;
+				shaders[i]->texw = shaders[i]->scaletype == 0 ? frame_w : shaders[i]->scaletype == 2 ? dst_rect.w
+																									 : real_input_w;
+				shaders[i]->texh = shaders[i]->scaletype == 0 ? frame_h : shaders[i]->scaletype == 2 ? dst_rect.h
+																									 : real_input_h;
 			}
 		}
 
@@ -4181,7 +4182,7 @@ void PLAT_GL_Swap() {
 					  g_shader_default,
 					  NULL,
 					  dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h,
-					  &(Shader){.srcw = vid.blit->src_w, .srch = vid.blit->src_h, .texw = vid.blit->src_w, .texh = vid.blit->src_h},
+					  &(Shader){.srcw = frame_w, .srch = frame_h, .texw = frame_w, .texh = frame_h},
 					  0, GL_NONE);
 	}
 
@@ -4201,7 +4202,7 @@ void PLAT_GL_Swap() {
 			g_shader_overlay,
 			NULL,
 			0, 0, device_width, device_height,
-			&(Shader){.srcw = vid.blit->src_w, .srch = vid.blit->src_h, .texw = overlay_w, .texh = overlay_h},
+			&(Shader){.srcw = frame_w, .srch = frame_h, .texw = overlay_w, .texh = overlay_h},
 			1, GL_NONE);
 	}
 
