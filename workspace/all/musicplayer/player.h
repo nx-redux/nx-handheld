@@ -72,6 +72,22 @@ typedef struct {
 	pthread_mutex_t mutex;
 } CircularBuffer;
 
+// Input frames the resampler can hold back on top of a chunk: its sinc filter
+// lag plus the end-of-input flush (about 143 frames at best quality when
+// upsampling; downsampling holds back more, but max_in caps the chunk there).
+#define PLAYER_RESAMPLE_LAG_FRAMES 256
+
+// Source frames to decode next so that the chunk, the carried-over leftover and
+// the filter lag, resampled at ratio, still fit in out_cap output frames. Then
+// the resampler takes the whole chunk every time and the leftover cannot grow.
+// Never 0: the decode thread treats an empty read as end of file.
+static inline size_t Player_resampleInputBudget(size_t max_in, size_t out_cap, double ratio, size_t leftover) {
+	double fit = (double)out_cap / ratio - PLAYER_RESAMPLE_LAG_FRAMES - (double)leftover;
+	if (fit < 1.0)
+		return 1;
+	return fit < (double)max_in ? (size_t)fit : max_in;
+}
+
 // Player context
 typedef struct {
 	// State

@@ -29,6 +29,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_http_chun
 /tmp/nx_test_http_chunk
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_audio_downmix test_audio_downmix.c
 /tmp/nx_test_audio_downmix
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_resample_budget test_resample_budget.c -lm
+/tmp/nx_test_resample_budget
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../include/yxml -o /tmp/nx_test_podcast_rss ../podcast_rss.c ../include/yxml/yxml.c test_podcast_rss.c
 /tmp/nx_test_podcast_rss
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -fsanitize=address -g -I.. -o /tmp/nx_test_disk_cache ../disk_cache.c test_disk_cache.c

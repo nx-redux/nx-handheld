@@ -1206,6 +1206,14 @@ static size_t rs_float_in_cap = 0; // capacity in floats
 static float* rs_float_out = NULL;
 static size_t rs_float_out_cap = 0;
 
+// Output frames per source frame. Dividing by speed: >1.0 speed means lower
+// ratio = fewer output samples = faster playback.
+static double resample_ratio(int src_rate, int dst_rate, float speed) {
+	if (speed < 0.5f)
+		speed = 1.0f; // Safety fallback
+	return ((double)dst_rate / (double)src_rate) / (double)speed;
+}
+
 // Resample a chunk of audio (for streaming)
 // Returns number of output frames
 // Tracks unconsumed input frames in player.resample_leftover for next call
@@ -1223,8 +1231,7 @@ static size_t resample_chunk(int16_t* input, size_t input_frames,
 		return to_copy;
 	}
 
-	// Dividing by speed: >1.0 speed means lower ratio = fewer output samples = faster playback
-	double ratio = ((double)dst_rate / (double)src_rate) / (double)speed;
+	double ratio = resample_ratio(src_rate, dst_rate, speed);
 
 	// Calculate total input frames (leftover from previous call + new input)
 	size_t leftover_count = player.resample_leftover_count;
@@ -1339,12 +1346,32 @@ static void* create_resampler(void) {
 
 // ============ STREAMING DECODE THREAD ============
 
+// The ring is only guaranteed half empty when a chunk is decoded, and a chunk
+// can resample to more than that, so wait for the audio callback to make room
+// rather than drop the rest. Stop waiting when the stream stops, or when a seek
+// is pending (it clears the ring anyway).
+static void stream_write_all(int16_t* data, size_t frames) {
+	while (true) {
+		size_t written = circular_buffer_write(&player.stream_buffer, data, frames);
+		data += written * AUDIO_CHANNELS;
+		frames -= written;
+		if (frames == 0)
+			return;
+		pthread_mutex_lock(&player.mutex);
+		bool keep_waiting = player.stream_running && !player.stream_seeking;
+		pthread_mutex_unlock(&player.mutex);
+		if (!keep_waiting)
+			return;
+		usleep(5000); // 5ms
+	}
+}
+
 static void* stream_thread_func(void* arg) {
 	(void)arg;
 
 	// Allocate decode buffer
 	int16_t* decode_buffer = malloc(DECODE_CHUNK_FRAMES * sizeof(int16_t) * AUDIO_CHANNELS);
-	// Resample output buffer (allow for up to 3x expansion)
+	// Resample output buffer. Chunks decoded for resampling are shrunk to fit it.
 	size_t resample_buffer_size = DECODE_CHUNK_FRAMES * 3;
 	int16_t* resample_buffer = malloc(resample_buffer_size * sizeof(int16_t) * AUDIO_CHANNELS);
 
@@ -1382,9 +1409,25 @@ static void* stream_thread_func(void* arg) {
 		// Check if buffer needs more data (< 50% full)
 		size_t available = circular_buffer_available(&player.stream_buffer);
 		if (available < STREAM_BUFFER_FRAMES / 2) {
-			// Decode a chunk
+			// Use the already-open device rate (not a fresh
+			// get_target_sample_rate() call) so this hot per-chunk
+			// path doesn't re-read the sink-state file, and so the
+			// resample target can never drift from the device that's
+			// actually open for this track.
+			pthread_mutex_lock(&player.mutex);
+			int src_rate = player.stream_decoder.source_sample_rate;
+			int dst_rate = current_sample_rate;
+			float playback_speed = player.playback_speed;
+			pthread_mutex_unlock(&player.mutex);
+			bool resampling = !(src_rate == dst_rate && playback_speed == 1.0f);
+			size_t chunk_frames = DECODE_CHUNK_FRAMES;
+			if (resampling)
+				chunk_frames = Player_resampleInputBudget(DECODE_CHUNK_FRAMES, resample_buffer_size,
+														  resample_ratio(src_rate, dst_rate, playback_speed),
+														  player.resample_leftover_count);
+
 			size_t decoded = stream_decoder_read(&player.stream_decoder,
-												 decode_buffer, DECODE_CHUNK_FRAMES);
+												 decode_buffer, chunk_frames);
 			if (decoded == 0) {
 				// Decoder has reached end of file. Sleep here too: without it
 				// this loop busy-spins a core at 100% from EOF until the
@@ -1394,23 +1437,9 @@ static void* stream_thread_func(void* arg) {
 				pthread_mutex_unlock(&player.mutex);
 				usleep(5000); // 5ms
 			} else {
-				// Resample chunk to target rate if needed.
-				// Use the already-open device rate (not a fresh
-				// get_target_sample_rate() call) so this hot per-chunk
-				// path doesn't re-read the sink-state file, and so the
-				// resample target can never drift from the device that's
-				// actually open for this track.
-				pthread_mutex_lock(&player.mutex);
-				int src_rate = player.stream_decoder.source_sample_rate;
-				int dst_rate = current_sample_rate;
-				float playback_speed = player.playback_speed;
-				pthread_mutex_unlock(&player.mutex);
 				bool is_last = (player.stream_decoder.current_frame >= player.stream_decoder.total_frames);
-				size_t output_frames;
-				if (src_rate == dst_rate && playback_speed == 1.0f) {
-					// No resampling needed
-					output_frames = decoded;
-					circular_buffer_write(&player.stream_buffer, decode_buffer, output_frames);
+				if (!resampling) {
+					stream_write_all(decode_buffer, decoded);
 				} else {
 					// The resampler is created at load only when rates differ
 					// then; a sink hotplug (reopen_audio_device changes
@@ -1421,11 +1450,11 @@ static void* stream_thread_func(void* arg) {
 						player.resampler = create_resampler();
 
 					// Resample
-					output_frames = resample_chunk(decode_buffer, decoded,
-												   src_rate, dst_rate, playback_speed,
-												   resample_buffer, resample_buffer_size,
-												   (SRC_STATE*)player.resampler, is_last);
-					circular_buffer_write(&player.stream_buffer, resample_buffer, output_frames);
+					size_t output_frames = resample_chunk(decode_buffer, decoded,
+														  src_rate, dst_rate, playback_speed,
+														  resample_buffer, resample_buffer_size,
+														  (SRC_STATE*)player.resampler, is_last);
+					stream_write_all(resample_buffer, output_frames);
 				}
 			}
 		} else {
