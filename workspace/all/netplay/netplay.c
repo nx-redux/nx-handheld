@@ -29,6 +29,7 @@
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <sys/time.h>
+#include <time.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
@@ -126,7 +127,8 @@ static struct {
 	pthread_mutex_t mutex;
 	volatile bool running;
 
-	int stall_frames;
+	uint64_t stall_start_ms; // monotonic; 0 while not stalled
+	uint64_t keepalive_ms;	 // last keepalive sent
 
 	// Optimization: Cached audio silence state (updated per frame)
 	volatile bool audio_should_silence;
@@ -150,6 +152,12 @@ static void send_input(uint32_t frame);
 static void* listen_thread_func(void* arg);
 static FrameInput* get_frame_slot(uint32_t frame);
 static void init_frame_buffer(void);
+
+static uint64_t now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
 
 //////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -518,7 +526,7 @@ void Netplay_disconnect(void) {
 		// Host stays in host mode, reset to waiting for new client
 		np.state = NETPLAY_STATE_WAITING;
 		np.needs_state_sync = true;
-		np.stall_frames = 0;
+		np.stall_start_ms = 0;
 	} else {
 		np.state = NETPLAY_STATE_DISCONNECTED;
 	}
@@ -635,7 +643,7 @@ bool Netplay_preFrame(void) {
 				if (np.mode == NETPLAY_HOST) {
 					np.state = NETPLAY_STATE_WAITING;
 					np.needs_state_sync = true;
-					np.stall_frames = 0;
+					np.stall_start_ms = 0;
 					Netplay_restartBroadcast();
 				} else {
 					np.state = NETPLAY_STATE_DISCONNECTED;
@@ -645,14 +653,15 @@ bool Netplay_preFrame(void) {
 			} else if (hdr.cmd == CMD_PAUSE) {
 				np.remote_paused = true;
 				np.state = NETPLAY_STATE_PAUSED;
+				np.stall_start_ms = now_ms();
 			} else if (hdr.cmd == CMD_RESUME) {
 				np.remote_paused = false;
 				if (!np.local_paused) {
 					np.state = NETPLAY_STATE_PLAYING;
 				}
-			} else if (hdr.cmd == CMD_KEEPALIVE) {
-				// Keepalive received - connection is alive, reset stall counter
-				// This prevents timeout during legitimate delays (save operations, etc.)
+				np.stall_start_ms = now_ms(); // the wait for its input starts here, not inside its menu
+			} else if (hdr.cmd == CMD_KEEPALIVE && np.remote_paused) {
+				np.stall_start_ms = now_ms(); // its menu is open but it is still there
 			}
 		}
 		attempts++;
@@ -661,21 +670,24 @@ bool Netplay_preFrame(void) {
 	// Final check - do we have both inputs for run_frame?
 	run_slot = get_frame_slot(np.run_frame);
 	if (!run_slot->have_p1 || !run_slot->have_p2) {
-		np.stall_frames++;
-
-		// Send keepalive during stall to prevent remote from timing out
-		if (np.stall_frames % NETPLAY_KEEPALIVE_INTERVAL_FRAMES == 0) {
-			send_packet(CMD_KEEPALIVE, np.self_frame, NULL, 0);
+		uint64_t now = now_ms();
+		if (!np.stall_start_ms) {
+			np.stall_start_ms = now;
+			np.keepalive_ms = now;
 		}
 
-		// Skip timeout when either player is paused (menu open)
-		if (!np.local_paused && !np.remote_paused) {
-			if (np.stall_frames > NETPLAY_STALL_TIMEOUT_FRAMES) {
-				np.state = NETPLAY_STATE_DISCONNECTED;
-				np.audio_should_silence = false;
-				pthread_mutex_unlock(&np.mutex);
-				return false;
-			}
+		// Send keepalive during stall to prevent remote from timing out
+		if (now - np.keepalive_ms >= NETPLAY_KEEPALIVE_INTERVAL_MS) {
+			send_packet(CMD_KEEPALIVE, np.self_frame, NULL, 0);
+			np.keepalive_ms = now;
+		}
+
+		uint64_t limit = np.remote_paused ? NETPLAY_PAUSED_STALL_TIMEOUT_MS : NETPLAY_STALL_TIMEOUT_MS;
+		if (now - np.stall_start_ms > limit) {
+			np.state = NETPLAY_STATE_DISCONNECTED;
+			np.audio_should_silence = false;
+			pthread_mutex_unlock(&np.mutex);
+			return false;
 		}
 		np.state = NETPLAY_STATE_STALLED;
 		np.audio_should_silence = true;
@@ -683,7 +695,7 @@ bool Netplay_preFrame(void) {
 		return false;
 	}
 
-	np.stall_frames = 0;
+	np.stall_start_ms = 0;
 	np.audio_should_silence = false;
 	np.state = NETPLAY_STATE_PLAYING;
 	pthread_mutex_unlock(&np.mutex);
@@ -849,7 +861,7 @@ void Netplay_completeStateSync(void) {
 
 	np.run_frame = 0;
 	np.self_frame = NETPLAY_INPUT_LATENCY_FRAMES;
-	np.stall_frames = 0;
+	np.stall_start_ms = 0;
 	np.audio_should_silence = false;
 
 	pthread_mutex_unlock(&np.mutex);
@@ -901,13 +913,13 @@ void Netplay_resume(void) {
 	// Only resume to PLAYING if remote is also not paused
 	if (!np.remote_paused) {
 		np.state = NETPLAY_STATE_PLAYING;
-		np.stall_frames = 0;
+		np.stall_start_ms = 0;
 	} else {
 		// STALLED, not PAUSED: Netplay_update runs the lockstep only in PLAYING or STALLED, so PAUSED would run the
 		// core free (no input exchange) and never read the peer's RESUME. Stalled, Netplay_preFrame keeps polling
-		// (no timeout while the peer is paused) and picks up the RESUME and the peer's input in step.
+		// (on the longer paused-peer timeout) and picks up the RESUME and the peer's input in step.
 		np.state = NETPLAY_STATE_STALLED;
-		np.stall_frames = 0;
+		np.stall_start_ms = 0;
 	}
 	pthread_mutex_unlock(&np.mutex);
 }
@@ -918,6 +930,15 @@ void Netplay_pollWhilePaused(void) {
 
 	// Just check if connection is still alive, don't consume any packets
 	// Input packets will be processed by Netplay_preFrame() when we resume
+
+	// tells a peer stalled on us that we are still here (it times out on silence)
+	pthread_mutex_lock(&np.mutex);
+	uint64_t now = now_ms();
+	if (now - np.keepalive_ms >= NETPLAY_KEEPALIVE_INTERVAL_MS) {
+		send_packet(CMD_KEEPALIVE, np.self_frame, NULL, 0);
+		np.keepalive_ms = now;
+	}
+	pthread_mutex_unlock(&np.mutex);
 
 	int error = 0;
 	socklen_t len = sizeof(error);
@@ -1065,7 +1086,7 @@ static void handle_recv_disconnect(int fd) {
 	if (np.mode == NETPLAY_HOST) {
 		np.state = NETPLAY_STATE_WAITING;
 		np.needs_state_sync = true;
-		np.stall_frames = 0;
+		np.stall_start_ms = 0;
 		pthread_mutex_unlock(&np.mutex);
 		Netplay_restartBroadcast(); // Can be called without mutex
 	} else {

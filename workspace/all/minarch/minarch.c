@@ -161,6 +161,42 @@ static void updateLinkCpuBoost(void) {
 
 #define RESUME_PREVIEW_FRAMES 30 // frames the resume screenshot stays the clear image
 
+// Returns whether a core option changed in the menu.
+static int runMenu(void) {
+	if (Netplay_isConnected()) {
+		Netplay_pause();
+	}
+	// A GBA link peer stops with us for the whole menu, setup and
+	// teardown included: the wireless adapter gives up after ~0.5 s
+	// of one-sided silence.
+	GBALink_setPaused(true);
+	PWR_updateFrequency(PWR_UPDATE_FREQ, 1);
+	Menu_loop();
+	GBALink_setPaused(false); // no-op once the menu left the session
+	link_cpu_boost = false;	  // the menu restored the user's speed: boost again if still busy
+	EmuTime_reset();		  // emulated-time pacing restarts after the menu
+	// Process RA async operations while menu is shown
+	RA_idle();
+	if (Netplay_isPaused()) {
+		Netplay_resume();
+	}
+	PWR_updateFrequency(PWR_UPDATE_FREQ_INGAME, 0);
+	int changed = config.core.changed;
+	chooseSyncRef();
+
+	// Clear FF/rewind state if multiplayer is now active
+	if (Multiplayer_isActive()) {
+		State_invalidateUndo();
+		fast_forward = setFastForward(0);
+		ff_toggled = 0;
+		ff_hold_active = 0;
+		rewind_toggle = 0;
+		rewind_pressed = 0;
+		rewinding = 0;
+	}
+	return changed;
+}
+
 int main(int argc, char* argv[]) {
 	if (argc >= 4 && argc <= 5 && !strcmp(argv[1], "--dump-options"))
 		return OptsDump_run(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
@@ -358,13 +394,16 @@ int main(int argc, char* argv[]) {
 		}
 
 		// Netplay: synchronize inputs BEFORE running the core. If we're still waiting
-		// on the peer this frame, poll input (so menu/quit stay responsive) and skip it.
+		// on the peer this frame, skip it but still read input: the menu must open
+		// here too, or a peer gone silent in its own menu leaves no way out.
 		int16_t sticks[4];
 		Input_getLocalSticks(sticks);
 		Netplay_setLocalAnalog(sticks);
 		if (!Netplay_update((uint16_t)Input_getButtons(), core.serialize_size, core.serialize, core.unserialize)) {
 			input_poll_callback();
 			Input_runDeferredShortcut();
+			if (show_menu)
+				has_pending_opt_change = runMenu();
 			continue;
 		}
 
@@ -467,39 +506,8 @@ int main(int argc, char* argv[]) {
 			chooseSyncRef();
 		}
 
-		if (show_menu) {
-			if (Netplay_isConnected()) {
-				Netplay_pause();
-			}
-			// A GBA link peer stops with us for the whole menu, setup and
-			// teardown included: the wireless adapter gives up after ~0.5 s
-			// of one-sided silence.
-			GBALink_setPaused(true);
-			PWR_updateFrequency(PWR_UPDATE_FREQ, 1);
-			Menu_loop();
-			GBALink_setPaused(false); // no-op once the menu left the session
-			link_cpu_boost = false;	  // the menu restored the user's speed: boost again if still busy
-			EmuTime_reset();		  // emulated-time pacing restarts after the menu
-			// Process RA async operations while menu is shown
-			RA_idle();
-			if (Netplay_isPaused()) {
-				Netplay_resume();
-			}
-			PWR_updateFrequency(PWR_UPDATE_FREQ_INGAME, 0);
-			has_pending_opt_change = config.core.changed;
-			chooseSyncRef();
-
-			// Clear FF/rewind state if multiplayer is now active
-			if (Multiplayer_isActive()) {
-				State_invalidateUndo();
-				fast_forward = setFastForward(0);
-				ff_toggled = 0;
-				ff_hold_active = 0;
-				rewind_toggle = 0;
-				rewind_pressed = 0;
-				rewinding = 0;
-			}
-		}
+		if (show_menu)
+			has_pending_opt_change = runMenu();
 
 		AudioMgr_pollEvents(); // checks msettings for sink change, invokes callback
 		Audio_checkAndResetIfNeeded();
