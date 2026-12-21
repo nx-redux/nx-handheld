@@ -3,7 +3,7 @@
 // File: common/generic_bt.c
 // Generic implementations of bluetooth functions, to be used by platforms that don't
 // provide their own implementations.
-// Used by: tg5050
+// Used by: tg5040, tg5050
 // Library dependencies: pthread
 // Tool dependencies: alsa, amixer, bluealsa, bluetoothctl
 // Script dependencies: $SYSTEM_PATH//etc/bluetooth/bt_init.sh
@@ -79,8 +79,9 @@ bool PLAT_bluetoothEnabled() {
 #define btlog(fmt, ...) \
 	LOG_note(PLAT_bluetoothDiagnosticsEnabled() ? LOG_INFO : LOG_DEBUG, fmt, ##__VA_ARGS__)
 
-// Forward declaration
+// Forward declarations
 static int bt_run_cmd(const char* cmd, char* output, size_t output_len);
+static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complete);
 
 // Check if bluetoothd is running — prevents bluetoothctl from hanging
 // when the daemon has crashed or wasn't restarted after sleep/wake.
@@ -199,37 +200,31 @@ static int bt_system(const char* cmd) {
 	return bt_run_cmd_deadline(cmd, NULL, 0, 30);
 }
 
-// Bluetoothctl version detection
+// Stock firmware ships bluetoothctl 5.54 (paired-devices) until the BlueZ
+// upgrade pak replaces it with 5.78 (devices Paired), so the version decides
+// which listing command exists. Major stays 0 until a version was parsed:
+// a guessed version would pick a command that doesn't exist.
 static int bluetoothctl_major_version = 0;
 static int bluetoothctl_minor_version = 0;
 
-static void bt_detect_version(void) {
-	static bool detected = false;
-	if (detected)
-		return;
+static bool bt_detect_version(void) {
+	if (bluetoothctl_major_version)
+		return true;
 
+	// --version needs no bluetoothd, so this skips bt_run_cmd's daemon check
 	char output[256];
-	if (bt_run_cmd("bluetoothctl --version 2>/dev/null | head -1", output, sizeof(output)) == 0) {
-		// Parse version like "bluetoothctl: 5.54" or "5.78"
-		int major = 0, minor = 0;
-		if (sscanf(output, "bluetoothctl: %d.%d", &major, &minor) == 2 ||
-			sscanf(output, "%d.%d", &major, &minor) == 2) {
-			bluetoothctl_major_version = major;
-			bluetoothctl_minor_version = minor;
-			btlog("Detected bluetoothctl version %d.%d\n", major, minor);
-		} else {
-			// Default to 5.54 if detection fails
-			bluetoothctl_major_version = 5;
-			bluetoothctl_minor_version = 54;
-			btlog("Failed to detect bluetoothctl version, assuming 5.54\n");
-		}
-	} else {
-		// Assume older version if --version doesn't work
-		bluetoothctl_major_version = 5;
-		bluetoothctl_minor_version = 54;
-		btlog("bluetoothctl --version failed, assuming 5.54\n");
+	int major = 0, minor = 0;
+	if (bt_run_cmd_deadline("bluetoothctl --version 2>/dev/null | head -1", output, sizeof(output), 5) != 0 ||
+		(sscanf(output, "bluetoothctl: %d.%d", &major, &minor) != 2 &&
+		 sscanf(output, "%d.%d", &major, &minor) != 2) ||
+		major <= 0) {
+		btlog("Failed to detect bluetoothctl version\n");
+		return false;
 	}
-	detected = true;
+	bluetoothctl_minor_version = minor;
+	bluetoothctl_major_version = major;
+	btlog("Detected bluetoothctl version %d.%d\n", major, minor);
+	return true;
 }
 
 // Helper to check if bluetoothctl version is >= specified version
@@ -415,9 +410,6 @@ void PLAT_bluetoothInit() {
 		return;
 	}
 
-	// Detect bluetoothctl version
-	bt_detect_version();
-
 	bt_initialized = true;
 	// If BT is on, ensure daemon is running and power on the adapter.
 	if (CFG_getBluetooth()) {
@@ -480,12 +472,13 @@ void PLAT_bluetoothDiscovery(int on) {
 		// paired nor connected). This prevents old cached entries from
 		// showing up as "Available" when they're no longer in range.
 		{
+			// Paired+connected addresses to preserve. An incomplete listing
+			// would read as "nothing paired" and remove real pairings.
+			struct BT_devicePaired keep_list[32];
+			bool keep_complete = false;
+			int keep_count = bt_list_paired(keep_list, 32, &keep_complete);
 			char rm_output[8192];
-			if (bt_run_cmd("bluetoothctl devices 2>/dev/null", rm_output, sizeof(rm_output)) == 0) {
-				// Get paired+connected addresses to preserve
-				struct BT_devicePaired keep_list[32];
-				int keep_count = PLAT_bluetoothPaired(keep_list, 32);
-
+			if (keep_complete && bt_run_cmd("bluetoothctl devices 2>/dev/null", rm_output, sizeof(rm_output)) == 0) {
 				char* line = strtok(rm_output, "\n");
 				while (line) {
 					char addr[18] = {0};
@@ -609,7 +602,10 @@ static void bt_append_lines(char* out, size_t out_size, const char* more) {
 	strncat(out, more, out_size - len - 1);
 }
 
-int PLAT_bluetoothPaired(struct BT_devicePaired* paired, int max) {
+// *complete is set only when every listing ran, so a caller can tell
+// "nothing paired" from "couldn't ask".
+static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complete) {
+	*complete = false;
 	if (!PLAT_bluetoothEnabled()) {
 		return 0;
 	}
@@ -619,33 +615,36 @@ int PLAT_bluetoothPaired(struct BT_devicePaired* paired, int max) {
 	// connected without being in the "Paired" list. Include both.
 	char output[8192];
 	char connected_output[4096];
-	int ret;
+	bool listed = bt_detect_version();
+	output[0] = '\0';
 
-	if (bt_version_gte(5, 70)) {
-		ret = bt_run_cmd("bluetoothctl devices Paired 2>/dev/null", output, sizeof(output));
-	} else {
-		ret = bt_run_cmd("bluetoothctl paired-devices 2>/dev/null", output, sizeof(output));
-	}
-
-	if (ret != 0) {
-		output[0] = '\0';
+	if (listed) {
+		const char* cmd = bt_version_gte(5, 70) ? "bluetoothctl devices Paired 2>/dev/null"
+												: "bluetoothctl paired-devices 2>/dev/null";
+		if (bt_run_cmd(cmd, output, sizeof(output)) != 0) {
+			output[0] = '\0';
+			listed = false;
+		}
 	}
 
 	// Also include trusted devices. Our pair flow uses trust + pair, but some
 	// devices (e.g. Galaxy Buds, 8BitDo LE) don't complete bonding properly,
 	// so they show as Trusted but not Paired. From the user's perspective
 	// these are "paired" devices they explicitly added.
-	if (bt_version_gte(5, 70)) {
+	if (listed && bt_version_gte(5, 70)) {
 		char trusted_output[4096];
-		if (bt_run_cmd("bluetoothctl devices Trusted 2>/dev/null", trusted_output, sizeof(trusted_output)) == 0 &&
-			trusted_output[0])
+		if (bt_run_cmd("bluetoothctl devices Trusted 2>/dev/null", trusted_output, sizeof(trusted_output)) != 0)
+			listed = false;
+		else if (trusted_output[0])
 			bt_append_lines(output, sizeof(output), trusted_output);
 	}
 
 	// Also get connected devices and append any that aren't already listed
-	if (bt_run_cmd("bluetoothctl devices Connected 2>/dev/null", connected_output, sizeof(connected_output)) == 0 &&
-		connected_output[0])
+	if (bt_run_cmd("bluetoothctl devices Connected 2>/dev/null", connected_output, sizeof(connected_output)) != 0)
+		listed = false;
+	else if (connected_output[0])
 		bt_append_lines(output, sizeof(output), connected_output);
+	*complete = listed;
 
 	int count = 0;
 	char* line = strtok(output, "\n");
@@ -690,6 +689,11 @@ int PLAT_bluetoothPaired(struct BT_devicePaired* paired, int max) {
 	}
 
 	return count;
+}
+
+int PLAT_bluetoothPaired(struct BT_devicePaired* paired, int max) {
+	bool complete;
+	return bt_list_paired(paired, max, &complete);
 }
 
 void PLAT_bluetoothPair(char* addr) {
