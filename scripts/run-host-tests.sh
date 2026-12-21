@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs every host-side test: each workspace/all/<component>/tests/run_tests.sh and
+# Runs every host-side test: each workspace/all/<component>/tests/run_tests.sh, the
+# sio_lockstep core link tests, and
 # each scripts/tests/test-*.sh except the device ones. No device, no cross toolchain.
 # Exits non-zero if any suite fails; a summary is printed last. CI runs it on Linux
 # (like the device: GCC, glibc); on macOS the Linux-only suites go through docker.
@@ -64,7 +65,9 @@ run() { # name, command...
 	fi
 }
 
-for runner in workspace/all/*/tests/run_tests.sh; do
+# Core link code lives one level deeper. gba_wifi_link's runner is left out:
+# it clones gpSP to diff against, so it cannot run offline.
+for runner in workspace/all/*/tests/run_tests.sh workspace/all/cores/sio_lockstep/tests/run_tests.sh; do
 	component=$(basename "$(dirname "$(dirname "$runner")")")
 	run "$component" sh "$runner"
 done

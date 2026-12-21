@@ -82,7 +82,7 @@ endif
 clean:
 	cd ./$(PLATFORM)/keymon && make clean
 	cd ./$(PLATFORM)/sleepmon && make clean
-	cd ./all/syncsettings/ && make cleans
+	cd ./all/syncsettings/ && make clean
 	cd ./all/taskset/ && make clean
 	cd ./all/nxglibc/ && make clean
 	cd ./all/show2/ && make clean

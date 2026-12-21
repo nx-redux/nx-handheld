@@ -29,8 +29,27 @@ FBNEO=${1:-workspace/tg5040/cores/src/fbneo}
 FLYCAST=${2:-workspace/tg5040/cores/src/flycast}
 OUT=skeleton/SYSTEM/res/arcade
 export LC_ALL=C
+# a failing awk or sort inside a pipeline must fail the run (not every
+# /bin/sh has pipefail; the inputs check and the empty-output check below
+# cover those)
+(set -o pipefail) 2>/dev/null && set -o pipefail
+
+FBN_ARCADE="$FBNEO/dats/FinalBurn Neo (ClrMame Pro XML, Arcade only).dat"
+FBN_NEOGEO="$FBNEO/dats/FinalBurn Neo (ClrMame Pro XML, Neogeo only).dat"
+NAOMI="$FLYCAST/core/hw/naomi/naomi_roms.cpp"
+for f in "$FBN_ARCADE" "$FBN_NEOGEO" "$NAOMI"; do
+	if [ ! -f "$f" ]; then
+		echo "error: $f not found; fetch the core sources first (make build-core CORE=fbneo / flycast) or pass their paths" >&2
+		exit 1
+	fi
+done
 
 mkdir -p "$OUT"
+# Tables are built beside the real ones and only moved into place once
+# complete, so a failed run never leaves a committed table truncated.
+TMP_FBN="$OUT/.FBN.txt.tmp"
+TMP_DC="$OUT/.DC.txt.tmp"
+trap 'rm -f "$TMP_FBN" "$TMP_DC"' EXIT
 
 # "<stem>\t<title>" in, "<stem>\t<plain title>[\t<qualifier>]" out (see
 # above); a title that would be stripped to nothing is kept whole
@@ -109,9 +128,9 @@ fbneo_dat() {
 }
 
 {
-	fbneo_dat "$FBNEO/dats/FinalBurn Neo (ClrMame Pro XML, Arcade only).dat"
-	fbneo_dat "$FBNEO/dats/FinalBurn Neo (ClrMame Pro XML, Neogeo only).dat"
-} | plain_titles | sort -t "$(printf '\t')" -k1,1 -u >"$OUT/FBN.txt"
+	fbneo_dat "$FBN_ARCADE"
+	fbneo_dat "$FBN_NEOGEO"
+} | plain_titles | sort -t "$(printf '\t')" -k1,1 -u >"$TMP_FBN"
 
 # Flycast: each Games[] entry opens with "{", then the name, parent (string or
 # nullptr) and description lines, with "//" comment lines interleaved; each
@@ -144,6 +163,16 @@ awk '
 			field = -1
 		}
 	}
-' "$FLYCAST/core/hw/naomi/naomi_roms.cpp" | plain_titles | sort -t "$(printf '\t')" -k1,1 -u >"$OUT/DC.txt"
+' "$NAOMI" | plain_titles | sort -t "$(printf '\t')" -k1,1 -u >"$TMP_DC"
+
+# an empty table means the source format changed under the parsers
+for f in "$TMP_FBN" "$TMP_DC"; do
+	if [ ! -s "$f" ]; then
+		echo "error: no entries parsed into $f; tables left unchanged" >&2
+		exit 1
+	fi
+done
+mv "$TMP_FBN" "$OUT/FBN.txt"
+mv "$TMP_DC" "$OUT/DC.txt"
 
 wc -l "$OUT/FBN.txt" "$OUT/DC.txt"
