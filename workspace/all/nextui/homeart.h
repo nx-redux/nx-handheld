@@ -76,8 +76,6 @@ void HomeArt_forgetAll(void);
 // Delete: remove the abstract pictures generated for rom_path (tile and box). They are keyed by the file name's
 // stem, so a same-named game elsewhere gets the identical picture made again on its next view.
 void HomeArt_dropPlaceholders(const char* rom_path);
-// Stop the worker and free the cache. Safe to call when nothing was loaded.
-void HomeArt_quit(void);
 
 // Home's List draws the selected game's picture behind the rows as a game list's List does (imgloader.c
 // startLoadThumb): HomeArt_listPath gives the loader's path for it: Continue's resume frame (preview_path, NULL or ""

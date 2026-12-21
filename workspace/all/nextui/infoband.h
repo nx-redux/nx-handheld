@@ -25,5 +25,4 @@ int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* segs, int n, int x, b
 // SCALE1(1) right and down (none at 0), then as it is (its own colour and alpha mods) at (x, y). s's mods are left as
 // they were (it may be a shared cached surface); the caller keeps ownership.
 void InfoBand_blitShadowed(SDL_Surface* s, SDL_Surface* dst, int x, int y, Uint8 shadow_a);
-void InfoBand_quit(void); // free the cached block
 #endif

@@ -763,15 +763,6 @@ void StackView_edgeFadeEnd(SDL_Surface* screen) {
 		fadeToBlack(screen, &ext_fade.f, ext_fade.top, ext_fade.h, ext_fade.sprites);
 }
 
-void StackView_quit(void) {
-	StackView_forget();
-	for (int k = 0; k < 2; k++) {
-		SDL_FreeSurface(pic_fade.rows[k]);
-		pic_fade.rows[k] = NULL;
-		CarStrip_free(&black_strips[k]);
-	}
-}
-
 void StackView_forget(void) {
 	seen.top = 0;
 	CarSlide_to(&slide, slide.to, true);

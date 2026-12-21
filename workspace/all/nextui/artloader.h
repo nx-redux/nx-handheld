@@ -18,8 +18,5 @@ void ArtLoader_request(const char* file, int box_w, int box_h, int prio);
 SDL_Surface* ArtLoader_take(const char* file, int box_w, int box_h, bool* failed);
 // Drop the job for file at box_w x box_h, queued, decoding (its result is freed) or ready: the caller decoded it itself.
 void ArtLoader_cancel(const char* file, int box_w, int box_h);
-// Drop every queued job and every ready surface not taken yet (a decode in progress finishes and is dropped).
-void ArtLoader_clear(void);
-void ArtLoader_quit(void);
 
 #endif

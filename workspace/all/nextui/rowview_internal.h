@@ -35,16 +35,11 @@ void RowView_setMarkLit(TileKind kind, float d);
 extern SDL_Surface* ph_shadow;
 bool itemFind(const char* key, SDL_Surface** out);
 SDL_Surface* itemStore(const char* key, SDL_Surface* s);
-void itemsClear(void);
 SDL_Surface* sideCopy(const char* full_key, SDL_Surface* full, float scale);
 
 // rowview_menu.c
 void rowPadBox(const RowGeo* g, int* w, int* h);
 const char* toolIconFile(Entry* e, const char* name);
-void slotNamesClear(void);
-void slotDpFree(void);
-void mipsClear(void);
-void itemCountsClear(void);
 void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, int pad_w, int pad_h);
 bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline);
 

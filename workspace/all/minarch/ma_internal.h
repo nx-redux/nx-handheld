@@ -80,7 +80,6 @@ enum {
 	SCALE_ASPECT,
 	SCALE_ASPECT_SCREEN,
 	SCALE_FULLSCREEN,
-	SCALE_CROPPED,
 	SCALE_COUNT,
 };
 
@@ -291,6 +290,3 @@ struct Cheats; // forward declaration for Core_applyCheats
 // Special per-game hooks (defined in minarch.c)
 void Special_updatedDMGPalette(int frames);
 void Special_render(void);
-
-// HDMI hotplug monitor (defined in minarch.c)
-void hdmimon(void);

@@ -140,24 +140,6 @@ static void Special_quit(void) {
 }
 ///////////////////////////////
 
-void hdmimon(void) {
-	// handle HDMI change
-	static int had_hdmi = -1;
-	int has_hdmi = GetHDMI();
-	if (had_hdmi == -1)
-		had_hdmi = has_hdmi;
-	if (has_hdmi != had_hdmi) {
-		had_hdmi = has_hdmi;
-
-		Menu_beforeSleep();
-		sleep(4);
-		show_menu = 0;
-		quit = 1;
-	}
-}
-
-///////////////////////////////
-
 #define PWR_UPDATE_FREQ 5
 #define PWR_UPDATE_FREQ_INGAME 20
 
@@ -521,8 +503,6 @@ int main(int argc, char* argv[]) {
 
 		AudioMgr_pollEvents(); // checks msettings for sink change, invokes callback
 		Audio_checkAndResetIfNeeded();
-
-		hdmimon();
 	}
 	Present_stop();
 	// leaving (menu, quit shortcut, power): tell the other player right away

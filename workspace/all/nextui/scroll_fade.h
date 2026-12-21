@@ -23,6 +23,5 @@ void ScrollFade_begin(SDL_Surface* dst, const ScrollFade* f);
 // The rows fade toward the top edge (top) and the bottom edge (bottom) where asked; a band not asked is put back as
 // the rows were drawn.
 void ScrollFade_end(SDL_Surface* dst, bool top, bool bottom);
-void ScrollFade_quit(void);
 
 #endif

@@ -245,7 +245,6 @@ static pthread_t worker;
 static bool worker_running = false;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
-static bool quitting = false;
 static char pending[MAX_PATH];	 // latest request; empty = none
 static char ahead[MAX_PATH];	 // latest prefetch (GameInfo_prefetch), served only while pending is empty
 static char computing[MAX_PATH]; // the request the worker is on; empty = idle
@@ -269,10 +268,8 @@ static void* workerMain(void* arg) {
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	for (;;) {
-		while (!quitting && !pending[0] && !ahead[0])
+		while (!pending[0] && !ahead[0])
 			pthread_cond_wait(&wake, &lock);
-		if (quitting)
-			break;
 		char* next = pending[0] ? pending : ahead; // a request before any prefetch
 		char path[MAX_PATH];
 		snprintf(path, sizeof(path), "%s", next);
@@ -291,14 +288,11 @@ static void* workerMain(void* arg) {
 		SDL_AtomicAdd(&generation, 1);
 		SDL_AtomicSet(&loaded, 1);
 	}
-	pthread_mutex_unlock(&lock);
-	return NULL;
 }
 
 void GameInfo_init(void) {
 	if (worker_running)
 		return;
-	quitting = false;
 	pending[0] = '\0';
 	ahead[0] = '\0';
 	computing[0] = '\0';
@@ -306,25 +300,6 @@ void GameInfo_init(void) {
 	cache_clock = 0;
 	SDL_AtomicSet(&loaded, 0);
 	worker_running = pthread_create(&worker, NULL, workerMain, NULL) == 0;
-}
-
-void GameInfo_quit(void) {
-	if (!worker_running)
-		return;
-	pthread_mutex_lock(&lock);
-	quitting = true;
-	pthread_cond_signal(&wake);
-	pthread_mutex_unlock(&lock);
-	pthread_join(worker, NULL);
-	worker_running = false;
-
-	if (time_by_path)
-		Hash_free(time_by_path);
-	if (hash_by_rom)
-		Hash_free(hash_by_rom);
-	time_by_path = hash_by_rom = NULL;
-	time_loaded = ra_loaded = false;
-	time_failures = 0;
 }
 
 // A cached result into *out (true), else false; the lock held.

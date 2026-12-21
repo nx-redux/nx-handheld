@@ -22,5 +22,4 @@ bool MenuArt_has(const char* file, int box_w, int box_h);
 // for the smaller level.
 SDL_Surface* MenuArt_loadLevel(const char* file);
 SDL_Surface* MenuArt_halve(const SDL_Surface* src);
-void MenuArt_quit(void); // free the cache
 #endif

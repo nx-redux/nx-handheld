@@ -8,7 +8,7 @@
  * in a comment.
  *
  * The in-game menu's chrome is gone: no GFX_setMode toggling, no menu bitmap
- * drawn behind the text, no sleep/HDMI hooks — the wizard owns the screen
+ * drawn behind the text, no sleep hooks — the wizard owns the screen
  * (wiz_screen) and has no core to pause. The menu's blocking message box is
  * replaced by wiz_error().
  */

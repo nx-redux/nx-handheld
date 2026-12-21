@@ -492,10 +492,6 @@ int GetAudioSink(void) {
 	return settings->audiosink;
 }
 
-int GetHDMI(void) {
-	return 0;
-};
-
 int GetFnMode(void) {
 	return settings->fn_mode;
 }
@@ -627,8 +623,6 @@ void SetAudioSink(int value) {
 	settings->audiosink = value;
 	SetVolume(GetVolume());
 }
-
-void SetHDMI(int value) {};
 
 void SetFnMode(int value) {
 	settings->fn_mode = value;

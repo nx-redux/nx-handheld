@@ -27,7 +27,6 @@ typedef struct {
 bool GameInfo_eachPlayCandidate(const char* path, bool is_file, PlayCands_visit visit, void* ctx);
 
 void GameInfo_init(void); // starts the worker; loads nothing yet
-void GameInfo_quit(void); // stops and joins the worker
 // Info for the game at `path` (a ROM, a folder game dir, or an .m3u). True and *out filled when it is
 // ready; otherwise it is queued (latest request wins) and false is returned.
 bool GameInfo_get(const char* path, GameInfo* out);

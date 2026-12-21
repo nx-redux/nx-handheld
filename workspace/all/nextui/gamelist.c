@@ -302,10 +302,6 @@ void GameList_scrollTickIdle(void) {
 	}
 }
 
-void GameList_clearScroll(void) {
-	ScrollText_clear(&list_scroll);
-}
-
 bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w, SDL_Color c, SDL_Texture* hold) {
 	if (!text || !text[0] || !f) {
 		if (list_scroll.text[0]) {
@@ -2726,7 +2722,7 @@ static void renderHints(SDL_Surface* screen, IndicatorType show_setting) {
 
 	// search hint at root (hint only — START still opens search when the
 	// "Show search hint" Appearance setting hides it)
-	if (CFG_getShowSearchHint() && !(show_setting && !GetHDMI()) && !GetHDMI() &&
+	if (CFG_getShowSearchHint() && !show_setting &&
 		stack->count == 1 && total > 0) {
 		right_pairs[p++] = "START";
 		right_pairs[p++] = "SEARCH";

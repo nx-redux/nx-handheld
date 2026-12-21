@@ -38,7 +38,5 @@ void StackView_edgeFadeBegin(SDL_Surface* screen, int top, int h, bool picture, 
 void StackView_edgeFadeEnd(SDL_Surface* screen);
 // Forget the list the position belongs to: the next frame snaps (the row drew instead, or nothing did).
 void StackView_forget(void);
-// StackView_forget, and free what the stack keeps between frames.
-void StackView_quit(void);
 
 #endif // STACKVIEW_H

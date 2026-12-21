@@ -27,6 +27,5 @@ typedef struct {
 } GridNameCache;
 // The line for spec, kept in c (made again when the spec changes). NULL: no room or memory.
 SDL_Surface* GridName_surface(GridNameCache* c, const GridNameSpec* spec);
-void GridName_free(GridNameCache* c);
 
 #endif // GRID_NAMELINE_H

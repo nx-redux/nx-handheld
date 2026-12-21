@@ -13,7 +13,7 @@
 // Initialize shortcuts (call in Menu_init)
 void Shortcuts_init(void);
 
-// Cleanup shortcuts (call in Menu_quit)
+// Free the shortcuts list
 void Shortcuts_quit(void);
 
 // Check if a shortcut exists for the given path (without SDCARD_PATH prefix)

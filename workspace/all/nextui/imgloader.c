@@ -48,10 +48,6 @@ typedef struct TaskQueue {
 static TaskQueue bgQueue = {0};
 static TaskQueue thumbQueue = {0};
 
-static SDL_Thread* bgLoadThread = NULL;
-static SDL_Thread* thumbLoadThread = NULL;
-
-static SDL_atomic_t workerThreadsShutdown; // Flag to signal threads to exit (atomic for thread safety)
 
 static SDL_atomic_t needDrawAtomic;
 
@@ -177,16 +173,11 @@ static void purgeQueue(TaskQueue* q) {
 ///////////////////////////////////////
 // Worker thread (shared by BG and Thumb loaders)
 
-// Block until a task is available (or shutdown) and pop it. NULL on shutdown (nothing was dequeued); else the
-// caller owns the task.
+// Block until a task is available and pop it; the caller owns the task.
 static LoadBackgroundTask* dequeueTask(TaskQueue* q) {
 	SDL_LockMutex(q->mutex);
-	while (!q->head && !SDL_AtomicGet(&workerThreadsShutdown)) {
+	while (!q->head) {
 		SDL_CondWait(q->cond, q->mutex);
-	}
-	if (SDL_AtomicGet(&workerThreadsShutdown)) {
-		SDL_UnlockMutex(q->mutex);
-		return NULL;
 	}
 	TaskNode* node = q->head;
 	q->head = node->next;
@@ -244,10 +235,8 @@ static SDL_Surface* fitBackground(SDL_Surface* bg) {
 
 static int loadWorker(void* arg) {
 	TaskQueue* q = (TaskQueue*)arg;
-	while (!SDL_AtomicGet(&workerThreadsShutdown)) {
+	for (;;) {
 		LoadBackgroundTask* task = dequeueTask(q);
-		if (!task)
-			break;
 		SDL_Surface* result = decodeTask(task);
 		if (result && task->compose == THUMB_COMPOSE_BG)
 			result = fitBackground(result);
@@ -258,7 +247,6 @@ static int loadWorker(void* arg) {
 			SDL_FreeSurface(result); // no consumer — don't leak the decode
 		free(task);
 	}
-	return 0;
 }
 
 ///////////////////////////////////////
@@ -320,10 +308,8 @@ void thumbCacheForgetMisses(void) {
 
 static int thumbLoadWorker(void* arg) {
 	TaskQueue* q = (TaskQueue*)arg;
-	while (!SDL_AtomicGet(&workerThreadsShutdown)) {
+	for (;;) {
 		LoadBackgroundTask* task = dequeueTask(q);
-		if (!task)
-			break;
 		char key[THUMB_KEY_MAX];
 		thumbKey(task->imagePath, task->compose, key, sizeof(key));
 		SDL_LockMutex(thumbMutex);
@@ -399,7 +385,6 @@ static int thumbLoadWorker(void* arg) {
 		SDL_UnlockMutex(thumbMutex);
 		free(task);
 	}
-	return 0;
 }
 
 ///////////////////////////////////////
@@ -692,25 +677,10 @@ int thumbCheckAsyncLoaded(void) {
 	return SDL_AtomicCAS(&thumbAsyncLoaded, 1, 0);
 }
 
-static void thumbCacheClear(void) {
-	for (int i = 0; i < THUMB_CACHE_SIZE; i++) {
-		if (thumb_cache[i].surface)
-			SDL_FreeSurface(thumb_cache[i].surface);
-		thumb_cache[i] = (ThumbCacheEntry){0};
-	}
-	thumb_lru_counter = 0;
-	desiredThumbPath[0] = '\0';
-	inflightThumbKey[0] = '\0';
-	inflightThumbStale = false;
-	pendingThumbKey[0] = '\0';
-}
-
 ///////////////////////////////////////
 // Lifecycle
 
 void initImageLoaderPool(void) {
-	// Initialize shutdown flag to 0
-	SDL_AtomicSet(&workerThreadsShutdown, 0);
 	SDL_AtomicSet(&needDrawAtomic, 0);
 	SDL_AtomicSet(&folderbgchanged, 0);
 	SDL_AtomicSet(&thumbchanged, 0);
@@ -738,103 +708,8 @@ void initImageLoaderPool(void) {
 
 	SDL_AtomicSet(&thumbAsyncLoaded, 0);
 
-	bgLoadThread = SDL_CreateThread(loadWorker, "BGLoadWorker", &bgQueue);
-	thumbLoadThread = SDL_CreateThread(thumbLoadWorker, "ThumbLoadWorker", &thumbQueue);
-	if (!bgLoadThread || !thumbLoadThread) {
+	if (!SDL_CreateThread(loadWorker, "BGLoadWorker", &bgQueue) ||
+		!SDL_CreateThread(thumbLoadWorker, "ThumbLoadWorker", &thumbQueue)) {
 		fprintf(stderr, "imgloader: failed to create worker threads\n");
 	}
-}
-
-void cleanupImageLoaderPool(void) {
-	for (int i = 0; i < 2; i++) { // before GFX_quit (nextui.c calls this first)
-		PLAT_freeTexture(art_tex[i]);
-		art_tex[i] = NULL;
-	}
-	art_front = -1;
-	// Signal all worker threads to exit (atomic set for thread safety)
-	SDL_AtomicSet(&workerThreadsShutdown, 1);
-
-	// Wake up all waiting threads (must hold corresponding mutex to avoid lost-wakeup race)
-	if (bgQueue.mutex && bgQueue.cond) {
-		SDL_LockMutex(bgQueue.mutex);
-		SDL_CondSignal(bgQueue.cond);
-		SDL_UnlockMutex(bgQueue.mutex);
-	}
-	if (thumbQueue.mutex && thumbQueue.cond) {
-		SDL_LockMutex(thumbQueue.mutex);
-		SDL_CondSignal(thumbQueue.cond);
-		SDL_UnlockMutex(thumbQueue.mutex);
-	}
-
-	// Wait for all worker threads to finish
-	if (bgLoadThread) {
-		SDL_WaitThread(bgLoadThread, NULL);
-		bgLoadThread = NULL;
-	}
-	if (thumbLoadThread) {
-		SDL_WaitThread(thumbLoadThread, NULL);
-		thumbLoadThread = NULL;
-	}
-
-	// Drain any residual tasks left in queues
-	while (bgQueue.head) {
-		TaskNode* n = bgQueue.head;
-		bgQueue.head = n->next;
-		free(n->task);
-		free(n);
-	}
-	bgQueue.tail = NULL;
-	bgQueue.size = 0;
-
-	while (thumbQueue.head) {
-		TaskNode* n = thumbQueue.head;
-		thumbQueue.head = n->next;
-		free(n->task);
-		free(n);
-	}
-	thumbQueue.tail = NULL;
-	thumbQueue.size = 0;
-
-	// Clear thumbnail cache
-	thumbCacheClear();
-
-	// Acquire and release each mutex before destroying to ensure no thread is in a critical section
-	// This creates a memory barrier and ensures proper synchronization
-	if (bgQueue.mutex) {
-		SDL_LockMutex(bgQueue.mutex);
-		SDL_UnlockMutex(bgQueue.mutex);
-	}
-	if (thumbQueue.mutex) {
-		SDL_LockMutex(thumbQueue.mutex);
-		SDL_UnlockMutex(thumbQueue.mutex);
-	}
-	if (bgMutex) {
-		SDL_LockMutex(bgMutex);
-		SDL_UnlockMutex(bgMutex);
-	}
-	if (thumbMutex) {
-		SDL_LockMutex(thumbMutex);
-		SDL_UnlockMutex(thumbMutex);
-	}
-
-	// Destroy mutexes and condition variables
-	if (bgQueue.mutex)
-		SDL_DestroyMutex(bgQueue.mutex);
-	if (thumbQueue.mutex)
-		SDL_DestroyMutex(thumbQueue.mutex);
-	if (bgMutex)
-		SDL_DestroyMutex(bgMutex);
-	if (thumbMutex)
-		SDL_DestroyMutex(thumbMutex);
-
-	if (bgQueue.cond)
-		SDL_DestroyCond(bgQueue.cond);
-	if (thumbQueue.cond)
-		SDL_DestroyCond(thumbQueue.cond);
-
-	// Set pointers to NULL after destruction
-	bgQueue = (TaskQueue){0};
-	thumbQueue = (TaskQueue){0};
-	bgMutex = NULL;
-	thumbMutex = NULL;
 }

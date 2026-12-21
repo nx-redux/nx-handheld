@@ -127,12 +127,3 @@ void ScrollFade_end(SDL_Surface* dst, bool top, bool bottom) {
 	if (SDL_MUSTLOCK(dst))
 		SDL_UnlockSurface(dst);
 }
-
-void ScrollFade_quit(void) {
-	for (int i = 0; i < 2; i++) {
-		free(saved[i]);
-		saved[i] = NULL;
-		saved_cap[i] = 0;
-	}
-	begun = false;
-}

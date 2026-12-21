@@ -158,12 +158,6 @@ void AutoArt_stop(void) {
 	}
 }
 
-void AutoArt_quit(void) {
-	AutoArt_stop();
-	AutoArtTried_clear(&tried);
-	landed_cb = NULL;
-}
-
 static bool ensureWorker(uint32_t now_ms) {
 	if (worker_pid > 0 && worker_in_fd >= 0 && worker_out_fd >= 0)
 		return true;

@@ -147,12 +147,10 @@ bool infoAhead(const char* path, GameInfo* out);
 // home_cards.c
 int cardRadius(CardKind kind);
 Uint32 accentRgb(void);
-void pickArtFree(void);
 const char* toolIcon(Entry* e);
 // A tool icon's file sized to its pixels ink_h tall, a wide one to ink_h wide instead (*ink: those pixels' rect in it;
 // MenuArt's, not to be freed). NULL when the file is missing.
 SDL_Surface* toolIconIn(const char* file, int ink_h, SDL_Rect* ink);
-void cardCacheClear(void);
 // The tiles a list's Grid page (a game list's, the Tools tab's) draws this frame: its cards' room in the cache (a share
 // apart from Home's)
 void cardCacheListTiles(int n);
@@ -186,16 +184,13 @@ typedef struct {
 void shelfNameIn(int ref, HomeNameIn* in);
 void tileText(const HomeTile* t, char* name, size_t nsize, char* reason, size_t rsize, char* console, size_t csize,
 			  const char** path_out);
-void gridSurfacesFree(void);
 void gridRender(SDL_Surface* dst, const GridPage* pg);
 
 // home_hints.c
 bool allOpens(void);
-void hintsSurfacesFree(void);
 void renderHints(SDL_Surface* dst);
 
 // home_carousel.c
-void carSurfacesFree(void);
 void carRebuilt(int at, int old_sel);
 // This frame draws the Carousel as GPU sprites (set by carFrameBegin)
 bool carSprites(void);

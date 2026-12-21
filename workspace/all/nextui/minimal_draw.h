@@ -93,6 +93,5 @@ bool MinOpen_done(const MinOpen* o);
 // else 1.
 float MinOpen_othersAlpha(const MinOpen* o);
 void MinOpen_draw(MinOpen* o, const MinMetrics* m, bool sprite, SDL_Surface* dst);
-void MinOpen_free(MinOpen* o);
 
 #endif // MINIMAL_DRAW_H

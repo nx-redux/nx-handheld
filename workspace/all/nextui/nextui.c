@@ -104,22 +104,6 @@ static SDL_Rect list_row_last; // that frame's marquee row in the body (h 0: non
 // A Carousel's top-row fade, the strip drawn (it eases with the rows' ground, so not the shared fade cache's)
 static SDL_Surface* carousel_fade = NULL;
 
-static void Menu_quit(void) {
-	Recents_quit();
-	Shortcuts_quit();
-	DirectoryArray_free(stack);
-	MenuTabs_quit(); // the parked roots (never in the stack)
-
-	InfoBand_quit();
-	ScrollFade_quit();
-	GFX_freeSurfaceAndTexture(carousel_fade);
-	carousel_fade = NULL;
-	UI_fadeCacheClear();
-	ArtLoader_quit(); // the worker first: it decodes into surfaces the caches below would otherwise never see freed
-	MenuArt_quit();
-	ControllerArt_quit();
-}
-
 ///////////////////////////////////////
 
 static bool dirty = true;
@@ -943,78 +927,21 @@ int main(int argc, char* argv[]) {
 		// animation does not carry over between loops, this should only ever be set
 		// by input handling and directly consumed by the following render pass
 		assert(animationdirection == ANIM_NONE);
-
-		// handle HDMI change
-		static int had_hdmi = -1;
-		int has_hdmi = GetHDMI();
-		if (had_hdmi == -1)
-			had_hdmi = has_hdmi;
-		if (has_hdmi != had_hdmi) {
-			had_hdmi = has_hdmi;
-
-			Entry* entry = top->selected >= 0 && top->selected < top->entries->count
-							   ? top->entries->items[top->selected]
-							   : NULL;
-			LOG_info("restarting after HDMI change... (%s)\n",
-					 entry ? entry->path : "no selection");
-			if (entry)
-				saveLast(entry->path);
-			sleep(4);
-			quit = true;
-		}
 	}
 
-	// External launches replace this process, so the OS can reclaim its memory,
-	// descriptors, and worker threads. The parent reads /tmp/next only after exit.
-	if (startgame || exists("/tmp/next")) {
-		AutoArt_stop();
-		// a resume: minarch puts the state's screenshot up over this frame,
-		// so leaving it there skips a black flash between the two
-		if (Launcher_isResumeLaunch()) {
-			// DRM (tg5050): the screen goes black when the display is released, so a
-			// child keeps this frame up instead; GFX_quit would take it down
-			if (PLAT_holdDisplayOnExit())
-				_exit(0);
-			PLAT_keepScreenOnQuit();
-		}
-		GFX_quit();
-		_exit(0);
+	// The loop only ends on an external launch, which replaces this process: the
+	// OS reclaims its memory, descriptors, and worker threads. The parent reads
+	// /tmp/next only after exit.
+	AutoArt_stop();
+	// a resume: minarch puts the state's screenshot up over this frame,
+	// so leaving it there skips a black flash between the two
+	if (Launcher_isResumeLaunch()) {
+		// DRM (tg5050): the screen goes black when the display is released, so a
+		// child keeps this frame up instead; GFX_quit would take it down
+		if (PLAT_holdDisplayOnExit())
+			_exit(0);
+		PLAT_keepScreenOnQuit();
 	}
-
-	Menu_quit();
-	PWR_quit();
-	PAD_quit();
-
-	// Cleanup scroll text state
-	GameList_clearScroll();
-	Home_quit();
-	GridView_quit();
-	MinView_quit();
-	RowView_quit();
-	Tiles_quit();
-	UIFont_quit(); // before GFX_quit: TTF fonts close while the TTF state is intact
-
-	// Cleanup worker threads and their synchronization primitives
-	AutoArt_quit();
-	GameInfo_quit();
-	HomeStats_quit();
-	HomeShelves_quit();
-	HomeArt_quit();
-	CollCount_quit(); // writes the count cache when it changed
-	cleanupImageLoaderPool();
-
-	GFX_quit(); // Cleanup video subsystem first to stop GPU threads
-
-	// Now safe to free surfaces after GPU threads are stopped
-	if (blackBG)
-		SDL_FreeSurface(blackBG);
-	if (folderbgbmp)
-		SDL_FreeSurface(folderbgbmp);
-	if (thumbbmp)
-		SDL_FreeSurface(thumbbmp);
-
-	// Stop the rumble thread before QuitSettings() munmaps the libmsettings
-	// shared memory it polls (GetRumble()), or its next poll segfaults.
-	VIB_quit();
-	QuitSettings();
+	GFX_quit();
+	_exit(0);
 }

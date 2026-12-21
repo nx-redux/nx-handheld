@@ -101,6 +101,5 @@ typedef struct Directory {
 
 void Directory_free(Directory* self);
 void DirectoryArray_pop(Array* self);
-void DirectoryArray_free(Array* self);
 
 #endif // TYPES_H

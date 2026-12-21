@@ -11,7 +11,6 @@
 // the shelves are there on Home's first frame; the worker then recomputes when its inputs changed and publishes again.
 // UI thread only, except HomeShelves_gen and HomeShelves_checkAsyncLoaded (any thread).
 void HomeShelves_init(void);	// starts the worker; computes nothing yet
-void HomeShelves_quit(void);	// stops and joins the worker
 void HomeShelves_request(void); // (re)compute in the background if the inputs changed; requests coalesce
 // Bumped on every publish: a caller that keeps a copy only copies again when it changed.
 unsigned HomeShelves_gen(void);

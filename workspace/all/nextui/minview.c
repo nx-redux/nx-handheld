@@ -506,12 +506,3 @@ bool MinView_animating(void) {
 	}
 	return a || open_band.active || leaving || transition || glide.dir;
 }
-
-void MinView_quit(void) {
-	MinNames_clear(&names);
-	seen_top = 0;
-	MinOpen_free(&open_band);
-	morphFree();
-	GFX_freeSurfaceAndTexture(black_px);
-	black_px = NULL;
-}

@@ -21,7 +21,6 @@ char* scaling_labels[] = {
 	"Aspect",
 	"Aspect Screen",
 	"Fullscreen",
-	"Cropped",
 	NULL};
 static char* resample_labels[] = {
 	"Low",
@@ -388,15 +387,6 @@ static int Config_gamepadTypeCount(void) {
 
 // CONFIG_NONE/CONFIG_CONSOLE/CONFIG_GAME live in ma_internal.h
 
-static char* getScreenScalingDesc(void) {
-	if (GFX_supportsOverscan()) {
-		return "Native uses integer scaling. Aspect uses core nreported aspect ratio.\nAspect screen uses screen aspect ratio\n Fullscreen has non-square\npixels. Cropped is integer scaled then cropped.";
-	} else {
-		return "Native uses integer scaling.\nAspect uses core reported aspect ratio.\nAspect screen uses screen aspect ratio\nFullscreen has non-square pixels.";
-	}
-}
-
-
 struct Config config = {
 	.frontend = {// (OptionList)
 				 .count = FE_OPT_COUNT,
@@ -404,7 +394,7 @@ struct Config config = {
 					 [FE_OPT_SCALING] = {
 						 .key = "minarch_screen_scaling",
 						 .name = "Screen Scaling",
-						 .desc = NULL, // will call getScreenScalingDesc()
+						 .desc = "Native uses integer scaling.\nAspect uses core reported aspect ratio.\nAspect screen uses screen aspect ratio\nFullscreen has non-square pixels.",
 						 .default_value = 1,
 						 .value = 1,
 						 .values = scaling_labels,
@@ -1103,13 +1093,6 @@ static void Config_readControlsString(char* cfg) {
 void Config_load(void) {
 	config.released = 0;
 	config.device_tag = getenv("DEVICE");
-
-	// update for crop overscan support
-	Option* scaling_option = &config.frontend.options[FE_OPT_SCALING];
-	scaling_option->desc = getScreenScalingDesc();
-	if (!GFX_supportsOverscan()) {
-		scaling_labels[4] = NULL;
-	}
 
 	char system_path[MAX_PATH];
 	snprintf(system_path, sizeof(system_path), "%s/system.cfg", SYSTEM_PATH);

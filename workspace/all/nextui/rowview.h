@@ -74,7 +74,5 @@ bool RowView_takeBodyChanged(void);
 // not wanted): the case's generation for HomeArt_drained, its grey copy as a box's. Every Carousel's cut-outs draw it
 // (CarItems_cutCase).
 SDL_Surface* RowView_placeholderCase(const char* rom_path, int w, int h, unsigned* gen);
-// Free the cached surfaces and the per-list item kinds.
-void RowView_quit(void);
 
 #endif // ROWVIEW_H

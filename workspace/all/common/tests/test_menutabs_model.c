@@ -152,7 +152,7 @@ static void pick_initial_saved_tab_must_own_path(void) {
 static void cold_boot_opens_home(void) {
 	MenuTabId tabs[] = {MENU_TAB_HOME, MENU_TAB_CONSOLES, MENU_TAB_TOOLS};
 	assert(MenuTabs_pickInitial(tabs, 3, false, MENU_TAB_HOME, false, MENU_TAB_HOME, false) == MENU_TAB_HOME);
-	// a saved Tools tab without a path (e.g. HDMI restart) is kept
+	// a saved Tools tab without a path is kept
 	assert(MenuTabs_pickInitial(tabs, 3, true, MENU_TAB_TOOLS, false, MENU_TAB_HOME, false) == MENU_TAB_TOOLS);
 	// a saved, now hidden tab falls to the path's tab, then Home
 	MenuTabId two[] = {MENU_TAB_HOME, MENU_TAB_TOOLS};
@@ -441,7 +441,7 @@ static void games_pick_initial(void) {
 	int n = MenuTabs_visible(&in, t);
 	// a launch from the Games tab: the ROM's path is Consoles', but Games owns it
 	assert(MenuTabs_pickInitial(t, n, true, MENU_TAB_GAMES, true, MENU_TAB_CONSOLES, true) == MENU_TAB_GAMES);
-	// saved Games without a path (an HDMI restart): kept
+	// saved Games without a path: kept
 	assert(MenuTabs_pickInitial(t, n, true, MENU_TAB_GAMES, false, MENU_TAB_HOME, false) == MENU_TAB_GAMES);
 	// Games hidden since: the ROM's own tab
 	in.show_games = false;

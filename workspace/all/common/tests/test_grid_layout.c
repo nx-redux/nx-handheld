@@ -41,7 +41,10 @@ static void rows_placement(void) {
 	assert(near(g.frame_x0, E) && near(GridLayout_columnX(&g, 4) + g.tile_w, 896 - E)); // margin to margin
 	assert(near(GridLayout_columnX(&g, 1), E + g.tile_w + 14));
 	make(896, 504, 3, &g); // a short single row: its natural width, centred
-	assert(near(g.tile_w, 140) && g.frame_x0 > E);
+	assert(near(g.tile_w, 140) && near(GridLayout_columnX(&g, 0), (896 - (3 * 140 + 2 * 14)) / 2.0f));
+	assert(near(GridLayout_columnX(&g, 0), 896 - (GridLayout_columnX(&g, 2) + g.tile_w))); // equal space each side
+	GridLayout_computeFit(896, BAR, 504 - 2 * BAR, 1, 2.0f, 1.0f, 1.0f, 2, &g);			   // one tile where two fit across
+	assert(near(GridLayout_columnX(&g, 0), (896 - g.tile_w) / 2));
 	make(896, 504, 11, &g); // three rows: scrolls
 	assert(g.nrows == 3 && g.sliding && g.rows == 2);
 	float step = g.tile_h + g.gap;

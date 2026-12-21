@@ -217,12 +217,3 @@ static SDL_Surface* store(const char* file, int box_w, int box_h, SDL_Surface* s
 	slot->used = true;
 	return slot->surface;
 }
-
-void MenuArt_quit(void) {
-	for (int i = 0; i < MENUART_SLOTS; i++) {
-		if (slots[i].surface)
-			GFX_freeSurfaceAndTexture(slots[i].surface);
-	}
-	memset(slots, 0, sizeof(slots));
-	next_stamp = 0;
-}

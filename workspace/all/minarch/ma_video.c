@@ -449,13 +449,9 @@ void selectScaler(int src_w, int src_h, int src_p) {
 	renderer.true_w = src_w;
 	renderer.true_h = src_h;
 
-	// cropped scaling at HDMI resolution falls back to native
 	int scaling = screen_scaling;
-	if (scaling == SCALE_CROPPED && DEVICE_WIDTH == HDMI_WIDTH) {
-		scaling = SCALE_NATIVE;
-	}
 
-	if (scaling == SCALE_NATIVE || scaling == SCALE_CROPPED) {
+	if (scaling == SCALE_NATIVE) {
 		// this is the same whether fit or oversized
 		scale = MIN(DEVICE_WIDTH / src_w, DEVICE_HEIGHT / src_h);
 		if (!scale) {
@@ -475,36 +471,6 @@ void selectScaler(int src_w, int src_h, int src_p) {
 				src_y = -oy;
 			else
 				dst_y = oy;
-		} else if (scaling == SCALE_CROPPED) {
-			int scale_x = CEIL_DIV(DEVICE_WIDTH, src_w);
-			int scale_y = CEIL_DIV(DEVICE_HEIGHT, src_h);
-			scale = MIN(scale_x, scale_y);
-
-			dst_w = DEVICE_WIDTH;
-			dst_h = DEVICE_HEIGHT;
-			dst_p = DEVICE_PITCH;
-
-			int scaled_w = src_w * scale;
-			int scaled_h = src_h * scale;
-
-			int ox = (DEVICE_WIDTH - scaled_w) / 2;	 // may be negative
-			int oy = (DEVICE_HEIGHT - scaled_h) / 2; // may be negative
-
-			if (ox < 0) {
-				src_x = -ox / scale;
-				src_w -= src_x * 2;
-			} else {
-				dst_x = ox;
-				// dst_w -= ox * 2;
-			}
-
-			if (oy < 0) {
-				src_y = -oy / scale;
-				src_h -= src_y * 2;
-			} else {
-				dst_y = oy;
-				// dst_h -= oy * 2;
-			}
 		} else {
 			int scaled_w = src_w * scale;
 			int scaled_h = src_h * scale;
@@ -611,8 +577,8 @@ void selectScaler(int src_w, int src_h, int src_p) {
 	renderer.dst_p = dst_p;
 
 	renderer.scale = scale;
-	renderer.aspect = (scaling == SCALE_ASPECT_SCREEN) ? aspect : (scaling == SCALE_NATIVE || scaling == SCALE_CROPPED) ? 0
-																														: (scaling == SCALE_FULLSCREEN ? -1 : core.aspect_ratio);
+	renderer.aspect = (scaling == SCALE_ASPECT_SCREEN) ? aspect : (scaling == SCALE_NATIVE) ? 0
+																							: (scaling == SCALE_FULLSCREEN ? -1 : core.aspect_ratio);
 	renderer.blit = GFX_getScaler(&renderer);
 }
 static void screen_flip(SDL_Surface* screen) {

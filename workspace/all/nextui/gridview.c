@@ -904,9 +904,3 @@ bool GridView_animating(void) {
 		off_from = off_to;
 	return a || b;
 }
-
-void GridView_quit(void) {
-	pf.armed = false;
-	cache_held = CACHE_EMPTY;
-	tileCacheClear(); // the tile kinds are rowview.c's: RowView_quit frees them
-}

@@ -57,14 +57,6 @@ static SDL_Surface* pick_art[2] = {NULL, NULL};
 static Uint32 pick_art_rgb[2] = {0, 0};
 static unsigned pick_art_lru[2] = {0, 0}, pick_art_clock = 0;
 
-void pickArtFree(void) {
-	for (int i = 0; i < 2; i++) {
-		if (pick_art[i])
-			SDL_FreeSurface(pick_art[i]);
-		pick_art[i] = NULL;
-	}
-}
-
 static SDL_Surface* pickArt(int w, int h) {
 	Uint32 rgb = accentRgb();
 	int i = -1;
@@ -525,13 +517,6 @@ typedef struct {
 
 static CardSlot card_cache[CARD_CACHE_MAX];
 static unsigned card_lru = 0;
-
-void cardCacheClear(void) {
-	for (int i = 0; i < CARD_CACHE_MAX; i++) {
-		GFX_freeSurfaceAndTexture(card_cache[i].surf); // a Carousel card may have its sprite texture
-		card_cache[i] = (CardSlot){0};
-	}
-}
 
 // The tiles a list's Grid page draws (cardCacheListTiles)
 static int list_tiles = 0;

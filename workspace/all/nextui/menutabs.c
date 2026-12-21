@@ -52,11 +52,6 @@ static void dropSlot(MenuTabId id) {
 		Directory_free(root);
 }
 
-static void dropAllSlots(void) {
-	for (int id = 0; id < MENU_TAB_COUNT; id++)
-		dropSlot((MenuTabId)id);
-}
-
 static bool settingsPakExists(void) {
 	char path[MAX_PATH];
 	snprintf(path, sizeof(path), "%s/Settings.pak", TOOLS_PATH);
@@ -139,10 +134,6 @@ void MenuTabs_setCurrent(MenuTabId id) {
 void MenuTabs_dropCached(MenuTabId id) {
 	if (id != current) // the current tab's root is the stack's: its caller reloads it if it must
 		dropSlot(id);
-}
-
-void MenuTabs_quit(void) {
-	dropAllSlots();
 }
 
 bool MenuTabs_isVisible(MenuTabId id) {

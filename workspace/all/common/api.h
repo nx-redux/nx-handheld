@@ -316,7 +316,6 @@ void GFX_flip(SDL_Surface* screen);
 void PLAT_flipHidden();
 void GFX_flip_fixed_rate(SDL_Surface* screen, double target_fps);				// if target_fps is 0, then use the native screen FPS
 void GFX_flip_scheduled(SDL_Surface* screen, double slot_s, double target_fps); // present one slot after the previous; a 1/fps slot is fixed rate
-#define GFX_supportsOverscan PLAT_supportsOverscan								// (void)
 void GFX_sync(void);															// call this to maintain 60fps when not calling GFX_flip() this frame
 void GFX_delay(void);															// gfx_sync() is only for everywhere where there is no audio buffer to rely on for delaying, stupid so doing gfx_delay() for like waiting for input loop in binding menu. Need to remove gfx_sync() everwhere eventually
 void GFX_quit(void);
@@ -873,7 +872,6 @@ void PLAT_updateShader(int i, const char* filename, int* scale, int* filter, int
 void PLAT_initShaders();
 void PLAT_initNotificationTexture(void);
 ShaderParam* PLAT_getShaderPragmas(int i);
-int PLAT_supportsOverscan(void);
 
 #define PWR_LOW_CHARGE 10
 void PLAT_getBatteryStatus(int* is_charging, int* charge);	   // 0,1 and 0,10,20,40,60,80,100

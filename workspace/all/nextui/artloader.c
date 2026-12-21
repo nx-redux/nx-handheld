@@ -30,7 +30,6 @@ static ArtJob jobs[ART_JOBS];
 static SDL_mutex* lock;
 static SDL_cond* wake;
 static SDL_Thread* worker;
-static bool quitting;
 static unsigned ready_clock;
 
 static bool same(const ArtJob* j, const char* file, int w, int h) {
@@ -40,7 +39,7 @@ static bool same(const ArtJob* j, const char* file, int w, int h) {
 static int workerMain(void* arg) {
 	(void)arg;
 	SDL_LockMutex(lock);
-	while (!quitting) {
+	for (;;) {
 		ArtJob* next = NULL;
 		for (int i = 0; i < ART_JOBS; i++)
 			if (jobs[i].state == JOB_QUEUED && (!next || jobs[i].prio < next->prio))
@@ -56,7 +55,7 @@ static int workerMain(void* arg) {
 		SDL_UnlockMutex(lock);
 		SDL_Surface* s = w == 0 && h == 0 ? MenuArt_loadLevel(file) : MenuArt_load(file, w, h);
 		SDL_LockMutex(lock);
-		if (next->dropped || quitting) {
+		if (next->dropped) {
 			if (s)
 				SDL_FreeSurface(s);
 			memset(next, 0, sizeof(*next));
@@ -67,8 +66,6 @@ static int workerMain(void* arg) {
 			next->ready_seq = ++ready_clock;
 		}
 	}
-	SDL_UnlockMutex(lock);
-	return 0;
 }
 
 static bool ensureStarted(void) {
@@ -80,7 +77,6 @@ static bool ensureStarted(void) {
 		wake = SDL_CreateCond();
 	if (!lock || !wake)
 		return false;
-	quitting = false;
 	worker = SDL_CreateThread(workerMain, "ArtLoader", NULL);
 	return worker != NULL;
 }
@@ -166,33 +162,4 @@ void ArtLoader_cancel(const char* file, int box_w, int box_h) {
 		memset(j, 0, sizeof(*j));
 	}
 	SDL_UnlockMutex(lock);
-}
-
-void ArtLoader_clear(void) {
-	if (!lock)
-		return;
-	SDL_LockMutex(lock);
-	for (int i = 0; i < ART_JOBS; i++) {
-		ArtJob* j = &jobs[i];
-		if (j->state == JOB_WORKING) {
-			j->dropped = true;
-			continue;
-		}
-		if (j->surface)
-			SDL_FreeSurface(j->surface);
-		memset(j, 0, sizeof(*j));
-	}
-	SDL_UnlockMutex(lock);
-}
-
-void ArtLoader_quit(void) {
-	if (!worker)
-		return;
-	SDL_LockMutex(lock);
-	quitting = true;
-	SDL_CondSignal(wake);
-	SDL_UnlockMutex(lock);
-	SDL_WaitThread(worker, NULL);
-	worker = NULL;
-	ArtLoader_clear();
 }

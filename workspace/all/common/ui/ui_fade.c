@@ -463,12 +463,3 @@ void UI_blitBlendOpaque(SDL_Surface* src, const SDL_Rect* srect, SDL_Surface* ds
 		}
 	}
 }
-
-void UI_fadeCacheClear(void) {
-	for (int i = 0; i < FADE_SLOTS; i++) {
-		if (slots[i].surface)
-			SDL_FreeSurface(slots[i].surface);
-		slots[i] = (FadeSlot){0};
-	}
-	use_clock = 0;
-}

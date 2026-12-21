@@ -26,7 +26,5 @@ bool GridView_animating(void);
 // more remains; false once done, or when the grid it was for is gone (the next render starts it again), and always on
 // Home's Grid code's.
 bool GridView_prefetchStep(Uint32 deadline);
-// Free the cached tile looks (the tile kinds are rowview.c's: RowView_quit frees them).
-void GridView_quit(void);
 
 #endif // GRIDVIEW_H

@@ -31,7 +31,7 @@ static void queueNext(char* cmd) {
 	putFile("/tmp/next", cmd);
 	quit = true;
 	// Every external launch (rom, pak, script, auto-resume) comes through here and then leaves nextui with
-	// _exit, so CollCount_quit never runs: write the collection counts now (the worker defers its writes).
+	// _exit: write the collection counts now (the worker defers its writes).
 	CollCount_flush();
 }
 

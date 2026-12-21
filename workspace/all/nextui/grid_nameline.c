@@ -108,10 +108,3 @@ SDL_Surface* GridName_surface(GridNameCache* c, const GridNameSpec* spec) {
 	c->key = key;
 	return c->s;
 }
-
-void GridName_free(GridNameCache* c) {
-	if (c->s)
-		SDL_FreeSurface(c->s);
-	c->s = NULL;
-	c->key = 0;
-}

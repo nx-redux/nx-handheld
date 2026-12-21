@@ -32,7 +32,6 @@ static pthread_t worker;
 static bool worker_running = false;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
-static bool quitting = false;
 static char pending[MAX_PATH];	 // latest request; empty = none
 static char pending_fp[64];		 // the library fingerprint the request is stamped with
 static char computing[MAX_PATH]; // the request the worker is on; empty = idle
@@ -184,7 +183,7 @@ static void* workerMain(void* arg) {
 	Uint32 last_write = SDL_GetTicks();
 	pthread_mutex_lock(&lock);
 	for (;;) {
-		while (!quitting && !pending[0]) {
+		while (!pending[0]) {
 			if (!dirty) {
 				pthread_cond_wait(&wake, &lock);
 				continue;
@@ -192,15 +191,13 @@ static void* workerMain(void* arg) {
 			// unsaved counts: write them once the queue has stayed empty for FLUSH_IDLE_MS
 			struct timespec until;
 			deadlineIn(&until, FLUSH_IDLE_MS);
-			if (pthread_cond_timedwait(&wake, &lock, &until) == ETIMEDOUT && !quitting && !pending[0] && dirty) {
+			if (pthread_cond_timedwait(&wake, &lock, &until) == ETIMEDOUT && !pending[0] && dirty) {
 				pthread_mutex_unlock(&lock);
 				persist();
 				last_write = SDL_GetTicks();
 				pthread_mutex_lock(&lock);
 			}
 		}
-		if (quitting)
-			break;
 		char path[MAX_PATH];
 		CollCountLine line = {0};
 		snprintf(path, sizeof(path), "%s", pending);
@@ -237,14 +234,11 @@ static void* workerMain(void* arg) {
 			pthread_mutex_lock(&lock);
 		}
 	}
-	pthread_mutex_unlock(&lock);
-	return NULL;
 }
 
 void CollCount_init(void) {
 	if (worker_running)
 		return;
-	quitting = false;
 	pending[0] = computing[0] = '\0';
 	dirty = false;
 	lines_len = 0;
@@ -252,24 +246,6 @@ void CollCount_init(void) {
 	stamp_gen++; // stamps from a previous run are not reused
 	loadCache();
 	worker_running = pthread_create(&worker, NULL, workerMain, NULL) == 0;
-}
-
-void CollCount_quit(void) {
-	if (!worker_running)
-		return;
-	pthread_mutex_lock(&lock);
-	quitting = true;
-	pthread_cond_signal(&wake);
-	pthread_mutex_unlock(&lock);
-	pthread_join(worker, NULL);
-	worker_running = false;
-
-	persist();
-	CollCount_stampsFree(&stamps);
-	free(lines);
-	lines = NULL;
-	lines_len = lines_cap = 0;
-	dirty = false;
 }
 
 int CollCount_get(const char* collection_path) {

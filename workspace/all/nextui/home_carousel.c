@@ -84,12 +84,6 @@ static CarWarm car_warm = {0};
 // The rows' grounds over the stack's ends (top, bottom), keyed on the ground's alpha (carStackGrounds)
 static CarStrip ground_strips[2];
 
-void carSurfacesFree(void) {
-	for (int k = 0; k < 2; k++)
-		CarStrip_free(&ground_strips[k]);
-	CarWarm_reset(&car_warm, 0);
-}
-
 // The row carBuild (home.c) just built for new data: at is the index the selection's item was kept at (-1: it was not
 // kept), old_sel the selection's index before; a kept item at another index takes its lit look along.
 void carRebuilt(int at, int old_sel) {

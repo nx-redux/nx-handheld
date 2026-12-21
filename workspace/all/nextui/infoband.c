@@ -354,14 +354,3 @@ void InfoBand_draw(int layer) {
 		PLAT_drawTextureOnLayer(tex, &(SDL_Rect){0, ys[i], parts[i]->w, parts[i]->h}, layer);
 	}
 }
-
-void InfoBand_quit(void) {
-	for (int i = 0; i < 2; i++)
-		GFX_freeSurfaceAndTexture(blocks[i].surf);
-	memset(blocks, 0, sizeof(blocks));
-	for (int k = 0; k < TEXT_STRIPS; k++)
-		GFX_freeSurfaceAndTexture(strips[k].surf);
-	memset(strips, 0, sizeof(strips));
-	text = NULL;
-	cur.blk = NULL;
-}

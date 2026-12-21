@@ -73,7 +73,9 @@ void GridLayout_computeFit(float screen_w, float body_top, float body_h, int n, 
 	g->rows = g->nrows >= 2 ? 2 : 1;
 	float block_h = g->rows * g->tile_h + (g->rows - 1) * g->gap;
 	g->rows_top = maxf(body_top + RING_ROOM, body_top + (body_h - block_h) / 2);
-	g->frame_x0 = (screen_w - (g->cols * g->tile_w + (g->cols - 1) * g->gap)) / 2;
+	// a single row shorter than the columns centres its own tiles, not the empty columns beside them
+	int across = g->n > 0 && g->n < g->cols ? g->n : g->cols;
+	g->frame_x0 = (screen_w - (across * g->tile_w + (across - 1) * g->gap)) / 2;
 }
 
 void GridLayout_cell(const GridLayout* g, int index, int* col, int* row) {
