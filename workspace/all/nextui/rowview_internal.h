@@ -40,6 +40,8 @@ SDL_Surface* sideCopy(const char* full_key, SDL_Surface* full, float scale);
 // rowview_menu.c
 void rowPadBox(const RowGeo* g, int* w, int* h);
 const char* toolIconFile(Entry* e, const char* name);
+// Whether a tool shows its pak's own icon.png: in the item keys, so one copied in replaces the kept item.
+bool toolIconOwn(Entry* e, TileKind kind, const char* name);
 void drawRow(SDL_Surface* screen, const RowGeo* gp, int n, int sel, float pos, int pad_w, int pad_h);
 bool prefetchItems(const RowGeo* g, int n, int sel, Uint32 deadline);
 

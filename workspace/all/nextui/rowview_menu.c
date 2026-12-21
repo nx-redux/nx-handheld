@@ -48,6 +48,10 @@ const char* toolIconFile(Entry* e, const char* name) {
 	return Tiles_toolIconFor(name, e->path);
 }
 
+bool toolIconOwn(Entry* e, TileKind kind, const char* name) {
+	return kind == TILE_TOOL && toolIconFile(e, name)[0] == '/';
+}
+
 // "N games" for a Consoles or Collections row ("" while unknown).
 static void countLabel(Entry* e, TileKind kind, char* out, size_t size) {
 	out[0] = '\0';
@@ -261,7 +265,8 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 		// the icon, the gap and the name centred as one group: a one-line name's icon sits lower
 		int icon_px = View_dpPx(CUT_TOOL_ICON_DP * k);
 		const char* file = toolIconFile(e, name);
-		SDL_Surface* icon = file ? MenuArt_get(file, icon_px, icon_px) : NULL;
+		SDL_Rect ink;
+		SDL_Surface* icon = Tiles_toolIconArt(&file, icon_px, &ink);
 		const SlotName* nm = slotName(g, name, kind);
 		int th = slotNameH(nm);
 		int gap = icon && th > 0 ? View_dpPx(CUT_TOOL_ICON_GAP * k) : 0;
@@ -299,8 +304,8 @@ static SDL_Surface* buildSlot(const RowGeo* g, Entry* e, TileKind kind) {
 static SDL_Surface* slotItem(const RowGeo* g, Entry* e, TileKind kind, bool side) {
 	char key[ITEM_KEY];
 	// a Vertical stack's slots have their own sizes and content scale: their own keys, never a horizontal one's
-	snprintf(key, sizeof(key), "%s|%d|%d|%d|%s|%s", g->vertical ? "V" : "S", g->full_w, g->full_h, (int)kind, e->path,
-			 View_displayName(e));
+	snprintf(key, sizeof(key), "%s|%d|%d|%d|%d|%s|%s", g->vertical ? "V" : "S", g->full_w, g->full_h, (int)kind,
+			 toolIconOwn(e, kind, View_displayName(e)), e->path, View_displayName(e));
 	SDL_Surface* full;
 	if (!itemFind(key, &full)) {
 		// Consoles: a logo still on the art loader's thread is not waited for; the item shows once it lands

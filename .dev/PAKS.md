@@ -86,7 +86,7 @@ to
 
 # A tool pak's icon
 
-Put an "icon.png" at the top of your tool pak (next to "launch.sh") and the launcher shows it wherever it shows the tool's icon. Tools with a bundled icon (matched by name) keep that one, and a pak without an "icon.png" gets the generic tool icon.
+Put an "icon.png" at the top of your tool pak (next to "launch.sh") and the launcher shows it wherever it shows the tool's icon. Tools with a bundled icon (matched by name) keep that one, and a pak without an "icon.png", or with one that can't be read or is fully transparent, gets the generic tool icon.
 
 Draw it as the bundled icons are: one flat white (#FFFFFF) shape on a transparent background, 128 px on its longer side. The launcher sizes it by its visible pixels and tints it to match the menu, so colours don't come out as drawn and an opaque background shows as a solid square. Nothing has to be installed outside the pak.
 

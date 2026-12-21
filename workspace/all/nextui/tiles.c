@@ -390,16 +390,26 @@ static void inkBounds(SDL_Surface* s, SDL_Rect* out) {
 	*out = x1 < 0 ? (SDL_Rect){0, 0, 0, 0} : (SDL_Rect){x0, y0, x1 - x0 + 1, y1 - y0 + 1};
 }
 
+SDL_Surface* Tiles_toolIconArt(const char** file, int box, SDL_Rect* ink) {
+	*ink = (SDL_Rect){0, 0, 0, 0};
+	SDL_Surface* art = MenuArt_get(*file, box, box);
+	if (art)
+		inkBounds(art, ink);
+	if ((*file)[0] != '/' || (ink->w > 0 && ink->h > 0))
+		return art;
+	*file = TILE_UNKNOWN_TOOL_ICON; // a pak's own icon with nothing to show
+	return Tiles_toolIconArt(file, box, ink);
+}
+
 SDL_Surface* Tiles_toolIconSized(const char* file, int ink_h, SDL_Rect* ink) {
 	*ink = (SDL_Rect){0, 0, 0, 0};
 	if (!file || ink_h <= 0)
 		return NULL;
 	// measured at the slot's size, then decoded again at the size that makes its pixels ink_h tall (or max_w wide)
-	SDL_Surface* probe = MenuArt_get(file, ink_h, ink_h);
+	SDL_Rect b;
+	SDL_Surface* probe = Tiles_toolIconArt(&file, ink_h, &b);
 	if (!probe)
 		return NULL;
-	SDL_Rect b;
-	inkBounds(probe, &b);
 	if (b.w <= 0 || b.h <= 0) {
 		*ink = b;
 		return probe;
