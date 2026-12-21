@@ -222,6 +222,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 				GFX_sync();
 				continue;
 			}
+			ModuleCommon_PWR_update(&dirty, &show_setting);
 			// Render confirmation dialog (covers entire screen)
 			UI_renderConfirmDialog(screen, "Remove Station?", confirm_station_name);
 			GFX_flip(screen);

@@ -594,6 +594,13 @@ static int status_bar_x = 0, status_bar_y = 0, status_bar_w = 0, status_bar_h = 
 static int status_left_x = 0, status_left_y = 0;
 static bool status_position_set = false;
 
+// What the status layer last drew. Reset whenever the page is drawn again: the
+// layer may have been cleared meanwhile (screen off, overlays), and an
+// unchanged buffer would otherwise leave it blank.
+static RadioState status_last_state = RADIO_STATE_STOPPED;
+static int status_last_bitrate = 0;
+static int status_last_buf_pct = -1;
+
 
 void RadioStatus_setPosition(int bar_x, int bar_y, int bar_w, int bar_h,
 							 int left_x, int left_y) {
@@ -604,6 +611,7 @@ void RadioStatus_setPosition(int bar_x, int bar_y, int bar_w, int bar_h,
 	status_left_x = left_x;
 	status_left_y = left_y;
 	status_position_set = true;
+	status_last_buf_pct = -1;
 }
 
 void RadioStatus_clear(void) {
@@ -636,17 +644,13 @@ void RadioStatus_renderGPU(void) {
 	RadioState state = (RadioState)MusicClient_snapshot()->source_state;
 
 	// When stopped, clear the status layer and reset cache
-	static RadioState last_state = RADIO_STATE_STOPPED;
-	static int last_bitrate = 0;
-	static int last_buf_pct = -1;
-
 	if (state == RADIO_STATE_STOPPED) {
-		if (last_state != RADIO_STATE_STOPPED) {
+		if (status_last_state != RADIO_STATE_STOPPED) {
 			PLAT_clearLayers(LAYER_BUFFER);
 			PLAT_GPU_Flip();
-			last_state = RADIO_STATE_STOPPED;
-			last_bitrate = 0;
-			last_buf_pct = -1;
+			status_last_state = RADIO_STATE_STOPPED;
+			status_last_bitrate = 0;
+			status_last_buf_pct = -1;
 		}
 		return;
 	}
@@ -659,12 +663,12 @@ void RadioStatus_renderGPU(void) {
 
 	// Skip expensive surface recreation if nothing changed
 	int buf_pct = (int)(buffer_level * 100);
-	if (state == last_state && current_bitrate == last_bitrate && buf_pct == last_buf_pct) {
+	if (state == status_last_state && current_bitrate == status_last_bitrate && buf_pct == status_last_buf_pct) {
 		return;
 	}
-	last_state = state;
-	last_bitrate = current_bitrate;
-	last_buf_pct = buf_pct;
+	status_last_state = state;
+	status_last_bitrate = current_bitrate;
+	status_last_buf_pct = buf_pct;
 
 	// Get status text
 	// Show "buffering" only during initial connect or actual rebuffer (low buffer).

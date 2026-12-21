@@ -190,6 +190,7 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 				dirty = 1;
 				continue;
 			}
+			ModuleCommon_PWR_update(&dirty, &show_setting);
 			// Render confirmation (dialog covers entire screen)
 			const char* confirm_title = (confirm_action == 0) ? "Delete Playlist?" : "Remove Track?";
 			UI_renderConfirmDialog(screen, confirm_title, confirm_name);

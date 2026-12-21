@@ -1576,7 +1576,7 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 	float pspeed = MusicClient_speed();
 	if (pspeed != 1.0f) {
 		char speed_label[16];
-		snprintf(speed_label, sizeof(speed_label), "%.2gx", pspeed);
+		snprintf(speed_label, sizeof(speed_label), "%gx", pspeed);
 		SDL_Surface* speed_surf = GFX_renderText(font.tiny, speed_label, COLOR_GRAY);
 		if (speed_surf) {
 			int sx = next_badge_x + SCALE1(4);

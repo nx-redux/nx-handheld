@@ -23,8 +23,5 @@ AudioFormat MusicFormat_detect(const char* filepath) {
 		return AUDIO_FORMAT_M4A;
 	if (strcasecmp(ext, "aac") == 0)
 		return AUDIO_FORMAT_AAC;
-	if (strcasecmp(ext, "mod") == 0 || strcasecmp(ext, "xm") == 0 ||
-		strcasecmp(ext, "s3m") == 0 || strcasecmp(ext, "it") == 0)
-		return AUDIO_FORMAT_MOD;
 	return AUDIO_FORMAT_UNKNOWN;
 }

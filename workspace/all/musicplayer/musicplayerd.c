@@ -78,7 +78,6 @@ static bool wake_failed;
 static bool radio_paused;
 static ResumeTransportState podcast_resume_transport = RESUME_TRANSPORT_PLAYING;
 static bool restore_pending;
-static int64_t restore_deadline_ms;
 static char service_error[MUSIC_SERVICE_MAX_ERROR];
 static int applied_music_volume = -1;
 static int64_t idle_since_ms;
@@ -684,10 +683,9 @@ static void attempt_restore(void) {
 	if (status == MUSIC_STATUS_OK) {
 		restore_pending = false;
 		service_error[0] = '\0';
-	} else if (status == MUSIC_STATUS_NOT_FOUND) {
+	} else {
+		// a restore that fails here fails the same way on every retry
 		restore_failed("Saved playback source is unavailable");
-	} else if (restore_deadline_ms > 0 && now_ms() >= restore_deadline_ms) {
-		restore_failed("Audio route unavailable for saved playback");
 	}
 }
 
@@ -1142,7 +1140,6 @@ static void check_idle_exit(void) {
 }
 
 static void service_tick(void) {
-	attempt_restore();
 	sync_music_volume();
 	if (wake_pending) {
 		int wake_status = wake_from_sleep();
@@ -1254,7 +1251,6 @@ int main(void) {
 		return EXIT_FAILURE;
 	}
 	restore_pending = Resume_isAvailable();
-	restore_deadline_ms = restore_pending ? now_ms() + 5000 : 0;
 
 	while (!quit) {
 		attempt_restore();

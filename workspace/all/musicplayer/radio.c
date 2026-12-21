@@ -603,6 +603,11 @@ static int parse_headers(void) {
 		} else if (strcasestr(ct, "mpeg") != NULL ||
 				   strcasestr(ct, "mp3") != NULL) {
 			radio.audio_format = RADIO_FORMAT_MP3;
+		} else if (strcasestr(ct, "ogg") != NULL || strcasestr(ct, "opus") != NULL ||
+				   strcasestr(ct, "flac") != NULL) {
+			// only MP3 and AAC decode; read as MP3 these buffer forever
+			snprintf(radio.error_msg, sizeof(radio.error_msg), "Unsupported stream format");
+			return -1;
 		}
 	}
 
@@ -830,6 +835,15 @@ static bool hls_decode_aac(const uint8_t* data, int len) {
 	return !radio.should_stop;
 }
 
+// Consecutive failed playlist refreshes before a live HLS stream gives up.
+#define HLS_MAX_REFRESH_FAILURES 5
+
+// Sleeps in 100 ms steps so a stop request is not held up.
+static void hls_wait_ms(int ms) {
+	for (int t = 0; t < ms && !radio.should_stop; t += 100)
+		usleep(100000);
+}
+
 // HLS streaming thread
 static void* hls_stream_thread_func(void* arg) {
 	(void)arg;
@@ -861,6 +875,7 @@ static void* hls_stream_thread_func(void* arg) {
 	radio_state_store(RADIO_STATE_BUFFERING);
 
 	int loop_iteration = 0;
+	int refresh_failures = 0;
 	while (!radio.should_stop) {
 		loop_iteration++;
 
@@ -869,7 +884,13 @@ static void* hls_stream_thread_func(void* arg) {
 		if ((radio.hls.is_live || radio.hls.has_more) && radio.hls.current_segment >= radio.hls.segment_count) {
 			// Fetch updated playlist
 			char* playlist = radio_hls_fetch_playlist(radio.current_url);
+			if (!playlist && ++refresh_failures >= HLS_MAX_REFRESH_FAILURES) {
+				snprintf(radio.error_msg, sizeof(radio.error_msg), "Failed to fetch playlist");
+				radio_state_store(RADIO_STATE_ERROR);
+				break;
+			}
 			if (playlist) {
+				refresh_failures = 0;
 				char base_url[HLS_MAX_URL_LEN];
 				radio_hls_get_base_url(radio.current_url, base_url, HLS_MAX_URL_LEN);
 
@@ -900,9 +921,13 @@ static void* hls_stream_thread_func(void* arg) {
 				free(playlist);
 			}
 
-			// If still no segments, wait a bit
+			// No new segment yet: the server adds one about every target
+			// duration, so asking sooner only costs requests. After a failed
+			// fetch, wait longer each time.
 			if (radio.hls.current_segment >= radio.hls.segment_count) {
-				usleep(100000); // 100ms
+				int wait_ms = refresh_failures ? refresh_failures * 1000
+											   : (int)(radio.hls.target_duration * 500.0f);
+				hls_wait_ms(wait_ms < 100 ? 100 : wait_ms);
 				continue;
 			}
 		}
@@ -1557,7 +1582,9 @@ void Radio_removeStation(int index) {
 void Radio_saveStations(void) {
 	mkdir(SHARED_USERDATA_PATH "/music-player", 493);
 	mkdir(SHARED_USERDATA_PATH "/music-player/radio", 493);
-	FILE* f = fopen(RADIO_STATIONS_FILE, "w");
+	// written beside and renamed over: the daemon reloads the file when it changes
+	const char* tmp = RADIO_STATIONS_FILE ".tmp";
+	FILE* f = fopen(tmp, "w");
 	if (!f)
 		return;
 
@@ -1569,8 +1596,12 @@ void Radio_saveStations(void) {
 				radio.stations[i].slogan);
 	}
 
-	fclose(f);
-	note_stations_file();
+	bool ok = fflush(f) == 0 && fsync(fileno(f)) == 0;
+	ok = fclose(f) == 0 && ok;
+	if (ok && rename(tmp, RADIO_STATIONS_FILE) == 0)
+		note_stations_file();
+	else
+		unlink(tmp);
 
 	if (radio.station_count > 0) {
 		radio.has_user_stations = true;
@@ -1591,13 +1622,15 @@ void Radio_loadStations(void) {
 		if (nl)
 			*nl = '\0';
 
-		// Parse: name|url|genre|slogan (slogan is optional)
-		char* name = strtok(line, "|");
-		char* url = strtok(NULL, "|");
-		char* genre = strtok(NULL, "|");
-		char* slogan = strtok(NULL, "|");
+		// Parse: name|url|genre|slogan (slogan is optional). strsep keeps an
+		// empty genre in its place, so a slogan is not read as the genre.
+		char* rest = line;
+		char* name = strsep(&rest, "|");
+		char* url = strsep(&rest, "|");
+		char* genre = strsep(&rest, "|");
+		char* slogan = strsep(&rest, "|");
 
-		if (name && url) {
+		if (name && url && name[0] && url[0]) {
 			Radio_addStation(name, url, genre, slogan);
 		}
 	}
