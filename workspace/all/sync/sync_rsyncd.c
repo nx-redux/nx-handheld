@@ -1,7 +1,9 @@
 #include "sync_rsyncd.h"
+#include <dirent.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "defines.h"
@@ -39,4 +41,43 @@ void sync_rsyncd_stop(const char* pid_path, const char* conf_path) {
 	}
 	system("killall rsync 2>/dev/null");
 	unlink(conf_path);
+}
+
+int sync_rsyncd_busy(const char* pid_path) {
+	int daemon_pid = 0;
+	FILE* fp = fopen(pid_path, "r");
+	if (fp) {
+		if (fscanf(fp, "%d", &daemon_pid) != 1)
+			daemon_pid = 0;
+		fclose(fp);
+	}
+	if (daemon_pid <= 0)
+		return 0;
+
+	DIR* dir = opendir("/proc");
+	if (!dir)
+		return 0;
+	int busy = 0;
+	struct dirent* entry;
+	while (!busy && (entry = readdir(dir)) != NULL) {
+		int pid = atoi(entry->d_name);
+		if (pid <= 0)
+			continue;
+		char path[32];
+		snprintf(path, sizeof(path), "/proc/%d/stat", pid);
+		FILE* stat = fopen(path, "r");
+		if (!stat)
+			continue;
+		// "pid (comm) state ppid ...": comm may hold spaces and parens
+		char line[256];
+		if (fgets(line, sizeof(line), stat)) {
+			const char* comm_end = strrchr(line, ')');
+			int ppid = 0;
+			if (comm_end && sscanf(comm_end + 1, " %*c %d", &ppid) == 1 && ppid == daemon_pid)
+				busy = 1;
+		}
+		fclose(stat);
+	}
+	closedir(dir);
+	return busy;
 }

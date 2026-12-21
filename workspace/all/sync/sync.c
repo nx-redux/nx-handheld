@@ -1272,6 +1272,7 @@ static void* sync_thread_func(void* arg) {
 		time_t start = time(NULL);
 		int ret = -1;
 		uint32_t last_ready = 0;
+		uint32_t last_busy_check = 0;
 		bool client_connected = false;
 
 		FILE* daemon_log = fopen("/tmp/rsyncd.log", "r");
@@ -1286,6 +1287,15 @@ static void* sync_thread_func(void* arg) {
 			if (notify_sock >= 0 && now - last_ready >= 1000) {
 				send_udp_message(notify_sock, READY_MSG, peer_ip);
 				last_ready = now;
+			}
+			// The client sends no datagram while its rsync runs, and the daemon
+			// logs a file only once it is done: a live connection is the sign
+			// of progress. A vanished client's connection ends on the --timeout
+			// its rsync passes to the daemon.
+			if (now - last_busy_check >= 1000) {
+				last_busy_check = now;
+				if (sync_rsyncd_busy(RSYNC_PID_PATH))
+					start = time(NULL);
 			}
 
 			// Tail the rsync daemon log for new lines
