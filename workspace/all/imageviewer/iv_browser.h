@@ -11,7 +11,7 @@ typedef struct {
 	int entry_count;
 } ImageBrowserContext;
 
-bool ImageBrowser_isImageFile(const char* filename); // .png .jpg .jpeg .bmp .gif, case-insensitive
+bool ImageBrowser_isImageFile(const char* filename); // .png .jpg .jpeg .bmp .webp, case-insensitive
 void ImageBrowser_loadDirectory(ImageBrowserContext* ctx, const char* path, const char* root);
 void ImageBrowser_freeEntries(ImageBrowserContext* ctx);
 void ImageBrowser_getDisplayName(const char* filename, char* out, int max_len); // strips extension

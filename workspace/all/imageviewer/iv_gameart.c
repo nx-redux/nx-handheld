@@ -287,7 +287,7 @@ bool IvGameArt_install(const char* src, const char* base, IvGameArtConvertFn con
 		return false;
 	for (size_t i = 0; i <= strlen(dot); i++)
 		ext[i] = (char)tolower((unsigned char)dot[i]);
-	bool needs_convert = strcmp(ext, ".bmp") == 0 || strcmp(ext, ".gif") == 0;
+	bool needs_convert = strcmp(ext, ".bmp") == 0;
 	const char* out_ext = needs_convert				  ? ".png"
 						  : strcmp(ext, ".jpeg") == 0 ? ".jpg"
 													  : ext;

@@ -12,7 +12,6 @@ static const char* img_exts[] = {
 	"jpg",
 	"jpeg",
 	"bmp",
-	"gif",
 	"webp",
 	NULL};
 

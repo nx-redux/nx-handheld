@@ -52,7 +52,7 @@ bool IvGameArt_hasArt(const char* base);
 typedef bool (*IvGameArtConvertFn)(const char* src, const char* dst_png);
 
 // Write src as base's art: .png .jpg .jpeg .webp are copied (extension
-// lowercased, .jpeg as .jpg), .bmp .gif go through convert to .png. Written to
+// lowercased, .jpeg as .jpg), .bmp goes through convert to .png. Written to
 // a hidden temp file and renamed into place, then the art under every other
 // extension is removed (the launcher tries .png first, so an old one would win).
 bool IvGameArt_install(const char* src, const char* base, IvGameArtConvertFn convert);
