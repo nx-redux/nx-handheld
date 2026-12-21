@@ -490,6 +490,17 @@ package: tidy
 
 	# --- Per-device packaging ---
 	# DEVICES format: device=platform,overlay_res,osd_res
+# The stock Overlays (resolved for the device's overlay set) and Shaders ride
+# in MinUI.zip so an in-app update or a deploy installs them, not only a
+# full-zip install. boot.sh extracts MinUI.zip with unzip -o over the card: a
+# stock-named file is replaced by the shipped one (a corrected overlay or
+# preset must reach the card), a file with any other name is left alone and
+# nothing is deleted. The set is staged into the device's fresh PAYLOAD dir
+# and build/BASE/Overlays is never written, so one device's resolved set
+# cannot leak into the next device's payload or release zip. Only folders that
+# get a file are staged: the empty per-console folders stay full-zip
+# placeholders. The release zip takes the folders from build/BASE/Overlays
+# (720p/768p sources excluded) and the files from the staged set.
 	@for dev_entry in $(DEVICES); do \
 		dev=$$(echo $$dev_entry | cut -d= -f1); \
 		dev_config=$$(echo $$dev_entry | cut -d= -f2); \
@@ -531,47 +542,32 @@ package: tidy
 		echo "  creating device marker $$plat-$$dev"; \
 		touch ./build/PAYLOAD-$$dev/$$plat-$$dev; \
 		\
-		echo "  creating MinUI.zip"; \
-		cd ./build/PAYLOAD-$$dev && zip -r MinUI.zip .system .tmp_update Emus Tools $$plat-$$dev && cd ../..; \
-		cp ./build/PAYLOAD-$$dev/MinUI.zip ./build/BASE/MinUI-$$dev.zip; \
-		\
-		echo "  resolving overlays for $$dev ($$overlay_res)"; \
-		for overlay_root in ./build/BASE/Overlays; do \
-			if [ -d "$$overlay_root" ]; then \
-				find "$$overlay_root" -mindepth 1 -maxdepth 1 -type d | while read emu_dir; do \
-					if [ -d "$$emu_dir/$$overlay_res" ]; then \
-						cp -f "$$emu_dir/$$overlay_res"/* "$$emu_dir/"; \
-					fi; \
-				done; \
-			fi; \
+		echo "  staging stock Overlays ($$overlay_res) and Shaders"; \
+		for emu_dir in ./build/BASE/Overlays/*/; do \
+			[ -d "$$emu_dir" ] || continue; \
+			tag=$$(basename "$$emu_dir"); \
+			for f in "$$emu_dir"* "$$emu_dir$$overlay_res"/*; do \
+				[ -f "$$f" ] || continue; \
+				mkdir -p "./build/PAYLOAD-$$dev/Overlays/$$tag" || exit 1; \
+				cp "$$f" "./build/PAYLOAD-$$dev/Overlays/$$tag/" || exit 1; \
+			done; \
 		done; \
+		[ -d ./build/PAYLOAD-$$dev/Overlays ] || { echo "no stock overlays staged for $$dev ($$overlay_res)" >&2; exit 1; }; \
+		cp -R ./build/BASE/Shaders ./build/PAYLOAD-$$dev/Shaders || exit 1; \
+		\
+		echo "  creating MinUI.zip"; \
+		(cd ./build/PAYLOAD-$$dev && zip -r MinUI.zip .system .tmp_update Emus Tools Overlays Shaders $$plat-$$dev) || exit 1; \
+		cp ./build/PAYLOAD-$$dev/MinUI.zip ./build/BASE/MinUI-$$dev.zip || exit 1; \
 		\
 		echo "  creating release zip"; \
-		cd ./build/BASE && zip -r ../../releases/$(RELEASE_NAME)-$$dev.zip \
+		(cd ./build/BASE && zip -r ../../releases/$(RELEASE_NAME)-$$dev.zip \
 			Bios Cheats Collections Emus Favorites Music Overlays \
 			"Recently Played" Roms Saves Shaders Tools trimui Videos *.pakz README.txt \
-			-x '*/720p/*' -x '*/768p/*' -x 'Emus/shared/*' \
-			&& cd ../..; \
-		cd ./build/PAYLOAD-$$dev && zip -r ../../releases/$(RELEASE_NAME)-$$dev.zip MinUI.zip && cd ../..; \
+			-x '*/720p/*' -x '*/768p/*' -x 'Emus/shared/*') || exit 1; \
+		(cd ./build/PAYLOAD-$$dev && zip -r ../../releases/$(RELEASE_NAME)-$$dev.zip MinUI.zip Overlays) || exit 1; \
 		if [ -d ./build/PAKZ/$$plat ]; then \
 			cd ./build/PAKZ/$$plat && zip -r ../../../releases/$(RELEASE_NAME)-$$dev.zip *.pakz && cd ../../..; \
 		fi; \
-		\
-		echo "  cleaning up generated files"; \
-		for overlay_root in ./build/BASE/Overlays; do \
-			if [ -d "$$overlay_root" ]; then \
-				find "$$overlay_root" -mindepth 1 -maxdepth 1 -type d | while read emu_dir; do \
-					if [ -d "$$emu_dir/720p" ] || [ -d "$$emu_dir/768p" ]; then \
-						for res_file in "$$emu_dir"/*.png; do \
-							[ -f "$$res_file" ] && base=$$(basename "$$res_file") && \
-							if [ -f "$$emu_dir/720p/$$base" ] || [ -f "$$emu_dir/768p/$$base" ]; then \
-								rm -f "$$res_file"; \
-							fi; \
-						done; \
-					fi; \
-				done; \
-			fi; \
-		done; \
 		\
 		rm -rf ./build/PAYLOAD-$$dev; \
 		echo "# ===== Done: $$dev ====="; \
