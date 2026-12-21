@@ -4,9 +4,27 @@ python3 - <<'PY'
 from pathlib import Path
 
 source = Path("workspace/all/audiomon/audiomon.c").read_text()
-for name in ("handle_bt_disconnected", "handle_interfaces_removed"):
-    start = source.index(f"static void {name}")
-    body = source[start:source.index("\n}\n", start) + 2]
-    assert body.index("current_route = ROUTED_DEFAULT;") < body.index("publish_sink_state();"), name
-print("audiomon Bluetooth disconnect routing checks passed")
+
+def body(name):
+    start = source.index(f"static void {name}(")
+    return source[start:source.index("\n}\n", start) + 2]
+
+# publish_sink_state() reads current_route, so it must be set first
+for name, route in (("route_to_speaker", "ROUTED_DEFAULT"),
+                    ("route_to_bluetooth", "ROUTED_BLUETOOTH"),
+                    ("route_to_usb", "ROUTED_USB")):
+    b = body(name)
+    assert b.index(f"current_route = {route};") < b.index("publish_sink_state();"), name
+
+# A disconnect forgets its own sink and lets the route decision pick the next one
+for name, gone in (("handle_bt_disconnected", "ROUTED_BLUETOOTH"),
+                   ("handle_interfaces_removed", "ROUTED_BLUETOOTH"),
+                   ("handle_usb_audio_disconnected", "ROUTED_USB")):
+    b = body(name)
+    assert f"reroute_after_disconnect({gone});" in b, name
+    assert "current_route =" not in b, name
+# Only the stored card's remove event may drop the USB sink
+udev = body("process_udev_events")
+assert "strcmp(card, current_usb_card) == 0" in udev, "process_udev_events"
+print("audiomon disconnect routing checks passed")
 PY
