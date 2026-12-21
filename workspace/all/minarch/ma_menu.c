@@ -55,7 +55,6 @@ enum {
 // TODO: I don't love how overloaded this has become
 static struct {
 	SDL_Surface* bitmap;
-	SDL_Surface* overlay;
 	char* items[MENU_ITEM_COUNT];
 	char* disc_paths[MENU_MAX_DISCS]; // up to 9 paths, Arc the Lad Collection is 7 discs
 	char minui_dir[MAX_PATH];
@@ -112,12 +111,7 @@ void Menu_init(void) {
 	// /tmp survives until reboot, so clear it on every launch
 	unlink(OSD_SUPPRESS_PATH);
 
-	menu.overlay = SDL_CreateRGBSurfaceWithFormat(SDL_SWSURFACE,
-												  DEVICE_WIDTH, DEVICE_HEIGHT,
-												  screen->format->BitsPerPixel, screen->format->format);
-	SDL_SetSurfaceBlendMode(menu.overlay, SDL_BLENDMODE_BLEND);
-	Uint32 color = SDL_MapRGBA(menu.overlay->format, 0, 0, 0, 0);
-	SDL_FillRect(screen, NULL, color);
+	SDL_FillRect(screen, NULL, SDL_MapRGBA(screen->format, 0, 0, 0, 0));
 
 	char emu_name[MAX_PATH]; // getEmuName requires MAX_PATH buffers
 	getEmuName(game.path, emu_name);
@@ -149,7 +143,6 @@ void Menu_init(void) {
 	}
 }
 void Menu_quit(void) {
-	SDL_FreeSurface(menu.overlay);
 	for (int i = 0; i < menu.total_discs; i++) {
 		free(menu.disc_paths[i]);
 		menu.disc_paths[i] = NULL;
@@ -528,6 +521,8 @@ static int OptionAchievements_showDetail(MenuList* list, int i) {
 			UI_renderButtonHintBar(screen, hints);
 			GFX_flip(screen);
 			dirty = false;
+		} else {
+			GFX_delay();
 		}
 	}
 
@@ -753,6 +748,8 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 			filter_dirty = true;
 		}
 
+		PWR_update(&dirty, NULL, Menu_beforeSleep, Menu_afterSleep);
+
 		if (dirty) {
 			end = MIN(start + max_visible, filtered_count);
 
@@ -892,6 +889,8 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 
 			GFX_flip(screen);
 			dirty = false;
+		} else {
+			GFX_delay();
 		}
 	}
 
@@ -1790,16 +1789,6 @@ void Menu_loop(void) {
 	// the slot previews below are read back from disk
 	Menu_waitScreenshotSave();
 	menu.bitmap = Menu_captureScreenSurface(SDL_PIXELFORMAT_ARGB8888);
-	SDL_Surface* backing = SDL_CreateRGBSurfaceWithFormat(0, DEVICE_WIDTH, DEVICE_HEIGHT, 32, SDL_PIXELFORMAT_ARGB8888);
-
-
-	SDL_Rect dst = {
-		0,
-		0,
-		screen->w,
-		screen->h};
-	if (menu.bitmap)
-		SDL_BlitScaled(menu.bitmap, NULL, backing, &dst);
 
 	int restore_w = screen->w;
 	int restore_h = screen->h;
@@ -1968,8 +1957,6 @@ void Menu_loop(void) {
 						restore_h = screen->h;
 						restore_p = screen->pitch;
 						screen = GFX_resize(DEVICE_WIDTH, DEVICE_HEIGHT, DEVICE_PITCH);
-						SDL_Rect dst = {0, 0, DEVICE_WIDTH, DEVICE_HEIGHT};
-						SDL_BlitScaled(menu.bitmap, NULL, backing, &dst);
 					}
 					dirty = true;
 				}
@@ -2149,7 +2136,5 @@ void Menu_loop(void) {
 	} else if (exists(NOUI_PATH))
 		PWR_powerOff(0); // TODO: won't work with threaded core, only check this once per launch
 
-
-	SDL_FreeSurface(backing);
 	PWR_disableAutosleep();
 }
