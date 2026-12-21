@@ -33,6 +33,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_resample_
 /tmp/nx_test_resample_budget
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../include/yxml -o /tmp/nx_test_podcast_rss ../podcast_rss.c ../include/yxml/yxml.c test_podcast_rss.c
 /tmp/nx_test_podcast_rss
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_podcast_path ../podcast_path.c test_podcast_path.c
+/tmp/nx_test_podcast_path
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -fsanitize=address -g -I.. -o /tmp/nx_test_disk_cache ../disk_cache.c test_disk_cache.c
 /tmp/nx_test_disk_cache
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_tag_meta_id3 ../tag_meta.c test_tag_meta_id3.c

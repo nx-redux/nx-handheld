@@ -8,6 +8,7 @@
 #include "../../tg5040/platform/platform.h"
 #endif
 #include "podcast.h"
+#include "podcast_path.h"
 #include "../common/wget_fetch.h"
 #include "../common/tz_country.h"
 #ifndef MUSIC_UI_BUILD
@@ -134,6 +135,10 @@ static int episode_cache_feed_index = -1;
 static int episode_cache_offset = 0;
 static int episode_cache_count = 0;
 static pthread_mutex_t episode_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
+// Taken around every write of an episodes.json (feed refresh, recording a
+// finished download, clearing a new flag, subscribing) so no read-modify-write
+// drops another's change. Taken before episode_cache_mutex, never after.
+static pthread_mutex_t episodes_file_mutex = PTHREAD_MUTEX_INITIALIZER;
 // Parsed episodes.json of the feed being browsed, so paging through it does
 // not parse the whole file again for every page (guarded by
 // episode_cache_mutex; re-read when the file changes on disk)
@@ -166,7 +171,6 @@ static bool load_charts_cache(void);
 static void save_continue_listening(void);
 static void load_continue_listening(void);
 static void validate_continue_listening(void);
-static void sanitize_for_filename(char* str);
 static void load_progress_file(void);
 
 static int lock_continue_listening(void) {
@@ -246,6 +250,14 @@ static void get_episodes_file_path(const char* feed_id, char* path, int path_siz
 	snprintf(path, path_size, "%s/%s/episodes.json", podcast_data_dir, feed_id);
 }
 
+// The one place an episode's file is located: the path saved when its
+// download finished, else the name derived from its record (see
+// PodcastPath_resolve). When no file exists, out is where a download goes.
+static bool episode_path(const PodcastFeed* feed, const PodcastEpisode* ep, char* out, size_t size) {
+	PodcastPathEpisode path_ep = {ep->title, ep->guid, ep->url, ep->mime_type, ep->local_path};
+	return PodcastPath_resolve(out, size, download_dir, feed->title, &path_ep);
+}
+
 // ============================================================================
 // Episode Storage (JSON on disk)
 // ============================================================================
@@ -294,6 +306,8 @@ static int save_episodes_by_id(const char* feed_id, PodcastEpisode* episodes, in
 		json_object_set_string(ep_obj, "guid", ep->guid);
 		json_object_set_string(ep_obj, "title", ep->title);
 		json_object_set_string(ep_obj, "url", ep->url);
+		if (ep->mime_type[0])
+			json_object_set_string(ep_obj, "mime_type", ep->mime_type);
 		json_object_set_string(ep_obj, "description", ep->description);
 		json_object_set_number(ep_obj, "duration", ep->duration_sec);
 		json_object_set_number(ep_obj, "pub_date", ep->pub_date);
@@ -327,11 +341,50 @@ int Podcast_saveEpisodes(int feed_index, PodcastEpisode* episodes, int count) {
 
 	PodcastFeed* feed = &subscriptions[feed_index];
 	set_feed_id(feed);
-	if (save_episodes_by_id(feed->feed_id, episodes, count) != 0)
+	pthread_mutex_lock(&episodes_file_mutex);
+	int result = save_episodes_by_id(feed->feed_id, episodes, count);
+	pthread_mutex_unlock(&episodes_file_mutex);
+	if (result != 0)
 		return -1;
 
 	feed->episode_count = count;
 	return 0;
+}
+
+// Save where a finished download was written in its episode record, so the
+// file is still found after a refresh renames the feed or the episode.
+static void store_episode_file(const char* feed_url, const char* guid, const char* path) {
+	char feed_id[sizeof(subscriptions[0].feed_id)] = "";
+	pthread_mutex_lock(&subscriptions_mutex);
+	for (int i = 0; i < subscription_count; i++) {
+		if (strcmp(subscriptions[i].feed_url, feed_url) == 0) {
+			set_feed_id(&subscriptions[i]);
+			snprintf(feed_id, sizeof(feed_id), "%s", subscriptions[i].feed_id);
+			break;
+		}
+	}
+	pthread_mutex_unlock(&subscriptions_mutex);
+	if (!feed_id[0])
+		return;
+
+	char episodes_path[512];
+	get_episodes_file_path(feed_id, episodes_path, sizeof(episodes_path));
+	pthread_mutex_lock(&episodes_file_mutex);
+	JSON_Value* root = json_parse_file(episodes_path);
+	JSON_Array* arr = json_value_get_array(root);
+	int count = arr ? (int)json_array_get_count(arr) : 0;
+	for (int i = 0; i < count; i++) {
+		JSON_Object* ep_obj = json_array_get_object(arr, i);
+		const char* ep_guid = json_object_get_string(ep_obj, "guid");
+		if (ep_guid && strcmp(ep_guid, guid) == 0) {
+			json_object_set_string(ep_obj, "local_path", path);
+			json_serialize_atomic(root, episodes_path);
+			break;
+		}
+	}
+	pthread_mutex_unlock(&episodes_file_mutex);
+	json_value_free(root);
+	Podcast_invalidateEpisodeCache();
 }
 
 static void episodes_doc_free(void) {
@@ -420,6 +473,9 @@ int Podcast_loadEpisodePage(int feed_index, int offset) {
 		str = json_object_get_string(ep_obj, "local_path");
 		if (str)
 			strncpy(ep->local_path, str, PODCAST_MAX_URL - 1);
+		str = json_object_get_string(ep_obj, "mime_type");
+		if (str)
+			snprintf(ep->mime_type, sizeof(ep->mime_type), "%s", str);
 
 		ep->duration_sec = (int)json_object_get_number(ep_obj, "duration");
 		ep->pub_date = (uint32_t)json_object_get_number(ep_obj, "pub_date");
@@ -933,27 +989,32 @@ int Podcast_subscribeFromItunes(const char* itunes_id) {
 	return result;
 }
 
-// Recursively remove a directory and all its contents
-static void remove_directory_recursive(const char* path) {
-	DIR* dir = opendir(path);
-	if (!dir)
-		return;
-
-	struct dirent* entry;
-	char filepath[512];
-	while ((entry = readdir(dir)) != NULL) {
-		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-			continue;
-		snprintf(filepath, sizeof(filepath), "%s/%s", path, entry->d_name);
-		struct stat st;
-		if (stat(filepath, &st) == 0 && S_ISDIR(st.st_mode)) {
-			remove_directory_recursive(filepath);
-		} else {
-			unlink(filepath);
-		}
+// Delete the files of the feed's episodes only, then its folder once empty:
+// two feeds whose titles sanitise alike share one folder.
+static void remove_feed_downloads(const char* feed_id, const char* feed_title) {
+	char episodes_path[512];
+	get_episodes_file_path(feed_id, episodes_path, sizeof(episodes_path));
+	pthread_mutex_lock(&episodes_file_mutex);
+	JSON_Value* root = json_parse_file(episodes_path);
+	pthread_mutex_unlock(&episodes_file_mutex);
+	JSON_Array* arr = json_value_get_array(root);
+	int count = arr ? (int)json_array_get_count(arr) : 0;
+	for (int i = 0; i < count; i++) {
+		JSON_Object* obj = json_array_get_object(arr, i);
+		PodcastPathEpisode ep = {
+			json_object_get_string(obj, "title"),
+			json_object_get_string(obj, "guid"),
+			json_object_get_string(obj, "url"),
+			json_object_get_string(obj, "mime_type"),
+			json_object_get_string(obj, "local_path"),
+		};
+		PodcastPath_removeEpisodeFiles(download_dir, feed_title, &ep);
 	}
-	closedir(dir);
-	rmdir(path);
+	json_value_free(root);
+
+	char feed_download_dir[512];
+	if (PodcastPath_feedDir(feed_download_dir, sizeof(feed_download_dir), download_dir, feed_title))
+		rmdir(feed_download_dir);
 }
 
 int Podcast_unsubscribe(int index) {
@@ -1001,15 +1062,8 @@ int Podcast_unsubscribe(int index) {
 	pthread_mutex_unlock(&download_mutex);
 	Podcast_saveDownloadQueue();
 
-	// Delete downloaded audio files for this feed
-	char safe_feed[256];
-	strncpy(safe_feed, subscriptions[index].title, sizeof(safe_feed) - 1);
-	safe_feed[sizeof(safe_feed) - 1] = '\0';
-	sanitize_for_filename(safe_feed);
-
-	char feed_download_dir[512];
-	snprintf(feed_download_dir, sizeof(feed_download_dir), "%s/%s", download_dir, safe_feed);
-	remove_directory_recursive(feed_download_dir);
+	set_feed_id(&subscriptions[index]);
+	remove_feed_downloads(subscriptions[index].feed_id, subscriptions[index].title);
 
 	pthread_mutex_lock(&subscriptions_mutex);
 
@@ -1107,6 +1161,7 @@ int Podcast_refreshFeed(int index) {
 		char episodes_path[512];
 		get_episodes_file_path(temp_feed.feed_id, episodes_path, sizeof(episodes_path));
 
+		pthread_mutex_lock(&episodes_file_mutex);
 		JSON_Value* old_root = json_parse_file(episodes_path);
 		if (old_root) {
 			JSON_Array* old_arr = json_value_get_array(old_root);
@@ -1171,15 +1226,15 @@ int Podcast_refreshFeed(int index) {
 		}
 		pthread_mutex_unlock(&subscriptions_mutex);
 
-		// Feed was unsubscribed during the refresh — drop the result entirely
-		// (its data dir was already removed) rather than resurrecting it.
-		if (cur >= 0) {
-			// Save keyed by feed_id (array-independent), then invalidate the
-			// episode cache if this feed's page was loaded.
+		// Save keyed by feed_id (array-independent), then invalidate the
+		// episode cache if this feed's page was loaded. The result for a feed
+		// unsubscribed during the refresh is dropped, so the refresh does not
+		// bring it back.
+		if (cur >= 0)
 			save_episodes_by_id(temp_feed.feed_id, new_episodes, new_episode_count);
-			if (cache_hit)
-				Podcast_invalidateEpisodeCache();
-		}
+		pthread_mutex_unlock(&episodes_file_mutex);
+		if (cache_hit)
+			Podcast_invalidateEpisodeCache();
 	}
 
 	free(new_episodes);
@@ -1598,9 +1653,7 @@ int Podcast_loadAndSeek(PodcastFeed* feed, int episode_index) {
 		return -1;
 
 	char local_path[PODCAST_MAX_URL];
-	Podcast_getEpisodeLocalPath(feed, episode_index, local_path, sizeof(local_path));
-
-	if (access(local_path, F_OK) != 0) {
+	if (!episode_path(feed, &ep, local_path, sizeof(local_path)) || access(local_path, F_OK) != 0) {
 		snprintf(error_message, sizeof(error_message), "Episode not downloaded");
 		return -1;
 	}
@@ -1754,64 +1807,13 @@ void Podcast_flushProgress(void) {
 	json_value_free(root);
 }
 
-// Helper to sanitize string for filesystem (removes problematic chars)
-static void sanitize_for_filename(char* str) {
-	for (char* p = str; *p; p++) {
-		if (*p == '/' || *p == '\\' || *p == ':' || *p == '*' ||
-			*p == '?' || *p == '"' || *p == '<' || *p == '>' || *p == '|' ||
-			*p == '\'' || *p == '`' || *p == '$' || *p == '!' ||
-			*p == '&' || *p == ';' || *p == '(' || *p == ')' ||
-			*p == '{' || *p == '}' || *p == '[' || *p == ']' ||
-			*p == '#' || *p == '~') {
-			*p = '_';
-		}
-	}
-	// Guard against path-traversal / whole-directory targets. Path separators
-	// are already replaced above, so the only remaining dangerous components are
-	// a name that is exactly "", ".", or ".." — each resolves to the parent (or
-	// the containing directory itself), which would make an unsubscribe delete
-	// far more than the feed's own folder.
-	if (str[0] == '\0' || strcmp(str, ".") == 0 || strcmp(str, "..") == 0) {
-		strcpy(str, "_");
-	}
-}
-
-// Generate local file path for an episode
-void Podcast_getEpisodeLocalPath(PodcastFeed* feed, int episode_index, char* buf, int buf_size) {
-	if (!feed || episode_index < 0 || episode_index >= feed->episode_count || !buf) {
-		if (buf && buf_size > 0)
-			buf[0] = '\0';
-		return;
-	}
-
+bool Podcast_episodeFileExists(PodcastFeed* feed, int episode_index) {
 	int feed_idx = get_feed_index(feed);
 	PodcastEpisode ep;
-	if (feed_idx < 0 || !Podcast_getEpisode(feed_idx, episode_index, &ep)) {
-		if (buf_size > 0)
-			buf[0] = '\0';
-		return;
-	}
-
-	char safe_title[256];
-	strncpy(safe_title, ep.title, sizeof(safe_title) - 1);
-	safe_title[sizeof(safe_title) - 1] = '\0';
-	sanitize_for_filename(safe_title);
-
-	char safe_feed[256];
-	strncpy(safe_feed, feed->title, sizeof(safe_feed) - 1);
-	safe_feed[sizeof(safe_feed) - 1] = '\0';
-	sanitize_for_filename(safe_feed);
-
-	snprintf(buf, buf_size, "%s/%s/%s.mp3", download_dir, safe_feed, safe_title);
-}
-
-// Check if episode file exists locally
-bool Podcast_episodeFileExists(PodcastFeed* feed, int episode_index) {
-	char local_path[PODCAST_MAX_URL];
-	Podcast_getEpisodeLocalPath(feed, episode_index, local_path, sizeof(local_path));
-	if (local_path[0] == '\0')
+	if (feed_idx < 0 || episode_index < 0 || !Podcast_getEpisode(feed_idx, episode_index, &ep))
 		return false;
-	return access(local_path, F_OK) == 0;
+	char path[PODCAST_MAX_URL];
+	return episode_path(feed, &ep, path, sizeof(path)) && access(path, F_OK) == 0;
 }
 
 // Get download status for a specific episode
@@ -1885,6 +1887,9 @@ int Podcast_queueDownload(PodcastFeed* feed, int episode_index) {
 	if (feed_idx < 0 || !Podcast_getEpisode(feed_idx, episode_index, &ep)) {
 		return -1;
 	}
+	char local_path[PODCAST_MAX_URL];
+	if (!episode_path(feed, &ep, local_path, sizeof(local_path)))
+		return -1;
 
 	// Check if already in download queue (only block if PENDING or DOWNLOADING).
 	// Match feed_url too — guids fall back to a truncated enclosure URL, so two
@@ -1916,8 +1921,7 @@ int Podcast_queueDownload(PodcastFeed* feed, int episode_index) {
 	strncpy(item->episode_guid, ep.guid, PODCAST_MAX_GUID - 1);
 	strncpy(item->url, ep.url, PODCAST_MAX_URL - 1);
 
-	// Generate local path
-	Podcast_getEpisodeLocalPath(feed, episode_index, item->local_path, sizeof(item->local_path));
+	strncpy(item->local_path, local_path, PODCAST_MAX_URL - 1);
 
 	item->status = PODCAST_DOWNLOAD_PENDING;
 	item->progress_percent = 0;
@@ -1993,7 +1997,7 @@ static void* download_thread_func(void* arg) {
 		// would rebind to a different episode — corrupting its status and, via
 		// unlink(), deleting its file.
 		char guid[PODCAST_MAX_GUID], url[PODCAST_MAX_URL], local_path[PODCAST_MAX_URL];
-		char feed_title[PODCAST_MAX_TITLE], episode_title[PODCAST_MAX_TITLE];
+		char feed_url[PODCAST_MAX_URL], episode_title[PODCAST_MAX_TITLE];
 		bool found = false;
 
 		pthread_mutex_lock(&download_mutex);
@@ -2005,7 +2009,7 @@ static void* download_thread_func(void* arg) {
 				snprintf(guid, sizeof(guid), "%s", download_queue[i].episode_guid);
 				snprintf(url, sizeof(url), "%s", download_queue[i].url);
 				snprintf(local_path, sizeof(local_path), "%s", download_queue[i].local_path);
-				snprintf(feed_title, sizeof(feed_title), "%s", download_queue[i].feed_title);
+				snprintf(feed_url, sizeof(feed_url), "%s", download_queue[i].feed_url);
 				snprintf(episode_title, sizeof(episode_title), "%s", download_queue[i].episode_title);
 				download_progress.current_index = i;
 				snprintf(download_progress.current_title, sizeof(download_progress.current_title), "%s", episode_title);
@@ -2023,13 +2027,24 @@ static void* download_thread_func(void* arg) {
 		download_progress.speed_bps = 0;
 		download_progress.eta_sec = 0;
 
-		// Create directory for podcast (from our local copy, never the array)
-		char safe_feed[256];
-		snprintf(safe_feed, sizeof(safe_feed), "%s", feed_title);
-		sanitize_for_filename(safe_feed);
-		char dir_path[512];
-		snprintf(dir_path, sizeof(dir_path), "%s/%s", download_dir, safe_feed);
-		mkdir(dir_path, 493);
+		char dir_path[PODCAST_MAX_URL];
+		snprintf(dir_path, sizeof(dir_path), "%s", local_path);
+		char* slash = strrchr(dir_path, '/');
+		if (slash) {
+			*slash = '\0';
+			mkdir(dir_path, 493);
+		}
+		// Downloaded under another name and renamed when complete, so an
+		// interrupted download never shows as a downloaded episode.
+		char part_path[PODCAST_MAX_URL + 8];
+		snprintf(part_path, sizeof(part_path), "%s.part", local_path);
+		// A longer name breaks the download's marker files and leaves it
+		// waiting forever; only a queue entry named by title alone can have one
+		const char* name = strrchr(local_path, '/');
+		name = name ? name + 1 : local_path;
+		bool name_fits = strlen(name) <= PODCAST_PATH_NAME_MAX && strlen(local_path) <= PODCAST_PATH_LEN_MAX;
+		if (!name_fits)
+			LOG_error("[Podcast] File name too long to download: %s\n", local_path);
 
 		// Check disk space before downloading
 		bool low_disk = false;
@@ -2050,7 +2065,7 @@ static void* download_thread_func(void* arg) {
 		// blocking wget call.
 		int bytes = -1;
 		int retries = 0;
-		if (!low_disk) {
+		if (!low_disk && name_fits) {
 			while (retries < PODCAST_MAX_RETRIES && !download_should_stop) {
 				if (!Wifi_ensureConnected(NULL, 0)) {
 					LOG_error("[Podcast] No network connection (attempt %d/%d): %s\n",
@@ -2062,7 +2077,7 @@ static void* download_thread_func(void* arg) {
 				}
 
 				download_progress.current_percent = 0;
-				bytes = wget_download_file(url, local_path,
+				bytes = wget_download_file(url, part_path,
 										   &download_progress.current_percent,
 										   &download_should_stop,
 										   &download_progress.speed_bps,
@@ -2086,16 +2101,21 @@ static void* download_thread_func(void* arg) {
 		// Cancelled mid-download: remove our own partial file (by the local_path
 		// copy, so another episode's file can never be deleted) and stop.
 		if (download_should_stop) {
-			unlink(local_path);
+			unlink(part_path);
 			break;
 		}
+		if (!low_disk && bytes > 0 && rename(part_path, local_path) != 0) {
+			LOG_error("[Podcast] Failed to move download into place: %s\n", local_path);
+			bytes = -1;
+		}
 
-		// Write the final status back by RE-LOCATING the item by guid under the
-		// lock — its array index may have changed while we were downloading.
+		// Write the final status back by RE-LOCATING the item by feed and guid
+		// under the lock — its array index may have changed while we were downloading.
 		pthread_mutex_lock(&download_mutex);
 		int idx = -1;
 		for (int i = 0; i < download_queue_count; i++) {
-			if (strcmp(download_queue[i].episode_guid, guid) == 0) {
+			if (strcmp(download_queue[i].episode_guid, guid) == 0 &&
+				strcmp(download_queue[i].feed_url, feed_url) == 0) {
 				idx = i;
 				break;
 			}
@@ -2116,7 +2136,7 @@ static void* download_thread_func(void* arg) {
 		// Clean up the file for a failed download, or an orphan left by an
 		// unsubscribe that removed the item mid-download (idx < 0).
 		if (low_disk || bytes <= 0) {
-			unlink(local_path);
+			unlink(part_path);
 			if (!low_disk) {
 				snprintf(download_progress.error_message, sizeof(download_progress.error_message),
 						 "Download failed after %d attempts", PODCAST_MAX_RETRIES);
@@ -2125,6 +2145,8 @@ static void* download_thread_func(void* arg) {
 			}
 		} else if (idx < 0) {
 			unlink(local_path);
+		} else {
+			store_episode_file(feed_url, guid, local_path);
 		}
 	}
 
@@ -2462,6 +2484,7 @@ void Podcast_clearNewFlag(int feed_index, int episode_index) {
 	char episodes_path[512];
 	get_episodes_file_path(feed->feed_id, episodes_path, sizeof(episodes_path));
 
+	pthread_mutex_lock(&episodes_file_mutex);
 	pthread_mutex_lock(&episode_cache_mutex);
 	JSON_Value* root = episodes_doc_get(episodes_path);
 	JSON_Array* arr = root ? json_value_get_array(root) : NULL;
@@ -2480,6 +2503,7 @@ void Podcast_clearNewFlag(int feed_index, int episode_index) {
 			episodes_doc_free();
 	}
 	pthread_mutex_unlock(&episode_cache_mutex);
+	pthread_mutex_unlock(&episodes_file_mutex);
 
 	// the count of new episodes is kept in subscriptions.json
 	Podcast_saveSubscriptions();

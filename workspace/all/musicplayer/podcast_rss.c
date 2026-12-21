@@ -411,6 +411,8 @@ int podcast_rss_parse_with_episodes(const char* xml_data, int xml_len, PodcastFe
 			if (state == RSS_STATE_ITEM_ENCLOSURE && current_episode) {
 				if (strcmp(attr_name, "url") == 0) {
 					strncpy(current_episode->url, attr_value, PODCAST_MAX_URL - 1);
+				} else if (strcmp(attr_name, "type") == 0) {
+					snprintf(current_episode->mime_type, sizeof(current_episode->mime_type), "%s", attr_value);
 				}
 			}
 			// Handle itunes:image href attribute at channel level
