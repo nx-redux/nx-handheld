@@ -25,6 +25,13 @@ DEVICES = brick=tg5040,768p,1024x768 brickpro=tg5040,768p,1024x768 smartpro=tg50
 DRASTIC_REPO=https://github.com/trngaje/advanced_drastic
 DRASTIC_COMMIT=2b87c96a805758a249127ac979e0b33a64dd7199# 2026-01-21
 
+# Toolchain images, pinned by multi-arch index digest. To update: run
+# docker buildx imagetools inspect ghcr.io/loveretro/<plat>-toolchain:latest
+# and copy its top-level Digest here.
+TOOLCHAIN_IMAGE_tg5040=ghcr.io/loveretro/tg5040-toolchain@sha256:f131c6af64029a8723d0ce8d3c2682642f5f091b04714f6beedda9bec18477ab
+TOOLCHAIN_IMAGE_tg5050=ghcr.io/loveretro/tg5050-toolchain@sha256:ed4aa21844feb84561abfeb05136c8a46f9c44d1d70c30f0984c11accb34a873
+export TOOLCHAIN_IMAGE_tg5040 TOOLCHAIN_IMAGE_tg5050
+
 ###########################################################
 
 BUILD_HASH:=$(shell git rev-parse --short HEAD)
@@ -322,7 +329,7 @@ build-prebuilt:
 ifndef PREBUILT
 	$(error PREBUILT is not set)
 endif
-	docker run --rm -v $(CURDIR)/workspace:/root/workspace ghcr.io/loveretro/$(PLATFORM)-toolchain:latest \
+	docker run --rm -v $(CURDIR)/workspace:/root/workspace $(TOOLCHAIN_IMAGE_$(PLATFORM)) \
 		/bin/bash -c '. ~/.bashrc && cd /root/workspace && PLATFORM=$(PLATFORM) bash all/prebuilts/$(PREBUILT).sh'
 
 PREBUILT_FILES_tg5040 = SYSTEM/shared/bin/ffplay SYSTEM/shared/bin/rsync SYSTEM/shared/portslib/libsqlite3.so.0 \
@@ -354,7 +361,7 @@ compile-commands:
 	# Hand-written stubs for glibc APIs live in scripts/clangd/include.
 	@if [ ! -f .clangd-shim/.sysroot-extracted ] && command -v docker >/dev/null 2>&1; then \
 		mkdir -p .clangd-shim/dbus; \
-		docker run --rm -v "$(CURDIR)/.clangd-shim":/out ghcr.io/loveretro/tg5050-toolchain:latest /bin/bash -c \
+		docker run --rm -v "$(CURDIR)/.clangd-shim":/out $(TOOLCHAIN_IMAGE_tg5050) /bin/bash -c \
 			'SYSROOT=/opt/aarch64-nextui-linux-gnu/aarch64-nextui-linux-gnu/libc/usr; \
 			 cp $$SYSROOT/include/dbus-1.0/dbus/*.h /out/dbus/ && \
 			 cp $$SYSROOT/lib/dbus-1.0/include/dbus/dbus-arch-deps.h /out/dbus/ && \

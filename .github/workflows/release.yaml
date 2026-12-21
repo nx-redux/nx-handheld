@@ -15,10 +15,10 @@ on:
           - minor
           - major
 
+# Least privilege by default; the build job adds attestation, the release job
+# adds the write needed to push the tag and publish.
 permissions:
-  attestations: write
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   prepare:
@@ -27,8 +27,15 @@ jobs:
       next-tag: ${{ steps.next-tag.outputs.NEXT_TAG }}
       release-name: ${{ steps.release-name.outputs.RELEASE_NAME }}
     steps:
+      # a release tags the commit and is marked latest, so only main may make one
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are made from main only; this run is on $GITHUB_REF."
+          exit 1
+
       - name: Checkout
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
 
@@ -51,6 +58,7 @@ jobs:
           echo "NEXT_TAG=$NEXT_TAG" >> "$GITHUB_OUTPUT"
 
   core-matrix:
+    needs: prepare
     runs-on: ubuntu-24.04-arm
     env:
       PLATFORM: ${{ matrix.toolchain }}
@@ -64,7 +72,7 @@ jobs:
           - tg5050
     steps:
       - name: Checkout
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: Generate cores matrix
         id: cores
@@ -86,7 +94,7 @@ jobs:
         core: ${{ fromJson(needs.core-matrix.outputs.cores) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: Compute core cache key
         id: cache-key
@@ -131,7 +139,7 @@ jobs:
 
       - name: Restore cached core
         id: cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: workspace/${{ matrix.toolchain }}/cores/output/
           key: core-${{ matrix.toolchain }}-${{ matrix.core }}-${{ steps.cache-key.outputs.hash }}
@@ -141,7 +149,7 @@ jobs:
         run: make build-core CORE=${{ matrix.core }}
 
       - name: Upload core
-        uses: actions/upload-artifact@v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: core-${{ matrix.toolchain }}-${{ matrix.core }}.zip
           path: workspace/${{ env.PLATFORM }}/cores/output/
@@ -150,6 +158,7 @@ jobs:
     # Third-party binaries built from pinned source (workspace/all/prebuilts/);
     # shared ones (ffplay, rsync) only with the tg5040 toolchain;
     # tun.ko is tg5050-only (its kernel lacks CONFIG_TUN).
+    needs: prepare
     runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: true
@@ -164,11 +173,11 @@ jobs:
           - { toolchain: tg5050, prebuilt: tun-ko, inputs: "workspace/tg5050/other/kernel/**" }
     steps:
       - name: Checkout
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: Restore cached prebuilt
         id: cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: workspace/all/prebuilts/output/
           key: prebuilt-${{ matrix.toolchain }}-${{ matrix.prebuilt }}-${{ hashFiles(format('workspace/all/prebuilts/{0}.sh', matrix.prebuilt), matrix.inputs) }}
@@ -178,7 +187,7 @@ jobs:
         run: make build-prebuilt PLATFORM=${{ matrix.toolchain }} PREBUILT=${{ matrix.prebuilt }}
 
       - name: Upload prebuilt
-        uses: actions/upload-artifact@v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: prebuilt-${{ matrix.toolchain }}-${{ matrix.prebuilt }}
           path: workspace/all/prebuilts/output/
@@ -189,11 +198,15 @@ jobs:
       - build-core
       - build-prebuilt
     runs-on: ubuntu-24.04-arm
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
     env:
       BUILD_TAG: ${{ needs.prepare.outputs.next-tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
 
@@ -203,7 +216,7 @@ jobs:
           sudo apt-get install -y zipmerge
 
       - name: Restore cached MiSans fonts
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/misans/
           key: misans-${{ hashFiles('scripts/fetch-misans.py') }}
@@ -218,14 +231,14 @@ jobs:
         run: sh scripts/gen-ss-credentials.sh
 
       - name: Download prebuilts
-        uses: actions/download-artifact@v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: workspace/all/prebuilts/output/
           pattern: prebuilt-*
           merge-multiple: true
 
       - name: Download Cores (tg5040)
-        uses: actions/download-artifact@v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: workspace/tg5040/cores/output/
           pattern: core-tg5040-*
@@ -235,7 +248,7 @@ jobs:
         run: make common PLATFORM=tg5040
 
       - name: Download Cores (tg5050)
-        uses: actions/download-artifact@v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: workspace/tg5050/cores/output/
           pattern: core-tg5050-*
@@ -255,13 +268,13 @@ jobs:
         run: make package BUILD_TAG=${{ needs.prepare.outputs.next-tag }} RELEASE_NAME=NXRedux-${{ needs.prepare.outputs.next-tag }}
 
       - name: Upload Artifacts
-        uses: actions/upload-artifact@v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: release-artifacts
           path: releases/*.zip
 
       - name: Attest Build Provenance
-        uses: actions/attest-build-provenance@v3.2.0
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
         with:
           subject-path: releases/*.zip
 
@@ -270,14 +283,16 @@ jobs:
       - build
       - prepare
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
 
       - name: Download Release Artifacts
-        uses: actions/download-artifact@v7.0.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: releases/
           pattern: release-artifacts*
@@ -287,13 +302,16 @@ jobs:
         run: |
           git config --global user.email "action@github.com"
           git config --global user.name "GitHub Action"
-          git tag "$GIT_NEXT_TAG"
-          git push origin "$GIT_NEXT_TAG"
+          # a re-run after a failed Release step finds the tag already pushed
+          if ! git rev-parse -q --verify "refs/tags/$GIT_NEXT_TAG" >/dev/null; then
+            git tag "$GIT_NEXT_TAG"
+            git push origin "$GIT_NEXT_TAG"
+          fi
         env:
           GIT_NEXT_TAG: ${{ needs.prepare.outputs.next-tag }}
 
       - name: Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: releases/*
           generate_release_notes: true
