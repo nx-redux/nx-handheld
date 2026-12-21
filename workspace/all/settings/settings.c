@@ -1578,7 +1578,6 @@ static SettingItem main_items[MAX_MAIN_ITEMS];
 static SettingsPage appearance_page;
 static SettingsPage display_page;
 static SettingsPage system_page;
-static SettingsPage fn_page;
 static SettingsPage fn_switch_page; /* wraps fn_items into "FN Switch" titled page */
 static SettingsPage fn_keys_page;
 static SettingsPage shortcuts_page;
@@ -2845,7 +2844,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 			&appearance_page, &layouts_page, &layouts_home_page, &layouts_games_page,
 			&layouts_tab_pages[MENU_CAT_CONSOLES], &layouts_tab_pages[MENU_CAT_COLLECTIONS],
 			&layouts_tab_pages[MENU_CAT_TOOLS], &layouts_toprow_page, &layouts_hints_page, &layouts_switcher_page,
-			&display_page, &system_page, &fn_switch_page, &notify_page, &simple_mode_page, &shortcuts_page, NULL};
+			&display_page, &system_page, &fn_switch_page, &fn_keys_page, &notify_page, &simple_mode_page, &shortcuts_page, NULL};
 		for (int p = 0; pages[p]; p++) {
 			for (int i = 0; i < pages[p]->item_count; i++) {
 				settings_item_sync(&pages[p]->items[i]);
