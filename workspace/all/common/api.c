@@ -1251,9 +1251,6 @@ void GFX_delay(void) {
 		SDL_Delay(((1 / SCREEN_FPS) * 1000) - frame_duration);
 }
 
-FALLBACK_IMPLEMENTATION int PLAT_supportsOverscan(void) {
-	return 0;
-}
 FALLBACK_IMPLEMENTATION void PLAT_setEffectColor(int next_color) {}
 
 static int GFX_measureWidth(void* ctx, const char* utf8) {
