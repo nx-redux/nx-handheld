@@ -3,6 +3,7 @@
 #include "api.h"
 #include "config.h"
 #include "ui_buttonhintbar.h"
+#include "ui_confirmdialog.h"
 #include "ui_menubar.h"
 #include "utils.h"
 
@@ -113,15 +114,27 @@ void bootlogo_run(SDL_Surface* screen) {
 				selected = 0;
 			dirty = true;
 		} else if (PAD_justPressed(BTN_A) && count > 0) {
-			char* boot_path = "/mnt/boot/";
-			// Escape the image path before it goes into the single-quoted
-			// cp argument below (worst case each quote expands to 4 chars).
-			char logo_path[MAX_PATH * 4];
-			snprintf(logo_path, sizeof(logo_path), "%s", image_paths[selected]);
-			escapeSingleQuotes(logo_path, sizeof(logo_path));
-			char cmd[MAX_PATH * 4 + 128];
-			snprintf(cmd, sizeof(cmd), "mkdir -p %s && mount -t vfat /dev/mmcblk0p1 %s && cp '%s' %s/bootlogo.bmp && sync && umount %s && reboot", boot_path, boot_path, logo_path, boot_path, boot_path);
-			system(cmd);
+			if (UI_confirmModal(screen, "Set boot logo?", "The device restarts to apply it.", &app_quit, false, true)) {
+				char* boot_path = "/mnt/boot/";
+				// Escape the image path before it goes into the single-quoted
+				// cp argument below (worst case each quote expands to 4 chars).
+				char logo_path[MAX_PATH * 4];
+				snprintf(logo_path, sizeof(logo_path), "%s", image_paths[selected]);
+				escapeSingleQuotes(logo_path, sizeof(logo_path));
+				// The partition is unmounted whether or not the copy worked, so the
+				// next try can mount it again.
+				char cmd[MAX_PATH * 4 + 256];
+				snprintf(cmd, sizeof(cmd),
+						 "mkdir -p %s && mount -t vfat /dev/mmcblk0p1 %s && "
+						 "{ cp '%s' %s/bootlogo.bmp && sync; rc=$?; umount %s; exit $rc; }",
+						 boot_path, boot_path, logo_path, boot_path, boot_path);
+				if (system(cmd) == 0)
+					system("reboot");
+				else
+					UI_confirmModalHints(screen, "Could not set the boot logo", "The boot partition could not be written.", (char*[]){"A", "OK", NULL},
+										 &app_quit, false, true);
+			}
+			dirty = true;
 		} else if (PAD_justPressed(BTN_B)) {
 			quit = true;
 		}

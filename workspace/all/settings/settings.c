@@ -1632,17 +1632,29 @@ static void show_simple_mode_help(void) {
 		"Forgot the PIN? On the SD card, delete:\n"
 		".userdata/shared/enable-simple-mode";
 
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	while (!app_quit) {
 		GFX_startFrame();
 		PAD_poll();
 		if (PAD_justPressed(BTN_B))
 			break;
-		GFX_clear(g_screen);
-		UI_renderMenuBar(g_screen, "Settings | Simple Mode");
-		GFX_blitMessage(font.small, help_text, g_screen,
-						&(SDL_Rect){UI_listTextX(), 0, g_screen->w - 2 * UI_listTextX(), g_screen->h});
-		UI_renderButtonHintBar(g_screen, (char*[]){"B", "CLOSE", NULL});
-		GFX_flip(g_screen);
+
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+
+		if (dirty) {
+			GFX_clear(g_screen);
+			UI_renderMenuBar(g_screen, "Settings | Simple Mode");
+			GFX_blitMessage(font.small, help_text, g_screen,
+							&(SDL_Rect){UI_listTextX(), 0, g_screen->w - 2 * UI_listTextX(), g_screen->h});
+			UI_renderButtonHintBar(g_screen, (char*[]){"B", "CLOSE", NULL});
+			GFX_flip(g_screen);
+			dirty = false;
+		} else {
+			GFX_sync();
+		}
 	}
 	PAD_poll();
 	PAD_reset(); // don't leak the close press to the menu underneath
@@ -2084,8 +2096,12 @@ static void launch_input_tester(void) {
 }
 
 static void launch_clock_adjustment(void) {
-	if (g_screen)
-		clock_adjustment_run(g_screen);
+	if (!g_screen)
+		return;
+	clock_adjustment_run(g_screen);
+	// SELECT in the editor switches the 24-hour setting shown on Appearance
+	for (int i = 0; i < appearance_page.item_count; i++)
+		settings_item_sync(&appearance_page.items[i]);
 }
 
 static void launch_bootlogo(void) {

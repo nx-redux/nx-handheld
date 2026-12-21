@@ -3,13 +3,13 @@
 #include "settings_clock.h"
 #include "defines.h"
 #include "api.h"
+#include "config.h"
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "utils.h"
 
 #include <stdio.h>
 #include <time.h>
-#include <unistd.h>
 
 // ============================================
 // Constants
@@ -83,12 +83,9 @@ static int clock_blitNumber(SDL_Surface* screen, int num, int x, int y) {
 // Validation
 // ============================================
 
-static void clock_validate(void) {
-	// leap year
-	uint32_t february_days = 28;
-	if (((year_selected % 4 == 0) && (year_selected % 100 != 0)) || (year_selected % 400 == 0))
-		february_days = 29;
-
+// wrap_day: the day field itself is being edited, so it wraps within the
+// month; a month or year change clamps it to the new month's length instead.
+static void clock_validate(bool wrap_day) {
 	if (month_selected > 12)
 		month_selected -= 12;
 	else if (month_selected < 1)
@@ -99,29 +96,27 @@ static void clock_validate(void) {
 	else if (year_selected < 1970)
 		year_selected = 1970;
 
+	bool leap = ((year_selected % 4 == 0) && (year_selected % 100 != 0)) || (year_selected % 400 == 0);
+	int32_t days;
 	switch (month_selected) {
 	case 2:
-		if (day_selected > (int32_t)february_days)
-			day_selected -= february_days;
-		else if (day_selected < 1)
-			day_selected += february_days;
+		days = leap ? 29 : 28;
 		break;
 	case 4:
 	case 6:
 	case 9:
 	case 11:
-		if (day_selected > 30)
-			day_selected -= 30;
-		else if (day_selected < 1)
-			day_selected += 30;
+		days = 30;
 		break;
 	default:
-		if (day_selected > 31)
-			day_selected -= 31;
-		else if (day_selected < 1)
-			day_selected += 31;
+		days = 31;
 		break;
 	}
+
+	if (day_selected > days)
+		day_selected = wrap_day ? day_selected - days : days;
+	else if (day_selected < 1)
+		day_selected += days;
 
 	// time
 	if (hour_selected > 23)
@@ -163,9 +158,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 
 	int save_changes = 0;
 	int select_cursor = 0;
-	char show_24hour_path[MAX_PATH];
-	snprintf(show_24hour_path, sizeof(show_24hour_path), "%s/show_24hour", USERDATA_PATH);
-	int show_24hour = exists(show_24hour_path);
+	int show_24hour = CFG_getClock24H();
 
 	time_t t = time(NULL);
 	struct tm tm = *localtime(&t);
@@ -263,16 +256,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 			option_count = (show_24hour ? CURSOR_SECOND : CURSOR_AMPM) + 1;
 			if (select_cursor >= option_count)
 				select_cursor -= option_count;
-
-			// Marker file under USERDATA_PATH. Touched/removed directly rather
-			// than through `touch`/`rm` in a shell.
-			if (show_24hour) {
-				FILE* f = fopen(show_24hour_path, "a");
-				if (f)
-					fclose(f);
-			} else {
-				unlink(show_24hour_path);
-			}
+			CFG_setClock24H(show_24hour);
 		}
 
 		PWR_update(&dirty, &show_setting, NULL, NULL);
@@ -281,7 +265,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 			dirty = true;
 
 		if (dirty) {
-			clock_validate();
+			clock_validate(select_cursor == CURSOR_DAY);
 
 			GFX_clear(screen);
 

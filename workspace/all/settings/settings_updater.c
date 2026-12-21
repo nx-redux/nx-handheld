@@ -52,6 +52,9 @@
 // unpacked from it sit on the card together (~550 MB), then the next boot
 // unpacks MinUI.zip (~540 MB) while it is still there.
 #define UPDATE_MIN_FREE_MB 1024
+// Below this, on battery, the device can die mid-install and the next boot
+// repeats the install on each attempt.
+#define UPDATE_MIN_BATTERY 20
 
 // ============================================
 // Device name mapping
@@ -584,6 +587,15 @@ static int verify_update_hash(const char* zip_path, const char* expected_sha256)
 // Run download + extract + reboot with full-screen progress pages.
 static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	pthread_t tid;
+
+	int is_charging = 0, charge = 100;
+	PLAT_getBatteryStatusFine(&is_charging, &charge);
+	if (!is_charging && charge < UPDATE_MIN_BATTERY) {
+		char msg[64];
+		snprintf(msg, sizeof(msg), "Charge to %d%% or plug in to update.", UPDATE_MIN_BATTERY);
+		show_message_page(screen, "Battery too low", msg);
+		return;
+	}
 
 	// Running out of space mid-install leaves a half-unpacked update, so
 	// refuse up front (a stale partial download is not counted against it)

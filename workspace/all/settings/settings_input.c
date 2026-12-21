@@ -284,7 +284,8 @@ static void cal_track_range(cal_sampler sample, void* ctx, JoypadCal* cal,
 	}
 }
 
-static void cal_read_center(cal_sampler sample, void* ctx, JoypadCal* cal,
+// False when no sample was read, leaving the centre unset.
+static bool cal_read_center(cal_sampler sample, void* ctx, JoypadCal* cal,
 							SDL_Surface* screen, const char* title, int secs) {
 	long x_sum = 0, y_sum = 0;
 	int count = 0;
@@ -313,10 +314,32 @@ static void cal_read_center(cal_sampler sample, void* ctx, JoypadCal* cal,
 		}
 	}
 
-	if (count > 0) {
-		cal->x_zero = (int)(x_sum / count);
-		cal->y_zero = (int)(y_sum / count);
+	if (count == 0)
+		return false;
+	cal->x_zero = (int)(x_sum / count);
+	cal->y_zero = (int)(y_sum / count);
+	return true;
+}
+
+// A range with no good samples stays inverted (min 65535, max 0); neither it
+// nor a centre outside the range may replace a working file.
+static bool cal_valid(const JoypadCal* cal) {
+	return cal->x_min < cal->x_zero && cal->x_zero < cal->x_max &&
+		   cal->y_min < cal->y_zero && cal->y_zero < cal->y_max;
+}
+
+// Writes both files only when both sticks gave a usable result.
+static bool cal_save(SDL_Surface* screen, const JoypadCal* left, bool left_ok,
+					 const JoypadCal* right, bool right_ok) {
+	if (!left_ok || !right_ok || !cal_valid(left) || !cal_valid(right)) {
+		cal_render_msg(screen, "Calibration failed", "Kept the previous calibration", 0);
+		SDL_Delay(2000);
+		return false;
 	}
+	cal_render_msg(screen, "Saving...", "", 0);
+	cal_write_config(JOYPAD_LEFT_CONFIG, left);
+	cal_write_config(JOYPAD_RIGHT_CONFIG, right);
+	return true;
 }
 
 static void cal_run_serial(SDL_Surface* screen) {
@@ -353,27 +376,27 @@ static void cal_run_serial(SDL_Surface* screen) {
 	SerialSampleCtx lctx = {fd_left, CAL_LEFT_X_OFF, CAL_LEFT_Y_OFF};
 	cal_track_range(cal_sample_serial, &lctx, &left,
 					screen, "Left Stick - Rotate", CAL_RANGE_SECS);
-	cal_read_center(cal_sample_serial, &lctx, &left,
-					screen, "Left Stick - Stop", CAL_CENTER_SECS);
+	bool left_ok = cal_read_center(cal_sample_serial, &lctx, &left,
+								   screen, "Left Stick - Stop", CAL_CENTER_SECS);
 
 	SerialSampleCtx rctx = {fd_right, CAL_RIGHT_X_OFF, CAL_RIGHT_Y_OFF};
 	cal_track_range(cal_sample_serial, &rctx, &right,
 					screen, "Right Stick - Rotate", CAL_RANGE_SECS);
-	cal_read_center(cal_sample_serial, &rctx, &right,
-					screen, "Right Stick - Stop", CAL_CENTER_SECS);
+	bool right_ok = cal_read_center(cal_sample_serial, &rctx, &right,
+									screen, "Right Stick - Stop", CAL_CENTER_SECS);
 
 	close(fd_left);
 	close(fd_right);
 
-	cal_render_msg(screen, "Saving...", "", 0);
-	cal_write_config(JOYPAD_LEFT_CONFIG, &left);
-	cal_write_config(JOYPAD_RIGHT_CONFIG, &right);
+	bool saved = cal_save(screen, &left, left_ok, &right, right_ok);
 
 	system("/usr/trimui/bin/trimui_inputd &");
 	usleep(500000);
 
-	cal_render_msg(screen, "Calibration Complete!", "", 0);
-	SDL_Delay(1500);
+	if (saved) {
+		cal_render_msg(screen, "Calibration Complete!", "", 0);
+		SDL_Delay(1500);
+	}
 }
 
 #ifdef __linux__
@@ -417,18 +440,17 @@ static void cal_run_i2c(SDL_Surface* screen) {
 
 	cal_track_range(cal_sample_i2c, &lctx, &left,
 					screen, "Left Stick - Rotate", CAL_RANGE_SECS);
-	cal_read_center(cal_sample_i2c, &lctx, &left,
-					screen, "Left Stick - Stop", CAL_CENTER_SECS);
+	bool left_ok = cal_read_center(cal_sample_i2c, &lctx, &left,
+								   screen, "Left Stick - Stop", CAL_CENTER_SECS);
 	cal_track_range(cal_sample_i2c, &rctx, &right,
 					screen, "Right Stick - Rotate", CAL_RANGE_SECS);
-	cal_read_center(cal_sample_i2c, &rctx, &right,
-					screen, "Right Stick - Stop", CAL_CENTER_SECS);
+	bool right_ok = cal_read_center(cal_sample_i2c, &rctx, &right,
+									screen, "Right Stick - Stop", CAL_CENTER_SECS);
 
 	close(fd);
 
-	cal_render_msg(screen, "Saving...", "", 0);
-	cal_write_config(JOYPAD_LEFT_CONFIG, &left);
-	cal_write_config(JOYPAD_RIGHT_CONFIG, &right);
+	if (!cal_save(screen, &left, left_ok, &right, right_ok))
+		goto cleanup;
 	// Queue inputd's config reload; processed once the quiesce flag is removed below.
 	system("mkdir -p /tmp/trimui_inputd && touch /tmp/trimui_inputd/cal_update");
 
