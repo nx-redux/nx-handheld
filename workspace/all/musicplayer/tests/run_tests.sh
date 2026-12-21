@@ -53,6 +53,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -I../../..
 NOSIGNAL_FLAG=$([ "$(uname)" = Darwin ] && echo -DMSG_NOSIGNAL=0 || true)
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE $NOSIGNAL_FLAG -I.. -o /tmp/nx_test_music_service_query ../music_service_client.c test_music_service_query.c
 /tmp/nx_test_music_service_query
+cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE $NOSIGNAL_FLAG -DMUSIC_CLIENT_BUSY_GRACE_MS=800 -I.. -o /tmp/nx_test_music_client_busy ../music_client.c ../music_service_client.c test_music_client_busy.c
+/tmp/nx_test_music_client_busy
 if command -v sdl2-config >/dev/null 2>&1; then
 	SDL_HEADERS="-DUSE_SDL2 $(sdl2-config --cflags) -I$(sdl2-config --prefix)/include"
 	# -Wno-typedef-redefinition: player.h forward-declares SDL_Surface (C11 allows the repeat, gnu99 warns)

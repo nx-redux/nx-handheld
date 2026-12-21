@@ -192,6 +192,11 @@ static void fill_snapshot(MusicResponseWire* response) {
 		return;
 	update_artwork(&snapshot);
 	response->snapshot.state = snapshot.state;
+	/* The decoder stops at a track's end before the main loop advances the
+	 * queue, so a snapshot served in between is mid-queue, not finished. */
+	if (active_source == MUSIC_SOURCE_LOCAL && snapshot.state == PLAYER_STATE_STOPPED &&
+		snapshot.stream_eof && !eof_advanced)
+		response->snapshot.state = MUSIC_STATE_PLAYING;
 	response->snapshot.format = snapshot.format;
 	response->snapshot.position_ms = snapshot.position_ms;
 	response->snapshot.duration_ms = snapshot.track_info.duration_ms;
@@ -1257,6 +1262,7 @@ int main(void) {
 		int poll_timeout_ms = (cls == IDLE_PLAYING && !sleeping) ? MUSIC_POLL_ACTIVE_MS : MUSIC_POLL_IDLE_MS;
 		MusicServiceServer_poll(handle_command, poll_timeout_ms);
 		poll_hid();
+		int64_t work_start_ms = now_ms();
 		service_tick();
 		check_idle_exit();
 		PlayerSnapshot snapshot;
@@ -1277,6 +1283,11 @@ int main(void) {
 		}
 		if (Player_getSnapshot(&snapshot) == 0 && !snapshot.stream_eof)
 			eof_advanced = false;
+		/* Clients poll with a 100 ms budget; a longer stall here (track change,
+		 * sink reopen) is what they see as an unanswered snapshot. */
+		int64_t work_ms = now_ms() - work_start_ms;
+		if (work_ms > 100)
+			LOG_info("owner loop busy %lld ms\n", (long long)work_ms);
 	}
 	if (active_source == MUSIC_SOURCE_PODCAST)
 		save_podcast_progress();
