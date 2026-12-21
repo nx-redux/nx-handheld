@@ -124,33 +124,15 @@ static void on_prefetch(void) {
 
 // Blocking confirm dialog: A confirms, B cancels. Returns true on confirm.
 static bool ra_confirm(const char* title, const char* subtitle) {
-	bool dirty = true;
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A)) {
-			PAD_reset();
-			return true;
-		}
-		if (PAD_justPressed(BTN_B)) {
-			PAD_reset();
-			return false;
-		}
-		if (dirty) {
-			GFX_clear(g_screen);
-			UI_renderConfirmDialog(g_screen, title, subtitle);
-			GFX_flip(g_screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
+	return UI_confirmModal(g_screen, title, subtitle, NULL, false, true);
 }
 
 static void on_reset_account(void) {
 	if (ra_confirm("Reset account data?",
 				   "Clears login, unlock progress, and pending syncs. Game data and badges are kept.")) {
 		RATReset_clearAccountData();
+		CFG_setRAToken("");
+		CFG_setRAAuthenticated(false);
 	}
 }
 
@@ -158,6 +140,8 @@ static void on_reset_all(void) {
 	if (ra_confirm("Erase all achievement data?",
 				   "Removes everything including cached game data. Redownloaded on next online play. Badges in rom folders are kept.")) {
 		RATReset_clearAll();
+		CFG_setRAToken("");
+		CFG_setRAAuthenticated(false);
 	}
 }
 

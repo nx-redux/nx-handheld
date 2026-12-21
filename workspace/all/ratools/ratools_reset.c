@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "defines.h"
+#include "ra_offline.h"
 #include "ra_paths.h"
 
 static const char* ra_root(void) {
@@ -49,6 +50,9 @@ void RATReset_clearAccountData(void) {
 	// cached login (points, token validation)
 	snprintf(path, sizeof(path), "%s/cache/login.json", ra_root());
 	unlink(path);
+	// recreate the folders: only startup makes them, and later actions in
+	// this session write into them
+	RA_Offline_init(RA_USER_DIR, SDCARD_PATH);
 }
 
 void RATReset_clearAll(void) {
@@ -57,4 +61,5 @@ void RATReset_clearAll(void) {
 	// .retroachievements (hashes.json, badges) stay: rom fingerprints and
 	// images, nothing account-related.
 	rat_rm_rf(ra_root());
+	RA_Offline_init(RA_USER_DIR, SDCARD_PATH);
 }

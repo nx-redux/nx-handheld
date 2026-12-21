@@ -80,6 +80,7 @@ static void rat_sync_message_screen(SDL_Surface* screen, const char* line1, cons
 		PAD_poll();
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
 			quit = true;
+		PWR_update(&dirty, NULL, NULL, NULL);
 		if (dirty) {
 			GFX_clear(screen);
 			UI_renderEmptyState(screen, line1, line2, NULL);

@@ -132,6 +132,7 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 			dirty = true;
 		}
 
+		PWR_update(&dirty, NULL, NULL, NULL);
 		if (dirty) {
 			RAT_Achievement* a = &achs[i];
 
@@ -360,6 +361,7 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 
 		scroll = UI_scrollKeepClear(selected, scroll, rows_visible, count); // a row clear of the scroll fades
 
+		PWR_update(&dirty, NULL, NULL, NULL);
 		if (dirty) {
 			GFX_clear(screen);
 			UI_renderMenuBarAt(screen, header_title, header_count, NULL, -1, true, false);
@@ -454,6 +456,7 @@ void RATBrowser_run(SDL_Surface* screen) {
 
 		scroll = UI_scrollKeepClear(selected, scroll, rows_visible, count); // a row clear of the scroll fades
 
+		PWR_update(&dirty, NULL, NULL, NULL);
 		if (dirty) {
 			GFX_clear(screen);
 			UI_renderMenuBar(screen, "RetroAchievements | Games");

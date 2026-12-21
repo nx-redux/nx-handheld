@@ -424,6 +424,7 @@ static void rat_pf_message(SDL_Surface* screen, const char* line1, const char* l
 		PAD_poll();
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
 			quit = true;
+		PWR_update(&dirty, NULL, NULL, NULL);
 		if (dirty) {
 			GFX_clear(screen);
 			SDL_Color white = {255, 255, 255, 255};
