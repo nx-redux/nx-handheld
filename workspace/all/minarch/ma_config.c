@@ -6,6 +6,7 @@
 #include "ma_input.h"
 #include "ma_options.h"
 #include "ma_rewind.h"
+#include "ma_shaders.h"
 #include "ma_cpu_profile.h"
 #include "ma_config_value.h"
 #include "ma_game_preset.h"
@@ -801,11 +802,15 @@ void Config_syncFrontend(char* key, int value) {
 		SND_setQuality(resampling_quality);
 		i = FE_OPT_RESAMPLING;
 	} else if (exactMatch(key, config.frontend.options[FE_OPT_AMBIENT].key)) {
+		// Config is re-read many times per session: touch the override
+		// stack only on an on/off change so push and pop stay paired.
+		if ((value > 0) != (ambient_mode > 0)) {
+			if (value > 0)
+				LEDS_pushProfileOverride(LIGHT_PROFILE_AMBIENT);
+			else
+				LEDS_popProfileOverride(LIGHT_PROFILE_AMBIENT);
+		}
 		ambient_mode = value;
-		if (ambient_mode > 0)
-			LEDS_pushProfileOverride(LIGHT_PROFILE_AMBIENT);
-		else
-			LEDS_popProfileOverride(LIGHT_PROFILE_AMBIENT);
 		i = FE_OPT_AMBIENT;
 	} else if (exactMatch(key, config.frontend.options[FE_OPT_EFFECT].key)) {
 		screen_effect = value;
@@ -1259,11 +1264,22 @@ static char session_key[64];
 static char session_value[64];
 static int session_user_value = -1; // the user's value of session_key while forced
 
-// The value Config_write saves for `option`: the user's own while a session forces it
-static int Config_netplayUserValue(Option* option) {
+// 1 + the user's value of each netplay_core_rules.c forced option, by its index
+// there; 0 while that option is not forced
+#define NP_FORCED_MAX 32
+static int np_forced_user[NP_FORCED_MAX];
+
+// The value Config_write saves for `option`: the user's own while a session
+// forces it; -1 for a locked option, whose value belongs to its pak
+static int Config_writeValue(Option* option) {
 	if (session_user_value >= 0 && exactMatch(option->key, session_key))
 		return session_user_value;
-	return option->value;
+	size_t n = 0;
+	const NetplayForcedOption* forced = NetplayRules_forcedOptions(core.name, &n);
+	for (size_t i = 0; i < n && i < NP_FORCED_MAX; i++)
+		if (np_forced_user[i] && exactMatch(option->key, (char*)forced[i].key))
+			return np_forced_user[i] - 1;
+	return option->lock ? -1 : option->value;
 }
 void Config_setSessionOption(const char* key, const char* value) {
 	Option* option = OptionList_getOption(&config.core, key);
@@ -1285,8 +1301,8 @@ static void Config_forceSessionOption(void) {
 	Option* option = OptionList_getOption(&config.core, session_key);
 	if (!option)
 		return;
-	if (config.user_cfg)
-		session_user_value = option->value; // this re-read just left the user's choice
+	// session_user_value stays as Config_setSessionOption recorded it: a re-read
+	// leaves the forced value on a key no cfg names
 	OptionList_setOptionValue(&config.core, session_key, session_value);
 	option->lock = 1;
 }
@@ -1299,6 +1315,15 @@ static void Config_restoreNetplayValues(void) {
 	if (option) {
 		session_user_value = option->default_value;
 		OptionList_setOptionValue(&config.core, session_key, session_value);
+	}
+	size_t n = 0;
+	const NetplayForcedOption* forced = NetplayRules_forcedOptions(core.name, &n);
+	for (size_t i = 0; i < n && i < NP_FORCED_MAX; i++) {
+		option = np_forced_user[i] ? OptionList_getOption(&config.core, forced[i].key) : NULL;
+		if (!option)
+			continue;
+		np_forced_user[i] = option->default_value + 1;
+		OptionList_setOptionValue(&config.core, forced[i].key, forced[i].value);
 	}
 }
 // A session's Controller row for "auto"/"3"/"6" on this core; -1 when it has none.
@@ -1338,7 +1363,8 @@ static void Config_forceNetplayPads(void) {
 	Config_setGamepadType(type);
 }
 
-// netplay: the core's session options (netplay_core_rules.c), locked; the user's cfg is untouched
+// netplay: the core's session options (netplay_core_rules.c), locked; Config_write
+// keeps saving the user's values (np_forced_user)
 static void Config_forceNetplayOptions(void) {
 	const char* role = getenv("NETPLAY_ROLE");
 	if (!role || !role[0])
@@ -1349,6 +1375,14 @@ static void Config_forceNetplayOptions(void) {
 		Option* option = OptionList_getOption(&config.core, forced[i].key);
 		if (!option)
 			continue;
+		// recorded once: a re-read leaves the forced value on a key no cfg names,
+		// and the user cannot change a forced option (Restore Defaults resets it)
+		static int untracked_logged = 0;
+		if (i >= NP_FORCED_MAX) {
+			if (!untracked_logged++)
+				LOG_warn("Netplay: more than %d forced options; Save drops the rest\n", NP_FORCED_MAX);
+		} else if (!np_forced_user[i])
+			np_forced_user[i] = option->value + 1;
 		OptionList_setOptionValue(&config.core, forced[i].key, forced[i].value);
 		option->lock = 1;
 	}
@@ -1486,25 +1520,22 @@ void Config_readControls(void) {
 }
 static void writeOption(FILE* file, Option* option) {
 	int count = Option_valueCount(option);
-	int value = Config_netplayUserValue(option); // a value a netplay session forces saves the user's own choice
+	int value = Config_writeValue(option);
 	if (value >= 0 && value < count) {
 		fprintf(file, "%s = %s\n", option->key, option->values[value]);
 	}
 }
-void Config_write(int override) {
+int Config_write(int override) {
 	char path[MAX_PATH];
-	Config_getPath(path, CONFIG_WRITE_GAME);
+	Config_getPath(path, override ? CONFIG_WRITE_GAME : CONFIG_WRITE_ALL);
 
-	if (!override) {
-		if (config.loaded == CONFIG_GAME)
-			unlink(path);
-		Config_getPath(path, CONFIG_WRITE_ALL);
-	}
-	config.loaded = override ? CONFIG_GAME : CONFIG_CONSOLE;
-
-	FILE* file = fopen(path, "wb");
+	// write "<path>.tmp" and rename it over, so a full card or a power cut
+	// leaves the old cfg in place
+	char tmp[MAX_PATH + 8];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	FILE* file = fopen(tmp, "wb");
 	if (!file)
-		return;
+		return -1;
 
 	for (int i = 0; config.frontend.options[i].key; i++) {
 		writeOption(file, &config.frontend.options[i]);
@@ -1536,8 +1567,24 @@ void Config_write(int override) {
 		if (shortcut_override[i] > 0 && shortcut_override[i] < SHORTCUT_LABEL_COUNT)
 			fprintf(file, "bind %s = %s\n", shortcut_names[i], button_labels[shortcut_override[i]]);
 
-	fclose(file);
+	// on the card before the rename, or a power cut can leave an empty cfg (vfat)
+	int ok = !ferror(file) && fflush(file) == 0 && fsync(fileno(file)) == 0;
+	if (fclose(file) != 0)
+		ok = 0;
+	if (ok && rename(tmp, path) != 0)
+		ok = 0;
+	if (!ok) {
+		remove(tmp);
+		return -1;
+	}
+	// a console save replaces the game cfg only once it is on the card
+	if (!override && config.loaded == CONFIG_GAME) {
+		Config_getPath(path, CONFIG_WRITE_GAME);
+		unlink(path);
+	}
+	config.loaded = override ? CONFIG_GAME : CONFIG_CONSOLE;
 	sync();
+	return 0;
 }
 void Config_restore(void) {
 	if (config.loaded != CONFIG_NONE) {
@@ -1574,8 +1621,13 @@ void Config_restore(void) {
 		mapping->local = mapping->default_;
 		mapping->mod = 0;
 	}
+	// startup's order: the shaders load their own parameter defaults, which the
+	// second read then overrides from the cfgs
 	Config_load();
 	Config_readOptions();
+	initShaders();
+	Config_readOptions();
+	applyShaderSettings();
 	Config_readControls();
 	Config_free();
 

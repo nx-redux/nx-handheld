@@ -510,9 +510,10 @@ typedef struct {
  * the main thread it froze the game at launch (issue #132). rc_client builds
  * the new game off to the side and only swaps it in under its own mutex, and
  * supports server callbacks on any thread, so this one response is handed to
- * rcheevos on a worker thread while the core keeps running. Its follow-up
- * request (start session) goes back through the normal queue, so the game
- * loaded callback and every notification still run on the main thread.
+ * rcheevos on a worker thread while the core keeps running. The start session
+ * request is sent before that parse, so its reply can be handled first and
+ * rc_client then finishes the load on the worker: ra_game_loaded_callback
+ * hands that case to the main thread.
  *****************************************************************************/
 static SDL_mutex* ra_bg_mutex = NULL;
 static bool ra_bg_accepting = false; // false once RA_quit starts tearing down
@@ -991,6 +992,11 @@ static void ra_login_callback(int result, const char* error_message,
 		// Failure - attempt retry or give up
 		ra_logged_in = false;
 		RA_LOG_ERROR("Login failed: %s\n", error_message ? error_message : "unknown error");
+		// the server turned the token down: retrying cannot change that
+		bool rejected = result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN ||
+						result == RC_ACCESS_DENIED;
+		if (rejected)
+			Notification_push(NOTIFICATION_ACHIEVEMENT, "RetroAchievements: Sign in again", NULL);
 
 		// WiFi never came up: don't burn the full retry ladder with the game
 		// waiting - after ~3s of retries (the old blocking wait's latency)
@@ -999,7 +1005,7 @@ static void ra_login_callback(int result, const char* error_message,
 			RA_Offline_hasLoginCache() && ra_login_retry.count >= 2) {
 			RA_LOG_WARN("WiFi not connected after %d attempts\n", ra_login_retry.count);
 			ra_fallback_to_offline();
-		} else if (ra_login_retry.count < RA_LOGIN_MAX_RETRIES) {
+		} else if (!rejected && ra_login_retry.count < RA_LOGIN_MAX_RETRIES) {
 			// Schedule retry
 			uint32_t delay = RA_retryDelayMs(ra_login_retry.count);
 			ra_login_retry.next_time = SDL_GetTicks() + delay;
@@ -1016,9 +1022,8 @@ static void ra_login_callback(int result, const char* error_message,
 								  "Connecting to RetroAchievements...", NULL);
 			}
 		} else {
-			RA_LOG_ERROR("All login retries exhausted\n");
-			bool rejected = result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN ||
-							result == RC_ACCESS_DENIED;
+			if (!rejected)
+				RA_LOG_ERROR("All login retries exhausted\n");
 			if (RA_Offline_getMode() == RA_NET_ONLINE && RA_Offline_hasLoginCache()) {
 				ra_fallback_to_offline();
 			} else if (RA_Offline_getMode() == RA_NET_ONLINE && !rejected) {
@@ -1032,8 +1037,9 @@ static void ra_login_callback(int result, const char* error_message,
 				}
 				ra_login_retry.gave_up = true;
 			} else {
-				Notification_push(NOTIFICATION_ACHIEVEMENT,
-								  "RetroAchievements: Connection failed", NULL);
+				if (!rejected)
+					Notification_push(NOTIFICATION_ACHIEVEMENT,
+									  "RetroAchievements: Connection failed", NULL);
 				ra_reset_login_state();
 				ra_clear_pending_game();
 			}
@@ -1124,10 +1130,28 @@ static bool ra_hash_cache_update(int result, rc_client_t* client) {
 	return false;
 }
 
+// rc_client can finish a load on the worker that parsed the set (start
+// session answered first); the callback then waits here for the main thread
+static SDL_threadID ra_main_thread_id;
+static SDL_atomic_t ra_loaded_pending; // set last, after the two below
+static int ra_loaded_result;
+static char ra_loaded_error[128];
+
+static void ra_game_loaded_main(int result, const char* error_message, rc_client_t* client);
+
 static void ra_game_loaded_callback(int result, const char* error_message,
 									rc_client_t* client, void* userdata) {
 	(void)userdata;
+	if (SDL_ThreadID() != ra_main_thread_id) {
+		ra_loaded_result = result;
+		snprintf(ra_loaded_error, sizeof(ra_loaded_error), "%s", error_message ? error_message : "");
+		SDL_AtomicSet(&ra_loaded_pending, 1);
+		return;
+	}
+	ra_game_loaded_main(result, error_message, client);
+}
 
+static void ra_game_loaded_main(int result, const char* error_message, rc_client_t* client) {
 	if (ra_hash_cache_update(result, client)) {
 		ra_hash_retry_pending = true; // ra_service_main_thread starts it
 		return;
@@ -1211,7 +1235,7 @@ static void ra_game_loaded_callback(int result, const char* error_message,
 	} else {
 		ra_game_loaded = false;
 		ra_game_unknown = (result == RC_NO_GAME_LOADED);
-		RA_LOG_ERROR("Game load failed: %s\n", error_message ? error_message : "unknown error");
+		RA_LOG_ERROR("Game load failed: %s\n", error_message && error_message[0] ? error_message : "unknown error");
 	}
 }
 
@@ -1229,6 +1253,7 @@ void RA_init(void) {
 		RA_LOG_DEBUG("Already initialized\n");
 		return;
 	}
+	ra_main_thread_id = SDL_ThreadID();
 
 	RA_Offline_init(RA_USER_DIR, SDCARD_PATH);
 	RA_HashCache_init(ROMS_PATH);
@@ -1583,6 +1608,7 @@ void RA_unloadGame(void) {
 	}
 	ra_game_unknown = false;
 	ra_hash_retry_pending = false;
+	SDL_AtomicSet(&ra_loaded_pending, 0);
 
 	if (ra_game_loaded) {
 		RA_LOG_INFO("Unloading game\n");
@@ -1617,6 +1643,10 @@ void RA_unloadGame(void) {
 // auto-resume launch after a sleep that ended in power-off, must keep
 // retrying during gameplay or RA stays dead for the whole session.
 static void ra_service_main_thread(void) {
+	if (SDL_AtomicGet(&ra_loaded_pending)) {
+		SDL_AtomicSet(&ra_loaded_pending, 0);
+		ra_game_loaded_main(ra_loaded_result, ra_loaded_error, ra_client);
+	}
 	// A cached hash came back unknown: hash the file once more. From the
 	// path - the deferred-load copy of the rom data is gone by now.
 	if (ra_hash_retry_pending) {

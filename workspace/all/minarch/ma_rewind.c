@@ -437,6 +437,20 @@ static void* Rewind_worker_thread(void* arg) {
 	return NULL;
 }
 
+// A core whose state grows mid-game (flycast) refuses the init-time size:
+// start over at the new size. Only on a failed capture, so a capture never
+// pays for an extra size query.
+static void Rewind_onSerializeFailed(void) {
+	size_t size = core.serialize_size();
+	// 0: the core can't size a state right now (loading); keep the history
+	if (size == 0 || size == rewind_ctx.state_size) {
+		LOG_error("Rewind: serialize failed\n");
+		return;
+	}
+	LOG_info("Rewind: state size %zu -> %zu, restarting rewind\n", rewind_ctx.state_size, size);
+	Rewind_init(size);
+}
+
 void Rewind_push(int force) {
 	if (!rewind_ctx.enabled)
 		return;
@@ -483,12 +497,12 @@ void Rewind_push(int force) {
 
 		uint8_t* buf = rewind_ctx.capture_pool[slot];
 		if (!core.serialize(buf, rewind_ctx.state_size)) {
-			LOG_error("Rewind: serialize failed\n");
 			pthread_mutex_lock(&rewind_ctx.queue_mx);
 			rewind_ctx.capture_busy[slot] = 0;
 			rewind_ctx.free_stack[rewind_ctx.free_count++] = slot;
 			pthread_cond_signal(&rewind_ctx.slot_cv);
 			pthread_mutex_unlock(&rewind_ctx.queue_mx);
+			Rewind_onSerializeFailed();
 			return;
 		}
 
@@ -505,7 +519,7 @@ void Rewind_push(int force) {
 
 	// synchronous fallback (thread not available)
 	if (!core.serialize(rewind_ctx.state_buf, rewind_ctx.state_size)) {
-		LOG_error("Rewind: serialize failed\n");
+		Rewind_onSerializeFailed();
 		return;
 	}
 

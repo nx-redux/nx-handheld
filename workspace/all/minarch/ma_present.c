@@ -67,7 +67,6 @@ static void* present_main(void* arg) {
 	for (;;) {
 		if (present_mode == PRESENT_MODE_VULKAN) {
 			int do_hud = 0;
-			int hw = 0, hh = 0;
 			pthread_mutex_lock(&mu);
 			while (!stop_req && vk_pending_slot < 0)
 				pthread_cond_wait(&cv, &mu);
@@ -80,8 +79,6 @@ static void* present_main(void* arg) {
 			vk_presenting_slot = vk_pending_slot;
 			vk_pending_slot = -1;
 			do_hud = vk_hud_dirty;
-			hw = vk_hud_w;
-			hh = vk_hud_h;
 			vk_hud_dirty = 0;
 			pthread_mutex_unlock(&mu);
 
@@ -101,8 +98,8 @@ static void* present_main(void* arg) {
 				vk_active_item.sync_fd = -1;
 			}
 			if (do_hud) {
-				pthread_mutex_lock(&mu);
-				PLAT_HWR_setHud((hw > 0 && hh > 0) ? vk_hud_buf : NULL, hw, hh);
+				pthread_mutex_lock(&mu); // size and buffer together: a dupe frame can store a new HUD meanwhile
+				PLAT_HWR_setHud((vk_hud_w > 0 && vk_hud_h > 0) ? vk_hud_buf : NULL, vk_hud_w, vk_hud_h);
 				pthread_mutex_unlock(&mu);
 			}
 			PLAT_HWR_setExternalFrame(vk_active_item.gl_tex, vk_active_item.w, vk_active_item.h, 0);
@@ -234,6 +231,29 @@ void Present_getVulkanBusySlots(int* presenting_slot, int* pending_slot) {
 	pthread_mutex_unlock(&mu);
 }
 
+// Called with mu held. The HUD goes with the next presented frame.
+static void vk_storeHud(const void* hud_rgba, int hud_w, int hud_h) {
+	if (hud_rgba && hud_w > 0 && hud_h > 0) {
+		size_t need = (size_t)hud_w * (size_t)hud_h;
+		if (vk_hud_cap < need) {
+			uint32_t* tmp = realloc(vk_hud_buf, need * sizeof(uint32_t));
+			if (tmp) {
+				vk_hud_buf = tmp;
+				vk_hud_cap = need;
+			}
+		}
+		if (vk_hud_buf && vk_hud_cap >= need) {
+			memcpy(vk_hud_buf, hud_rgba, need * sizeof(uint32_t));
+			vk_hud_w = hud_w;
+			vk_hud_h = hud_h;
+			vk_hud_dirty = 1;
+		}
+	} else {
+		vk_hud_w = vk_hud_h = 0;
+		vk_hud_dirty = 1;
+	}
+}
+
 void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h, int sync_fd,
 						  const GFX_Renderer* r, const void* hud_rgba, int hud_w, int hud_h, int hud_dirty) {
 	if (slot >= 0 && gl_tex) {
@@ -242,27 +262,8 @@ void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h, int
 			close(vk_pending_item.sync_fd);
 			vk_pending_item.sync_fd = -1;
 		}
-		if (hud_dirty) {
-			if (hud_rgba && hud_w > 0 && hud_h > 0) {
-				size_t need = (size_t)hud_w * (size_t)hud_h;
-				if (vk_hud_cap < need) {
-					uint32_t* tmp = realloc(vk_hud_buf, need * sizeof(uint32_t));
-					if (tmp) {
-						vk_hud_buf = tmp;
-						vk_hud_cap = need;
-					}
-				}
-				if (vk_hud_buf && vk_hud_cap >= need) {
-					memcpy(vk_hud_buf, hud_rgba, need * sizeof(uint32_t));
-					vk_hud_w = hud_w;
-					vk_hud_h = hud_h;
-					vk_hud_dirty = 1;
-				}
-			} else {
-				vk_hud_w = vk_hud_h = 0;
-				vk_hud_dirty = 1;
-			}
-		}
+		if (hud_dirty)
+			vk_storeHud(hud_rgba, hud_w, hud_h);
 		vk_pending_item.slot = slot;
 		vk_pending_item.sync_fd = sync_fd;
 		vk_pending_item.gl_tex = gl_tex;
@@ -272,8 +273,15 @@ void Present_submitVulkan(int slot, unsigned gl_tex, unsigned w, unsigned h, int
 		vk_pending_slot = slot;
 		pthread_cond_signal(&cv);
 		pthread_mutex_unlock(&mu);
-	} else if (sync_fd >= 0) {
-		close(sync_fd);
+	} else {
+		if (sync_fd >= 0)
+			close(sync_fd);
+		// a dupe frame: keep the HUD change (a one-shot clear is never re-sent)
+		if (hud_dirty) {
+			pthread_mutex_lock(&mu);
+			vk_storeHud(hud_rgba, hud_w, hud_h);
+			pthread_mutex_unlock(&mu);
+		}
 	}
 
 	GFX_GL_noteFrame();

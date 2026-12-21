@@ -19,6 +19,7 @@
 
 struct Core {
 	int initialized;
+	int game_lost; // a reload's load_game failed: no game to write saves from or unload
 	int need_fullpath;
 
 	const char tag[8];			// eg. GBC

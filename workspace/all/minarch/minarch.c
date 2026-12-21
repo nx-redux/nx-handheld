@@ -255,6 +255,8 @@ int main(int argc, char* argv[]) {
 		LOG_warn("CoreNetplay: no goodbye channel, the peer's timeout will end its session\n");
 	Core_open(core_path, tag_name);
 
+	// declared before the goto: finish reads it
+	int hold_frame = 0;
 	Game_open(rom_path); // nes tries to load gamegenie setting before this returns ffs
 	if (!game.is_open)
 		goto finish;
@@ -520,7 +522,7 @@ int main(int argc, char* argv[]) {
 		Menu_notice("Netplay ended", "The other player left or the connection was lost.", 3000);
 	// a held frame (MENU+SELECT, Quit from the menu): no fade, the frame stays up
 	// until nextui starts on the same picture (HELD_FRAME_PATH)
-	int hold_frame = exists(HELD_FRAME_PATH);
+	hold_frame = exists(HELD_FRAME_PATH);
 	SDL_Surface* converted = hold_frame ? NULL : Menu_captureScreenSurface(screen->format->format);
 	if (converted) {
 		GFX_animateSurfaceOpacity(converted, 0, 0, converted->w, converted->h, 255, 0, CFG_getMenuTransitions() ? 200 : 20, 1);
@@ -640,6 +642,7 @@ void minarch_reloadGame(void) {
 		// crash inside it (see Core_load). Quit cleanly instead of returning into
 		// a main loop that keeps calling core.run() on a game-less core.
 		LOG_error("core refused to reload game: %s\n", game_info.path);
+		core.game_lost = 1;
 		quit = 1;
 		return;
 	}

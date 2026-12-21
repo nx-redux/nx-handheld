@@ -496,13 +496,11 @@ int OptionSaveChanges_onConfirm(MenuList* list, int i) {
 	char* message;
 	switch (i) {
 	case 0: {
-		Config_write(CONFIG_WRITE_ALL);
-		message = "Saved for console.";
+		message = Config_write(CONFIG_WRITE_ALL) == 0 ? "Saved for console." : "Could not save.";
 		break;
 	}
 	case 1: {
-		Config_write(CONFIG_WRITE_GAME);
-		message = "Saved for game.";
+		message = Config_write(CONFIG_WRITE_GAME) == 0 ? "Saved for game." : "Could not save.";
 		break;
 	}
 	default: {

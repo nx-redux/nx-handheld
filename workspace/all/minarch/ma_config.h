@@ -19,7 +19,7 @@ void Config_readControls(void);
 extern int shortcut_global[SHORTCUT_COUNT];
 extern int shortcut_override[SHORTCUT_COUNT];
 void Config_applyShortcuts(void);
-void Config_write(int override);
+int Config_write(int override); // 0, or -1 when the cfg could not be written
 // Force a core option for this netplay session only: Config_write keeps saving the user's value
 void Config_setSessionOption(const char* key, const char* value);
 void Config_restore(void);
