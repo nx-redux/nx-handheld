@@ -929,17 +929,24 @@ void PLAT_getTimezones(char timezones[MAX_TIMEZONES][MAX_TZ_LENGTH], int* tz_cou
 
 char* PLAT_getCurrentTimezone() {
 	char* output = (char*)malloc(256);
-	if (!output) {
-		return false;
-	}
+	if (!output)
+		return NULL;
 	FILE* fp = popen("uci get system.@system[0].zonename", "r");
 	if (!fp) {
 		free(output);
-		return false;
+		return NULL;
 	}
-	fgets(output, 256, fp);
+	char* line = fgets(output, 256, fp);
 	pclose(fp);
+	if (!line) {
+		free(output);
+		return NULL;
+	}
 	trimTrailingNewlines(output);
+	if (output[0] == '\0') {
+		free(output);
+		return NULL;
+	}
 
 	return output;
 }
@@ -947,6 +954,25 @@ char* PLAT_getCurrentTimezone() {
 void PLAT_setCurrentTimezone(const char* tz) {
 	if (cached_tz_count == -1) {
 		LOG_warn("Error: Timezones not initialized. Call PLAT_initTimezones first.\n");
+		return;
+	}
+
+	if (!tz || strlen(tz) == 0) {
+		LOG_warn("Error: Invalid timezone string.\n");
+		return;
+	}
+
+	// Only a zone from zone.tab may reach the uci shell command below.
+	int tz_index = -1;
+	for (int i = 0; i < cached_tz_count; i++) {
+		if (strcmp(cached_timezones[i], tz) == 0) {
+			tz_index = i;
+			break;
+		}
+	}
+
+	if (tz_index == -1) {
+		LOG_warn("Error: Timezone %s not found in cached list.\n", tz);
 		return;
 	}
 
