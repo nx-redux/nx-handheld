@@ -388,7 +388,7 @@ static void resolveAndLoadBackground(Entry* entry, const char* rompath, const ch
 		if (folderBgPath[0]) {
 			folderBgPath[0] = '\0';
 			*lastType = -1;
-			onBackgroundLoaded(NULL);
+			clearFolderBackground();
 		}
 		*list_show_entry_names = true;
 		bgResolveForcedNames = true; // replay this on per-entry skips above
@@ -408,9 +408,9 @@ static void resolveAndLoadBackground(Entry* entry, const char* rompath, const ch
 
 	// Load background, or clear if image doesn't exist
 	if (bgPath[0] && exists(bgPath))
-		startLoadFolderBackground(bgPath, onBackgroundLoaded);
+		startLoadFolderBackground(bgPath);
 	else {
-		onBackgroundLoaded(NULL);
+		clearFolderBackground();
 		*list_show_entry_names = true;
 	}
 }
@@ -788,7 +788,8 @@ static int pickCollectionModal(Array* collections) {
 	return ctx.chosen;
 }
 
-// Append the ROM's SD-relative path to a collection .txt (deduped).
+// Append the ROM's SD-relative path to a collection .txt (deduped), atomically (rewriteMatchingLines, which also
+// ends a last line that has no newline before appending, so two paths never merge into one line).
 // rom_path is a file path: for folder games the caller passes the resolved
 // folder-named cue/m3u (getCollection types every non-.pak line ENTRY_ROM,
 // so a bare folder line would produce a broken entry).
@@ -796,26 +797,9 @@ static void addRomToCollectionFile(const char* collection_path, const char* rom_
 	if (!prefixMatch(SDCARD_PATH, rom_path))
 		return;
 	const char* rel = rom_path + strlen(SDCARD_PATH);
-
-	FILE* f = fopen(collection_path, "r");
-	if (f) {
-		char line[MAX_PATH];
-		while (fgets(line, sizeof(line), f) != NULL) {
-			normalizeNewline(line);
-			trimTrailingNewlines(line);
-			if (exactMatch(line, rel)) {
-				fclose(f);
-				return; // already present
-			}
-		}
-		fclose(f);
-	}
-
-	FILE* out = fopen(collection_path, "a");
-	if (out) {
-		fprintf(out, "%s\n", rel);
-		fclose(out);
-	}
+	char line[MAX_PATH + 2];
+	snprintf(line, sizeof(line), "%.*s\n", MAX_PATH - 1, rel);
+	rewriteMatchingLines(collection_path, rel, false, line, true);
 }
 
 // Returns true when the display name was renamed, so the caller knows to
@@ -2770,7 +2754,7 @@ static void clearBackground(void) {
 	folderBgPath[0] = '\0';
 	bgLastType = -1;
 	bgResolveValid = false;
-	onBackgroundLoaded(NULL); // a no-op while nothing is loaded
+	clearFolderBackground();
 }
 
 // A Grid, Carousel or Backdrop screen draws on plain black (or the Backdrop picture, on `screen`): no bg.png,

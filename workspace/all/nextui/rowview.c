@@ -420,6 +420,11 @@ void RowView_render(SDL_Surface* screen, int lastScreen) {
 		seen.top = 0;
 		pf.armed = false;
 		CarSlide_to(&slide, slide.to, true);
+		if (top->entries->count <= 0) {
+			// an empty stack draws only its message: nothing is owed, or RowView_animating keeps redrawing
+			rv_frame.waiting = false;
+			captionsClear();
+		}
 		StackView_render(screen, lastScreen);
 		return;
 	}
