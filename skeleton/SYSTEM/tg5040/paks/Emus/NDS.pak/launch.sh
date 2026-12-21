@@ -26,8 +26,49 @@ export LD_LIBRARY_PATH="$PAK_DIR/libs:$EMU_DIR/libs:/usr/lib:$LD_LIBRARY_PATH"
 # and DraStic's own menu follow without touching drastic.cfg.
 . "$SYSTEM_PATH/bin/nx_button_layout.sh"
 
+# The firmware's speaker dmix (PlaybackDmix in /etc/asound.conf) has
+# 2048-frame periods at 48 kHz. DraStic plays at 44.1 kHz, and with those
+# periods its output carries 87 frames (~2 ms) of silence every ~85 ms, heard
+# as a steady crackle in music (#348, captured on a Brick Pro). With
+# 1600-frame periods (exactly 1470 at 44.1 kHz, 1/30 s) the gaps and the
+# crackle are gone; a 44.1 kHz dmix alone didn't help. ALSA_CONFIG_PATH can't
+# carry the override (this alsa-lib, 1.1.8, ignores definitions in extra
+# files) but /etc/asound.conf is always read: for the session, bind a copy
+# with PlaybackDmix redefined over it (same ipc_key, so it stays the one
+# shared dmix). If background music already holds the dmix open, its
+# periods stay as they are until it closes.
+NX_ASOUND="/tmp/nx_nds_asound.conf"
+NX_ASOUND_DEST="/etc/asound.conf"
+bind_audio_periods() {
+    [ -f "$NX_ASOUND_DEST" ] || return 0
+    # a copy left bound by a session that didn't exit cleanly
+    umount "$NX_ASOUND_DEST" 2>/dev/null || true
+    { cat "$NX_ASOUND_DEST" && cat <<'EOF'
+# ---- NX Redux: DraStic session, 1600-frame speaker dmix periods ----
+pcm.!PlaybackDmix {
+    type plug
+    slave.pcm {
+        type dmix
+        ipc_key 1111
+        ipc_perm 0666
+        slave {
+            pcm "hw:audiocodec,0"
+            format S16_LE
+            rate 48000
+            period_size 1600
+            buffer_size 6400
+            periods 4
+        }
+    }
+}
+EOF
+    } >"$NX_ASOUND" && mount --bind "$NX_ASOUND" "$NX_ASOUND_DEST" || rm -f "$NX_ASOUND"
+}
+
 cleanup() {
     rm -f /tmp/stay_awake
+    umount "$NX_ASOUND_DEST" 2>/dev/null || true
+    rm -f "$NX_ASOUND"
     umount "$EMU_DIR/config" 2>/dev/null || true
     umount "$EMU_DIR/backup" 2>/dev/null || true
     umount "$EMU_DIR/cheats" 2>/dev/null || true
@@ -91,6 +132,7 @@ main() {
     mount -o bind "$SDCARD_PATH/Saves/NDS" "$EMU_DIR/backup"
     mount -o bind "$SDCARD_PATH/Cheats/NDS" "$EMU_DIR/cheats"
     mount -o bind "$SHARED_USERDATA_PATH/NDS-advanced-drastic" "$EMU_DIR/savestates"
+    bind_audio_periods
 
     # Launch drastic — use dummy video driver.
     # Tell SDL where the gamepad is (udev not running, so SDL can't auto-detect).
