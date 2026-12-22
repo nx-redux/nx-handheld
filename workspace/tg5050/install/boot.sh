@@ -10,6 +10,12 @@ SYSTEM_PATH="$SDCARD_PATH/.system"
 export LD_LIBRARY_PATH=/usr/trimui/lib:$LD_LIBRARY_PATH
 export PATH=/usr/trimui/bin:$PATH
 
+# Appends "<label> <uptime>" to the boot log. read, not cat: no fork.
+boot_stamp() {
+	IFS= read -r up < /proc/uptime
+	echo "$1 $up" >> /tmp/nextui_boottime
+}
+
 echo 1 > /sys/class/drm/card0-DSI-1/rotate
 echo 1 > /sys/class/drm/card0-DSI-1/force_rotate
 
@@ -49,7 +55,7 @@ if [ "$SHOW_SPLASH" = "yes" ] ; then
 	done
 fi
 
-echo after splash `cat /proc/uptime` >> /tmp/nextui_boottime
+boot_stamp "after splash"
 
 # Remove stock loading splash (one-time: skip the sd-card rewrite once gone)
 if grep -q '^/usr/trimui/bin/sdl2display /usr/trimui/bin/splash.png &' /mnt/SDCARD/.tmp_update/tg5050.sh; then
@@ -77,7 +83,7 @@ echo 0 > /sys/devices/system/cpu/cpu7/online
 echo 0 > /sys/devices/system/cpu/cpu6/online
 echo 0 > /sys/devices/system/cpu/cpu5/online
 
-echo after cpugov `cat /proc/uptime` >> /tmp/nextui_boottime
+boot_stamp "after cpugov"
 
 # leds_off
 echo 0 > /sys/class/led_anim/max_scale
@@ -85,7 +91,7 @@ echo 0 > /sys/class/led_anim/max_scale
 # Disable SSH by default (security hardening)
 /etc/init.d/S50sshd stop > /dev/null 2>&1
 
-echo before pkg install `cat /proc/uptime` >> /tmp/nextui_boottime
+boot_stamp "before pkg install"
 
 # generic NextUI package install
 for pakz in $PAKZ_PATH; do
@@ -113,7 +119,7 @@ for pakz in $PAKZ_PATH; do
 	fi
 done
 
-echo after pkg install `cat /proc/uptime` >> /tmp/nextui_boottime
+boot_stamp "after pkg install"
 
 # install/update
 # This firmware mounts the card through FUSE, which hides a replaced file
@@ -196,7 +202,7 @@ if [ -f "$UPDATE_PATH" ]; then
 	fi
 fi
 
-echo after update install `cat /proc/uptime` >> /tmp/nextui_boottime
+boot_stamp "after update install"
 
 LAUNCH_PATH="$SYSTEM_PATH/paks/MinUI.pak/launch.sh"
 if [ -f "$LAUNCH_PATH" ] ; then

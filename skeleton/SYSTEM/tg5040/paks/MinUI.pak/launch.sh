@@ -49,7 +49,9 @@ STEAMGRIDDB_API_KEY=
 EOF
 fi
 
-export TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
+# boot.sh exports it already; an older boot.sh does not
+[ -n "$TRIMUI_MODEL" ] || TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
+export TRIMUI_MODEL
 if [ "$TRIMUI_MODEL" = "Trimui Brick" ]; then
 	export DEVICE="brick"
 elif [ "$TRIMUI_MODEL" = "Trimui Brick Pro" ]; then
@@ -178,13 +180,45 @@ if [ -d "$OSD_SRC_MODEL" ] && ! grep -q " $OSD_DST " /proc/mounts; then
 	fi
 fi # end osd overlay mount
 
+# The boot-time settings, read in one pass with the shell's own read loop: each
+# nextval.elf | sed pair costs ~60 ms. Must give what nextval.elf prints: 0 for
+# a missing or empty key; of a repeated key, the first line for the radios and
+# the last one for the rest (config.c).
+nx_read_boot_settings() {
+	buttonlayout=0
+	sshonboot=0
+	wifion=
+	bluetoothon=
+	[ -f "$SHARED_USERDATA_PATH/minuisettings.txt" ] && while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+		buttonlayout=[0-9]*)
+			val="${line#*=}"
+			if [ "${val%%[!0-9]*}" -eq 1 ]; then buttonlayout=1; else buttonlayout=0; fi
+			;;
+		wifi=[0-9]* | bluetooth=[0-9]* | sshOnBoot=[0-9]*)
+			val="${line#*=}"
+			if [ "${val%%[!0-9]*}" -eq 0 ]; then val=0; else val=1; fi
+			case "$line" in
+			wifi=*) wifion="${wifion:-$val}" ;;
+			bluetooth=*) bluetoothon="${bluetoothon:-$val}" ;;
+			*) sshonboot="$val" ;;
+			esac
+			;;
+		esac
+	done < "$SHARED_USERDATA_PATH/minuisettings.txt"
+	wifion="${wifion:-0}"
+	bluetoothon="${bluetoothon:-0}"
+}
+# nextval writes the file when there is none: the OSD's radio toggles save only into an existing one
+[ -f "$SHARED_USERDATA_PATH/minuisettings.txt" ] || nextval.elf wifi > /dev/null
+nx_read_boot_settings
+
 # Start OSD overlay daemon (system-wide quick menu). Settings > System >
 # Button layout = Xbox needs the daemon's OK/cancel buttons swapped; that is
 # a separately patched copy (scripts/patch-osdd-layout.sh), picked here at
 # boot — the setting applies after a restart, like everywhere else.
 OSDD=trimui_osdd
-if [ "$(nextval.elf buttonlayout | sed -n 's/.*"buttonlayout": \([0-9]*\).*/\1/p')" = "1" ] \
-	&& [ -x "$OSD_DST/trimui_osdd.xbox" ]; then
+if [ "$buttonlayout" = "1" ] && [ -x "$OSD_DST/trimui_osdd.xbox" ]; then
 	OSDD=trimui_osdd.xbox
 fi
 if [ -x "$OSD_DST/$OSDD" ]; then
@@ -249,7 +283,6 @@ BOOT_JOBS=""
 # NOTE: On tg5040 (xradio combo chip), running bluetoothd+hciattach degrades
 # WiFi throughput from ~330 KB/s to ~2 KB/s due to coexistence interference.
 # Only start BT when the user has it enabled.
-bluetoothon=$(nextval.elf bluetooth | sed -n 's/.*"bluetooth": \([0-9]*\).*/\1/p')
 # somehow trimui deploys aic?
 cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
 if [ "$bluetoothon" -eq 1 ]; then
@@ -261,7 +294,6 @@ BOOT_JOBS="$BOOT_JOBS $!"
 
 # wifi handling
 # on by default, disable based on systemval setting
-wifion=$(nextval.elf wifi | sed -n 's/.*"wifi": \([0-9]*\).*/\1/p')
 cp -f $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh
 if [ "$wifion" -eq 0 ]; then
 	/etc/wifi/wifi_init.sh stop > /dev/null 2>&1 &
@@ -271,7 +303,6 @@ fi
 BOOT_JOBS="$BOOT_JOBS $!"
 
 # SSH handling - developer setting
-sshonboot=$(nextval.elf sshOnBoot | sed -n 's/.*"sshOnBoot": \([0-9]*\).*/\1/p')
 if [ "$sshonboot" -eq 1 ]; then
 	/etc/init.d/sshd start > /dev/null 2>&1 &
 	BOOT_JOBS="$BOOT_JOBS $!"

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Taken from allwinner/btmanager/config/xradio_bt_init.sh for NXRedux
 bt_hciattach="hciattach"
-TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
+# launch.sh exports it, but not every caller descends from launch.sh
+[ -n "$TRIMUI_MODEL" ] || TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
 DEVICE_NAME="$TRIMUI_MODEL (NX Redux)"
 
 reset_bluetooth_power() {

@@ -22,6 +22,7 @@
 #include "api.h"
 #include "config.h"
 #include "utils.h"
+#include "uci_config.h"
 
 #include <time.h>
 #include <pthread.h>
@@ -861,7 +862,7 @@ int compare_timezones(const void* a, const void* b) {
 	return strcmp((const char*)a, (const char*)b);
 }
 
-void PLAT_initTimezones() {
+static void load_timezones(void) {
 	if (cached_tz_count != -1) { // Already initialized
 		return;
 	}
@@ -893,16 +894,7 @@ void PLAT_initTimezones() {
 		if (!token)
 			continue;
 
-		// Check for duplicates before adding
-		int duplicate = 0;
-		for (int i = 0; i < cached_tz_count; i++) {
-			if (strcmp(cached_timezones[i], token) == 0) {
-				duplicate = 1;
-				break;
-			}
-		}
-
-		if (!duplicate && cached_tz_count < MAX_TIMEZONES) {
+		if (cached_tz_count < MAX_TIMEZONES) {
 			strncpy(cached_timezones[cached_tz_count], token, MAX_TZ_LENGTH - 1);
 			cached_timezones[cached_tz_count][MAX_TZ_LENGTH - 1] = '\0'; // Ensure null-termination
 			cached_tz_count++;
@@ -913,11 +905,25 @@ void PLAT_initTimezones() {
 
 	// Sort the list alphabetically
 	qsort(cached_timezones, cached_tz_count, MAX_TZ_LENGTH, compare_timezones);
+
+	// Duplicates stand next to each other now
+	int unique = 0;
+	for (int i = 0; i < cached_tz_count; i++) {
+		if (unique > 0 && strcmp(cached_timezones[unique - 1], cached_timezones[i]) == 0)
+			continue;
+		if (unique != i)
+			memcpy(cached_timezones[unique], cached_timezones[i], MAX_TZ_LENGTH);
+		unique++;
+	}
+	cached_tz_count = unique;
 }
 
+// Every app calls this at launch, but only choosing or changing a zone needs the list: those load it themselves.
+void PLAT_initTimezones() {}
+
 void PLAT_getTimezones(char timezones[MAX_TIMEZONES][MAX_TZ_LENGTH], int* tz_count) {
+	load_timezones();
 	if (cached_tz_count == -1) {
-		LOG_warn("Error: Timezones not initialized. Call PLAT_initTimezones first.\n");
 		*tz_count = 0;
 		return;
 	}
@@ -930,6 +936,20 @@ char* PLAT_getCurrentTimezone() {
 	char* output = (char*)malloc(256);
 	if (!output)
 		return NULL;
+
+	// Read at every app launch, so without a shell and a uci process. A change not committed yet is only in uci's
+	// delta file: uci itself answers then, and for anything the file doesn't show plainly.
+	struct stat delta;
+	if (stat("/tmp/.uci/system", &delta) != 0 || delta.st_size == 0) {
+		FILE* file = fopen("/etc/config/system", "r");
+		if (file) {
+			bool found = UCI_firstOption(file, "system", "zonename", output, 256);
+			fclose(file);
+			if (found)
+				return output;
+		}
+	}
+
 	FILE* fp = popen("uci get system.@system[0].zonename", "r");
 	if (!fp) {
 		free(output);
@@ -951,10 +971,9 @@ char* PLAT_getCurrentTimezone() {
 }
 
 void PLAT_setCurrentTimezone(const char* tz) {
-	if (cached_tz_count == -1) {
-		LOG_warn("Error: Timezones not initialized. Call PLAT_initTimezones first.\n");
+	load_timezones();
+	if (cached_tz_count == -1)
 		return;
-	}
 
 	if (!tz || strlen(tz) == 0) {
 		LOG_warn("Error: Invalid timezone string.\n");

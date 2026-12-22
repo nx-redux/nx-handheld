@@ -11,6 +11,7 @@ export LD_LIBRARY_PATH=/usr/trimui/lib:$LD_LIBRARY_PATH
 export PATH=/usr/trimui/bin:$PATH
 
 TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
+export TRIMUI_MODEL
 if [ "$TRIMUI_MODEL" = "Trimui Brick" ]; then
 	DEVICE="brick"
 elif [ "$TRIMUI_MODEL" = "Trimui Brick Pro" ]; then
