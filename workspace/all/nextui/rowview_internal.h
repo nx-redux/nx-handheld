@@ -79,7 +79,6 @@ void drawCuts(SDL_Surface* screen, RowGeo* g, int n, int sel, float pos, bool sn
 void prefetchCut(const RowGeo* g, int i, int sel, Entry* e, TileKind k);
 
 // rowview.c
-int textW(TTF_Font* f, const char* t);
 CutMenuSlot menuSlot(RowKind kind);
 TileKind kindFor(int index, Entry* e);
 bool pictureRow(void);

@@ -8,13 +8,15 @@
 #include "carousel_place.h" // CAR_INK_EDGE_*
 #include "defines.h"
 #include "grid_layout.h"
+#include "home_draw.h" // clampRadius
 #include "infoband.h"
 #include "menuart.h"
 #include "row_model.h"
 #include "toolicon.h"
 #include "ui_accent.h"
 #include "ui_font.h"
-#include "ui_list.h" // UI_getListTextColor
+#include "ui_list.h"	 // UI_getListTextColor
+#include "view_common.h" // textW
 
 #include <ctype.h>
 #include <math.h>
@@ -82,11 +84,6 @@ static float roundedCoverage(int px, int py, int w, int h, float rad) {
 	float dx = cx - ix, dy = cy - iy;
 	float cov = rad - sqrtf(dx * dx + dy * dy) + 0.5f;
 	return cov <= 0.0f ? 0.0f : (cov >= 1.0f ? 1.0f : cov);
-}
-
-static int clampRadius(int rad, int w, int h) {
-	int m = (w < h ? w : h) / 2;
-	return rad < 0 ? 0 : (rad > m ? m : rad);
 }
 
 static SDL_Surface* buildMask(ShapeKind kind, int w, int h, int rad, int inset) {
@@ -233,13 +230,6 @@ typedef struct {
 	int n;
 } Lines;
 
-static int textWidth(TTF_Font* f, const char* text) {
-	int w = 0;
-	if (text[0])
-		GFX_measureText(f, text, &w, NULL);
-	return w;
-}
-
 // Break a one-word name at its first lowercase→uppercase boundary, in place ("RetroAchievements" → "Retro
 // Achievements"). False (buf unchanged) when it has a space, no such boundary, or no room for the space.
 static bool Tiles_camelSplit(char* buf, size_t size) {
@@ -269,7 +259,7 @@ float Tiles_fitWordsSp(const char* text, float sp_max, float sp_min, bool bold, 
 		bool fits = true;
 		char* save = NULL;
 		for (char* tok = strtok_r(work, " ", &save); tok && fits; tok = strtok_r(NULL, " ", &save))
-			fits = textWidth(f, tok) <= max_w;
+			fits = textW(f, tok) <= max_w;
 		if (fits)
 			return sp;
 	}
@@ -287,7 +277,7 @@ static void layoutLines(TTF_Font* f, const char* text, int max_w, int max_lines,
 		max_lines = MAX_LINES;
 	char buf[LINE_MAX];
 	snprintf(buf, sizeof(buf), "%s", text);
-	if (camel_split && textWidth(f, buf) > max_w)
+	if (camel_split && textW(f, buf) > max_w)
 		Tiles_camelSplit(buf, sizeof(buf));
 	GFX_wrapText(f, buf, max_w, max_lines);
 	char* p = buf;
@@ -295,7 +285,7 @@ static void layoutLines(TTF_Font* f, const char* text, int max_w, int max_lines,
 		char* nl = strchr(p, '\n');
 		if (nl)
 			*nl = '\0';
-		if (textWidth(f, p) > max_w)
+		if (textW(f, p) > max_w)
 			GFX_truncateText(f, p, out->line[out->n], sizeof(out->line[out->n]), max_w, 0);
 		else
 			snprintf(out->line[out->n], LINE_MAX, "%s", p);
@@ -431,7 +421,7 @@ SDL_Surface* Tiles_toolIconSized(const char* file, int ink_h, SDL_Rect* ink) {
 static void blitLinesCentred(SDL_Surface* dst, TTF_Font* f, const Lines* l, int cx, int y, SDL_Color c, Uint8 a) {
 	int lh = TTF_FontHeight(f);
 	for (int i = 0; i < l->n; i++)
-		blitTextColor(dst, f, l->line[i], cx - textWidth(f, l->line[i]) / 2, y + i * lh, c, a);
+		blitTextColor(dst, f, l->line[i], cx - textW(f, l->line[i]) / 2, y + i * lh, c, a);
 }
 
 // A name as the tile's whole content ("word": title tile, logo fallback) at 17 sp (× the tile scale), centred.
@@ -463,15 +453,7 @@ static void drawCount(SDL_Surface* dst, const char* count, float sp, int cx, int
 	TTF_Font* f = UIFont_get(sp, false);
 	if (!f)
 		return;
-	blitTextColor(dst, f, count, cx - textWidth(f, count) / 2, y, (SDL_Color){c.r, c.g, c.b, 255}, a);
-}
-
-// textWidth that measures 0 for a NULL font or text (rowview.c's textW).
-static int textWidthOrZero(TTF_Font* f, const char* t) {
-	int w = 0;
-	if (f && t && t[0])
-		GFX_measureText(f, t, &w, NULL);
-	return w;
+	blitTextColor(dst, f, count, cx - textW(f, count) / 2, y, (SDL_Color){c.r, c.g, c.b, 255}, a);
 }
 
 void Tiles_longestWord(TTF_Font* f, const char* name, char* out, size_t size) {
@@ -487,7 +469,7 @@ void Tiles_longestWord(TTF_Font* f, const char* name, char* out, size_t size) {
 		if (q > p) {
 			char word[256];
 			snprintf(word, sizeof(word), "%.*s", (int)(q - p), p);
-			int w = textWidthOrZero(f, word);
+			int w = textW(f, word);
 			if (w > best) {
 				best = w;
 				snprintf(out, size, "%s", word);
@@ -504,11 +486,11 @@ static float Tiles_collNameSp(const char* name, float start, float count_sp, int
 	char word[256];
 	TTF_Font* f = UIFont_get(start, false);
 	Tiles_longestWord(f, name, word, sizeof(word));
-	float sp = Row_collNameSp(start, (float)textWidthOrZero(f, word), (float)avail, count_sp);
+	float sp = Row_collNameSp(start, (float)textW(f, word), (float)avail, count_sp);
 	// widths don't scale exactly with the size (hinting, NX_SP's rounding): a whole sp more while it still overflows
 	float floor_sp = Row_collNameFloor(start, count_sp);
 	TTF_Font* fs;
-	while (sp > floor_sp && (fs = UIFont_get(sp, false)) && textWidthOrZero(fs, word) > avail) {
+	while (sp > floor_sp && (fs = UIFont_get(sp, false)) && textW(fs, word) > avail) {
 		float next = sp == start ? ceilf(start) - 1.0f : sp - 1.0f;
 		sp = next > floor_sp ? next : floor_sp;
 	}
@@ -598,13 +580,13 @@ static TTF_Font* carouselToolFont(int tile_w, int avail) {
 	float px_per_sp = FIXED_SCALE * 12.0f / 14.0f;
 	float sp = CAROUSEL_TOOL_TEXT_SP * (tile_w / px_per_dp) / CAROUSEL_TILE_W_SPEC;
 	TTF_Font* f = UIFont_get(sp, false);
-	int w = f ? textWidth(f, TOOL_LONGEST_WORD) : 0;
+	int w = f ? textW(f, TOOL_LONGEST_WORD) : 0;
 	if (!f || avail <= 0 || w <= avail)
 		return f;
 	sp = sp * (float)avail / (float)w;
 	f = UIFont_get(sp, false);
 	// NX_SP rounds to the nearest px: one px smaller when that rounding still overflows
-	if (f && textWidth(f, TOOL_LONGEST_WORD) > avail && sp > 2.0f / px_per_sp)
+	if (f && textW(f, TOOL_LONGEST_WORD) > avail && sp > 2.0f / px_per_sp)
 		f = UIFont_get(sp - 1.0f / px_per_sp, false);
 	return f;
 }
@@ -843,7 +825,7 @@ static int textBlockAligned(SDL_Surface* dst, TTF_Font* f, const char* text, int
 	if (dst) {
 		int lead = (lh - fh) / 2; // the glyphs centred in their line box (0 at the font's own height)
 		for (int i = 0; i < l.n; i++) {
-			int lw = align < 0 ? 0 : textWidth(f, l.line[i]);
+			int lw = align < 0 ? 0 : textW(f, l.line[i]);
 			int x = align < 0 ? x0 : (align > 0 ? x0 - lw : x0 - lw / 2), ly = y + i * lh + lead;
 			if (shadow)
 				blitTextShadowed(dst, f, l.line[i], x, ly, c, alpha);

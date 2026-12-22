@@ -11,8 +11,12 @@
 static int near(float a, float b) {
 	return fabsf(a - b) < 0.1f;
 }
+// The spec shape (its width × width_mul) with as many columns as fit, over any body.
+static void shape(float w, float body_top, float body_h, int n, float width_mul, GridLayout* g) {
+	GridLayout_computeFit(w, body_top, body_h, n, width_mul, 1.0f, 1.0f, 0, g);
+}
 static void make(float w, float h, int n, GridLayout* g) {
-	GridLayout_compute(w, BAR, h - 2 * BAR, n, g);
+	shape(w, BAR, h - 2 * BAR, n, 1.0f, g);
 }
 
 static void device_vectors(void) {
@@ -189,19 +193,19 @@ static void counts_and_names(void) {
 static void consoles_wide(void) {
 	GridLayout n, w;
 	make(BRICK_W, BRICK_H, 9, &n);
-	GridLayout_computeWide(BRICK_W, BAR, BRICK_H - 2 * BAR, 9, 2.0f, &w);
+	shape(BRICK_W, BAR, BRICK_H - 2 * BAR, 9, 2.0f, &w);
 	// two wide tiles don't fit across the Brick at 3x: never one column, two across stretched to the margins, the
 	// height kept (the rows still fill the body)
 	assert(w.cols == 2 && w.sliding && near(w.tile_w, (BRICK_W - 2 * E - 14) / 2) && near(w.tile_h, n.tile_h));
 	assert(GridLayout_tileK(&w) < GridLayout_tileK(&n));
 	// the Brick Pro at 3x (its bars 2x-sized, so a taller body), two collections: side by side, not stacked
-	GridLayout_computeSized(BRICK_W, BAR * 2 / 3, BRICK_H - 2 * BAR * 2 / 3, 2, 2.0f, 2.0f / 3.0f, 0.85f, &w);
+	GridLayout_computeFit(BRICK_W, BAR * 2 / 3, BRICK_H - 2 * BAR * 2 / 3, 2, 2.0f, 2.0f / 3.0f, 0.85f, 0, &w);
 	assert(w.cols == 2 && w.rows == 1 && !w.sliding);
 	make(SPS_W, SPS_H, 9, &n);
-	GridLayout_computeWide(SPS_W, BAR, SPS_H - 2 * BAR, 9, 2.0f, &w);
+	shape(SPS_W, BAR, SPS_H - 2 * BAR, 9, 2.0f, &w);
 	assert(near(w.tile_w, (SPS_W - 2 * E - 14) / 2) && near(w.tile_h, n.tile_h) && w.sliding && w.cols == 2);
 	assert(near(GridLayout_tileK(&w), 1.0f));
-	GridLayout_computeWide(SPS_W, BAR, SPS_H - 2 * BAR, 3, 2.0f, &w); // a still row of three: two columns, two rows
+	shape(SPS_W, BAR, SPS_H - 2 * BAR, 3, 2.0f, &w); // a still row of three: two columns, two rows
 	assert(!w.sliding && w.cols == 2 && w.rows == 2);
 }
 
@@ -250,13 +254,13 @@ static void body_centring(void) {
 		float body_h = sh[i] - 2 * BAR;
 		make(sw[i], sh[i], 2, &g);
 		GridLayout h;
-		GridLayout_compute(sw[i], BAR, body_h, 2, &h); // one still row of two tiles
+		shape(sw[i], BAR, body_h, 2, 1.0f, &h); // one still row of two tiles
 		assert(h.rows == 1 && near(rowsCentre(&h), BAR + body_h / 2) && near(h.rows_top, g.rows_top));
-		GridLayout_compute(sw[i], BAR, body_h, h.cols + 1, &h); // two still rows
+		shape(sw[i], BAR, body_h, h.cols + 1, 1.0f, &h); // two still rows
 		assert(h.rows == 2 && near(rowsCentre(&h), BAR + body_h / 2));
 		// an asymmetric body (header 39.2 dp on top, 60 dp off the bottom): still centred on its own middle
 		float abody = sh[i] - BAR - 60;
-		GridLayout_compute(sw[i], BAR, abody, 2, &h);
+		shape(sw[i], BAR, abody, 2, 1.0f, &h);
 		assert(h.rows == 1 && near(rowsCentre(&h), BAR + abody / 2));
 		assert(h.rows_top >= BAR + 4 - 0.01f); // the ring room under the header holds
 	}
@@ -314,15 +318,15 @@ static void logo_block_centred(void) {
 static void fit_two_columns(void) {
 	GridLayout a, f;
 	float body = 358 - 2 * BAR; // Brick 3x
-	GridLayout_computeSized(478, BAR, body, 40, 2.0f, 1.0f, 1.0f, &a);
+	shape(478, BAR, body, 40, 2.0f, &a);
 	GridLayout_computeFit(478, BAR, body, 40, 2.0f, 1.0f, 1.0f, 2, &f);
 	assert(a.cols == 2 && near(a.tile_w, (478 - 2 * E - 14) / 2.0f)); // the shape's 2 across, stretched to the margins
-	assert(f.centred && f.cols == 2 && near(f.tile_h, a.tile_h) && near(f.tile_w, (478 - 2 * E - 14) / 2.0f));
+	assert(f.cols == 2 && near(f.tile_h, a.tile_h) && near(f.tile_w, (478 - 2 * E - 14) / 2.0f));
 	assert(f.sliding && f.rows == 2 && f.nrows == 20);
 	assert(near(GridLayout_columnX(&f, 0), E) && near(GridLayout_columnX(&f, 1) + f.tile_w, 478 - E)); // flush
 	// none asked: the shape's columns, stretched the same way
 	GridLayout_computeFit(896, BAR, 504 - 2 * BAR, 40, 2.0f, 1.0f, 1.0f, 0, &f);
-	GridLayout_computeSized(896, BAR, 504 - 2 * BAR, 40, 2.0f, 1.0f, 1.0f, &a);
+	shape(896, BAR, 504 - 2 * BAR, 40, 2.0f, &a);
 	assert(f.cols == a.cols && near(f.tile_w, a.tile_w) && near(GridLayout_columnX(&f, 0), E));
 }
 

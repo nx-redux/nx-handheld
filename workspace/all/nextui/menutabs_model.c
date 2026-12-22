@@ -194,10 +194,6 @@ void* MenuTabs_slotTake(MenuTabSlot* slots, MenuTabId id) {
 	return root;
 }
 
-void* MenuTabs_slotDrop(MenuTabSlot* slots, MenuTabId id) {
-	return MenuTabs_slotTake(slots, id); // the same move; named for what the caller means
-}
-
 MenuReloadPlan MenuTabs_reloadPlan(unsigned what) {
 	MenuReloadPlan plan = {0};
 	plan.validate_pins = (what & MENU_RELOAD_PINS) != 0;

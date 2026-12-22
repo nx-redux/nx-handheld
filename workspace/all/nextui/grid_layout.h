@@ -5,8 +5,8 @@
 
 // grid_layout.h — Grid geometry (dp), still/sliding placement, slide offset, moves. SDL-free.
 typedef struct {
-	float screen_w, body_top, body_h; // body = between the top bar and the bottom bar
-	float tile_w, tile_h, gap, gutter;
+	float body_top, body_h; // body = between the top bar and the bottom bar
+	float tile_w, tile_h, gap;
 	// tile_w over the spec shape's (Consoles and Collections 2); text scales by the spec
 	float width_mul;
 	int cols, n;
@@ -15,22 +15,14 @@ typedef struct {
 	int rows;		// the rows the body shows: 1 (n <= cols) or 2
 	float rows_top; // y of the top shown row (offset 0): the shown rows centred in the body as a block
 	float frame_x0; // x of column 0: the columns (a shorter single row: its tiles) centred across
-	bool centred;	// GridLayout_computeFit's columns (exactly fit_cols across)
 } GridLayout;
 
 // The tiles fill the body two rows high (row-major, the columns centred across); with more rows than that the rows
 // scroll vertically (the rows fill the band and snap to a row, the columns follow the width).
-void GridLayout_compute(float screen_w, float body_top, float body_h, int n, GridLayout* out);
-// The same with tiles width_mul times the spec shape's width (height unchanged).
-void GridLayout_computeWide(float screen_w, float body_top, float body_h, int n, float width_mul, GridLayout* out);
-// The same with the gap between tiles gap_mul times the spec's 14 dp.
-void GridLayout_computeEx(float screen_w, float body_top, float body_h, int n, float width_mul, float gap_mul,
-						  GridLayout* out);
-// The same with tiles size_mul times the size they would take (both sides, and so their content: GridLayout_tileK).
-void GridLayout_computeSized(float screen_w, float body_top, float body_h, int n, float width_mul, float gap_mul,
-							 float size_mul, GridLayout* out);
-// The same with the tiles' width set (their height kept) so exactly fit_cols columns span the screen between the
-// gutters (0: as many as the shape fits).
+// width_mul: the tiles' width over the spec shape's (height unchanged); gap_mul: the gap over the spec's 14 dp;
+// size_mul: the tiles over the size they would take (both sides, and so their content: GridLayout_tileK). fit_cols: the
+// tiles' width set (their height kept) so exactly that many columns span the screen between the side margins (0: as
+// many as the shape fits).
 void GridLayout_computeFit(float screen_w, float body_top, float body_h, int n, float width_mul, float gap_mul,
 						   float size_mul, int fit_cols, GridLayout* out);
 void GridLayout_cell(const GridLayout* g, int index, int* col, int* row); // row-major

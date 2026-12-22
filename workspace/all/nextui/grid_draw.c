@@ -63,7 +63,7 @@ void GridDraw_title(SDL_Surface* s, int w, int h, const char* name, const GridDr
 void GridDraw_finish(SDL_Surface* s, int w, int h, int radius) {
 	int t = (int)(GRIDDRAW_EDGE_DP * pxPerDp() + 0.5f);
 	strokeRounded(s, 0, 0, w, h, radius, t > 0 ? t : 1, C_WHITE, GRIDDRAW_EDGE_ALPHA);
-	maskCorners(s, w, h, radius);
+	Tiles_roundCorners(s, radius);
 }
 
 void GridDraw_ring(SDL_Surface* dst, SDL_Rect r, int alpha, int radius) {
@@ -103,8 +103,8 @@ void GridDraw_overPremul(SDL_Surface* src, SDL_Surface* dst, int dx, int dy) {
 	}
 }
 
-// The four corner squares (the only pixels with alpha, see maskCorners) through SDL's blend, the opaque rest through
-// UI_blitOpaque (under, if any, in the same pass).
+// The four corner squares (the only pixels with alpha, see Tiles_roundCorners) through SDL's blend, the opaque rest
+// through UI_blitOpaque (under, if any, in the same pass).
 void GridDraw_blitOver(SDL_Surface* dst, SDL_Surface* surf, SDL_Surface* under, SDL_Rect r, int alpha, int radius) {
 	if (!surf || alpha <= 0) {
 		if (under)

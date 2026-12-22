@@ -294,16 +294,15 @@ static void slots_park_full_returns_old(void) {
 	assert(MenuTabs_slotTake(slots, MENU_TAB_COLLECTIONS) == &b);
 }
 
-static void slots_drop_keeps_hint(void) {
+static void slots_take_keeps_hint(void) {
 	MenuTabSlot slots[MENU_TAB_COUNT] = {{0}};
 	int a;
 	MenuTabs_slotPark(slots, MENU_TAB_HOME, &a, 5, 3, 9);
-	assert(MenuTabs_slotDrop(slots, MENU_TAB_HOME) == &a);
+	assert(MenuTabs_slotTake(slots, MENU_TAB_HOME) == &a);
 	assert(slots[MENU_TAB_HOME].root == NULL);
 	assert(slots[MENU_TAB_HOME].hint && slots[MENU_TAB_HOME].selected == 5 && slots[MENU_TAB_HOME].start == 3 &&
 		   slots[MENU_TAB_HOME].end == 9);
-	assert(MenuTabs_slotDrop(slots, MENU_TAB_HOME) == NULL); // already empty
-	assert(MenuTabs_slotTake(slots, MENU_TAB_HOME) == NULL);
+	assert(MenuTabs_slotTake(slots, MENU_TAB_HOME) == NULL); // already empty
 }
 
 static void reload_plan_all_sets_everything(void) {
@@ -486,7 +485,7 @@ int main(void) {
 	collection_row_matches_the_launched_rom();
 	slots_park_take_round_trip();
 	slots_park_full_returns_old();
-	slots_drop_keeps_hint();
+	slots_take_keeps_hint();
 	reload_plan_all_sets_everything();
 	reload_plan_pins_marks_only_home();
 	reload_plan_collections_bit();

@@ -1,12 +1,12 @@
 // Pixel and text helpers (home_draw.h), for the ARGB8888 surfaces Home's parts and the Grid's drawing (grid_draw.c)
 // compose in software (the cards, the Grid's ring and grounds): a source-over blend per pixel, alpha fills,
-// anti-aliased rounded fills and outlines, the corner mask that leaves a card's only alpha in its four corners, and
-// text drawn, cut with "..." and word-wrapped.
+// anti-aliased rounded fills and outlines, and text drawn, cut with "..." and word-wrapped.
 
 #include "home_draw.h"
 
 #include "api.h"
 #include "minimal_draw.h"
+#include "view_common.h" // textW
 
 #include <math.h>
 #include <stdio.h>
@@ -131,28 +131,6 @@ void strokeRounded(SDL_Surface* s, int x, int y, int w, int h, int r, int t, SDL
 	fillRectA(s, x + w - t, y + r, t, h - 2 * r, c, alpha);
 	if (r > 0)
 		paintCorners(s, x, y, w, h, r, (float)(r - t), c, alpha / 255.0f);
-}
-
-// Multiply the alpha of the corner squares by the rounded shape's coverage (anti-aliased corners).
-void maskCorners(SDL_Surface* s, int w, int h, int r) {
-	r = clampRadius(r, w, h);
-	if (r <= 0)
-		return;
-	int xs[2] = {0, w - r}, ys[2] = {0, h - r};
-	float cxs[2] = {(float)r, (float)(w - r)}, cys[2] = {(float)r, (float)(h - r)};
-	for (int j = 0; j < 2; j++)
-		for (int i = 0; i < 2; i++)
-			for (int py = ys[j]; py < ys[j] + r; py++) {
-				Uint32* row = (Uint32*)((Uint8*)s->pixels + py * s->pitch);
-				for (int px = xs[i]; px < xs[i] + r; px++) {
-					float dx = px + 0.5f - cxs[i], dy = py + 0.5f - cys[j];
-					float cov = clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f);
-					if (cov >= 1.0f)
-						continue;
-					Uint32 a = (Uint32)(((row[px] >> 24) & 0xFF) * cov + 0.5f);
-					row[px] = (row[px] & 0x00FFFFFFu) | (a << 24);
-				}
-			}
 }
 
 ///////////////////////////////////////

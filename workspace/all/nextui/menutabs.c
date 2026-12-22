@@ -34,8 +34,8 @@ static bool simple_mode = false;
 // Parked roots (T1-1, menutabs_model.h): L1/R1 parks the outgoing tab's stack[0] here and takes the incoming
 // one's, so a tab switch costs no card I/O. Only tabs that are NOT current have a root here (the stack owns
 // stack[0]), so every existing free of stack[0] stays correct. A slot's hint keeps its selection after the root
-// is dropped. Dropped by MenuTabs_reload (the tabs in its plan's stale_tabs, and the tabs it hid), MenuTabs_setCurrent
-// and MenuTabs_dropCached (one).
+// is dropped. Dropped by MenuTabs_reload (the tabs in its plan's stale_tabs, and the tabs it hid) and
+// MenuTabs_setCurrent.
 static MenuTabSlot slots[MENU_TAB_COUNT];
 // Content_libraryGen() when stack[0] was built, and when each library tab's root was parked: a Consoles or Games root
 // built against an older emulist or ROM index (a refresh, a delete, a Search rescan) is rebuilt instead of reused.
@@ -48,7 +48,7 @@ static bool libraryTab(MenuTabId id) {
 }
 
 static void dropSlot(MenuTabId id) {
-	Directory* root = MenuTabs_slotDrop(slots, id);
+	Directory* root = MenuTabs_slotTake(slots, id);
 	if (root)
 		Directory_free(root);
 }
@@ -131,11 +131,6 @@ void MenuTabs_setCurrent(MenuTabId id) {
 		nextGeneration(); // another tab now (a deep pinned folder opened from Home lands in Consoles): as a tab switch
 	current = id;
 	root_gen = Content_libraryGen();
-}
-
-void MenuTabs_dropCached(MenuTabId id) {
-	if (id != current) // the current tab's root is the stack's: its caller reloads it if it must
-		dropSlot(id);
 }
 
 bool MenuTabs_isVisible(MenuTabId id) {
@@ -668,10 +663,6 @@ static int status_w = 0;
 
 void MenuTabs_setStatusWidth(int ow) {
 	status_w = ow > 0 ? ow : 0;
-}
-
-int MenuTabs_statusWidth(void) {
-	return status_w;
 }
 
 int MenuTabs_topRowRight(int screen_w) {

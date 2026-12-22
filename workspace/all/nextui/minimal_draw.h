@@ -30,7 +30,6 @@ typedef struct {
 // the body isn't laid out yet. A cache lookup once the fonts are open, so a page can call it every frame.
 bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m);
 
-int MinDraw_textW(TTF_Font* f, const char* text);
 // `in` cut to max_w with "..." (GFX_truncateText's, as the game lists' cut text) (out: MIN_LINE_MAX). Empty when
 // nothing fits.
 void MinDraw_ellipsize(TTF_Font* f, const char* in, char* out, int max_w);

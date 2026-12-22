@@ -16,9 +16,6 @@ void MenuTabs_setCurrent(MenuTabId id);
 // openDirectory's stack rebuild (pathToStack) replaces the whole stack: empty it first, freeing the lists over the
 // root and parking the root (as a tab switch does) when it is the current tab's plain root. `top` is NULL after.
 void MenuTabs_releaseStack(void);
-// Something changed what a tab that isn't current lists, without a MenuTabs_reload (a new collection from Add to
-// Collection): its parked root is dropped and rebuilt on its next visit. No-op for the current tab.
-void MenuTabs_dropCached(MenuTabId id);
 bool MenuTabs_isVisible(MenuTabId id);
 // The root context menu offers `id` (Games, Consoles, Collections or Tools) as a list pushed over the current tab: the
 // tab is hidden, has something to list, and simple mode is off.
@@ -93,7 +90,6 @@ bool MenuTabs_topRowKept(void);
 // Width (px) of the hardware status group drawn on the top row's right this frame (as UI_renderMenuBarAt returned it),
 // and the right-side x limit for content placed in the top row clear of those icons.
 void MenuTabs_setStatusWidth(int ow);
-int MenuTabs_statusWidth(void);
 int MenuTabs_topRowRight(int screen_w);
 // Pushed-list top-row title toggles for `path`: console game lists follow Games > Page title > Console, other pushed
 // lists follow Top row > Tab name; counts follow Tools/Games > Page title > Count (none for pushed Consoles/Collections).
