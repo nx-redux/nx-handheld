@@ -670,8 +670,9 @@ int LEDS_getProfileOverride();
 // changes the active led profile, calls LEDS_updateLeds() implicitly if needed
 void LEDS_setProfile(int profile); // enum LightProfile
 // reapplies the current led config. This should only be necessary
-// if youre directly modifying the LightSettings structure.
-void LEDS_updateLeds(bool indicator_only);
+// if youre directly modifying the LightSettings structure. Uses the brightness the
+// active profile calls for (info brightness for charging, low battery and sleep).
+void LEDS_updateLeds(void);
 
 enum {
 	CPU_SPEED_MENU,
