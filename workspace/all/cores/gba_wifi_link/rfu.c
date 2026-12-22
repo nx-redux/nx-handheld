@@ -288,6 +288,15 @@ static u16 new_devid() {
   }
 }
 
+// Copies the payload of a SEND_DATA command, minus its header word. The game
+// picks the command length, which can be far more than the TX buffer holds.
+static void rfu_fill_tx_buf(void) {
+  u32 size = (rfu_plen - 1) * sizeof(u32);
+  if (size > sizeof(rfu_tx_buf.buf))
+    size = sizeof(rfu_tx_buf.buf);
+  memcpy(rfu_tx_buf.buf, &rfu_buf[1], size);
+}
+
 // We have received a command in full (with a potential payload), process it
 // and return the return command code (plus some payload too?).
 static s32 rfu_process_command() {
@@ -478,12 +487,12 @@ static s32 rfu_process_command() {
     if (rfu_state == RFU_STATE_HOST) {
       // Read data to be sent into the TX buffer
       rfu_tx_buf.blen = rfu_buf[0] & 0x7F;
-      memcpy(rfu_tx_buf.buf, &rfu_buf[1], (rfu_plen - 1)*sizeof(u32));
+      rfu_fill_tx_buf();
     }
     else if (rfu_state == RFU_STATE_CLIENT) {
       // Same as above, but the header encoding is funny
       rfu_tx_buf.blen = (rfu_buf[0] >> (8 + rfu_client.clnum * 5)) & 0x1F;
-      memcpy(rfu_tx_buf.buf, &rfu_buf[1], (rfu_plen - 1)*sizeof(u32));
+      rfu_fill_tx_buf();
     }
 
     /* fallthrough */

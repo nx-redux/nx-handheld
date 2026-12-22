@@ -10,11 +10,13 @@
 #define OFF_SIODATA32_L 0x120
 #define OFF_SIODATA32_H 0x122
 #define OFF_SIOCNT 0x128
+#define OFF_SIOMULTI1 0x122
+#define OFF_SIOMLT_SEND 0x12A
 
 typedef struct {
 	uint16_t client_id;
 	size_t len;
-	uint8_t buf[128];
+	uint8_t buf[8 + 255 * 2]; // the longest Advance Wars packet
 } Packet;
 
 static struct {
@@ -306,6 +308,82 @@ static void test_out_of_range_ids_dropped(void) {
 	assert(gwl_mode() == GWL_RFU);
 }
 
+static void test_rfu_long_send_data_clamped(void) {
+	rfu_host_with_client();
+	fk.nsent = 0;
+	// The header word asks for 90 bytes, the command carries 254 words of data.
+	uint32_t data[255];
+	data[0] = 90;
+	for (uint32_t i = 1; i < 255; i++)
+		data[i] = i;
+	assert(rfu_cmd(0x24, data, 255) == 0x996600A4);
+	assert(fk.nsent == 1);
+	assert(be32(fk.sent[0].buf + 8) == 90);
+	assert(fk.sent[0].buf[12] == 1);
+	assert(fk.sent[0].buf[12 + 21 * 4] == 22);
+}
+
+// The game sends one word as the cable master; returns what client 1 answered.
+static uint16_t aw_master(uint16_t word) {
+	fk.io[OFF_SIOMLT_SEND / 2] = word;
+	gwl_multi_master_send();
+	return fk.io[OFF_SIOMULTI1 / 2];
+}
+
+static void aw_master_packet(uint8_t size, int tail) {
+	aw_master(0x4f00);
+	aw_master(size);
+	for (int i = 0; i < size + tail; i++)
+		aw_master(0x1000 + i);
+}
+
+static void test_aw_packet_length_bounded(void) {
+	setup(GWL_AW2, 0);
+	gwl_reset_proto();
+	aw_master_packet(255, 2); // 258 words
+	assert(fk.nsent == 0);
+	aw_master_packet(252, 2); // 255 words, the most the count field holds
+	assert(fk.nsent == 1);
+	assert(fk.sent[0].len == 8 + 255 * 2);
+	assert(be32(fk.sent[0].buf + 4) == 0x4fff00ff);
+}
+
+static void test_aw_intersync_run_bounded(void) {
+	setup(GWL_AW1, 0);
+	gwl_reset_proto();
+	aw_master(0x5678); // sync
+	aw_master(0x8001); // first key word: intersync
+	fk.nsent = 0;
+	for (int i = 0; i < 2000; i++)
+		aw_master(0x8001);
+	aw_master(0x8000);
+	assert(fk.nsent == 0);
+	// The next run goes out as usual.
+	aw_master(0x8001);
+	aw_master(0x8002);
+	aw_master(0x8000);
+	assert(fk.nsent == 1);
+	assert(fk.sent[0].len == 8 + 2 * 2);
+	assert(be32(fk.sent[0].buf + 8) == 0x80018002);
+}
+
+static void test_aw_long_peer_packet_ends(void) {
+	setup(GWL_AW1, 0);
+	gwl_reset_proto();
+	// Queued as 255 words with the command.
+	const uint32_t maw[] = {0x4d415731, 0x4fff00fe, 0x00010002};
+	deliver(1, 8 + 254 * 2, maw, 3);
+	assert(aw_master(0x7fff) == 0x4fff);
+	assert(aw_master(0x7fff) == 1);
+	assert(aw_master(0x7fff) == 2);
+	for (int i = 0; i < 252; i++) {
+		assert(aw_master(0x7fff) == 0);
+		fk.nsent = 0;
+	}
+	assert(aw_master(0x7fff) == 0x7fff); // played once, then idle
+	assert(aw_master(0x7fff) == 0x7fff);
+}
+
 int main(void) {
 	test_rfu_init_handshake();
 	test_rfu_broadcast_cadence();
@@ -317,6 +395,10 @@ int main(void) {
 	test_rfu_bad_client_data_dropped();
 	test_rfu_short_broadcast_dropped();
 	test_out_of_range_ids_dropped();
+	test_rfu_long_send_data_clamped();
+	test_aw_packet_length_bounded();
+	test_aw_intersync_run_bounded();
+	test_aw_long_peer_packet_ends();
 	printf("gba_wifi_link tests: OK\n");
 	return 0;
 }

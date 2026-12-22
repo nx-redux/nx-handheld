@@ -7,8 +7,9 @@ https://github.com/libretro/gpsp, written by David Guillen Fandos
 <david@davidgf.net>, copyright (C) 2023 and (C) 2025. They are unchanged from
 the gpSP commit the gpSP core is pinned to (gpsp_HASH in
 workspace/tg5040/cores/Makefile) with workspace/all/cores/patches/gpsp/
-001-rfu_disconnect_fix.patch and 002-rfu_queue_size.patch applied, except that
-each includes gwl_shim.h instead of gpSP's common.h.
+001-rfu_disconnect_fix.patch, 002-rfu_queue_size.patch and
+009-link-buffer-bounds.patch applied, except that each includes gwl_shim.h
+instead of gpSP's common.h.
 
 gwl.c reproduces gpSP's netpacket glue (libretro/libretro.c) and its random
 number generator (main.c, gameplaySP copyright (C) 2006 Exophase
