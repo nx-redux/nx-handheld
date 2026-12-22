@@ -53,28 +53,6 @@ void ScrollText_reset(ScrollTextState* state, const char* text, TTF_Font* font, 
 	state->scroll_active = false;
 	state->needs_scroll = false;
 	state->clear_ground = false;
-
-	if ((state->text_width > max_width) && use_gpu) {
-		int padding = SCALE1(SCROLL_GAP);
-		int total_width = state->text_width * 2 + padding;
-		int height = TTF_FontHeight(font);
-
-		state->cached_scroll_surface = SDL_CreateRGBSurfaceWithFormat(0,
-																	  total_width, height, 32, SDL_PIXELFORMAT_ARGB8888);
-
-		if (state->cached_scroll_surface) {
-			SDL_FillRect(state->cached_scroll_surface, NULL, 0);
-
-			SDL_Color white = {255, 255, 255, 255};
-			SDL_Surface* text_surf = GFX_renderText(font, state->text, white);
-			if (text_surf) {
-				SDL_SetSurfaceBlendMode(text_surf, SDL_BLENDMODE_NONE);
-				SDL_BlitSurface(text_surf, NULL, state->cached_scroll_surface, &(SDL_Rect){0, 0, 0, 0});
-				SDL_BlitSurface(text_surf, NULL, state->cached_scroll_surface, &(SDL_Rect){state->text_width + padding, 0, 0, 0});
-				SDL_FreeSurface(text_surf);
-			}
-		}
-	}
 }
 
 void ScrollText_clear(ScrollTextState* state) {
@@ -669,6 +647,98 @@ int UI_groupLabelWidth(const char* label) {
 	return w;
 }
 
+#define SETTINGS_ROW_PADDING 8
+
+// A settings-style row: label (left) + value (right, NULL for none).
+// selected: a full-width THEME_COLOR2 pill under a label-width accent pill (the accent pill alone without a value).
+// swatch_color: if non-negative, a colour swatch square right of the value.
+static void render_settings_row(SDL_Surface* screen, ListLayout* layout,
+								const char* label, const char* value,
+								int y, bool selected, int swatch_color) {
+	int hw = screen->w;
+	TTF_Font* f = font.small;
+
+	int pill_h = layout->item_h;
+	// The label starts on the side margin (nx_edge.h NX_EDGE_DP), the pill edge 14 dp left of it, like every other
+	// list row
+	int pill_x = UI_listPillX();
+	int text_x = UI_listTextX();
+	int label_pad = text_x - pill_x;
+	int text_y = y + (pill_h - TTF_FontHeight(f)) / 2;
+
+	// The row blits the label whole and right-aligns the value, so a long
+	// label would otherwise run under the value column. Fit the label into
+	// the space to the left of the value (short labels are unchanged; a long
+	// one gets an ellipsis). See the note in emu-options/options.c.
+	int val_reserve = 0;
+	if (value) {
+		int val_w = 0;
+		GFX_measureText(font.tiny, value, &val_w, NULL);
+		val_reserve = val_w + SCALE1(SETTINGS_ROW_PADDING); // value width + gap
+		if (swatch_color >= 0)
+			val_reserve += SCALE1(FONT_TINY) + SCALE1(4);
+	}
+	// The row's pill ends as far in from the right as it starts from the left, its value ending on the side margin
+	// as the label starts on it. The label pill ends label_pad right of the text: clear of the row's end, or a gap
+	// left of the value.
+	int row_end = hw - UI_listEdgeInset();
+	int value_right = hw - text_x;
+	int label_right = value ? value_right - val_reserve : row_end;
+	int label_max_w = label_right - text_x - label_pad;
+	if (label_max_w < 0)
+		label_max_w = 0;
+	char label_buf[512];
+	GFX_truncateText(f, label, label_buf, sizeof(label_buf), label_max_w, 0);
+	label = label_buf;
+
+	// Measure label (already fitted to label_max_w above)
+	int text_w, text_h;
+	GFX_measureText(f, label, &text_w, &text_h);
+	int label_pill_width = text_w + label_pad * 2;
+
+	if (selected) {
+		// True capsules (GFX_blitPillColor: half-circle ends at the row's height, which the button art's corners only
+		// gave at whole scales)
+		if (value) {
+			SDL_Rect row_rect = {pill_x, y, row_end - pill_x, pill_h};
+			GFX_blitPillColor(ASSET_BUTTON, screen, &row_rect, THEME_COLOR2, RGB_WHITE);
+		}
+		SDL_Rect label_pill_rect = {pill_x, y, label_pill_width, pill_h};
+		GFX_blitPillColor(ASSET_BUTTON, screen, &label_pill_rect, accentPill(), RGB_WHITE);
+	}
+
+	SDL_Color text_color = UI_getListTextColor(selected);
+	SDL_Surface* label_surf = GFX_renderText(f, label, text_color);
+	if (label_surf) {
+		SDL_BlitSurface(label_surf, NULL, screen, &(SDL_Rect){text_x, text_y, 0, 0});
+		SDL_FreeSurface(label_surf);
+	}
+
+	if (!value)
+		return;
+
+	int value_x = value_right;
+	if (swatch_color >= 0) {
+		int swatch_size = SCALE1(FONT_TINY);
+		int swatch_y = y + (pill_h - swatch_size) / 2;
+		SDL_Rect border = {value_x - swatch_size, swatch_y, swatch_size, swatch_size};
+		SDL_FillRect(screen, &border, RGB_WHITE);
+		SDL_Rect inner = {border.x + 1, border.y + 1, border.w - 2, border.h - 2};
+		uint32_t col = (uint32_t)swatch_color;
+		uint32_t mapped = SDL_MapRGB(screen->format,
+									 (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF);
+		SDL_FillRect(screen, &inner, mapped);
+		value_x -= swatch_size + SCALE1(4);
+	}
+
+	SDL_Surface* val_surf = GFX_renderText(font.tiny, value, selected ? COLOR_WHITE : text_color);
+	if (val_surf) {
+		int val_text_y = y + (pill_h - TTF_FontHeight(font.tiny)) / 2;
+		SDL_BlitSurface(val_surf, NULL, screen, &(SDL_Rect){value_x - val_surf->w, val_text_y, 0, 0});
+		SDL_FreeSurface(val_surf);
+	}
+}
+
 void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 							 UISettingsItem* items, int count,
 							 int selected, int* scroll,
@@ -763,7 +833,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 			display_ptr = display_val;
 		}
 
-		UI_renderSettingsRow(screen, layout, item->label, display_ptr, item_y, sel, item->swatch);
+		render_settings_row(screen, layout, item->label, display_ptr, item_y, sel, item->swatch);
 	}
 
 	// Scroll fades over the first and last rows
@@ -842,158 +912,35 @@ void UI_renderSettingsPage(SDL_Surface* screen, ListLayout* layout,
 }
 
 // ============================================
-// Settings Row Rendering
-// ============================================
-
-#define SETTINGS_ROW_PADDING 8
-
-int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
-						 const char* label, const char* value,
-						 int y, bool selected, int swatch_color) {
-	int hw = screen->w;
-	TTF_Font* f = font.small;
-
-	int pill_h = layout->item_h;
-	// The label starts on the side margin (nx_edge.h NX_EDGE_DP), the pill edge 14 dp left of it, like every other
-	// list row
-	int pill_x = UI_listPillX();
-	int text_x = UI_listTextX();
-	int label_pad = text_x - pill_x;
-	int text_y = y + (pill_h - TTF_FontHeight(f)) / 2;
-
-	// The row blits the label whole and right-aligns the value, so a long
-	// label would otherwise run under the value column. Fit the label into
-	// the space to the left of the value (short labels are unchanged; a long
-	// one gets an ellipsis). See the note in emu-options/options.c.
-	int val_reserve = 0;
-	if (value) {
-		int val_w = 0;
-		GFX_measureText(font.tiny, value, &val_w, NULL);
-		val_reserve = val_w + SCALE1(SETTINGS_ROW_PADDING); // value width + gap
-		if (swatch_color >= 0)
-			val_reserve += SCALE1(FONT_TINY) + SCALE1(4);
-	}
-	// The row's pill ends as far in from the right as it starts from the left, its value ending on the side margin
-	// as the label starts on it. The label pill ends label_pad right of the text: clear of the row's end, or a gap
-	// left of the value.
-	int row_end = hw - UI_listEdgeInset();
-	int value_right = hw - text_x;
-	int label_right = value ? value_right - val_reserve : row_end;
-	int label_max_w = label_right - text_x - label_pad;
-	if (label_max_w < 0)
-		label_max_w = 0;
-	char label_buf[512];
-	GFX_truncateText(f, label, label_buf, sizeof(label_buf), label_max_w, 0);
-	label = label_buf;
-
-	// Measure label (already fitted to label_max_w above)
-	int text_w, text_h;
-	GFX_measureText(f, label, &text_w, &text_h);
-	int label_pill_width = text_w + label_pad * 2;
-
-	if (selected) {
-		SDL_Color selected_text_color = UI_getListTextColor(1);
-
-		if (value) {
-			// 2-layer: full-width THEME_COLOR2 + label-width accent, both true capsules (GFX_blitPillColor: half-circle
-			// ends at the row's height, which the button art's corners only gave at whole scales)
-			int row_width = row_end - pill_x;
-			SDL_Rect row_rect = {pill_x, y, row_width, pill_h};
-			GFX_blitPillColor(ASSET_BUTTON, screen, &row_rect, THEME_COLOR2, RGB_WHITE);
-
-			SDL_Rect label_pill_rect = {pill_x, y, label_pill_width, pill_h};
-			GFX_blitPillColor(ASSET_BUTTON, screen, &label_pill_rect, accentPill(), RGB_WHITE);
-
-			// Label text
-			SDL_Surface* label_surf = GFX_renderText(f, label, selected_text_color);
-			if (label_surf) {
-				SDL_BlitSurface(label_surf, NULL, screen, &(SDL_Rect){text_x, text_y, 0, 0});
-				SDL_FreeSurface(label_surf);
-			}
-
-			// Value with arrows, right-aligned, white text
-			int value_x = value_right;
-			int val_text_y = y + (pill_h - TTF_FontHeight(font.tiny)) / 2;
-
-			// Color swatch
-			if (swatch_color >= 0) {
-				int swatch_size = SCALE1(FONT_TINY);
-				int swatch_y = y + (pill_h - swatch_size) / 2;
-				SDL_Rect border = {value_x - swatch_size, swatch_y, swatch_size, swatch_size};
-				SDL_FillRect(screen, &border, RGB_WHITE);
-				SDL_Rect inner = {border.x + 1, border.y + 1, border.w - 2, border.h - 2};
-				uint32_t col = (uint32_t)swatch_color;
-				uint32_t mapped = SDL_MapRGB(screen->format,
-											 (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF);
-				SDL_FillRect(screen, &inner, mapped);
-				value_x -= swatch_size + SCALE1(4);
-			}
-
-			SDL_Surface* val_surf = GFX_renderText(font.tiny, value, COLOR_WHITE);
-			if (val_surf) {
-				value_x -= val_surf->w;
-				SDL_BlitSurface(val_surf, NULL, screen, &(SDL_Rect){value_x, val_text_y, 0, 0});
-				SDL_FreeSurface(val_surf);
-			}
-			return value_x;
-		} else {
-			// Single label rect only
-			SDL_Rect label_pill_rect = {pill_x, y, label_pill_width, pill_h};
-			GFX_blitPillColor(ASSET_BUTTON, screen, &label_pill_rect, accentPill(), RGB_WHITE);
-
-			SDL_Surface* label_surf = GFX_renderText(f, label, selected_text_color);
-			if (label_surf) {
-				SDL_BlitSurface(label_surf, NULL, screen, &(SDL_Rect){text_x, text_y, 0, 0});
-				SDL_FreeSurface(label_surf);
-			}
-			return text_x;
-		}
-	} else {
-		// Unselected: no background
-		SDL_Color text_color = UI_getListTextColor(0);
-
-		SDL_Surface* label_surf = GFX_renderText(f, label, text_color);
-		if (label_surf) {
-			SDL_BlitSurface(label_surf, NULL, screen, &(SDL_Rect){text_x, text_y, 0, 0});
-			SDL_FreeSurface(label_surf);
-		}
-
-		if (value) {
-			int value_x = value_right;
-			int val_text_y = y + (pill_h - TTF_FontHeight(font.tiny)) / 2;
-
-			// Color swatch
-			if (swatch_color >= 0) {
-				int swatch_size = SCALE1(FONT_TINY);
-				int swatch_y = y + (pill_h - swatch_size) / 2;
-				SDL_Rect border = {value_x - swatch_size, swatch_y, swatch_size, swatch_size};
-				SDL_FillRect(screen, &border, RGB_WHITE);
-				SDL_Rect inner = {border.x + 1, border.y + 1, border.w - 2, border.h - 2};
-				uint32_t col = (uint32_t)swatch_color;
-				uint32_t mapped = SDL_MapRGB(screen->format,
-											 (col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF);
-				SDL_FillRect(screen, &inner, mapped);
-				value_x -= swatch_size + SCALE1(4);
-			}
-
-			SDL_Surface* val_surf = GFX_renderText(font.tiny, value, text_color);
-			if (val_surf) {
-				value_x -= val_surf->w;
-				SDL_BlitSurface(val_surf, NULL, screen, &(SDL_Rect){value_x, val_text_y, 0, 0});
-				SDL_FreeSurface(val_surf);
-			}
-			return value_x;
-		}
-		return text_x;
-	}
-}
-
-// ============================================
 // GPU Scroll Without Background
 // ============================================
 
+// The title drawn twice with the scroll gap between, so a window sliding over it wraps seamlessly.
+static SDL_Surface* build_scroll_strip(const ScrollTextState* state, TTF_Font* font) {
+	int padding = SCALE1(SCROLL_GAP);
+	SDL_Surface* strip = SDL_CreateRGBSurfaceWithFormat(0, state->text_width * 2 + padding, TTF_FontHeight(font), 32,
+														SDL_PIXELFORMAT_ARGB8888);
+	if (!strip)
+		return NULL;
+	SDL_FillRect(strip, NULL, 0);
+
+	SDL_Color white = {255, 255, 255, 255};
+	SDL_Surface* text_surf = GFX_renderText(font, state->text, white);
+	if (text_surf) {
+		SDL_SetSurfaceBlendMode(text_surf, SDL_BLENDMODE_NONE);
+		SDL_BlitSurface(text_surf, NULL, strip, &(SDL_Rect){0, 0, 0, 0});
+		SDL_BlitSurface(text_surf, NULL, strip, &(SDL_Rect){state->text_width + padding, 0, 0, 0});
+		SDL_FreeSurface(text_surf);
+	}
+	return strip;
+}
+
 void ScrollText_renderGPU_NoBg(ScrollTextState* state, TTF_Font* font,
 							   SDL_Color color, int x, int y) {
+	// Built here, not in ScrollText_reset: list marquees scroll through GFX_scrollTextTexture and never read it
+	if (font && state->text[0] && state->needs_scroll && state->use_gpu_scroll && !state->cached_scroll_surface)
+		state->cached_scroll_surface = build_scroll_strip(state, font);
+
 	if (!state->text[0] || !state->needs_scroll || !state->cached_scroll_surface) {
 		PLAT_clearLayers(LAYER_SCROLLTEXT);
 		return;

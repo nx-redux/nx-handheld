@@ -17,6 +17,8 @@ cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -
 /tmp/nx_test_cfg_sync
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_text_wrap test_text_wrap.c
 /tmp/nx_test_text_wrap
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_text_shape ../text_shape.c test_text_shape.c
+/tmp/nx_test_text_shape
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_title_fit test_title_fit.c
 /tmp/nx_test_title_fit
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_layout test_list_layout.c
