@@ -981,16 +981,7 @@ void PLAT_initTimezones() {
 		if (!token)
 			continue;
 
-		// Check for duplicates before adding
-		int duplicate = 0;
-		for (int i = 0; i < cached_tz_count; i++) {
-			if (strcmp(cached_timezones[i], token) == 0) {
-				duplicate = 1;
-				break;
-			}
-		}
-
-		if (!duplicate && cached_tz_count < MAX_TIMEZONES) {
+		if (cached_tz_count < MAX_TIMEZONES) {
 			strncpy(cached_timezones[cached_tz_count], token, MAX_TZ_LENGTH - 1);
 			cached_timezones[cached_tz_count][MAX_TZ_LENGTH - 1] = '\0'; // Ensure null-termination
 			cached_tz_count++;
@@ -1001,6 +992,17 @@ void PLAT_initTimezones() {
 
 	// Sort the list alphabetically
 	qsort(cached_timezones, cached_tz_count, MAX_TZ_LENGTH, compare_timezones);
+
+	// Duplicates stand next to each other now
+	int unique = 0;
+	for (int i = 0; i < cached_tz_count; i++) {
+		if (unique > 0 && strcmp(cached_timezones[unique - 1], cached_timezones[i]) == 0)
+			continue;
+		if (unique != i)
+			memcpy(cached_timezones[unique], cached_timezones[i], MAX_TZ_LENGTH);
+		unique++;
+	}
+	cached_tz_count = unique;
 }
 
 void PLAT_getTimezones(char timezones[MAX_TIMEZONES][MAX_TZ_LENGTH], int* tz_count) {

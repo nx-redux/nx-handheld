@@ -11,7 +11,6 @@
 #include "playlist_m3u.h"
 #include "playlist.h"
 #include "ui_keyboard.h"
-#include "display_helper.h"
 #include "ui_confirmdialog.h"
 #include "ui_playlist.h"
 #include "ui_listview.h"
@@ -67,16 +66,10 @@ static void show_toast(const char* msg) {
 }
 
 // New Playlist via the on-screen keyboard (Y anywhere, A on the empty list).
-// May swap *screen_p on TG5050 display recovery.
-static void create_playlist(SDL_Surface** screen_p) {
+static void create_playlist(void) {
 	char* name = UIKeyboard_open("Playlist name");
 	PAD_poll();
 	PAD_reset();
-	{
-		SDL_Surface* ns = DisplayHelper_getReinitScreen();
-		if (ns)
-			*screen_p = ns;
-	}
 	if (name && name[0]) {
 		if (strchr(name, '/')) {
 			show_toast("Invalid name"); // '/' can't be a filename component
@@ -91,7 +84,7 @@ static void create_playlist(SDL_Surface** screen_p) {
 }
 
 // Rename the selected playlist via the on-screen keyboard.
-static void rename_playlist(SDL_Surface** screen_p, int idx) {
+static void rename_playlist(int idx) {
 	if (idx < 0 || idx >= playlist_count)
 		return;
 	char prompt[300];
@@ -99,11 +92,6 @@ static void rename_playlist(SDL_Surface** screen_p, int idx) {
 	char* name = UIKeyboard_open(prompt);
 	PAD_poll();
 	PAD_reset();
-	{
-		SDL_Surface* ns = DisplayHelper_getReinitScreen();
-		if (ns)
-			*screen_p = ns;
-	}
 	if (name && name[0]) {
 		if (strchr(name, '/')) {
 			show_toast("Invalid name");
@@ -224,7 +212,7 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 		if (global.context_id > 0) {
 			switch (global.context_id) {
 			case PLAYLIST_CTX_RENAME:
-				rename_playlist(&screen, PlaylistList_view()->selected);
+				rename_playlist(PlaylistList_view()->selected);
 				break;
 			case PLAYLIST_CTX_DELETE: {
 				int idx = PlaylistList_view()->selected;
@@ -284,13 +272,14 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 				break;
 			case LISTVIEW_BACK:
 				GFX_clearLayers(LAYER_SCROLLTEXT);
+				UI_clearToast(); // the Library page never draws one, so it wouldn't take it off
 				return MODULE_EXIT_TO_MENU;
 			case LISTVIEW_BUTTON:
 				if (act.btn == BTN_Y ||
 					(act.btn == BTN_A && playlist_count == 0)) {
 					// New Playlist: Y anywhere, or A from the empty state
 					// (its hint advertises A/NEW; act.index is -1 there).
-					create_playlist(&screen);
+					create_playlist();
 					dirty = 1;
 				}
 				break;
@@ -308,18 +297,12 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 				if (act.index >= 0 && act.index < detail_track_count) {
 					// Play the playlist starting from selected track
 					GFX_clearLayers(LAYER_SCROLLTEXT);
+					UI_clearToast(); // this page's toast isn't drawn (nor taken off) by the player
 					PlayerModule_setResumePlaylistPath(playlists[current_playlist_index].path);
 					ModuleExitReason reason = PlayerModule_runWithPlaylist(screen, detail_tracks, detail_track_count, act.index);
 					PlayerModule_setResumePlaylistPath(NULL);
 					if (reason == MODULE_EXIT_QUIT)
 						return MODULE_EXIT_QUIT;
-					// TG5050: a keyboard inside playback may have triggered
-					// display recovery — pick up the new screen surface
-					{
-						SDL_Surface* ns = DisplayHelper_getReinitScreen();
-						if (ns)
-							screen = ns;
-					}
 					// On return, refresh and go back to detail
 					refresh_detail();
 					if (v->selected >= detail_track_count)
@@ -342,6 +325,8 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 
 		// Power management
 		ModuleCommon_PWR_update(&dirty, &show_setting);
+
+		UI_tickToast(playlist_toast_message, playlist_toast_time, &dirty);
 
 		// Render. The busy checks keep the dirty-flag loop redrawing while
 		// the active view's pill glides or its marquee needs a main-surface
@@ -367,8 +352,6 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 
 			GFX_flip(screen);
 			dirty = 0;
-
-			UI_tickToast(playlist_toast_message, playlist_toast_time, &dirty);
 		} else {
 			// Idle marquee tick for the active list view (activate-after-
 			// delay + steady GPU scroll happen here, not via dirty).

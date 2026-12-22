@@ -35,6 +35,7 @@ static ScrollTextState podcast_playing_title_scroll = {0};
 // Podcast artwork state
 static SDL_Surface* podcast_artwork = NULL;
 static char podcast_artwork_url[512] = {0};
+static bool podcast_artwork_pending = false; // the playing page waits for the download worker
 
 // Podcast progress GPU state
 static int progress_bar_x = 0, progress_bar_y = 0;
@@ -130,14 +131,16 @@ static void* artwork_fetch_thread(void* arg) {
 
 // Request an async download of `url` → `cache_path`. Returns immediately; the
 // file appears when done. No-op if a download is already running or the URL
-// previously failed (so we never re-hammer a dead URL every frame).
-static void artwork_request_async(const char* url, const char* cache_path) {
+// previously failed (so we never re-hammer a dead URL every frame). Returns
+// whether the worker is running, for this image or another.
+static bool artwork_request_async(const char* url, const char* cache_path) {
 	if (!url || !url[0] || !cache_path || !cache_path[0])
-		return;
+		return false;
 	pthread_mutex_lock(&artwork_mutex);
 	if (artwork_thread_active || artwork_url_failed(url)) {
+		bool active = artwork_thread_active;
 		pthread_mutex_unlock(&artwork_mutex);
-		return;
+		return active;
 	}
 	snprintf(artwork_req_url, sizeof(artwork_req_url), "%s", url);
 	snprintf(artwork_req_path, sizeof(artwork_req_path), "%s", cache_path);
@@ -146,17 +149,23 @@ static void artwork_request_async(const char* url, const char* cache_path) {
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 	if (pthread_create(&artwork_thread, &attr, artwork_fetch_thread, NULL) == 0)
 		artwork_thread_active = true;
+	bool started = artwork_thread_active;
 	pthread_attr_destroy(&attr);
 	pthread_mutex_unlock(&artwork_mutex);
+	return started;
 }
 
-bool UIPodcast_artworkBusy(void) {
-	return artwork_thread_active;
+bool UIPodcast_artworkLanded(void) {
+	if (!podcast_artwork_pending || artwork_thread_active)
+		return false;
+	podcast_artwork_pending = false;
+	return true;
 }
 
 // Fetch podcast artwork from URL (cached in podcast folder)
 // feed_id: the podcast's feed_id for storing artwork in its folder
 static void podcast_fetch_artwork(const char* artwork_url, const char* feed_id) {
+	podcast_artwork_pending = false;
 	if (!artwork_url || !artwork_url[0] || !feed_id || !feed_id[0])
 		return;
 
@@ -178,6 +187,11 @@ static void podcast_fetch_artwork(const char* artwork_url, const char* feed_id) 
 
 	char cache_path[768];
 	snprintf(cache_path, sizeof(cache_path), "%s/artwork.jpg", feed_dir);
+
+	// Read before the file is opened: a download still running then may have left it half written
+	pthread_mutex_lock(&artwork_mutex);
+	bool downloading = artwork_thread_active;
+	pthread_mutex_unlock(&artwork_mutex);
 
 	// Try the disk cache (fast, synchronous)
 	FILE* f = fopen(cache_path, "rb");
@@ -206,11 +220,16 @@ static void podcast_fetch_artwork(const char* artwork_url, const char* feed_id) 
 		}
 		// Cached file is corrupt/incomplete — delete it so we re-fetch
 		remove(cache_path);
+		// Unless it is what this URL just gave us: the next download would be no better
+		pthread_mutex_lock(&artwork_mutex);
+		if (!downloading && strcmp(artwork_req_url, artwork_url) == 0)
+			artwork_mark_failed(artwork_url);
+		pthread_mutex_unlock(&artwork_mutex);
 	}
 
 	// Not cached — download in the background (off the render thread). The disk
-	// path above will pick it up on a later frame once the worker finishes.
-	artwork_request_async(artwork_url, cache_path);
+	// path above picks it up on the redraw UIPodcast_artworkLanded asks for.
+	podcast_artwork_pending = artwork_request_async(artwork_url, cache_path);
 }
 
 // Clear podcast artwork (call when leaving playing screen)
@@ -220,6 +239,7 @@ void Podcast_clearArtwork(void) {
 		podcast_artwork = NULL;
 	}
 	podcast_artwork_url[0] = '\0';
+	podcast_artwork_pending = false;
 	memset(&podcast_playing_title_scroll, 0, sizeof(podcast_playing_title_scroll));
 	PodcastProgress_clear(); // Clear GPU progress layer
 }
@@ -349,6 +369,14 @@ bool Podcast_loadPendingThumbnails(void) {
 	if (sub_count == 0)
 		return false;
 
+	// Called every frame, and a feed without artwork stays unloaded: look for
+	// newly saved files a few times a second, not sixty
+	static uint32_t last_miss = 0;
+	uint32_t now = SDL_GetTicks();
+	if (last_miss && now - last_miss < 250)
+		return false;
+	last_miss = 0;
+
 	PodcastFeed* feeds = Podcast_getSubscriptions(NULL);
 	int thumb_size = SCALE1(PILL_SIZE) * 3 / 2 - SCALE1(4) * 2;
 
@@ -356,6 +384,7 @@ bool Podcast_loadPendingThumbnails(void) {
 		if (subscription_thumb_load_one(feeds[i].feed_id, thumb_size))
 			return true;
 	}
+	last_miss = now;
 	return false;
 }
 
@@ -1594,8 +1623,8 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 
 	// Episode counter "01 / 67" (like track counter in music player)
 	// Show position among downloaded episodes, not total episodes
-	int downloaded_total = Podcast_countDownloadedEpisodes(feed_index);
-	int downloaded_idx = Podcast_getDownloadedEpisodeIndex(feed_index, episode_index);
+	int downloaded_total = 0;
+	int downloaded_idx = Podcast_getDownloadedPosition(feed_index, episode_index, &downloaded_total);
 	char ep_counter[32];
 	if (downloaded_idx >= 0 && downloaded_total > 0) {
 		snprintf(ep_counter, sizeof(ep_counter), "%02d / %02d", downloaded_idx + 1, downloaded_total);

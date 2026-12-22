@@ -165,7 +165,7 @@ per-device offset/byte table lives in the script, the test
 Pro S needs one `csel` condition flip; Brick, Smart Pro and Brick Pro need
 four edits (two branch retargets, one ignored path, one constant) — the Brick
 Pro one keeps Home → cancel. `MinUI.pak/launch.sh` reads
-`nextval.elf buttonlayout` before starting the daemon and runs the `.xbox`
+the `buttonlayout` setting before starting the daemon and runs the `.xbox`
 copy when it is 1; the setting therefore applies at the next boot. Regenerate
 the four variants whenever a stock daemon is replaced.
 

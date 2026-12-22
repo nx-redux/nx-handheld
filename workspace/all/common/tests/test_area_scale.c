@@ -50,6 +50,17 @@ static void fractional(void) {
 	assert(near8(R(dst[0]), 30) && near8(R(dst[1]), 150) && A(dst[0]) == 255 && A(dst[1]) == 255);
 }
 
+// the same downwards: the source row two output rows share counts in both, and growing repeats a row
+static void shared_rows(void) {
+	uint32_t src[3] = {ARGB(255, 0, 0, 0), ARGB(255, 90, 0, 0), ARGB(255, 180, 0, 0)};
+	uint32_t dst[6];
+	assert(AreaScale_argb(src, 1, 3, 1, dst, 1, 2, 1) == 0);
+	assert(near8(R(dst[0]), 30) && near8(R(dst[1]), 150) && A(dst[0]) == 255 && A(dst[1]) == 255);
+	assert(AreaScale_argb(src, 1, 3, 1, dst, 1, 6, 1) == 0);
+	for (int i = 0; i < 6; i++)
+		assert(dst[i] == src[i / 2]);
+}
+
 // growing and padded pitches stay in bounds; bad sizes are refused
 static void growing_and_pitch(void) {
 	uint32_t src[6] = {ARGB(255, 100, 0, 0), ARGB(255, 200, 0, 0), 0xDEADBEEF, 0, 0, 0};
@@ -197,6 +208,7 @@ int main(int argc, char** argv) {
 	halving();
 	no_dark_fringe();
 	fractional();
+	shared_rows();
 	growing_and_pitch();
 	bilinear_matches_old();
 	printf("test_area_scale: all passed\n");

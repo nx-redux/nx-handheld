@@ -20,6 +20,7 @@ void Browser_freeEntries(BrowserContext* ctx) {
 		ctx->entries = NULL;
 	}
 	ctx->entry_count = 0;
+	ctx->has_audio = false;
 }
 
 // Compare function for sorting entries (directories first, then alphabetical)
@@ -259,6 +260,10 @@ static bool has_audio_recursive(const char* path, int depth) {
 	return false;
 }
 
-bool Browser_hasAudioRecursive(const char* path) {
-	return has_audio_recursive(path, 0);
+// Asked on every redraw. Only a find is kept, until the next load: an empty
+// folder is looked through again, so files copied in meanwhile show up.
+bool Browser_hasAudio(BrowserContext* ctx) {
+	if (!ctx->has_audio)
+		ctx->has_audio = has_audio_recursive(ctx->current_path, 0);
+	return ctx->has_audio;
 }

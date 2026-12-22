@@ -68,7 +68,13 @@ export LD_LIBRARY_PATH=$SYSTEM_PATH/lib:$SHARED_SYSTEM_PATH/lib:/usr/trimui/lib:
 export PATH=$SYSTEM_PATH/bin:$SHARED_SYSTEM_PATH/bin:$PATH
 
 
-echo before leds `cat /proc/uptime` >> /tmp/nextui_boottime
+# Appends "<label> <uptime>" to the boot log. read, not cat: no fork.
+boot_stamp() {
+	IFS= read -r up < /proc/uptime
+	echo "$1 $up" >> /tmp/nextui_boottime
+}
+
+boot_stamp "before leds"
 
 # leds_off
 echo 0 > /sys/class/led_anim/max_scale
@@ -167,13 +173,45 @@ if ! grep -q " $OSD_DST " /proc/mounts; then
 	fi
 fi # end osd overlay mount
 
+# The boot-time settings, read in one pass with the shell's own read loop: each
+# nextval.elf | sed pair costs ~60 ms. Must give what nextval.elf prints: 0 for
+# a missing or empty key; of a repeated key, the first line for the radios and
+# the last one for the rest (config.c).
+nx_read_boot_settings() {
+	buttonlayout=0
+	sshonboot=0
+	wifion=
+	bluetoothon=
+	[ -f "$SHARED_USERDATA_PATH/minuisettings.txt" ] && while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+		buttonlayout=[0-9]*)
+			val="${line#*=}"
+			if [ "${val%%[!0-9]*}" -eq 1 ]; then buttonlayout=1; else buttonlayout=0; fi
+			;;
+		wifi=[0-9]* | bluetooth=[0-9]* | sshOnBoot=[0-9]*)
+			val="${line#*=}"
+			if [ "${val%%[!0-9]*}" -eq 0 ]; then val=0; else val=1; fi
+			case "$line" in
+			wifi=*) wifion="${wifion:-$val}" ;;
+			bluetooth=*) bluetoothon="${bluetoothon:-$val}" ;;
+			*) sshonboot="$val" ;;
+			esac
+			;;
+		esac
+	done < "$SHARED_USERDATA_PATH/minuisettings.txt"
+	wifion="${wifion:-0}"
+	bluetoothon="${bluetoothon:-0}"
+}
+# nextval writes the file when there is none: the OSD's radio toggles save only into an existing one
+[ -f "$SHARED_USERDATA_PATH/minuisettings.txt" ] || nextval.elf wifi > /dev/null
+nx_read_boot_settings
+
 # Start OSD overlay daemon (system-wide quick menu). Settings > System >
 # Button layout = Xbox needs the daemon's OK/cancel buttons swapped; that is
 # a separately patched copy (scripts/patch-osdd-layout.sh), picked here at
 # boot — the setting applies after a restart, like everywhere else.
 OSDD=trimui_osdd
-if [ "$(nextval.elf buttonlayout | sed -n 's/.*"buttonlayout": \([0-9]*\).*/\1/p')" = "1" ] \
-	&& [ -x "$OSD_DST/trimui_osdd.xbox" ]; then
+if [ "$buttonlayout" = "1" ] && [ -x "$OSD_DST/trimui_osdd.xbox" ]; then
 	OSDD=trimui_osdd.xbox
 fi
 if [ -x "$OSD_DST/$OSDD" ]; then
@@ -235,17 +273,15 @@ rm -f "$BOOT_DONE_MARKER"
 BOOT_JOBS=""
 
 # wifi handling
-wifion=$(nextval.elf wifi | sed -n 's/.*"wifi": \([0-9]*\).*/\1/p')
 cp -f $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh
 if [ "$wifion" -eq 1 ]; then
 	/etc/wifi/wifi_init.sh start > /dev/null 2>&1 &
 	BOOT_JOBS="$BOOT_JOBS $!"
 fi
-echo after wifi `cat /proc/uptime` >> /tmp/nextui_boottime
+boot_stamp "after wifi"
 
 # BT handling — always start bluetoothd so bluetoothctl commands never hang.
 # If BT is off, the adapter gets powered off but the daemon stays alive.
-bluetoothon=$(nextval.elf bluetooth | sed -n 's/.*"bluetooth": \([0-9]*\).*/\1/p')
 cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
 # Power the adapter off only after bt_init.sh start has finished. It used to
 # be a detached "sleep 5; power off": the start script spends ~7 s loading the
@@ -259,10 +295,9 @@ cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
 	fi
 ) > /dev/null 2>&1 &
 BOOT_JOBS="$BOOT_JOBS $!"
-echo after bluetooth `cat /proc/uptime` >> /tmp/nextui_boottime
+boot_stamp "after bluetooth"
 
 # SSH handling - developer setting
-sshonboot=$(nextval.elf sshOnBoot | sed -n 's/.*"sshOnBoot": \([0-9]*\).*/\1/p')
 if [ "$sshonboot" -eq 1 ]; then
 	/etc/init.d/S50sshd start > /dev/null 2>&1 &
 	BOOT_JOBS="$BOOT_JOBS $!"
@@ -283,9 +318,9 @@ fi
 
 AUTO_PATH=$USERDATA_PATH/auto.sh
 if [ -f "$AUTO_PATH" ]; then
-	echo before auto.sh `cat /proc/uptime` >> /tmp/nextui_boottime
+	boot_stamp "before auto.sh"
 	"$AUTO_PATH"
-	echo after auto.sh `cat /proc/uptime` >> /tmp/nextui_boottime
+	boot_stamp "after auto.sh"
 fi
 
 cd $(dirname "$0")

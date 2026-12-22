@@ -53,7 +53,6 @@
 #include "opts_rows.h"
 #include "settings_menu.h"		 // the Settings app's rows and page engine (../settings)
 #include "settings_rows_model.h" // the description rules (SR_descRedundant, SR_descFirstSentence)
-#include "display_helper.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"
@@ -113,11 +112,6 @@ static void run_pages(SettingsPage* root, const char* back, const char* quit_pro
 			dirty = true;
 		if (quit || (stop && *stop))
 			done = true;
-		SDL_Surface* ns = DisplayHelper_getReinitScreen(); // tg5050: a modal may have re-created the display
-		if (ns) {
-			screen = ns;
-			dirty = true;
-		}
 		PWR_update(&dirty, &show_setting, NULL, NULL);
 		if (UI_statusBarChanged())
 			dirty = true;

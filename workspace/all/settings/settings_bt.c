@@ -36,10 +36,13 @@ static const char* on_off_labels[] = {"Off", "On"};
 // Scanner thread state
 // ============================================
 
-static pthread_t bt_scanner_thread;
-static volatile int bt_scanner_running = 0;
+// One scanner thread at most. A page re-opened while the thread is still busy
+// with the last visit leaves it running: it ends that visit, then serves this one.
+static pthread_mutex_t bt_scanner_mtx = PTHREAD_MUTEX_INITIALIZER;
+static int bt_scanner_alive = 0;  // under bt_scanner_mtx
+static int bt_visit_count = 0;	  // UI thread only
+static volatile int bt_visit = 0; // the open page's visit, 0 while it is closed; written under bt_scanner_mtx
 static volatile int bt_needs_refresh = 0;
-static int bt_scanner_started = 0;
 static SettingsPage* bt_page_ref = NULL;
 
 // ============================================
@@ -351,19 +354,19 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 // Scanner Thread
 // ============================================
 
-// Interruptible sleep: returns early if bt_scanner_running becomes 0 or bt_needs_refresh is set
+// Interruptible sleep: returns early if bt_visit becomes 0 or bt_needs_refresh is set
 static void bt_sleep(int seconds) {
-	settings_scanner_sleep(seconds, &bt_scanner_running, &bt_needs_refresh);
+	settings_scanner_sleep(seconds, &bt_visit, &bt_needs_refresh);
 }
 
 static BtDeviceInfo device_info_pool[BT_MAX_ITEMS];
 static int device_info_count = 0;
 
-static void* bt_scanner(void* arg) {
-	SettingsPage* page = (SettingsPage*)arg;
+// Scans until the visit ends
+static void bt_scan_visit(SettingsPage* page, int visit) {
 	int discovery_started = 0;
 
-	while (bt_scanner_running) {
+	while (bt_visit == visit) {
 		bt_needs_refresh = 0;
 		if (!BT_enabled()) {
 			// BT disabled - clear dynamic items
@@ -384,13 +387,19 @@ static void* bt_scanner(void* arg) {
 			discovery_started = 1;
 		}
 
-		// Get paired devices
+		// Get discovered devices (the paired ones among them are skipped below)
+		struct BT_device available[64];
+		int avail_count = BT_availableDevices(available, 64);
+
+		// Get paired devices. Listed after the discovered ones, so a device
+		// paired in between is not shown as available.
 		struct BT_devicePaired paired[32];
 		int paired_count = BT_pairedDevices(paired, 32);
-
-		// Get available (unpaired) devices
-		struct BT_device available[32];
-		int avail_count = BT_availableDevices(available, 32);
+		if (paired_count < 0) {
+			// Without it the paired devices would be offered for pairing: keep the rows as they are
+			bt_sleep(2);
+			continue;
+		}
 
 		// Save selected addr for restoration
 		char selected_addr[18] = "";
@@ -437,10 +446,12 @@ static void* bt_scanner(void* arg) {
 
 		// Available (unpaired) devices
 		for (int i = 0; i < avail_count && item_idx < page->max_items && device_info_count < BT_MAX_ITEMS; i++) {
-			// Skip if already in paired list
+			// Skip paired devices (by address or by name, since some devices
+			// like 8BitDo use different MACs for classic BT vs BLE)
 			int already_paired = 0;
 			for (int j = 0; j < paired_count; j++) {
-				if (strcmp(paired[j].remote_addr, available[i].addr) == 0) {
+				if (strcmp(paired[j].remote_addr, available[i].addr) == 0 ||
+					(available[i].name[0] && strcmp(paired[j].remote_name, available[i].name) == 0)) {
 					already_paired = 1;
 					break;
 				}
@@ -488,7 +499,38 @@ static void* bt_scanner(void* arg) {
 	// The scan outlives the page otherwise, and the next visit starts another
 	if (discovery_started)
 		BT_discovery(0);
-	return NULL;
+}
+
+static void* bt_scanner(void* arg) {
+	for (;;) {
+		pthread_mutex_lock(&bt_scanner_mtx);
+		int visit = bt_visit;
+		if (!visit)
+			bt_scanner_alive = 0;
+		pthread_mutex_unlock(&bt_scanner_mtx);
+		if (!visit)
+			return NULL;
+		bt_scan_visit((SettingsPage*)arg, visit);
+	}
+}
+
+static void bt_open_visit(SettingsPage* page) {
+	pthread_mutex_lock(&bt_scanner_mtx);
+	bt_visit = ++bt_visit_count;
+	if (!bt_scanner_alive) {
+		pthread_t t;
+		if (pthread_create(&t, NULL, bt_scanner, page) == 0) {
+			pthread_detach(t);
+			bt_scanner_alive = 1;
+		}
+	}
+	pthread_mutex_unlock(&bt_scanner_mtx);
+}
+
+static void bt_close_visit(void) {
+	pthread_mutex_lock(&bt_scanner_mtx);
+	bt_visit = 0;
+	pthread_mutex_unlock(&bt_scanner_mtx);
 }
 
 // ============================================
@@ -498,26 +540,18 @@ static void* bt_scanner(void* arg) {
 static void bt_on_show(SettingsPage* page) {
 	BT_init();
 
-	// Join previous scanner if it was started
-	if (bt_scanner_started) {
-		pthread_join(bt_scanner_thread, NULL);
-		bt_scanner_started = 0;
-	}
-
 	// Sync static items
 	settings_item_sync(&page->items[BT_IDX_TOGGLE]);
 	settings_item_sync(&page->items[BT_IDX_DIAG]);
 
-	// Start scanner thread
 	bt_page_ref = page;
-	bt_scanner_running = 1;
-	bt_scanner_started = 1;
-	pthread_create(&bt_scanner_thread, NULL, bt_scanner, page);
+	bt_needs_refresh = 1; // ends the last visit's sleep if it is still in one
+	bt_open_visit(page);
 }
 
 static void bt_on_hide(SettingsPage* page) {
 	(void)page;
-	bt_scanner_running = 0;
+	bt_close_visit();
 	bt_page_ref = NULL;
 }
 
@@ -594,6 +628,6 @@ SettingsPage* bt_page_create(void) {
 void bt_page_destroy(SettingsPage* page) {
 	if (!page)
 		return;
-	bt_scanner_running = 0;
+	bt_close_visit();
 	// Don't join or wait — process exit cleans up all threads and memory
 }

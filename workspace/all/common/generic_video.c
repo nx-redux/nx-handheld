@@ -605,6 +605,30 @@ static GLuint hwr_compile(GLenum type, const char* src) {
 	return sh;
 }
 
+// Attribute and matrix locations of the programs runShaderPass draws with, looked up once per program. Emptied by
+// everything that creates a program: GL hands out a deleted program's id again.
+typedef struct {
+	GLuint program;
+	GLint vertex_coord, tex_coord, mvp;
+} ProgramLocations;
+static ProgramLocations program_locations[MAXSHADERS + 4]; // + default, overlay, noshader, hwr.present_program
+static int program_locations_count = 0;
+
+static ProgramLocations programLocations(GLuint program) {
+	for (int i = 0; i < program_locations_count; i++)
+		if (program_locations[i].program == program)
+			return program_locations[i];
+	ProgramLocations l = {
+		program,
+		glGetAttribLocation(program, "VertexCoord"),
+		glGetAttribLocation(program, "TexCoord"),
+		glGetUniformLocation(program, "MVPMatrix"),
+	};
+	if (program_locations_count < MAXSHADERS + 4)
+		program_locations[program_locations_count++] = l;
+	return l;
+}
+
 // 1 when the direct-present program is ready; on failure the copy path stays.
 static int hwr_present_ready(void) {
 	static int failed = 0;
@@ -623,6 +647,7 @@ static int hwr_present_ready(void) {
 		return 0;
 	}
 	GLuint prog = glCreateProgram();
+	program_locations_count = 0;
 	glAttachShader(prog, vs);
 	glAttachShader(prog, fs);
 	glLinkProgram(prog);
@@ -933,31 +958,42 @@ static uint32_t fnv1a(uint32_t h, const char* s) {
 // Binaries are only valid for the exact source and driver that built them, so
 // both go into the cache file name: an edited shader or a driver update misses
 // the cache instead of loading a stale binary.
-static uint32_t shader_cache_hash(GLuint vertex_shader, GLuint fragment_shader) {
+static uint32_t shader_cache_hash(const char* vertex_source, const char* fragment_source) {
 	uint32_t h = 2166136261u;
 	h = fnv1a(h, (const char*)glGetString(GL_RENDERER));
 	h = fnv1a(h, (const char*)glGetString(GL_VERSION));
-	GLuint sh[2] = {vertex_shader, fragment_shader};
-	for (int i = 0; i < 2; i++) {
-		GLint len = 0;
-		if (sh[i])
-			glGetShaderiv(sh[i], GL_SHADER_SOURCE_LENGTH, &len);
-		if (len <= 0)
-			continue;
-		char* src = malloc(len);
-		if (!src)
-			continue;
-		glGetShaderSource(sh[i], len, NULL, src);
-		h = fnv1a(h, src);
-		free(src);
-	}
+	h = fnv1a(h, vertex_source);
+	h = fnv1a(h, fragment_source);
 	return h;
 }
 
-static GLuint link_program_cached(GLuint vertex_shader, GLuint fragment_shader, const char* cache_key) {
+static GLuint compile_shader(GLenum type, const char* source) {
+	if (!source)
+		return 0;
+	GLuint shader = glCreateShader(type);
+	glShaderSource(shader, 1, &source, NULL);
+	glCompileShader(shader);
+
+	GLint compiled;
+	glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+	if (!compiled) {
+		char log[512];
+		glGetShaderInfoLog(shader, sizeof(log), NULL, log);
+		fprintf(stderr, "Shader compilation failed:\n%s\n", log);
+		glDeleteShader(shader);
+		return 0;
+	}
+	return shader;
+}
+
+// The program for these two sources (either may be NULL: unreadable), from the binary cache when it has them; 0 when
+// it can't be built.
+static GLuint link_program(const char* vertex_source, const char* fragment_source, const char* cache_key) {
+	program_locations_count = 0;
+
 	char cache_path[512];
 	snprintf(cache_path, sizeof(cache_path), "%s/.shadercache/%s-%08x.bin", SDCARD_PATH, cache_key,
-			 (unsigned)shader_cache_hash(vertex_shader, fragment_shader));
+			 (unsigned)shader_cache_hash(vertex_source, fragment_source));
 
 	GLuint program = glCreateProgram();
 	GLint success;
@@ -1004,10 +1040,17 @@ static GLuint link_program_cached(GLuint vertex_shader, GLuint fragment_shader, 
 	}
 
 	// Compile and link if cache failed
+	GLuint vertex_shader = compile_shader(GL_VERTEX_SHADER, vertex_source);
+	GLuint fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment_source);
 	glAttachShader(program, vertex_shader);
 	glAttachShader(program, fragment_shader);
 	glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
 	glLinkProgram(program);
+	// flagged only: they go with the program they are attached to
+	if (vertex_shader)
+		glDeleteShader(vertex_shader);
+	if (fragment_shader)
+		glDeleteShader(fragment_shader);
 	glGetProgramiv(program, GL_LINK_STATUS, &success);
 
 	if (!success) {
@@ -1045,18 +1088,7 @@ static GLuint link_program_cached(GLuint vertex_shader, GLuint fragment_shader, 
 	return program;
 }
 
-// Takes ownership of both shader objects: the linked program keeps what it
-// needs, and nothing compiles against them again.
-GLuint link_program(GLuint vertex_shader, GLuint fragment_shader, const char* cache_key) {
-	GLuint program = link_program_cached(vertex_shader, fragment_shader, cache_key);
-	if (vertex_shader)
-		glDeleteShader(vertex_shader);
-	if (fragment_shader)
-		glDeleteShader(fragment_shader);
-	return program;
-}
-
-char* load_shader_source(const char* filename) {
+static char* load_shader_source(const char* filename) {
 	char filepath[256];
 	snprintf(filepath, sizeof(filepath), "%s", filename);
 	FILE* file = fopen(filepath, "rb");
@@ -1086,21 +1118,16 @@ char* load_shader_source(const char* filename) {
 	return source;
 }
 
-GLuint load_shader_from_file(GLenum type, const char* filename, const char* path) {
-	char filepath[256];
-	snprintf(filepath, sizeof(filepath), "%s/%s", path, filename);
-	char* source = load_shader_source(filepath);
+// The text to compile for one stage of a .glsl file (malloc'd), NULL when it can't be built.
+static char* build_stage_source(GLenum type, const char* source) {
 	if (!source)
-		return 0;
-
-	LOG_info("load shader from file %s\n", filepath);
+		return NULL;
 
 	// Filter out lines starting with "#pragma parameter"
 	char* cleaned = ShaderStrip_parameters(source);
 	if (!cleaned) {
 		fprintf(stderr, "Out of memory\n");
-		free(source);
-		return 0;
+		return NULL;
 	}
 
 	const char* define = NULL;
@@ -1124,9 +1151,8 @@ GLuint load_shader_from_file(GLenum type, const char* filename, const char* path
 			"#define PARAMETER_UNIFORM\n";
 	} else {
 		fprintf(stderr, "Unsupported shader type\n");
-		free(source);
 		free(cleaned);
-		return 0;
+		return NULL;
 	}
 
 	const char* version_start = strstr(cleaned, "#version");
@@ -1174,9 +1200,8 @@ GLuint load_shader_from_file(GLenum type, const char* filename, const char* path
 		combined = (char*)malloc(combined_len);
 		if (!combined) {
 			fprintf(stderr, "Out of memory\n");
-			free(source);
 			free(cleaned);
-			return 0;
+			return NULL;
 		}
 
 		strcpy(combined, replacement_version);
@@ -1190,9 +1215,8 @@ GLuint load_shader_from_file(GLenum type, const char* filename, const char* path
 		combined = (char*)malloc(combined_len);
 		if (!combined) {
 			fprintf(stderr, "Out of memory\n");
-			free(source);
 			free(cleaned);
-			return 0;
+			return NULL;
 		}
 
 		memcpy(combined, cleaned, header_len);
@@ -1206,9 +1230,8 @@ GLuint load_shader_from_file(GLenum type, const char* filename, const char* path
 		combined = (char*)malloc(combined_len);
 		if (!combined) {
 			fprintf(stderr, "Out of memory\n");
-			free(source);
 			free(cleaned);
-			return 0;
+			return NULL;
 		}
 
 		strcpy(combined, fallback_version);
@@ -1218,52 +1241,41 @@ GLuint load_shader_from_file(GLenum type, const char* filename, const char* path
 		strcat(combined, cleaned);
 	}
 
-	GLuint shader = glCreateShader(type);
-	const char* combined_ptr = combined;
-	glShaderSource(shader, 1, &combined_ptr, NULL);
-	glCompileShader(shader);
-
-	free(source);
 	free(cleaned);
-	free(combined);
+	return combined;
+}
 
-	GLint compiled;
-	glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
-	if (!compiled) {
-		char log[512];
-		glGetShaderInfoLog(shader, sizeof(log), NULL, log);
-		fprintf(stderr, "Shader compilation failed:\n%s\n", log);
-		glDeleteShader(shader);
-		return 0;
-	}
+// Builds a .glsl file's program from its text (NULL when unreadable: no program)
+static GLuint load_program(const char* source, const char* cache_key) {
+	char* vertex = build_stage_source(GL_VERTEX_SHADER, source);
+	char* fragment = build_stage_source(GL_FRAGMENT_SHADER, source);
+	GLuint program = link_program(vertex, fragment, cache_key);
+	free(vertex);
+	free(fragment);
+	return program;
+}
 
-	return shader;
+static GLuint load_system_program(const char* filename) {
+	char filepath[MAX_PATH];
+	snprintf(filepath, sizeof(filepath), "%s/shaders/%s", SYSTEM_PATH, filename);
+	char* source = load_shader_source(filepath);
+	GLuint program = load_program(source, filename);
+	free(source);
+	return program;
 }
 
 void PLAT_initShaders() {
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
 	glViewport(0, 0, device_width, device_height);
 
-	GLuint vertex;
-	GLuint fragment;
-
-	char sysshaders_folder[MAX_PATH];
-	snprintf(sysshaders_folder, sizeof(sysshaders_folder), "%s/shaders", SYSTEM_PATH);
-
 	// Final  display shader (simple texture blit)
-	vertex = load_shader_from_file(GL_VERTEX_SHADER, "default.glsl", sysshaders_folder);
-	fragment = load_shader_from_file(GL_FRAGMENT_SHADER, "default.glsl", sysshaders_folder);
-	g_shader_default = link_program(vertex, fragment, "default.glsl");
+	g_shader_default = load_system_program("default.glsl");
 
 	// Overlay shader, for png overlays and static line/grid overlays
-	vertex = load_shader_from_file(GL_VERTEX_SHADER, "overlay.glsl", sysshaders_folder);
-	fragment = load_shader_from_file(GL_FRAGMENT_SHADER, "overlay.glsl", sysshaders_folder);
-	g_shader_overlay = link_program(vertex, fragment, "overlay.glsl");
+	g_shader_overlay = load_system_program("overlay.glsl");
 
 	// Stand-In if a shader is supposed to be applied, but wasnt compiled properly (shader_p == NULL)
-	vertex = load_shader_from_file(GL_VERTEX_SHADER, "noshader.glsl", sysshaders_folder);
-	fragment = load_shader_from_file(GL_FRAGMENT_SHADER, "noshader.glsl", sysshaders_folder);
-	g_noshader = link_program(vertex, fragment, "noshader.glsl");
+	g_noshader = load_system_program("noshader.glsl");
 
 	LOG_info("default shaders loaded, %i\n\n", g_shader_default);
 }
@@ -1536,24 +1548,17 @@ void PLAT_updateShader(int i, const char* filename, int* scale, int* filter, int
 
 		char filepath[512];
 		snprintf(filepath, sizeof(filepath), "%s/Shaders/glsl/%s", SDCARD_PATH, filename);
-		// load_shader_source returns a malloc'd buffer or NULL (open/OOM failure).
-		// Pass "" instead of NULL so extractPragmaParameters doesn't deref NULL,
-		// and free the buffer afterwards — it was previously leaked on every load.
+		// NULL when it can't be read; extractPragmaParameters needs a string
 		char* shaderSource = load_shader_source(filepath);
 		loadShaderPragmas(shader, shaderSource ? shaderSource : "");
-		free(shaderSource);
-
-		char shaders_glsl_dir[MAX_PATH];
-		snprintf(shaders_glsl_dir, sizeof(shaders_glsl_dir), "%s/Shaders/glsl", SDCARD_PATH);
-		GLuint vertex_shader1 = load_shader_from_file(GL_VERTEX_SHADER, filename, shaders_glsl_dir);
-		GLuint fragment_shader1 = load_shader_from_file(GL_FRAGMENT_SHADER, filename, shaders_glsl_dir);
 
 		// Link the shader program
 		if (shader->shader_p != 0) {
 			LOG_info("Deleting previous shader %i\n", shader->shader_p);
 			glDeleteProgram(shader->shader_p);
 		}
-		shader->shader_p = link_program(vertex_shader1, fragment_shader1, filename);
+		shader->shader_p = load_program(shaderSource, filename);
+		free(shaderSource);
 
 		shader->u_FrameDirection = glGetUniformLocation(shader->shader_p, "FrameDirection");
 		shader->u_FrameCount = glGetUniformLocation(shader->shader_p, "FrameCount");
@@ -1748,6 +1753,7 @@ void PLAT_quitVideo(void) {
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
 
 	// Destroy textures while renderer is valid
+	PLAT_forgetScrollText(NULL);
 	if (vid.effect)
 		SDL_DestroyTexture(vid.effect);
 	if (vid.overlay)
@@ -2794,6 +2800,76 @@ int PLAT_textShouldScroll(TTF_Font* font, const char* in_name, int max_width, SD
 		return 1;
 	}
 }
+// The marquee's strip (the text twice, side by side): built when the marquee starts and moved under its window each
+// frame. One is enough: the scroll position below is shared, so only one marquee runs at a time.
+#define SCROLL_PADDING 30
+static struct {
+	SDL_Texture* tex; // NULL: none
+	int text_w, text_h;
+	TTF_Font* font;
+	char* text;
+	SDL_Color color;
+	bool clear_ground;
+	uint32_t ground;
+} scroll_strip;
+
+void PLAT_forgetScrollText(TTF_Font* font) {
+	if (font && font != scroll_strip.font)
+		return;
+	if (scroll_strip.tex)
+		SDL_DestroyTexture(scroll_strip.tex);
+	free(scroll_strip.text);
+	memset(&scroll_strip, 0, sizeof(scroll_strip));
+}
+
+// Leaves the strip for this text in scroll_strip; false when it can't be built.
+static bool scrollStrip(TTF_Font* font, const char* text, SDL_Color color, bool clear_ground, SDL_mutex* fontMutex) {
+	const uint32_t ground = clear_ground ? 0 : THEME_COLOR1;
+	if (scroll_strip.tex && scroll_strip.text && scroll_strip.font == font && scroll_strip.clear_ground == clear_ground &&
+		scroll_strip.ground == ground && scroll_strip.color.r == color.r && scroll_strip.color.g == color.g &&
+		scroll_strip.color.b == color.b && scroll_strip.color.a == color.a && strcmp(scroll_strip.text, text) == 0)
+		return true;
+	PLAT_forgetScrollText(NULL);
+
+	// Render the original text with mutex protection for thread safety
+	if (fontMutex)
+		SDL_LockMutex(fontMutex);
+	SDL_Surface* single = GFX_renderText(font, text, color);
+	if (fontMutex)
+		SDL_UnlockMutex(fontMutex);
+	if (!single)
+		return false;
+
+	SDL_Surface* strip = SDL_CreateRGBSurfaceWithFormat(0, single->w * 2 + SCROLL_PADDING, single->h, 32,
+														SDL_PIXELFORMAT_ARGB8888);
+	if (strip) {
+		SDL_FillRect(strip, NULL, ground);
+		// on a clear ground the glyphs are copied as they are: blended onto it, their edges would darken twice once
+		// the strip is blended in turn
+		if (clear_ground)
+			SDL_SetSurfaceBlendMode(single, SDL_BLENDMODE_NONE);
+		SDL_BlitSurface(single, NULL, strip, NULL);
+		SDL_Rect second = {single->w + SCROLL_PADDING, 0, single->w, single->h};
+		SDL_BlitSurface(single, NULL, strip, &second);
+		scroll_strip.tex = SDL_CreateTextureFromSurface(vid.renderer, strip);
+		SDL_FreeSurface(strip);
+	}
+	scroll_strip.text_w = single->w;
+	scroll_strip.text_h = single->h;
+	SDL_FreeSurface(single);
+	if (!scroll_strip.tex)
+		return false;
+
+	SDL_SetTextureBlendMode(scroll_strip.tex, SDL_BLENDMODE_BLEND);
+	SDL_SetTextureAlphaMod(scroll_strip.tex, color.a);
+	scroll_strip.font = font;
+	scroll_strip.text = strdup(text); // failed: built again next frame
+	scroll_strip.color = color;
+	scroll_strip.clear_ground = clear_ground;
+	scroll_strip.ground = ground;
+	return true;
+}
+
 static int text_offset = 0;
 static int scroll_frame_counter = 0;
 static bool scroll_initial_pause = true;
@@ -2813,50 +2889,16 @@ void PLAT_scrollTextTexture(
 	SDL_mutex* fontMutex, // Mutex for thread-safe font access (can be NULL)
 	const SDL_Rect* clip, // NULL: none
 	bool clear_ground) {
-	int padding = 30;
-
 	if (transparency < 0.0f)
 		transparency = 0.0f;
 	if (transparency > 1.0f)
 		transparency = 1.0f;
 	color.a = (Uint8)(transparency * 255);
 
-	// Render the original text with mutex protection for thread safety
-	if (fontMutex)
-		SDL_LockMutex(fontMutex);
-	SDL_Surface* singleSur = GFX_renderText(font, in_name, color);
-	if (fontMutex)
-		SDL_UnlockMutex(fontMutex);
-	if (!singleSur)
+	if (!scrollStrip(font, in_name, color, clear_ground, fontMutex))
 		return;
-
-	int single_width = singleSur->w;
-	int single_height = singleSur->h;
-
-	// Create a surface to hold two copies side by side with padding
-	SDL_Surface* text_surface = SDL_CreateRGBSurfaceWithFormat(0,
-															   single_width * 2 + padding, single_height, 32, SDL_PIXELFORMAT_ARGB8888);
-
-	SDL_FillRect(text_surface, NULL, clear_ground ? 0 : THEME_COLOR1);
-	// on a clear ground the glyphs are copied as they are: blended onto it, their edges would darken twice once the
-	// strip is blended in turn
-	if (clear_ground)
-		SDL_SetSurfaceBlendMode(singleSur, SDL_BLENDMODE_NONE);
-	SDL_BlitSurface(singleSur, NULL, text_surface, NULL);
-
-	SDL_Rect second = {single_width + padding, 0, single_width, single_height};
-	SDL_BlitSurface(singleSur, NULL, text_surface, &second);
-	SDL_FreeSurface(singleSur);
-
-	SDL_Texture* full_text_texture = SDL_CreateTextureFromSurface(vid.renderer, text_surface);
-	int full_text_width = text_surface->w;
-	SDL_FreeSurface(text_surface);
-
-	if (!full_text_texture)
-		return;
-
-	SDL_SetTextureBlendMode(full_text_texture, SDL_BLENDMODE_BLEND);
-	SDL_SetTextureAlphaMod(full_text_texture, color.a);
+	const int single_width = scroll_strip.text_w;
+	const int single_height = scroll_strip.text_h;
 
 	layerBegin(4);
 
@@ -2881,10 +2923,9 @@ void PLAT_scrollTextTexture(
 	}
 
 	if (dst_rect.w > 0 && dst_rect.h > 0)
-		SDL_RenderCopy(vid.renderer, full_text_texture, &src_rect, &dst_rect);
+		SDL_RenderCopy(vid.renderer, scroll_strip.tex, &src_rect, &dst_rect);
 
 	SDL_SetRenderTarget(vid.renderer, NULL);
-	SDL_DestroyTexture(full_text_texture);
 
 	// Scroll only if text is wider than clip width
 	if (single_width > w) {
@@ -2898,10 +2939,10 @@ void PLAT_scrollTextTexture(
 				// Move the window left -> the text scrolls right (RTL reading).
 				text_offset -= 1;
 				if (text_offset < 0)
-					text_offset += single_width + padding;
+					text_offset += single_width + SCROLL_PADDING;
 			} else {
 				text_offset += 1;
-				if (text_offset >= single_width + padding)
+				if (text_offset >= single_width + SCROLL_PADDING)
 					text_offset = 0;
 			}
 			scroll_frame_counter = 0;
@@ -3099,11 +3140,10 @@ void PLAT_vsync(int remaining) {
 }
 
 
-scaler_t PLAT_getScaler(GFX_Renderer* renderer) {
+void PLAT_setEffectScale(int scale) {
 	pthread_mutex_lock(&video_prep_mutex);
-	effect.next_scale = renderer->scale;
+	effect.next_scale = scale;
 	pthread_mutex_unlock(&video_prep_mutex);
-	return scale1x1_c16;
 }
 
 void setRectToAspectRatio(SDL_Rect* dst_rect) {
@@ -3500,15 +3540,14 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 	}
 
 	if (shader_program != last_program) {
-		GLint posAttrib = glGetAttribLocation(shader_program, "VertexCoord");
-		if (posAttrib >= 0) {
-			glVertexAttribPointer(posAttrib, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
-			glEnableVertexAttribArray(posAttrib);
+		const ProgramLocations loc = programLocations(shader_program);
+		if (loc.vertex_coord >= 0) {
+			glVertexAttribPointer(loc.vertex_coord, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+			glEnableVertexAttribArray(loc.vertex_coord);
 		}
-		GLint texAttrib = glGetAttribLocation(shader_program, "TexCoord");
-		if (texAttrib >= 0) {
-			glVertexAttribPointer(texAttrib, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(4 * sizeof(float)));
-			glEnableVertexAttribArray(texAttrib);
+		if (loc.tex_coord >= 0) {
+			glVertexAttribPointer(loc.tex_coord, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(4 * sizeof(float)));
+			glEnableVertexAttribArray(loc.tex_coord);
 		}
 
 		if (shader->u_FrameDirection >= 0)
@@ -3529,14 +3568,13 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 			glUniform1f(shader->pragmas[i].uniformLocation, shader->pragmas[i].value);
 		}
 
-		GLint u_MVP = glGetUniformLocation(shader_program, "MVPMatrix");
-		if (u_MVP >= 0) {
+		if (loc.mvp >= 0) {
 			float identity[16] = {
 				1, 0, 0, 0,
 				0, 1, 0, 0,
 				0, 0, 1, 0,
 				0, 0, 0, 1};
-			glUniformMatrix4fv(u_MVP, 1, GL_FALSE, identity);
+			glUniformMatrix4fv(loc.mvp, 1, GL_FALSE, identity);
 		}
 		glBindVertexArray(static_VAO);
 	}
@@ -3545,7 +3583,8 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 			*target_texture = 0;
 			shader->updated = 1;
 		}
-		if (*target_texture == 0 || shader->updated || reloadShaderTextures) {
+		const bool allocate = *target_texture == 0 || shader->updated || reloadShaderTextures;
+		if (allocate) {
 			if (*target_texture == 0)
 				glGenTextures(1, target_texture);
 			glActiveTexture(GL_TEXTURE0);
@@ -3572,7 +3611,8 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 			LOG_info("Failed to bind framebuffer with texture %u\n", *target_texture);
 		}
 
-		GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+		// only a new allocation can change the answer
+		GLenum status = allocate ? glCheckFramebufferStatus(GL_FRAMEBUFFER) : GL_FRAMEBUFFER_COMPLETE;
 		if (status != GL_FRAMEBUFFER_COMPLETE) {
 			LOG_error("Framebuffer incomplete: 0x%X\n", status);
 		}

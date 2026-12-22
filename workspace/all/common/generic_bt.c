@@ -275,6 +275,22 @@ static int bt_run_cmd(const char* cmd, char* output, size_t output_len) {
 	return bt_run_cmd_deadline(cmd, output, output_len, is_bluetoothctl ? 5 : 10);
 }
 
+// One bluetoothctl command of a batch. *alive is the batch's daemon check,
+// repeated only after a command timed out: a daemon killed mid-batch then costs
+// one timeout, not one per remaining command.
+static int bt_batch_cmd(bool* alive, const char* cmd, char* output, size_t output_len) {
+	if (!*alive) {
+		LOG_warn("bluetoothd not running, skipping command: %s\n", cmd);
+		output[0] = '\0';
+		return -1;
+	}
+	btlog("Running command: %s\n", cmd);
+	int ret = bt_run_cmd_deadline(cmd, output, output_len, 5);
+	if (ret < 0)
+		*alive = bt_daemon_alive();
+	return ret;
+}
+
 // Helper to add device to discovered list
 static void bt_add_discovered_device(const char* addr, const char* name, BluetoothDeviceType kind) {
 	pthread_mutex_lock(&discovered_devices_mtx);
@@ -322,6 +338,20 @@ static void bt_add_discovered_device(const char* addr, const char* name, Bluetoo
 
 	btlog("Added discovered device: %s (%s) kind=%d\n", new_node->addr, new_node->name, kind);
 	pthread_mutex_unlock(&discovered_devices_mtx);
+}
+
+// The type of a device already on the discovered list, else BLUETOOTH_NONE
+static BluetoothDeviceType bt_discovered_kind(const char* addr) {
+	BluetoothDeviceType kind = BLUETOOTH_NONE;
+	pthread_mutex_lock(&discovered_devices_mtx);
+	for (bt_dev_node_t* node = discovered_devices; node; node = node->next) {
+		if (strcmp(node->addr, addr) == 0) {
+			kind = node->kind;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&discovered_devices_mtx);
+	return kind;
 }
 
 // Helper to clear discovered devices list
@@ -385,14 +415,14 @@ static BluetoothDeviceType bt_parse_device_class(const char* info_output) {
 }
 
 // Get device info using bluetoothctl
-static BluetoothDeviceType bt_get_device_type(const char* addr) {
+static BluetoothDeviceType bt_get_device_type(bool* alive, const char* addr) {
 	char cmd[256];
 	char output[2048];
 
 	if (!BtAddr_isValid(addr)) // goes into a shell command line
 		return BLUETOOTH_NONE;
 	snprintf(cmd, sizeof(cmd), "bluetoothctl info %s 2>/dev/null", addr);
-	if (bt_run_cmd(cmd, output, sizeof(output)) == 0) {
+	if (bt_batch_cmd(alive, cmd, output, sizeof(output)) == 0) {
 		return bt_parse_device_class(output);
 	}
 	return BLUETOOTH_NONE;
@@ -523,14 +553,16 @@ bool PLAT_bluetoothDiscovering() {
 	return bt_discovering;
 }
 
+// Paired devices are included: the caller has the paired listing to filter by
 int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 	if (!PLAT_bluetoothEnabled()) {
 		return 0;
 	}
 
 	// Get list of discovered devices from bluetoothctl
+	bool alive = bt_daemon_alive();
 	char output[8192];
-	if (bt_run_cmd("bluetoothctl devices 2>/dev/null", output, sizeof(output)) != 0) {
+	if (bt_batch_cmd(&alive, "bluetoothctl devices 2>/dev/null", output, sizeof(output)) != 0) {
 		btlog("Failed to get device list\n");
 		return 0;
 	}
@@ -543,8 +575,11 @@ int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 
 		// Parse "Device XX:XX:XX:XX:XX:XX Name"
 		if (BtAddr_parseDeviceLine(line, addr, name, sizeof(name))) {
-			// Get device type — only show audio and controller devices
-			BluetoothDeviceType kind = bt_get_device_type(addr);
+			// Get device type — only show audio and controller devices. An
+			// unknown type is asked again each scan: the class can arrive later.
+			BluetoothDeviceType kind = bt_discovered_kind(addr);
+			if (kind == BLUETOOTH_NONE)
+				kind = bt_get_device_type(&alive, addr);
 			if (kind == BLUETOOTH_AUDIO || kind == BLUETOOTH_CONTROLLER) {
 				bt_add_discovered_device(addr, name, kind);
 			}
@@ -552,35 +587,11 @@ int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 		line = strtok(NULL, "\n");
 	}
 
-	// Build a set of paired addresses/names to skip (callers also deduplicate,
-	// but filtering here avoids returning paired devices as "available")
-	struct BT_devicePaired paired_list[32];
-	int paired_count = PLAT_bluetoothPaired(paired_list, 32);
-
 	// Copy discovered devices to output array
 	int count = 0;
 	pthread_mutex_lock(&discovered_devices_mtx);
 	bt_dev_node_t* node = discovered_devices;
 	while (node && count < max) {
-		// Skip paired devices (by address or by name, since some devices
-		// like 8BitDo use different MACs for classic BT vs BLE)
-		int is_paired = 0;
-		for (int i = 0; i < paired_count; i++) {
-			if (strcmp(paired_list[i].remote_addr, node->addr) == 0) {
-				is_paired = 1;
-				break;
-			}
-			if (node->name[0] && paired_list[i].remote_name[0] &&
-				strcmp(paired_list[i].remote_name, node->name) == 0) {
-				is_paired = 1;
-				break;
-			}
-		}
-		if (is_paired) {
-			node = node->next;
-			continue;
-		}
-
 		struct BT_device* device = &devices[count];
 		strncpy(device->addr, node->addr, sizeof(device->addr) - 1);
 		device->addr[sizeof(device->addr) - 1] = '\0';
@@ -607,12 +618,12 @@ static void bt_append_lines(char* out, size_t out_size, const char* more) {
 	strncat(out, more, out_size - len - 1);
 }
 
-// *complete is set only when every listing ran, so a caller can tell
-// "nothing paired" from "couldn't ask".
+// Returns -1 when the paired devices couldn't be listed, which is not "nothing paired". *complete also needs the
+// connected listing to have run.
 static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complete) {
 	*complete = false;
 	if (!PLAT_bluetoothEnabled()) {
-		return 0;
+		return -1;
 	}
 
 	// Get list of paired and connected devices. Some controllers (e.g. 8BitDo)
@@ -621,12 +632,13 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 	char output[8192];
 	char connected_output[4096];
 	bool listed = bt_detect_version();
+	bool alive = bt_daemon_alive();
 	output[0] = '\0';
 
 	if (listed) {
 		const char* cmd = bt_version_gte(5, 70) ? "bluetoothctl devices Paired 2>/dev/null"
 												: "bluetoothctl paired-devices 2>/dev/null";
-		if (bt_run_cmd(cmd, output, sizeof(output)) != 0) {
+		if (bt_batch_cmd(&alive, cmd, output, sizeof(output)) != 0) {
 			output[0] = '\0';
 			listed = false;
 		}
@@ -638,14 +650,16 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 	// these are "paired" devices they explicitly added.
 	if (listed && bt_version_gte(5, 70)) {
 		char trusted_output[4096];
-		if (bt_run_cmd("bluetoothctl devices Trusted 2>/dev/null", trusted_output, sizeof(trusted_output)) != 0)
+		if (bt_batch_cmd(&alive, "bluetoothctl devices Trusted 2>/dev/null", trusted_output, sizeof(trusted_output)) != 0)
 			listed = false;
 		else if (trusted_output[0])
 			bt_append_lines(output, sizeof(output), trusted_output);
 	}
+	if (!listed)
+		return -1;
 
 	// Also get connected devices and append any that aren't already listed
-	if (bt_run_cmd("bluetoothctl devices Connected 2>/dev/null", connected_output, sizeof(connected_output)) != 0)
+	if (bt_batch_cmd(&alive, "bluetoothctl devices Connected 2>/dev/null", connected_output, sizeof(connected_output)) != 0)
 		listed = false;
 	else if (connected_output[0])
 		bt_append_lines(output, sizeof(output), connected_output);
@@ -684,7 +698,7 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 			char cmd[256];
 			char info_output[1024];
 			snprintf(cmd, sizeof(cmd), "bluetoothctl info %s 2>/dev/null | grep 'Connected: yes'", addr);
-			device->is_connected = (bt_run_cmd(cmd, info_output, sizeof(info_output)) == 0 &&
+			device->is_connected = (bt_batch_cmd(&alive, cmd, info_output, sizeof(info_output)) == 0 &&
 									strstr(info_output, "Connected: yes") != NULL);
 
 			btlog("Paired device: %s (%s) connected=%d\n", device->remote_addr, device->remote_name, device->is_connected);

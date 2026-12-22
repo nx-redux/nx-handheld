@@ -53,8 +53,10 @@ static void remove_tmpdir(void) {
 	system(rm);
 }
 
-// Returns true on a completed install, false on cancel/failure (message shown).
-static bool do_download(void) {
+// remote_date: the zip's Last-Modified when the caller already asked for it,
+// else NULL. Returns true on a completed install, false on cancel/failure
+// (message shown).
+static bool do_download(const char* remote_date) {
 	if (!enough_space()) {
 		UI_showMessage(screen, "Not enough space (need ~256 MB free)", 3000);
 		return false;
@@ -94,7 +96,7 @@ static bool do_download(void) {
 		snprintf(vcmd, sizeof(vcmd), "'%s' t '%s' >/dev/null 2>&1", P.unzip, P.zip);
 	else
 		snprintf(vcmd, sizeof(vcmd), "'%s' -tq '%s' >/dev/null 2>&1", P.unzip, P.zip);
-	if (system(vcmd) != 0) {
+	if (system(vcmd) != 0 || !Cheatdb_listArchive(&P)) {
 		remove_tmpdir();
 		UI_showMessage(screen, "Downloaded archive is corrupt", 3000);
 		return false;
@@ -113,7 +115,9 @@ static bool do_download(void) {
 	}
 
 	char lm[128];
-	if (Cheatdb_remoteLastModified(nx_ca_bundle_path(), lm, sizeof(lm)) <= 0)
+	if (remote_date)
+		snprintf(lm, sizeof(lm), "%s", remote_date);
+	else if (Cheatdb_remoteLastModified(nx_ca_bundle_path(), lm, sizeof(lm)) <= 0)
 		snprintf(lm, sizeof(lm), "installed");
 	Cheatdb_writeDbVersion(&P, lm);
 	remove_tmpdir();
@@ -134,7 +138,7 @@ static void do_update(void) {
 	if (strcmp(remote, cur) == 0)
 		UI_showMessage(screen, "Cheat database is up to date", 2500);
 	else
-		do_download();
+		do_download(remote);
 }
 
 static void do_remove(void) {
@@ -237,8 +241,8 @@ int main(int argc, char* argv[]) {
 	while (1) {
 		if (!Cheatdb_installed(&P)) {
 			if (!empty_screen())
-				break;			  // B on empty state exits the app
-			if (!do_download()) { // A -> download; on cancel/failure,
+				break;				  // B on empty state exits the app
+			if (!do_download(NULL)) { // A -> download; on cancel/failure,
 				if (!Cheatdb_installed(&P))
 					continue; // stay on empty state
 			}

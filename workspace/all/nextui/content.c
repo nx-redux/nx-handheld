@@ -689,10 +689,16 @@ static void writeEntryCache(const char* cache_path, Array* entries, uint64_t fp)
 typedef struct {
 	Array* entries;
 	int type;
+	const char* query; // only the rows matching it are kept (NULL or "": all)
 } EntryCacheRead;
 
 static void readEntryCacheCb(char* path, char* name, void* ctx) {
 	EntryCacheRead* read = ctx;
+	// match the label ("Metal Slug (Arcade)") or the raw filename ("mslug"), so an aliased rom still surfaces under
+	// its on-disk name
+	if (read->query && read->query[0] && !containsString(name, (char*)read->query) &&
+		!containsString((char*)baseName(path), (char*)read->query))
+		return;
 	EntryArray_push(read->entries, Entry_newNamed(path, read->type, name));
 }
 
@@ -701,8 +707,9 @@ static void readEntryCacheCb(char* path, char* name, void* ctx) {
 // Entry_newNamed(path, type, name). With expect_fp set, the recorded source
 // fingerprint must match it (else NULL — stale, or a pre-fingerprint file);
 // NULL expect_fp skips the check, for callers that just (re)built the file.
-static Array* readEntryCacheFile(const char* cache_path, int type, const uint64_t* expect_fp) {
-	EntryCacheRead read = {Array_new(), type};
+// With a query, only its matches come back: an empty Array when a good cache has none.
+static Array* readEntryCacheFile(const char* cache_path, int type, const uint64_t* expect_fp, const char* query) {
+	EntryCacheRead read = {Array_new(), type, query};
 	int count = EntryCache_forEachLine(cache_path, expect_fp, NULL, readEntryCacheCb, &read);
 	if (count <= 0) { // missing/stale/malformed; an empty cache is never trusted either: force rescan
 		EntryArray_free(read.entries);
@@ -845,13 +852,9 @@ int Content_consoleGameCount(const Entry* console_row) {
 
 // readEntryCacheFile plus the staleness gate: NULL (forcing a rescan) when any
 // cache source changed since the file was written.
-static Array* readEntryCache(const char* cache_path, int type) {
+static Array* readRomIndexCache(const char* query) {
 	uint64_t fp = sourcesFingerprint();
-	return readEntryCacheFile(cache_path, type, &fp);
-}
-
-static Array* readRomIndexCache(void) {
-	return readEntryCache(ROMINDEX_CACHE_PATH, ENTRY_ROM);
+	return readEntryCacheFile(ROMINDEX_CACHE_PATH, ENTRY_ROM, &fp, query);
 }
 
 void Content_invalidateEmulist(void) {
@@ -911,8 +914,8 @@ void Content_forgetRom(const char* removed_path, bool caches_were_fresh) {
 }
 
 Array* Content_searchRoms(const char* query) {
-	Array* all_roms = readRomIndexCache();
-	if (!all_roms) {
+	Array* results = readRomIndexCache(query);
+	if (!results) {
 		// Force a build by calling getRoms() (which populates both caches). The memo must go first: it
 		// was validated earlier this process, and an in-app ROM rename since (an edited map.txt, part of
 		// the fingerprint, which Content_sourcesChanged made us retake) leaves it looking valid while the
@@ -927,27 +930,10 @@ Array* Content_searchRoms(const char* query) {
 		// re-read returned NULL and every search came back "No results" while
 		// the index on disk was complete. The fingerprint gate cannot loop
 		// like that, but a just-written file needs no gate at all.
-		all_roms = readEntryCacheFile(ROMINDEX_CACHE_PATH, ENTRY_ROM, NULL);
-		if (!all_roms)
+		results = readEntryCacheFile(ROMINDEX_CACHE_PATH, ENTRY_ROM, NULL, query);
+		if (!results)
 			return Array_new();
 	}
-
-	if (!query || strlen(query) == 0)
-		return all_roms;
-
-	Array* results = Array_new();
-	for (int i = 0; i < all_roms->count; i++) {
-		Entry* entry = all_roms->items[i];
-		// match the label ("Metal Slug (Arcade)") or the raw filename ("mslug"),
-		// so an aliased rom still surfaces under its on-disk name
-		if (containsString(entry->name, (char*)query) || containsString((char*)baseName(entry->path), (char*)query)) {
-			EntryArray_push(results, entry);
-		} else {
-			Entry_free(entry);
-		}
-	}
-	Array_free(all_roms);
-
 	return results;
 }
 

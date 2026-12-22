@@ -38,6 +38,7 @@ static void save_settings(SettingsShm* s) {
 	int fd = open(path, O_CREAT | O_WRONLY, 420);
 	if (fd >= 0) {
 		write(fd, s, sizeof(SettingsShm));
+		fsync(fd);
 		close(fd);
 	}
 }

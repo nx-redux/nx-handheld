@@ -68,6 +68,11 @@ void Resume_saveRadio(const char* url, const char* name, ResumeTransportState tr
 void Resume_savePodcast(const char* feed_url, const char* episode_guid, const char* name,
 						int position_ms, ResumeTransportState transport, bool repeat, bool shuffle);
 
+// Between Resume_hold and Resume_flush the saves above only update the state;
+// Resume_flush writes the latest one, once, if any was made.
+void Resume_hold(void);
+void Resume_flush(void);
+
 // Clear resume state (when playlist ends naturally)
 void Resume_clear(void);
 

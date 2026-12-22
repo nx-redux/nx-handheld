@@ -77,15 +77,14 @@ int MenuModule_run(SDL_Surface* screen) {
 		// Handle power management
 		ModuleCommon_PWR_update(&dirty, &show_setting);
 
+		UI_tickToast(menu_toast_message, menu_toast_time, &dirty);
+
 		if (dirty) {
 			render_menu(screen, show_setting, menu_toast_message,
 						menu_toast_time);
 
 			GFX_flip(screen);
 			dirty = 0;
-
-			// Keep refreshing while toast is visible
-			UI_tickToast(menu_toast_message, menu_toast_time, &dirty);
 		} else {
 			UI_listViewTickIdle(v);
 			GFX_sync();

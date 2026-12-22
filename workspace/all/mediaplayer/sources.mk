@@ -10,5 +10,5 @@ SOURCE = $(TARGET).c ffplay_engine.c video_browser.c ../common/dir_list.c positi
          ../include/parson/parson.c \
          ../include/mbedtls_entropy_alt.c \
          $(MBEDTLS_SRC) \
-         ../common/utils.c ../common/api.c ../common/text_shape.c ../common/audio_manager.c ../common/config.c ../common/scaler.c ../common/display_helper.c ../common/wifi.c ../common/wget_fetch.c ../common/net_cache.c ../common/tz_country.c ../common/stream_probe.c ../common/indicator_autohide.c $(UI_COMPONENT_SRCS) $(UI_DIR)/ui_toast.c $(UI_DIR)/ui_list.c $(UI_DIR)/ui_contextmenu.c $(UI_DIR)/contextmenu_layout.c $(UI_LISTVIEW_SRCS) \
+         ../common/utils.c ../common/api.c ../common/text_shape.c ../common/audio_manager.c ../common/config.c ../common/display_helper.c ../common/wifi.c ../common/wget_fetch.c ../common/net_cache.c ../common/tz_country.c ../common/stream_probe.c ../common/indicator_autohide.c $(UI_COMPONENT_SRCS) $(UI_DIR)/ui_toast.c $(UI_DIR)/ui_list.c $(UI_DIR)/ui_contextmenu.c $(UI_DIR)/contextmenu_layout.c $(UI_LISTVIEW_SRCS) \
          ../../$(PLATFORM)/platform/platform.c

@@ -161,6 +161,9 @@ void renderHints(SDL_Surface* dst) {
 	// Backdrop picture as it eases (CarPicture_rowAlpha)
 	Uint8 ground = grid_row ? 0 : carousel() ? CarPicture_rowAlpha()
 											 : UI_MENU_BAR_ALPHA;
+	// between its two alphas the ground changes every frame: the cached row is then kept without it, and laid over it
+	bool easing = !grid_row && ground != UI_MENU_BAR_ALPHA && ground != CARPIC_ROW_ALPHA;
+	Uint8 baked = easing ? 0 : ground; // the ground in the cached row
 	if (grid_row && bar_h > 0 && bar_h <= dst->h)
 		UI_dimRect(dst, &(SDL_Rect){0, dst->h - bar_h, dst->w, bar_h}, UI_MENU_BAR_ALPHA);
 	if (PWR_getShowSetting() || bar_h <= 0 || bar_h > dst->h) {
@@ -171,7 +174,7 @@ void renderHints(SDL_Surface* dst) {
 		return;
 	}
 	char key[sizeof(hint_key)];
-	int n = snprintf(key, sizeof(key), "%dx%d@%g%s|%d", dst->w, bar_h, FIXED_SCALE, grid_row ? "|g" : "", ground);
+	int n = snprintf(key, sizeof(key), "%dx%d@%g%s|%d", dst->w, bar_h, FIXED_SCALE, grid_row ? "|g" : "", baked);
 	if (tools_row)
 		n += snprintf(key + n, sizeof(key) - n, "|bar %08x%s", (unsigned)barStamp(), hints ? "" : " alone");
 	for (int i = 0; shown && shown[i] && n < (int)sizeof(key); i++)
@@ -192,9 +195,9 @@ void renderHints(SDL_Surface* dst) {
 		}
 		SDL_FillRect(hint_bar, NULL, 0);
 		if (tools_row) // the surface is the row: the screen's y moved up by the row's top
-			drawToolsRow(hint_bar, 0, -(dst->h - bar_h), shown, ground);
+			drawToolsRow(hint_bar, 0, -(dst->h - bar_h), shown, baked);
 		else // its bar is the whole surface (bottom-aligned, bar_h tall)
-			UI_renderButtonHintBarEx(hint_bar, pairs, ground);
+			UI_renderButtonHintBarEx(hint_bar, pairs, baked);
 		snprintf(hint_key, sizeof(hint_key), "%s", key);
 	}
 	if (grid_row) {
@@ -203,7 +206,17 @@ void renderHints(SDL_Surface* dst) {
 	}
 	// copied (the screen is clear under it), but laid over a Backdrop picture drawn into the screen: premultiplied, as
 	// SDL's blend leaves the row's translucent ground and hints on its clear surface
-	if (pic_shown && !carSprites()) {
+	bool over_pic = pic_shown && !carSprites();
+	if (easing) {
+		SDL_Rect row = {0, dst->h - bar_h, dst->w, bar_h};
+		if (over_pic)
+			UI_dimRect(dst, &row, ground);
+		else
+			SDL_FillRect(dst, &row, SDL_MapRGBA(dst->format, 0, 0, 0, ground));
+		GridDraw_overPremul(hint_bar, dst, 0, dst->h - bar_h);
+		return;
+	}
+	if (over_pic) {
 		GridDraw_overPremul(hint_bar, dst, 0, dst->h - bar_h);
 		return;
 	}

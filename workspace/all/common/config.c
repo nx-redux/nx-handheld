@@ -18,6 +18,11 @@ static bool cfg_loading = false;
 static bool cfg_wifi_explicit = false;
 static bool cfg_bt_explicit = false;
 
+// Open CFG_beginBatch calls, and whether a sync was asked for meanwhile. Per thread: a radio toggle finishing on its
+// worker while the UI thread holds a batch still saves at once.
+static __thread int cfg_batch_depth = 0;
+static __thread bool cfg_batch_pending = false;
+
 NextUISettings settings = {0};
 
 // minuisettings.txt keys for the per-tab main menu styles, indexed by MENU_CAT_*.
@@ -790,6 +795,7 @@ void CFG_setColor(int color_id, uint32_t color) {
 
 	if (settings.onColorSet)
 		settings.onColorSet();
+	CFG_sync();
 }
 
 bool CFG_getShowFolderNamesAtRoot(void) {
@@ -1404,9 +1410,11 @@ void CFG_setGameListVAlign(int valign) {
 void CFG_setGameListOrient3(int v) {
 	int orient = settings.gameListOrient, valign = settings.gameListVAlign;
 	MenuStyle_fromOrient3(v, &orient, &valign);
+	CFG_beginBatch();
 	CFG_setGameListOrient(orient);
 	if (orient == MENU_ORIENT_VERTICAL)
 		CFG_setGameListVAlign(valign);
+	CFG_endBatch();
 }
 
 int CFG_getHomeStyle(void) {
@@ -2080,6 +2088,10 @@ void CFG_sync(void) {
 	// it was reading once per parsed key).
 	if (cfg_loading)
 		return;
+	if (cfg_batch_depth > 0) {
+		cfg_batch_pending = true;
+		return;
+	}
 
 	// The env var unset, CFG_settingsPath falls back to the compile-time path, otherwise every sync would silently
 	// discard changes.
@@ -2216,6 +2228,17 @@ void CFG_sync(void) {
 	// launch scripts) must never observe a truncated file.
 	if (!writeFileAtomic(settingsPath, out, out_len))
 		printf("[CFG] Unable to write settings file\n");
+}
+
+void CFG_beginBatch(void) {
+	cfg_batch_depth++;
+}
+
+void CFG_endBatch(void) {
+	if (cfg_batch_depth <= 0 || --cfg_batch_depth > 0 || !cfg_batch_pending)
+		return;
+	cfg_batch_pending = false;
+	CFG_sync();
 }
 
 void CFG_print(void) {

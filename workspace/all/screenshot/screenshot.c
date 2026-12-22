@@ -1,3 +1,4 @@
+#define _GNU_SOURCE // ppoll
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -6,6 +7,7 @@
 #include <strings.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <time.h>
 #include <sys/stat.h>
@@ -49,6 +51,46 @@ static void cleanup(void) {
 	for (int i = 0; i < INPUT_COUNT; i++) {
 		if (inputs[i] >= 0)
 			close(inputs[i]);
+	}
+}
+
+// Have the kernel queue only the two trigger axes for this fd: a stick or a
+// button in use must not wake the daemon. Without the ioctl it just wakes more.
+static void keep_trigger_events(int fd) {
+#ifdef EVIOCSMASK
+	// longs: the kernel refuses a mask whose size isn't a multiple of one
+	unsigned long types[1] = {1UL << EV_ABS};
+	unsigned long axes[1] = {(1UL << ABS_Z_CODE) | (1UL << ABS_RZ_CODE)};
+	// type EV_SYN is the mask of event types, not of EV_SYN codes
+	struct input_mask by_type = {.type = EV_SYN, .codes_size = sizeof(types), .codes_ptr = (uintptr_t)types};
+	struct input_mask by_axis = {.type = EV_ABS, .codes_size = sizeof(axes), .codes_ptr = (uintptr_t)axes};
+	ioctl(fd, EVIOCSMASK, &by_axis);
+	ioctl(fd, EVIOCSMASK, &by_type);
+#endif
+}
+
+// Sleep until a trigger event, a stop signal or timeout_ms (-1: none). The stop
+// signals are only let in while asleep: one landing just before would set quit
+// and then be slept through.
+static void wait_for_input(int timeout_ms) {
+	struct pollfd fds[INPUT_COUNT];
+	for (int i = 0; i < INPUT_COUNT; i++)
+		fds[i] = (struct pollfd){.fd = inputs[i], .events = POLLIN};
+	struct timespec ts = {timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
+	sigset_t stop, before;
+	sigemptyset(&stop);
+	sigaddset(&stop, SIGTERM);
+	sigaddset(&stop, SIGINT);
+	sigaddset(&stop, SIGHUP);
+	sigprocmask(SIG_BLOCK, &stop, &before);
+	int ready = quit ? 0 : ppoll(fds, INPUT_COUNT, timeout_ms < 0 ? NULL : &ts, &before);
+	sigprocmask(SIG_SETMASK, &before, NULL);
+	// A removed device stays readable for good: stop watching it.
+	for (int i = 0; ready > 0 && i < INPUT_COUNT; i++) {
+		if (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+			close(inputs[i]);
+			inputs[i] = -1;
+		}
 	}
 }
 
@@ -478,6 +520,8 @@ int main(int argc, char* argv[]) {
 	for (int i = 0; i < INPUT_COUNT; i++) {
 		sprintf(path, "/dev/input/event%i", i);
 		inputs[i] = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (inputs[i] >= 0)
+			keep_trigger_events(inputs[i]);
 	}
 
 	int l2_pressed = 0;
@@ -504,17 +548,22 @@ int main(int argc, char* argv[]) {
 			}
 		}
 
+		int timeout_ms = -1;
 		if (l2_pressed && r2_pressed) {
-			if (!combo_latched && (now_ms - last_capture_ms) > COOLDOWN_MS) {
+			uint32_t since_ms = now_ms - last_capture_ms;
+			if (!combo_latched && since_ms > COOLDOWN_MS) {
 				combo_latched = 1;
 				capture_screenshot(NULL, 1);
 				last_capture_ms = now_ms;
+			} else if (!combo_latched) {
+				// Held through the cooldown: fires when it ends
+				timeout_ms = COOLDOWN_MS - since_ms + 1;
 			}
 		} else {
 			combo_latched = 0;
 		}
 
-		usleep(16666); // ~60fps polling
+		wait_for_input(timeout_ms);
 	}
 
 	cleanup();

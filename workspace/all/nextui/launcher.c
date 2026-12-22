@@ -87,7 +87,6 @@ static void readyResumePath(char* rom_path, int type, ResumeState* r) {
 	char* tmp;
 	r->can_resume = false;
 	r->has_preview = false;
-	r->has_boxart = false;
 	char path[MAX_PATH];
 	strcpy(path, rom_path);
 
@@ -133,12 +132,6 @@ static void readyResumePath(char* rom_path, int type, ResumeState* r) {
 		snprintf(r->preview_path, sizeof(r->preview_path), "%s/.minui/%s/%s.%d.bmp", SHARED_USERDATA_PATH, resume_tag, rom_file, s); // /.userdata/.minui/<EMU>/<romname>.ext.<n>.bmp
 		r->has_preview = exists(r->preview_path);
 	}
-
-	// Boxart fallback: if no savestate preview, check for boxart in .media folder
-	// (with ROM_findArt's multi-disc fallback to the parent folder's art)
-	if (!r->has_preview) {
-		r->has_boxart = ROM_findArt(rom_path, r->boxart_path, sizeof(r->boxart_path));
-	}
 }
 static unsigned resume_probes = 0;
 
@@ -155,7 +148,6 @@ void readyResume(Entry* entry) {
 	if (!entry) {
 		resume.can_resume = false;
 		resume.has_preview = false;
-		resume.has_boxart = false;
 		return;
 	}
 	readyResumePath(entry->path, entry->type, &resume);

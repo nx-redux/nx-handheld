@@ -1,4 +1,4 @@
-// Host unit test for shader_strip.h (load_shader_from_file's "#pragma
+// Host unit test for shader_strip.h (build_stage_source's "#pragma
 // parameter" filter, extractPragmaParameters' line reader and parser). Built
 // with AddressSanitizer by run_tests.sh.
 #include <assert.h>

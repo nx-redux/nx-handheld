@@ -76,7 +76,8 @@ void UI_drawToastOver(SDL_Surface* screen, const char* message) {
 }
 
 void UI_tickToast(char* message, uint32_t toast_time, bool* dirty) {
-	UI_toastTickAt(message, toast_time, SDL_GetTicks(), TOAST_DURATION, dirty);
+	if (UI_toastTickAt(message, toast_time, SDL_GetTicks(), TOAST_DURATION, dirty))
+		PLAT_clearLayers(LAYER_TOAST); // the page on screen now may be one that draws no toast
 }
 
 void UI_clearToast(void) {

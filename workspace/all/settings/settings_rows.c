@@ -15,7 +15,6 @@
 #include "ui_list_layout.h"
 #include "ui_menubar.h"
 #include "ui_title_fit.h" // UI_TITLE_ELLIPSIS
-#include "display_helper.h"
 
 // ============================================
 // Sizes (dp, through NX_DP)
@@ -176,15 +175,38 @@ static SDL_Surface* sr_shape_surface(int w, int h, float radius, float ring, SDL
 	Uint32 rgb = (Uint32)c.r << 16 | (Uint32)c.g << 8 | c.b;
 	if (SDL_MUSTLOCK(s))
 		SDL_LockSurface(s);
+	// Only the corners need a distance per pixel: between them a row's pixels are all alike, and so are the rows
+	// themselves. Holds while the corners reach past the ring and its anti-aliased edge.
+	float hw = w / 2.0f, hh = h / 2.0f;
+	float r = radius < hw ? radius : hw;
+	if (r > hh)
+		r = hh;
+	bool wide = r >= ring + 1.0f;
+	const Uint32* mid_row = NULL;
 	for (int y = 0; y < h; y++) {
 		Uint32* px = (Uint32*)((Uint8*)s->pixels + y * s->pitch);
+		bool mid_y = wide && fabsf(y + 0.5f - hh) <= hh - r;
+		if (mid_y && mid_row) {
+			memcpy(px, mid_row, (size_t)w * sizeof(*px));
+			continue;
+		}
+		const Uint32* mid_px = NULL;
 		for (int x = 0; x < w; x++) {
+			bool mid_x = wide && fabsf(x + 0.5f - hw) <= hw - r;
+			if (mid_x && mid_px) {
+				px[x] = *mid_px;
+				continue;
+			}
 			float d = sr_box_d(x, y, w, h, radius);
 			float cov = sr_clamp01(0.5f - d);
 			if (ring > 0)
 				cov -= sr_clamp01(0.5f - (d + ring));
 			px[x] = (Uint32)lroundf(cov * c.a) << 24 | rgb;
+			if (mid_x)
+				mid_px = &px[x];
 		}
+		if (mid_y)
+			mid_row = px;
 	}
 	if (SDL_MUSTLOCK(s))
 		SDL_UnlockSurface(s);
@@ -411,7 +433,8 @@ static int sr_swatch_d(void) {
 	return SCALE1(FONT_TINY);
 }
 
-SRControl SettingsRows_control(SDL_Surface* screen, const SettingItem* item) {
+// The row's control; *seg_w is the segments' width when it is SR_SEGMENTS
+static SRControl sr_control(SDL_Surface* screen, const SettingItem* item, int* seg_w) {
 	if (!item)
 		return SR_NONE;
 	bool fit = false;
@@ -421,10 +444,21 @@ SRControl SettingsRows_control(SDL_Surface* screen, const SettingItem* item) {
 		int inner = w - 2 * NX_DP(SETTINGS_ROW_INSET_DP);
 		// the name, its "?" when the description is the help card's alone, the gap, the segments (no edit arrows)
 		int info = item->desc_in_help && item->desc && item->desc[0] ? NX_DP(SR_INFO_GAP_DP) + SCALE1(FONT_TINY) : 0;
-		fit = sr_text_w(font.small, item->name) + info + NX_DP(SR_GAP_DP) + sr_segments_w(item) <= inner;
+		*seg_w = sr_segments_w(item);
+		fit = sr_text_w(font.small, item->name) + info + NX_DP(SR_GAP_DP) + *seg_w <= inner;
 	}
 	return SR_controlFor(item, fit);
 }
+
+SRControl SettingsRows_control(SDL_Surface* screen, const SettingItem* item) {
+	int seg_w = 0;
+	return sr_control(screen, item, &seg_w);
+}
+
+// The widths every row of a page shares, measured once per draw
+typedef struct {
+	int chevron, arrow; // "›"; "<" (">" is given the same room)
+} SRGlyphW;
 
 // One row's layout: its span, its control and how wide it draws, the label column, its height and its description.
 typedef struct {
@@ -494,7 +528,7 @@ static void sr_layout_desc(const SettingItem* it, SRRow* r) {
 
 // Every row shows its description (at most SR_DESC_LINES lines) under its label, selected or not. dc (may be NULL):
 // the row's description as last laid out, reused when unchanged and updated when not.
-static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDescCache* dc) {
+static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDescCache* dc, const SRGlyphW* gw) {
 	memset(r, 0, sizeof(*r));
 	sr_span(screen->w, it, &r->x, &r->w);
 	int inset = NX_DP(SETTINGS_ROW_INSET_DP);
@@ -516,7 +550,8 @@ static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDe
 	if (it->custom_draw) {
 		r->col_w = inner; // the item draws its own line; the description goes under it
 	} else {
-		r->ctrl = SettingsRows_control(screen, it);
+		int seg_w = 0;
+		r->ctrl = sr_control(screen, it, &seg_w);
 		const char* v = (r->ctrl == SR_STEPPED || r->ctrl == SR_PICKER || r->ctrl == SR_OPENS || r->ctrl == SR_VALUE)
 							? sr_value_text(it)
 							: NULL;
@@ -530,7 +565,7 @@ static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDe
 			fixed = NX_DP(SR_SWITCH_W_DP);
 			break;
 		case SR_SEGMENTS:
-			fixed = sr_segments_w(it);
+			fixed = seg_w;
 			break;
 		case SR_STEPPED:
 			if (it->type == ITEM_COLOR)
@@ -538,7 +573,7 @@ static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDe
 			break;
 		case SR_PICKER:
 		case SR_OPENS:
-			fixed = sr_text_w(sr_chevron_font(), SR_CHEVRON) + (r->val && r->val[0] ? NX_DP(SR_VALUE_GAP_DP) : 0);
+			fixed = gw->chevron + (r->val && r->val[0] ? NX_DP(SR_VALUE_GAP_DP) : 0);
 			break;
 		default:
 			break;
@@ -547,11 +582,11 @@ static void sr_layout(SDL_Surface* screen, const SettingItem* it, SRRow* r, SRDe
 		// never rewraps its description (the row's height stays). Segments take none: the lit one and the edit
 		// ring show the change.
 		if (r->ctrl == SR_STEPPED)
-			fixed += 2 * (sr_text_w(font.tiny, "<") + NX_DP(SR_ARROW_GAP_DP));
+			fixed += 2 * (gw->arrow + NX_DP(SR_ARROW_GAP_DP));
 		int val_w = r->val ? sr_text_w(font.tiny, r->val) : 0;
-		if (val_w > 0) {
-			// the value takes what the label leaves, at least half the room
-			int room = inner - NX_DP(SR_GAP_DP) - fixed;
+		// the value takes what the label leaves, at least half the room (up to that the label's width doesn't matter)
+		int room = inner - NX_DP(SR_GAP_DP) - fixed;
+		if (val_w > 0 && val_w > room / 2) {
 			int label_w = sr_text_w(font.small, it->name);
 			int cap = room - label_w;
 			if (cap < room / 2)
@@ -787,21 +822,25 @@ void SettingsRows_render(SDL_Surface* screen, SettingsPage* page, int top, int b
 		descs = dgrown;
 		rows_cap = n;
 	}
+	SettingItem* its[n]; // the visible rows' items
+	int found = 0;
+	for (int i = 0; i < page->item_count && found < n; i++)
+		if (page->items[i].visible)
+			its[found++] = &page->items[i];
+	n = found;
 	int m = n + hn;
 	int ys[m], hs[m];
 	bool secs[m];
+	SRGlyphW gw = {sr_text_w(sr_chevron_font(), SR_CHEVRON), sr_text_w(font.tiny, "<")};
 	int y = 0;
 	if (hn) {
 		ys[0] = 0, hs[0] = head_h, secs[0] = true;
 		y = head_h;
 	}
 	for (int i = 0; i < n; i++) {
-		SettingItem* it = settings_page_visible_item(page, i);
-		if (it)
-			sr_layout(screen, it, &rows[i], &descs[i]);
-		else
-			memset(&rows[i], 0, sizeof(rows[i])), rows[i].h = sr_base_h();
-		bool sec = it && it->type == ITEM_SECTION;
+		SettingItem* it = its[i];
+		sr_layout(screen, it, &rows[i], &descs[i], &gw);
+		bool sec = it->type == ITEM_SECTION;
 		if (sec)
 			rows[i].h += sr_section_lead(i); // a group label's lead room over it (its label sits at its foot)
 		secs[i + hn] = sec;
@@ -824,9 +863,7 @@ void SettingsRows_render(SDL_Surface* screen, SettingsPage* page, int top, int b
 		int sy = top + ys[i + hn] - scroll;
 		if (sy + rows[i].h <= top || sy >= bottom)
 			continue;
-		SettingItem* it = settings_page_visible_item(page, i);
-		if (!it)
-			continue;
+		SettingItem* it = its[i];
 		bool is_sel = i == selected;
 		sr_draw_row(screen, it, &rows[i], sy, is_sel, is_sel && editing);
 		if (is_sel) {
@@ -878,16 +915,11 @@ void SettingsRows_setSleepHooks(void (*before_sleep)(void), void (*after_sleep)(
 	sr_after_sleep = after_sleep;
 }
 
-// A modal frame's housekeeping, as the caller's own loop does it: the display re-init (tg5050: the screen may be a new
-// surface), sleep / power off / battery (PWR_update with the caller's sleep hooks), the status bar. True when the page
-// under the modal should be drawn again (the clock, the battery, a wake).
-static bool sr_modal_tick(SDL_Surface** screen) {
+// A modal frame's housekeeping, as the caller's own loop does it: sleep / power off / battery (PWR_update with the
+// caller's sleep hooks), the status bar. True when the page under the modal should be drawn again (the clock, the
+// battery, a wake).
+static bool sr_modal_tick(void) {
 	bool dirty = false;
-	SDL_Surface* ns = DisplayHelper_getReinitScreen();
-	if (ns && ns != *screen) {
-		*screen = ns;
-		dirty = true;
-	}
 	IndicatorType show_setting = INDICATOR_NONE;
 	PWR_update(&dirty, &show_setting, sr_before_sleep, sr_after_sleep);
 	if (UI_statusBarChanged())
@@ -965,7 +997,7 @@ int SettingsRows_pick(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, co
 			cursor = cursor + rows >= count ? count - 1 : cursor + rows;
 			dirty = true;
 		}
-		if (sr_modal_tick(&screen)) {
+		if (sr_modal_tick()) {
 			under = sr_snapshot(screen, draw_under, ctx, under); // the clock / battery as they are now
 			dirty = true;
 		}
@@ -1185,7 +1217,7 @@ void SettingsRows_help(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, c
 		PAD_poll();
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || PAD_justPressed(BTN_X) || PAD_justPressed(BTN_MENU))
 			break;
-		if (sr_modal_tick(&screen)) {
+		if (sr_modal_tick()) {
 			under = sr_snapshot(screen, draw_under, ctx, under); // the clock / battery as they are now
 			dirty = true;
 		}

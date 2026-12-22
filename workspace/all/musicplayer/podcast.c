@@ -1171,13 +1171,24 @@ int Podcast_refreshFeed(int index) {
 			JSON_Array* old_arr = json_value_get_array(old_root);
 			if (old_arr) {
 				int old_count = json_array_get_count(old_arr);
+				// Read once: a JSON lookup per pair of new and old episodes
+				// adds up to millions on a long feed
+				const char** old_guids = malloc((size_t)(old_count + 1) * sizeof(*old_guids));
+				if (!old_guids) {
+					json_value_free(old_root);
+					pthread_mutex_unlock(&episodes_file_mutex);
+					free(new_episodes);
+					free(buffer);
+					return -1;
+				}
+				for (int j = 0; j < old_count; j++)
+					old_guids[j] = json_object_get_string(json_array_get_object(old_arr, j), "guid");
 				// Preserve progress for matching episodes, detect new ones
 				for (int i = 0; i < new_episode_count; i++) {
 					bool found_in_old = false;
 					for (int j = 0; j < old_count; j++) {
-						JSON_Object* old_ep = json_array_get_object(old_arr, j);
-						const char* old_guid = json_object_get_string(old_ep, "guid");
-						if (old_guid && strcmp(new_episodes[i].guid, old_guid) == 0) {
+						if (old_guids[j] && strcmp(new_episodes[i].guid, old_guids[j]) == 0) {
+							JSON_Object* old_ep = json_array_get_object(old_arr, j);
 							new_episodes[i].progress_sec = (int)json_object_get_number(old_ep, "progress");
 							new_episodes[i].downloaded = json_object_get_boolean(old_ep, "downloaded");
 							const char* local = json_object_get_string(old_ep, "local_path");
@@ -1192,6 +1203,7 @@ int Podcast_refreshFeed(int index) {
 						new_episodes[i].is_new = true; // Brand new episode
 					}
 				}
+				free(old_guids);
 			}
 			json_value_free(old_root);
 		}
@@ -2227,6 +2239,24 @@ const PodcastDownloadProgress* Podcast_getDownloadProgress(void) {
 	return &download_progress;
 }
 
+uint32_t Podcast_getDownloadSignature(void) {
+	uint32_t hash = 2166136261u; // FNV-1a over whole ints
+#define SIGN(v) (hash = (hash ^ (uint32_t)(v)) * 16777619u)
+	pthread_mutex_lock(&download_mutex);
+	SIGN(download_queue_count);
+	for (int i = 0; i < download_queue_count; i++)
+		SIGN(download_queue[i].status);
+	SIGN(download_progress.current_index);
+	pthread_mutex_unlock(&download_mutex);
+	SIGN(download_progress.completed_count);
+	SIGN(download_progress.total_items);
+	SIGN(download_progress.current_percent);
+	SIGN(download_progress.speed_bps);
+	SIGN(download_progress.eta_sec);
+#undef SIGN
+	return hash;
+}
+
 void Podcast_saveDownloadQueue(void) {
 	JSON_Value* root = json_value_init_array();
 	JSON_Array* arr = json_value_get_array(root);
@@ -2326,47 +2356,25 @@ void Podcast_loadDownloadQueue(void) {
 	json_value_free(root);
 }
 
-int Podcast_countDownloadedEpisodes(int feed_index) {
+int Podcast_getDownloadedPosition(int feed_index, int episode_index, int* total_out) {
+	*total_out = 0;
 	if (feed_index < 0 || feed_index >= subscription_count) {
-		return 0;
+		return -1;
 	}
 
 	PodcastFeed* feed = &subscriptions[feed_index];
-	int downloaded_count = 0;
-
+	int position = -1;
+	int total = 0;
 	for (int i = 0; i < feed->episode_count; i++) {
-		if (Podcast_episodeFileExists(feed, i)) {
-			downloaded_count++;
-		}
+		if (!Podcast_episodeFileExists(feed, i))
+			continue;
+		if (i == episode_index)
+			position = total;
+		total++;
 	}
 
-	return downloaded_count;
-}
-
-int Podcast_getDownloadedEpisodeIndex(int feed_index, int episode_index) {
-	if (feed_index < 0 || feed_index >= subscription_count) {
-		return -1;
-	}
-
-	PodcastFeed* feed = &subscriptions[feed_index];
-	if (episode_index < 0 || episode_index >= feed->episode_count) {
-		return -1;
-	}
-
-	// Check if the current episode is downloaded
-	if (!Podcast_episodeFileExists(feed, episode_index)) {
-		return -1;
-	}
-
-	// Count how many downloaded episodes come before this one
-	int index_among_downloaded = 0;
-	for (int i = 0; i < episode_index; i++) {
-		if (Podcast_episodeFileExists(feed, i)) {
-			index_among_downloaded++;
-		}
-	}
-
-	return index_among_downloaded;
+	*total_out = total;
+	return position;
 }
 
 // ============================================================================

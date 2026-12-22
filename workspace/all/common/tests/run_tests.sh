@@ -258,3 +258,5 @@ cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -I../../nextui -o
 /tmp/nx_test_autoart_model
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_shot_link ../shot_link.c test_shot_link.c
 /tmp/nx_test_shot_link
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_uci_config test_uci_config.c
+/tmp/nx_test_uci_config

@@ -24,6 +24,15 @@ int main(void) {
 
 	// Extract two mapped systems from the fixture zip (env CHEATDB_TEST_ZIP)
 	// into their Cheats/<TAG> dirs, building the manifest from the archive index.
+	char mkfix[2600];
+	snprintf(mkfix, sizeof(mkfix),
+			 "set -e; F='%s/fix'; mkdir -p \"$F/Nintendo - Game Boy\" \"$F/Nintendo - Game Boy Color\"; cd \"$F\"; "
+			 "echo x >'Nintendo - Game Boy/Wario [J] [DMG-01] (GameShark).cht'; "
+			 "echo x >'Nintendo - Game Boy/Tom & Jerry.cht'; echo x >'Nintendo - Game Boy/readme.txt'; "
+			 "echo x >'Nintendo - Game Boy Color/Zelda.cht'; zip -qr '%s' .; rm -rf \"$F\"",
+			 p.state_dir, p.zip);
+	CHECK(system(mkfix) == 0, "fixture zip extended");
+	CHECK(Cheatdb_listArchive(&p), "archive listed");
 	Cheatdb_truncateManifest(&p);
 	char dest[600];
 	snprintf(dest, sizeof(dest), "%s/GBA", p.cheats_dir);
@@ -44,6 +53,30 @@ int main(void) {
 		fputs("user cheat\n", f);
 		fclose(f);
 	}
+
+	// The names go to the manifest exactly as extracted; a folder's prefix twin
+	// (Game Boy Color) and other files stay out.
+	snprintf(dest, sizeof(dest), "%s/GB", p.cheats_dir);
+	Cheatdb_extractFolder(&p, "Nintendo - Game Boy", dest);
+	Cheatdb_truncateManifest(&p);
+	Cheatdb_appendManifest(&p, "Nintendo - Game Boy", dest);
+	CHECK(Cheatdb_totalCount(&p) == 2, "only the folder's own .cht files are listed");
+	FILE* mf = fopen(p.manifest, "r");
+	char entry[700];
+	int present = 0;
+	while (mf && fgets(entry, sizeof(entry), mf)) {
+		entry[strcspn(entry, "\n")] = '\0';
+		present += access(entry, F_OK) == 0;
+	}
+	if (mf)
+		fclose(mf);
+	CHECK(present == 2, "listed names match the extracted files");
+	Cheatdb_removeAll(&p);
+	CHECK(access(dest, F_OK) != 0, "removeAll leaves nothing of a fully listed folder");
+	snprintf(dest, sizeof(dest), "%s/GBA", p.cheats_dir);
+	Cheatdb_appendManifest(&p, "Nintendo - Game Boy Advance", dest);
+	snprintf(dest, sizeof(dest), "%s/MD", p.cheats_dir);
+	Cheatdb_appendManifest(&p, "Sega - Mega Drive - Genesis", dest);
 
 	Cheatdb_writeDbVersion(&p, "Mon, 14 Sep 2026 18:05:15 GMT");
 	char v[128] = {0};

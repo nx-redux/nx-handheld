@@ -31,7 +31,6 @@
 #include "ui_pindialog.h"
 #include "ui_buttonhintbar.h"
 #include "ui_list.h"
-#include "display_helper.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -1925,8 +1924,10 @@ static void reset_layouts_items(void) {
 	SettingItem* sel[LAYOUTS_PAGE_COUNT];
 	for (int p = 0; p < LAYOUTS_PAGE_COUNT; p++)
 		sel[p] = settings_page_visible_item(layouts_all_pages[p], layouts_all_pages[p]->selected);
+	CFG_beginBatch();
 	for (int p = 0; p < LAYOUTS_PAGE_COUNT; p++)
 		settings_page_reset_all(layouts_all_pages[p]); // style, tab and hint resets re-sync the rows they show
+	CFG_endBatch();
 	sync_layouts_rows();
 	for (int p = 0; p < LAYOUTS_PAGE_COUNT; p++) {
 		SettingsPage* page = layouts_all_pages[p];
@@ -1947,7 +1948,9 @@ static void reset_layouts_items(void) {
 static void reset_appearance_page(void) {
 	if (!confirm_reset_page())
 		return;
+	CFG_beginBatch();
 	settings_page_reset_all(&appearance_page);
+	CFG_endBatch();
 }
 static void reset_layouts_page(void) {
 	if (!confirm_reset_page())
@@ -1981,7 +1984,9 @@ static void reset_shortcuts_page(void) {
 static void reset_notify_page(void) {
 	if (!confirm_reset_page())
 		return;
+	CFG_beginBatch();
 	settings_page_reset_all(&notify_page);
+	CFG_endBatch();
 }
 
 static SettingItem* refresh_emulist_item = NULL;
@@ -2832,15 +2837,6 @@ int main(int argc, char* argv[]) {
 		UI_handleQuitRequest(screen, &quit, &dirty, "Exit Settings?",
 							 "Your settings are automatically saved");
 		settings_menu_handle_input(&quit, &dirty);
-
-		// TG5050: keyboard may have triggered display recovery
-		{
-			SDL_Surface* ns = DisplayHelper_getReinitScreen();
-			if (ns) {
-				screen = ns;
-				dirty = true;
-			}
-		}
 
 		PWR_update(&dirty, &show_setting, NULL, NULL);
 

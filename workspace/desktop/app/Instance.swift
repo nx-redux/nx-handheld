@@ -33,9 +33,16 @@ final class Instance: ObservableObject {
     let n: Int
     let loop: LaunchLoop
     let keyMap: KeyMap?
+    /// The device's buttons. Stored, because every panel button looks itself up here on
+    /// each render; keyMap never changes, so only `device` replaces it.
+    private(set) var buttons: [PanelButton] = []
 
     @Published var device: DeviceProfile {
-        didSet { if device != oldValue { deviceChanged(from: oldValue) } }
+        didSet {
+            guard device != oldValue else { return }
+            buttons = keyMap?.buttons(for: device) ?? []
+            deviceChanged(from: oldValue)
+        }
     }
     @Published var mode: DisplayMode {
         didSet {
@@ -91,6 +98,7 @@ final class Instance: ObservableObject {
             keyMap = nil
             loop.note("cannot read keymap.json in \(Instance.resources.path): \(error.localizedDescription)")
         }
+        buttons = keyMap?.buttons(for: dev) ?? []
         Instance.all.append(self)
         // nextui stopped or exited, or a child (nextui or a tool) starts with an empty
         // input ring: nothing is held any more
@@ -98,7 +106,6 @@ final class Instance: ObservableObject {
             if st != .running { MainActor.assumeIsolated { self?.clearHeld() } }
         }.store(in: &cancellables)
         loop.onChildStart = { [weak self] in self?.clearHeld() }
-        loop.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &cancellables)
         let t = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshSharing() }
         }
@@ -106,7 +113,6 @@ final class Instance: ObservableObject {
         sharingTimer = t
     }
 
-    var buttons: [PanelButton] { keyMap?.buttons(for: device) ?? [] }
     func button(_ token: String) -> PanelButton? { buttons.first { $0.button == token } }
 
     // MARK: - window

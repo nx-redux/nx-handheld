@@ -19,14 +19,20 @@ static const char* resume_directory(void) {
 }
 
 static ResumeState state = {.type = RESUME_TYPE_NONE};
+static ResumeState written = {.type = RESUME_TYPE_NONE}; // what resume.cfg holds, once this process wrote it
+static bool holding;									 // saves wait for Resume_flush
+static bool save_pending;								 // a held save is waiting
 static char label_buf[300];
 
-static void save_to_disk(void) {
+static void write_to_disk(void) {
 	const char* directory = resume_directory();
 	char resume_file[512];
 	char resume_temp_file[512];
 	snprintf(resume_file, sizeof(resume_file), "%s/resume.cfg", directory);
 	snprintf(resume_temp_file, sizeof(resume_temp_file), "%s/resume.cfg.tmp", directory);
+	// Both copies start from a memset, so their padding compares equal too
+	if (memcmp(&state, &written, sizeof(state)) == 0 && access(resume_file, F_OK) == 0)
+		return;
 	if (mkdir(directory, 493) != 0 && access(directory, F_OK) != 0)
 		return;
 
@@ -55,8 +61,29 @@ static void save_to_disk(void) {
 		unlink(resume_temp_file);
 		return;
 	}
-	if (rename(resume_temp_file, resume_file) != 0)
+	if (rename(resume_temp_file, resume_file) != 0) {
 		unlink(resume_temp_file);
+		return;
+	}
+	memcpy(&written, &state, sizeof(written));
+}
+
+static void save_to_disk(void) {
+	if (holding)
+		save_pending = true;
+	else
+		write_to_disk();
+}
+
+void Resume_hold(void) {
+	holding = true;
+}
+
+void Resume_flush(void) {
+	holding = false;
+	if (save_pending)
+		write_to_disk();
+	save_pending = false;
 }
 
 void Resume_init(void) {
@@ -216,6 +243,7 @@ void Resume_savePodcast(const char* feed_url, const char* episode_guid, const ch
 void Resume_clear(void) {
 	memset(&state, 0, sizeof(state));
 	state.type = RESUME_TYPE_NONE;
+	save_pending = false;
 	char resume_file[512];
 	char resume_temp_file[512];
 	snprintf(resume_file, sizeof(resume_file), "%s/resume.cfg", resume_directory());

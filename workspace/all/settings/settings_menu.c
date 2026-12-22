@@ -6,12 +6,12 @@
 #include "settings_menu.h"
 #include "defines.h"
 #include "api.h"
+#include "config.h"
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "ui_list.h"
 #include "ui_list_layout.h"
 #include "ui_loadingoverlay.h"
-#include "display_helper.h"
 #include "settings_rows.h"
 
 // ============================================

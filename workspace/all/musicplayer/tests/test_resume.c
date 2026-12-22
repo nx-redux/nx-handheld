@@ -38,6 +38,49 @@ static void check_state(ResumeTransportState transport, int position, bool repea
 		  "position and playback options persist");
 }
 
+static ino_t file_id(const char* path) {
+	struct stat st;
+	return stat(path, &st) == 0 ? st.st_ino : 0;
+}
+
+static void save_song(int position_ms) {
+	Resume_saveFiles("/tmp/music-folder", "/tmp/music-folder/song.ogg", "song", 2, position_ms,
+					 RESUME_TRANSPORT_PLAYING, true, false);
+}
+
+// Every write replaces the file, so a new inode tells a write from a skipped one.
+static void test_writes(const char* resume_file) {
+	save_song(1000);
+	ino_t first = file_id(resume_file);
+	save_song(1000);
+	check(first != 0 && file_id(resume_file) == first, "an unchanged state is not written again");
+	unlink(resume_file);
+	save_song(1000);
+	check(file_id(resume_file) != 0, "an unchanged state is written when the file is gone");
+
+	first = file_id(resume_file);
+	Resume_hold();
+	save_song(2000);
+	save_song(3000);
+	check(file_id(resume_file) == first, "held saves wait");
+	Resume_flush();
+	check(file_id(resume_file) != first, "the flush writes");
+	Resume_init();
+	check(Resume_getState() && Resume_getState()->position_ms == 3000, "the flush writes the latest state");
+
+	first = file_id(resume_file);
+	Resume_flush();
+	check(file_id(resume_file) == first, "a flush with nothing held writes nothing");
+	save_song(4000);
+	check(file_id(resume_file) != first, "saves write at once after a flush");
+
+	Resume_hold();
+	save_song(5000);
+	Resume_clear();
+	Resume_flush();
+	check(access(resume_file, F_OK) != 0, "clearing drops a held save");
+}
+
 int main(void) {
 	const char* root = "/tmp/nx_resume_persistence_test";
 	char resume_file[256];
@@ -91,6 +134,7 @@ int main(void) {
 	Resume_init();
 	check(!Resume_isAvailable() && access(resume_file, F_OK) != 0,
 		  "clearing intent survives reload");
+	test_writes(resume_file);
 	unsetenv("NX_MUSIC_RESUME_DIR");
 	rmdir(root);
 	if (!failures)

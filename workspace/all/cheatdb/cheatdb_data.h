@@ -12,6 +12,7 @@ typedef struct {
 	char dbver[600];	  // state_dir/cheatdb.db_lastmod
 	char tmpdir[512];	  // $SDCARD_PATH/.extras_tmp
 	char zip[600];		  // tmpdir/cheats.zip  (or $CHEATDB_TEST_ZIP if set)
+	char list[600];		  // tmpdir/cheats.list, the names in the zip (Cheatdb_listArchive)
 	char unzip[512];	  // $NX_EXTRAS_UNZIP, else 7zzs.aarch64
 } CheatdbPaths;
 
@@ -29,6 +30,9 @@ bool Cheatdb_readDbVersion(const CheatdbPaths* p, char* out, size_t n);
 void Cheatdb_writeDbVersion(const CheatdbPaths* p, const char* lastmod);
 void Cheatdb_truncateManifest(const CheatdbPaths* p);
 int Cheatdb_extractFolder(const CheatdbPaths* p, const char* folder, const char* destdir);
+// Writes the zip's entry names to p->list, which every Cheatdb_appendManifest
+// call reads. False when the zip can't be listed.
+bool Cheatdb_listArchive(const CheatdbPaths* p);
 int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char* destdir);
 void Cheatdb_removeAll(const CheatdbPaths* p);
 // ca_bundle: CA bundle to verify TLS against (nx_ca_bundle_path()), or NULL
