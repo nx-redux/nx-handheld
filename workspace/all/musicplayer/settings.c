@@ -53,36 +53,6 @@ static struct {
 	int buffer_frames;		// 1024, 2048, 4096
 } current_settings;
 
-// Find index of current screen off value in the values array
-static int get_screen_off_index(void) {
-	for (int i = 0; i < SCREEN_OFF_VALUE_COUNT; i++) {
-		if (screen_off_values[i] == current_settings.screen_off_timeout) {
-			return i;
-		}
-	}
-	return DEFAULT_SCREEN_OFF_INDEX;
-}
-
-// Find index of current bass filter value
-static int get_bass_filter_index(void) {
-	for (int i = 0; i < BASS_FILTER_VALUE_COUNT; i++) {
-		if (bass_filter_values[i] == current_settings.bass_filter_hz) {
-			return i;
-		}
-	}
-	return DEFAULT_BASS_FILTER_INDEX;
-}
-
-// Find index of current buffer frames value
-static int get_buffer_frames_index(void) {
-	for (int i = 0; i < BUFFER_FRAMES_VALUE_COUNT; i++) {
-		if (buffer_frames_values[i] == current_settings.buffer_frames) {
-			return i;
-		}
-	}
-	return DEFAULT_BUFFER_FRAMES_INDEX;
-}
-
 void Settings_setOwnerMode(bool owner) {
 	settings_owner_mode = owner;
 }
@@ -177,35 +147,6 @@ int Settings_getScreenOffTimeout(void) {
 	return current_settings.screen_off_timeout;
 }
 
-void Settings_cycleScreenOffNext(void) {
-	int index = get_screen_off_index();
-	index = (index + 1) % SCREEN_OFF_VALUE_COUNT;
-	current_settings.screen_off_timeout = screen_off_values[index];
-	Settings_save();
-}
-
-void Settings_cycleScreenOffPrev(void) {
-	int index = get_screen_off_index();
-	index = (index - 1 + SCREEN_OFF_VALUE_COUNT) % SCREEN_OFF_VALUE_COUNT;
-	current_settings.screen_off_timeout = screen_off_values[index];
-	Settings_save();
-}
-
-const char* Settings_getScreenOffDisplayStr(void) {
-	switch (current_settings.screen_off_timeout) {
-	case 60:
-		return "60s";
-	case 90:
-		return "90s";
-	case 120:
-		return "120s";
-	case 0:
-		return "Off";
-	default:
-		return "60s";
-	}
-}
-
 void Settings_save(void) {
 	char lock_path[sizeof(SETTINGS_FILE) + 6];
 	snprintf(lock_path, sizeof(lock_path), "%s.lock", SETTINGS_FILE);
@@ -285,34 +226,10 @@ void Settings_toggleLyrics(void) {
 	Settings_save();
 }
 
-// Bass filter getters/cyclers
 int Settings_getBassFilterHz(void) {
 	return current_settings.bass_filter_hz;
 }
 
-void Settings_cycleBassFilterNext(void) {
-	int index = get_bass_filter_index();
-	index = (index + 1) % BASS_FILTER_VALUE_COUNT;
-	current_settings.bass_filter_hz = bass_filter_values[index];
-	Settings_save();
-}
-
-void Settings_cycleBassFilterPrev(void) {
-	int index = get_bass_filter_index();
-	index = (index - 1 + BASS_FILTER_VALUE_COUNT) % BASS_FILTER_VALUE_COUNT;
-	current_settings.bass_filter_hz = bass_filter_values[index];
-	Settings_save();
-}
-
-const char* Settings_getBassFilterDisplayStr(void) {
-	static char buf[16];
-	if (current_settings.bass_filter_hz == 0)
-		return "Off";
-	snprintf(buf, sizeof(buf), "%d Hz", current_settings.bass_filter_hz);
-	return buf;
-}
-
-// Soft limiter getters/cyclers
 float Settings_getSoftLimiterThreshold(void) {
 	if (current_settings.soft_limiter_index >= 0 && current_settings.soft_limiter_index < SOFT_LIMITER_VALUE_COUNT) {
 		return soft_limiter_thresholds[current_settings.soft_limiter_index];
@@ -320,115 +237,16 @@ float Settings_getSoftLimiterThreshold(void) {
 	return soft_limiter_thresholds[DEFAULT_SOFT_LIMITER_INDEX];
 }
 
-void Settings_cycleSoftLimiterNext(void) {
-	current_settings.soft_limiter_index = (current_settings.soft_limiter_index + 1) % SOFT_LIMITER_VALUE_COUNT;
-	Settings_save();
-}
-
-void Settings_cycleSoftLimiterPrev(void) {
-	current_settings.soft_limiter_index = (current_settings.soft_limiter_index - 1 + SOFT_LIMITER_VALUE_COUNT) % SOFT_LIMITER_VALUE_COUNT;
-	Settings_save();
-}
-
-const char* Settings_getSoftLimiterDisplayStr(void) {
-	switch (current_settings.soft_limiter_index) {
-	case 0:
-		return "Off";
-	case 1:
-		return "Mild";
-	case 2:
-		return "Medium";
-	case 3:
-		return "Strong";
-	default:
-		return "Medium";
-	}
-}
-
-// Rate mode getters/cyclers
 int Settings_getRateModeFollowSource(void) {
 	return current_settings.rate_mode_follow;
 }
 
-void Settings_cycleRateModeNext(void) {
-	current_settings.rate_mode_follow = !current_settings.rate_mode_follow;
-	Settings_save();
-}
-
-void Settings_cycleRateModePrev(void) {
-	current_settings.rate_mode_follow = !current_settings.rate_mode_follow;
-	Settings_save();
-}
-
-const char* Settings_getRateModeDisplayStr(void) {
-	switch (current_settings.rate_mode_follow) {
-	case 0:
-		return "Device default";
-	case 1:
-		return "Follow source";
-	default:
-		return "Device default";
-	}
-}
-
-// Resampler quality getters/cyclers
 int Settings_getResamplerQuality(void) {
 	return current_settings.resampler_quality;
 }
 
-void Settings_cycleResamplerQualityNext(void) {
-	current_settings.resampler_quality = (current_settings.resampler_quality + 1) % RESAMPLER_QUALITY_COUNT;
-	Settings_save();
-}
-
-void Settings_cycleResamplerQualityPrev(void) {
-	current_settings.resampler_quality = (current_settings.resampler_quality - 1 + RESAMPLER_QUALITY_COUNT) % RESAMPLER_QUALITY_COUNT;
-	Settings_save();
-}
-
-const char* Settings_getResamplerQualityDisplayStr(void) {
-	switch (current_settings.resampler_quality) {
-	case 0:
-		return "Fast";
-	case 1:
-		return "Medium";
-	case 2:
-		return "Best";
-	default:
-		return "Fast";
-	}
-}
-
-// Buffer frames getters/cyclers
 int Settings_getBufferFrames(void) {
 	return current_settings.buffer_frames;
-}
-
-void Settings_cycleBufferFramesNext(void) {
-	int index = get_buffer_frames_index();
-	index = (index + 1) % BUFFER_FRAMES_VALUE_COUNT;
-	current_settings.buffer_frames = buffer_frames_values[index];
-	Settings_save();
-}
-
-void Settings_cycleBufferFramesPrev(void) {
-	int index = get_buffer_frames_index();
-	index = (index - 1 + BUFFER_FRAMES_VALUE_COUNT) % BUFFER_FRAMES_VALUE_COUNT;
-	current_settings.buffer_frames = buffer_frames_values[index];
-	Settings_save();
-}
-
-const char* Settings_getBufferFramesDisplayStr(void) {
-	switch (current_settings.buffer_frames) {
-	case 1024:
-		return "1024";
-	case 2048:
-		return "2048";
-	case 4096:
-		return "4096";
-	default:
-		return "2048";
-	}
 }
 
 // Direct setters (the Settings rows): only a value the setting offers, saved when it changes

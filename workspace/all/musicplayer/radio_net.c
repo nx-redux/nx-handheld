@@ -294,6 +294,47 @@ static int tls_handshake(mbedtls_ssl_context* ssl, const char* host) {
 	return 0;
 }
 
+// Connects to host, with TLS when is_https. Returns the socket; *ssl_out is then
+// the TLS context that owns it, NULL for plain HTTP. On failure returns -1 with
+// nothing left open and *ssl_out NULL.
+static int http_open(const char* host, int port, bool is_https, const char* pers,
+					 FetchSSLContext** ssl_out) {
+	*ssl_out = NULL;
+	if (!is_https) {
+		int fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
+		if (fd < 0)
+			LOG_error("[RadioNet] connect failed (host=%s, port=%d)\n", host, port);
+		return fd;
+	}
+
+	// Heap, not stack, to avoid overflowing a thread's stack
+	FetchSSLContext* ctx = (FetchSSLContext*)calloc(1, sizeof(FetchSSLContext));
+	if (!ctx) {
+		LOG_error("[RadioNet] Failed to allocate SSL context\n");
+		return -1;
+	}
+	if (fetch_ssl_setup(ctx, pers, host) != 0)
+		goto fail;
+
+	ctx->net.fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
+	if (ctx->net.fd < 0) {
+		LOG_error("[RadioNet] connect failed (host=%s, port=%d)\n", host, port);
+		goto fail;
+	}
+
+	mbedtls_ssl_set_bio(&ctx->ssl, &ctx->net, mbedtls_net_send, mbedtls_net_recv, NULL);
+	if (tls_handshake(&ctx->ssl, host) != 0)
+		goto fail;
+
+	ctx->initialized = true;
+	*ssl_out = ctx;
+	return ctx->net.fd;
+
+fail:
+	fetch_ssl_free(ctx);
+	return -1;
+}
+
 // After the body filled the buffer: whether more of it follows
 static bool body_continues(FetchSSLContext* ssl_ctx, int sock_fd) {
 	unsigned char c;
@@ -362,38 +403,9 @@ static int radio_net_fetch_internal(const char* url, uint8_t* buffer, int buffer
 	FetchSSLContext* ssl_ctx = NULL;
 	char* header_buf = NULL;
 
-	if (is_https) {
-		// Allocate SSL context on heap to avoid stack overflow
-		ssl_ctx = (FetchSSLContext*)calloc(1, sizeof(FetchSSLContext));
-		if (!ssl_ctx) {
-			LOG_error("[RadioNet] Failed to allocate SSL context\n");
-			free(host);
-			free(path);
-			return -1;
-		}
-
-		if (fetch_ssl_setup(ssl_ctx, "radio_net_fetch", host) != 0)
-			goto cleanup;
-
-		ssl_ctx->net.fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
-		if (ssl_ctx->net.fd < 0) {
-			LOG_error("[RadioNet] connect failed (host=%s, port=%d)\n", host, port);
-			goto cleanup;
-		}
-
-		mbedtls_ssl_set_bio(&ssl_ctx->ssl, &ssl_ctx->net, mbedtls_net_send, mbedtls_net_recv, NULL);
-		if (tls_handshake(&ssl_ctx->ssl, host) != 0)
-			goto cleanup;
-
-		ssl_ctx->initialized = true;
-		sock_fd = ssl_ctx->net.fd;
-	} else {
-		sock_fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
-		if (sock_fd < 0) {
-			LOG_error("[RadioNet] connect failed (host=%s, port=%d)\n", host, port);
-			goto cleanup;
-		}
-	}
+	sock_fd = http_open(host, port, is_https, "radio_net_fetch", &ssl_ctx);
+	if (sock_fd < 0)
+		goto cleanup;
 
 	// Send HTTP request (use HTTP/1.1 with proper headers for CDN compatibility)
 	char request[1024];
@@ -815,31 +827,9 @@ int radio_net_resolve_url(const char* url, char* resolved_url, int resolved_url_
 		FetchSSLContext* ssl_ctx = NULL;
 		int sock_fd = -1;
 
-		if (is_https) {
-			ssl_ctx = (FetchSSLContext*)calloc(1, sizeof(FetchSSLContext));
-			if (!ssl_ctx) {
-				free(host);
-				free(path);
-				return -1;
-			}
-
-			if (fetch_ssl_setup(ssl_ctx, "radio_net_resolve", host) != 0)
-				goto resolve_cleanup;
-
-			ssl_ctx->net.fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
-			if (ssl_ctx->net.fd < 0)
-				goto resolve_cleanup;
-
-			mbedtls_ssl_set_bio(&ssl_ctx->ssl, &ssl_ctx->net, mbedtls_net_send, mbedtls_net_recv, NULL);
-			if (tls_handshake(&ssl_ctx->ssl, host) != 0)
-				goto resolve_cleanup;
-			ssl_ctx->initialized = true;
-			sock_fd = ssl_ctx->net.fd;
-		} else {
-			sock_fd = radio_net_connect(host, port, RADIO_NET_TIMEOUT_SECONDS);
-			if (sock_fd < 0)
-				goto resolve_cleanup;
-		}
+		sock_fd = http_open(host, port, is_https, "radio_net_resolve", &ssl_ctx);
+		if (sock_fd < 0)
+			goto resolve_cleanup;
 
 		// Send minimal GET request
 		char request[1024];

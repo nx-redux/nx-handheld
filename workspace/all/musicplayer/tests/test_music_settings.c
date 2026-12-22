@@ -47,8 +47,8 @@ int main(void) {
 	// UI owner persists the screen-off timeout and the lyrics toggle.
 	Settings_setOwnerMode(false);
 	Settings_init();
-	Settings_cycleScreenOffNext(); // 60 -> 90 (default is 60)
-	Settings_toggleLyrics();	   // true -> false (default is true)
+	Settings_setScreenOffTimeout(90); // default is 60
+	Settings_toggleLyrics();		  // true -> false (default is true)
 
 	// Audio owner persists the five pipeline settings; it preserves the UI
 	// lines it finds in the file, so the round trip keeps all seven.
