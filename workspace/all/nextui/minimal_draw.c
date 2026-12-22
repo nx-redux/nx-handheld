@@ -8,14 +8,12 @@
 #include "api.h"
 #include "config.h"
 #include "defines.h"
+#include "home_draw.h" // clamp01, drawText
 #include "ui_accent.h"
 #include "ui_ease.h"
 #include "ui_font.h"
 #include "ui_list.h"
-
-static float clamp01(float v) {
-	return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-}
+#include "view_common.h" // textW
 
 static SDL_Color opaque(SDL_Color c) {
 	c.a = 255;
@@ -43,20 +41,13 @@ bool MinDraw_metricsFor(const MinBody* b, MinMetrics* m) {
 ///////////////////////////////////////
 // Text
 
-int MinDraw_textW(TTF_Font* f, const char* text) {
-	int w = 0;
-	if (f && text && text[0])
-		GFX_measureText(f, text, &w, NULL);
-	return w;
-}
-
 void MinDraw_ellipsize(TTF_Font* f, const char* in, char* out, int max_w) {
 	char src[MIN_LINE_MAX];
 	snprintf(src, sizeof(src), "%s", in ? in : "");
 	out[0] = '\0';
 	if (!f || max_w <= 0 || !src[0])
 		return;
-	if (MinDraw_textW(f, src) <= max_w) {
+	if (textW(f, src) <= max_w) {
 		snprintf(out, MIN_LINE_MAX, "%s", src);
 		return;
 	}
@@ -66,20 +57,8 @@ void MinDraw_ellipsize(TTF_Font* f, const char* in, char* out, int max_w) {
 		snprintf(out, MIN_LINE_MAX, "%s", cut);
 }
 
-// Text with its top-left at (x, y). Rendered fresh, not through GFX_getCachedText: the names are composed once into
-// their own surfaces, and they would only evict the lists' text from that shared cache.
-static void drawText(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int y) {
-	if (!f || !text || !text[0])
-		return;
-	SDL_Surface* surf = GFX_renderText(f, text, c);
-	if (!surf)
-		return;
-	SDL_BlitSurface(surf, NULL, dst, &(SDL_Rect){x, y});
-	SDL_FreeSurface(surf);
-}
-
 SDL_Surface* MinDraw_name(const MinMetrics* m, const char* text, SDL_Color c, bool outlined) {
-	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, MinDraw_textW(m->font, text) + 2 * m->outline,
+	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, textW(m->font, text) + 2 * m->outline,
 													m->font_h + 2 * m->outline, 32, SDL_PIXELFORMAT_ARGB8888);
 	if (!s)
 		return NULL;
@@ -88,7 +67,7 @@ SDL_Surface* MinDraw_name(const MinMetrics* m, const char* text, SDL_Color c, bo
 	if (outlined)
 		TTF_SetFontOutline(m->font, m->outline);
 	int in = outlined ? 0 : m->outline;
-	drawText(s, m->font, text, c, in, in);
+	drawText(s, m->font, text, c, in, in, 255);
 	if (outlined)
 		TTF_SetFontOutline(m->font, 0);
 	return s;
@@ -134,7 +113,7 @@ MinName* MinNames_get(MinNames* c, const MinMetrics* m, int i, int sel, const ch
 	GFX_freeSurfaceAndTexture(s->outline);
 	*s = (MinName){.used = true, .index = i, .room = room};
 	MinDraw_ellipsize(m->font, name, s->text, room);
-	s->text_w = MinDraw_textW(m->font, s->text);
+	s->text_w = textW(m->font, s->text);
 	s->solid = MinDraw_name(m, s->text, acc, false);
 	s->outline = MinDraw_name(m, s->text, ink, true);
 	return s;

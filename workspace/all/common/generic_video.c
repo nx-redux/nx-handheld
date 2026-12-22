@@ -121,7 +121,6 @@ static struct VID_Context {
 	SDL_Texture* target_layer3;
 	SDL_Texture* target_layer4;
 	SDL_Texture* target_layer5;
-	SDL_Texture* target;
 	SDL_Texture* effect;
 	SDL_Texture* overlay;
 	SDL_Surface* screen;
@@ -132,7 +131,6 @@ static struct VID_Context {
 	int width;
 	int height;
 	int pitch;
-	int sharpness;
 } vid;
 
 // libretro GPU-render (hardware core) support. The core draws into hwr.fbo on
@@ -827,12 +825,7 @@ static uint32_t SDL_transparentBlack = 0;
 // Screen capture for tg5050 (GPU doesn't write to legacy framebuffer)
 // GPU readback via glReadPixels on render thread; file write offloaded to worker.
 // Data is raw bottom-to-top RGBA; ffmpeg handles vflip + format at encode time.
-#define CAPTURE_REC_TMPDIR SDCARD_PATH "/Videos/Recordings/.rec_tmp"
-#define CAPTURE_REC_FRAMES_PATH CAPTURE_REC_TMPDIR "/frames.raw"
-#define CAPTURE_REC_TS_PATH CAPTURE_REC_TMPDIR "/timestamps.txt"
 
-static int capture_rec_fd = -1;		 // fd for recording frames file
-static FILE* capture_ts_file = NULL; // timestamp file for recording
 static int capture_shm_fd = -1;
 static uint8_t* capture_shm_ptr = NULL;
 static uint8_t* capture_buf_a = NULL; // double-buffer A (render thread fills)
@@ -848,12 +841,9 @@ static bool capture_lock_held = false;
 static pthread_t capture_worker_thread;
 static pthread_mutex_t capture_worker_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t capture_worker_cond = PTHREAD_COND_INITIALIZER;
-static pthread_cond_t capture_rec_closed_cond = PTHREAD_COND_INITIALIZER;
 static bool capture_worker_running = false;
 static bool capture_worker_has_frame = false;
 static bool capture_worker_quit = false;
-static uint32_t capture_worker_frame_ts = 0;
-static bool capture_rec_close_requested = false;
 
 static void capture_write(void);
 static void capture_check(void);
@@ -1477,8 +1467,6 @@ SDL_Surface* PLAT_initVideo(void) {
 	vid.target_layer5 = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
 	markLayersUndefined();
 
-	vid.target = NULL; // only needed for non-native sizes
-
 	vid.screen = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
 
 	SDL_SetSurfaceBlendMode(vid.screen, SDL_BLENDMODE_BLEND);
@@ -1508,8 +1496,6 @@ SDL_Surface* PLAT_initVideo(void) {
 	device_width = w;
 	device_height = h;
 	device_pitch = p;
-
-	vid.sharpness = SHARPNESS_SOFT;
 
 	// creating the window blanked the screen: put the clear image up now,
 	// not after the fonts and assets load
@@ -1753,14 +1739,6 @@ void PLAT_quitVideo(void) {
 		unlink("/tmp/fb_mirror.raw");
 		unlink("/tmp/fb_mirror.info");
 	}
-	if (capture_rec_fd >= 0) {
-		close(capture_rec_fd);
-		capture_rec_fd = -1;
-	}
-	if (capture_ts_file) {
-		fclose(capture_ts_file);
-		capture_ts_file = NULL;
-	}
 	capture_active = false;
 
 	if (!keep_screen_on_quit)
@@ -1770,8 +1748,6 @@ void PLAT_quitVideo(void) {
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
 
 	// Destroy textures while renderer is valid
-	if (vid.target)
-		SDL_DestroyTexture(vid.target);
 	if (vid.effect)
 		SDL_DestroyTexture(vid.effect);
 	if (vid.overlay)
@@ -1843,34 +1819,15 @@ void PLAT_setVsync(int vsync) {
 	// No effect on Ge8300
 }
 
-static int hard_scale = 4; // TODO: base src size, eg. 160x144 can be 4
-
-
 static void resizeVideo(int w, int h, int p) {
 	if (w == vid.width && h == vid.height && p == vid.pitch)
 		return;
 
-	// TODO: minarch disables crisp (and nn upscale before linear downscale) when native, is this true?
-
-	if (w >= device_width && h >= device_height)
-		hard_scale = 1;
-	else
-		hard_scale = 4;
-
 	SDL_DestroyTexture(vid.stream_layer1);
-	if (vid.target)
-		SDL_DestroyTexture(vid.target);
 
 	vid.stream_layer1 = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
 	bandShadowInvalidate(); // the texture no longer matches the bars' last copies
 	SDL_SetTextureBlendMode(vid.stream_layer1, SDL_BLENDMODE_BLEND);
-
-	if (vid.sharpness == SHARPNESS_CRISP) {
-		vid.target = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w * hard_scale, h * hard_scale);
-	} else {
-		vid.target = NULL;
-	}
-
 
 	vid.width = w;
 	vid.height = h;
@@ -2664,6 +2621,24 @@ static void compositeLayers(void) {
 		SDL_RenderCopy(vid.renderer, vid.target_layer5, NULL, NULL);
 }
 
+static SDL_Texture* layerTexture(int layer) {
+	SDL_Texture* textures[] = {vid.target_layer1, vid.target_layer2, vid.target_layer3, vid.target_layer4,
+							   vid.target_layer5};
+	return textures[layer - 1];
+}
+
+// Layers 1 to 5; anything else draws on layer 1.
+static int drawnLayer(int layer) {
+	return layer >= 1 && layer <= 5 ? layer : 1;
+}
+
+// Points the renderer at `layer` (1 to 5) and marks it drawn on.
+static void layerBegin(int layer) {
+	SDL_SetRenderTarget(vid.renderer, layerTexture(layer));
+	layer_has_content[layer] = true;
+	layerTouched(layer);
+}
+
 void PLAT_clearLayers(int layer) {
 	// Layers composite with per-pixel alpha ABOVE the UI stream (layers 3-5),
 	// so they must be cleared to TRANSPARENT black. RenderClear uses the
@@ -2675,35 +2650,13 @@ void PLAT_clearLayers(int layer) {
 	// outgoing frame's too, and would keep compositing over it (Search's keyboard showed the Home rows on top of it)
 	if (layer == 0)
 		PLAT_spritesClear();
-	if ((layer == 0 || layer == 1) && layer_has_content[1]) { // an empty layer has nothing to clear
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer1);
+	for (int l = 1; l <= 5; l++) {
+		if ((layer != 0 && layer != l) || !layer_has_content[l]) // an empty layer has nothing to clear
+			continue;
+		SDL_SetRenderTarget(vid.renderer, layerTexture(l));
 		SDL_RenderClear(vid.renderer);
-		layer_has_content[1] = false;
-		layerTouched(1);
-	}
-	if ((layer == 0 || layer == 2) && layer_has_content[2]) { // an empty layer has nothing to clear
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer2);
-		SDL_RenderClear(vid.renderer);
-		layer_has_content[2] = false;
-		layerTouched(2);
-	}
-	if ((layer == 0 || layer == 3) && layer_has_content[3]) { // an empty layer has nothing to clear
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer3);
-		SDL_RenderClear(vid.renderer);
-		layer_has_content[3] = false;
-		layerTouched(3);
-	}
-	if ((layer == 0 || layer == 4) && layer_has_content[4]) { // an empty layer has nothing to clear
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer4);
-		SDL_RenderClear(vid.renderer);
-		layer_has_content[4] = false;
-		layerTouched(4);
-	}
-	if ((layer == 0 || layer == 5) && layer_has_content[5]) { // an empty layer has nothing to clear
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer5);
-		SDL_RenderClear(vid.renderer);
-		layer_has_content[5] = false;
-		layerTouched(5);
+		layer_has_content[l] = false;
+		layerTouched(l);
 	}
 
 	SDL_SetRenderTarget(vid.renderer, NULL);
@@ -2712,14 +2665,10 @@ void PLAT_clearLayers(int layer) {
 void PLAT_drawTextureOnLayer(SDL_Texture* tex, const SDL_Rect* dst, int layer) {
 	if (!tex || !dst || !vid.renderer)
 		return;
-	SDL_Texture* targets[6] = {NULL, vid.target_layer1, vid.target_layer2, vid.target_layer3, vid.target_layer4,
-							   vid.target_layer5};
-	int l = layer >= 1 && layer <= 5 ? layer : 1;
-	if (!targets[l])
+	int l = drawnLayer(layer);
+	if (!layerTexture(l))
 		return;
-	SDL_SetRenderTarget(vid.renderer, targets[l]);
-	layer_has_content[l] = true;
-	layerTouched(l);
+	layerBegin(l);
 	SDL_RenderCopy(vid.renderer, tex, NULL, dst);
 	SDL_SetRenderTarget(vid.renderer, NULL);
 }
@@ -2739,28 +2688,7 @@ void PLAT_drawOnLayer(SDL_Surface* inputSurface, int x, int y, int w, int h, flo
 	}
 
 	SDL_UpdateTexture(tempTexture, NULL, inputSurface->pixels, inputSurface->pitch);
-	switch (layer) {
-	case 1:
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer1);
-		break;
-	case 2:
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer2);
-		break;
-	case 3:
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer3);
-		break;
-	case 4:
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer4);
-		break;
-	case 5:
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer5);
-		break;
-	default:
-		SDL_SetRenderTarget(vid.renderer, vid.target_layer1);
-		break;
-	}
-	layer_has_content[(layer >= 1 && layer <= 5) ? layer : 1] = true;
-	layerTouched((layer >= 1 && layer <= 5) ? layer : 1);
+	layerBegin(drawnLayer(layer));
 
 	// Adjust brightness
 	Uint8 r = 255, g = 255, b = 255;
@@ -2836,12 +2764,7 @@ void PLAT_animateSurface(
 
 		SDL_SetTextureAlphaMod(tempTexture, current_opacity);
 
-		if (layer == 0)
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer2);
-		else
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer4);
-		layer_has_content[layer == 0 ? 2 : 4] = true;
-		layerTouched(layer == 0 ? 2 : 4);
+		layerBegin(layer == 0 ? 2 : 4);
 
 		SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 0);
 		SDL_RenderClear(vid.renderer);
@@ -2935,9 +2858,7 @@ void PLAT_scrollTextTexture(
 	SDL_SetTextureBlendMode(full_text_texture, SDL_BLENDMODE_BLEND);
 	SDL_SetTextureAlphaMod(full_text_texture, color.a);
 
-	SDL_SetRenderTarget(vid.renderer, vid.target_layer4);
-	layer_has_content[4] = true;
-	layerTouched(4);
+	layerBegin(4);
 
 	// RTL: start right-aligned (show the right edge = the beginning of the
 	// Arabic) instead of the left edge, so the first frame reads correctly.
@@ -3142,28 +3063,7 @@ void PLAT_animateSlidePages(
 		int in_cx = in_x + (int)((in_target_x - in_x) * eased);
 		int in_cy = in_y + (int)((in_target_y - in_y) * eased);
 
-		switch (layer) {
-		case 1:
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer1);
-			break;
-		case 2:
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer2);
-			break;
-		case 3:
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer3);
-			break;
-		case 4:
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer4);
-			break;
-		case 5:
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer5);
-			break;
-		default:
-			SDL_SetRenderTarget(vid.renderer, vid.target_layer1);
-			break;
-		}
-		layer_has_content[(layer >= 1 && layer <= 5) ? layer : 1] = true;
-		layerTouched((layer >= 1 && layer <= 5) ? layer : 1);
+		layerBegin(drawnLayer(layer));
 		SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 0);
 		SDL_RenderClear(vid.renderer);
 
@@ -3266,100 +3166,28 @@ void PLAT_clearShaders() {
 }
 
 
-// Synchronously close recording files. Safe to call from any thread.
-// After this returns, capture_rec_fd and capture_ts_file are closed,
-// and all pending frame data has been flushed to disk.
-void PLAT_captureRecStop(void) {
-	if (capture_rec_fd < 0)
-		return;
-	if (capture_worker_running) {
-		pthread_mutex_lock(&capture_worker_mutex);
-		capture_rec_close_requested = true;
-		pthread_cond_signal(&capture_worker_cond);
-		while (capture_rec_fd >= 0)
-			pthread_cond_wait(&capture_rec_closed_cond, &capture_worker_mutex);
-		pthread_mutex_unlock(&capture_worker_mutex);
-	} else {
-		close(capture_rec_fd);
-		capture_rec_fd = -1;
-		if (capture_ts_file) {
-			fclose(capture_ts_file);
-			capture_ts_file = NULL;
-		}
-	}
-}
-
-// Worker thread: runs on efficiency core, handles memcpy/write
+// Worker thread: copies each frame to the shared mirror on the efficiency core
 static void* capture_worker_func(void* arg) {
 	(void)arg;
 	PLAT_pinToCores(CPU_CORE_EFFICIENCY);
 
 	pthread_mutex_lock(&capture_worker_mutex);
 	while (!capture_worker_quit) {
-		// Handle recording file close request under lock
-		if (capture_rec_close_requested) {
-			if (capture_rec_fd >= 0) {
-				close(capture_rec_fd);
-				capture_rec_fd = -1;
-			}
-			if (capture_ts_file) {
-				fclose(capture_ts_file);
-				capture_ts_file = NULL;
-			}
-			capture_rec_close_requested = false;
-			pthread_cond_signal(&capture_rec_closed_cond);
-		}
-
-		while (!capture_worker_has_frame && !capture_worker_quit && !capture_rec_close_requested)
+		while (!capture_worker_has_frame && !capture_worker_quit)
 			pthread_cond_wait(&capture_worker_cond, &capture_worker_mutex);
 		if (capture_worker_quit)
 			break;
-		if (!capture_worker_has_frame)
-			continue; // was woken for close request
 
-		// Grab frame parameters and snapshot file descriptors under lock
 		size_t frame_size = capture_frame_size;
-		uint32_t ts = capture_worker_frame_ts;
-		int local_rec_fd = capture_rec_fd;
-		FILE* local_ts_file = capture_ts_file;
 		capture_worker_has_frame = false;
 		pthread_mutex_unlock(&capture_worker_mutex);
 
 		// Raw bottom-to-top RGBA from glReadPixels — write as-is,
 		// ffmpeg handles vflip + format conversion at encode time
-
 		if (capture_shm_ptr)
 			memcpy(capture_shm_ptr, capture_buf_b, frame_size);
-		if (local_rec_fd >= 0) {
-			size_t remaining = frame_size;
-			const uint8_t* ptr = capture_buf_b;
-			while (remaining > 0) {
-				ssize_t n = write(local_rec_fd, ptr, remaining);
-				if (n < 0)
-					break;
-				ptr += n;
-				remaining -= n;
-			}
-			if (local_ts_file) {
-				fprintf(local_ts_file, "%u\n", ts);
-				fflush(local_ts_file);
-			}
-		}
 
 		pthread_mutex_lock(&capture_worker_mutex);
-	}
-	// Handle any pending close request before exiting
-	if (capture_rec_close_requested) {
-		if (capture_rec_fd >= 0) {
-			close(capture_rec_fd);
-			capture_rec_fd = -1;
-		}
-		if (capture_ts_file) {
-			fclose(capture_ts_file);
-			capture_ts_file = NULL;
-		}
-		capture_rec_close_requested = false;
-		pthread_cond_signal(&capture_rec_closed_cond);
 	}
 	pthread_mutex_unlock(&capture_worker_mutex);
 	return NULL;
@@ -3377,11 +3205,9 @@ static void capture_check(void) {
 		return;
 	capture_check_ms = check_now;
 
+	// screenrecorder.elf reads the same mirror and pipes it to ffmpeg in real time
 	bool rec_active = (access("/tmp/screenrecorder.pid", F_OK) == 0);
 	bool needed = (access("/tmp/screenshot.pid", F_OK) == 0 || rec_active);
-
-	// Note: recording files are no longer opened here — screenrecorder.elf
-	// reads from shm directly and pipes to ffmpeg in real-time.
 
 	if (needed && !capture_active) {
 		capture_frame_size = device_width * device_height * 4;
@@ -3522,7 +3348,6 @@ static void capture_write(void) {
 		uint8_t* tmp = capture_buf_a;
 		capture_buf_a = capture_buf_b;
 		capture_buf_b = tmp;
-		capture_worker_frame_ts = now_ms;
 		capture_worker_has_frame = true;
 		pthread_cond_signal(&capture_worker_cond);
 	}
@@ -3569,28 +3394,17 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
 	SDL_UpdateTexture(vid.stream_layer1, NULL, vid.blit->src, vid.blit->src_p);
 	bandShadowInvalidate(); // the texture no longer matches the bars' last copies
 
-	SDL_Texture* target = vid.stream_layer1;
 	int x = vid.blit->src_x;
 	int y = vid.blit->src_y;
 	int w = vid.blit->src_w;
 	int h = vid.blit->src_h;
-	if (vid.sharpness == SHARPNESS_CRISP) {
-		SDL_SetRenderTarget(vid.renderer, vid.target);
-		SDL_RenderCopy(vid.renderer, vid.stream_layer1, NULL, NULL);
-		SDL_SetRenderTarget(vid.renderer, NULL);
-		x *= hard_scale;
-		y *= hard_scale;
-		w *= hard_scale;
-		h *= hard_scale;
-		target = vid.target;
-	}
 
 	SDL_Rect* src_rect = &(SDL_Rect){x, y, w, h};
 	SDL_Rect* dst_rect = &(SDL_Rect){0, 0, device_width, device_height};
 
 	setRectToAspectRatio(dst_rect);
 
-	SDL_RenderCopy(vid.renderer, target, src_rect, dst_rect);
+	SDL_RenderCopy(vid.renderer, vid.stream_layer1, src_rect, dst_rect);
 
 	capture_write();
 	SDL_RenderPresent(vid.renderer);

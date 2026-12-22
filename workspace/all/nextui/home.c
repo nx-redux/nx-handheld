@@ -1095,6 +1095,14 @@ static void shelvesRequestIfDue(void) {
 	}
 }
 
+// The cards read the stats when composed: a new result is looked at again (stampEpoch).
+static void statsEpochSync(void) {
+	if (HomeStats_gen() != built_stats) {
+		built_stats = HomeStats_gen();
+		card_epoch++;
+	}
+}
+
 static void ensureBuilt(void) {
 	if (!screen || frame_held || !Home_active())
 		return;
@@ -1113,34 +1121,25 @@ static void ensureBuilt(void) {
 	int style = CFG_getHomeStyle();
 	// Home's own inputs only: a reset, the root list (the pins are borrowed from it) and the screen. Not the tab
 	// generation: stepping tabs alone changes nothing Home shows.
-	if (need_rebuild || built_root != ((Directory*)stack->items[0])->serial || built_w != screen->w ||
-		built_h != screen->h || built_scale != homeScale() || built_style != style ||
-		built_top != (int)MenuTabs_topRowKept() || built_bottom != (int)bottomRow()) {
+	bool rebuilt = need_rebuild || built_root != ((Directory*)stack->items[0])->serial || built_w != screen->w ||
+				   built_h != screen->h || built_scale != homeScale() || built_style != style ||
+				   built_top != (int)MenuTabs_topRowKept() || built_bottom != (int)bottomRow();
+	if (rebuilt)
 		rebuild();
-		if (stats_wanted && !((style == HOME_STYLE_LIST && cont) || style == HOME_STYLE_MINIMAL)) {
-			stats_wanted = false;
-			if (CFG_getHomeStats()) // hidden, no stat card is drawn: nothing to count
-				HomeStats_request();
-		}
-		shelvesRequestIfDue();
-		return;
-	}
 	if (stats_wanted && !((style == HOME_STYLE_LIST && cont) || style == HOME_STYLE_MINIMAL)) {
 		stats_wanted = false;
 		if (CFG_getHomeStats()) // hidden, no stat card is drawn: nothing to count
 			HomeStats_request();
 	}
 	shelvesRequestIfDue();
+	if (rebuilt)
+		return;
 	if (gridMode()) {
 		// new shelves (copied only when the worker published), Art type, the cards shown or the Most played card's
 		// game: the items again, the focus kept
 		HomeStats st;
 		currentStats(&st);
-		// the cards read the stats when composed: a new result is looked at again (stampEpoch)
-		if (HomeStats_gen() != built_stats) {
-			built_stats = HomeStats_gen();
-			card_epoch++;
-		}
+		statsEpochSync();
 		if (HomeShelves_gen() != shelf_gen || built_art != CFG_getHomeGridArt() || built_cards != gridCards(&st) ||
 			strcmp(statsTopPath(&st), most_path) != 0) {
 			// relaid out in place, the focus kept by identity: a hold taken for it (the Layout panel's Art type) is
@@ -1161,13 +1160,10 @@ static void ensureBuilt(void) {
 		return;
 	}
 	// the Carousel: new shelves, the stat cards shown or the Most played card's game: the items again, the selection
-	// kept on its item; a card reads the stats when composed (stampEpoch)
+	// kept on its item
 	HomeStats st;
 	currentStats(&st);
-	if (HomeStats_gen() != built_stats) {
-		built_stats = HomeStats_gen();
-		card_epoch++;
-	}
+	statsEpochSync();
 	if (HomeShelves_gen() != shelf_gen || car_built_cards != carCards(&st) || strcmp(statsTopPath(&st), most_path) != 0) {
 		held_valid = false; // spent, as the Grid's: a later rebuild doesn't land on it
 		Uint32 was = focusIdent();

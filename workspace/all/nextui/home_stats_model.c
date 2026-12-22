@@ -1,4 +1,5 @@
 #include "home_stats_model.h"
+#include "cache_text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -178,31 +179,16 @@ size_t HomeStats_format(const HomeStatsKey* key, const HomeStats* st, char* buf,
 	return len;
 }
 
-// The next line of *text into line (without its newline); false at the end or when it doesn't fit.
-static bool nextLine(const char** text, char* line, size_t size) {
-	const char* p = *text;
-	if (!*p)
-		return false;
-	const char* eol = strchr(p, '\n');
-	size_t n = eol ? (size_t)(eol - p) : strlen(p);
-	if (n >= size)
-		return false;
-	memcpy(line, p, n);
-	line[n] = '\0';
-	*text = eol ? eol + 1 : p + n;
-	return true;
-}
-
 bool HomeStats_parse(const char* text, const HomeStatsKey* key, HomeStats* out) {
 	if (!text)
 		return false;
 	char line[HOME_PATH_MAX + 16];
-	if (!nextLine(&text, line, sizeof(line)) || strcmp(line, HOME_CACHE_MAGIC) != 0)
+	if (!CacheText_nextLine(&text, line, sizeof(line)) || strcmp(line, HOME_CACHE_MAGIC) != 0)
 		return false;
 
 	HomeStatsKey k;
 	int end = 0;
-	if (!nextLine(&text, line, sizeof(line)) ||
+	if (!CacheText_nextLine(&text, line, sizeof(line)) ||
 		sscanf(line, "key %d %d %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld%n", &k.day, &k.signed_in, &k.db.a,
 			   &k.db.b, &k.journal.a, &k.journal.b, &k.confirmed.a, &k.confirmed.b, &k.games.a, &k.games.b,
 			   &k.sessions.a, &k.sessions.b, &end) != 12 ||
@@ -212,13 +198,13 @@ bool HomeStats_parse(const char* text, const HomeStatsKey* key, HomeStats* out) 
 	HomeStats st;
 	memset(&st, 0, sizeof(st));
 	end = 0;
-	if (!nextLine(&text, line, sizeof(line)) ||
+	if (!CacheText_nextLine(&text, line, sizeof(line)) ||
 		sscanf(line, "stats %lld %d %d %d %d%n", &st.window_start, &st.today, &st.total, &st.unlocks, &st.ntop,
 			   &end) != 5 ||
 		line[end] != '\0' || st.today < 0 || st.today >= HOME_DAYS || st.ntop < 0 || st.ntop > 3)
 		return false;
 
-	if (!nextLine(&text, line, sizeof(line)) || strncmp(line, "days", 4) != 0)
+	if (!CacheText_nextLine(&text, line, sizeof(line)) || strncmp(line, "days", 4) != 0)
 		return false;
 	const char* p = line + 4;
 	for (int i = 0; i < HOME_DAYS; i++) {
@@ -233,16 +219,16 @@ bool HomeStats_parse(const char* text, const HomeStatsKey* key, HomeStats* out) 
 	for (int i = 0; i < st.ntop; i++) {
 		HomeTop* t = &st.top[i];
 		int title_at = 0;
-		if (!nextLine(&text, line, sizeof(line)) ||
+		if (!CacheText_nextLine(&text, line, sizeof(line)) ||
 			sscanf(line, "top %d %d %lld %n", &t->group, &t->seconds, &t->last, &title_at) != 3 || title_at == 0)
 			return false;
 		snprintf(t->title, sizeof(t->title), "%s", line + title_at);
-		if (!nextLine(&text, line, sizeof(line)) || strncmp(line, "path ", 5) != 0 ||
+		if (!CacheText_nextLine(&text, line, sizeof(line)) || strncmp(line, "path ", 5) != 0 ||
 			strlen(line + 5) >= sizeof(t->path))
 			return false;
 		snprintf(t->path, sizeof(t->path), "%s", line + 5);
 	}
-	if (!nextLine(&text, line, sizeof(line)) || strcmp(line, "end") != 0)
+	if (!CacheText_nextLine(&text, line, sizeof(line)) || strcmp(line, "end") != 0)
 		return false;
 
 	st.ready = true;

@@ -13,9 +13,6 @@
 #include "network_common.h"
 
 #define NETPLAY_DEFAULT_PORT 55435
-#define NETPLAY_DISCOVERY_PORT 55436
-#define NETPLAY_PROTOCOL_VERSION 3 // 3: input packets carry both sticks
-#define NETPLAY_MAX_GAME_NAME 64
 
 // Frame buffer for rollback (power of 2 for efficient wraparound)
 #define NETPLAY_FRAME_BUFFER_SIZE 64
@@ -71,9 +68,8 @@ bool Netplay_checkCoreSupport(const char* core_name);
 // Connection management
 // If hotspot_ip is NULL, uses WiFi mode. Otherwise, uses hotspot mode with given IP.
 // peer_ip (the wizard's NETPLAY_PEER_IP) is the only address accepted; NULL or "" accepts anyone.
-int Netplay_startHost(const char* game_name, uint32_t game_crc, const char* hotspot_ip, const char* peer_ip);
+int Netplay_startHost(const char* hotspot_ip, const char* peer_ip);
 int Netplay_stopHostFast(void);
-void Netplay_stopBroadcast(void); // Stop UDP broadcast but keep session active
 int Netplay_connectToHost(const char* ip, uint16_t port);
 void Netplay_disconnect(void);
 

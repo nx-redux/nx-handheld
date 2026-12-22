@@ -803,10 +803,26 @@ done:
 
 static int run_rsync_cmd(const char* cmd);
 
-// Run one phase's rsync (run_rsync_cmd); the collections phase has its own.
+// Copy the contents of `dir` to (push) or from the peer's daemon `module`.
+// opts, extra: rsync options, already shell-quoted; extra may be "".
+static int run_rsync_copy(bool push, const char* module, const char* dir, const char* opts, const char* extra) {
+	char cmd[MAX_PATH * 8 + 768]; // two quoted runtime paths + rsync options
+	char bin_q[MAX_PATH * 4];
+	char dir_q[MAX_PATH * 4];
+	shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q));
+	shq(dir, dir_q, sizeof(dir_q));
+	if (push)
+		snprintf(cmd, sizeof(cmd), "'%s' %s %s '%s'/ rsync://%s:%d/%s/ 2>&1",
+				 bin_q, opts, extra, dir_q, peer_ip, SYNC_RSYNC_PORT, module);
+	else
+		snprintf(cmd, sizeof(cmd), "'%s' %s %s rsync://%s:%d/%s/ '%s'/ 2>&1",
+				 bin_q, opts, extra, peer_ip, SYNC_RSYNC_PORT, module, dir_q);
+	return run_rsync_cmd(cmd);
+}
+
+// Run one phase's rsync; the collections phase has its own.
 // extra: options the BIOS and ROM phases add, "" for the others.
 static int run_rsync_phase(int phase, const char* extra) {
-	char cmd[MAX_PATH * 8 + 768]; // two quoted runtime paths + rsync options
 	// --modify-window=1: FAT32 cards keep mtimes at 2-second resolution, so a
 	// received file's timestamp rounds down and would otherwise count as
 	// changed (and be re-sent) on every later run.
@@ -820,45 +836,26 @@ static int run_rsync_phase(int phase, const char* extra) {
 	if (sync_shared_client_args(shared_filter, sizeof(shared_filter)) < 0)
 		return -1;
 
-	char bin_q[MAX_PATH * 4];
-	char dir_q[MAX_PATH * 4];
 	switch (phase) {
 	case 1:
-		snprintf(cmd, sizeof(cmd), "'%s' %s %s '%s'/ rsync://%s:%d/shared/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, shared_filter, shq(SHARED_DATA_PATH, dir_q, sizeof(dir_q)), peer_ip, SYNC_RSYNC_PORT);
-		break;
+		return run_rsync_copy(true, "shared", SHARED_DATA_PATH, rsync_opts, shared_filter);
 	case 2:
-		snprintf(cmd, sizeof(cmd), "'%s' %s '%s'/ rsync://%s:%d/saves/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, shq(saves_path(), dir_q, sizeof(dir_q)), peer_ip, SYNC_RSYNC_PORT);
-		break;
+		return run_rsync_copy(true, "saves", saves_path(), rsync_opts, extra);
 	case 3:
-		snprintf(cmd, sizeof(cmd), "'%s' %s %s rsync://%s:%d/shared/ '%s'/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, shared_filter, peer_ip, SYNC_RSYNC_PORT, shq(SHARED_DATA_PATH, dir_q, sizeof(dir_q)));
-		break;
+		return run_rsync_copy(false, "shared", SHARED_DATA_PATH, rsync_opts, shared_filter);
 	case 4:
-		snprintf(cmd, sizeof(cmd), "'%s' %s rsync://%s:%d/saves/ '%s'/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, peer_ip, SYNC_RSYNC_PORT, shq(saves_path(), dir_q, sizeof(dir_q)));
-		break;
+		return run_rsync_copy(false, "saves", saves_path(), rsync_opts, extra);
 	case SYNC_PHASE_BIOS_PUSH:
-		snprintf(cmd, sizeof(cmd), "'%s' %s %s '%s'/ rsync://%s:%d/bios/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, extra, shq(BIOS_PATH, dir_q, sizeof(dir_q)), peer_ip, SYNC_RSYNC_PORT);
-		break;
+		return run_rsync_copy(true, "bios", BIOS_PATH, rsync_opts, extra);
 	case SYNC_PHASE_BIOS_PULL:
-		snprintf(cmd, sizeof(cmd), "'%s' %s %s rsync://%s:%d/bios/ '%s'/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, extra, peer_ip, SYNC_RSYNC_PORT, shq(BIOS_PATH, dir_q, sizeof(dir_q)));
-		break;
+		return run_rsync_copy(false, "bios", BIOS_PATH, rsync_opts, extra);
 	case SYNC_PHASE_ROMS_PUSH:
-		snprintf(cmd, sizeof(cmd), "'%s' %s %s '%s'/ rsync://%s:%d/roms/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, extra, shq(ROMS_PATH, dir_q, sizeof(dir_q)), peer_ip, SYNC_RSYNC_PORT);
-		break;
+		return run_rsync_copy(true, "roms", ROMS_PATH, rsync_opts, extra);
 	case SYNC_PHASE_ROMS_PULL:
-		snprintf(cmd, sizeof(cmd), "'%s' %s %s rsync://%s:%d/roms/ '%s'/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), rsync_opts, extra, peer_ip, SYNC_RSYNC_PORT, shq(ROMS_PATH, dir_q, sizeof(dir_q)));
-		break;
+		return run_rsync_copy(false, "roms", ROMS_PATH, rsync_opts, extra);
 	default:
 		return -1;
 	}
-	return run_rsync_cmd(cmd);
 }
 
 // Run one rsync command line via popen() and capture its output line by line
@@ -1176,13 +1173,7 @@ static int sync_collections(int* changed, int* scanned) {
 		goto done;
 	}
 
-	char cmd[MAX_PATH * 8 + 768];
-	char bin_q[MAX_PATH * 4];
-	char dir_q[MAX_PATH * 4];
-	snprintf(cmd, sizeof(cmd), "'%s' %s %s rsync://%s:%d/collections/ '%s'/ 2>&1",
-			 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), SYNC_COLLECTIONS_RSYNC_OPTS, SYNC_COLLECTIONS_PULL_ARGS, peer_ip,
-			 SYNC_RSYNC_PORT, shq(in_dir, dir_q, sizeof(dir_q)));
-	ret = run_rsync_cmd(cmd);
+	ret = run_rsync_copy(false, "collections", in_dir, SYNC_COLLECTIONS_RSYNC_OPTS, SYNC_COLLECTIONS_PULL_ARGS);
 	if (ret != 0 || sync_cancel)
 		goto done;
 	ret = -1;
@@ -1215,10 +1206,7 @@ static int sync_collections(int* changed, int* scanned) {
 	}
 
 	if (pushed) {
-		snprintf(cmd, sizeof(cmd), "'%s' %s '%s'/ rsync://%s:%d/collections/ 2>&1",
-				 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), SYNC_COLLECTIONS_RSYNC_OPTS,
-				 shq(out_dir, dir_q, sizeof(dir_q)), peer_ip, SYNC_RSYNC_PORT);
-		ret = run_rsync_cmd(cmd);
+		ret = run_rsync_copy(true, "collections", out_dir, SYNC_COLLECTIONS_RSYNC_OPTS, "");
 		if (ret != 0)
 			goto done;
 	}

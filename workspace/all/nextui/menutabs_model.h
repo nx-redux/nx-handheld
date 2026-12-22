@@ -86,8 +86,6 @@ typedef struct {
 void* MenuTabs_slotPark(MenuTabSlot* slots, MenuTabId id, void* root, int selected, int start, int end);
 // Take slots[id]'s root out (NULL when none is parked); the hint stays.
 void* MenuTabs_slotTake(MenuTabSlot* slots, MenuTabId id);
-// Empty slots[id] for a rebuild, keeping its hint. Returns the root for the caller to free (or NULL).
-void* MenuTabs_slotDrop(MenuTabSlot* slots, MenuTabId id);
 
 // What a reload re-reads (T2-11): callers pass a mask of MENU_RELOAD_* bits; MENU_RELOAD_ALL is every bit. Every
 // caller's mask includes PINS.

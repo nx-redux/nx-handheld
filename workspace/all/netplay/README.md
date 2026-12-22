@@ -13,28 +13,33 @@ DC is a separate path: the netplay runs inside the core, and the
 pre-launch wizard is used for rendezvous only (`core_netplay.c`,
 `NX_CORE_NETPLAY=1`; minarch runs no link engine of its own for it):
 
-| Backend | Cores | Ports |
+| Backend | Cores | TCP port |
 |---|---|---|
-| Netplay (frame-sync rollback) | fbneo, fceumm, snes9x, mednafen_supafaust, picodrive, genesis_plus_gx, pcsx_rearmed, swanstation, mupen64plus_next | 55435/55436 |
-| GBA Link (gpSP RFU/serial, mGBA real link cable over USB Cable only; libretro netpacket) | gpsp, mgba | 55437/55438 |
-| GB Link (gambatte serial) | gambatte | 56400/56421 |
+| Netplay (frame-sync lockstep) | fbneo, fceumm, snes9x, mednafen_supafaust, picodrive, genesis_plus_gx, pcsx_rearmed, swanstation, mupen64plus_next | 55435 |
+| GBA Link (gpSP RFU/serial, mGBA real link cable over USB Cable, or a Wi-Fi link mode for the games that have one; libretro netpacket) | gpsp, mgba | 55437 |
+| GB Link (gambatte serial) | gambatte | 56400 |
 | DC core netplay (flycast GGPO rollback) | flycast (`DC.pak`, `nx_dc_netplay.sh`) | — |
 
 DC's wizard just brokers role + peer IP and the session goes to the core in
 `NX_GGPO_*`: the host serves its memory cards / settings, the client plays on
 copies in `/tmp`.
 
+Any lockstep core can have options forced for the session
+(`NetplayRules_forcedOptions`, `netplay_core_rules.c`): `Config_forceNetplayOptions`
+(`ma_config.c`) sets and locks them, and the user's own values stay in the
+saved config. PlayStation (pcsx_rearmed) forces the dynarec thread off and
+memory card 2 to none.
+
 N64 (mupen64plus_next) runs on the lockstep engine, two players, with three
 differences from the other lockstep cores:
 - **Presync:** the core refuses `retro_unserialize` until it has run, so both
   sides run 30 frames on their own before the connect-time state sync
   (`Netplay_setPresyncFrames`, set in `netplay_boot.c`).
-- **Forced options:** `Config_forceNetplayN64` (`ma_config.c`) locks every
-  option that changes the emulation to one value for the session, the same set
-  NX Redux Mobile forces. GLideN64's Copy Color/Depth To RDRAM are Off (each
-  device would write a different image where the game reads it) and its
-  threaded renderer is off (timing-dependent). Rice ↔ GLideN64 stays in sync;
-  only the framebuffer region of RDRAM differs.
+- **Forced options:** every option that changes the emulation is forced to one
+  value, the same set NX Redux Mobile forces. GLideN64's Copy Color/Depth To
+  RDRAM are Off (each device would write a different image where the game reads
+  it) and its threaded renderer is off (timing-dependent). Rice ↔ GLideN64
+  stays in sync; only the framebuffer region of RDRAM differs.
 - **Display:** with the copies off, GLideN64 doesn't draw Mario Kart 64's 2P
   split-screen HUD; Rice does.
 
@@ -46,12 +51,11 @@ The game generates NO wireless (RFU) traffic until its wireless features are
 actually engaged (e.g. Pokémon FireRed only talks to the adapter once you
 reach the Union Room attendant). With boot-time pairing, that idle stretch
 routinely exceeds `GBALINK_CONNECTION_TIMEOUT_MS` (60 s). The host sends
-`CMD_HEARTBEAT` every 500 ms which keeps the CLIENT alive, but originally
-nothing ever flowed client→host, so the HOST's receive-timeout starved on
-pure silence and silently dropped the link (back to LISTEN, no UI) before the
-players ever met in-game. Fix: the client echoes each host heartbeat
-(`gbalink.c`, `CMD_HEARTBEAT` branch) — one echo per 500 ms, no
-amplification. Timeout disconnects are logged.
+`CMD_HEARTBEAT` every 500 ms, which keeps the CLIENT alive; the client echoes
+each one (`gbalink.c`, `CMD_HEARTBEAT` branch) — one echo per 500 ms, no
+amplification. Without the echo nothing flows client→host, and the HOST's
+receive timeout drops the link (back to LISTEN, no UI) before the players
+ever meet in-game. Timeout disconnects are logged.
 
 ### Cloned saves break Pokémon wireless discovery
 
@@ -73,7 +77,7 @@ trainer comes back.
 ### Sticks travel with the buttons
 
 Each lockstep input packet carries the player's buttons and both sticks (left
-X/Y, right X/Y; `InputPacket`, `NETPLAY_PROTOCOL_VERSION` 3), and the frame
+X/Y, right X/Y; `InputPacket`), and the frame
 buffer keeps them per player: host sticks on port 0, client sticks on port 1
 (`netplay_port_analog`). The wizard's HELLO uses version 2 so a peer on an
 incompatible build is refused at pairing ("different netplay version") instead
@@ -90,9 +94,9 @@ hotspot the joiner listens ~2.5 s for the host's discovery broadcast to learn
 the title before connecting (`wiz_client_hotspot_peek`); silence falls back
 to the plain gate. That peek only works because `NET_sendDiscoveryBroadcast`
 sends to the interface's subnet-directed address (10.0.0.255): the hotspot
-host has no default route (wlan0 was cycled for hostapd), so the old limited
-broadcast to 255.255.255.255 failed with ENETUNREACH and never left the host
-— on hotspot the prompt silently never appeared. Nothing below the wizard re-checks names or CRCs: gbalink
+host has no default route (wlan0 is cycled for hostapd), so a limited
+broadcast to 255.255.255.255 fails with ENETUNREACH and never leaves the
+host. Nothing below the wizard re-checks names or CRCs: gbalink
 only compares `gpsp_serial` strings, netplay.c/gblink.c compare nothing. An
 old host ignores the token (its fifth HELLO field fails `%d`) and rejects as
 before; an old client never sends it.

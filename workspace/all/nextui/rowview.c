@@ -88,16 +88,6 @@ static struct {
 } pf;
 
 ///////////////////////////////////////
-// Units
-
-int textW(TTF_Font* f, const char* t) {
-	int w = 0;
-	if (f && t && t[0])
-		GFX_measureText(f, t, &w, NULL);
-	return w;
-}
-
-///////////////////////////////////////
 // What the row shows
 
 // Whether the list on screen is the Tools listing, once per list (a string test on its path, asked several times a

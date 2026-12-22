@@ -1,10 +1,11 @@
 # emu-options — pre-launch options editor (`options.elf`)
 
 Schema-driven editor for emulator settings, launched before a game runs:
-from a game's context menu ("Emulator Options", per-game overrides) or from
+from a game's context menu ("Emulator options", per-game overrides) or from
 Tools → Emulator Settings (console-wide). Adopters: every minarch-core pak
 (DC and N64 included) via the `--minarch-*` flat-cfg backend (`opts_minarch.c`);
-the `--ini`/`--override` INI backend is used by Launch mode (below).
+the INI backend serves PortMaster's `launch_options.sh`: `--ini` alone for the
+console-wide values, Launch mode (below) for one game.
 A pak opts in by shipping an `options.sh` next to its `launch.sh` — that
 file's existence is the capability marker nxredux probes; nothing else is
 wired per-emulator.
@@ -18,7 +19,7 @@ options.elf --launch --json J --ini I --override O --game NAME
 The per-game INI backend on one flat page, for settings that apply before a
 game starts (per-game CPU cores / CPU mode / GPU mode for ports). No section
 list: the page lists every item of every visible section, then a **Launch**
-row and a **Reset to Global** row. Rows are rebuilt after each change, so a
+row and a **Reset to global** row. Rows are rebuilt after each change, so a
 `visible_when` gate can add or drop rows while you edit. The per-game file is
 saved on the way out (B or Launch). Exit codes: **3** = the user picked Launch
 (the caller starts the game), 0 = B, 1 = the schema or INI could not be
@@ -26,9 +27,9 @@ loaded, 2 = usage error (`--launch` without `--override`, or combined with
 `--pick`/`--minarch-dir`).
 
 A pak opts in by shipping `launch_options.sh` next to its `launch.sh`. That
-file is nxredux's marker for the "Launch Options" context-menu entry. It runs
-this mode and, on exit 3, writes the ROM path to `/tmp/nextui_launch`, which
-nxredux launches on its next start.
+file is nxredux's marker for the "Launch options" context-menu entry. Given a
+game it runs this mode and, on exit 3, writes the ROM path to
+`/tmp/nextui_launch`, which nxredux launches on its next start.
 
 ## Conditional sections (`visible_when`)
 
@@ -50,9 +51,7 @@ typo can never hide settings. A section with no `visible_when` is always listed.
 Hidden sections are dropped only as on-screen rows — they stay in the config and
 are still read, reset and saved by real section index.
 
-No shipped schema uses it today (its adopter, the standalone N64 pak's
-`[NxRedux] VideoPlugin` gate, went when N64 moved to minarch); `tests/` still
-covers it.
+No shipped schema uses it; `tests/` covers it.
 
 ## minarch schema cache
 
@@ -93,7 +92,7 @@ after the first dump refresh the schema).
   editor and their lines pass through writes byte-for-byte. Paks use this
   to pin options away from users (e.g. GBA.pak locks `gpsp_save_method`).
 - **Per-game files are full snapshots, shared with minarch's in-game "Save
-  for game".** The editor's "Clear All Overrides" reverts only schema
+  for game".** The editor's "Clear all overrides" reverts only schema
   (core-option) keys to console values and keeps the file whenever anything
   non-schema (frontend options, binds) lives in it — it deletes the file
   only when the result would be fully redundant with the console tier.

@@ -6,7 +6,7 @@
 //   minarch_cpu_max = <MHz>   optional, default: hardware max
 // Consumed by setOverclock(3) ("Auto"): schedutil between min and max on the
 // policies minarch's platform drives (PLAT_setCPUSpeedRange). Not a menu item.
-// 0 (or negative) = unset. Set by Config_readOptionsString.
+// 0 (or negative) = unset. Set by Config_readOptions.
 extern int cpu_profile_min_mhz;
 extern int cpu_profile_max_mhz;
 
@@ -23,7 +23,7 @@ void CpuProfile_rangeKhz(int min_mhz, int max_mhz, int hw_min_khz, int hw_max_kh
 typedef enum { CPU_AFFINITY_NONE = 0,
 			   CPU_AFFINITY_BIG,
 			   CPU_AFFINITY_LITTLE } CpuAffinity;
-extern int cpu_profile_affinity; // CpuAffinity, default NONE. Set by Config_readOptionsString.
+extern int cpu_profile_affinity; // CpuAffinity, default NONE. Set by Config_readOptions.
 
 // "none"/"big"/"little", case-insensitive; anything else (incl. NULL) -> NONE.
 // The pure parser lives in ma_cpu_profile.c (host-testable, no PLAT/PWR deps).

@@ -19,7 +19,7 @@ typedef struct {
 	// (font.* from api.h), never a UIFont_get / UI_textRole pointer, which a later UIFont_get may evict and close.
 	TTF_Font* last_font;
 	SDL_Color last_color;				// Last color used (for animate-only mode)
-	SDL_Surface* cached_scroll_surface; // Cached surface for GPU scroll (no bg)
+	SDL_Surface* cached_scroll_surface; // ScrollText_renderGPU_NoBg's strip, built on its first draw
 	bool scroll_active;					// True once GPU scroll has actually started (after delay)
 	bool rtl;							// True if the text's base direction is RTL (Arabic) — reverses scroll
 	// The GPU scroll's strip (its opaque accent ground) kept inside this rect, set by the caller before an update:
@@ -223,18 +223,6 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 							 UISettingsItem* items, int count,
 							 int selected, int* scroll,
 							 const char* status_msg, int desc_rows);
-
-// ---- Settings Row Rendering ----
-
-// Render a settings-style row: label (left) + value (right)
-// - selected: 2-layer pill (THEME_COLOR2 full-width + THEME_COLOR1 label-width),
-//   value with "< >" arrows
-// - unselected: no background, label + value text only
-// - swatch_color: if non-negative, draws a color swatch square next to the value
-// Returns the x position where value rendering ended (left edge of value area)
-int UI_renderSettingsRow(SDL_Surface* screen, ListLayout* layout,
-						 const char* label, const char* value,
-						 int y, bool selected, int swatch_color);
 
 // A group label (an options menu's header): the label upper case in font.tiny, the
 // list text colour at 50% (white by default), drawn at x, centred in the row_h row at y, cut to max_w; no pill.

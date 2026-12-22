@@ -18,43 +18,21 @@ static float minf(float a, float b) {
 	return a < b ? a : b;
 }
 
-void GridLayout_compute(float screen_w, float body_top, float body_h, int n, GridLayout* out) {
-	GridLayout_computeWide(screen_w, body_top, body_h, n, 1.0f, out);
-}
-
-void GridLayout_computeWide(float screen_w, float body_top, float body_h, int n, float width_mul, GridLayout* out) {
-	GridLayout_computeEx(screen_w, body_top, body_h, n, width_mul, 1.0f, out);
-}
-
-void GridLayout_computeEx(float screen_w, float body_top, float body_h, int n, float width_mul, float gap_mul,
-						  GridLayout* out) {
-	GridLayout_computeSized(screen_w, body_top, body_h, n, width_mul, gap_mul, 1.0f, out);
-}
-
-void GridLayout_computeSized(float screen_w, float body_top, float body_h, int n, float width_mul, float gap_mul,
-							 float size_mul, GridLayout* out) {
-	GridLayout_computeFit(screen_w, body_top, body_h, n, width_mul, gap_mul, size_mul, 0, out);
-}
-
 void GridLayout_computeFit(float screen_w, float body_top, float body_h, int n, float width_mul, float gap_mul,
 						   float size_mul, int fit_cols, GridLayout* out) {
 	GridLayout* g = out;
-	g->centred = false;
 	g->width_mul = width_mul > 0 ? width_mul : 1.0f;
-	g->screen_w = screen_w;
 	g->body_top = body_top;
 	g->body_h = body_h;
 	g->gap = GAP * (gap_mul > 0 ? gap_mul : 1.0f);
-	g->gutter = GUTTER;
 	g->n = n < 0 ? 0 : n;
 	// two rows fill the body (the rows scroll under it, a row at a time)
 	g->tile_h = maxf(1.0f, minf(TILE_H_CAP, (body_h - 2 * RING_ROOM - g->gap) / 2) * (size_mul > 0 ? size_mul : 1.0f));
 	g->tile_w = g->tile_h * TILE_W_CAP / TILE_H_CAP * g->width_mul;
-	if (fit_cols >= 2) { // exactly fit_cols across, the two rows keeping the body's height
+	bool fit = fit_cols >= 2; // exactly fit_cols across, the two rows keeping the body's height
+	if (fit)
 		g->tile_w = (screen_w - 2 * GUTTER - (fit_cols - 1) * g->gap) / fit_cols;
-		g->centred = true;
-	}
-	int cols = g->centred ? fit_cols : (int)floorf((screen_w - 2 * GUTTER + g->gap) / (g->tile_w + g->gap));
+	int cols = fit ? fit_cols : (int)floorf((screen_w - 2 * GUTTER + g->gap) / (g->tile_w + g->gap));
 	// never one column for two or more items: a wide tile (Consoles, Collections) on a tall body would stack them,
 	// on one panel and not on another (their bars' height differs in dp). Two across, stretched to the margins below
 	// (the height kept, so the rows still fill the body).
@@ -63,10 +41,8 @@ void GridLayout_computeFit(float screen_w, float body_top, float body_h, int n, 
 	g->cols = cols < 1 ? 1 : cols;
 	// the columns span the screen between the margins exactly: the tiles take the width that's left over (their
 	// height kept), so every Grid's sides line up with the tab row's
-	if (!g->centred && g->n >= g->cols) {
+	if (!fit && g->n >= g->cols)
 		g->tile_w = (screen_w - 2 * GUTTER - (g->cols - 1) * g->gap) / g->cols;
-		g->centred = true;
-	}
 	g->nrows = (g->n + g->cols - 1) / g->cols;
 	g->sliding = g->nrows > 2; // scrolls: more rows than the body shows
 	// the rows the body shows: one row of tools sits at the body's centre, two fill it

@@ -1,4 +1,5 @@
 #include "home_shelves_model.h"
+#include "cache_text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,21 +194,6 @@ size_t HomeShelves_format(const HomeShelvesKey* key, const HomeShelfCands* c, ch
 	return len;
 }
 
-// The next line of *text into line (without its newline); false at the end or when it doesn't fit.
-static bool nextLine(const char** text, char* line, size_t size) {
-	const char* p = *text;
-	if (!*p)
-		return false;
-	const char* eol = strchr(p, '\n');
-	size_t n = eol ? (size_t)(eol - p) : strlen(p);
-	if (n >= size)
-		return false;
-	memcpy(line, p, n);
-	line[n] = '\0';
-	*text = eol ? eol + 1 : p + n;
-	return true;
-}
-
 // "<path>\t<name>" into g; false without the tab or when either is too long.
 static bool parsePathName(const char* s, HomeShelfGame* g) {
 	const char* tab = strchr(s, '\t');
@@ -232,11 +218,11 @@ bool HomeShelves_parse(const char* text, HomeShelvesKey* key, HomeShelfCands* ou
 	if (!text)
 		return false;
 	char line[HOMESHELF_PATH + HOMESHELF_NAME + 64];
-	if (!nextLine(&text, line, sizeof(line)) || strcmp(line, HOMESHELF_MAGIC) != 0)
+	if (!CacheText_nextLine(&text, line, sizeof(line)) || strcmp(line, HOMESHELF_MAGIC) != 0)
 		return false;
 	HomeShelvesKey k;
 	int end = 0;
-	if (!nextLine(&text, line, sizeof(line)) ||
+	if (!CacheText_nextLine(&text, line, sizeof(line)) ||
 		sscanf(line, "key %d %lld %lld %lld %lld%n", &k.day, &k.db_a, &k.db_b, &k.index_a, &k.index_b, &end) != 5 ||
 		line[end] != '\0')
 		return false;
@@ -244,19 +230,19 @@ bool HomeShelves_parse(const char* text, HomeShelvesKey* key, HomeShelfCands* ou
 	HomeShelfCands* c = calloc(1, sizeof(*c));
 	if (!c)
 		return false;
-	bool ok = nextLine(&text, line, sizeof(line)) &&
+	bool ok = CacheText_nextLine(&text, line, sizeof(line)) &&
 			  sscanf(line, "games %d %d %d %d%n", &c->games, &c->nmost, &c->npick, &c->nfresh, &end) == 4 &&
 			  line[end] == '\0' && c->games >= 0 && c->nmost >= 0 && c->nmost <= HOMESHELF_CAND_MOST &&
 			  c->npick >= 0 && c->npick <= HOMESHELF_CAND_PICK_UP && c->nfresh >= 0 &&
 			  c->nfresh <= HOMESHELF_CAND_FRESH;
 	for (int i = 0; ok && i < c->nmost; i++)
-		ok = nextLine(&text, line, sizeof(line)) && parsePlayed(line, 'm', &c->most[i]);
+		ok = CacheText_nextLine(&text, line, sizeof(line)) && parsePlayed(line, 'm', &c->most[i]);
 	for (int i = 0; ok && i < c->npick; i++)
-		ok = nextLine(&text, line, sizeof(line)) && parsePlayed(line, 'p', &c->pick[i]);
+		ok = CacheText_nextLine(&text, line, sizeof(line)) && parsePlayed(line, 'p', &c->pick[i]);
 	for (int i = 0; ok && i < c->nfresh; i++)
-		ok = nextLine(&text, line, sizeof(line)) && strncmp(line, "f ", 2) == 0 &&
+		ok = CacheText_nextLine(&text, line, sizeof(line)) && strncmp(line, "f ", 2) == 0 &&
 			 parsePathName(line + 2, &c->fresh[i]);
-	ok = ok && nextLine(&text, line, sizeof(line)) && strcmp(line, "end") == 0;
+	ok = ok && CacheText_nextLine(&text, line, sizeof(line)) && strcmp(line, "end") == 0;
 	if (ok) {
 		*key = k;
 		*out = *c;

@@ -2,9 +2,10 @@
 #define VIEW_COMMON_H
 
 // The timing, units, small entry helpers and position key the main-menu views share: Grid (gridview.c), Carousel
-// and Backdrop (rowview.c, and through rowview_shared.h the Vertical stack, stackview.c) and Home (home.c).
-// Header-only. Not for any other module.
+// and Backdrop (rowview.c, and through rowview_shared.h the Vertical stack, stackview.c) and Home (home.c),
+// and their drawing parts with them (tiles.c, infoband.c, minimal_draw.c). Header-only. Not for any other module.
 
+#include "api.h" // GFX_measureText
 #include "config.h"
 #include "defines.h"
 #include "launcher.h"
@@ -103,6 +104,13 @@ static inline int View_selectedIndex(int n) {
 // A text field that shows something: neither NULL nor "".
 static inline bool View_hasText(const char* s) {
 	return s && s[0];
+}
+
+// Text's drawn width (px); 0 for no font or no text.
+static inline int textW(TTF_Font* f, const char* text) {
+	int w = 0;
+	GFX_measureText(f, text, &w, NULL);
+	return w;
 }
 
 ///////////////////////////////////////

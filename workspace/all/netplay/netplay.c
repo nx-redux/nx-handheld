@@ -13,12 +13,9 @@
 
 #include "netplay.h"
 #include "netplay_ports.h"
-#include "netplay_helper.h" // For stopHotspotAndRestoreWiFiAsync, netplay_connected_to_hotspot
+#include "netplay_helper.h" // For stopHotspotAndRestoreWiFiAsync
 #include "network_common.h"
 #include "api.h" // LOG_info
-#ifdef HAS_WIFIMG
-#include "wifi_direct.h"
-#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,12 +34,6 @@
 #ifndef POLLRDHUP
 #define POLLRDHUP 0 // Linux-only; the desktop (macOS) build gets the close as POLLHUP, which it must ask for
 #endif
-
-// Protocol constants (internal)
-#define NP_DISCOVERY_RESP 0x4E584452 // "NXDR" - NX Redux Discovery Response
-
-// Optimization: Discovery broadcast interval (microseconds)
-#define DISCOVERY_BROADCAST_INTERVAL_US 500000 // 500ms
 
 // Network commands
 enum {
@@ -83,9 +74,9 @@ typedef struct __attribute__((packed)) {
 	uint16_t size;
 } PacketHeader;
 
-// Input packet: buttons plus both sticks, so analog games stay in lockstep
-// (protocol 3; protocol 2 sent buttons only and the client's sticks never
-// reached the host). Network byte order.
+// Input packet: buttons plus both sticks, so analog games stay in lockstep.
+// Network byte order. A layout change needs a new WIZ_PROTO_VERSION: only the
+// wizard's HELLO keeps incompatible builds apart.
 typedef struct __attribute__((packed)) {
 	uint16_t input;
 	int16_t analog[NETPLAY_ANALOG_AXES];
@@ -99,17 +90,12 @@ static struct {
 	// Sockets
 	int tcp_fd;	   // Main TCP connection
 	int listen_fd; // Server listen socket
-	int udp_fd;	   // Discovery UDP socket
 
 	// Connection info
 	char local_ip[16];
 	char remote_ip[16];
 	char allowed_ip[16]; // host: the one peer the wizard paired with ("" = anyone)
 	uint16_t port;
-
-	// Game info
-	char game_name[NETPLAY_MAX_GAME_NAME];
-	uint32_t game_crc;
 
 	// Frame synchronization
 	uint32_t self_frame; // Our current frame
@@ -178,7 +164,6 @@ void Netplay_init(void) {
 	np.state = NETPLAY_STATE_IDLE;
 	np.tcp_fd = -1;
 	np.listen_fd = -1;
-	np.udp_fd = -1;
 	np.port = NETPLAY_DEFAULT_PORT;
 	pthread_mutex_init(&np.mutex, NULL);
 	NET_getLocalIP(np.local_ip, sizeof(np.local_ip));
@@ -191,7 +176,7 @@ void Netplay_quit(void) {
 
 	// Capture hotspot state before cleanup
 	bool was_host = (np.mode == NETPLAY_HOST);
-	bool needs_hotspot_cleanup = np.using_hotspot || netplay_connected_to_hotspot;
+	bool needs_hotspot_cleanup = np.using_hotspot;
 
 	Netplay_disconnect();
 	Netplay_stopHostFast();
@@ -199,7 +184,6 @@ void Netplay_quit(void) {
 	// Handle hotspot cleanup asynchronously
 	if (needs_hotspot_cleanup) {
 		stopHotspotAndRestoreWiFiAsync(was_host);
-		netplay_connected_to_hotspot = 0;
 	}
 
 	pthread_mutex_destroy(&np.mutex);
@@ -261,7 +245,7 @@ static void init_frame_buffer(void) {
 // Host Mode
 //////////////////////////////////////////////////////////////////////////////
 
-int Netplay_startHost(const char* game_name, uint32_t game_crc, const char* hotspot_ip, const char* peer_ip) {
+int Netplay_startHost(const char* hotspot_ip, const char* peer_ip) {
 	Netplay_init(); // Lazy init
 	if (np.mode != NETPLAY_OFF) {
 		return -1;
@@ -284,20 +268,6 @@ int Netplay_startHost(const char* game_name, uint32_t game_crc, const char* hots
 		return -1;
 	}
 
-	// Create UDP socket for discovery broadcasts
-	np.udp_fd = NET_createBroadcastSocket();
-	if (np.udp_fd < 0) {
-		close(np.listen_fd);
-		np.listen_fd = -1;
-		if (hotspot_ip) {
-			np.using_hotspot = false;
-		}
-		return -1;
-	}
-
-	strncpy(np.game_name, game_name, NETPLAY_MAX_GAME_NAME - 1);
-	np.game_crc = game_crc;
-
 	// Start listen thread
 	np.running = true;
 	pthread_create(&np.listen_thread, NULL, listen_thread_func, NULL);
@@ -309,27 +279,7 @@ int Netplay_startHost(const char* game_name, uint32_t game_crc, const char* hots
 	return 0;
 }
 
-void Netplay_stopBroadcast(void) {
-	// Close UDP socket - no longer needed after connection
-	if (np.udp_fd >= 0) {
-		close(np.udp_fd);
-		np.udp_fd = -1;
-	}
-}
-
-// Restart UDP broadcast when going back to waiting state
-// Called when client disconnects but host wants to accept new clients
-static void Netplay_restartBroadcast(void) {
-	if (np.udp_fd >= 0)
-		return; // Already running
-	if (np.mode != NETPLAY_HOST)
-		return; // Only for host
-
-	NET_ensureBroadcastSocket(&np.udp_fd, NULL, 0);
-}
-
-// Internal helper - stops host with optional hotspot cleanup
-static int Netplay_stopHostInternal(bool skip_hotspot_cleanup) {
+int Netplay_stopHostFast(void) {
 	if (np.mode != NETPLAY_HOST)
 		return -1;
 
@@ -351,50 +301,22 @@ static int Netplay_stopHostInternal(bool skip_hotspot_cleanup) {
 		np.listen_fd = -1;
 	}
 
-	Netplay_stopBroadcast();
 	Netplay_disconnect();
 
-	// Stop hotspot if it was started
-	if (np.using_hotspot) {
-		if (!skip_hotspot_cleanup) {
-#ifdef HAS_WIFIMG
-			WIFI_direct_stopHotspot();
-#endif
-		}
-		np.using_hotspot = false;
-	}
-
+	np.using_hotspot = false;
 	np.mode = NETPLAY_OFF;
 	np.state = NETPLAY_STATE_IDLE;
 	return 0;
 }
 
-int Netplay_stopHostFast(void) {
-	return Netplay_stopHostInternal(true);
-}
-
 static void* listen_thread_func(void* arg) {
 	(void)arg;
-
-	// Use shared broadcast timer for rate limiting
-	NET_BroadcastTimer broadcast_timer;
-	NET_initBroadcastTimer(&broadcast_timer, DISCOVERY_BROADCAST_INTERVAL_US);
 
 	while (np.running && np.listen_fd >= 0) {
 		// Check state under mutex protection to avoid race conditions
 		pthread_mutex_lock(&np.mutex);
 		bool is_waiting = (np.state == NETPLAY_STATE_WAITING);
-		int udp_fd = np.udp_fd;
 		pthread_mutex_unlock(&np.mutex);
-
-		// Rate-limited discovery broadcast using shared timer
-		if (udp_fd >= 0 && is_waiting) {
-			if (NET_shouldBroadcast(&broadcast_timer)) {
-				NET_sendDiscoveryBroadcast(udp_fd, NP_DISCOVERY_RESP, NETPLAY_PROTOCOL_VERSION,
-										   np.game_crc, np.port, NETPLAY_DISCOVERY_PORT,
-										   np.game_name, NULL); // Netplay doesn't use link_mode
-			}
-		}
 
 		// Check for incoming connection (only accept when waiting)
 		if (is_waiting) {
@@ -552,7 +474,6 @@ static void drop_connection(void) {
 	if (np.mode == NETPLAY_HOST) {
 		np.state = NETPLAY_STATE_WAITING;
 		np.needs_state_sync = true;
-		Netplay_restartBroadcast();
 	} else {
 		np.state = NETPLAY_STATE_DISCONNECTED;
 	}

@@ -17,8 +17,8 @@ void opts_snapshot_globals(const EmuOvlConfig* cfg, OptsOverrideState* st) {
 			st->global_value[s][i] = cfg->sections[s].items[i].current_value;
 }
 
-int opts_read_override(EmuOvlConfig* cfg, OptsOverrideState* st, const char* override_path) {
-	if (!cfg || !st || !override_path)
+int opts_read_override(EmuOvlConfig* cfg, const char* override_path) {
+	if (!cfg || !override_path)
 		return 0;
 	FILE* f = fopen(override_path, "r");
 	if (!f)
@@ -42,8 +42,7 @@ int opts_read_override(EmuOvlConfig* cfg, OptsOverrideState* st, const char* ove
 		*eq = '\0';
 		char* key = strTrimSpace(p);
 		char* val = strTrimSpace(eq + 1);
-		int s = -1, i = -1;
-		EmuOvlItem* item = emu_ovl_cfg_find_item(cfg, section, key, &s, &i);
+		EmuOvlItem* item = emu_ovl_cfg_find_item(cfg, section, key, NULL, NULL);
 		if (!item)
 			continue;
 		int value;
@@ -51,7 +50,6 @@ int opts_read_override(EmuOvlConfig* cfg, OptsOverrideState* st, const char* ove
 			continue;
 		item->current_value = value;
 		item->staged_value = value;
-		st->overridden[s][i] = true;
 		applied++;
 	}
 	fclose(f);
@@ -130,22 +128,4 @@ int opts_write_override(EmuOvlConfig* cfg, const OptsOverrideState* st, const ch
 	}
 	sync();
 	return written;
-}
-
-void opts_commit(EmuOvlConfig* cfg, OptsOverrideState* st) {
-	if (!cfg || !st)
-		return;
-	for (int s = 0; s < cfg->section_count; s++) {
-		for (int i = 0; i < cfg->sections[s].item_count; i++) {
-			EmuOvlItem* item = &cfg->sections[s].items[i];
-			st->overridden[s][i] = item->staged_value != st->global_value[s][i];
-			// emu_ovl_cfg_apply_staged only commits items flagged dirty, and
-			// the options editor may have moved staged_value without setting
-			// the flag (opts_read_override does exactly that), so flag
-			// anything that actually moved before delegating.
-			if (item->staged_value != item->current_value)
-				item->dirty = true;
-		}
-	}
-	emu_ovl_cfg_apply_staged(cfg);
 }

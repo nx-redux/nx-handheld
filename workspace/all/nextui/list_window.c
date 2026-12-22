@@ -1,5 +1,4 @@
-// List window rules, SDL-free so they can be host-tested (common/tests/test_list_window.c). Each body is a verbatim
-// transcription of the inline block named above it (only the variable names changed: top->start -> *start, ...).
+// List window rules, SDL-free so they can be host-tested (common/tests/test_list_window.c).
 
 #include "list_window.h"
 
@@ -38,7 +37,7 @@ void ListWindow_reveal(int total, int rows, int sel, int* start, int* end) {
 	}
 }
 
-// gamelist.c reloadDirectoryAt (MenuTabs_reload is the same, see list_window.h)
+// gamelist.c reloadDirectoryAt (MenuTabs_reload is the same)
 int ListWindow_reload(int total, int rows, int keep, int* start, int* end) {
 	rows = clampRows(rows);
 	int n = total;

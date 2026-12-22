@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include <SDL2/SDL.h>
 
-void PLAT_audioDeviceWatchRegister(void (*cb)(int, int));
+void PLAT_audioDeviceWatchRegister(void (*cb)(void));
 void PLAT_audioDeviceWatchUnregister(void);
 int GetAudioSink(void);
 extern uint32_t SDL_GetTicks(void);
@@ -225,9 +225,7 @@ AudioMgrHIDEvent AudioMgr_pollHID(void) {
 // ============ DEVICE WATCHER CALLBACK ============
 
 // Called from inotify watcher thread — must NOT do SDL operations here.
-static void watcher_callback(int device_type, int event) {
-	(void)device_type;
-	(void)event;
+static void watcher_callback(void) {
 	pending_change = true;
 }
 

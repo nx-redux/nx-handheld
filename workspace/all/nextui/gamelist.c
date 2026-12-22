@@ -117,11 +117,8 @@ static int bgLastType = -1;
 // Per-frame short-circuit for resolveAndLoadBackground: the same entry is
 // re-rendered every frame during animation, and the full resolve does
 // filesystem stats (Shortcuts_exists / exists) on the SD card each call.
-// bgResolveForcedNames replays the only caller-visible side effect
-// (*list_show_entry_names forced true when there is genuinely no background).
 static char bgResolvePath[1024] = {0};
 static bool bgResolveValid = false;
-static bool bgResolveForcedNames = false;
 
 // The List's art for its selected game (ROM_findListArt's 2-6 stats), kept while the row, the list and the List art
 // setting stay; bumped where a game's art changes on the card (a fetch, a delete, a rename, Refresh games).
@@ -338,8 +335,7 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 
 // tab_bg: the user's background for the selected main-menu row (tabBackground), shown instead of the global
 // bg.png; NULL for none.
-static void resolveAndLoadBackground(Entry* entry, const char* rompath, const char* tab_bg,
-									 bool* list_show_entry_names) {
+static void resolveAndLoadBackground(Entry* entry, const char* rompath, const char* tab_bg) {
 	// Persists across calls to avoid redundant background reloads
 	// (file-scope bgLastType so GameList_invalidateBackground can reset it)
 	int* lastType = &bgLastType;
@@ -351,15 +347,11 @@ static void resolveAndLoadBackground(Entry* entry, const char* rompath, const ch
 	const char* key = entry ? entry->path : "";
 	if (tab_bg)
 		key = tab_bg;
-	if (bgResolveValid && exactMatch(key, bgResolvePath)) {
-		if (bgResolveForcedNames)
-			*list_show_entry_names = true;
+	if (bgResolveValid && exactMatch(key, bgResolvePath))
 		return;
-	}
 	strncpy(bgResolvePath, key, sizeof(bgResolvePath) - 1);
 	bgResolvePath[sizeof(bgResolvePath) - 1] = '\0';
 	bgResolveValid = true;
-	bgResolveForcedNames = false;
 
 	char defaultBgPath[512];
 	snprintf(defaultBgPath, sizeof(defaultBgPath), "%s/bg.png", SDCARD_PATH);
@@ -377,21 +369,17 @@ static void resolveAndLoadBackground(Entry* entry, const char* rompath, const ch
 				 Shortcuts_getPakBasename(entry->path));
 	} else if (exists(defaultBgPath)) {
 		// default background is entry-independent: the change-skip below must
-		// compare paths only, or the "already loaded" case would fall through
-		// and clobber the caller's configured list_show_entry_names
+		// compare paths only, or every entry would load it again
 		cmpPath = defaultBgPath;
 		strncpy(bgPath, defaultBgPath, sizeof(bgPath) - 1);
 	} else {
-		// genuinely no background to show — the list needs its names. Drop a
-		// background an earlier entry loaded (a game list's .media art, a
+		// genuinely no background to show. Drop a background an earlier entry loaded (a game list's .media art, a
 		// tool's), or it would stay behind a main-menu tab that shows none.
 		if (folderBgPath[0]) {
 			folderBgPath[0] = '\0';
 			*lastType = -1;
 			clearFolderBackground();
 		}
-		*list_show_entry_names = true;
-		bgResolveForcedNames = true; // replay this on per-entry skips above
 		return;
 	}
 
@@ -409,10 +397,8 @@ static void resolveAndLoadBackground(Entry* entry, const char* rompath, const ch
 	// Load background, or clear if image doesn't exist
 	if (bgPath[0] && exists(bgPath))
 		startLoadFolderBackground(bgPath);
-	else {
+	else
 		clearFolderBackground();
-		*list_show_entry_names = true;
-	}
 }
 
 static bool tabBgExists(const char* path) {
@@ -960,41 +946,47 @@ static int collectionNames(char (**stems_out)[MAX_PATH], const char*** names_out
 	return n;
 }
 
-// Rename: the keyboard prefilled with the name; a rejected name says why and reopens the keyboard with it. The
-// games and their order stay (the file is moved, not rewritten). Returns true when the collection was renamed.
+// Ask for a collection's name on the keyboard, prefilled with old_stem (NULL: empty, a new collection); a rejected name
+// says why and reopens the keyboard with it. The caller frees the result: NULL when backed out, emptied or unchanged.
+static char* promptCollectionName(const char* title, const char* old_stem) {
+	char (*stems)[MAX_PATH];
+	const char** names;
+	int n = collectionNames(&stems, &names);
+	char* attempt = old_stem ? strdup(old_stem) : NULL;
+	char* name;
+	for (;;) {
+		name = UIKeyboard_openWith(title, attempt);
+		requestBackgroundReupload(); // the keyboard cleared the layers
+		free(attempt);
+		if (!name) // B, or an emptied line
+			break;
+		CollNameResult r = CollName_validate(old_stem, name, names, n);
+		if (r == COLLNAME_OK)
+			break;
+		if (r == COLLNAME_SAME) {
+			free(name);
+			name = NULL;
+			break;
+		}
+		collectionNotice("Can't use that name", CollName_reason(r));
+		attempt = name; // back to the keyboard with what was typed
+	}
+	free(stems);
+	free(names);
+	return name;
+}
+
+// Rename: the games and their order stay (the file is moved, not rewritten). Returns true when the collection was
+// renamed.
 static bool doRenameCollection(Entry* entry, int root_sel) {
 	int sel = top->selected;
 	char old_path[MAX_PATH], old_stem[MAX_PATH];
 	snprintf(old_path, sizeof(old_path), "%s", entry->path);
 	collectionStem(old_path, old_stem);
 
-	char (*stems)[MAX_PATH];
-	const char** names;
-	int n = collectionNames(&stems, &names);
-
-	char* attempt = strdup(old_stem);
-	char* newname = NULL;
-	CollNameResult r = COLLNAME_SAME;
-	while (attempt) {
-		newname = UIKeyboard_openWith("Rename collection", attempt);
-		requestBackgroundReupload(); // the keyboard cleared the layers
-		free(attempt);
-		attempt = NULL;
-		if (!newname) // B, or an emptied line
-			break;
-		r = CollName_validate(old_stem, newname, names, n);
-		if (r == COLLNAME_OK || r == COLLNAME_SAME)
-			break;
-		collectionNotice("Can't use that name", CollName_reason(r));
-		attempt = newname; // back to the keyboard with what was typed
-		newname = NULL;
-	}
-	free(stems);
-	free(names);
-	if (!newname || r != COLLNAME_OK) {
-		free(newname);
+	char* newname = promptCollectionName("Rename collection", old_stem);
+	if (!newname)
 		return false;
-	}
 
 	char new_path[MAX_PATH];
 	snprintf(new_path, sizeof(new_path), "%s/%s.txt", COLLECTIONS_PATH, newname);
@@ -1060,27 +1052,7 @@ static void doAddToCollection(const char* rom_path, int root_sel, int sel) {
 	int pick = pickCollectionModal(collections);
 
 	if (pick == COLLECTION_PICK_NEW) {
-		char (*stems)[MAX_PATH];
-		const char** names;
-		int n = collectionNames(&stems, &names);
-		char* attempt = NULL; // the keyboard opens empty
-		char* name = NULL;
-		for (;;) {
-			name = UIKeyboard_openWith("New collection name", attempt);
-			requestBackgroundReupload(); // keyboard cleared the layers, same row stays
-			free(attempt);
-			attempt = NULL;
-			if (!name) // B, or an emptied line
-				break;
-			CollNameResult r = CollName_validate(NULL, name, names, n);
-			if (r == COLLNAME_OK)
-				break;
-			collectionNotice("Can't use that name", CollName_reason(r));
-			attempt = name; // back to the keyboard with what was typed
-			name = NULL;
-		}
-		free(stems);
-		free(names);
+		char* name = promptCollectionName("New collection name", NULL);
 		if (name) {
 			mkdir_p(COLLECTIONS_PATH);
 			char coll_path[MAX_PATH];
@@ -1105,8 +1077,7 @@ static void doAddToCollection(const char* rom_path, int root_sel, int sel) {
 
 // Resolve <emu-pak-dir>/<marker> for `entry` — the marker file an emu pak ships
 // beside its launch.sh to opt into a feature. Returns false if no pak path can
-// be formed. Shared by entryEmuMarker (capability probes), ctxEmuOptions and
-// ctxLaunchOptions.
+// be formed. Shared by entryEmuMarker (capability probes) and ctxRunPakScript.
 static bool entryEmuMarkerPath(Entry* entry, const char* marker, char* out_path) {
 	char emu_name[MAX_PATH];
 	getEmuName(entry->path, emu_name);
@@ -1643,48 +1614,39 @@ static void ctxNetplay(Entry* entry, bool from_home) {
 	}
 }
 
-// Emulator options: run the pak's pre-launch options.sh for this rom
-static void ctxEmuOptions(Entry* entry, bool from_home) {
-	if (entry && entryEmuOptionsCapable(entry)) {
-		// folder games: hand options.sh the resolved cue/m3u, not the
-		// folder (a dotted folder name would derive a different rom key),
-		// but keep last_path on the folder so loadLast reselects it
-		char game_file[MAX_PATH];
-		char* rom_arg = entry->path;
-		if (entry->type == ENTRY_DIR && entryFolderGame(entry, game_file))
-			rom_arg = game_file;
-		char pak_path[MAX_PATH];
-		if (entryEmuMarkerPath(entry, "options.sh", pak_path)) {
-			// options.sh cd's to its own dir, so it must be invoked by the
-			// absolute path getEmuPath already produced.
-			// From Home (Continue or a pin) the return must open Home, as for its own launches;
-			// saveLast consumes the mark, and a script that never launched must not leave it set.
-			if (from_home)
-				MenuTabs_markHomeLaunch();
-			openScript(pak_path, rom_arg, entry->path);
-			MenuTabs_clearHomeLaunch();
-		}
+// Run the owning emu pak's script (options.sh, launch_options.sh) for this rom
+static void ctxRunPakScript(Entry* entry, const char* script, bool from_home) {
+	// folder games: hand the script the resolved cue/m3u, not the
+	// folder (a dotted folder name would derive a different rom key),
+	// but keep last_path on the folder so loadLast reselects it
+	char game_file[MAX_PATH];
+	char* rom_arg = entry->path;
+	if (entry->type == ENTRY_DIR && entryFolderGame(entry, game_file))
+		rom_arg = game_file;
+	char pak_path[MAX_PATH];
+	if (entryEmuMarkerPath(entry, script, pak_path)) {
+		// the script cd's to its own dir, so it must be invoked by the
+		// absolute path getEmuPath already produced.
+		// From Home (Continue or a pin) the return (B, or the game its Launch row starts) must open Home, as for its
+		// own launches; saveLast consumes the mark, and a script that never launched must not leave it set.
+		if (from_home)
+			MenuTabs_markHomeLaunch();
+		openScript(pak_path, rom_arg, entry->path);
+		MenuTabs_clearHomeLaunch();
 	}
 }
 
-// Launch options: run the pak's launch_options.sh for this rom. Its Launch row leaves
+// Emulator options: the pak's pre-launch options.sh
+static void ctxEmuOptions(Entry* entry, bool from_home) {
+	if (entry && entryEmuOptionsCapable(entry))
+		ctxRunPakScript(entry, "options.sh", from_home);
+}
+
+// Launch options: the pak's launch_options.sh. Its Launch row leaves
 // PENDING_LAUNCH_PATH, and the restarted nextui launches the rom (pendingLaunch).
 static void ctxLaunchOptions(Entry* entry, bool from_home) {
-	if (entry && entryLaunchOptionsCapable(entry)) {
-		// folder games: the resolved cue/m3u, as for Emulator options
-		char game_file[MAX_PATH];
-		char* rom_arg = entry->path;
-		if (entry->type == ENTRY_DIR && entryFolderGame(entry, game_file))
-			rom_arg = game_file;
-		char pak_path[MAX_PATH];
-		if (entryEmuMarkerPath(entry, "launch_options.sh", pak_path)) {
-			// from Home the return (B, or the game Launch starts) must open Home; see ctxEmuOptions
-			if (from_home)
-				MenuTabs_markHomeLaunch();
-			openScript(pak_path, rom_arg, entry->path);
-			MenuTabs_clearHomeLaunch();
-		}
-	}
+	if (entry && entryLaunchOptionsCapable(entry))
+		ctxRunPakScript(entry, "launch_options.sh", from_home);
 }
 
 // Fetch art: spawn the scraper for this rom behind a blocking progress modal
@@ -2765,8 +2727,7 @@ static void clearArtForGrid(SDL_Surface* screen, int lastScreen) {
 	if (RowView_consoleBackground()) {
 		int n = top->entries->count;
 		Entry* entry = top->selected >= 0 && top->selected < n ? top->entries->items[top->selected] : NULL;
-		bool names = true;
-		resolveAndLoadBackground(NULL, NULL, tabBackground(MENU_TAB_CONSOLES, entry), &names);
+		resolveAndLoadBackground(NULL, NULL, tabBackground(MENU_TAB_CONSOLES, entry));
 	} else {
 		clearBackground();
 	}
@@ -2939,8 +2900,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		if (CFG_getHomeStyle() != HOME_STYLE_MINIMAL)
 			ScrollText_clear(&list_scroll);
 		// the global bg.png, as on every main-menu tab, and no thumbnail (Home draws its own pictures)
-		bool names = true;
-		resolveAndLoadBackground(NULL, NULL, NULL, &names);
+		resolveAndLoadBackground(NULL, NULL, NULL);
 		if (!list_art_cleared || lastScreen != SCREEN_GAMELIST) {
 			startLoadThumb("", THUMB_COMPOSE_BG);
 			list_art_cleared = true;
@@ -2989,10 +2949,6 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		rompath = dirname(path_copy);
 	}
 
-	// Always show names: the tabbed root is a plain list, so hiding them behind a global bg.png would
-	// blank the whole main menu.
-	bool list_show_entry_names = true;
-
 	// the root tab, or a hidden tab's list pushed over it (its own tab's backgrounds and art); the Game Switcher's List
 	// is a game list's
 	bool sw_list = GameSwitcher_isList();
@@ -3022,8 +2978,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 	if (plain || boxed)
 		clearBackground();
 	else
-		resolveAndLoadBackground(at_root ? NULL : entry, rompath, at_root ? tabBackground(tab, entry) : NULL,
-								 &list_show_entry_names);
+		resolveAndLoadBackground(at_root ? NULL : entry, rompath, at_root ? tabBackground(tab, entry) : NULL);
 
 	// load game thumbnails
 	if (!game_art) {
@@ -3159,7 +3114,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			ScrollText_clear(&list_scroll);
 		}
 		int status_limit = MenuTabs_topRowRight(screen->w);
-		if (list_show_entry_names && !no_sel) {
+		if (!no_sel) {
 			Entry* sel = list->entries->items[list->selected];
 			char* sel_name = sel->name;
 			char* sel_unique = sel->unique;
@@ -3272,119 +3227,117 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			const char* display_text =
 				listRowName(list, entry, entry_name, entry_unique, name_buf, sizeof(name_buf), row_tag, sizeof(row_tag));
 
-			if (list_show_entry_names) {
-				char truncated[256];
-				ListLayout item_layout = {
-					.item_h = row_h,
-					.max_width = available_width,
-				};
-				// selected=false: the selection background is the moving pill drawn
-				// above, not a per-row static pill.
-				// Home's List: a row's reason tag after its name, Search's the console's; the name's room short of it
-				// (it ellipsizes first)
-				int row_tag_w = home_list ? Home_listTagWidth(i) : searchTagWidth(list_font, row_tag);
-				ListItemPos pos = UI_renderListItemPill(
-					screen, &item_layout, list_font,
-					display_text, truncated, y, false, row_tag_w);
-				pos.text_x = row_text_x; // the frame's own text start (GameList_textX)
-				int text_width = pos.pill_width - SCALE1(BUTTON_PADDING * 2) - row_tag_w;
-				// This call site is the only place list_scroll resyncs (via
-				// ScrollText_update's strcmp), so while it's gated off below a
-				// context action that changes the selection (Delete / Rename,
-				// Remove Game, Pin, Tools, Refresh) would leave the state
-				// describing the *old* title at the *old* row — and the guard
-				// frames after close would then animate that stale band over the
-				// correct list. Drop the state instead: ScrollText_clear empties
-				// text and needs_scroll, so GameList_scrollBusy() goes false and
-				// ScrollText_animateOnly cannot fire until a real (ungated)
-				// ScrollText_render has refreshed last_x/last_y/last_font. Note
-				// ScrollText_reset would NOT be safe here — it leaves
-				// needsRender() true with those last_* fields stale.
-				if (row_is_selected && ContextMenu_isOpen() &&
-					strcmp(list_scroll.text, display_text) != 0)
+			char truncated[256];
+			ListLayout item_layout = {
+				.item_h = row_h,
+				.max_width = available_width,
+			};
+			// selected=false: the selection background is the moving pill drawn
+			// above, not a per-row static pill.
+			// Home's List: a row's reason tag after its name, Search's the console's; the name's room short of it
+			// (it ellipsizes first)
+			int row_tag_w = home_list ? Home_listTagWidth(i) : searchTagWidth(list_font, row_tag);
+			ListItemPos pos = UI_renderListItemPill(
+				screen, &item_layout, list_font,
+				display_text, truncated, y, false, row_tag_w);
+			pos.text_x = row_text_x; // the frame's own text start (GameList_textX)
+			int text_width = pos.pill_width - SCALE1(BUTTON_PADDING * 2) - row_tag_w;
+			// This call site is the only place list_scroll resyncs (via
+			// ScrollText_update's strcmp), so while it's gated off below a
+			// context action that changes the selection (Delete / Rename,
+			// Remove Game, Pin, Tools, Refresh) would leave the state
+			// describing the *old* title at the *old* row — and the guard
+			// frames after close would then animate that stale band over the
+			// correct list. Drop the state instead: ScrollText_clear empties
+			// text and needs_scroll, so GameList_scrollBusy() goes false and
+			// ScrollText_animateOnly cannot fire until a real (ungated)
+			// ScrollText_render has refreshed last_x/last_y/last_font. Note
+			// ScrollText_reset would NOT be safe here — it leaves
+			// needsRender() true with those last_* fields stale.
+			if (row_is_selected && ContextMenu_isOpen() &&
+				strcmp(list_scroll.text, display_text) != 0)
+				ScrollText_clear(&list_scroll);
+			// Freeze the marquee while the context menu is up: its GPU path
+			// presents the screen itself (ScrollText_render ->
+			// GFX_scrollTextTexture -> PLAT_GPU_Flip), so it would show one
+			// full vsync frame *after* nextui.c cleared LAYER_OVERLAY but
+			// *before* ContextMenu_render — the undimmed, menu-less list =
+			// a full-screen flash on every keypress. Passing NULL takes the
+			// static/truncated path (no present), which is also the correct
+			// modal behaviour.
+			// Tint the row the pill is physically over, so the selected colour
+			// (picked to sit on the pill) swaps in lockstep with the glide: the
+			// old row stays lit until the pill leaves it and the new row lights
+			// the moment the pill arrives, rather than the colour flipping only
+			// when the animation ends. "Over" = the pill covers a majority of
+			// the row, which also guarantees the colour never shows on bare
+			// background. The marquee still waits until the pill has fully
+			// settled on the actual selection (and the context menu is closed).
+			bool pill_over = pill_y >= 0 &&
+							 abs(pill_y - y) * 2 < row_h;
+			bool use_marquee = row_is_selected && !pill_animating &&
+							   !ContextMenu_isOpen();
+			// a selected title that fits has nothing to scroll: a sprite like the rest (its marquee state
+			// dropped, so the idle tick has nothing stale to draw)
+			if (use_marquee && row_sprites && !entry_unique &&
+				UI_listItemTextFits(display_text, list_font, text_width, pill_over)) {
+				use_marquee = false;
+				if (list_scroll.text[0])
 					ScrollText_clear(&list_scroll);
-				// Freeze the marquee while the context menu is up: its GPU path
-				// presents the screen itself (ScrollText_render ->
-				// GFX_scrollTextTexture -> PLAT_GPU_Flip), so it would show one
-				// full vsync frame *after* nextui.c cleared LAYER_OVERLAY but
-				// *before* ContextMenu_render — the undimmed, menu-less list =
-				// a full-screen flash on every keypress. Passing NULL takes the
-				// static/truncated path (no present), which is also the correct
-				// modal behaviour.
-				// Tint the row the pill is physically over, so the selected colour
-				// (picked to sit on the pill) swaps in lockstep with the glide: the
-				// old row stays lit until the pill leaves it and the new row lights
-				// the moment the pill arrives, rather than the colour flipping only
-				// when the animation ends. "Over" = the pill covers a majority of
-				// the row, which also guarantees the colour never shows on bare
-				// background. The marquee still waits until the pill has fully
-				// settled on the actual selection (and the context menu is closed).
-				bool pill_over = pill_y >= 0 &&
-								 abs(pill_y - y) * 2 < row_h;
-				bool use_marquee = row_is_selected && !pill_animating &&
-								   !ContextMenu_isOpen();
-				// a selected title that fits has nothing to scroll: a sprite like the rest (its marquee state
-				// dropped, so the idle tick has nothing stale to draw)
-				if (use_marquee && row_sprites && !entry_unique &&
-					UI_listItemTextFits(display_text, list_font, text_width, pill_over)) {
-					use_marquee = false;
-					if (list_scroll.text[0])
-						ScrollText_clear(&list_scroll);
+			}
+			// A row that doesn't scroll shows its name ellipsized to its room (the tag's kept: the name gives way
+			// first); the scrolling one its whole name, its strip kept inside the pill (shorter than the line).
+			const char* shown_text = use_marquee ? display_text : truncated;
+			if (use_marquee)
+				list_scroll.clip = (SDL_Rect){0, y + pill_off, screen->w, pill_h};
+			// the tag tints with the row (pill_over): drawn with it, a sprite when the rows are; after the name as
+			// drawn, or the room's end while it scrolls
+			if (row_tag_w > 0) {
+				int name_w = 0;
+				TTF_SizeUTF8(list_font, shown_text, &name_w, NULL);
+				if (name_w > text_width)
+					name_w = text_width;
+				if (home_list)
+					Home_listDrawTag(screen, i, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font),
+									 pill_over, row_sprites, &area);
+				else
+					drawSearchTag(screen, row_tag, list_font, pos.text_x + name_w, pos.text_y, pill_over,
+								  row_sprites, &area);
+			}
+			if (entry_unique && !use_marquee &&
+				strncmp(entry_unique, entry_name, strlen(entry_name)) == 0) {
+				// Duplicate-name row: name in the list colour, disambiguating
+				// suffix ("(EMU)" or the filename remainder) dimmed, as in
+				// upstream NextUI. The marquee row stays single-colour: the
+				// scroll texture is one surface. Ellipsized (the same text, its
+				// end swapped for "..."): cut in the suffix, the dots end the dim
+				// part; cut in the name, the name alone with its dots.
+				size_t name_len = strlen(entry_name);
+				bool name_whole = strncmp(truncated, entry_name, name_len) == 0;
+				const char* dim_name = name_whole ? entry_name : truncated;
+				const char* dim_suffix = name_whole ? truncated + name_len : "";
+				if (!row_sprites ||
+					!UI_listItemTextDimSuffixSprite(dim_name, dim_suffix, list_font, pos.text_x, pos.text_y,
+													text_width, pill_over)) {
+					list_body_clear = false; // this row is in the screen
+					UI_renderListItemTextDimSuffix(screen, dim_name, dim_suffix, list_font, pos.text_x,
+												   pos.text_y, text_width, pill_over);
 				}
-				// A row that doesn't scroll shows its name ellipsized to its room (the tag's kept: the name gives way
-				// first); the scrolling one its whole name, its strip kept inside the pill (shorter than the line).
-				const char* shown_text = use_marquee ? display_text : truncated;
-				if (use_marquee)
-					list_scroll.clip = (SDL_Rect){0, y + pill_off, screen->w, pill_h};
-				// the tag tints with the row (pill_over): drawn with it, a sprite when the rows are; after the name as
-				// drawn, or the room's end while it scrolls
-				if (row_tag_w > 0) {
-					int name_w = 0;
-					TTF_SizeUTF8(list_font, shown_text, &name_w, NULL);
-					if (name_w > text_width)
-						name_w = text_width;
-					if (home_list)
-						Home_listDrawTag(screen, i, pos.text_x + name_w, pos.text_y, TTF_FontHeight(list_font),
-										 pill_over, row_sprites, &area);
-					else
-						drawSearchTag(screen, row_tag, list_font, pos.text_x + name_w, pos.text_y, pill_over,
-									  row_sprites, &area);
-				}
-				if (entry_unique && !use_marquee &&
-					strncmp(entry_unique, entry_name, strlen(entry_name)) == 0) {
-					// Duplicate-name row: name in the list colour, disambiguating
-					// suffix ("(EMU)" or the filename remainder) dimmed, as in
-					// upstream NextUI. The marquee row stays single-colour: the
-					// scroll texture is one surface. Ellipsized (the same text, its
-					// end swapped for "..."): cut in the suffix, the dots end the dim
-					// part; cut in the name, the name alone with its dots.
-					size_t name_len = strlen(entry_name);
-					bool name_whole = strncmp(truncated, entry_name, name_len) == 0;
-					const char* dim_name = name_whole ? entry_name : truncated;
-					const char* dim_suffix = name_whole ? truncated + name_len : "";
-					if (!row_sprites ||
-						!UI_listItemTextDimSuffixSprite(dim_name, dim_suffix, list_font, pos.text_x, pos.text_y,
-														text_width, pill_over)) {
-						list_body_clear = false; // this row is in the screen
-						UI_renderListItemTextDimSuffix(screen, dim_name, dim_suffix, list_font, pos.text_x,
-													   pos.text_y, text_width, pill_over);
-					}
-				} else if (use_marquee || !row_sprites ||
-						   !UI_listItemTextSprite(shown_text, list_font, pos.text_x, pos.text_y, text_width,
-												  pill_over)) {
-					// this row is in the screen: the selected one's marquee is the one row the body may hold
-					if (use_marquee && row_sprites) {
-						list_body_row = (SDL_Rect){0, pos.text_y, screen->w, TTF_FontHeight(list_font)};
-						marquee.on = true, marquee.x = pos.text_x;
-						snprintf(marquee.text, sizeof(marquee.text), "%s", display_text);
-						marquee.y = pos.text_y, marquee.w = text_width, marquee.over = pill_over;
-					} else {
-						list_body_clear = false;
-						UI_renderListItemText(screen,
-											  use_marquee ? &list_scroll : NULL,
-											  shown_text, list_font,
-											  pos.text_x, pos.text_y, text_width, pill_over);
-					}
+			} else if (use_marquee || !row_sprites ||
+					   !UI_listItemTextSprite(shown_text, list_font, pos.text_x, pos.text_y, text_width,
+											  pill_over)) {
+				// this row is in the screen: the selected one's marquee is the one row the body may hold
+				if (use_marquee && row_sprites) {
+					list_body_row = (SDL_Rect){0, pos.text_y, screen->w, TTF_FontHeight(list_font)};
+					marquee.on = true, marquee.x = pos.text_x;
+					snprintf(marquee.text, sizeof(marquee.text), "%s", display_text);
+					marquee.y = pos.text_y, marquee.w = text_width, marquee.over = pill_over;
+				} else {
+					list_body_clear = false;
+					UI_renderListItemText(screen,
+										  use_marquee ? &list_scroll : NULL,
+										  shown_text, list_font,
+										  pos.text_x, pos.text_y, text_width, pill_over);
 				}
 			}
 		}

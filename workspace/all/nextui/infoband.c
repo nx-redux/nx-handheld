@@ -16,6 +16,7 @@
 #include "ui_font.h"
 #include "ui_list.h"
 #include "ui_text_sizes.h"
+#include "view_common.h" // textW
 
 #include <string.h>
 
@@ -36,13 +37,6 @@ static int trophyWidthFor(TTF_Font* f) {
 	return icon ? icon->w + SCALE1(3) : 0;
 }
 
-static int textWidthFor(TTF_Font* f, const char* text) {
-	int w = 0;
-	if (text[0])
-		GFX_measureText(f, text, &w, NULL);
-	return w;
-}
-
 void InfoBand_blitShadowed(SDL_Surface* s, SDL_Surface* dst, int x, int y, Uint8 shadow_a) {
 	if (shadow_a) {
 		Uint8 r, g, b, a;
@@ -58,7 +52,7 @@ void InfoBand_blitShadowed(SDL_Surface* s, SDL_Surface* dst, int x, int y, Uint8
 }
 
 // Text with the dark shadow, its top-left at (x, line top + centring); returns its measured width
-// (textWidth, the same measure the layout used, so advancing by it lands exactly where the layout said).
+// (textW, the same measure the layout used, so advancing by it lands exactly where the layout said).
 static int drawShadowedText(TTF_Font* f, SDL_Surface* dst, const char* text, SDL_Color color, int x, int line_y,
 							int line_h) {
 	if (!text[0])
@@ -80,7 +74,7 @@ static int drawShadowedText(TTF_Font* f, SDL_Surface* dst, const char* text, SDL
 	InfoBand_blitShadowed(surf, dst, x, ty, SHADOW_ALPHA);
 	if (!shared)
 		SDL_FreeSurface(surf);
-	return textWidthFor(f, text);
+	return textW(f, text);
 }
 
 static SDL_Color segColor(InfoSegKind kind) {
@@ -128,12 +122,12 @@ static struct {
 } cur;
 
 static int measureCb(void* ctx, const char* text) {
-	return textWidthFor((TTF_Font*)ctx, text);
+	return textW((TTF_Font*)ctx, text);
 }
 
 // Fit the segments into avail (infoband_layout.c's rules, host-tested): texts are cut in place.
 static int fitSegments(TTF_Font* f, InfoSeg* segs, int n, int avail) {
-	return InfoBand_fitSegments(segs, n, avail, textWidthFor(f, SEPARATOR), trophyWidthFor(f), measureCb, f);
+	return InfoBand_fitSegments(segs, n, avail, textW(f, SEPARATOR), trophyWidthFor(f), measureCb, f);
 }
 
 int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* in, int n, int x, bool align_right, int y, int max_w,
@@ -151,10 +145,10 @@ int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* in, int n, int x, boo
 	int line_h = TTF_FontHeight(f);
 	SDL_Surface* trophy = trophyIconFor(f);
 	int trophy_w = trophyWidthFor(f);
-	int sep_w = textWidthFor(f, SEPARATOR);
+	int sep_w = textW(f, SEPARATOR);
 	int total = 0;
 	for (int i = 0; i < n; i++)
-		total += (i ? sep_w : 0) + textWidthFor(f, segs[i].text) + (segs[i].kind == INFO_SEG_ACH ? trophy_w : 0);
+		total += (i ? sep_w : 0) + textW(f, segs[i].text) + (segs[i].kind == INFO_SEG_ACH ? trophy_w : 0);
 	if (align_right)
 		x -= total;
 	for (int i = 0; i < n; i++) {

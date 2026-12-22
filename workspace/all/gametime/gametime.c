@@ -133,9 +133,8 @@ void renderRoundedRectangle(SDL_Rect rect, Uint32 color, int radius) {
 }
 
 // Mask s (32-bit with an alpha channel, any channel order) to the circle inscribed in it: each pixel's alpha times how
-// much of it lies inside (anti-aliased over a px), the real row pitch used (GFX_ApplyRoundedCorners indexed rows by the
-// scaled image's width, which left fill-scaled art's corners unmasked, and had no anti-aliasing). A surface without
-// alpha can't hold the mask (SDL_MapRGBA drops it): callers convert to ARGB8888 first.
+// much of it lies inside (anti-aliased over a px), the real row pitch used. A surface without alpha can't hold the mask
+// (SDL_MapRGBA drops it): callers convert to ARGB8888 first.
 static void maskCircle(SDL_Surface* s) {
 	if (!s)
 		return;

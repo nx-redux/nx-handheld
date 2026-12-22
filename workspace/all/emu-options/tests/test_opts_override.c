@@ -189,17 +189,13 @@ static void test_write_one_override(void) {
 	assert(emu_ovl_cfg_load(&cfg2, ROOT "/schema.json") == 0);
 	assert(emu_ovl_cfg_read_ini(&cfg2, ROOT "/emu.cfg") == 0);
 	opts_snapshot_globals(&cfg2, &st2);
-	assert(opts_read_override(&cfg2, &st2, ROOT "/game.cfg") == 1);
+	assert(opts_read_override(&cfg2, ROOT "/game.cfg") == 1);
 	assert(item(&cfg2, "config", "rend.WideScreen")->current_value == 1);
 	assert(item(&cfg2, "config", "rend.WideScreen")->staged_value == 1);
 	int s = -1, i = -1;
 	emu_ovl_cfg_find_item(&cfg2, "config", "rend.WideScreen", &s, &i);
-	assert(st2.overridden[s][i]);
 	// the global baseline is untouched by the override layer
 	assert(st2.global_value[s][i] == 0);
-	// untouched items are not marked
-	emu_ovl_cfg_find_item(&cfg2, "achievements", "Enabled", &s, &i);
-	assert(!st2.overridden[s][i]);
 	emu_ovl_cfg_free(&cfg2);
 	emu_ovl_cfg_free(&cfg);
 	printf("ok write_one_override\n");
@@ -211,16 +207,10 @@ static void test_revert_to_global_unlinks(void) {
 	setup(&cfg, &st);
 	item(&cfg, "config", "rend.WideScreen")->staged_value = 1;
 	assert(opts_write_override(&cfg, &st, ROOT "/game.cfg") == 1);
-	opts_commit(&cfg, &st);
 	// set it back to the global value -> file must disappear
 	item(&cfg, "config", "rend.WideScreen")->staged_value = 0;
 	assert(opts_write_override(&cfg, &st, ROOT "/game.cfg") == 0);
 	assert(!file_exists(ROOT "/game.cfg"));
-	// ...and the override marker clears on the next commit
-	opts_commit(&cfg, &st);
-	int s = -1, i = -1;
-	emu_ovl_cfg_find_item(&cfg, "config", "rend.WideScreen", &s, &i);
-	assert(!st.overridden[s][i]);
 	emu_ovl_cfg_free(&cfg);
 	printf("ok revert_to_global_unlinks\n");
 }
@@ -253,7 +243,7 @@ static void test_malformed_override_ignored(void) {
 	OptsOverrideState st;
 	setup(&cfg, &st);
 	write_file(ROOT "/game.cfg", "not an ini at all\n= = =\n[unknown]\nfoo = bar\n");
-	assert(opts_read_override(&cfg, &st, ROOT "/game.cfg") == 0);
+	assert(opts_read_override(&cfg, ROOT "/game.cfg") == 0);
 	assert(item(&cfg, "config", "rend.WideScreen")->current_value == 0);
 	emu_ovl_cfg_free(&cfg);
 	printf("ok malformed_override_ignored\n");
@@ -266,10 +256,8 @@ static void test_unparseable_value_skipped(void) {
 	OptsOverrideState st;
 	setup(&cfg, &st);
 	write_file(ROOT "/game.cfg", "[network]\nGGPODelay = wat\n");
-	assert(opts_read_override(&cfg, &st, ROOT "/game.cfg") == 0);
-	int s = -1, i = -1;
-	emu_ovl_cfg_find_item(&cfg, "network", "GGPODelay", &s, &i);
-	assert(!st.overridden[s][i]);
+	assert(opts_read_override(&cfg, ROOT "/game.cfg") == 0);
+	assert(item(&cfg, "network", "GGPODelay")->current_value == 0);
 	emu_ovl_cfg_free(&cfg);
 	printf("ok unparseable_value_skipped\n");
 }
@@ -287,7 +275,7 @@ static void test_comments_and_blank_lines(void) {
 			   "\n"
 			   "[network]\n"
 			   "  GGPODelay  =  2  \n");
-	assert(opts_read_override(&cfg, &st, ROOT "/game.cfg") == 1);
+	assert(opts_read_override(&cfg, ROOT "/game.cfg") == 1);
 	assert(item(&cfg, "network", "GGPODelay")->current_value == 2);
 	emu_ovl_cfg_free(&cfg);
 	printf("ok comments_and_blank_lines\n");
@@ -297,27 +285,9 @@ static void test_missing_override_noop(void) {
 	EmuOvlConfig cfg;
 	OptsOverrideState st;
 	setup(&cfg, &st);
-	assert(opts_read_override(&cfg, &st, ROOT "/nope.cfg") == 0);
+	assert(opts_read_override(&cfg, ROOT "/nope.cfg") == 0);
 	emu_ovl_cfg_free(&cfg);
 	printf("ok missing_override_noop\n");
-}
-
-static void test_commit_refreshes_marks(void) {
-	EmuOvlConfig cfg;
-	OptsOverrideState st;
-	setup(&cfg, &st);
-	item(&cfg, "network", "GGPODelay")->staged_value = 2;
-	assert(opts_write_override(&cfg, &st, ROOT "/game.cfg") == 1);
-	opts_commit(&cfg, &st);
-	int s = -1, i = -1;
-	emu_ovl_cfg_find_item(&cfg, "network", "GGPODelay", &s, &i);
-	assert(st.overridden[s][i]);
-	assert(item(&cfg, "network", "GGPODelay")->current_value == 2);
-	// commit must leave the global baseline alone so a later revert still
-	// compares against emu.cfg, not against the committed override
-	assert(st.global_value[s][i] == 0);
-	emu_ovl_cfg_free(&cfg);
-	printf("ok commit_refreshes_marks\n");
 }
 
 int main(void) {
@@ -331,7 +301,6 @@ int main(void) {
 	test_unparseable_value_skipped();
 	test_comments_and_blank_lines();
 	test_missing_override_noop();
-	test_commit_refreshes_marks();
 	printf("all opts_override tests passed\n");
 	return 0;
 }

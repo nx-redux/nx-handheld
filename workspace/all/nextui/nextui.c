@@ -195,9 +195,23 @@ static SDL_Surface* cropSurfaceRect(SDL_Surface* src, SDL_Rect r) {
 	return out;
 }
 
+// A top-bar title over dir (NULL or empty: no place): its name into out and the selection's place into count, a place
+// without a name in out alone. NULL when neither shows.
+static const char* topTitle(char* out, size_t size, char* count, size_t count_size, const char* name,
+							const Directory* dir, bool show_name, bool show_count) {
+	int total = dir && dir->entries ? dir->entries->count : 0;
+	GameList_titleParts(out, size, count, count_size, name, total > 0 ? dir->selected + 1 : 0, total, show_name,
+						show_count);
+	if (!out[0] && count[0]) {
+		snprintf(out, size, "%s", count);
+		count[0] = '\0';
+	}
+	return out[0] ? out : NULL;
+}
+
 // A pushed list's top-bar title: a console's game list name follows Games > PAGE TITLE: Console, any other pushed
 // list's name follows Top row > Tab name; the selection's place ("  3 / 15") follows Games > PAGE TITLE: Count (or
-// Tools > PAGE TITLE: Count for a pushed Tools tab; none for pushed Consoles/Collections). Both hidden leave "" (no
+// Tools > PAGE TITLE: Count for a pushed Tools tab; none for pushed Consoles/Collections). Both hidden: NULL (no
 // title). When the top-row name is hidden on a Grid page (GridView_homeGrid), the Grid's name line moves into the top
 // row and carries the count itself.
 static const char* listTitle(char* out, size_t size, char* count, size_t count_size) {
@@ -207,13 +221,7 @@ static const char* listTitle(char* out, size_t size, char* count, size_t count_s
 		show_count = false;
 	char* name = top->name;
 	trimSortingMeta(&name);
-	GameList_titleParts(out, size, count, count_size, name, top->selected + 1, top->entries->count, show_name,
-						show_count);
-	if (!out[0] && count[0]) {
-		snprintf(out, size, "%s", count);
-		count[0] = '\0';
-	}
-	return out;
+	return topTitle(out, size, count, count_size, name, top, show_name, show_count);
 }
 
 int main(int argc, char* argv[]) {
@@ -559,41 +567,24 @@ int main(int argc, char* argv[]) {
 			const char* menu_title;
 			if (currentScreen == SCREEN_GAMESWITCHER) {
 				if (sw_list) {
-					Directory* sw = GameSwitcher_listDir();
-					bool show_count = CFG_getTitleCount() && sw && sw->entries && sw->entries->count > 0;
-					if (CFG_getTabName()) {
-						menu_title = "Recent";
-						if (show_count)
-							snprintf(list_count, sizeof(list_count), "  %d / %d", sw->selected + 1, sw->entries->count);
-					} else if (show_count) {
-						snprintf(list_title, sizeof(list_title), "%d / %d", sw->selected + 1, sw->entries->count);
-						menu_title = list_title;
-					} else {
-						menu_title = NULL;
-					}
+					menu_title = topTitle(list_title, sizeof(list_title), list_count, sizeof(list_count), "Recent",
+										  GameSwitcher_listDir(), CFG_getTabName(), CFG_getTitleCount());
 				} else {
 					menu_title = NULL; // Full screen draws the game's name itself, larger
 				}
 			} else if (stack->count > 1) {
 				// its name and place, made again every frame (the place follows the selection)
 				menu_title = listTitle(list_title, sizeof(list_title), list_count, sizeof(list_count));
-				if (!menu_title[0])
-					menu_title = NULL;
 			} else if (!MenuTabs_rowShown()) {
 				MenuTabId cur_tab = MenuTabs_current();
-				bool show_count = ((cur_tab == MENU_TAB_GAMES && CFG_getTitlePageCount(TITLE_PAGE_GAMES)) ||
-								   (cur_tab == MENU_TAB_TOOLS && CFG_getTitlePageCount(TITLE_PAGE_TOOLS))) &&
-								  top && top->entries && top->entries->count > 0;
-				if (CFG_getTabName()) {
-					menu_title = MenuTabs_label(cur_tab); // one tab, or Tabs hidden: its name in the row's place
-					if (show_count)
-						snprintf(list_count, sizeof(list_count), "  %d / %d", top->selected + 1, top->entries->count);
-				} else if (show_count && !GridView_homeGrid()) {
-					snprintf(list_title, sizeof(list_title), "%d / %d", top->selected + 1, top->entries->count);
-					menu_title = list_title;
-				} else {
-					menu_title = NULL; // clean top row: status icons alone (Grid moves its name line here)
-				}
+				bool show_count = (cur_tab == MENU_TAB_GAMES && CFG_getTitlePageCount(TITLE_PAGE_GAMES)) ||
+								  (cur_tab == MENU_TAB_TOOLS && CFG_getTitlePageCount(TITLE_PAGE_TOOLS));
+				// one tab, or Tabs hidden: its name in the row's place; both hidden, a clean top row: status icons alone
+				// (a Grid moves its name line, which has the place, here)
+				bool show_name = CFG_getTabName();
+				menu_title = topTitle(list_title, sizeof(list_title), list_count, sizeof(list_count),
+									  MenuTabs_label(cur_tab), top, show_name,
+									  show_count && (show_name || !GridView_homeGrid()));
 			} else
 				menu_title = NULL; // the root: the tab row takes the title's place
 			int ow;

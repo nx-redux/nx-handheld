@@ -584,17 +584,6 @@ finish:
 // Accessor functions for external modules (netplay), prototypes in minarch.h
 //////////////////////////////////////////////////////////////////////////////
 
-// Game state accessors
-const char* minarch_getGameName(void) {
-	return game.name;
-}
-void* minarch_getGameData(void) {
-	return game.data;
-}
-size_t minarch_getGameSize(void) {
-	return game.size;
-}
-
 // Core option accessors
 char* minarch_getCoreOptionValue(const char* key) {
 	return OptionList_getOptionValue(&config.core, key);

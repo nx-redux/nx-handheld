@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define WIZ_PROTO_VERSION 2 // 2: lockstep input carries sticks (NETPLAY_PROTOCOL_VERSION 3)
+#define WIZ_PROTO_VERSION 2 // 2: the lockstep input packet carries sticks (netplay.c InputPacket)
 
 // Longest control line accepted, terminator included. The longest line the
 // protocol can produce is "HELLO 1 <game> client" with a 255-char game token.
