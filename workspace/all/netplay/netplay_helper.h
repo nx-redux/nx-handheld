@@ -1,11 +1,9 @@
 /*
  * NX Redux Netplay Helper Module
  *
- * Slimmed to the pieces minarch still needs now that netplay setup lives in
- * the pre-launch wizard (workspace/all/netplay-wizard/): core link-support
- * detection, game identity helpers used by netplay_boot.c, session-active
- * checks, quit-time cleanup, and the async hotspot teardown the engine
- * backends (netplay.c / gbalink.c / gblink.c) call on disconnect.
+ * What minarch needs beside the pre-launch wizard, which owns netplay setup
+ * (workspace/all/netplay-wizard/): core link-support detection, session-active checks, quit-time cleanup, and the async hotspot
+ * teardown the engine backends (netplay.c / gbalink.c / gblink.c) call on quit.
  */
 
 #ifndef NETPLAY_HELPER_H
@@ -29,14 +27,8 @@ typedef struct {
 	bool has_gblink;	// true if GBLink (gambatte network) is supported
 } CoreLinkSupport;
 
-// Track if client connected to hotspot (for WiFi restoration on disconnect).
-// Read/cleared by the engine backends' disconnect paths.
-extern int netplay_connected_to_hotspot;
-extern int gbalink_connected_to_hotspot;
-extern int gblink_connected_to_hotspot;
-
 // Non-blocking async hotspot stop + WiFi restoration.
-// Called by the engine backends on disconnect to avoid 5-10 second delays.
+// Called by the engine backends on quit to avoid 5-10 second delays.
 // is_host: true if we were hosting (need to stop hotspot), false if client (just restore WiFi)
 void stopHotspotAndRestoreWiFiAsync(bool is_host);
 
@@ -52,19 +44,6 @@ int Multiplayer_isActive(void);
  * @return CoreLinkSupport struct with support flags
  */
 CoreLinkSupport checkCoreLinkSupport(const char* core_name);
-
-/**
- * Calculate simple CRC from game data
- * @return CRC32-like checksum
- */
-uint32_t calculateGameCRC(void);
-
-/**
- * Get game name from current ROM (without extension)
- * @param buf Buffer to receive game name
- * @param buf_size Size of buffer
- */
-void getGameName(char* buf, size_t buf_size);
 
 /**
  * Clean up all link sessions (GBLink, GBALink, Netplay)

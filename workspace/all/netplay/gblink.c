@@ -5,7 +5,7 @@
  * This module manages gambatte's built-in network serial (HAVE_NETWORK=1)
  * by setting core options programmatically. Unlike GBA Link which handles
  * TCP directly, gambatte manages its own TCP connection - we just configure
- * the core options and provide UDP discovery.
+ * the core options.
  *
  * Supported features:
  * - Pokemon trading (Red/Blue/Yellow/Gold/Silver/Crystal)
@@ -20,35 +20,17 @@
 #include "netplay_helper.h"
 #include "network_common.h"
 #include "api.h"
-#ifdef HAS_WIFIMG
-#include "wifi_direct.h"
-#endif
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <errno.h>
 #include <pthread.h>
-#include <sys/socket.h>
-#include <sys/select.h>
 #include <sys/time.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-
-// Protocol constants for UDP discovery
-#define GL_DISCOVERY_RESP 0x47424C52 // "GBLR" - GB Link Discovery Response
-
-#define DISCOVERY_BROADCAST_INTERVAL_US 500000 // 500ms
 
 // Main GB Link state
 static struct {
 	GBLinkMode mode;
 	GBLinkState state;
-
-	// UDP sockets (separate to avoid race conditions)
-	int udp_fd;		  // UDP socket for discovery broadcasts
-	int discovery_fd; // For client discovery
 
 	// Connection info
 	char local_ip[16];
@@ -58,20 +40,7 @@ static struct {
 	// Hotspot mode
 	bool using_hotspot;
 
-	// Game info
-	char game_name[GBLINK_MAX_GAME_NAME];
-	uint32_t game_crc;
-
-	// Discovery
-	GBLinkHostInfo discovered_hosts[GBLINK_MAX_HOSTS];
-	int num_hosts;
-	bool discovery_active;
-
-	// Host broadcast thread
-	pthread_t broadcast_thread;
-	volatile bool broadcast_thread_active; // Track if thread was created (portable)
 	pthread_mutex_t mutex;
-	volatile bool running;
 
 	// Status message
 	char status_msg[128];
@@ -87,7 +56,6 @@ static struct {
 } gl = {0};
 
 // Forward declarations
-static void* broadcast_thread_func(void* arg);
 static void GBLink_disconnect(void);
 
 //////////////////////////////////////////////////////////////////////////////
@@ -102,8 +70,6 @@ void GBLink_init(void) {
 	memset(&gl, 0, sizeof(gl));
 	gl.mode = GBLINK_OFF;
 	gl.state = GBLINK_STATE_IDLE;
-	gl.udp_fd = -1;
-	gl.discovery_fd = -1;
 	gl.port = GBLINK_DEFAULT_PORT;
 
 	// Use recursive mutex to prevent deadlock if functions re-acquire lock
@@ -126,7 +92,7 @@ void GBLink_quit(void) {
 
 	// Capture hotspot state before cleanup
 	bool was_host = (gl.mode == GBLINK_HOST);
-	bool needs_hotspot_cleanup = gl.using_hotspot || gblink_connected_to_hotspot;
+	bool needs_hotspot_cleanup = gl.using_hotspot;
 
 	// Set quitting flag to prevent core option changes during shutdown
 	// (the core may already be in an invalid state)
@@ -134,12 +100,10 @@ void GBLink_quit(void) {
 
 	// Stop all link activity using fast version
 	GBLink_stopAllFast();
-	GBLink_stopDiscovery();
 
 	// Handle hotspot cleanup asynchronously
 	if (needs_hotspot_cleanup) {
 		stopHotspotAndRestoreWiFiAsync(was_host);
-		gblink_connected_to_hotspot = 0;
 	}
 
 	gl.initialized = false; // Mark as quit BEFORE destroying mutex
@@ -252,7 +216,7 @@ void GBLink_setCoreOptionsDisconnect(void) {
 // Host Mode
 //////////////////////////////////////////////////////////////////////////////
 
-int GBLink_startHost(const char* game_name, uint32_t game_crc, const char* hotspot_ip) {
+int GBLink_startHost(const char* hotspot_ip) {
 	GBLink_init(); // Lazy init
 	if (gl.mode != GBLINK_OFF) {
 		return -1;
@@ -268,24 +232,6 @@ int GBLink_startHost(const char* game_name, uint32_t game_crc, const char* hotsp
 		NET_getLocalIP(gl.local_ip, sizeof(gl.local_ip));
 	}
 
-	// Create UDP socket for discovery broadcasts
-	gl.udp_fd = NET_createBroadcastSocket();
-	if (gl.udp_fd < 0) {
-		if (hotspot_ip) {
-			gl.using_hotspot = false;
-		}
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Failed to create broadcast socket");
-		return -1;
-	}
-
-	strncpy(gl.game_name, game_name, GBLINK_MAX_GAME_NAME - 1);
-	gl.game_crc = game_crc;
-
-	// Start broadcast thread for discovery
-	gl.running = true;
-	pthread_create(&gl.broadcast_thread, NULL, broadcast_thread_func, NULL);
-	gl.broadcast_thread_active = true;
-
 	gl.mode = GBLINK_HOST;
 	gl.state = GBLINK_STATE_WAITING;
 
@@ -296,89 +242,15 @@ int GBLink_startHost(const char* game_name, uint32_t game_crc, const char* hotsp
 	return 0;
 }
 
-// Internal helper - stops host with optional hotspot cleanup
-static int GBLink_stopHostInternal(bool skip_hotspot_cleanup) {
+int GBLink_stopHostFast(void) {
 	if (gl.mode != GBLINK_HOST)
 		return -1;
 
-	// Stop broadcast thread and close UDP socket
-	GBLink_stopBroadcast();
-
-	// Stop hotspot if it was started
-	if (gl.using_hotspot) {
-		if (!skip_hotspot_cleanup) {
-#ifdef HAS_WIFIMG
-			WIFI_direct_stopHotspot();
-			WIFI_direct_restorePreviousConnection();
-#endif
-		}
-		gl.using_hotspot = false;
-	}
+	gl.using_hotspot = false;
 
 	// Reset core options and state
 	GBLink_disconnect();
 	return 0;
-}
-
-int GBLink_stopHostFast(void) {
-	return GBLink_stopHostInternal(true);
-}
-
-void GBLink_stopBroadcast(void) {
-	// Stop broadcast thread (but keep host session active)
-	gl.running = false;
-	if (gl.broadcast_thread_active) {
-		pthread_join(gl.broadcast_thread, NULL);
-		gl.broadcast_thread_active = false;
-	}
-
-	// Close UDP socket - no longer needed after connection
-	if (gl.udp_fd >= 0) {
-		close(gl.udp_fd);
-		gl.udp_fd = -1;
-	}
-}
-
-// Restart UDP broadcast when going back to waiting state
-// Called when client disconnects but host wants to accept new clients
-static void GBLink_restartBroadcast(void) {
-	if (gl.broadcast_thread_active)
-		return; // Already running
-	if (gl.mode != GBLINK_HOST)
-		return; // Only for host
-
-	// Create UDP socket for discovery broadcasts
-	gl.udp_fd = NET_createBroadcastSocket();
-	if (gl.udp_fd < 0) {
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Failed to restart broadcast");
-		return;
-	}
-
-	// Start broadcast thread
-	gl.running = true;
-	pthread_create(&gl.broadcast_thread, NULL, broadcast_thread_func, NULL);
-	gl.broadcast_thread_active = true;
-}
-
-// Broadcast thread - sends discovery packets for clients to find
-static void* broadcast_thread_func(void* arg) {
-	(void)arg;
-
-	NET_BroadcastTimer broadcast_timer;
-	NET_initBroadcastTimer(&broadcast_timer, DISCOVERY_BROADCAST_INTERVAL_US);
-
-	while (gl.running && gl.udp_fd >= 0) {
-		if (gl.state == GBLINK_STATE_WAITING || gl.state == GBLINK_STATE_CONNECTED) {
-			if (NET_shouldBroadcast(&broadcast_timer)) {
-				NET_sendDiscoveryBroadcast(gl.udp_fd, GL_DISCOVERY_RESP, GBLINK_PROTOCOL_VERSION,
-										   gl.game_crc, gl.port, GBLINK_DISCOVERY_PORT,
-										   gl.game_name, NULL); // GBLink doesn't use link_mode
-			}
-		}
-		usleep(100000); // 100ms sleep
-	}
-
-	return NULL;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -462,22 +334,6 @@ void GBLink_stopAllFast(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// Discovery (for clients)
-//////////////////////////////////////////////////////////////////////////////
-
-void GBLink_stopDiscovery(void) {
-	if (!gl.discovery_active)
-		return;
-
-	if (gl.discovery_fd >= 0) {
-		close(gl.discovery_fd);
-		gl.discovery_fd = -1;
-	}
-
-	gl.discovery_active = false;
-}
-
-//////////////////////////////////////////////////////////////////////////////
 // Status Functions
 //////////////////////////////////////////////////////////////////////////////
 
@@ -510,9 +366,8 @@ void GBLink_notifyConnectionFromCore(bool connected) {
 		// Connection lost
 		if (gl.state == GBLINK_STATE_CONNECTED) {
 			if (gl.mode == GBLINK_HOST) {
-				// Host goes back to waiting and restarts broadcast
+				// Host goes back to waiting
 				gl.state = GBLINK_STATE_WAITING;
-				GBLink_restartBroadcast();
 				snprintf(gl.status_msg, sizeof(gl.status_msg), "Client left, waiting on %s:%d", gl.local_ip, gl.port);
 			} else {
 				// Client fully disconnects

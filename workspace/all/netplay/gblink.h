@@ -5,7 +5,6 @@
  * This module manages gambatte's built-in network serial (HAVE_NETWORK=1)
  * by setting core options programmatically. Gambatte handles the actual
  * TCP connection internally - this module provides:
- * - UDP host discovery (similar to GBA Link)
  * - Core option management for link mode and IP configuration
  * - Consistent UI with GBA Link menus
  *
@@ -22,10 +21,6 @@
 #include <stdbool.h>
 
 #define GBLINK_DEFAULT_PORT 56400
-#define GBLINK_DISCOVERY_PORT 56421
-#define GBLINK_PROTOCOL_VERSION 1
-#define GBLINK_MAX_GAME_NAME 64
-#define GBLINK_MAX_HOSTS 8
 
 typedef enum {
 	GBLINK_OFF = 0,
@@ -42,13 +37,6 @@ typedef enum {
 	GBLINK_STATE_ERROR
 } GBLinkState;
 
-typedef struct {
-	char game_name[GBLINK_MAX_GAME_NAME];
-	char host_ip[16];
-	uint16_t port;
-	uint32_t game_crc;
-} GBLinkHostInfo;
-
 // Initialize/cleanup
 void GBLink_init(void);
 void GBLink_quit(void);
@@ -60,9 +48,8 @@ bool GBLink_checkCoreSupport(const char* core_name);
 
 // Host mode (sets gambatte_gb_link_mode = "Network Server")
 // If hotspot_ip is NULL, uses WiFi mode. Otherwise, uses hotspot mode with given IP.
-int GBLink_startHost(const char* game_name, uint32_t game_crc, const char* hotspot_ip);
+int GBLink_startHost(const char* hotspot_ip);
 int GBLink_stopHostFast(void);
-void GBLink_stopBroadcast(void); // Stop UDP broadcast but keep host session active
 
 // Client mode (sets gambatte_gb_link_mode = "Network Client" + IP options)
 int GBLink_connectToHost(const char* ip, uint16_t port);
@@ -74,9 +61,6 @@ void GBLink_stopAllFast(void);
 
 // Status queries
 bool GBLink_isConnected(void);
-
-// Host discovery (for client)
-void GBLink_stopDiscovery(void);
 
 // Core option management - called by minarch to configure gambatte
 // Sets gambatte_gb_link_mode to "Network Server"

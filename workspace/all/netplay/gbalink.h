@@ -18,10 +18,6 @@
 #include "libretro-common/include/libretro.h"
 
 #define GBALINK_DEFAULT_PORT 55437
-#define GBALINK_DISCOVERY_PORT 55438
-#define GBALINK_PROTOCOL_VERSION 1
-#define GBALINK_MAX_GAME_NAME 64
-#define GBALINK_MAX_HOSTS 8
 
 typedef enum {
 	GBALINK_OFF = 0,
@@ -48,14 +44,6 @@ typedef enum {
 #define GBALINK_CONNECT_ERROR -1	   // Connection failed
 #define GBALINK_CONNECT_NEEDS_RELOAD 1 // Connected but link mode differs, needs game reload
 
-typedef struct {
-	char game_name[GBALINK_MAX_GAME_NAME];
-	char host_ip[16];
-	uint16_t port;
-	uint32_t game_crc;
-	char link_mode[32]; // Host's link mode for compatibility check (e.g., "mul_poke", "rfu")
-} GBALinkHostInfo;
-
 // Initialize/cleanup
 void GBALink_init(void);
 void GBALink_quit(void);
@@ -75,8 +63,7 @@ void GBALink_applyPendingLinkMode(void); // Apply pending mode for the session
 // If hotspot_ip is NULL, uses WiFi mode. Otherwise, uses hotspot mode with given IP.
 // link_mode is the gpsp_serial value to sync with client (can be NULL)
 // peer_ip (the wizard's NETPLAY_PEER_IP) is the only address accepted; NULL or "" accepts anyone.
-int GBALink_startHost(const char* game_name, uint32_t game_crc, const char* hotspot_ip, const char* link_mode,
-					  const char* peer_ip);
+int GBALink_startHost(const char* hotspot_ip, const char* link_mode, const char* peer_ip);
 int GBALink_stopHostFast(void);
 int GBALink_connectToHost(const char* ip, uint16_t port);
 void GBALink_disconnect(void);
@@ -104,9 +91,6 @@ void GBALink_holdLink(bool hold);
 #define GBALINK_PEER_PAUSE_MAX_MS 30000 // GBALINK_LEAVE_GRACE_MS + 10 s
 void GBALink_setPaused(bool paused);
 bool GBALink_peerPaused(void);
-
-// Host discovery (for client)
-void GBALink_stopDiscovery(void);
 
 // Netpacket interface callbacks for core
 // These are called when the core registers its netpacket interface

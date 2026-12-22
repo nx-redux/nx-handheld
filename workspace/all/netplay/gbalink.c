@@ -32,9 +32,6 @@
 #include "api.h"
 #include "siolink.h"
 #include "sio_lockstep.h"
-#ifdef HAS_WIFIMG
-#include "wifi_direct.h"
-#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,12 +52,6 @@ static bool usb_session(void) {
 	const char* m = getenv("NETPLAY_MODE");
 	return m && strcmp(m, "usb") == 0;
 }
-
-// Protocol constants
-#define GL_DISCOVERY_QUERY 0x47424451 // "GBDQ" - GBA Link Discovery Query
-#define GL_DISCOVERY_RESP 0x47424452  // "GBDR" - GBA Link Discovery Response
-
-#define DISCOVERY_BROADCAST_INTERVAL_US 500000 // 500ms
 
 // Network commands
 enum {
@@ -115,10 +106,8 @@ static struct {
 	GBALinkState state;
 
 	// Sockets
-	int tcp_fd;		   // Main TCP connection
-	int listen_fd;	   // Server listen socket
-	int udp_fd;		   // Discovery UDP broadcast socket (for sending)
-	int udp_listen_fd; // Discovery UDP listen socket (for receiving queries)
+	int tcp_fd;	   // Main TCP connection
+	int listen_fd; // Server listen socket
 
 	// Connection info
 	char local_ip[16];
@@ -131,10 +120,6 @@ static struct {
 	bool using_hotspot;		   // True if hotspot was started for this session
 	bool connected_to_hotspot; // True if client connected to hotspot WiFi
 
-	// Game info
-	char game_name[GBALINK_MAX_GAME_NAME];
-	uint32_t game_crc;
-
 	// Netpacket interface (from core)
 	bool core_registered;
 	uint16_t local_client_id;
@@ -146,11 +131,6 @@ static struct {
 	int pending_count;
 	int pending_read_idx;
 	int pending_write_idx;
-
-	// Discovery
-	GBALinkHostInfo discovered_hosts[GBALINK_MAX_HOSTS];
-	int num_hosts;
-	bool discovery_active;
 
 	// Threading
 	pthread_t listen_thread;
@@ -325,8 +305,6 @@ void GBALink_init(void) {
 	gl.state = GBALINK_STATE_IDLE;
 	gl.tcp_fd = -1;
 	gl.listen_fd = -1;
-	gl.udp_fd = -1;
-	gl.udp_listen_fd = -1;
 	gl.port = GBALINK_DEFAULT_PORT;
 	pthread_mutex_init(&gl.mutex, NULL);
 	NET_getLocalIP(gl.local_ip, sizeof(gl.local_ip));
@@ -344,18 +322,12 @@ void GBALink_quit(void) {
 	bool needs_hotspot_cleanup = gl.using_hotspot;
 	pthread_mutex_unlock(&gl.mutex);
 
-	// Read external global separately (it has its own sync in netplay_helper)
-	bool client_connected_hotspot = gbalink_connected_to_hotspot;
-	needs_hotspot_cleanup = needs_hotspot_cleanup || client_connected_hotspot;
-
 	GBALink_disconnect();
 	GBALink_stopHostFast();
-	GBALink_stopDiscovery();
 
 	// Handle hotspot cleanup asynchronously
 	if (needs_hotspot_cleanup) {
 		stopHotspotAndRestoreWiFiAsync(was_host);
-		gbalink_connected_to_hotspot = 0;
 	}
 
 	pthread_mutex_destroy(&gl.mutex);
@@ -420,10 +392,9 @@ static const NET_TCPConfig GBALINK_TCP_CONFIG = {
 // Host Mode
 //////////////////////////////////////////////////////////////////////////////
 
-int GBALink_startHost(const char* game_name, uint32_t game_crc, const char* hotspot_ip, const char* link_mode,
-					  const char* peer_ip) {
-	LOG_info("GBALink: HOST startHost() game=%s hotspot=%s link_mode=%s has_callbacks=%d\n",
-			 game_name, hotspot_ip ? hotspot_ip : "NULL", link_mode ? link_mode : "NULL",
+int GBALink_startHost(const char* hotspot_ip, const char* link_mode, const char* peer_ip) {
+	LOG_info("GBALink: HOST startHost() hotspot=%s link_mode=%s has_callbacks=%d\n",
+			 hotspot_ip ? hotspot_ip : "NULL", link_mode ? link_mode : "NULL",
 			 gl.has_core_callbacks);
 	GBALink_init(); // Lazy init
 	if (gl.mode != GBALINK_OFF) {
@@ -452,28 +423,6 @@ int GBALink_startHost(const char* game_name, uint32_t game_crc, const char* hots
 		return -1;
 	}
 
-	// Create UDP socket for discovery broadcasts
-	gl.udp_fd = NET_createBroadcastSocket();
-	if (gl.udp_fd < 0) {
-		close(gl.listen_fd);
-		gl.listen_fd = -1;
-		if (hotspot_ip) {
-			gl.using_hotspot = false;
-		}
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Failed to create broadcast socket");
-		return -1;
-	}
-
-	// Create UDP socket for receiving discovery queries (especially for hotspot mode)
-	gl.udp_listen_fd = NET_createDiscoveryListenSocket(GBALINK_DISCOVERY_PORT);
-	if (gl.udp_listen_fd < 0) {
-		LOG_warn("GBALink: Could not create UDP query listener (non-fatal)\n");
-		// Non-fatal - broadcasts still work on regular WiFi
-	}
-
-	strncpy(gl.game_name, game_name, GBALINK_MAX_GAME_NAME - 1);
-	gl.game_crc = game_crc;
-
 	// Start listen thread
 	gl.running = true;
 	pthread_create(&gl.listen_thread, NULL, listen_thread_func, NULL);
@@ -487,8 +436,7 @@ int GBALink_startHost(const char* game_name, uint32_t game_crc, const char* hots
 	return 0;
 }
 
-// Internal helper - stops host with optional hotspot cleanup
-static int GBALink_stopHostInternal(bool skip_hotspot_cleanup) {
+int GBALink_stopHostFast(void) {
 	if (gl.mode != GBALINK_HOST)
 		return -1;
 
@@ -511,25 +459,9 @@ static int GBALink_stopHostInternal(bool skip_hotspot_cleanup) {
 		gl.listen_fd = -1;
 	}
 
-	if (gl.udp_fd >= 0) {
-		close(gl.udp_fd);
-		gl.udp_fd = -1;
-	}
-
-	if (gl.udp_listen_fd >= 0) {
-		close(gl.udp_listen_fd);
-		gl.udp_listen_fd = -1;
-	}
-
 	GBALink_disconnect();
 
-	// Stop hotspot if it was started
 	if (gl.using_hotspot) {
-		if (!skip_hotspot_cleanup) {
-#ifdef HAS_WIFIMG
-			WIFI_direct_stopHotspot();
-#endif
-		}
 		gl.using_hotspot = false;
 		// Clear local IP since hotspot is stopping
 		// Hotspot stop will restore previous WiFi connection,
@@ -540,21 +472,6 @@ static int GBALink_stopHostInternal(bool skip_hotspot_cleanup) {
 	gl.state = GBALINK_STATE_IDLE;
 	snprintf(gl.status_msg, sizeof(gl.status_msg), "GBA Link ready");
 	return 0;
-}
-
-int GBALink_stopHostFast(void) {
-	return GBALink_stopHostInternal(true);
-}
-
-// Restart UDP broadcast when going back to waiting state
-// Called when client disconnects but host wants to accept new clients
-static void GBALink_restartBroadcast(void) {
-	if (gl.udp_fd >= 0)
-		return; // Already running
-	if (gl.mode != GBALINK_HOST)
-		return; // Only for host
-
-	NET_ensureBroadcastSocket(&gl.udp_fd, gl.status_msg, sizeof(gl.status_msg));
 }
 
 // Called with gl.mutex held when the remote side is gone (explicit CMD_DISCONNECT,
@@ -591,12 +508,10 @@ static void gbalink_handle_remote_gone(const char* client_msg, bool sync_notify)
 			pthread_mutex_unlock(&gl.mutex);
 			GBALink_notifyDisconnected();
 			pthread_mutex_lock(&gl.mutex);
-			GBALink_restartBroadcast();
 			snprintf(gl.status_msg, sizeof(gl.status_msg), "Client left, waiting on %s:%d", gl.local_ip, gl.port);
 		} else {
 			snprintf(gl.status_msg, sizeof(gl.status_msg), "Client left, waiting on %s:%d", gl.local_ip, gl.port);
 			gl.pending_disconnect_notify = true;
-			GBALink_restartBroadcast();
 		}
 	}
 }
@@ -604,52 +519,7 @@ static void gbalink_handle_remote_gone(const char* client_msg, bool sync_notify)
 static void* listen_thread_func(void* arg) {
 	(void)arg;
 
-	// Use shared broadcast timer for rate limiting
-	NET_BroadcastTimer broadcast_timer;
-	NET_initBroadcastTimer(&broadcast_timer, DISCOVERY_BROADCAST_INTERVAL_US);
-
 	while (gl.running && gl.listen_fd >= 0) {
-		// Rate-limited discovery broadcast using shared timer
-		if (gl.udp_fd >= 0 && gl.state == GBALINK_STATE_WAITING) {
-			if (NET_shouldBroadcast(&broadcast_timer)) {
-				NET_sendDiscoveryBroadcast(gl.udp_fd, GL_DISCOVERY_RESP, GBALINK_PROTOCOL_VERSION,
-										   gl.game_crc, gl.port, GBALINK_DISCOVERY_PORT,
-										   gl.game_name, gl.link_mode);
-			}
-		}
-
-		// Handle incoming UDP discovery queries (for hotspot mode where broadcasts may not work)
-		// Protect UDP socket access with mutex to prevent race with socket closure
-		pthread_mutex_lock(&gl.mutex);
-		int udp_fd = gl.udp_listen_fd;
-		bool in_waiting = (gl.state == GBALINK_STATE_WAITING);
-		pthread_mutex_unlock(&gl.mutex);
-
-		if (udp_fd >= 0 && in_waiting) {
-			NET_DiscoveryPacket query_pkt;
-			struct sockaddr_in sender;
-			socklen_t sender_len = sizeof(sender);
-			ssize_t recv_len = recvfrom(udp_fd, &query_pkt, sizeof(query_pkt), MSG_DONTWAIT,
-										(struct sockaddr*)&sender, &sender_len);
-			if (recv_len >= (ssize_t)sizeof(query_pkt) && ntohl(query_pkt.magic) == GL_DISCOVERY_QUERY) {
-				// Respond directly to the sender with our info
-				pthread_mutex_lock(&gl.mutex);
-				NET_DiscoveryPacket resp_pkt = {0};
-				resp_pkt.magic = htonl(GL_DISCOVERY_RESP);
-				resp_pkt.protocol_version = htonl(GBALINK_PROTOCOL_VERSION);
-				resp_pkt.game_crc = htonl(gl.game_crc);
-				resp_pkt.port = htons(gl.port);
-				strncpy(resp_pkt.game_name, gl.game_name, NET_MAX_GAME_NAME - 1);
-				strncpy(resp_pkt.link_mode, gl.link_mode, NET_MAX_LINK_MODE - 1);
-				int send_fd = gl.udp_listen_fd; // Re-check under mutex
-				pthread_mutex_unlock(&gl.mutex);
-				if (send_fd >= 0) {
-					sendto(send_fd, &resp_pkt, sizeof(resp_pkt), 0,
-						   (struct sockaddr*)&sender, sender_len);
-				}
-			}
-		}
-
 		// Check for incoming connection
 		if (gl.state == GBALINK_STATE_WAITING && gl.listen_fd >= 0) {
 			fd_set fds;
@@ -748,16 +618,6 @@ static void* listen_thread_func(void* arg) {
 					__sync_synchronize();
 					gl.pending_host_connected = true;
 					LOG_info("GBALink: HOST handshake complete, pending_host_connected=true\n");
-
-					// Close UDP sockets - no longer needed after connection
-					if (gl.udp_fd >= 0) {
-						close(gl.udp_fd);
-						gl.udp_fd = -1;
-					}
-					if (gl.udp_listen_fd >= 0) {
-						close(gl.udp_listen_fd);
-						gl.udp_listen_fd = -1;
-					}
 
 					pthread_mutex_unlock(&gl.mutex);
 				}
@@ -969,22 +829,6 @@ void GBALink_disconnect(void) {
 	gl.stream_buf_write_idx = 0;
 	gl.stream_buf_skip = 0;
 	pthread_mutex_unlock(&gl.mutex);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-// Discovery
-//////////////////////////////////////////////////////////////////////////////
-
-void GBALink_stopDiscovery(void) {
-	if (!gl.discovery_active)
-		return;
-
-	if (gl.udp_fd >= 0 && gl.mode == GBALINK_OFF) {
-		close(gl.udp_fd);
-		gl.udp_fd = -1;
-	}
-
-	gl.discovery_active = false;
 }
 
 //////////////////////////////////////////////////////////////////////////////

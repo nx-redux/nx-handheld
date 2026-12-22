@@ -1,11 +1,10 @@
 /*
  * NX Redux Netplay Helper Module Implementation
  *
- * The interactive host/join/status UI that used to live here moved to the
- * pre-launch wizard (workspace/all/netplay-wizard/). What remains is the
- * in-game support surface: link-support detection, game identity helpers,
- * session-active checks, quit-time cleanup, and the async hotspot teardown
- * used by the engine backends.
+ * The interactive host/join UI is the pre-launch wizard's
+ * (workspace/all/netplay-wizard/). This is the in-game support surface:
+ * link-support detection, session-active checks, quit-time cleanup, and the
+ * async hotspot teardown used by the engine backends.
  */
 
 #include "netplay_helper.h"
@@ -20,20 +19,7 @@
 #include <stdlib.h>
 #include <pthread.h>
 
-// Minarch accessor functions (game data/name for CRC + discovery identity)
-#include "minarch.h"
 #include "core_netplay.h"
-
-//////////////////////////////////////////////////////////////////////////////
-// Hotspot Connection State
-//////////////////////////////////////////////////////////////////////////////
-
-// Track if client connected to hotspot (for WiFi restoration on disconnect).
-// Within minarch these are only cleared: the wizard owns the connect flow and
-// tears down its own state; the backends reset these on disconnect.
-int netplay_connected_to_hotspot = 0;
-int gbalink_connected_to_hotspot = 0;
-int gblink_connected_to_hotspot = 0;
 
 //////////////////////////////////////////////////////////////////////////////
 // Async Hotspot Stop + WiFi Restore
@@ -112,39 +98,6 @@ CoreLinkSupport checkCoreLinkSupport(const char* core_name) {
 	}
 
 	return support;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-// Game Identity Helpers (used by netplay_boot.c)
-//////////////////////////////////////////////////////////////////////////////
-
-uint32_t calculateGameCRC(void) {
-	uint32_t crc = 0;
-	void* game_data = minarch_getGameData();
-	size_t game_size = minarch_getGameSize();
-	if (game_data && game_size > 0) {
-		const uint8_t* data = (const uint8_t*)game_data;
-		for (size_t j = 0; j < game_size && j < 1024; j++) {
-			crc = (crc << 1) ^ data[j];
-		}
-	}
-	return crc;
-}
-
-void getGameName(char* buf, size_t buf_size) {
-	const char* game_name = minarch_getGameName();
-	if (game_name[0]) {
-		strncpy(buf, game_name, buf_size - 1);
-		buf[buf_size - 1] = '\0';
-		// Remove extension if present
-		char* dot = strrchr(buf, '.');
-		if (dot) {
-			*dot = '\0';
-		}
-	} else {
-		strncpy(buf, "Unknown Game", buf_size - 1);
-		buf[buf_size - 1] = '\0';
-	}
 }
 
 //////////////////////////////////////////////////////////////////////////////

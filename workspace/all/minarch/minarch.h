@@ -22,11 +22,6 @@ enum {
 };
 #endif
 
-// Game state accessors
-const char* minarch_getGameName(void);
-void* minarch_getGameData(void);
-size_t minarch_getGameSize(void);
-
 // Core option accessors
 char* minarch_getCoreOptionValue(const char* key);
 void minarch_setCoreOptionValue(const char* key, const char* value);
