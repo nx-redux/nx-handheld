@@ -34,8 +34,8 @@
 static const char* on_off_labels[] = {"Off", "On"};
 static int on_off_values[] = {0, 1};
 
-// Platform stored for SSH password display
-static DevicePlatform current_platform = PLAT_UNKNOWN;
+// For the SSH row's description
+static int no_password = 0;
 
 // Track SSH runtime state (not persisted)
 static int ssh_running = 0;
@@ -339,7 +339,7 @@ static const char* dev_get_ssh_desc(void) {
 	pthread_mutex_unlock(&ssh_ip_lock);
 
 	dev_format_ssh_desc(ssh_desc_buf, sizeof(ssh_desc_buf), ssh_running,
-						current_platform == PLAT_TG5050, ip);
+						no_password, ip);
 	return ssh_desc_buf;
 }
 
@@ -397,8 +397,8 @@ static void dev_on_tick(SettingsPage* page) {
 // Page create / destroy
 // ============================================
 
-SettingsPage* developer_page_create(DevicePlatform dev_platform) {
-	current_platform = dev_platform;
+SettingsPage* developer_page_create(int ssh_no_password) {
+	no_password = ssh_no_password;
 
 	// Check initial SSH state
 	dev_ssh_check_running();

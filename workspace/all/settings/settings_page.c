@@ -1,6 +1,7 @@
 #include <stddef.h>
 
 #include "settings_page.h"
+#include "../common/ui/list_nav.h" // by path: the host tests build this file without the ui include dir
 
 // ============================================
 // Visible Item Helpers
@@ -43,9 +44,10 @@ int settings_page_actual_to_visible(SettingsPage* page, int actual_idx) {
 // The cursor (never on a group label)
 // ============================================
 
-static int selectable(SettingsPage* page, int visible_idx) {
+// A label, or no row at all.
+static bool not_selectable(void* page, int visible_idx) {
 	SettingItem* item = settings_page_visible_item(page, visible_idx);
-	return item && item->type != ITEM_SECTION;
+	return !item || item->type == ITEM_SECTION;
 }
 
 int settings_page_step(SettingsPage* page, int visible_idx, int dir) {
@@ -55,34 +57,16 @@ int settings_page_step(SettingsPage* page, int visible_idx, int dir) {
 	dir = dir < 0 ? -1 : 1;
 	if (visible_idx < 0 || visible_idx >= n)
 		visible_idx = dir > 0 ? -1 : n; // no selection: from the top going down, the bottom going up
-	// every row once, the start itself last (the only selectable row stays put); never more
-	for (int k = 1; k <= n; k++) {
-		int i = ((visible_idx + k * dir) % n + n) % n;
-		if (selectable(page, i))
-			return i;
-	}
-	return -1;
+	int next = ListNav_step(n, false, visible_idx, dir, not_selectable, page);
+	return not_selectable(page, next) ? -1 : next;
 }
 
 int settings_page_settle(SettingsPage* page) {
 	int n = settings_page_visible_count(page);
 	if (n <= 0)
 		return -1;
-	if (page->selected >= n)
-		page->selected = n - 1;
-	if (page->selected < 0)
-		page->selected = 0;
-	if (selectable(page, page->selected))
-		return page->selected;
-	for (int i = page->selected + 1; i < n; i++) { // a label: the rows it names follow it
-		if (selectable(page, i))
-			return page->selected = i;
-	}
-	for (int i = page->selected - 1; i >= 0; i--) {
-		if (selectable(page, i))
-			return page->selected = i;
-	}
-	return -1;
+	page->selected = ListNav_nearest(n, page->selected, +1, not_selectable, page);
+	return not_selectable(page, page->selected) ? -1 : page->selected;
 }
 
 // ============================================

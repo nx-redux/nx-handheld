@@ -44,41 +44,32 @@
 // ============================================
 
 typedef enum {
-	MODEL_UNKNOWN = 0,
-	MODEL_BRICK,
-	MODEL_BRICKPRO,
-	MODEL_SMARTPRO,
-	MODEL_SMARTPROS,
-	MODEL_FLIP
-} DeviceModel;
+	PLAT_UNKNOWN = 0,
+	PLAT_TG5040,
+	PLAT_TG5050
+} DevicePlatform;
 
 typedef struct {
 	DevicePlatform platform;
-	DeviceModel model;
+	// Dedicated physical F1/F2 keys, usable as menu-level shortcuts (the Smart
+	// Pro/S map BTN_FN1/2 onto their stick clicks instead).
+	bool has_fn_keys;
 } DeviceInfo;
 
 static DeviceInfo device_detect(void) {
-	DeviceInfo dev = {PLAT_UNKNOWN, MODEL_UNKNOWN};
+	DeviceInfo dev = {PLAT_UNKNOWN, false};
 
 	const char* device = getenv("DEVICE");
 	if (!device)
 		return dev;
 
-	if (exactMatch("brick", device)) {
-		dev.model = MODEL_BRICK;
+	if (exactMatch("brick", device) || exactMatch("brickpro", device)) {
 		dev.platform = PLAT_TG5040;
-	} else if (exactMatch("brickpro", device)) {
-		dev.model = MODEL_BRICKPRO;
-		dev.platform = PLAT_TG5040;
+		dev.has_fn_keys = true;
 	} else if (exactMatch("smartpro", device)) {
-		dev.model = MODEL_SMARTPRO;
 		dev.platform = PLAT_TG5040;
 	} else if (exactMatch("smartpros", device)) {
-		dev.model = MODEL_SMARTPROS;
 		dev.platform = PLAT_TG5050;
-	} else if (exactMatch("my355", device)) {
-		dev.model = MODEL_FLIP;
-		dev.platform = PLAT_MY355;
 	}
 	return dev;
 }
@@ -88,7 +79,7 @@ static int has_color_temp(const DeviceInfo* dev) {
 }
 
 static int has_contrast_sat(const DeviceInfo* dev) {
-	return dev->platform == PLAT_MY355 || dev->platform == PLAT_TG5040;
+	return dev->platform == PLAT_TG5040;
 }
 
 static int has_exposure(const DeviceInfo* dev) {
@@ -99,48 +90,13 @@ static int has_active_cooling(const DeviceInfo* dev) {
 	return dev->platform == PLAT_TG5050;
 }
 
-static int has_stock_osd_restore(const DeviceInfo* dev) {
-	if (dev->platform != PLAT_TG5040 && dev->platform != PLAT_TG5050)
-		return 0;
+static int has_stock_osd_restore(void) {
 	const char* device = getenv("DEVICE");
 	if (!device)
 		return 0;
 	char path[MAX_PATH];
 	snprintf(path, sizeof(path), "%s/osd-stock/%s.zip", SYSTEM_PATH, device);
 	return access(path, F_OK) == 0;
-}
-
-static int has_fn_switch(const DeviceInfo* dev) {
-	return dev->platform == PLAT_TG5050 || dev->platform == PLAT_TG5040;
-}
-
-// Dedicated physical F1/F2 keys, usable as menu-level shortcuts (the Smart
-// Pro/S map BTN_FN1/2 onto their stick clicks instead).
-static int has_fn_keys(const DeviceInfo* dev) {
-	return dev->model == MODEL_BRICK || dev->model == MODEL_BRICKPRO;
-}
-
-static int has_wifi(const DeviceInfo* dev) {
-	return dev->platform == PLAT_TG5050 || dev->platform == PLAT_TG5040 || dev->platform == PLAT_MY355;
-}
-
-static int has_bluetooth(const DeviceInfo* dev) {
-	return dev->platform == PLAT_TG5050 || dev->platform == PLAT_TG5040 || dev->platform == PLAT_MY355;
-}
-
-static int has_leds(const DeviceInfo* dev) {
-	(void)dev;
-	return MAX_LIGHTS > 0;
-}
-
-static int has_display_hw(const DeviceInfo* dev) {
-	(void)dev;
-	return 1;
-}
-
-static int has_power_mgmt(const DeviceInfo* dev) {
-	(void)dev;
-	return 1;
 }
 
 static void extract_busybox_version(const char* output, char* version_out, int max_len) {
@@ -379,6 +335,18 @@ static int* tz_values = NULL;
 // Generate dynamic labels at init
 // ============================================
 
+/* "Unchanged", then every whole number from lo to hi: the arrays hold hi - lo + 2 entries */
+static void build_fn_options(int* values, const char** labels, char (*label_buf)[12], int lo, int hi) {
+	values[0] = (int)SETTINGS_DEFAULT_FN_NO_CHANGE;
+	labels[0] = "Unchanged";
+	for (int v = lo; v <= hi; v++) {
+		int idx = v - lo + 1;
+		values[idx] = v;
+		snprintf(label_buf[idx], sizeof(label_buf[idx]), "%d", v);
+		labels[idx] = label_buf[idx];
+	}
+}
+
 static void init_dynamic_labels(void) {
 	int i;
 
@@ -396,53 +364,11 @@ static void init_dynamic_labels(void) {
 		fn_volume_labels[i + 1] = volume_labels[i]; /* reuse: Muted, 5%, 10%, ... 100% */
 	}
 
-	/* FN brightness: Unchanged, 0-10 */
-	fn_brightness_values[0] = (int)SETTINGS_DEFAULT_FN_NO_CHANGE;
-	fn_brightness_labels[0] = "Unchanged";
-	for (i = 0; i <= 10; i++) {
-		fn_brightness_values[i + 1] = i;
-		snprintf(fn_brightness_label_buf[i + 1], sizeof(fn_brightness_label_buf[i + 1]), "%d", i);
-		fn_brightness_labels[i + 1] = fn_brightness_label_buf[i + 1];
-	}
-
-	/* FN colortemp: Unchanged, 0-40 */
-	fn_colortemp_values[0] = (int)SETTINGS_DEFAULT_FN_NO_CHANGE;
-	fn_colortemp_labels[0] = "Unchanged";
-	for (i = 0; i <= 40; i++) {
-		fn_colortemp_values[i + 1] = i;
-		snprintf(fn_colortemp_label_buf[i + 1], sizeof(fn_colortemp_label_buf[i + 1]), "%d", i);
-		fn_colortemp_labels[i + 1] = fn_colortemp_label_buf[i + 1];
-	}
-
-	/* FN contrast: Unchanged, -4 to 5 */
-	fn_contrast_values[0] = (int)SETTINGS_DEFAULT_FN_NO_CHANGE;
-	fn_contrast_labels[0] = "Unchanged";
-	for (i = -4; i <= 5; i++) {
-		int idx = i + 5; /* -4->1, -3->2, ..., 5->10 */
-		fn_contrast_values[idx] = i;
-		snprintf(fn_contrast_label_buf[idx], sizeof(fn_contrast_label_buf[idx]), "%d", i);
-		fn_contrast_labels[idx] = fn_contrast_label_buf[idx];
-	}
-
-	/* FN saturation: Unchanged, -5 to 5 */
-	fn_saturation_values[0] = (int)SETTINGS_DEFAULT_FN_NO_CHANGE;
-	fn_saturation_labels[0] = "Unchanged";
-	for (i = -5; i <= 5; i++) {
-		int idx = i + 6; /* -5->1, -4->2, ..., 5->11 */
-		fn_saturation_values[idx] = i;
-		snprintf(fn_saturation_label_buf[idx], sizeof(fn_saturation_label_buf[idx]), "%d", i);
-		fn_saturation_labels[idx] = fn_saturation_label_buf[idx];
-	}
-
-	/* FN exposure: Unchanged, -4 to 5 */
-	fn_exposure_values[0] = (int)SETTINGS_DEFAULT_FN_NO_CHANGE;
-	fn_exposure_labels[0] = "Unchanged";
-	for (i = -4; i <= 5; i++) {
-		int idx = i + 5; /* -4->1, -3->2, ..., 5->10 */
-		fn_exposure_values[idx] = i;
-		snprintf(fn_exposure_label_buf[idx], sizeof(fn_exposure_label_buf[idx]), "%d", i);
-		fn_exposure_labels[idx] = fn_exposure_label_buf[idx];
-	}
+	build_fn_options(fn_brightness_values, fn_brightness_labels, fn_brightness_label_buf, 0, 10);
+	build_fn_options(fn_colortemp_values, fn_colortemp_labels, fn_colortemp_label_buf, 0, 40);
+	build_fn_options(fn_contrast_values, fn_contrast_labels, fn_contrast_label_buf, -4, 5);
+	build_fn_options(fn_saturation_values, fn_saturation_labels, fn_saturation_label_buf, -5, 5);
+	build_fn_options(fn_exposure_values, fn_exposure_labels, fn_exposure_label_buf, -4, 5);
 
 	/* Timezone labels */
 	TIME_getTimezones(timezones, &tz_count);
@@ -2480,16 +2406,14 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// Display page
 	// ============================
 	idx = 0;
-	if (has_display_hw(dev)) {
-		display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Brightness", "",
-			brightness_labels, BRIGHTNESS_LABEL_COUNT, NULL, get_brightness, set_brightness, reset_brightness);
+	display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Brightness", "",
+		brightness_labels, BRIGHTNESS_LABEL_COUNT, NULL, get_brightness, set_brightness, reset_brightness);
 
-		if (has_color_temp(dev)) {
-			display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Color temperature", "",
-				colortemp_labels, COLORTEMP_LABEL_COUNT, NULL, get_colortemp, set_colortemp, reset_colortemp);
-		}
+	if (has_color_temp(dev)) {
+		display_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Color temperature", "",
+			colortemp_labels, COLORTEMP_LABEL_COUNT, NULL, get_colortemp, set_colortemp, reset_colortemp);
 	}
 
 	if (has_contrast_sat(dev)) {
@@ -2517,22 +2441,16 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// ============================
 	idx = 0;
 	// Power, Controls, Date and time, Games; then the maintenance rows
-	bool power_rows = has_power_mgmt(dev) || has_active_cooling(dev);
-	if (power_rows)
-		system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Power");
-	if (has_power_mgmt(dev)) {
-		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Screen timeout", "How long the screen stays on with nothing pressed.",
-			screen_timeout_labels, SCREEN_TIMEOUT_COUNT, screen_timeout_values, get_screen_timeout, set_screen_timeout, reset_screen_timeout);
-		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Suspend timeout", "How long after the screen turns off the device sleeps.",
-			sleep_timeout_labels, SLEEP_TIMEOUT_COUNT, sleep_timeout_values, get_suspend_timeout, set_suspend_timeout, reset_suspend_timeout);
-	}
-	if (has_power_mgmt(dev) && (dev->platform == PLAT_TG5040 || dev->platform == PLAT_TG5050)) {
-		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-			"Safe poweroff", "Bypasses the stock shutdown procedure to avoid the \"limbo bug\".",
-			on_off_labels, 2, on_off_values, get_power_off_protection, set_power_off_protection, reset_power_off_protection);
-	}
+	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Power");
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Screen timeout", "How long the screen stays on with nothing pressed.",
+		screen_timeout_labels, SCREEN_TIMEOUT_COUNT, screen_timeout_values, get_screen_timeout, set_screen_timeout, reset_screen_timeout);
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Suspend timeout", "How long after the screen turns off the device sleeps.",
+		sleep_timeout_labels, SLEEP_TIMEOUT_COUNT, sleep_timeout_values, get_suspend_timeout, set_suspend_timeout, reset_suspend_timeout);
+	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+		"Safe poweroff", "Bypasses the stock shutdown procedure to avoid the \"limbo bug\".",
+		on_off_labels, 2, on_off_values, get_power_off_protection, set_power_off_protection, reset_power_off_protection);
 	if (has_active_cooling(dev)) {
 		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 			"Fan speed", "",
@@ -2585,7 +2503,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		on_off_labels, 2, on_off_values, get_use_extracted_filename, set_use_extracted_filename, reset_use_extracted_filename);
 
 	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Maintenance");
-	if (has_stock_osd_restore(dev)) {
+	if (has_stock_osd_restore()) {
 		system_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
 			"Restore stock files", "Restores the console's factory OSD files and reverts NX boot patches, if any. The NX OSD is unaffected.",
 			restore_stock_osd);
@@ -2615,25 +2533,23 @@ static void build_menu_tree(const DeviceInfo* dev) {
 		"Brightness", "",
 		fn_brightness_labels, FN_BRIGHTNESS_COUNT, fn_brightness_values, get_fn_brightness, set_fn_brightness, reset_fn_brightness);
 
-	if (has_fn_switch(dev)) {
-		if (has_color_temp(dev)) {
-			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Color temperature", "",
-				fn_colortemp_labels, FN_COLORTEMP_COUNT, fn_colortemp_values, get_fn_colortemp, set_fn_colortemp, reset_fn_colortemp);
-		}
-		if (has_contrast_sat(dev)) {
-			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Contrast", "",
-				fn_contrast_labels, FN_CONTRAST_COUNT, fn_contrast_values, get_fn_contrast, set_fn_contrast, reset_fn_contrast);
-			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Saturation", "",
-				fn_saturation_labels, FN_SATURATION_COUNT, fn_saturation_values, get_fn_saturation, set_fn_saturation, reset_fn_saturation);
-		}
-		if (has_exposure(dev)) {
-			fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-				"Exposure", "",
-				fn_exposure_labels, FN_EXPOSURE_COUNT, fn_exposure_values, get_fn_exposure, set_fn_exposure, reset_fn_exposure);
-		}
+	if (has_color_temp(dev)) {
+		fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Color temperature", "",
+			fn_colortemp_labels, FN_COLORTEMP_COUNT, fn_colortemp_values, get_fn_colortemp, set_fn_colortemp, reset_fn_colortemp);
+	}
+	if (has_contrast_sat(dev)) {
+		fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Contrast", "",
+			fn_contrast_labels, FN_CONTRAST_COUNT, fn_contrast_values, get_fn_contrast, set_fn_contrast, reset_fn_contrast);
+		fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Saturation", "",
+			fn_saturation_labels, FN_SATURATION_COUNT, fn_saturation_values, get_fn_saturation, set_fn_saturation, reset_fn_saturation);
+	}
+	if (has_exposure(dev)) {
+		fn_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Exposure", "",
+			fn_exposure_labels, FN_EXPOSURE_COUNT, fn_exposure_values, get_fn_exposure, set_fn_exposure, reset_fn_exposure);
 	}
 
 	fn_items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
@@ -2773,10 +2689,8 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	// Main page (category list)
 	// ============================
 	idx = 0;
-	if (has_display_hw(dev) || has_contrast_sat(dev) || has_exposure(dev)) {
-		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
-			"Display", "Brightness, color temperature and picture", &display_page);
-	}
+	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
+		"Display", "Brightness, color temperature and picture", &display_page);
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 		"Appearance", "UI customization", &appearance_page);
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
@@ -2784,26 +2698,20 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 		"In-game Notifications", "Save state notifications", &notify_page);
 
-	if (has_leds(dev)) {
-		led_page_ptr = led_page_create();
-		if (led_page_ptr) {
-			main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
-				"LED Control", "Configure LED lighting effects", led_page_ptr);
-		}
+	led_page_ptr = led_page_create();
+	if (led_page_ptr) {
+		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
+			"LED Control", "Configure LED lighting effects", led_page_ptr);
 	}
 
-	if (has_wifi(dev)) {
-		wifi_page_ptr = wifi_page_create();
-		if (wifi_page_ptr) {
-			main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Network", "Wi-Fi networks and diagnostics", wifi_page_ptr);
-		}
+	wifi_page_ptr = wifi_page_create();
+	if (wifi_page_ptr) {
+		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Network", "Wi-Fi networks and diagnostics", wifi_page_ptr);
 	}
 
-	if (has_bluetooth(dev)) {
-		bt_page_ptr = bt_page_create();
-		if (bt_page_ptr) {
-			main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Bluetooth", "Pair and connect Bluetooth devices", bt_page_ptr);
-		}
+	bt_page_ptr = bt_page_create();
+	if (bt_page_ptr) {
+		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT("Bluetooth", "Pair and connect Bluetooth devices", bt_page_ptr);
 	}
 
 	audio_page_ptr = audio_page_create();
@@ -2812,14 +2720,12 @@ static void build_menu_tree(const DeviceInfo* dev) {
 			"Audio", "Output device and sample-rate policy", audio_page_ptr);
 	}
 
-	if (has_fn_switch(dev)) {
-		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
-			"FN switch", "FN switch settings", &fn_switch_page);
-	}
+	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
+		"FN switch", "FN switch settings", &fn_switch_page);
 
 	// Hidden in simple mode along with the shortcuts themselves (they launch
 	// tools, which simple mode hides from the main menu).
-	if (has_fn_keys(dev) && !get_simple_mode()) {
+	if (dev->has_fn_keys && !get_simple_mode()) {
 		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 			"F1 / F2 keys", "Launch a tool with the F1/F2 keys", &fn_keys_page);
 	}
@@ -2837,7 +2743,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 		"System", "Sleep, buttons, time, saves and power", &system_page);
 
-	dev_page_ptr = developer_page_create(dev->platform);
+	dev_page_ptr = developer_page_create(dev->platform == PLAT_TG5050);
 	if (dev_page_ptr) {
 		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 			"Developer", "Developer & debugging tools", dev_page_ptr);
