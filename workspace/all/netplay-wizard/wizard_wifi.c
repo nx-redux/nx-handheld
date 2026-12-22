@@ -348,6 +348,12 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 			if (!scanned)
 				wiz_render_empty("Netplay | Select WiFi Network", "Scanning for networks...");
 
+			// The scan reorders the list; the cursor follows the network.
+			char sel_ssid[WIFI_DIRECT_SSID_MAX] = {0};
+			int sel = wiz_pick_view.selected;
+			if (sel >= 0 && sel < count)
+				snprintf(sel_ssid, sizeof(sel_ssid), "%s", networks[sel].ssid);
+
 			count = WIFI_direct_scanNetworks(networks, WIZ_WIFI_MAX_NETWORKS);
 			last_scan = SDL_GetTicks();
 			scanned = true;
@@ -363,15 +369,21 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 				labels[i] = label_text[i];
 			}
 
+			int sel_now = -1;
+			for (int i = 0; sel_ssid[0] && i < count; i++)
+				if (strcmp(networks[i].ssid, sel_ssid) == 0)
+					sel_now = i;
+
 			// Reset only when the count changed since the last scan (the
-			// initial scan — last_count == -1 — always resets): the labels
-			// pointer is stable, so a quiet rescan keeps the view's identity,
-			// cursor, glide and marquee untouched instead of snapping them
-			// every 4s — wizard_net.c's host-picker model. On a change,
-			// reset, then put the cursor back — the widget owns it now, but
-			// a rescan must not move it out from under the user.
-			if (count != last_count) {
-				int keep = wiz_pick_view.selected;
+			// initial scan — last_count == -1 — always resets) or the
+			// selected network moved: the labels pointer is stable, so a
+			// quiet rescan keeps the view's identity, cursor, glide and
+			// marquee untouched instead of snapping them every 4s —
+			// wizard_net.c's host-picker model. On a change, reset, then put
+			// the cursor back — the widget owns it now, but a rescan must not
+			// move it out from under the user.
+			if (count != last_count || (sel_now >= 0 && sel_now != sel)) {
+				int keep = sel_now >= 0 ? sel_now : wiz_pick_view.selected;
 				UI_listViewReset(&wiz_pick_view, count, labels);
 
 				// Pre-select the connected network, else the strongest saved
@@ -540,6 +552,11 @@ int wiz_hotspot_join(WizSession* s) {
 			if (!scanned)
 				wiz_render_empty("Netplay | Pick Host Code", "Scanning for hosts...");
 
+			char sel_ssid[WIFI_DIRECT_SSID_MAX] = {0};
+			int sel = wiz_pick_view.selected;
+			if (sel >= 0 && sel < count)
+				snprintf(sel_ssid, sizeof(sel_ssid), "%s", hotspots[sel]);
+
 			memset(hotspots, 0, sizeof(hotspots)); // scanForHotspots leaves the tail untouched
 			// Three scan passes live inside WIFI_direct_scanForHotspots (a hotspot
 			// can take a moment to appear); it returns early once it finds one.
@@ -554,13 +571,19 @@ int wiz_hotspot_join(WizSession* s) {
 				labels[i] = label_text[i];
 			}
 
+			int sel_now = -1;
+			for (int i = 0; sel_ssid[0] && i < count; i++)
+				if (strcmp(hotspots[i], sel_ssid) == 0)
+					sel_now = i;
+
 			// Reset only when the count changed since the last scan (the
-			// initial scan — last_count == -1 — always resets): a quiet
-			// rescan keeps the view's identity, cursor, glide and marquee
-			// untouched — wizard_net.c's host-picker model. On a change,
-			// restore the cursor clamped to the new count.
-			if (count != last_count) {
-				int keep = wiz_pick_view.selected;
+			// initial scan — last_count == -1 — always resets) or the
+			// selected host moved: a quiet rescan keeps the view's identity,
+			// cursor, glide and marquee untouched — wizard_net.c's
+			// host-picker model. On a change, put the cursor back on the
+			// same host, else clamp it to the new count.
+			if (count != last_count || (sel_now >= 0 && sel_now != sel)) {
+				int keep = sel_now >= 0 ? sel_now : wiz_pick_view.selected;
 				UI_listViewReset(&wiz_pick_view, count, labels);
 				if (keep < count)
 					wiz_pick_view.selected = keep;
@@ -632,13 +655,12 @@ int wiz_hotspot_join(WizSession* s) {
 		return -1;
 	}
 
+	// WIFI_direct_connect's DHCP rounds have all exited by now, so no lease can
+	// still arrive: no address means the host's DHCP server did not answer.
 	if (!wiz_have_ip()) {
-		wiz_status("Waiting for network...");
-		if (!wiz_wait_for_ip(WIZ_DHCP_TIMEOUT_MS)) {
-			WIFI_direct_restorePreviousConnection();
-			wiz_error("Failed to join hotspot.\n\nNo IP address from host.");
-			return -1;
-		}
+		WIFI_direct_restorePreviousConnection();
+		wiz_error("Failed to join hotspot.\n\nNo IP address from host.");
+		return -1;
 	}
 
 	return 0;

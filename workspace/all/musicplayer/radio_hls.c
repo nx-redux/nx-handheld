@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "radio_hls.h"
+#include "http_location.h"
 #include "radio_net.h"
 #include "tag_meta.h"
 #include <stdio.h>
@@ -22,15 +23,18 @@ bool radio_hls_is_url(const char* url) {
 	return false;
 }
 
-// Extract base URL from full URL (for resolving relative paths)
+// Extract base URL from full URL (for resolving relative paths): cut after the
+// last '/' of the path, so a '/' in the query is not taken for one
 void radio_hls_get_base_url(const char* url, char* base, int base_size) {
 	strncpy(base, url, base_size - 1);
 	base[base_size - 1] = '\0';
 
-	// Find last slash after the host (a "/" inside "scheme://" is not one,
-	// and a short host such as "http://a/x.m3u8" still has its path cut)
+	// a "/" inside "scheme://" is not one, and a short host such as
+	// "http://a/x.m3u8" still has its path cut
 	char* host = strstr(base, "://");
-	char* last_slash = strrchr(host ? host + 3 : base, '/');
+	char* path = host ? host + 3 : base;
+	path[strcspn(path, "?#")] = '\0';
+	char* last_slash = strrchr(path, '/');
 	if (last_slash) {
 		*(last_slash + 1) = '\0';
 	}
@@ -38,32 +42,7 @@ void radio_hls_get_base_url(const char* url, char* base, int base_size) {
 
 // Resolve a potentially relative URL
 void radio_hls_resolve_url(const char* base, const char* relative, char* result, int result_size) {
-	if (strncmp(relative, "http://", 7) == 0 || strncmp(relative, "https://", 8) == 0) {
-		// Absolute URL
-		strncpy(result, relative, result_size - 1);
-		result[result_size - 1] = '\0';
-	} else if (relative[0] == '/') {
-		// Root-relative URL - extract host from base
-		const char* host_start = strstr(base, "://");
-		if (host_start) {
-			host_start += 3;
-			const char* host_end = strchr(host_start, '/');
-			if (host_end) {
-				// cut to result_size (strncpy of the host part overran a
-				// result buffer shorter than it)
-				snprintf(result, result_size, "%.*s%s", (int)(host_end - base), base, relative);
-			} else {
-				snprintf(result, result_size, "%s%s", base, relative);
-			}
-		} else {
-			// base has no scheme — fall back to the relative path itself rather
-			// than leaving `result` unwritten (stale) for the caller.
-			snprintf(result, result_size, "%s", relative);
-		}
-	} else {
-		// Relative URL
-		snprintf(result, result_size, "%s%s", base, relative);
-	}
+	HttpLocation_resolve(base, relative, result, (size_t)result_size);
 }
 
 // Copies the next line of an M3U8 body into buf (leading blanks skipped, cut

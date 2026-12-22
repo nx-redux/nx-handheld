@@ -280,6 +280,15 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 			.on_press = wifi_action_forget,
 		};
 		idx++;
+	} else if (info->security == SECURITY_WEP || info->security == SECURITY_UNSUPPORTED) {
+		// Joining sets only a WPA password or an open network
+		opts->items[idx] = (SettingItem){
+			.name = "Not supported",
+			.desc = "This network's security type cannot be joined.",
+			.type = ITEM_STATIC,
+			.visible = 1,
+		};
+		idx++;
 	} else {
 		opts->items[idx] = (SettingItem){
 			.name = "Connect",

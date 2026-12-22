@@ -295,26 +295,10 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 						 : info->paired	 ? "Paired"
 										 : "Available";
 
-	// Device name (fitted before the icons on the right)
-	char truncated[256];
-	int max_text_w = w - NX_DP(SETTINGS_ROW_INSET_DP) * 2 - SCALE1(48); // room for status + icons
-	const char* display_name = info->name[0] ? info->name : info->addr;
-	GFX_truncateText(f, display_name, truncated, sizeof(truncated), max_text_w, 0);
-
 	// No pill: the Settings rows draw the selected row's plate behind this (settings_rows.c)
 	(void)selected;
 
-	// Device name text
-	int text_x = x + NX_DP(SETTINGS_ROW_INSET_DP);
-	int text_y = y + (h - TTF_FontHeight(f)) / 2;
-
-	SDL_Surface* text_surf = GFX_renderText(f, truncated, text_color);
-	if (text_surf) {
-		SDL_BlitSurface(text_surf, NULL, screen, &(SDL_Rect){text_x, text_y, 0, 0});
-		SDL_FreeSurface(text_surf);
-	}
-
-	// Right side: status label + icons
+	// Right side first (status label + icons), so the name is fitted to what is left
 	int right_x = x + w - NX_DP(SETTINGS_ROW_INSET_DP);
 
 	// Status label (right-aligned, like cycle values)
@@ -346,6 +330,20 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 		right_x -= type_rect.w;
 		GFX_blitAsset(type_asset, NULL, screen,
 					  &(SDL_Rect){right_x, y + (h - type_rect.h) / 2, 0, 0});
+		right_x -= SCALE1(4);
+	}
+
+	// Device name text
+	int text_x = x + NX_DP(SETTINGS_ROW_INSET_DP);
+	int text_y = y + (h - TTF_FontHeight(f)) / 2;
+	char truncated[256];
+	const char* display_name = info->name[0] ? info->name : info->addr;
+	GFX_truncateText(f, display_name, truncated, sizeof(truncated), right_x - text_x, 0);
+
+	SDL_Surface* text_surf = GFX_renderText(f, truncated, text_color);
+	if (text_surf) {
+		SDL_BlitSurface(text_surf, NULL, screen, &(SDL_Rect){text_x, text_y, 0, 0});
+		SDL_FreeSurface(text_surf);
 	}
 }
 
@@ -487,6 +485,9 @@ static void* bt_scanner(void* arg) {
 		bt_sleep(2);
 	}
 
+	// The scan outlives the page otherwise, and the next visit starts another
+	if (discovery_started)
+		BT_discovery(0);
 	return NULL;
 }
 

@@ -421,7 +421,30 @@ void retro_set_controller_port_device(unsigned port, unsigned device) {
 	(void)port, (void)device;
 }
 
-void retro_reset(void) {}
+static char* game_path; // the cart retro_load_game was given, for a reset to start again
+
+// Per-child state; the sample rate and state size stay with the frontend's view of the game
+static void clear_child_state(void) {
+	p8.dead = 0;
+	p8.clean_exit = 0;
+	p8.outstanding = 0;
+	p8.out_cmd = 0;
+	p8.unshown = 0;
+	p8.frame = 0;
+	p8.phase = 0;
+	p8.snap_valid = 0;
+	p8.refused = NULL;
+}
+
+// PICO-8 has no reset of its own: quit it and start the cart again
+void retro_reset(void) {
+	if (p8.dead)
+		return;
+	stop_child(1);
+	clear_child_state();
+	if (start(game_path) != 0)
+		request_shutdown("cannot restart pico8_64");
+}
 
 bool retro_load_game(const struct retro_game_info* game) {
 	enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -442,19 +465,13 @@ bool retro_load_game(const struct retro_game_info* game) {
 	};
 	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void*)desc);
 
-	p8.dead = 0;
-	p8.clean_exit = 0;
-	p8.outstanding = 0;
-	p8.out_cmd = 0;
-	p8.unshown = 0;
-	p8.frame = 0;
-	p8.phase = 0;
+	clear_child_state();
 	p8.rate = DEFAULT_RATE;
 	p8.rate_refused = 0;
-	p8.snap_valid = 0;
 	p8.state_size = 0;
-	p8.refused = NULL;
-	return start(game && game->path ? game->path : NULL) == 0;
+	free(game_path);
+	game_path = game && game->path ? strdup(game->path) : NULL;
+	return start(game_path) == 0;
 }
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info* info, size_t num) {
@@ -464,6 +481,8 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 
 void retro_unload_game(void) {
 	stop_child(1);
+	free(game_path);
+	game_path = NULL;
 }
 
 unsigned retro_get_region(void) {

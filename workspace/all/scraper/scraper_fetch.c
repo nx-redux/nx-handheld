@@ -94,6 +94,7 @@ int run_headless_fetch(int argc, char* argv[]) {
 
 	ScrapeResult r = scrapeOne(fname, rom, tag, sid, folder_game, out, fetch_status_cb, (void*)status);
 	ScraperSources_free();
+	rmdir(TMP_DIR); // its files are removed after use
 
 	if (r == SCRAPE_RESULT_OK) {
 		putFile((char*)status, "done");
@@ -187,5 +188,6 @@ int run_headless_worker(void) {
 
 	fclose(reply_out);
 	ScraperSources_free();
+	rmdir(TMP_DIR); // its files are removed after use
 	return 0;
 }

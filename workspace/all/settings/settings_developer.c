@@ -377,6 +377,16 @@ static void dev_on_hide(SettingsPage* page) {
 }
 
 static void dev_on_tick(SettingsPage* page) {
+	// A toggle whose wait was cancelled with B finishes later: show the result
+	static int was_busy = 0;
+	page->needs_layout = 0; // already turned into a redraw before this tick
+	if (was_busy && !ssh_toggle_ctx.busy) {
+		dev_ssh_check_running();
+		settings_item_sync(&page->items[DEV_IDX_SSH_TOGGLE]);
+		page->needs_layout = 1;
+	}
+	was_busy = ssh_toggle_ctx.busy;
+
 	// Update SSH description dynamically
 	if (page->item_count > DEV_IDX_SSH_TOGGLE) {
 		page->items[DEV_IDX_SSH_TOGGLE].desc = dev_get_ssh_desc();

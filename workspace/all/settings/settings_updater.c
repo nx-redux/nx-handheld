@@ -52,6 +52,9 @@
 // unpacked from it sit on the card together (~550 MB), then the next boot
 // unpacks MinUI.zip (~540 MB) while it is still there.
 #define UPDATE_MIN_FREE_MB 1024
+// Below this, on battery, the device can die mid-install and the next boot
+// repeats the install on each attempt.
+#define UPDATE_MIN_BATTERY 20
 
 // ============================================
 // Device name mapping
@@ -584,6 +587,19 @@ static int verify_update_hash(const char* zip_path, const char* expected_sha256)
 // Run download + extract + reboot with full-screen progress pages.
 static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	pthread_t tid;
+
+	// The gauge reports "not charging" while a plugged-in charger is paused
+	// (heat, or just after plugging in), so external power is read directly.
+	// A level of 0 is an unread gauge, which must not block updates.
+	int charge = 0;
+	PLAT_getBatteryStatusFine(NULL, &charge);
+	bool on_power = getInt("/sys/class/power_supply/axp2202-usb/online") == 1;
+	if (!on_power && charge > 0 && charge < UPDATE_MIN_BATTERY) {
+		char msg[64];
+		snprintf(msg, sizeof(msg), "Charge to %d%% or plug in to update.", UPDATE_MIN_BATTERY);
+		show_message_page(screen, "Battery too low", msg);
+		return;
+	}
 
 	// Running out of space mid-install leaves a half-unpacked update, so
 	// refuse up front (a stale partial download is not counted against it)

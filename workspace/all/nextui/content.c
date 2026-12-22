@@ -220,9 +220,10 @@ static void Directory_index(Directory* self) {
 	// not alphabetized: Recents, a collection's games (file order); the Collections tab is sorted, so it gets letter
 	// groups (L2/R2 jump)
 	int skip_index = exactMatch(FAUX_RECENT_PATH, self->path) || collection_games;
-	// the Games tab: ROM index rows, already named (map.txt aliases, arcade titles and clone labels, the console tag)
-	// and in Content_allGames' order, so no alias pass (an arcade title would drop the tag) and no resort
-	bool games_list = exactMatch(FAUX_GAMES_PATH, self->path);
+	// the Games tab and Search: ROM index rows, already named (map.txt aliases, arcade titles and clone labels, the
+	// console tag) and in their list's order, so no alias pass (an arcade title would drop the alias and the tag) and
+	// no resort
+	bool games_list = exactMatch(FAUX_GAMES_PATH, self->path) || exactMatch(FAUX_SEARCH_PATH, self->path);
 
 	char map_path[MAX_PATH];
 	const char* map_dir = is_collection						  ? COLLECTIONS_PATH

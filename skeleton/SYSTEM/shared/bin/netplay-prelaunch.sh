@@ -88,7 +88,11 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 		MD | SEGACD | 32X | GPGX)
 			NP_DEV="${DEVICE:+-$DEVICE}"
 			NP_PAK_DIR=$(dirname "$0")
-			NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/$(basename "$ROM")$NP_DEV.cfg"
+			# a multi-disc folder game's config is named after the folder's .m3u
+			NP_GAME="${ROM##*/}"
+			NP_ROM_DIR="${ROM%/*}"
+			[ -f "$NP_ROM_DIR/${NP_ROM_DIR##*/}.m3u" ] && NP_GAME="${NP_ROM_DIR##*/}.m3u"
+			NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/$NP_GAME$NP_DEV.cfg"
 			[ -f "$NP_USER_CFG" ] || NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/minarch$NP_DEV.cfg"
 			NP_PAD_TYPE=""
 			for NP_CFG in "$NP_PAK_DIR/default.cfg" ${NP_DEV:+"$NP_PAK_DIR/default$NP_DEV.cfg"} "$NP_USER_CFG"; do

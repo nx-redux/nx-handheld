@@ -13,9 +13,6 @@ enum {
 	SLIDE_UP = 4,
 };
 
-// Background loading callback
-typedef void (*BackgroundLoadedCallback)(SDL_Surface* surface);
-
 // Screen surface (owned by nextui.c)
 extern SDL_Surface* screen;
 
@@ -34,9 +31,9 @@ int getNeedDraw(void);
 // Lifecycle
 void initImageLoaderPool(void);
 
-// Background loading
-void startLoadFolderBackground(const char* imagePath, BackgroundLoadedCallback callback);
-void onBackgroundLoaded(SDL_Surface* surface);
+// Folder background loading: a request replaces any earlier one still decoding; a clear drops it too.
+void startLoadFolderBackground(const char* imagePath);
+void clearFolderBackground(void);
 
 // Thumbnail loading. `compose` (THUMB_COMPOSE_*) is how the List shows the picture: the screenshot's faded
 // background (ArtBg_compose, at half size) or the hard-edged fitted box at full size (ArtBg_composeFit, Layouts >

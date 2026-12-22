@@ -612,6 +612,7 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 				dirty = 1;
 				continue;
 			}
+			ModuleCommon_PWR_update(&dirty, &show_setting);
 			// Still active, render dialog (covers entire screen)
 			AddToPlaylist_render(screen);
 			GFX_flip(screen);
@@ -650,6 +651,7 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 				dirty = 1;
 				continue;
 			}
+			ModuleCommon_PWR_update(&dirty, &show_setting);
 			// Render delete dialog
 			render_delete_dialog(screen);
 			GFX_sync();
@@ -873,6 +875,7 @@ ModuleExitReason PlayerModule_runWithPlaylist(SDL_Surface* screen,
 				dirty = 1;
 				continue;
 			}
+			ModuleCommon_PWR_update(&dirty, &show_setting);
 			// Dialog covers entire screen, no need to render underlying content
 			AddToPlaylist_render(screen);
 			GFX_flip(screen);
@@ -1118,6 +1121,7 @@ ModuleExitReason PlayerModule_runResume(SDL_Surface* screen, const ResumeState* 
 					dirty = 1;
 					continue;
 				}
+				ModuleCommon_PWR_update(&dirty, &show_setting);
 				AddToPlaylist_render(screen);
 				GFX_flip(screen);
 				GFX_sync();

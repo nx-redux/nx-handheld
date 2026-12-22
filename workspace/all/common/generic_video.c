@@ -49,6 +49,7 @@ static void bandShadowInvalidate(void);
 static int finalScaleFilter = GL_LINEAR;
 static int reloadShaderTextures = 1;
 static int shaderResetRequested = 0;
+static void markLayersUndefined(void);
 
 // shader stuff
 
@@ -62,7 +63,6 @@ typedef struct Shader {
 	int scale;
 	int srctype;
 	int scaletype;
-	char* filename;
 	GLuint texture;
 	int updated;
 	GLint u_FrameDirection;
@@ -80,14 +80,22 @@ typedef struct Shader {
 
 } Shader;
 
+// Location 0 is the Texture sampler in the system shaders, so a pass with no
+// shader-specific uniforms must mark every location unresolved, not zero.
+#define SHADER_NO_UNIFORMS                                           \
+	.u_FrameDirection = -1, .u_FrameCount = -1, .u_OutputSize = -1,  \
+	.u_TextureSize = -1, .u_InputSize = -1, .OrigInputSize = -1,     \
+	.u_OrigTextureSize = -1, .u_OrigTexture = -1, .texLocation = -1, \
+	.texelSizeLocation = -1
+
 GLuint g_shader_default = 0;
 GLuint g_shader_overlay = 0;
 GLuint g_noshader = 0;
 
 Shader* shaders[MAXSHADERS] = {
-	&(Shader){.shader_p = 0, .scale = 1, .filter = GL_LINEAR, .scaletype = 1, .srctype = 0, .filename = "stock.glsl", .texture = 0, .updated = 1},
-	&(Shader){.shader_p = 0, .scale = 1, .filter = GL_LINEAR, .scaletype = 1, .srctype = 0, .filename = "stock.glsl", .texture = 0, .updated = 1},
-	&(Shader){.shader_p = 0, .scale = 1, .filter = GL_LINEAR, .scaletype = 1, .srctype = 0, .filename = "stock.glsl", .texture = 0, .updated = 1},
+	&(Shader){.shader_p = 0, .scale = 1, .filter = GL_LINEAR, .scaletype = 1, .srctype = 0, .texture = 0, .updated = 1, SHADER_NO_UNIFORMS},
+	&(Shader){.shader_p = 0, .scale = 1, .filter = GL_LINEAR, .scaletype = 1, .srctype = 0, .texture = 0, .updated = 1, SHADER_NO_UNIFORMS},
+	&(Shader){.shader_p = 0, .scale = 1, .filter = GL_LINEAR, .scaletype = 1, .srctype = 0, .texture = 0, .updated = 1, SHADER_NO_UNIFORMS},
 };
 
 static int nrofshaders = 0; // choose between 1 and 3 pipelines, > pipelines = more cpu usage, but more shader options and shader upscaling stuff
@@ -926,9 +934,40 @@ int extractPragmaParameters(const char* shaderSource, ShaderParam* params, int m
 	return paramCount; // number of parameters found
 }
 
-GLuint link_program(GLuint vertex_shader, GLuint fragment_shader, const char* cache_key) {
+static uint32_t fnv1a(uint32_t h, const char* s) {
+	for (; s && *s; s++)
+		h = (h ^ (uint8_t)*s) * 16777619u;
+	return h;
+}
+
+// Binaries are only valid for the exact source and driver that built them, so
+// both go into the cache file name: an edited shader or a driver update misses
+// the cache instead of loading a stale binary.
+static uint32_t shader_cache_hash(GLuint vertex_shader, GLuint fragment_shader) {
+	uint32_t h = 2166136261u;
+	h = fnv1a(h, (const char*)glGetString(GL_RENDERER));
+	h = fnv1a(h, (const char*)glGetString(GL_VERSION));
+	GLuint sh[2] = {vertex_shader, fragment_shader};
+	for (int i = 0; i < 2; i++) {
+		GLint len = 0;
+		if (sh[i])
+			glGetShaderiv(sh[i], GL_SHADER_SOURCE_LENGTH, &len);
+		if (len <= 0)
+			continue;
+		char* src = malloc(len);
+		if (!src)
+			continue;
+		glGetShaderSource(sh[i], len, NULL, src);
+		h = fnv1a(h, src);
+		free(src);
+	}
+	return h;
+}
+
+static GLuint link_program_cached(GLuint vertex_shader, GLuint fragment_shader, const char* cache_key) {
 	char cache_path[512];
-	snprintf(cache_path, sizeof(cache_path), "%s/.shadercache/%s.bin", SDCARD_PATH, cache_key);
+	snprintf(cache_path, sizeof(cache_path), "%s/.shadercache/%s-%08x.bin", SDCARD_PATH, cache_key,
+			 (unsigned)shader_cache_hash(vertex_shader, fragment_shader));
 
 	GLuint program = glCreateProgram();
 	GLint success;
@@ -1013,6 +1052,17 @@ GLuint link_program(GLuint vertex_shader, GLuint fragment_shader, const char* ca
 	free(binary);
 
 	LOG_info("Program linked and cached\n");
+	return program;
+}
+
+// Takes ownership of both shader objects: the linked program keeps what it
+// needs, and nothing compiles against them again.
+GLuint link_program(GLuint vertex_shader, GLuint fragment_shader, const char* cache_key) {
+	GLuint program = link_program_cached(vertex_shader, fragment_shader, cache_key);
+	if (vertex_shader)
+		glDeleteShader(vertex_shader);
+	if (fragment_shader)
+		glDeleteShader(fragment_shader);
 	return program;
 }
 
@@ -1425,6 +1475,7 @@ SDL_Surface* PLAT_initVideo(void) {
 	vid.target_layer3 = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
 	vid.target_layer4 = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
 	vid.target_layer5 = SDL_CreateTexture(vid.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
+	markLayersUndefined();
 
 	vid.target = NULL; // only needed for non-native sizes
 
@@ -1473,9 +1524,11 @@ SDL_Surface* PLAT_initVideo(void) {
 
 #define MAX_SHADER_PRAGMAS 32
 void loadShaderPragmas(Shader* shader, const char* shaderSource) {
+	free(shader->pragmas);
+	shader->num_pragmas = 0;
 	shader->pragmas = calloc(MAX_SHADER_PRAGMAS, sizeof(ShaderParam));
 	if (!shader->pragmas) {
-		fprintf(stderr, "Out of memory allocating pragmas for %s\n", shader->filename);
+		fprintf(stderr, "Out of memory allocating shader pragmas\n");
 		return;
 	}
 	shader->num_pragmas = extractPragmaParameters(shaderSource, shader->pragmas, MAX_SHADER_PRAGMAS);
@@ -1543,7 +1596,6 @@ void PLAT_updateShader(int i, const char* filename, int* scale, int* filter, int
 		} else {
 			LOG_info("Shader Program Linking Success %s shader ID is %i\n", filename, shader->shader_p);
 		}
-		shader->filename = strdup(filename);
 	}
 	if (scale != NULL) {
 		shader->scale = *scale + 1;
@@ -2005,6 +2057,11 @@ void PLAT_setOverlay(const char* filename, const char* tag) {
 // Every site that renders INTO a layer texture must mark it below; start true
 // (textures begin with undefined content until the first clear).
 static bool layer_has_content[6] = {true, true, true, true, true, true};
+
+static void markLayersUndefined(void) {
+	for (int i = 0; i < 6; i++)
+		layer_has_content[i] = true;
+}
 // Per-layer write count: bumped by every clear of a layer with content and every draw onto it, so a caller that
 // uploads a layer can tell whether anything else has touched it since (PLAT_layerSerial).
 static unsigned layer_serial[6];
@@ -3650,11 +3707,7 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 			glUniform2f(shader->u_TextureSize, shader->texw, shader->texh);
 		if (shader->OrigInputSize >= 0)
 			glUniform2f(shader->OrigInputSize, shader->srcw, shader->srch);
-		// shader_p gate: the chrome passes (final scale/effect/overlay/notif) and
-		// never-loaded stock entries carry zero-initialized location fields, and
-		// location 0 in the system shaders is their Texture sampler — an ungated
-		// upload here would clobber it.
-		if (shader->shader_p && shader->u_OrigTextureSize >= 0)
+		if (shader->u_OrigTextureSize >= 0)
 			glUniform2f(shader->u_OrigTextureSize, orig_frame_w, orig_frame_h);
 		if (shader->u_InputSize >= 0)
 			glUniform2f(shader->u_InputSize, shader->srcw, shader->srch);
@@ -3733,11 +3786,8 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 		glUniform1i(shader->texLocation, 0);
 
 	// Per-draw (not only on program change): the frame texture is recreated on
-	// shader resets, so the unit-1 binding must follow the current id. Same
-	// shader_p gate as OrigTextureSize above — pointing an unresolved location 0
-	// (the system shaders' Texture sampler) at unit 1 would break every
-	// chrome pass.
-	if (shader->shader_p && shader->u_OrigTexture >= 0) {
+	// shader resets, so the unit-1 binding must follow the current id.
+	if (shader->u_OrigTexture >= 0) {
 		glUniform1i(shader->u_OrigTexture, 1);
 		glActiveTexture(GL_TEXTURE0 + 1);
 		glBindTexture(GL_TEXTURE_2D, orig_texture_gl);
@@ -4030,16 +4080,7 @@ void PLAT_GL_Swap() {
 					.texw = hwr.frame_w,
 					.texh = hwr.frame_h,
 					.updated = (hwr.copy_tex == 0),
-					.u_FrameDirection = -1,
-					.u_FrameCount = -1,
-					.u_OutputSize = -1,
-					.u_TextureSize = -1,
-					.u_InputSize = -1,
-					.OrigInputSize = -1,
-					.u_OrigTextureSize = -1,
-					.u_OrigTexture = -1,
-					.texLocation = -1,
-					.texelSizeLocation = -1,
+					SHADER_NO_UNIFORMS,
 				};
 				runShaderPass(hwr.ext_tex, hwr.present_program, &hwr.copy_tex,
 							  0, 0, hwr.frame_w, hwr.frame_h, &copy_sh, 0,
@@ -4159,7 +4200,7 @@ void PLAT_GL_Swap() {
 			g_shader_default,
 			NULL,
 			dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h,
-			&(Shader){.srcw = last_w, .srch = last_h, .texw = last_w, .texh = last_h},
+			&(Shader){.srcw = last_w, .srch = last_h, .texw = last_w, .texh = last_h, SHADER_NO_UNIFORMS},
 			0, GL_NONE);
 	} else if (hwr_direct) {
 		GLfloat sx = (GLfloat)hwr.frame_w / hwr.w;
@@ -4175,14 +4216,14 @@ void PLAT_GL_Swap() {
 					  hwr.present_program,
 					  NULL,
 					  dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h,
-					  &(Shader){.srcw = hwr.frame_w, .srch = hwr.frame_h, .texw = hwr.w, .texh = hwr.h, .u_FrameDirection = -1, .u_FrameCount = -1, .u_OutputSize = -1, .u_TextureSize = -1, .u_InputSize = -1, .OrigInputSize = -1, .u_OrigTextureSize = -1, .u_OrigTexture = -1, .texLocation = -1, .texelSizeLocation = -1},
+					  &(Shader){.srcw = hwr.frame_w, .srch = hwr.frame_h, .texw = hwr.w, .texh = hwr.h, SHADER_NO_UNIFORMS},
 					  0, GL_NONE);
 	} else {
 		runShaderPass(frame_tex,
 					  g_shader_default,
 					  NULL,
 					  dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h,
-					  &(Shader){.srcw = frame_w, .srch = frame_h, .texw = frame_w, .texh = frame_h},
+					  &(Shader){.srcw = frame_w, .srch = frame_h, .texw = frame_w, .texh = frame_h, SHADER_NO_UNIFORMS},
 					  0, GL_NONE);
 	}
 
@@ -4192,7 +4233,7 @@ void PLAT_GL_Swap() {
 			g_shader_overlay,
 			NULL,
 			dst_rect.x, dst_rect.y, effect_w, effect_h,
-			&(Shader){.srcw = effect_w, .srch = effect_h, .texw = effect_w, .texh = effect_h},
+			&(Shader){.srcw = effect_w, .srch = effect_h, .texw = effect_w, .texh = effect_h, SHADER_NO_UNIFORMS},
 			1, GL_NONE);
 	}
 
@@ -4202,7 +4243,7 @@ void PLAT_GL_Swap() {
 			g_shader_overlay,
 			NULL,
 			0, 0, device_width, device_height,
-			&(Shader){.srcw = frame_w, .srch = frame_h, .texw = overlay_w, .texh = overlay_h},
+			&(Shader){.srcw = frame_w, .srch = frame_h, .texw = overlay_w, .texh = overlay_h, SHADER_NO_UNIFORMS},
 			1, GL_NONE);
 	}
 
@@ -4213,7 +4254,7 @@ void PLAT_GL_Swap() {
 			g_shader_overlay,
 			NULL,
 			dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h,
-			&(Shader){.srcw = hwr.hud_w, .srch = hwr.hud_h, .texw = hwr.hud_w, .texh = hwr.hud_h},
+			&(Shader){.srcw = hwr.hud_w, .srch = hwr.hud_h, .texw = hwr.hud_w, .texh = hwr.hud_h, SHADER_NO_UNIFORMS},
 			1, GL_NONE);
 	}
 
@@ -4232,7 +4273,7 @@ void PLAT_GL_Swap() {
 			g_shader_overlay,
 			NULL,
 			notif.x, notif.y, notif.tex_w, notif.tex_h,
-			&(Shader){.srcw = notif.tex_w, .srch = notif.tex_h, .texw = notif.tex_w, .texh = notif.tex_h},
+			&(Shader){.srcw = notif.tex_w, .srch = notif.tex_h, .texw = notif.tex_w, .texh = notif.tex_h, SHADER_NO_UNIFORMS},
 			1, GL_NONE);
 	}
 

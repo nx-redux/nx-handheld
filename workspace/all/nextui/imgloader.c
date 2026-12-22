@@ -22,8 +22,8 @@
 
 typedef struct {
 	char imagePath[MAX_PATH];
-	BackgroundLoadedCallback callback;
-	int compose; // thumbnails: THUMB_COMPOSE_* (the background loader leaves it 0)
+	int compose;	 // thumbnails only: THUMB_COMPOSE_*
+	unsigned bg_gen; // the folder background: bg_gen when it was asked for
 } LoadBackgroundTask;
 
 typedef struct TaskNode {
@@ -88,6 +88,9 @@ SDL_mutex* bgMutex = NULL;
 SDL_mutex* thumbMutex = NULL;
 
 SDL_Surface* folderbgbmp = NULL;
+// Bumped (under bgMutex) by every folder background request and clear: a decode delivered after the List moved on
+// carries an older value and is dropped, or it would show behind an entry that has none.
+static unsigned bg_gen = 0;
 SDL_Surface* thumbbmp = NULL;
 // Bumped (under thumbMutex) whenever thumbbmp is replaced or dropped: the art on the GPU belongs to one generation.
 static unsigned thumb_gen = 0;
@@ -233,18 +236,22 @@ static SDL_Surface* fitBackground(SDL_Surface* bg) {
 	return fit;
 }
 
+static void setFolderBackground(SDL_Surface* surface);
+
 static int loadWorker(void* arg) {
 	TaskQueue* q = (TaskQueue*)arg;
 	for (;;) {
 		LoadBackgroundTask* task = dequeueTask(q);
 		SDL_Surface* result = decodeTask(task);
-		if (result && task->compose == THUMB_COMPOSE_BG)
+		if (result)
 			result = fitBackground(result);
 
-		if (task->callback)
-			task->callback(result);
+		SDL_LockMutex(bgMutex);
+		if (task->bg_gen == bg_gen)
+			setFolderBackground(result);
 		else if (result)
-			SDL_FreeSurface(result); // no consumer — don't leak the decode
+			SDL_FreeSurface(result);
+		SDL_UnlockMutex(bgMutex);
 		free(task);
 	}
 }
@@ -390,38 +397,38 @@ static int thumbLoadWorker(void* arg) {
 ///////////////////////////////////////
 // Public loading functions
 
-void startLoadFolderBackground(const char* imagePath, BackgroundLoadedCallback callback) {
+void startLoadFolderBackground(const char* imagePath) {
 	LoadBackgroundTask* task = malloc(sizeof(LoadBackgroundTask));
 	if (!task)
 		return;
 
 	snprintf(task->imagePath, sizeof(task->imagePath), "%s", imagePath);
-	task->callback = callback;
-	task->compose = THUMB_COMPOSE_BG;
+	SDL_LockMutex(bgMutex);
+	task->bg_gen = ++bg_gen;
+	SDL_UnlockMutex(bgMutex);
 	enqueueTask(&bgQueue, task);
 }
 
-void onBackgroundLoaded(SDL_Surface* surface) {
+void clearFolderBackground(void) {
 	SDL_LockMutex(bgMutex);
+	bg_gen++;
+	purgeQueue(&bgQueue);
+	setFolderBackground(NULL);
+	SDL_UnlockMutex(bgMutex);
+}
+
+// Takes over `surface` (NULL: no background). Called with bgMutex held.
+static void setFolderBackground(SDL_Surface* surface) {
 	// "no background" replacing "no background" is a no-op: don't set
 	// folderbgchanged, or updateBackgroundLayer re-uploads the full-screen
 	// black layer (~25ms) for nothing — one hitch per selection change.
-	if (!surface && !folderbgbmp) {
-		SDL_UnlockMutex(bgMutex);
+	if (!surface && !folderbgbmp)
 		return;
-	}
 	SDL_AtomicSet(&folderbgchanged, 1);
 	if (folderbgbmp)
 		SDL_FreeSurface(folderbgbmp);
-	if (!surface) {
-		folderbgbmp = NULL;
-		setNeedDraw(1);
-		SDL_UnlockMutex(bgMutex);
-		return;
-	}
 	folderbgbmp = surface;
 	setNeedDraw(1);
-	SDL_UnlockMutex(bgMutex);
 }
 
 // Drop the shown art (thumbMutex held): the layer loses it on the next updateBackgroundLayer.
@@ -454,7 +461,6 @@ bool thumbPrefetch(const char* thumbpath, int compose) {
 	LoadBackgroundTask* task = malloc(sizeof(LoadBackgroundTask));
 	if (task) {
 		snprintf(task->imagePath, sizeof(task->imagePath), "%s", thumbpath);
-		task->callback = NULL;
 		task->compose = compose;
 		if (enqueueTask(&thumbQueue, task)) // on failure it frees the task itself
 			snprintf(pendingThumbKey, sizeof(pendingThumbKey), "%s", key);
@@ -552,7 +558,6 @@ bool startLoadThumb(const char* thumbpath, int compose) {
 		return has_thumb;
 	}
 	snprintf(task->imagePath, sizeof(task->imagePath), "%s", thumbpath);
-	task->callback = NULL;
 	task->compose = compose;
 	// queued under thumbMutex, so pendingThumbKey always names what the queue holds (it holds one: a newer task
 	// replaces the older)

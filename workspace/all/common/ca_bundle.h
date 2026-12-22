@@ -21,32 +21,19 @@
 // Resolution order, first readable wins: the CURL_CA_BUNDLE env var (what the
 // curl CLI itself honours), then SSL_CERT_FILE (OpenSSL-level consumers), then
 // the shipped bundle path. Header-only + static so both http.c and
-// wget_fetch.c share it without a new Makefile object; resolved once per
-// translation unit and cached.
+// wget_fetch.c share it without a new Makefile object. Nothing is cached: the
+// callers run on parallel download threads, and a few access() calls are
+// nothing next to the fetch itself.
 static inline const char* nx_ca_bundle_path(void) {
-	static char cached[MAX_PATH];
-	static int resolved = 0;
-	if (resolved)
-		return cached[0] ? cached : NULL;
-	resolved = 1;
-	cached[0] = '\0';
-
 	const char* env;
-	if ((env = getenv("CURL_CA_BUNDLE")) && *env && access(env, R_OK) == 0) {
-		snprintf(cached, sizeof(cached), "%s", env);
-		return cached;
-	}
-	if ((env = getenv("SSL_CERT_FILE")) && *env && access(env, R_OK) == 0) {
-		snprintf(cached, sizeof(cached), "%s", env);
-		return cached;
-	}
+	if ((env = getenv("CURL_CA_BUNDLE")) && *env && access(env, R_OK) == 0)
+		return env;
+	if ((env = getenv("SSL_CERT_FILE")) && *env && access(env, R_OK) == 0)
+		return env;
 
-	char shipped[MAX_PATH];
-	snprintf(shipped, sizeof(shipped), "%s/ssl/ca-certificates.crt", SHARED_SYSTEM_PATH);
-	if (access(shipped, R_OK) == 0) {
-		snprintf(cached, sizeof(cached), "%s", shipped);
-		return cached;
-	}
+	static const char shipped[] = SHARED_SYSTEM_PATH "/ssl/ca-certificates.crt";
+	if (access(shipped, R_OK) == 0)
+		return shipped;
 
 	return NULL;
 }

@@ -721,9 +721,13 @@ static int podcast_init_internal(bool enable_catalog_and_downloads) {
 
 	load_progress_file();
 
-	// Load and validate continue listening entries
+	// Load and validate continue listening entries, under the lock the UI and
+	// the daemon share: both run this at start
+	int continue_lock = lock_continue_listening();
 	load_continue_listening();
 	validate_continue_listening();
+	if (continue_lock >= 0)
+		unlock_continue_listening(continue_lock);
 
 	podcast_initialized = true;
 	return 0;
@@ -2684,6 +2688,7 @@ static void load_continue_listening(void) {
 }
 
 static void validate_continue_listening(void) {
+	int count_before = continue_listening_count;
 	for (int i = continue_listening_count - 1; i >= 0; i--) {
 		ContinueListeningEntry* e = &continue_listening[i];
 
@@ -2729,5 +2734,6 @@ static void validate_continue_listening(void) {
 		}
 	}
 
-	save_continue_listening();
+	if (continue_listening_count != count_before)
+		save_continue_listening();
 }

@@ -194,6 +194,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				GFX_sync();
 				continue;
 			}
+			ModuleCommon_PWR_update(&dirty, &show_setting);
 			// Render confirmation dialog (covers entire screen)
 			UI_renderConfirmDialog(screen, "Unsubscribe?", confirm_podcast_name);
 			GFX_flip(screen);
@@ -991,9 +992,10 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					speed += 0.25f;
 					if (speed > 2.0f)
 						speed = 2.0f;
-					if (MusicClient_setSpeed(speed) == 0)
-						snprintf(podcast_toast_message, sizeof(podcast_toast_message), "Speed: %.2gx", speed);
-					podcast_toast_time = SDL_GetTicks();
+					if (MusicClient_setSpeed(speed) == 0) {
+						snprintf(podcast_toast_message, sizeof(podcast_toast_message), "Speed: %gx", speed);
+						podcast_toast_time = SDL_GetTicks();
+					}
 					ModuleCommon_recordInputTime();
 					dirty = 1;
 				} else if (PAD_justPressed(BTN_DOWN)) {
@@ -1001,9 +1003,10 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					speed -= 0.25f;
 					if (speed < 0.5f)
 						speed = 0.5f;
-					if (MusicClient_setSpeed(speed) == 0)
-						snprintf(podcast_toast_message, sizeof(podcast_toast_message), "Speed: %.2gx", speed);
-					podcast_toast_time = SDL_GetTicks();
+					if (MusicClient_setSpeed(speed) == 0) {
+						snprintf(podcast_toast_message, sizeof(podcast_toast_message), "Speed: %gx", speed);
+						podcast_toast_time = SDL_GetTicks();
+					}
 					ModuleCommon_recordInputTime();
 					dirty = 1;
 				}

@@ -20,7 +20,7 @@ int main(void) {
 	assert(ImageBrowser_isImageFile("B.JPG"));
 	assert(ImageBrowser_isImageFile("c.jpeg"));
 	assert(ImageBrowser_isImageFile("d.bmp"));
-	assert(ImageBrowser_isImageFile("e.gif"));
+	assert(!ImageBrowser_isImageFile("e.gif")); // the device image library has no GIF decoder
 	assert(!ImageBrowser_isImageFile("f.txt"));
 	assert(!ImageBrowser_isImageFile("noext"));
 

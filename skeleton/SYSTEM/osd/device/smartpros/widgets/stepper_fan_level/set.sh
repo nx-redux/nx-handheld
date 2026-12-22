@@ -6,7 +6,8 @@ FAN_MAX_LEVEL=6
 FAN_MIN_LEVEL=-1
 
 # Map stepper level to NXRedux fan speed value
-# -1=auto(normal), 0=off, 1-6=manual percentages
+# -1=auto, 0=off, 1-6=manual percentages. Speed -1/-2/-3 is the auto curve
+# quiet/normal/performance; the stepper has one auto level, which sets normal.
 fan_level_to_speed() {
     case $1 in
         -1) echo "-2" ;;   # auto normal curve
@@ -24,7 +25,7 @@ fan_level_to_speed() {
 # Map NXRedux fan speed back to stepper level for display
 speed_to_fan_level() {
     case $1 in
-        -2|-1) echo "-1" ;;
+        -3|-2|-1) echo "-1" ;;
         0)     echo "0" ;;
         *)
             if [ $1 -le 17 ]; then echo "1"

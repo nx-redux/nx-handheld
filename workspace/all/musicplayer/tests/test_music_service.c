@@ -893,7 +893,8 @@ int main(int argc, char** argv) {
 	waitpid(daemon, NULL, 0);
 
 	check(run_cli(argv[2], "snapshot", NULL) != 0, "disconnected CLI returns safe error");
-	/* Dead owner metadata and a stale socket inode are cleaned before rebinding. */
+	/* A leftover lock file (old pid format) and a stale socket inode do not
+	 * block a restart. */
 	char stale_lock_path[180];
 	snprintf(stale_lock_path, sizeof(stale_lock_path), "%s.lock", socket_path);
 	FILE* stale_lock = fopen(stale_lock_path, "w");

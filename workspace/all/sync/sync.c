@@ -214,16 +214,26 @@ static void send_udp_message(int sock, const char* msg, const char* dest_ip) {
 	send_udp_bytes(sock, msg, strlen(msg), dest_ip);
 }
 
-// DONE or FAIL to the paired peer, five times over a second (UDP may drop one).
-static void notify_peer(const char* msg) {
+// DONE or FAIL to the paired peer, repeated (UDP may drop one).
+static void notify_peer_repeat(const char* msg, int times, int gap_ms) {
 	int sock = NET_createBroadcastSocket();
 	if (sock < 0)
 		return;
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < times; i++) {
 		send_udp_message(sock, msg, peer_ip);
-		usleep(200000);
+		usleep(gap_ms * 1000);
 	}
 	close(sock);
+}
+
+static void notify_peer(const char* msg) {
+	notify_peer_repeat(msg, 5, 200);
+}
+
+// The server's FAIL: B and quit join the sync thread that sends it, so a short
+// burst keeps the screen responsive. The client is already listening for it.
+static void notify_peer_fail_fast(void) {
+	notify_peer_repeat(FAIL_MSG, 5, 20);
 }
 
 // Discovery answers a HELLO with one ACK and stops listening. If that ACK is
@@ -543,10 +553,10 @@ static void stop_confirm(void) {
 	}
 }
 
-static void write_rsync_config(void) {
+static int write_rsync_config(void) {
 	FILE* fp = fopen(RSYNC_CONF_PATH, "w");
 	if (!fp)
-		return;
+		return -1;
 
 	fprintf(fp, "pid file = %s\n", RSYNC_PID_PATH);
 	fprintf(fp, "port = %d\n", SYNC_RSYNC_PORT);
@@ -598,14 +608,15 @@ static void write_rsync_config(void) {
 	if (peer_filters)
 		fprintf(fp, "  exclude = %s\n", SYNC_JUNK_DAEMON_EXCLUDE);
 
-	fclose(fp);
+	return fclose(fp) == 0 ? 0 : -1;
 }
 
 static int start_rsync_daemon(void) {
 	if (access(sync_rsyncd_bin(), X_OK) != 0)
 		return -1;
 
-	write_rsync_config();
+	if (write_rsync_config() != 0)
+		return -1;
 	return sync_rsyncd_start(RSYNC_CONF_PATH, RSYNC_PID_PATH);
 }
 
@@ -1248,6 +1259,7 @@ static void* sync_thread_func(void* arg) {
 
 		if (start_rsync_daemon() != 0) {
 			log_add("ERROR: Failed to start rsync daemon");
+			notify_peer_fail_fast(); // a waiting client shows a cancel, not a timeout
 			sync_result = -1;
 			sync_done = true;
 			return NULL;
@@ -1263,6 +1275,7 @@ static void* sync_thread_func(void* arg) {
 				close(notify_sock);
 			stop_rsync_daemon();
 			log_add("ERROR: Failed to create socket");
+			notify_peer_fail_fast();
 			sync_result = -1;
 			sync_done = true;
 			return NULL;
@@ -1274,6 +1287,7 @@ static void* sync_thread_func(void* arg) {
 		uint32_t last_ready = 0;
 		uint32_t last_busy_check = 0;
 		bool client_connected = false;
+		bool peer_failed = false; // the client sent FAIL: it needs none back
 
 		FILE* daemon_log = fopen("/tmp/rsyncd.log", "r");
 
@@ -1344,6 +1358,7 @@ static void* sync_thread_func(void* arg) {
 				break;
 			}
 			if (kind == SYNC_MSG_FAIL) {
+				peer_failed = true;
 				if (client_connected) {
 					log_add("ERROR: The other device's sync failed");
 				} else {
@@ -1361,6 +1376,8 @@ static void* sync_thread_func(void* arg) {
 			close(notify_sock);
 		close(done_sock);
 		stop_rsync_daemon();
+		if (ret != 0 && !peer_failed)
+			notify_peer_fail_fast();
 
 		sync_result = (ret == 0) ? 0 : -1;
 		sync_done = true;
@@ -1939,10 +1956,9 @@ int main(int argc, char* argv[]) {
 		stop_confirm();
 		notify_peer(FAIL_MSG);
 	}
-	if (sync_thread_active) {
-		sync_cancel = true;
-		pthread_join(sync_thread, NULL);
-	}
+	// rsync is killed before the join: the thread is blocked reading its output
+	if (sync_thread_active)
+		cancel_sync();
 	stop_rsync_daemon();
 	cable_link_stop();
 

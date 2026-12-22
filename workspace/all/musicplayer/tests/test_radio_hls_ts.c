@@ -243,13 +243,10 @@ static void test_urls(void) {
 	check_base("http://h.com/a/b/c.m3u8?token=1", "http://h.com/a/b/");
 	check_base("http://a/x.m3u8", "http://a/"); // one-letter host
 	check_base("http://h.com", "http://h.com");
+	check_base("http://h.com/live/x.m3u8?token=a/b", "http://h.com/live/"); // '/' in the query
 
-	check_resolve("http://h.com/live/", "https://other.com/s.ts", "https://other.com/s.ts");
-	check_resolve("http://h.com/live/", "/root/s.ts", "http://h.com/root/s.ts");
-	check_resolve("http://h.com:8080/live/", "/s.ts", "http://h.com:8080/s.ts");
-	check_resolve("http://h.com", "/s.ts", "http://h.com/s.ts");
+	// the resolution itself is covered by test_http_location.c
 	check_resolve("http://h.com/live/", "seg1.ts", "http://h.com/live/seg1.ts");
-	check_resolve("live/", "/s.ts", "/s.ts"); // base without scheme
 
 	char small[12];
 	radio_hls_resolve_url("http://h.com/live/", "seg-long-name.ts", small, sizeof(small));

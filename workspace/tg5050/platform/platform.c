@@ -347,7 +347,6 @@ void PLAT_pinToCoreSet(int set) {
 	}
 	pinTid(0, &mask, "self"); // tid 0 = calling thread
 }
-// procfs comm is a seq_file: SEEK_END fails, so getFile() returns "". Read it plainly.
 static bool readComm(pid_t tid, char* out, size_t out_size) {
 	char path[64];
 	snprintf(path, sizeof(path), "/proc/self/task/%d/comm", (int)tid);

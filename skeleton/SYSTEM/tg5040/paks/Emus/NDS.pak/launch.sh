@@ -66,6 +66,8 @@ EOF
 }
 
 cleanup() {
+    killall sleepmon.elf 2>/dev/null || true
+    [ -z "$SYNC_PID" ] || kill "$SYNC_PID" 2>/dev/null || true
     rm -f /tmp/stay_awake
     umount "$NX_ASOUND_DEST" 2>/dev/null || true
     rm -f "$NX_ASOUND"
@@ -167,9 +169,6 @@ main() {
     sleepmon.elf &
 
     "$EMU_DIR/drastic" "$*"
-
-    killall sleepmon.elf 2>/dev/null || true
-    kill $SYNC_PID 2>/dev/null || true
 }
 
 main "$@"

@@ -1,5 +1,5 @@
 // Host test for the string helpers in utils.c: replaceString, the shell
-// single-quote helpers, trimString, removeExtension, putInt and hide. Built with
+// single-quote helpers, trimString, removeExtension, putInt, getFile and hide. Built with
 // AddressSanitizer by run_tests.sh; heap buffers are sized exactly so an
 // over-read or over-write fails loudly.
 #include "../utils.h"
@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 // Returns a heap copy of s in a buffer of exactly `size` bytes.
@@ -139,6 +141,34 @@ static void test_put_int(void) {
 	unlink(path);
 }
 
+// getFile ends the text at the bytes read: a file whose reported size is not
+// its length (a FIFO here, sysfs on the device) must not leave stale bytes.
+static void test_get_file(void) {
+	char path[64];
+	snprintf(path, sizeof(path), "/tmp/nx_test_getfile_%d", (int)getpid());
+	unlink(path);
+	assert(mkfifo(path, 0600) == 0);
+	pid_t child = fork();
+	assert(child >= 0);
+	if (child == 0) {
+		FILE* f = fopen(path, "w");
+		fputs("42%", f);
+		fclose(f);
+		_exit(0);
+	}
+	char buf[16];
+	memset(buf, 'X', sizeof(buf));
+	getFile(path, buf, sizeof(buf));
+	waitpid(child, NULL, 0);
+	unlink(path);
+	assert(strcmp(buf, "42%") == 0);
+
+	putInt(path, 123456);
+	getFile(path, buf, 4); // cut to the buffer
+	assert(strcmp(buf, "123") == 0);
+	unlink(path);
+}
+
 // writeFileAtomic + allocFile, including a path past the old MAX_PATH temp
 // buffer (which used to cut the ".tmp" name).
 static void test_write_file_atomic(void) {
@@ -190,6 +220,7 @@ int main(void) {
 	test_trim_string();
 	test_remove_extension();
 	test_put_int();
+	test_get_file();
 	test_write_file_atomic();
 	test_hide();
 	printf("test_utils_strings: OK\n");

@@ -77,15 +77,12 @@ static int64_t wake_deadline_ms;
 static bool wake_failed;
 static bool radio_paused;
 static ResumeTransportState podcast_resume_transport = RESUME_TRANSPORT_PLAYING;
-static bool restore_pending;
-static int64_t restore_deadline_ms;
 static char service_error[MUSIC_SERVICE_MAX_ERROR];
 static int applied_music_volume = -1;
 static int64_t idle_since_ms;
 static int last_idle_class = -1;
 
 static void save_resume_state(void);
-static void attempt_restore(void);
 
 /* Podcast downloads use this hook to keep the foreground app's autosleep
  * policy unchanged. The service has no UI or autosleep state to manage. */
@@ -578,7 +575,6 @@ static void restore_failed(const char* message) {
 	Playlist_init(&queue);
 	clear_queue_identity();
 	Resume_clear();
-	restore_pending = false;
 	snprintf(service_error, sizeof(service_error), "%s", message);
 }
 
@@ -678,17 +674,10 @@ static int restore_saved_playback(void) {
 }
 
 static void attempt_restore(void) {
-	if (!restore_pending)
-		return;
-	int status = restore_saved_playback();
-	if (status == MUSIC_STATUS_OK) {
-		restore_pending = false;
+	if (restore_saved_playback() == MUSIC_STATUS_OK)
 		service_error[0] = '\0';
-	} else if (status == MUSIC_STATUS_NOT_FOUND) {
+	else
 		restore_failed("Saved playback source is unavailable");
-	} else if (restore_deadline_ms > 0 && now_ms() >= restore_deadline_ms) {
-		restore_failed("Audio route unavailable for saved playback");
-	}
 }
 
 static int load_path(const MusicLoadRequest* request) {
@@ -872,7 +861,6 @@ static void handle_command(uint16_t command, const unsigned char* payload, size_
 						   MusicResponseWire* response) {
 	memset(response, 0, sizeof(*response));
 	if (command != MUSIC_CMD_SNAPSHOT) {
-		restore_pending = false;
 		/* Every real command is activity; a SNAPSHOT poll from an open panel
 		 * must never keep the idle owner alive. */
 		idle_since_ms = now_ms();
@@ -1125,9 +1113,9 @@ static void check_idle_exit(void) {
 		last_idle_class = (int)klass;
 		idle_since_ms = now;
 	}
-	/* A sleep/wake pair must find the owner alive, the boot restore must land
-	 * first, and an attached client (the open app) is an owner still in use. */
-	if (sleeping || wake_pending || restore_pending)
+	/* A sleep/wake pair must find the owner alive, and an attached client
+	 * (the open app) is an owner still in use. */
+	if (sleeping || wake_pending)
 		return;
 	if (MusicServiceServer_clientCount() > 0)
 		return;
@@ -1142,7 +1130,6 @@ static void check_idle_exit(void) {
 }
 
 static void service_tick(void) {
-	attempt_restore();
 	sync_music_volume();
 	if (wake_pending) {
 		int wake_status = wake_from_sleep();
@@ -1253,11 +1240,11 @@ int main(void) {
 		MusicServiceServer_close();
 		return EXIT_FAILURE;
 	}
-	restore_pending = Resume_isAvailable();
-	restore_deadline_ms = restore_pending ? now_ms() + 5000 : 0;
+	/* Before the first poll: no command can be served ahead of the restore. */
+	if (Resume_isAvailable())
+		attempt_restore();
 
 	while (!quit) {
-		attempt_restore();
 		IdleClass cls = idle_class();
 		int poll_timeout_ms = (cls == IDLE_PLAYING && !sleeping) ? MUSIC_POLL_ACTIVE_MS : MUSIC_POLL_IDLE_MS;
 		MusicServiceServer_poll(handle_command, poll_timeout_ms);

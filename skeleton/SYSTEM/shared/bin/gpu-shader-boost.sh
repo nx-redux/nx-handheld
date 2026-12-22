@@ -49,7 +49,11 @@ nx_shader_count() {
 	_dir="$USERDATA_PATH/$EMU_TAG-$EMU_EXE"
 	_dev="${DEVICE:+-$DEVICE}"
 	_user="$_dir/minarch$_dev.cfg"
-	[ -f "$_dir/${ROM##*/}$_dev.cfg" ] && _user="$_dir/${ROM##*/}$_dev.cfg"
+	# minarch names a multi-disc folder game's config after the folder's .m3u
+	_game="${ROM##*/}"
+	_rdir="${ROM%/*}"
+	[ -f "$_rdir/${_rdir##*/}.m3u" ] && _game="${_rdir##*/}.m3u"
+	[ -f "$_dir/$_game$_dev.cfg" ] && _user="$_dir/$_game$_dev.cfg"
 	_pak="${0%/*}"
 	_default="$_pak/default.cfg"
 	[ -n "$DEVICE" ] && [ -f "$_pak/default-$DEVICE.cfg" ] && _default="$_pak/default-$DEVICE.cfg"

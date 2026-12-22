@@ -77,6 +77,9 @@ GlobalInputResult ModuleCommon_handleGlobalInput(SDL_Surface* screen, IndicatorT
 			ContextMenu_render(screen);
 			PLAT_GPU_Flip();
 		}
+		// callers skip their own power update on consumed frames, and the power
+		// button and autosleep must stay alive while the menu is open
+		PWR_update(&result.dirty, show_setting, NULL, NULL);
 		result.input_consumed = true;
 		return result;
 	}
@@ -96,17 +99,6 @@ GlobalInputResult ModuleCommon_handleGlobalInput(SDL_Surface* screen, IndicatorT
 		result.input_consumed = true;
 		result.dirty = true;
 		return result;
-	}
-
-	// Handle power management
-	{
-		bool dirty_before = result.dirty ? true : false;
-		bool dirty_tmp = dirty_before;
-		PWR_update(&dirty_tmp, show_setting, NULL, NULL);
-
-		if (dirty_tmp && !dirty_before) {
-			result.dirty = true;
-		}
 	}
 
 	return result;

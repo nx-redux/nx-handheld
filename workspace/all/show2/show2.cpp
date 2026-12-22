@@ -96,8 +96,8 @@ private:
     float indeterminate_pos = 0.0f;  // Position for indeterminate animation (0.0 to 1.0)
     bool indeterminate_forward = true;
     uint32_t start_time = 0;  // SDL ticks when app started
-    // read by the render loop and the FIFO thread, cleared from the SIGINT
-    // handler too: a lock-free atomic is safe for all three
+    // read by the render loop and the FIFO thread, cleared from the
+    // SIGINT/SIGTERM handler too: a lock-free atomic is safe for all three
     std::atomic<bool> running{true};
     pthread_mutex_t mutex;
     pthread_t fifo_thread_handle;
@@ -574,7 +574,7 @@ private:
 static ShowApp* g_app = nullptr;
 
 void signalHandler(int signum) {
-    if (signum == SIGINT && g_app) {
+    if ((signum == SIGINT || signum == SIGTERM) && g_app) {
         g_app->stop();
     }
 }
@@ -699,6 +699,7 @@ int main(int argc, char* argv[]) {
     g_app = &app;
 
     signal(SIGINT, signalHandler);
+    signal(SIGTERM, signalHandler);
 
     if (!app.initialize()) {
         return 1;

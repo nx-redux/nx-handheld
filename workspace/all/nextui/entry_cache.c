@@ -45,7 +45,8 @@ int EntryCache_forEachLine(const char* cache_path, const uint64_t* expect_fp, ui
 			continue;
 
 		char* tab = strchr(line, '\t');
-		if (!tab) {
+		// a path the launcher's MAX_PATH buffers cannot hold (a damaged or hand-edited file) is malformed too
+		if (!tab || tab - line >= MAX_PATH) {
 			fclose(file);
 			return -1; // malformed cache, force rescan
 		}

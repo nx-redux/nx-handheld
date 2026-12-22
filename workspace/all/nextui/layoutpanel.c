@@ -178,8 +178,13 @@ bool LayoutPanel_isOpen(void) {
 	return lp.open;
 }
 
+// The panel's full-screen overlay surface, kept only while the panel is open (about 3.7 MB at 1280x720).
+static SDL_Surface* panel_surf = NULL;
+
 static void closePanel(void) {
 	lp.open = false;
+	SDL_FreeSurface(panel_surf);
+	panel_surf = NULL;
 	GFX_clearLayers(LAYER_OVERLAY); // the page's own overlay (a List's info band) is drawn again on the next frame
 }
 
@@ -386,14 +391,13 @@ void LayoutPanel_render(SDL_Surface* screen) {
 	if (!lp.open || !screen)
 		return;
 	int sw = screen->w, sh = screen->h;
-	static SDL_Surface* surf = NULL;
-	if (!surf || surf->w != sw || surf->h != sh) {
-		if (surf)
-			SDL_FreeSurface(surf);
-		surf = SDL_CreateRGBSurface(SDL_SWSURFACE, sw, sh, 32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-		if (!surf)
+	if (!panel_surf || panel_surf->w != sw || panel_surf->h != sh) {
+		SDL_FreeSurface(panel_surf);
+		panel_surf = SDL_CreateRGBSurface(SDL_SWSURFACE, sw, sh, 32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+		if (!panel_surf)
 			return;
 	}
+	SDL_Surface* surf = panel_surf;
 	SDL_FillRect(surf, NULL, SDL_MapRGBA(surf->format, 0, 0, 0, LP_FADE_ALPHA));
 
 	LPRow rows[LP_MAX_ROWS];

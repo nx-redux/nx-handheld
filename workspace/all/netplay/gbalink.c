@@ -248,6 +248,12 @@ static void queue_received(const uint8_t* data, uint16_t size, uint16_t client_i
 	}
 }
 
+// Caller holds gl.mutex. A full queue would drop a packet already taken off the
+// stream, so reads stop until the frame poll has delivered the queue.
+static bool receive_queues_full(void) {
+	return gl.pending_count >= MAX_PENDING_PACKETS || gl_ls.n >= LS_PENDING;
+}
+
 // Caller holds gl.mutex. Copies out so delivery happens with it released.
 static int take_ls_queue(uint8_t out[LS_PENDING][SIOLS_MSG_SIZE]) {
 	int n = 0;
@@ -488,17 +494,21 @@ static int GBALink_stopHostInternal(bool skip_hotspot_cleanup) {
 
 	gl.running = false;
 
-	// Close listen socket to unblock accept() in listen thread
-	if (gl.listen_fd >= 0) {
-		close(gl.listen_fd);
-		gl.listen_fd = -1;
-	}
+	// Wake the listen thread's select; the fd is closed only after the join, so
+	// the thread never selects or accepts on a closed (or reused) fd number
+	if (gl.listen_fd >= 0)
+		shutdown(gl.listen_fd, SHUT_RDWR);
 
 	if (gl.listen_thread) {
 		// Thread will exit via gl.running check - no pthread_cancel needed
 		// (pthread_cancel can leave mutex/fd in undefined state)
 		pthread_join(gl.listen_thread, NULL);
 		gl.listen_thread = 0;
+	}
+
+	if (gl.listen_fd >= 0) {
+		close(gl.listen_fd);
+		gl.listen_fd = -1;
 	}
 
 	if (gl.udp_fd >= 0) {
@@ -1115,7 +1125,8 @@ void GBALink_pollReceive(void) {
 	uint16_t max_recv = RECV_BUFFER_SIZE;
 	int packets_this_poll = 0;
 
-	while (packets_this_poll < MAX_PACKETS_PER_POLL && recv_packet(&hdr, data, max_recv, 0)) {
+	while (packets_this_poll < MAX_PACKETS_PER_POLL && !receive_queues_full() &&
+		   recv_packet(&hdr, data, max_recv, 0)) {
 		if (hdr.cmd == CMD_SIO_DATA) {
 			// Queue packet for delivery to core (lockstep packets to gl_ls)
 			// Note: hdr.size is validated by recv_packet to be <= RECV_BUFFER_SIZE
@@ -1345,21 +1356,31 @@ static bool send_packet(uint8_t cmd, const void* data, uint16_t size, uint16_t c
 	if (gl.tcp_fd < 0)
 		return false;
 
+	if (!data)
+		size = 0;
+	if (size > RECV_BUFFER_SIZE) {
+		// the peer skips a payload larger than its receive buffer, so it is not sent
+		LOG_warn("GBALink: dropping a %d-byte packet (limit %d)\n", (int)size, RECV_BUFFER_SIZE);
+		return true;
+	}
+
 	// Get fd before releasing mutex
 	int fd = gl.tcp_fd;
 
+	// Header and payload in one buffer: one send, never a bare header on the wire
+	uint8_t buf[sizeof(PacketHeader) + RECV_BUFFER_SIZE];
 	PacketHeader hdr = {
 		.cmd = cmd,
 		.size = htons(size),
 		.client_id = htons(client_id)};
+	memcpy(buf, &hdr, sizeof(hdr));
+	if (size > 0)
+		memcpy(buf + sizeof(hdr), data, size);
 
 	// Release mutex during actual I/O to allow receive processing
 	pthread_mutex_unlock(&gl.mutex);
 
-	bool ok = send_all(fd, &hdr, sizeof(hdr));
-	if (ok && size > 0 && data) {
-		ok = send_all(fd, data, size);
-	}
+	bool ok = send_all(fd, buf, sizeof(hdr) + size);
 
 	// Re-acquire mutex before returning
 	pthread_mutex_lock(&gl.mutex);
@@ -1370,6 +1391,9 @@ static bool send_packet(uint8_t cmd, const void* data, uint16_t size, uint16_t c
 	}
 
 	if (!ok) {
+		// The stream may hold part of a packet now: shut the link down so the
+		// receive side tears the session down instead of reading misaligned
+		shutdown(fd, SHUT_RDWR);
 		return false;
 	}
 
@@ -1611,7 +1635,7 @@ static int take_lockstep_midframe(uint8_t out[LS_PENDING][SIOLS_MSG_SIZE]) {
 	PacketHeader hdr;
 	uint8_t data[RECV_BUFFER_SIZE];
 	for (int i = 0; i < MAX_PACKETS_PER_POLL && gl.tcp_fd >= 0 && gl.state == GBALINK_STATE_CONNECTED &&
-					recv_packet(&hdr, data, RECV_BUFFER_SIZE, 0);
+					!receive_queues_full() && recv_packet(&hdr, data, RECV_BUFFER_SIZE, 0);
 		 i++) {
 		if (hdr.cmd == CMD_SIO_DATA)
 			queue_received(data, hdr.size, hdr.client_id);

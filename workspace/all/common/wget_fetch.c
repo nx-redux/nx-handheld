@@ -14,6 +14,8 @@
 #include "ca_bundle.h"
 #include "utils.h" // shellEscapeQuotes
 
+#define MAX_DOWNLOAD_PATH 1024 // WgetDownloadJob.filepath
+
 // Path to wget binary in shared system bin.
 static const char* wget_bin_path(void) {
 	static char path[MAX_PATH];
@@ -272,6 +274,27 @@ static void kill_download(const char* pid_file, const char* done_marker) {
 	unlink(pid_file);
 }
 
+// Content-Length of the last response in a wget -S header dump (after any
+// redirects), 0 when that response sent none or the dump cannot be read.
+static long last_content_length(const char* headers_file) {
+	FILE* hf = fopen(headers_file, "r");
+	if (!hf)
+		return 0;
+	char line[256];
+	long cl = 0;
+	while (fgets(line, sizeof(line), hf)) {
+		const char* p = line;
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (strncmp(p, "HTTP/", 5) == 0)
+			cl = 0; // a new response starts
+		else if (strncasecmp(p, "Content-Length:", 15) == 0)
+			cl = atol(p + 15);
+	}
+	fclose(hf);
+	return cl > 0 ? cl : 0;
+}
+
 int wget_download_file(const char* url, const char* filepath,
 					   volatile int* progress_pct, volatile bool* should_stop,
 					   volatile int* speed_bps_out, volatile int* eta_sec_out) {
@@ -293,13 +316,19 @@ int wget_download_file(const char* url, const char* filepath,
 	shell_escape_single(url, safe_url, sizeof(safe_url));
 	shell_escape_single(filepath, safe_filepath, sizeof(safe_filepath));
 
-	// Step 1: Start wget download in background with completion marker
+	// Step 1: Start wget download in background with completion marker.
+	// A cut marker name could collide with the download itself, so a path too
+	// long for the marker buffers is refused.
+	char done_marker[MAX_DOWNLOAD_PATH + 16];
+	char headers_file[MAX_DOWNLOAD_PATH + 16];
+	char pid_file[MAX_DOWNLOAD_PATH + 16];
+	if (strlen(filepath) >= MAX_DOWNLOAD_PATH) {
+		LOG_error("[WgetFetch] download: path too long: %s\n", filepath);
+		return -1;
+	}
 	char cmd[8192];
-	char done_marker[512];
 	snprintf(done_marker, sizeof(done_marker), "%s.done", filepath);
-	char headers_file[512];
 	snprintf(headers_file, sizeof(headers_file), "%s.headers", filepath);
-	char pid_file[512];
 	snprintf(pid_file, sizeof(pid_file), "%s.pid", filepath);
 	char safe_done_marker[2048];
 	char safe_headers_file[2048];
@@ -314,8 +343,6 @@ int wget_download_file(const char* url, const char* filepath,
 	unlink(pid_file);
 
 	// Download with -S to capture response headers (Content-Length) via stderr.
-	// The poll loop below takes the LAST Content-Length, so redirects parse
-	// correctly.
 	if (!wget_available())
 		return -1;
 	char tls_arg[MAX_PATH * 4 + 64];
@@ -351,28 +378,14 @@ int wget_download_file(const char* url, const char* filepath,
 			break;
 		}
 
-		// Parse Content-Length from headers file (take the last one, after redirects)
+		// Size for progress. A redirect's headers can be all that has arrived
+		// yet, so the size check after the download parses again.
 		if (!headers_parsed) {
-			FILE* hf = fopen(headers_file, "r");
-			if (hf) {
-				char line[256];
-				long last_cl = 0;
-				while (fgets(line, sizeof(line), hf)) {
-					const char* p = line;
-					while (*p == ' ' || *p == '\t')
-						p++;
-					if (strncasecmp(p, "Content-Length:", 15) == 0) {
-						long val = atol(p + 15);
-						if (val > 0)
-							last_cl = val;
-					}
-				}
-				fclose(hf);
-				// Only trust if it looks like a real file size (> 1KB)
-				if (last_cl > 1024) {
-					total_size = last_cl;
-					headers_parsed = true;
-				}
+			long cl = last_content_length(headers_file);
+			// Only trust if it looks like a real file size (> 1KB)
+			if (cl > 1024) {
+				total_size = cl;
+				headers_parsed = true;
 			}
 		}
 
@@ -450,7 +463,8 @@ int wget_download_file(const char* url, const char* filepath,
 		return -1;
 	}
 
-	// Step 5: Verify download
+	// Step 5: Verify download against the final response's size (0 = none sent)
+	total_size = last_content_length(headers_file);
 	unlink(done_marker);
 	unlink(headers_file);
 	unlink(pid_file);

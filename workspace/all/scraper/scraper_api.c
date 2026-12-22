@@ -187,11 +187,17 @@ bool ScraperAPI_search(const char* rom_filename, const char* rom_path,
 	// Try 1: search by filename only
 	ScraperAPI_rateLimit();
 	HTTP_Response* resp = HTTP_get(url);
+	// read before parseSearchResponse frees the response
+	int status = resp ? resp->http_status : 0;
 	if (parseSearchResponse(resp, info))
 		return true;
 
-	// Try 2: fallback with CRC32 + file size for non-standard filenames
-	if (rom_path) {
+	// Try 2: fallback with CRC32 + file size for non-standard filenames. Not
+	// after a failed request (network, login, quota, server): the second
+	// request fails the same way, after reading the whole ROM.
+	bool failed = status <= 0 || status == 401 || status == 403 || status == 423 || status == 426 ||
+				  status == 429 || status == 430 || status == 431 || status >= 500;
+	if (rom_path && !failed) {
 		uint32_t crc_val;
 		long file_size;
 		if (computeCRC32(rom_path, &crc_val, &file_size)) {

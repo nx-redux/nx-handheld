@@ -427,6 +427,12 @@ void PLAT_bluetoothDeinit() {
 	}
 }
 
+// Ends the background scan PLAT_bluetoothDiscovery starts. "o[n]" keeps the
+// pattern from matching the shell that runs this command.
+static void bt_kill_scan(void) {
+	system("kill $(pgrep -f 'bluetoothctl --timeout 60 scan o[n]') 2>/dev/null");
+}
+
 void PLAT_bluetoothEnable(bool shouldBeOn) {
 	if (shouldBeOn) {
 		btlog("Turning BT on...\n");
@@ -437,7 +443,7 @@ void PLAT_bluetoothEnable(bool shouldBeOn) {
 		// Stop discovery if active
 		if (bt_discovering) {
 			bt_system("bluetoothctl scan off 2>/dev/null");
-			system("kill $(pgrep -f 'bluetoothctl scan on') 2>/dev/null");
+			bt_kill_scan();
 			bt_discovering = false;
 		}
 		// On tg5040 (xradio combo chip), bluetoothd+hciattach must be fully
@@ -508,8 +514,7 @@ void PLAT_bluetoothDiscovery(int on) {
 	} else {
 		btlog("Stopping BT discovery.\n");
 		bt_system("bluetoothctl scan off 2>/dev/null");
-		// Also try to kill any background scan processes
-		system("kill $(pgrep -f 'bluetoothctl scan on') 2>/dev/null");
+		bt_kill_scan();
 		bt_discovering = false;
 	}
 }

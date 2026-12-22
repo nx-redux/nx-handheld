@@ -85,6 +85,38 @@ static IvLoadResult decodeRequest(const char* path, IvLoadPurpose purpose) {
 		return r;
 	}
 
+	r.orig_w = raw->w;
+	r.orig_h = raw->h;
+
+	int fit_w = 0, fit_h = 0;
+	bool shrink = false;
+	if (purpose == IV_LOAD_PREVIEW) {
+		UI_calcImageFit(raw->w, raw->h, g_loader.preview_max_w, g_loader.preview_max_h, &fit_w, &fit_h);
+		shrink = fit_w > 0 && fit_h > 0 && (fit_w < raw->w || fit_h < raw->h);
+	}
+
+	// A preview is scaled straight from the decoded image into the screen
+	// format: converting the full-size image first would hold a second
+	// full-size copy just to make a small one. The device SDL cannot scale
+	// from a palette image, so those convert first.
+	if (shrink && !SDL_ISPIXELFORMAT_INDEXED(raw->format->format)) {
+		SDL_Surface* scaled = SDL_CreateRGBSurfaceWithFormat(
+			0, fit_w, fit_h, SDL_BITSPERPIXEL(g_loader.screen_format), g_loader.screen_format);
+		// copy, not blend: alpha carries over as a format conversion would
+		SDL_BlendMode blend;
+		SDL_GetSurfaceBlendMode(raw, &blend);
+		if (scaled && SDL_SetSurfaceBlendMode(raw, SDL_BLENDMODE_NONE) == 0 &&
+			SDL_BlitScaled(raw, NULL, scaled, NULL) == 0) {
+			SDL_FreeSurface(raw);
+			r.status = IV_LOAD_OK;
+			r.surface = scaled;
+			return r;
+		}
+		SDL_SetSurfaceBlendMode(raw, blend);
+		if (scaled)
+			SDL_FreeSurface(scaled);
+	}
+
 	// Already in the screen format: kept as is, no second full-size copy
 	SDL_Surface* converted = raw;
 	if (raw->format->format != g_loader.screen_format) {
@@ -96,22 +128,13 @@ static IvLoadResult decodeRequest(const char* path, IvLoadPurpose purpose) {
 		return r;
 	}
 
-	r.orig_w = converted->w;
-	r.orig_h = converted->h;
-
-	if (purpose == IV_LOAD_PREVIEW) {
-		int new_w, new_h;
-		UI_calcImageFit(converted->w, converted->h, g_loader.preview_max_w,
-						g_loader.preview_max_h, &new_w, &new_h);
-		if (new_w > 0 && new_h > 0 && (new_w < converted->w || new_h < converted->h)) {
-			SDL_Surface* scaled = SDL_CreateRGBSurfaceWithFormat(
-				0, new_w, new_h,
-				converted->format->BitsPerPixel, converted->format->format);
-			if (scaled) {
-				SDL_BlitScaled(converted, NULL, scaled, NULL);
-				SDL_FreeSurface(converted);
-				converted = scaled;
-			}
+	if (shrink) {
+		SDL_Surface* scaled = SDL_CreateRGBSurfaceWithFormat(
+			0, fit_w, fit_h, converted->format->BitsPerPixel, converted->format->format);
+		if (scaled) {
+			SDL_BlitScaled(converted, NULL, scaled, NULL);
+			SDL_FreeSurface(converted);
+			converted = scaled;
 		}
 	}
 

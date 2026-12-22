@@ -156,11 +156,24 @@ int Game_changeDisc(char* path) {
 	if (!exists(path))
 		return 0;
 
+	struct Game current = game; // its names and paths only: data is freed by Game_close
 	Game_close();
 	Game_open(path);
+	if (!game.is_open) {
+		LOG_error("Game_changeDisc: could not open %s\n", path);
+		Game_open(current.path); // the core still runs this disc
+		if (!game.is_open) {
+			// saves, states, resume at quit and a reload must keep this game's names and paths
+			game = current;
+			game.data = NULL;
+			game.size = 0;
+			game.is_open = 0;
+		}
+		return 0;
+	}
 
 	struct retro_game_info game_info = {};
-	game_info.path = game.path;
+	game_info.path = game.tmp_path[0] ? game.tmp_path : game.path;
 	game_info.data = game.data;
 	game_info.size = game.size;
 

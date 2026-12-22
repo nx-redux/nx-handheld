@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -49,36 +50,27 @@ static void close_client(Client* client) {
 	client->output_deadline_ms = 0;
 }
 
+// Single-instance lock, held for the process lifetime: the kernel drops it when
+// the process dies, so a stale file (or a reused PID) never blocks a restart.
+// The file is never removed: a new one could be locked while the old is held.
+static int lock_fd = -1;
+
 static int acquire_lock(void) {
-	int fd = open(lock_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
-	if (fd >= 0) {
-		char pid[32];
-		int n = snprintf(pid, sizeof(pid), "%ld\n", (long)getpid());
-		(void)write(fd, pid, (size_t)n);
-		close(fd);
-		return 0;
-	}
-	if (errno != EEXIST)
+	lock_fd = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (lock_fd < 0)
 		return -1;
-	fd = open(lock_path, O_RDONLY);
-	char pid[32] = {0};
-	ssize_t n = fd >= 0 ? read(fd, pid, sizeof(pid) - 1) : -1;
-	if (fd >= 0)
-		close(fd);
-	if (n > 0) {
-		pid_t owner = (pid_t)strtol(pid, NULL, 10);
-		if (owner > 0 && kill(owner, 0) == 0)
-			return -1;
-	}
-	unlink(lock_path);
-	fd = open(lock_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
-	if (fd < 0)
+	if (flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
+		close(lock_fd);
+		lock_fd = -1;
 		return -1;
-	char own_pid[32];
-	n = snprintf(own_pid, sizeof(own_pid), "%ld\n", (long)getpid());
-	(void)write(fd, own_pid, (size_t)n);
-	close(fd);
+	}
 	return 0;
+}
+
+static void release_lock(void) {
+	if (lock_fd >= 0)
+		close(lock_fd);
+	lock_fd = -1;
 }
 
 int MusicServiceServer_open(void) {
@@ -100,8 +92,10 @@ int MusicServiceServer_open(void) {
 	if (acquire_lock() != 0)
 		return -1;
 	listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (listen_fd < 0)
+	if (listen_fd < 0) {
+		release_lock();
 		return -1;
+	}
 	struct sockaddr_un address;
 	memset(&address, 0, sizeof(address));
 	address.sun_family = AF_UNIX;
@@ -113,21 +107,23 @@ int MusicServiceServer_open(void) {
 			if (probe >= 0)
 				close(probe);
 			if (alive) {
-				unlink(lock_path);
+				release_lock();
 				return -1;
 			}
 			unlink(socket_path);
 			if (bind(listen_fd, (struct sockaddr*)&address, sizeof(address)) != 0) {
-				unlink(lock_path);
+				release_lock();
 				return -1;
 			}
 		} else {
-			unlink(lock_path);
+			release_lock();
 			return -1;
 		}
 	}
-	if (listen(listen_fd, MAX_CLIENTS) != 0)
+	if (listen(listen_fd, MAX_CLIENTS) != 0) {
+		release_lock();
 		return -1;
+	}
 	fcntl(listen_fd, F_SETFL, fcntl(listen_fd, F_GETFL, 0) | O_NONBLOCK);
 	for (int i = 0; i < MAX_CLIENTS; i++)
 		clients[i].fd = -1;
@@ -142,8 +138,7 @@ void MusicServiceServer_close(void) {
 	listen_fd = -1;
 	if (socket_path[0])
 		unlink(socket_path);
-	if (lock_path[0])
-		unlink(lock_path);
+	release_lock();
 }
 
 int MusicServiceServer_clientCount(void) {

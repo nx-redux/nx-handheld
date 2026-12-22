@@ -76,7 +76,6 @@ static bool rotate_ffmpeg(const char* path, const char* tmp, int turns, bool is_
 	char* src = (char*)path;
 	char* dst = (char*)tmp;
 	char* filter = (char*)vf;
-	// GIF keeps every frame; the still formats write exactly one.
 	char* jpg_argv[] = {FFMPEG_PATH, "-nostdin", "-i", src, "-vf", filter,
 						"-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2", "-y", dst, NULL};
 	char* other_argv[] = {FFMPEG_PATH, "-nostdin", "-i", src, "-vf", filter, "-y", dst, NULL};

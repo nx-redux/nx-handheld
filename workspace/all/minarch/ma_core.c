@@ -321,16 +321,19 @@ void Core_reset(void) {
 }
 void Core_quit(void) {
 	if (core.initialized) {
-		SRAM_write();
+		if (!core.game_lost)
+			SRAM_write();
 		Cheats_free();
 		Cheats_setMemoryMap(NULL);
-		RTC_write();
+		if (!core.game_lost)
+			RTC_write();
 		HWR_makeCurrent();
 		// Destroy the hw context BEFORE unloading, as RetroArch does: PPSSPP frees the
 		// object its context_destroy callback dereferences in retro_unload_game, so the
 		// reverse order crashed (SIGSEGV) on every quit.
 		HWR_contextDestroy();
-		core.unload_game();
+		if (!core.game_lost)
+			core.unload_game();
 		core.deinit();
 		HWR_shutdown();
 		core.initialized = 0;
