@@ -108,6 +108,8 @@ static bool sync_thread_active = false;
 static bool is_server = false;
 // The peer sent FAIL before any transfer: its user said no.
 static volatile bool peer_cancelled = false;
+// Server: the peer's rsync reached our daemon.
+static volatile bool client_connected = false;
 
 // The confirm screen's listener.
 static volatile bool confirm_running = false;
@@ -403,6 +405,7 @@ static void start_discovery(void) {
 	peer_client_only = false;
 	peer_filters = false;
 	peer_cancelled = false;
+	sync_cancel = false;
 	peer_ip[0] = '\0';
 	discovery_running = true;
 
@@ -565,6 +568,8 @@ static int write_rsync_config(void) {
 	fprintf(fp, "pid file = %s\n", RSYNC_PID_PATH);
 	fprintf(fp, "port = %d\n", SYNC_RSYNC_PORT);
 	fprintf(fp, "use chroot = no\n");
+	// A home network rarely names its devices: the lookup only puts an error in the log on screen.
+	fprintf(fp, "reverse lookup = no\n");
 	fprintf(fp, "read only = no\n");
 	fprintf(fp, "uid = 0\n");
 	fprintf(fp, "gid = 0\n");
@@ -1319,7 +1324,6 @@ static void* sync_thread_func(void* arg) {
 		int ret = -1;
 		uint32_t last_ready = 0;
 		uint32_t last_busy_check = 0;
-		bool client_connected = false;
 		bool peer_failed = false; // the client sent FAIL: it needs none back
 
 		FILE* daemon_log = fopen("/tmp/rsyncd.log", "r");
@@ -1350,7 +1354,7 @@ static void* sync_thread_func(void* arg) {
 				daemon_log = fopen("/tmp/rsyncd.log", "r");
 			if (daemon_log) {
 				char logline[512];
-				while (fgets(logline, sizeof(logline), daemon_log) != NULL) {
+				while (sync_tail_line(logline, sizeof(logline), daemon_log) != NULL) {
 					// Strip trailing newline
 					int ll = strlen(logline);
 					if (ll > 0 && logline[ll - 1] == '\n')
@@ -1372,10 +1376,9 @@ static void* sync_thread_func(void* arg) {
 
 					if (strstr(msg, "connect from "))
 						client_connected = true;
-					if (msg[0])
+					if (msg[0] && strncmp(msg, "sent ", 5) != 0) // a connection's byte totals
 						log_add(msg);
 				}
-				// fgets returns NULL at EOF; file handle stays valid for subsequent reads
 			}
 
 			struct sockaddr_in from;
@@ -1474,7 +1477,7 @@ static void* sync_thread_func(void* arg) {
 				int kept = write_roms_excludes(phase);
 				if (kept < 0 && sync_cancel) {
 					// B during the listing: end as a cancel between phases
-					// does (the loop exit below, DONE to the server included).
+					// does (the loop exit below, FAIL to the server included).
 					unlink(ROMS_EXCLUDES_PATH);
 					break;
 				} else if (kept < 0) {
@@ -1494,7 +1497,7 @@ static void* sync_thread_func(void* arg) {
 			int coll_changed = 0, coll_scanned = 0;
 			if (phase == SYNC_PHASE_COLLECTIONS) {
 				result = sync_collections(&coll_changed, &coll_scanned);
-				// B mid-merge: end as a cancel between phases does (DONE
+				// B mid-merge: end as a cancel between phases does (FAIL
 				// to the server included).
 				if (sync_cancel)
 					break;
@@ -1525,9 +1528,11 @@ static void* sync_thread_func(void* arg) {
 				phase_scanned += phase_files_total;
 			}
 			if (result != 0) {
-				char err[LOG_LINE_LEN];
-				snprintf(err, sizeof(err), "ERROR: Phase %d failed (exit %d)", phase, result);
-				log_add(err);
+				if (!sync_cancel) { // a cancel kills rsync: its exit code is no error
+					char err[LOG_LINE_LEN];
+					snprintf(err, sizeof(err), "ERROR: Phase %d failed (exit %d)", phase, result);
+					log_add(err);
+				}
 				notify_peer(FAIL_MSG);
 				sync_result = -1;
 				sync_done = true;
@@ -1542,7 +1547,7 @@ static void* sync_thread_func(void* arg) {
 			log_add(summary);
 		}
 
-		{
+		if (!sync_cancel) {
 			char final_summary[LOG_LINE_LEN];
 			snprintf(final_summary, sizeof(final_summary),
 					 "Sync complete: %d files changed out of %d total",
@@ -1574,6 +1579,7 @@ static void start_sync(void) {
 	sync_done = false;
 	sync_result = 0;
 	sync_phase = 0;
+	client_connected = false;
 
 	log_clear();
 	char msg[LOG_LINE_LEN];
@@ -1764,24 +1770,28 @@ static void render_screen(void) {
 			int p = sync_phase;
 			if (p >= 1 && p <= total_phases) {
 				char hdr[128];
-				int done = phase_files_done;
-				int total = phase_files_total;
-				int xfr = phase_files_transferred;
-				if (total > 0)
-					snprintf(hdr, sizeof(hdr), "[%d/%d] %s - %d/%d files (%d changed)",
-							 p, total_phases, phase_labels[p], done, total, xfr);
-				else
-					snprintf(hdr, sizeof(hdr), "[%d/%d] %s",
-							 p, total_phases, phase_labels[p]);
+				snprintf(hdr, sizeof(hdr), "[%d/%d] %s", p, total_phases, phase_labels[p]);
 				GFX_blitText(font.large, hdr, 0, COLOR_WHITE, screen,
 							 &(SDL_Rect){UI_listTextX(), top_y,
 										 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
-			} else if (is_server) {
-				GFX_blitText(font.large, "Waiting for client...", 0, COLOR_WHITE, screen,
-							 &(SDL_Rect){UI_listTextX(), top_y,
-										 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
+				// The counts get their own line: beside the phase they don't fit the screen.
+				top_y += TTF_FontLineSkip(font.large);
+				int total = phase_files_total;
+				if (total > 0) {
+					snprintf(hdr, sizeof(hdr), "%d/%d files (%d changed)", phase_files_done, total,
+							 phase_files_transferred);
+					GFX_blitText(font.small, hdr, 0, COLOR_WHITE, screen,
+								 &(SDL_Rect){UI_listTextX(), top_y,
+											 screen->w - 2 * UI_listTextX(), SCALE1(FONT_SMALL)});
+				}
+				top_y += TTF_FontLineSkip(font.small) + SCALE1(PADDING);
+			} else {
+				if (is_server)
+					GFX_blitText(font.large, client_connected ? "Syncing..." : "Waiting for client...", 0, COLOR_WHITE, screen,
+								 &(SDL_Rect){UI_listTextX(), top_y,
+											 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
+				top_y += TTF_FontLineSkip(font.large) + SCALE1(PADDING);
 			}
-			top_y += TTF_FontLineSkip(font.large) + SCALE1(PADDING);
 		}
 
 		render_log(top_y, bottom_y);
@@ -1795,7 +1805,7 @@ static void render_screen(void) {
 		render_log(top_y, bottom_y);
 
 		// Error message below log
-		GFX_blitText(font.large, "Sync failed. Press A to retry.", 0, COLOR_WHITE, screen,
+		GFX_blitText(font.large, sync_cancel ? "Sync cancelled. Press A to retry." : "Sync failed. Press A to retry.", 0, COLOR_WHITE, screen,
 					 &(SDL_Rect){UI_listTextX(), bottom_y + SCALE1(PADDING),
 								 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
 	}

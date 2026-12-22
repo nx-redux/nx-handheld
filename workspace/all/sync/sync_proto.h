@@ -217,6 +217,9 @@ bool sync_phase_skippable(int phase, int exit_code, bool unknown_module);
 
 // The rules as client options ("--filter='- /music-player/' ...") and as an
 // rsyncd.conf filter value ("- /music-player/ + ..."). -1 when out is too small.
+// The client also leaves out /video-player/, an old app's folder that looks like a
+// state one. The daemon can't: it would refuse the folder from a client that
+// still sends it, and fail that client's sync.
 int sync_shared_client_args(char* out, size_t size);
 int sync_shared_daemon_filter(char* out, size_t size);
 
@@ -231,5 +234,9 @@ int sync_parse_progress2(const char* line, int* transferred, int* done, int* tot
 // breaks are skipped, so empty lines never come back; a line longer than size - 1 comes back in
 // pieces. NULL at EOF with nothing read.
 char* sync_read_line_cr(char* buf, int size, FILE* fp);
+
+// The next line of a log another process is still writing, or NULL for none yet.
+// A plain fgets that once met the end returns NULL for good, new lines or not.
+char* sync_tail_line(char* buf, int size, FILE* fp);
 
 #endif

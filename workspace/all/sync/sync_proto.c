@@ -120,9 +120,12 @@ bool sync_ip_is_cable(const char* ip) {
 	return (ntohl(a.s_addr) & 0xfffffffc) == ip_host_order(SYNC_CABLE_NET);
 }
 
-static int join_rules(char* out, size_t size, const char* before, const char* after) {
-	size_t used = 0;
-	out[0] = '\0';
+// first: put before the rules, "" for nothing.
+static int join_rules(char* out, size_t size, const char* first, const char* before, const char* after) {
+	size_t used = strlen(first);
+	if (used >= size)
+		return -1;
+	memcpy(out, first, used + 1);
 	for (int i = 0; sync_shared_rules[i]; i++) {
 		int n = snprintf(out + used, size - used, "%s%s%s%s", used ? " " : "", before,
 						 sync_shared_rules[i], after);
@@ -134,11 +137,11 @@ static int join_rules(char* out, size_t size, const char* before, const char* af
 }
 
 int sync_shared_client_args(char* out, size_t size) {
-	return join_rules(out, size, "--filter='", "'");
+	return join_rules(out, size, "--filter='- /video-player/'", "--filter='", "'");
 }
 
 int sync_shared_daemon_filter(char* out, size_t size) {
-	return join_rules(out, size, "", "");
+	return join_rules(out, size, "", "", "");
 }
 
 bool sync_names_add(SyncNames* l, const char* name) {
@@ -477,4 +480,9 @@ char* sync_read_line_cr(char* buf, int size, FILE* fp) {
 	}
 	buf[i] = '\0';
 	return buf;
+}
+
+char* sync_tail_line(char* buf, int size, FILE* fp) {
+	clearerr(fp);
+	return fgets(buf, size, fp);
 }

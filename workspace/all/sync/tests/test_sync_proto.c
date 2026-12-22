@@ -103,8 +103,9 @@ static void test_filter_strings(void) {
 	assert(!strncmp(buf, d0, strlen(d0)));
 	assert(strstr(buf, "+ /.minui/ + /.minui/*/ + /.minui/*/** - /.* + /*-*/ + /*-*/** - *"));
 	assert(buf[strlen(buf) - 1] == '*');
+	assert(!strstr(buf, "video-player")); // refusing it would fail a client that still sends it
 	assert(sync_shared_client_args(buf, sizeof(buf)) > 0);
-	const char* c0 = "--filter='- ._*' --filter='- .DS_Store' --filter='- /music-player/' ";
+	const char* c0 = "--filter='- /video-player/' --filter='- ._*' --filter='- .DS_Store' --filter='- /music-player/' ";
 	assert(!strncmp(buf, c0, strlen(c0)));
 	assert(strstr(buf, "--filter='- *'"));
 	assert(sync_shared_client_args(buf, 20) == -1);
@@ -519,6 +520,28 @@ static void test_read_line_cr(void) {
 	fclose(fp);
 }
 
+static void test_tail_line(void) {
+	char path[] = "/tmp/nx_test_sync_tail_XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	FILE* w = fdopen(fd, "w");
+	FILE* r = fopen(path, "r");
+	assert(w && r);
+	char buf[64];
+	assert(sync_tail_line(buf, sizeof(buf), r) == NULL);
+	fputs("one\ntwo\n", w);
+	fflush(w);
+	assert(sync_tail_line(buf, sizeof(buf), r) && !strcmp(buf, "one\n"));
+	assert(sync_tail_line(buf, sizeof(buf), r) && !strcmp(buf, "two\n"));
+	assert(sync_tail_line(buf, sizeof(buf), r) == NULL);
+	fputs("three\n", w);
+	fflush(w);
+	assert(sync_tail_line(buf, sizeof(buf), r) && !strcmp(buf, "three\n"));
+	fclose(w);
+	fclose(r);
+	remove(path);
+}
+
 int main(void) {
 	// BIOS never carries Dreamcast memory cards (they live in Saves/DC*).
 	assert(!strcmp(SYNC_BIOS_EXCLUDE_PATTERN, "vmu_save_*.bin"));
@@ -550,6 +573,7 @@ int main(void) {
 	test_read_capped();
 	test_progress2();
 	test_read_line_cr();
+	test_tail_line();
 	printf("sync_proto: all tests passed\n");
 	return 0;
 }
