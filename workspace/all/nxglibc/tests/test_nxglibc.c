@@ -107,6 +107,7 @@ static const char* run(const char* path, int* status) {
 	while (fgets(line, sizeof(line), f)) {
 		const char* l = strncmp(line, root, strlen(root)) ? line : line + strlen(root) + 1;
 		n += snprintf(out + n, sizeof(out) - n, "%s", l);
+		assert(n < sizeof(out));
 	}
 	fclose(f);
 	unlink(tmpl);

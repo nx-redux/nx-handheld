@@ -117,6 +117,8 @@ static pthread_t confirm_thread;
 static bool confirm_thread_active = false;
 
 // Sync options
+static bool roms_toggle = false; // the user's choice on the Ready screen
+// This session's: the toggle, or on because the peer has it on.
 static volatile bool sync_roms = false;
 static volatile bool peer_sync_roms = false;
 // The peer must be the rsync client (a phone: its ROMs are not plain files).
@@ -328,7 +330,7 @@ static void* discovery_thread_func(void* arg) {
 			}
 
 			if (own_ip[0]) {
-				// Rebuilt every time: it carries the current ROMs toggle.
+				// Rebuilt every time: own_ip can change while searching.
 				int n = sync_format_payload(send_buf, sizeof(send_buf), HELLO_MSG, own_ip, sync_roms);
 				if (n > 0)
 					send_udp_bytes(udp_sock, send_buf, n, cable ? cable_peer : broadcast_ip);
@@ -400,6 +402,7 @@ static void allow_power(void) {
 }
 
 static void start_discovery(void) {
+	sync_roms = roms_toggle;
 	peer_found = false;
 	peer_sync_roms = false;
 	peer_client_only = false;
@@ -1665,7 +1668,7 @@ static void render_screen(void) {
 		break;
 
 	case STATE_READY: {
-		UI_renderButtonHintBar(screen, (char*[]){"B", "EXIT", "X", sync_roms ? "ROMS: ON" : "ROMS: OFF", "A", "START", NULL});
+		UI_renderButtonHintBar(screen, (char*[]){"B", "EXIT", "X", roms_toggle ? "ROMS: ON" : "ROMS: OFF", "A", "START", NULL});
 		int max_w = screen->w - 2 * UI_listTextX();
 		int ll = TTF_FontLineSkip(font.large);
 		int sl = TTF_FontLineSkip(font.small);
@@ -1682,7 +1685,7 @@ static void render_screen(void) {
 		// Center vertically on the full screen
 		int y = (screen->h - total_h) / 2;
 
-		GFX_blitText(font.large, sync_roms ? "Sync saves, states and ROMs\nbetween two devices." : "Sync saves and states\nbetween two devices.",
+		GFX_blitText(font.large, roms_toggle ? "Sync saves, states and ROMs\nbetween two devices." : "Sync saves and states\nbetween two devices.",
 					 ll,
 					 COLOR_WHITE, screen,
 					 &(SDL_Rect){UI_listTextX(), y, max_w, ll * 2});
@@ -1882,7 +1885,7 @@ int main(int argc, char* argv[]) {
 				dirty = true;
 			}
 			if (PAD_justPressed(BTN_X)) {
-				sync_roms = !sync_roms;
+				roms_toggle = !roms_toggle;
 				dirty = true;
 			}
 			if (PAD_justPressed(BTN_B))

@@ -3,7 +3,6 @@
 
 #include "home_internal.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <msettings.h>
@@ -139,10 +138,7 @@ void renderHints(SDL_Surface* dst) {
 		}
 		pairs[p++] = "A";
 		if (t->kind == HOME_TILE_TOOL) {
-			size_t i = 0;
-			for (const char* c = View_displayName(e); *c && i + 1 < sizeof(tool_name); c++)
-				tool_name[i++] = (char)toupper((unsigned char)*c);
-			tool_name[i] = '\0';
+			GameList_titleText(View_displayName(e), tool_name, sizeof(tool_name));
 			pairs[p++] = tool_name;
 		} else {
 			bool resumes = focus_can_resume && CFG_getAResumes(); // A resumes (Settings > System), as launchGame

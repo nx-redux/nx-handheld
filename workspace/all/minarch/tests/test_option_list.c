@@ -32,8 +32,8 @@ int main(void) {
 	CHECK(o.labels[0] == o.values[0] && o.labels[2] == o.values[2] && !o.labels[3], "labels are the values");
 	CHECK(o.value == 0 && o.default_value == 0, "first value is the default");
 	CHECK(Option_getValueIndex(&o, "fast") == 2 && Option_getValueIndex(&o, "slow") == 0, "value index");
-	CHECK(Option_getValueIndex(&o, "warp") == 0, "unknown value: index 0");
-	CHECK(Option_getValueIndex(&o, NULL) == 0 && Option_getValueIndex(NULL, "fast") == 0, "NULL value or option: 0");
+	CHECK(Option_getValueIndex(&o, "warp") == -1, "unknown value: -1");
+	CHECK(Option_getValueIndex(&o, NULL) == -1 && Option_getValueIndex(NULL, "fast") == -1, "NULL value or option: -1");
 	CHECK(Option_valueCount(&o) == 3, "value count");
 	Option_free(&o); // ASan: name aliases var, freed once
 
@@ -73,7 +73,7 @@ int main(void) {
 
 	// Option with no values
 	memset(&o, 0, sizeof(o));
-	CHECK(Option_getValueIndex(&o, "x") == 0, "no values: 0");
+	CHECK(Option_getValueIndex(&o, "x") == -1, "no values: -1");
 
 	// OptionList lookups
 	{

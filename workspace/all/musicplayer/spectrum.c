@@ -213,17 +213,21 @@ void Spectrum_quit(void) {
 	PLAT_GPU_Flip();
 }
 
+static void decay_bars(void) {
+	for (int i = 0; i < SPECTRUM_BARS; i++) {
+		prev_bars[i] *= 0.9f;
+		spectrum_data.bars[i] = prev_bars[i];
+		spectrum_data.peaks[i] *= PEAK_DECAY;
+	}
+	spectrum_data.valid = true;
+}
+
 void Spectrum_update(void) {
 	if (!fft_cfg)
 		return;
 
 	if (MusicClient_snapshot()->state != MUSIC_STATE_PLAYING) {
-		for (int i = 0; i < SPECTRUM_BARS; i++) {
-			prev_bars[i] *= 0.9f;
-			spectrum_data.bars[i] = prev_bars[i];
-			spectrum_data.peaks[i] *= PEAK_DECAY;
-		}
-		spectrum_data.valid = true;
+		decay_bars();
 		return;
 	}
 
@@ -239,7 +243,7 @@ void Spectrum_update(void) {
 		if (sample_buffer[i] != 0 || sample_buffer[i + 1] != 0)
 			samples = i + 2;
 	if (samples < SPECTRUM_FFT_SIZE * 2) {
-		spectrum_data.valid = false;
+		decay_bars(); // silence
 		return;
 	}
 

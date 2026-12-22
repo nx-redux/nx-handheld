@@ -102,16 +102,26 @@ static bool do_download(const char* remote_date) {
 		return false;
 	}
 
+	// An update starts clean: only the manifest names the old database's files,
+	// so one the new archive no longer has could never be removed later.
+	if (Cheatdb_installed(&P))
+		render_progress("Removing old cheats...", -1, "", 0);
+	Cheatdb_removeAll(&P);
+
 	// extract each mapped system, per-system progress
-	Cheatdb_truncateManifest(&P);
 	for (int i = 0; i < CHEATDB_MAP_COUNT; i++) {
 		char dest[700];
 		snprintf(dest, sizeof(dest), "%s/%s", P.cheats_dir, CHEATDB_MAP[i].tag);
 		char status[128];
 		snprintf(status, sizeof(status), "Installing %s (%d/%d)", CHEATDB_MAP[i].tag, i + 1, CHEATDB_MAP_COUNT);
 		render_progress(status, (i + 1) * 100 / CHEATDB_MAP_COUNT, "", 0);
-		Cheatdb_extractFolder(&P, CHEATDB_MAP[i].folder, dest);
+		int extracted = Cheatdb_extractFolder(&P, CHEATDB_MAP[i].folder, dest);
 		Cheatdb_appendManifest(&P, CHEATDB_MAP[i].folder, dest);
+		if (extracted != 0) { // no version is written, so the update check offers it again
+			remove_tmpdir();
+			UI_showMessage(screen, "Install failed (is the card full?)", 3000);
+			return false;
+		}
 	}
 
 	char lm[128];

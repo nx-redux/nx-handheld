@@ -189,9 +189,13 @@ static SDL_Surface* scale_surface(SDL_Surface* src, int target_size) {
 	SDL_FillRect(scaled, NULL, 0);
 
 	// Use SDL_BlitScaled which handles pixel format conversion properly
+	// src stays cached and is drawn in the achievement list too
+	SDL_BlendMode blend = SDL_BLENDMODE_NONE;
+	SDL_GetSurfaceBlendMode(src, &blend);
 	SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
 	SDL_Rect dst_rect = {0, 0, new_w, new_h};
 	SDL_BlitScaled(src, NULL, scaled, &dst_rect);
+	SDL_SetSurfaceBlendMode(src, blend);
 
 	return scaled;
 }

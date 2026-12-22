@@ -1,9 +1,11 @@
 #include "iptv.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "vp_defines.h"
 #include "parson/parson.h"
@@ -89,8 +91,15 @@ void IPTV_saveUserChannels(void) {
 		json_array_append_value(arr, item);
 	}
 
-	json_serialize_to_file_pretty(root, IPTV_CHANNELS_FILE);
+	// Staged and renamed: a power cut or a full card must not lose the list
+	int ok = json_serialize_to_file_pretty(root, IPTV_CHANNELS_FILE ".tmp") == JSONSuccess;
 	json_value_free(root);
+	int fd = open(IPTV_CHANNELS_FILE ".tmp", O_RDONLY);
+	ok = ok && fd >= 0 && fsync(fd) == 0;
+	if (fd >= 0)
+		close(fd);
+	if (!ok || rename(IPTV_CHANNELS_FILE ".tmp", IPTV_CHANNELS_FILE) != 0)
+		unlink(IPTV_CHANNELS_FILE ".tmp");
 }
 
 void IPTV_init(void) {

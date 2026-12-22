@@ -4,7 +4,9 @@
 
 static void Option_setValue(Option* item, const char* value) {
 	// TODO: store previous value?
-	item->value = Option_getValueIndex(item, value);
+	int index = Option_getValueIndex(item, value);
+	if (index >= 0) // a cfg can name a value this core build doesn't have
+		item->value = index;
 }
 
 // TODO: does this also need to be applied to OptionList_vars()?
@@ -82,7 +84,8 @@ void OptionList_init(const struct retro_core_option_definition* defs) {
 				}
 			}
 
-			item->value = Option_getValueIndex(item, def->default_value);
+			int def_index = Option_getValueIndex(item, def->default_value);
+			item->value = MAX(0, def_index);
 			item->default_value = item->value;
 		}
 	}
@@ -156,7 +159,8 @@ void OptionList_v2_init(const struct retro_core_options_v2* opt_defs) {
 				}
 			}
 
-			item->value = Option_getValueIndex(item, def->default_value);
+			int def_index = Option_getValueIndex(item, def->default_value);
+			item->value = MAX(0, def_index);
 			item->default_value = item->value;
 		}
 	}

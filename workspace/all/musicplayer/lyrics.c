@@ -137,8 +137,12 @@ static int pace_plain_lyrics(const char* text, int duration_ms, LyricLine* lines
 		size_t lead = strspn(p, " \t");
 		if (lead < len) {
 			size_t n = len - lead;
-			if (n > sizeof(lines[count].text) - 1)
+			if (n > sizeof(lines[count].text) - 1) {
 				n = sizeof(lines[count].text) - 1;
+				// don't cut a UTF-8 character in half
+				while (n > 0 && ((unsigned char)p[lead + n] & 0xC0) == 0x80)
+					n--;
+			}
 			memcpy(lines[count].text, p + lead, n);
 			lines[count].text[n] = '\0';
 			lines[count].time_ms = (int)(span_ms * count / total);

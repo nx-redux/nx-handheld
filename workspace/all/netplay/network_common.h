@@ -29,7 +29,7 @@ typedef struct {
 
 // Rate-limited broadcast timer
 typedef struct {
-	struct timeval last_broadcast;
+	long long last_broadcast_ms; // monotonic: a time sync while hosting must not stop the broadcasts
 	int interval_us;
 } NET_BroadcastTimer;
 
@@ -156,7 +156,7 @@ void NET_initBroadcastTimer(NET_BroadcastTimer* timer, int interval_us);
 
 /**
  * Check if enough time has passed to broadcast again
- * Updates the timer's last_broadcast time if returning true
+ * Updates the timer's last_broadcast_ms if returning true
  * @param timer Timer to check
  * @return true if should broadcast, false if too soon
  */

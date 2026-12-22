@@ -138,7 +138,7 @@ static void wiz_net_error(const char* message) {
 	while (SDL_GetTicks() - start < WIZ_NET_ERROR_TIMEOUT_MS) {
 		GFX_startFrame();
 		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
+		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || app_quit)
 			break;
 		GFX_sync();
 	}
@@ -293,7 +293,7 @@ static void wiz_net_render_empty(const char* message) {
 	v->ctx = NULL;
 	v->list_id = NULL;
 	v->empty_title = NULL;
-	v->hint_pairs = (char*[]){"B", "BACK", "A", "SELECT", NULL};
+	v->hint_pairs = (char*[]){"B", "BACK", NULL};
 	UI_listViewRender(v, wiz_screen);
 	UI_renderCenteredMessage(wiz_screen, message);
 	GFX_flip(wiz_screen);

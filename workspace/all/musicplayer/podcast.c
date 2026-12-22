@@ -275,7 +275,12 @@ static int json_serialize_atomic(const JSON_Value* root, const char* path) {
 		unlink(tmp);
 		return rc;
 	}
-	if (rename(tmp, path) != 0) {
+	// rename() alone can reach the card before the data does
+	int fd = open(tmp, O_RDONLY);
+	bool synced = fd >= 0 && fsync(fd) == 0;
+	if (fd >= 0)
+		close(fd);
+	if (!synced || rename(tmp, path) != 0) {
 		unlink(tmp);
 		return JSONFailure;
 	}
@@ -864,13 +869,17 @@ static int fetch_feed(const char* feed_url, uint8_t** out) {
 }
 
 int Podcast_subscribe(const char* feed_url) {
-	if (!feed_url || subscription_count >= PODCAST_MAX_SUBSCRIPTIONS) {
+	if (!feed_url)
 		return -1;
-	}
 
 	// Check if already subscribed
 	if (Podcast_isSubscribed(feed_url)) {
 		return 0; // Already subscribed, not an error
+	}
+
+	if (subscription_count >= PODCAST_MAX_SUBSCRIPTIONS) {
+		snprintf(error_message, sizeof(error_message), "Limit of %d podcasts reached", PODCAST_MAX_SUBSCRIPTIONS);
+		return -1;
 	}
 
 	// Fetch the feed
@@ -1021,6 +1030,21 @@ static void remove_feed_downloads(const char* feed_id, const char* feed_title) {
 		rmdir(feed_download_dir);
 }
 
+// Call once the feed has left subscriptions[]: a refresh saves its episodes under
+// episodes_file_mutex and only while the feed is still listed.
+static void remove_feed_data(const char* feed_id) {
+	char feed_dir[512];
+	Podcast_getFeedDataPath(feed_id, feed_dir, sizeof(feed_dir));
+	char path[768];
+	pthread_mutex_lock(&episodes_file_mutex);
+	get_episodes_file_path(feed_id, path, sizeof(path));
+	unlink(path);
+	snprintf(path, sizeof(path), "%s/artwork.jpg", feed_dir);
+	unlink(path);
+	rmdir(feed_dir);
+	pthread_mutex_unlock(&episodes_file_mutex);
+}
+
 int Podcast_unsubscribe(int index) {
 	if (index < 0 || index >= subscription_count)
 		return -1;
@@ -1067,6 +1091,8 @@ int Podcast_unsubscribe(int index) {
 	Podcast_saveDownloadQueue();
 
 	set_feed_id(&subscriptions[index]);
+	char feed_id[sizeof(subscriptions[index].feed_id)];
+	memcpy(feed_id, subscriptions[index].feed_id, sizeof(feed_id));
 	remove_feed_downloads(subscriptions[index].feed_id, subscriptions[index].title);
 
 	pthread_mutex_lock(&subscriptions_mutex);
@@ -1091,6 +1117,7 @@ int Podcast_unsubscribe(int index) {
 	pthread_mutex_unlock(&subscriptions_mutex);
 
 	Podcast_saveSubscriptions();
+	remove_feed_data(feed_id);
 	return 0;
 }
 

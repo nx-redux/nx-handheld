@@ -155,7 +155,7 @@ void updater_extract_first_paragraph(const char* body, char* out, size_t out_siz
 	out[0] = '\0';
 	size_t j = 0;
 
-	for (size_t i = 0; body[i] && j < out_size - 1; i++) {
+	for (size_t i = 0; body[i] && body[i] != '"' && j < out_size - 1; i++) {
 		if (body[i] == '\\' && body[i + 1] == 'r') {
 			i++;
 			continue;
@@ -169,6 +169,19 @@ void updater_extract_first_paragraph(const char* body, char* out, size_t out_siz
 				break;
 			out[j++] = ' ';
 			i++;
+			continue;
+		}
+		if (body[i] == '\\' && body[i + 1] == 'u') {
+			// GitHub escapes <, > and & this way; any other code stays as written
+			unsigned int code;
+			if (sscanf(body + i + 2, "%4x", &code) == 1 && code >= 0x20 && code < 0x7F) {
+				out[j++] = (char)code;
+				i += 5;
+				continue;
+			}
+		} else if (body[i] == '\\' && body[i + 1]) {
+			i++;
+			out[j++] = body[i] == 't' ? ' ' : body[i];
 			continue;
 		}
 		if (body[i] == '#') {

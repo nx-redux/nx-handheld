@@ -66,7 +66,8 @@ int opts_write_override(EmuOvlConfig* cfg, const OptsOverrideState* st, const ch
 			if (cfg->sections[s].items[i].staged_value != st->global_value[s][i])
 				diff_count++;
 	if (diff_count == 0) {
-		unlink(override_path);
+		if (unlink(override_path) == 0)
+			sync();
 		return 0;
 	}
 	// staged in a sibling .tmp and renamed over the override once complete and

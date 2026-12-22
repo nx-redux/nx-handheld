@@ -350,13 +350,13 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			}
 			if (strncmp(line, "fn1Tool=", 8) == 0) {
 				char* value = line + 8;
-				value[strcspn(value, "\n")] = 0;
+				value[strcspn(value, "\r\n")] = 0;
 				CFG_setFn1Tool(value);
 				continue;
 			}
 			if (strncmp(line, "fn2Tool=", 8) == 0) {
 				char* value = line + 8;
-				value[strcspn(value, "\n")] = 0;
+				value[strcspn(value, "\r\n")] = 0;
 				CFG_setFn2Tool(value);
 				continue;
 			}
@@ -601,13 +601,13 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			}
 			if (strncmp(line, "raUsername=", 11) == 0) {
 				char* value = line + 11;
-				value[strcspn(value, "\n")] = 0;
+				value[strcspn(value, "\r\n")] = 0;
 				CFG_setRAUsername(value);
 				continue;
 			}
 			if (strncmp(line, "raPassword=", 11) == 0) {
 				char* value = line + 11;
-				value[strcspn(value, "\n")] = 0;
+				value[strcspn(value, "\r\n")] = 0;
 				CFG_setRAPassword(value);
 				continue;
 			}
@@ -617,7 +617,7 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			}
 			if (strncmp(line, "raToken=", 8) == 0) {
 				char* value = line + 8;
-				value[strcspn(value, "\n")] = 0;
+				value[strcspn(value, "\r\n")] = 0;
 				CFG_setRAToken(value);
 				continue;
 			}

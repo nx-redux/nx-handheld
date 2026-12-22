@@ -52,6 +52,8 @@ enum DebugControl {
     private static func poll() {
         guard let d = dir, let h = FileHandle(forReadingAtPath: "\(d)/in") else { return }
         defer { try? h.close() }
+        // truncated (": > in"): start over
+        if let size = try? h.seekToEnd(), size < offset { offset = 0 }
         try? h.seek(toOffset: offset)
         let data = h.readDataToEndOfFile()
         guard let nl = data.lastIndex(of: 0x0A) else { return }

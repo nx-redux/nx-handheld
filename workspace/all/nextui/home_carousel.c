@@ -214,10 +214,10 @@ static void carLayer(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a, Uint8 
 	SDL_GetSurfaceAlphaMod(s, &oa);
 	SDL_GetSurfaceColorMod(s, &mr, &mg, &mb);
 	SDL_GetSurfaceBlendMode(s, &bm);
-	Uint8 c = (Uint8)(255 - dim);
+	int c = 255 - dim;
 	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
 	SDL_SetSurfaceAlphaMod(s, (Uint8)a);
-	SDL_SetSurfaceColorMod(s, c, c, c);
+	SDL_SetSurfaceColorMod(s, (Uint8)(mr * c / 255), (Uint8)(mg * c / 255), (Uint8)(mb * c / 255)); // over its own tint
 	SDL_Rect d = r;
 	if (s->w == r.w && s->h == r.h)
 		SDL_BlitSurface(s, NULL, dst, &d);

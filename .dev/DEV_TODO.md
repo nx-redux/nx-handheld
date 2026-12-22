@@ -301,8 +301,9 @@ Other:
 - [ ] A RetroAchievements account whose password changed shows "Sign in again" at launch.
 - [ ] The next release run: pinned actions, attestation and the tag push under the per-job
       permissions, and the main-only guard.
-- [ ] Rebuild gpSP, mGBA and pokemini, then: a wireless adapter link, an Advance Wars cable
-      link, and a Pokémon Mini resume followed by an immediate quit (the resume state must
-      survive).
-- [ ] Port `patches/gpsp/009-link-buffer-bounds.patch` and the matching `gba_wifi_link`
-      change to nx-mobile, which keeps its own copy of both.
+- [ ] Two devices: a wireless adapter link and an Advance Wars cable link.
+- [ ] Two devices: Device Sync with ROMs on at one side only; the other side's ROMs choice is
+      still OFF at its next sync.
+- [ ] Settings > Network: a password shorter than 8 characters is refused with a RETRY.
+- [ ] tg5050: calibrating a stick that sends nothing ends in "Calibration failed".
+- [ ] Unsubscribing from a podcast and subscribing again brings back its episodes and artwork.

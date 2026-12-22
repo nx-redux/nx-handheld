@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include "api.h"
@@ -120,13 +121,19 @@ int AddToPlaylist_handleInput(void) {
 			PAD_poll();
 			PAD_reset();
 			if (name && name[0]) {
-				if (M3U_create(name) == 0) {
+				if (strchr(name, '/')) { // can't be part of a file name
+					snprintf(toast_msg, sizeof(toast_msg), "Invalid name");
+					toast_time = SDL_GetTicks();
+				} else if (M3U_create(name) == 0) {
 					char new_path[512];
 					snprintf(new_path, sizeof(new_path), "%s/%s.m3u", PLAYLISTS_DIR, name);
 					add_to(new_path, name);
+				} else {
+					snprintf(toast_msg, sizeof(toast_msg), "%s", errno == EEXIST ? "Already exists" : "Invalid name");
+					toast_time = SDL_GetTicks();
 				}
-				free(name);
 			}
+			free(name);
 		} else {
 			// Existing playlist
 			int idx = result.index - 1;

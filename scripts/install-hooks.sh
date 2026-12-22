@@ -5,7 +5,9 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
+# The main checkout, also when run from a worktree: worktrees share its hooks, and
+# a link into a worktree would dangle once that is removed.
+REPO_ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 HOOKS_DIR="$REPO_ROOT/.git/hooks"
 SCRIPTS_DIR="$REPO_ROOT/scripts"
 

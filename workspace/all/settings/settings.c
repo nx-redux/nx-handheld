@@ -1763,6 +1763,20 @@ static const ShortcutRow shortcut_rows[SHORTCUT_COUNT] = {SHORTCUT_LIST(SHORTCUT
 static int get_simple_mode(void) {
 	return exists((char*)SIMPLE_MODE_PATH) ? 1 : 0;
 }
+
+// The main page rows Simple Mode hides, NULL when the device has none; and its own row
+static SettingItem* fn_keys_row;
+static SettingItem* shortcuts_row;
+static SettingItem* simple_mode_row;
+
+static void update_simple_mode_rows(void) {
+	int visible = !get_simple_mode();
+	if (fn_keys_row)
+		fn_keys_row->visible = visible;
+	shortcuts_row->visible = visible;
+	// the hidden rows sit above it: keep the cursor on the row the page was opened from
+	main_page.selected = settings_page_actual_to_visible(&main_page, (int)(simple_mode_row - main_items));
+}
 static void set_simple_mode(int v) {
 	if (v) {
 		if (exists((char*)SIMPLE_MODE_PATH))
@@ -1784,9 +1798,11 @@ static void set_simple_mode(int v) {
 	} else {
 		unlink(SIMPLE_MODE_PATH);
 	}
+	update_simple_mode_rows();
 }
 static void reset_simple_mode(void) {
 	unlink(SIMPLE_MODE_PATH);
+	update_simple_mode_rows();
 }
 
 // ============================================
@@ -2730,18 +2746,21 @@ static void build_menu_tree(const DeviceInfo* dev) {
 
 	// Hidden in simple mode along with the shortcuts themselves (they launch
 	// tools, which simple mode hides from the main menu).
-	if (dev->has_fn_keys && !get_simple_mode()) {
+	if (dev->has_fn_keys) {
+		fn_keys_row = &main_items[idx];
 		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 			"F1 / F2 keys", "Launch a tool with the F1/F2 keys", &fn_keys_page);
+		fn_keys_row->visible = !get_simple_mode();
 	}
 
 	// Hidden in simple mode, like the in-game Options it replaces there: a
 	// shortcut bound to A could reset or quit every game.
-	if (!get_simple_mode()) {
-		main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
-			"Emulator Shortcuts", "In-game shortcuts for every console", &shortcuts_page);
-	}
+	shortcuts_row = &main_items[idx];
+	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
+		"Emulator Shortcuts", "In-game shortcuts for every console", &shortcuts_page);
+	shortcuts_row->visible = !get_simple_mode();
 
+	simple_mode_row = &main_items[idx];
 	main_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
 		"Simple Mode", "Simplified menu for children", &simple_mode_page);
 

@@ -95,6 +95,13 @@ static void test_wide_middle_word(void) {
 	assert(strncmp(str, "ab\nsupercalifragilistic\ncd ef", 30) == 0);
 }
 
+// A line exactly as wide as the room stays whole, whether more text follows it or it is the last one.
+static void test_exact_width_line_fits(void) {
+	char str[64] = "aaaa bbbbb cccc ddddd";
+	TextWrap_wrap(measure_10px, NULL, str, 100, 0);
+	assert(strcmp(str, "aaaa bbbbb\ncccc ddddd") == 0);
+}
+
 // True when every multi-byte UTF-8 sequence in s is complete (no orphan lead byte, no stray continuation).
 static int utf8_whole(const char* s) {
 	const unsigned char* p = (const unsigned char*)s;
@@ -173,6 +180,7 @@ int main(void) {
 	test_three_lines_keep_every_word();
 	test_unlimited_lines_lose_nothing();
 	test_wide_middle_word();
+	test_exact_width_line_fits();
 	test_truncate_keeps_whole_code_points();
 	test_truncate_bounded_by_out_size();
 	test_truncate_no_space_before_ellipsis();

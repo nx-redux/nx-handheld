@@ -40,10 +40,6 @@ static char* gametime_log_file(void) {
 sqlite3* play_activity_db_open(void) {
 	mkdir(GAMETIME_LOG_PATH, 0777);
 	char* log_file = gametime_log_file();
-	bool db_exists = exists(log_file);
-	if (!db_exists)
-		touch(log_file);
-
 	sqlite3* game_log_db = NULL;
 
 	if (sqlite3_open(log_file, &game_log_db) != SQLITE_OK) {
@@ -56,18 +52,15 @@ sqlite3* play_activity_db_open(void) {
 	// with SQLITE_BUSY and silently dropping the write
 	sqlite3_busy_timeout(game_log_db, 2000);
 
-	if (!db_exists) {
-		sqlite3_exec(game_log_db,
-					 "DROP TABLE IF EXISTS rom;"
-					 "CREATE TABLE rom(id INTEGER PRIMARY KEY, type TEXT, name TEXT, file_path TEXT, image_path TEXT, created_at INTEGER DEFAULT (strftime('%s', 'now')), updated_at INTEGER);"
-					 "CREATE UNIQUE INDEX rom_id_index ON rom(id);",
-					 NULL, NULL, NULL);
-		sqlite3_exec(game_log_db,
-					 "DROP TABLE IF EXISTS play_activity;"
-					 "CREATE TABLE play_activity(rom_id INTEGER, play_time INTEGER, created_at INTEGER DEFAULT (strftime('%s', 'now')), updated_at INTEGER);"
-					 "CREATE INDEX play_activity_rom_id_index ON play_activity(rom_id);",
-					 NULL, NULL, NULL);
-	}
+	// On every open: a file left empty by a power cut would never record again
+	sqlite3_exec(game_log_db,
+				 "CREATE TABLE IF NOT EXISTS rom(id INTEGER PRIMARY KEY, type TEXT, name TEXT, file_path TEXT, image_path TEXT, created_at INTEGER DEFAULT (strftime('%s', 'now')), updated_at INTEGER);"
+				 "CREATE UNIQUE INDEX IF NOT EXISTS rom_id_index ON rom(id);",
+				 NULL, NULL, NULL);
+	sqlite3_exec(game_log_db,
+				 "CREATE TABLE IF NOT EXISTS play_activity(rom_id INTEGER, play_time INTEGER, created_at INTEGER DEFAULT (strftime('%s', 'now')), updated_at INTEGER);"
+				 "CREATE INDEX IF NOT EXISTS play_activity_rom_id_index ON play_activity(rom_id);",
+				 NULL, NULL, NULL);
 
 	return game_log_db;
 }

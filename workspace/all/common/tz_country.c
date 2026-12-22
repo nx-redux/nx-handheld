@@ -33,11 +33,12 @@ bool TZ_zoneToCountry(const char* zone, const char* zone_tab_path, char* out, in
 	while (fgets(line, sizeof(line), f)) {
 		if (line[0] == '#')
 			continue;
-		char* cc = strtok(line, "\t");
+		char* save = NULL;
+		char* cc = strtok_r(line, "\t", &save);
 		if (!cc)
 			continue;
-		(void)strtok(NULL, "\t"); // coords
-		char* zn = strtok(NULL, "\t\n");
+		(void)strtok_r(NULL, "\t", &save); // coords
+		char* zn = strtok_r(NULL, "\t\n", &save);
 		if (!zn)
 			continue;
 		if (strcmp(zn, zone) == 0) {

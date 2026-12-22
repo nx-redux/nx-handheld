@@ -268,7 +268,10 @@ int extract_zip(const char* tmp_dirname, char** extensions) {
 				if (!ArchiveCache_hasExtension(sb.name, extensions))
 					continue;
 
-				snprintf(game.tmp_path, sizeof(game.tmp_path), "%s/%s", tmp_dirname, basename(entry_name));
+				const char* base = basename(entry_name);
+				if (prefixMatch("._", base))
+					continue; // macOS metadata (__MACOSX/._name.ext) carries the rom's extension
+				snprintf(game.tmp_path, sizeof(game.tmp_path), "%s/%s", tmp_dirname, base);
 
 				// Check if file already exists and has the correct size
 				struct stat st;
@@ -322,6 +325,7 @@ int extract_zip(const char* tmp_dirname, char** extensions) {
 					if (n < 0) {
 						LOG_error("zip_fread failed\n");
 						close(fd);
+						unlink(game.tmp_path);
 						zip_fclose(zf);
 						goto done;
 					}
@@ -329,12 +333,14 @@ int extract_zip(const char* tmp_dirname, char** extensions) {
 						// EOF before the header-declared size: corrupt archive
 						LOG_error("zip entry truncated: %s\n", sb.name);
 						close(fd);
+						unlink(game.tmp_path);
 						zip_fclose(zf);
 						goto done;
 					}
 					if (write(fd, buf, n) != n) {
 						LOG_error("write failed: %s\n", strerror(errno));
 						close(fd);
+						unlink(game.tmp_path);
 						zip_fclose(zf);
 						goto done;
 					}
@@ -406,10 +412,10 @@ int extract_7z(const char* tmp_dirname, char** extensions) {
 		struct dirent* entry;
 		char src[MAX_PATH];
 		while ((entry = readdir(dir))) {
-			if (entry->d_name[0] == '.')
+			if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
 				continue;
 			snprintf(src, sizeof(src), "%s/%s", staging, entry->d_name);
-			if (ok && !result) {
+			if (ok && !result && entry->d_name[0] != '.') {
 				if (ArchiveCache_hasExtension(entry->d_name, extensions)) {
 					snprintf(game.tmp_path, sizeof(game.tmp_path), "%s/%s", tmp_dirname, entry->d_name);
 					if (rename(src, game.tmp_path) == 0) {

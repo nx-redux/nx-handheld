@@ -35,11 +35,7 @@ int Config_parseBinds(const char* cfg, int count, int max, ButtonMapping* map, c
 			continue; // a shortcut, not a core button (Config_readShortcuts)
 		strncpy(button_id, tmp, sizeof(button_id) - 1);
 		button_id[sizeof(button_id) - 1] = '\0';
-		tmp2 = strchr(button_id, '\n');
-		if (!tmp2)
-			tmp2 = strchr(button_id, '\r');
-		if (tmp2)
-			*tmp2 = '\0';
+		button_id[strcspn(button_id, "\r\n")] = '\0';
 
 		int retro_id = -1;
 		int local_id = -1;

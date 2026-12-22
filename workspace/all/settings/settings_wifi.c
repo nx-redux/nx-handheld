@@ -186,6 +186,15 @@ static void wifi_action_connect(void) {
 			PAD_reset();
 			if (!password)
 				break; // cancelled
+			size_t len = strlen(password);
+			if (len < 8 || len > 63) { // the WPA passphrase limits
+				memset(password, 0, len);
+				free(password);
+				if (!UI_confirmModalHints(wifi_screen, "Incorrect password", "A Wi-Fi password has 8 to 63 characters.",
+										  (char*[]){"B", "BACK", "A", "RETRY", NULL}, NULL, false, true))
+					break;
+				continue;
+			}
 		}
 
 		int result = WIFI_CONNECT_ERROR;
@@ -241,7 +250,7 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 	opts->net_info = *info;
 	opts->page.title = opts->net_info.ssid;
 	opts->page.items = opts->items;
-	opts->page.is_list = 1;
+	opts->page.is_list = 0;
 	opts->page.dynamic_start = -1;
 
 	int idx = 0;
@@ -546,8 +555,8 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 
 			page->needs_layout = 1;
 			pthread_rwlock_unlock(&page->lock);
-		} else {
-			// Clear stale dynamic items when scan returns empty
+		} else if (count == 0) {
+			// Clear stale dynamic items when scan returns empty (a failed one keeps them)
 			pthread_rwlock_wrlock(&page->lock);
 			if (page->dynamic_start >= 0)
 				page->item_count = page->dynamic_start;

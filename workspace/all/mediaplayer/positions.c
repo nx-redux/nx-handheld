@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "positions.h"
 
@@ -27,13 +28,18 @@ static int entry_count = 0;
 static void save_to_disk(void) {
 	mkdir(POSITIONS_DIR, 0755);
 
-	FILE* f = fopen(POSITIONS_FILE, "w");
+	// Staged and renamed: a power cut or a full card must not lose the list
+	FILE* f = fopen(POSITIONS_FILE ".tmp", "w");
 	if (!f)
 		return;
 
 	for (int i = 0; i < entry_count; i++)
 		fprintf(f, "%d|%s\n", entries[i].sec, entries[i].path);
-	fclose(f);
+	int ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+	if (fclose(f) != 0)
+		ok = 0;
+	if (!ok || rename(POSITIONS_FILE ".tmp", POSITIONS_FILE) != 0)
+		unlink(POSITIONS_FILE ".tmp");
 }
 
 static int find_entry(const char* path) {

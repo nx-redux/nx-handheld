@@ -28,7 +28,7 @@ bool Cheatdb_installed(const CheatdbPaths* p);
 int Cheatdb_totalCount(const CheatdbPaths* p);
 bool Cheatdb_readDbVersion(const CheatdbPaths* p, char* out, size_t n);
 void Cheatdb_writeDbVersion(const CheatdbPaths* p, const char* lastmod);
-void Cheatdb_truncateManifest(const CheatdbPaths* p);
+// -1 when the files could not be written (a full card); a folder the archive doesn't have is not a failure.
 int Cheatdb_extractFolder(const CheatdbPaths* p, const char* folder, const char* destdir);
 // Writes the zip's entry names to p->list, which every Cheatdb_appendManifest
 // call reads. False when the zip can't be listed.

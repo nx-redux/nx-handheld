@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,11 +85,7 @@ int M3U_create(const char* name) {
 	char path[512];
 	snprintf(path, sizeof(path), "%s/%s.m3u", PLAYLISTS_DIR, name);
 
-	// Don't overwrite existing
-	if (access(path, F_OK) == 0)
-		return -1;
-
-	FILE* f = fopen(path, "w");
+	FILE* f = fopen(path, "wx"); // never over an existing one: EEXIST
 	if (!f)
 		return -1;
 
@@ -114,8 +111,10 @@ int M3U_rename(const char* m3u_path, const char* new_name) {
 		return 0;
 
 	// Don't overwrite an existing playlist
-	if (access(new_path, F_OK) == 0)
+	if (access(new_path, F_OK) == 0) {
+		errno = EEXIST;
 		return -1;
+	}
 
 	return rename(m3u_path, new_path);
 }
@@ -265,7 +264,7 @@ int M3U_removeTrack(const char* m3u_path, int index) {
 	}
 
 	// Rewrite atomically: write the new content to a temp file then rename()
-	// over the original, so a power loss (or failure mid-write) can't leave a
+	// over the original, so a power loss or a full card can't leave a
 	// truncated/empty playlist.
 	char tmp_path[600];
 	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", m3u_path);
@@ -287,13 +286,15 @@ int M3U_removeTrack(const char* m3u_path, int index) {
 			continue;
 		fputs(lines[i], f);
 	}
-	fclose(f);
+	bool ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+	if (fclose(f) != 0)
+		ok = false;
 
 	for (int i = 0; i < line_count; i++)
 		free(lines[i]);
 	free(lines);
 
-	if (rename(tmp_path, m3u_path) != 0) {
+	if (!ok || rename(tmp_path, m3u_path) != 0) {
 		unlink(tmp_path);
 		return -1;
 	}

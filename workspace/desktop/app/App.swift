@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Quit: stop every nextui and remove the instance dirs + shm.
     func applicationWillTerminate(_ notification: Notification) {
         for i in Instance.all { i.close() }
+        LaunchLoop.killStopping()
     }
 }
 

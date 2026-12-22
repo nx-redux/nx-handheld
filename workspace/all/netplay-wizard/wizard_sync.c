@@ -143,7 +143,7 @@ static void wiz_sync_error(const char* message) {
 	while (SDL_GetTicks() - start < WIZ_SYNC_ERROR_TIMEOUT_MS) {
 		GFX_startFrame();
 		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
+		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || app_quit)
 			break;
 		GFX_sync();
 	}

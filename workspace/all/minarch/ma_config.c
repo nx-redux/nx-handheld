@@ -939,7 +939,7 @@ static int Config_parseDefaultBinds(const char* cfg, int count) {
 							 Config_isShortcut);
 }
 void Config_init(void) {
-	if ((!config.default_cfg && !config.device_default_cfg) || config.initialized)
+	if (config.initialized)
 		return;
 
 	int count = Config_parseDefaultBinds(config.default_cfg, 0);

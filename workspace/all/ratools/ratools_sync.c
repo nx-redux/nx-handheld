@@ -142,6 +142,8 @@ void RATSync_run(SDL_Surface* screen) {
 		if (remaining > 0)
 			snprintf(line2, sizeof(line2), "%d unlock%s kept for next sync.",
 					 remaining, remaining == 1 ? "" : "s");
+		else if (stats.games_checked == 0)
+			snprintf(line2, sizeof(line2), "No games were refreshed.");
 		else
 			snprintf(line2, sizeof(line2), "%d of %d game%s refreshed before stopping.",
 					 stats.games_updated, stats.games_checked,

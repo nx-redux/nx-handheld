@@ -276,8 +276,9 @@ way to run `stop` there (e.g. relaunch the wizard on-device).
   23.1.3 over the tree, the host tests on arm64 Ubuntu (GCC + glibc like the
   device, so GCC's `-Wformat-truncation` and friends must stay clean: a path
   that does not fit is skipped, never cut short; display text is cut with
-  `%.*s`), the desktop build + `make -C workspace/desktop test` on macOS, and
-  `make build` for tg5040 and tg5050 (no cores).
+  `%.*s`), and `make build` for tg5040 and tg5050 (no cores). The desktop app is
+  not in CI: on a Mac, run `make -C workspace/desktop all` and `test` after
+  changing shared code, and `app-test` too after changing its Swift code.
 - tg5050 OSD overlay mount: `scripts/tests/test-osd-overlay-tg5050.sh`
   sed-extracts the mount block from the tg5050 `launch.sh` and runs it under
   busybox sh in a privileged alpine container (docker) against a FAT32 and

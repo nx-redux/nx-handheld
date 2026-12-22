@@ -50,13 +50,13 @@ enum {
 	ITEM_QUIT,
 };
 
-#define MENU_MAX_DISCS 9
+#define MENU_MAX_DISCS 64 // floppy sets run past 10 disks
 
 // TODO: I don't love how overloaded this has become
 static struct {
 	SDL_Surface* bitmap;
 	char* items[MENU_ITEM_COUNT];
-	char* disc_paths[MENU_MAX_DISCS]; // up to 9 paths, Arc the Lad Collection is 7 discs
+	char* disc_paths[MENU_MAX_DISCS];
 	char minui_dir[MAX_PATH];
 	char slot_path[MAX_PATH];
 	char base_path[MAX_PATH];
@@ -87,7 +87,10 @@ static bool menuDiscCb(const char* disc_path, int index, void* ctx) {
 	(void)ctx;
 	if (menu.total_discs >= MENU_MAX_DISCS)
 		return false;
-	menu.disc_paths[menu.total_discs] = strdup(disc_path);
+	char* path = strdup(disc_path);
+	if (!path)
+		return false;
+	menu.disc_paths[menu.total_discs] = path;
 	if (exactMatch((char*)disc_path, game.path))
 		menu.disc = menu.total_discs;
 	menu.total_discs += 1;
@@ -718,7 +721,7 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 				selected = filtered_count - 1;
 				start = MAX(0, filtered_count - max_visible);
 			} else {
-				start = selected;
+				start = MIN(selected, MAX(0, filtered_count - max_visible));
 			}
 			dirty = true;
 		} else if (PAD_justPressed(BTN_B)) {
@@ -1679,7 +1682,9 @@ void Menu_loadState(void) {
 		} else {
 			success = State_readWithUndo();
 		}
-		Rewind_on_state_change();
+		// after a failed load the game plays on from where it was, unless its disc changed
+		if (success || disc_changed)
+			Rewind_on_state_change();
 
 		// Show notification if enabled
 		if (CFG_getNotifyLoad()) {

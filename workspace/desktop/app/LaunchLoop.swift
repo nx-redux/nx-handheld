@@ -67,6 +67,8 @@ final class LaunchLoop: ObservableObject {
     private var generation = 0
     private var quickRuns = 0
     nonisolated(unsafe) private var liveChild: pid_t = 0
+    /// Process groups sent a SIGTERM by stop() whose SIGKILL is still due.
+    private static var stopping: Set<pid_t> = []
 
     /// Called at every child start (nextui, or a tool in its place), right after its
     /// input ring was emptied and before it runs: the window forgets held buttons, so the
@@ -232,12 +234,14 @@ final class LaunchLoop: ObservableObject {
             // the group can outlive the child (a background curl), so signal it even when
             // the child itself has already exited
             kill(-pid, SIGTERM)
+            LaunchLoop.stopping.insert(pid)
             if !c.exited {
                 dying.append(c)
                 kill(pid, SIGTERM)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 MainActor.assumeIsolated {
+                    LaunchLoop.stopping.remove(pid)
                     // (not a newer child that got the same pid, and so the same pgid)
                     guard self?.current?.pid != pid else { return }
                     if killpg(pid, 0) == 0 { killpg(pid, SIGKILL) }
@@ -247,6 +251,14 @@ final class LaunchLoop: ObservableObject {
             append("stopped \(c.label) (pid \(pid))")
         }
         state = .stopped
+    }
+
+    /// App quit: stop()'s delayed SIGKILL would never run, so give the stopped groups
+    /// 300 ms here and kill what is left.
+    static func killStopping() {
+        for _ in 0..<30 where stopping.contains(where: { killpg($0, 0) == 0 }) { usleep(10_000) }
+        for pid in stopping where killpg(pid, 0) == 0 { killpg(pid, SIGKILL) }
+        stopping.removeAll()
     }
 
     /// A line from the app itself (SD scripts, display notes) into this instance's log.

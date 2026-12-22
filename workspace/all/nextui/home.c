@@ -1460,6 +1460,7 @@ static void launchGame(Entry* e) {
 	resume.should_resume = CFG_getAResumes() && resume.can_resume;
 	MenuTabs_markHomeLaunch();
 	Entry_open(e);
+	resume.should_resume = false; // openRom consumed it; never left set when nothing launched
 }
 
 static void activate(bool* dirty) {
