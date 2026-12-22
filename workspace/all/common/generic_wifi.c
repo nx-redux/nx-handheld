@@ -274,8 +274,11 @@ int PLAT_wifiConnection(struct WIFI_connection* connection_info) {
 		return 0;
 	}
 
-	// We're connected, fill in the info
-	connection_info->valid = true;
+	// Filled apart and handed over whole: the caller's struct may be the one the status bar draws from, on another
+	// thread, and the commands below take long enough for it to draw a half-filled one as no Wi-Fi.
+	struct WIFI_connection info = {0};
+	connection_reset(&info);
+	info.valid = true;
 
 	// Parse SSID
 	wifilog("PLAT_wifiConnection: Parsing connection info...\n");
@@ -286,51 +289,48 @@ int PLAT_wifiConnection(struct WIFI_connection* connection_info) {
 		size_t len = end ? (size_t)(end - ssid_line) : strlen(ssid_line);
 		if (len >= SSID_MAX)
 			len = SSID_MAX - 1;
-		strncpy(connection_info->ssid, ssid_line, len);
-		connection_info->ssid[len] = '\0';
+		strncpy(info.ssid, ssid_line, len);
+		info.ssid[len] = '\0';
 	} else {
-		connection_info->ssid[0] = '\0';
+		info.ssid[0] = '\0';
 	}
 
 	// Parse frequency
 	char* freq_line = strstr(status, "\nfreq=");
 	if (freq_line) {
-		connection_info->freq = atoi(freq_line + 6);
+		info.freq = atoi(freq_line + 6);
 	} else {
-		connection_info->freq = -1;
+		info.freq = -1;
 	}
 
 	// Get IP address
-	wifi_get_ip(connection_info->ip, sizeof(connection_info->ip));
+	wifi_get_ip(info.ip, sizeof(info.ip));
 
 	// Get signal strength from iw
 	wifilog("PLAT_wifiConnection: Retrieving signal strength...\n");
-	connection_info->rssi = -1;
-	connection_info->link_speed = -1;
-	connection_info->noise = -1;
-
 	snprintf(cmd, sizeof(cmd), "iw dev %s link 2>/dev/null", WIFI_INTERFACE);
 	char link_info[1024];
 	if (wifi_run_cmd(cmd, link_info, sizeof(link_info)) == 0) {
 		// Parse signal: -XX dBm
 		char* signal = strstr(link_info, "signal:");
 		if (signal) {
-			connection_info->rssi = atoi(signal + 7);
+			info.rssi = atoi(signal + 7);
 		}
 		// Parse tx bitrate: XXX.X MBit/s
 		char* bitrate = strstr(link_info, "tx bitrate:");
 		if (bitrate) {
-			connection_info->link_speed = (int)atof(bitrate + 11);
+			info.link_speed = (int)atof(bitrate + 11);
 		}
 	} else {
 		wifilog("iw command is not supported.");
-		connection_info->rssi = -60;
+		info.rssi = -60;
 	}
 
-	wifilog("Connected AP: %s\n", connection_info->ssid);
-	wifilog("IP address: %s\n", connection_info->ip);
-	wifilog("Signal strength: %d dBm, Link speed: %d Mbps\n", connection_info->rssi, connection_info->link_speed);
+	wifilog("Connected AP: %s\n", info.ssid);
+	wifilog("IP address: %s\n", info.ip);
+	wifilog("Signal strength: %d dBm, Link speed: %d Mbps\n", info.rssi, info.link_speed);
 
+	*connection_info = info;
 	return 0;
 }
 

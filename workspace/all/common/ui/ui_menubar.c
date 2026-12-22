@@ -1,6 +1,7 @@
 #include "ui_menubar.h"
 #include "ui_draw.h"
 #include "api.h"
+#include "config.h"
 #include "defines.h"
 
 #include "ui_font.h"
@@ -10,6 +11,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 // The page title: UI_PAGE_TITLE_SP at the UI scale.
 TTF_Font* UI_pageTitleFont(void) {
@@ -223,15 +225,19 @@ SDL_Surface* UI_captureMenuBar(SDL_Surface* screen) {
 int UI_statusBarChanged(void) {
 	static int was_online = -1;
 	static int had_bt = -1;
+	static time_t shown_minute = 0;
 	int is_online = PWR_isOnline();
 	int has_bt = PLAT_btIsConnected();
+	time_t minute = CFG_getShowClock() ? time(NULL) / 60 : 0;
 	if (was_online == -1) {
 		was_online = is_online;
 		had_bt = has_bt;
+		shown_minute = minute;
 		return 0;
 	}
-	int changed = (was_online != is_online) || (had_bt != has_bt);
+	int changed = (was_online != is_online) || (had_bt != has_bt) || (shown_minute != minute);
 	was_online = is_online;
 	had_bt = has_bt;
+	shown_minute = minute;
 	return changed;
 }

@@ -772,7 +772,8 @@ void render_podcast_main_page(SDL_Surface* screen, MusicIndicatorType show_setti
 
 // Render the podcast management menu (opened from the context menu)
 void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
-						   int menu_selected, int subscription_count) {
+						   int menu_selected, int subscription_count,
+						   const char* toast_message, uint32_t toast_time) {
 	GFX_clear(screen);
 
 	char truncated[256];
@@ -797,6 +798,8 @@ void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
 
 	// Button hints
 	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "SELECT", NULL});
+
+	UI_renderToast(screen, toast_message, toast_time);
 }
 
 // Render Top Shows list

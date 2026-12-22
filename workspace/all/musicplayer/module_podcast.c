@@ -591,6 +591,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					break;
 				}
 			} else if (PAD_justPressed(BTN_B)) {
+				podcast_toast_message[0] = '\0';
+				UI_clearToast();
 				state = PODCAST_INTERNAL_MENU;
 				dirty = 1;
 			}
@@ -1045,7 +1047,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 											 podcast_toast_message, podcast_toast_time);
 					break;
 				case PODCAST_INTERNAL_MANAGE:
-					render_podcast_manage(screen, show_setting, podcast_manage_selected, Podcast_getSubscriptionCount());
+					render_podcast_manage(screen, show_setting, podcast_manage_selected, Podcast_getSubscriptionCount(),
+										  podcast_toast_message, podcast_toast_time);
 					break;
 				case PODCAST_INTERNAL_TOP_SHOWS:
 					render_podcast_top_shows(screen, show_setting, podcast_top_shows_selected, &podcast_top_shows_scroll,
