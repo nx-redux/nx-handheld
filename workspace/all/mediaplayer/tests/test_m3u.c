@@ -90,6 +90,24 @@ int main(void) {
 	free(ch);
 	ch = NULL;
 
+	// Only the first comma outside the attribute quotes starts the name; with
+	// unbalanced quotes, or a comma before the attributes, the last comma does.
+	write_file(path,
+			   "#EXTINF:-1 group-title=\"News, World\",Paris, France\n"
+			   "http://host/paris\n"
+			   "#EXTINF:-1 group-title=\"News,Rome\n"
+			   "http://host/rome\n"
+			   "#EXTINF:-1,tvg-id=\"x\" group-title=\"News\",Oslo\n"
+			   "http://host/oslo\n");
+	n = M3U_parseFile(path, &ch, NULL);
+	assert(n == 3);
+	assert(strcmp(ch[0].name, "Paris, France") == 0);
+	assert(strcmp(ch[0].category, "News, World") == 0);
+	assert(strcmp(ch[1].name, "Rome") == 0);
+	assert(strcmp(ch[2].name, "Oslo") == 0);
+	free(ch);
+	ch = NULL;
+
 	// An #EXTINF line longer than the parser's line buffer (2048) is consumed
 	// as one line: its tail must not be read back as the channel URL, and the
 	// real URL that follows still pairs with it. Count stays exact.

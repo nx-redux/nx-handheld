@@ -25,11 +25,21 @@ static int extinf_attr(const char* line, const char* attr, char* out, int out_sz
 	return 1;
 }
 
-// Display name = text after the last comma on the #EXTINF line, with the
-// surrounding whitespace dropped (a leading space would otherwise sort the
-// channel to the top of the list as its own first-letter group).
+// Display name = text after the first comma outside the quoted attributes of
+// the #EXTINF line (the name itself may hold commas), with the surrounding
+// whitespace dropped (a leading space would otherwise sort the channel to the
+// top of the list as its own first-letter group).
 static void extinf_name(const char* line, char* out, int out_sz) {
-	const char* comma = strrchr(line, ',');
+	const char* comma = NULL;
+	bool quoted = false;
+	for (const char* p = line; *p && !comma; p++) {
+		if (*p == '"')
+			quoted = !quoted;
+		else if (*p == ',' && !quoted)
+			comma = p;
+	}
+	if (!comma || strstr(comma, "=\"")) // unbalanced quotes, or a comma before the attributes
+		comma = strrchr(line, ',');
 	const char* name = comma ? comma + 1 : line;
 	while (*name == ' ' || *name == '\t')
 		name++;

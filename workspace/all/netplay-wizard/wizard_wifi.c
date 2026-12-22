@@ -118,7 +118,7 @@ static void wiz_render_empty(const char* title, const char* message) {
 	v->ctx = NULL;
 	v->list_id = NULL;
 	v->empty_title = NULL;
-	v->hint_pairs = (char*[]){"B", "BACK", "A", "SELECT", NULL};
+	v->hint_pairs = (char*[]){"B", "BACK", NULL};
 	UI_listViewRender(v, wiz_screen);
 	UI_renderCenteredMessage(wiz_screen, message);
 	GFX_flip(wiz_screen);
@@ -531,6 +531,7 @@ int wiz_hotspot_join(WizSession* s) {
 	uint32_t last_scan = 0;
 	uint32_t start_time = SDL_GetTicks();
 	char selected_ssid[WIFI_DIRECT_SSID_MAX] = {0};
+	wiz_pick_view.selected = 0; // the view is shared with the WiFi picker
 
 	while (!selected_ssid[0]) {
 		uint32_t now = SDL_GetTicks();

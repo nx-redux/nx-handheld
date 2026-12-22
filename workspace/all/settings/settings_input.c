@@ -123,7 +123,7 @@ static int cal_open_serial(const char* path) {
 	tio.c_iflag = 0;
 	tio.c_oflag = 0;
 	tio.c_lflag = 0;
-	tio.c_cc[VMIN] = 1;
+	tio.c_cc[VMIN] = 0; // a stick that sends nothing must time out, not block the screen
 	tio.c_cc[VTIME] = 1;
 	tcsetattr(fd, TCSANOW, &tio);
 	tcflush(fd, TCIFLUSH);

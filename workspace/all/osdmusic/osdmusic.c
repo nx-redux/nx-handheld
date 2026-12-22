@@ -318,8 +318,12 @@ static void draw_text_centered(SDL_Surface* dst, TTF_Font* font, const char* tex
 		return;
 	char clipped[128];
 	snprintf(clipped, sizeof(clipped), "%s", text);
-	while (text_width(font, clipped) > max_w && strlen(clipped) > 4)
-		strcpy(clipped + strlen(clipped) - 4, "...");
+	while (text_width(font, clipped) > max_w && strlen(clipped) > 4) {
+		size_t cut = strlen(clipped) - 4;
+		while (cut > 0 && ((unsigned char)clipped[cut] & 0xC0) == 0x80)
+			cut--; // never half a UTF-8 character
+		strcpy(clipped + cut, "...");
+	}
 	SDL_Surface* s = TTF_RenderUTF8_Blended(font, clipped, color);
 	if (!s)
 		return;

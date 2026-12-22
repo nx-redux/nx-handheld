@@ -12,6 +12,7 @@
 #include "api.h"
 #include "utils.h"
 #include "tz_country.h"
+#include "ui_image.h"
 #include "parson/parson.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -277,9 +278,12 @@ static SDL_Surface* fetch_art(const char* artist, const char* title) {
 	if (rw) {
 		art = IMG_Load_RW(rw, 1);
 		if (art) {
-			// Save to disk cache for future use (capped, oldest covers go first)
-			save_album_art_to_cache(cache_path, image_buf, image_bytes);
-			DiskCache_trim(ALBUMART_CACHE_DIR, ALBUMART_CACHE_MAX_FILES, ALBUMART_CACHE_MAX_BYTES);
+			// Save to disk cache for future use (capped, oldest covers go first).
+			// A download cut short still decodes, half grey: shown, not kept.
+			if (UI_imageDataComplete(image_buf, image_bytes)) {
+				save_album_art_to_cache(cache_path, image_buf, image_bytes);
+				DiskCache_trim(ALBUMART_CACHE_DIR, ALBUMART_CACHE_MAX_FILES, ALBUMART_CACHE_MAX_BYTES);
+			}
 		} else {
 			LOG_error("Failed to load album art image: %s\n", IMG_GetError());
 		}

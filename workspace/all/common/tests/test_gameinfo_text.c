@@ -28,8 +28,8 @@ static void when_counts_24h_spans(void) {
 	assert(strcmp(when(30, 0), "Last month") == 0);
 	assert(strcmp(when(59, 0), "Last month") == 0);
 	assert(strcmp(when(60, 0), "2 months ago") == 0);
-	assert(strcmp(when(364, 0), "12 months ago") == 0);
-	assert(strcmp(when(365, 0), "Last year") == 0);
+	assert(strcmp(when(359, 0), "11 months ago") == 0);
+	assert(strcmp(when(360, 0), "Last year") == 0);
 	assert(strcmp(when(730, 0), "2 years ago") == 0);
 	GameInfo_whenText(NOW, NOW + DAY, buf, sizeof(buf)); // clock went backwards
 	assert(strcmp(buf, "Today") == 0);

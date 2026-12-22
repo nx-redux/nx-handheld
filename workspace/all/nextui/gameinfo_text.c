@@ -27,7 +27,7 @@ void GameInfo_whenText(time_t now, time_t then, char* out, size_t size) {
 		snprintf(out, size, "%ld weeks ago", d / 7);
 	else if (d < 60)
 		snprintf(out, size, "Last month");
-	else if (d < 365)
+	else if (d < 360) // 12 months of 30 days
 		snprintf(out, size, "%ld months ago", d / 30);
 	else if (d < 730)
 		snprintf(out, size, "Last year");

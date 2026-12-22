@@ -156,6 +156,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 	}
 
 	int save_changes = 0;
+	bool edited = false;
 	int select_cursor = 0;
 	int show_24hour = CFG_getClock24H();
 
@@ -182,6 +183,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 
 		if (PAD_justRepeated(BTN_UP)) {
 			dirty = true;
+			edited = true;
 			switch (select_cursor) {
 			case CURSOR_YEAR:
 				year_selected++;
@@ -209,6 +211,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 			}
 		} else if (PAD_justRepeated(BTN_DOWN)) {
 			dirty = true;
+			edited = true;
 			switch (select_cursor) {
 			case CURSOR_YEAR:
 				year_selected--;
@@ -330,6 +333,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 
 	SDL_FreeSurface(clock_digits);
 
-	if (save_changes)
+	// The shown time stands still: writing it back unchanged would turn the clock back
+	if (save_changes && edited)
 		PLAT_setDateTime(year_selected, month_selected, day_selected, hour_selected, minute_selected, seconds_selected);
 }

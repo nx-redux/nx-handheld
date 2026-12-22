@@ -4,14 +4,14 @@
 
 int Option_getValueIndex(Option* item, const char* value) {
 	if (!value || !item || !item->values)
-		return 0;
+		return -1;
 	int i = 0;
 	while (item->values[i]) {
 		if (!strcmp(item->values[i], value))
 			return i;
 		i++;
 	}
-	return 0;
+	return -1;
 }
 
 int Option_valueCount(const Option* item) {

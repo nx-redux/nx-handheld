@@ -4,7 +4,7 @@
 
 // Option helpers with no SDL or globals, host-tested by tests/test_option_list.c.
 
-// The index of value in item->values; 0 when it is not there (or NULL).
+// The index of value in item->values; -1 when it is not there (or NULL).
 int Option_getValueIndex(Option* item, const char* value);
 
 // How many values the option has (its values array is NULL-terminated).

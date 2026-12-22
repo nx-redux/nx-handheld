@@ -51,8 +51,9 @@ const char* updater_find_zip_asset_url(const char* json, const char* asset_suffi
 									   char* digest_out, size_t digest_size);
 
 /**
- * Copy the first paragraph of a JSON-escaped release body (literal "\n"
- * sequences) into out: single line breaks become spaces, "\n\n" or
+ * Copy the first paragraph of a release body into out. body points at the
+ * raw JSON string contents, just past the opening quote; the closing quote
+ * ends it. Escapes are decoded, single line breaks become spaces, "\n\n" or
  * "\n\r\n" ends the paragraph, '#' heading markers are dropped and
  * trailing whitespace is trimmed.
  */

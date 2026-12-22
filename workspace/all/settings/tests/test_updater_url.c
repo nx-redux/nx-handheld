@@ -177,6 +177,10 @@ int main(void) {
 	updater_extract_first_paragraph("Fixes ### for #1   \\n", notes, sizeof(notes));
 	assert(strcmp(notes, "Fixes for 1") == 0);
 
+	// Escapes are decoded, and only an unescaped quote ends the body.
+	updater_extract_first_paragraph("Fix the \\\"Save\\\" bug \\u003e a\\\\b \\u00e9\",\"next\":1", notes, sizeof(notes));
+	assert(strcmp(notes, "Fix the \"Save\" bug > a\\b \\u00e9") == 0);
+
 	// Output is cut to out_size.
 	updater_extract_first_paragraph("abcdefghij", notes, 5);
 	assert(strcmp(notes, "abcd") == 0);

@@ -204,6 +204,17 @@ int main(void) {
 	CFG_init(NULL, NULL);
 	CHECK(CFG_getTitleCount(), "titleCount=1: the place shown");
 
+	// a file saved with CRLF line ends: string values carry no '\r', read or written back
+	write_settings("fn1Tool=/Tools/A.pak\r\nraUsername=player\r\n");
+	CFG_init(NULL, NULL);
+	CHECK(strcmp(CFG_getFn1Tool(), "/Tools/A.pak") == 0 && strcmp(CFG_getRAUsername(), "player") == 0,
+		  "CRLF file: string values read without the CR");
+	CFG_setShowClock(false);
+	CFG_setShowClock(true);
+	merged = slurp();
+	CHECK(strstr(merged, "fn1Tool=/Tools/A.pak\n") && strstr(merged, "raUsername=player\n"),
+		  "CRLF file: string values written without the CR");
+
 	// an empty file: every new setting on but the place
 	write_settings("");
 	CFG_init(NULL, NULL);

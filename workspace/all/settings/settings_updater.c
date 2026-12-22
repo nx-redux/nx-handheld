@@ -464,10 +464,14 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 			updater_find_zip_asset_url(data, get_asset_suffix(), api.download_url,
 									   sizeof(api.download_url),
 									   api.expected_sha256, sizeof(api.expected_sha256))) {
-			char body[4096] = "";
-			json_extract_string(data, "body", body, sizeof(body));
-			updater_extract_first_paragraph(body, api.release_notes,
-											sizeof(api.release_notes));
+			const char* body = strstr(data, "\"body\":");
+			if (body) {
+				body += strlen("\"body\":");
+				body += strspn(body, " ");
+				if (*body == '"') // null without notes
+					updater_extract_first_paragraph(body + 1, api.release_notes,
+													sizeof(api.release_notes));
+			}
 			*release = api;
 			free(data);
 			return 1;

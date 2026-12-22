@@ -1063,9 +1063,11 @@ static int stream_decoder_seek(StreamDecoder* sd, int64_t frame) {
 		break;
 	case AUDIO_FORMAT_M4A: {
 		M4ADecoder* m4a = (M4ADecoder*)sd->decoder;
-		// Convert PCM frame to AAC sample index
-		// Each AAC frame typically produces 1024 PCM samples
-		unsigned target_sample = (unsigned)(frame / 1024);
+		// Convert PCM frame to AAC sample index by share of the track: an AAC
+		// frame is 1024 PCM frames, or 2048 for HE-AAC
+		unsigned target_sample = sd->total_frames > 0
+									 ? (unsigned)(frame * m4a->sample_count / sd->total_frames)
+									 : 0;
 		if (target_sample >= m4a->sample_count) {
 			target_sample = m4a->sample_count > 0 ? m4a->sample_count - 1 : 0;
 		}
@@ -1394,16 +1396,17 @@ static void* stream_thread_func(void* arg) {
 		// Consume a seek request under the same mutex used by Player_seek.
 		if (stream_seeking) {
 			stream_decoder_seek(&player.stream_decoder, seek_target_frame);
+			// Before the ring is emptied: the audio callback ends the track on
+			// EOF with an empty ring
+			pthread_mutex_lock(&player.mutex);
+			player.stream_eof = false;
+			pthread_mutex_unlock(&player.mutex);
 			circular_buffer_clear(&player.stream_buffer);
 			if (player.resampler) {
 				src_reset((SRC_STATE*)player.resampler);
 			}
 			// Clear resampler leftover buffer to avoid playing stale samples
 			player.resample_leftover_count = 0;
-			// Reset EOF flag on seek
-			pthread_mutex_lock(&player.mutex);
-			player.stream_eof = false;
-			pthread_mutex_unlock(&player.mutex);
 		}
 
 		// Check if buffer needs more data (< 50% full)

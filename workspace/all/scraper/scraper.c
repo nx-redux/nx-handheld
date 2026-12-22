@@ -615,7 +615,9 @@ static const char* scrapeStatusText(ScrapeStatus status) {
 }
 
 static const char* romStatusLabel(ROMEntry* rom) {
-	if (rom->has_artwork) {
+	ScrapeStatus status;
+	bool queued = getROMQueueStatus(rom->path, &status);
+	if (rom->has_artwork && (!queued || ScrapeQueue_isTerminal(status))) {
 		// Complete only when both stored images are present; otherwise name the missing one, so it is clear
 		// what a re-scrape would add.
 		if (rom->has_screenshot && rom->has_boxart)
@@ -624,8 +626,7 @@ static const char* romStatusLabel(ROMEntry* rom) {
 			return "No screenshot";
 		return "No box art";
 	}
-	ScrapeStatus status;
-	return getROMQueueStatus(rom->path, &status) ? scrapeStatusText(status) : NULL;
+	return queued ? scrapeStatusText(status) : NULL;
 }
 
 // ============================================

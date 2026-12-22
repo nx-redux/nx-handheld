@@ -2249,6 +2249,7 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 		!PAD_isPressed(BTN_L2) && !PAD_isPressed(BTN_R2)) {
 		resume.should_resume = true;
 		Entry_open(entry);
+		resume.should_resume = false; // as openSelected: never left set when nothing launched
 		*dirty = true;
 	}
 	// Y launches netplay-capable ROMs with netplay (works at root for

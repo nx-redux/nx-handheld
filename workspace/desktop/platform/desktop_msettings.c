@@ -62,7 +62,7 @@ typedef struct {
 		.fn_contrast = SETTINGS_DEFAULT_FN_NO_CHANGE,     \
 		.fn_saturation = SETTINGS_DEFAULT_FN_NO_CHANGE,   \
 		.fn_exposure = SETTINGS_DEFAULT_FN_NO_CHANGE,     \
-		.fn_volume = SETTINGS_DEFAULT_FN_NO_CHANGE,       \
+		.fn_volume = 0, /* silent, as on the device */    \
 	}
 
 static const DesktopSettings defaults = DESKTOP_DEFAULTS;

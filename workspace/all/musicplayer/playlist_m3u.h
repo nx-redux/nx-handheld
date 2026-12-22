@@ -22,14 +22,16 @@ void M3U_init(void);
 // Scan playlists directory, fill out array. Returns count.
 int M3U_listPlaylists(PlaylistInfo* out, int max);
 
-// Create an empty .m3u file with the given name. Returns 0 on success.
+// Create an empty .m3u file with the given name. Returns 0 on success; else -1,
+// with errno EEXIST when the name is taken.
 int M3U_create(const char* name);
 
 // Delete a playlist file. Returns 0 on success.
 int M3U_delete(const char* m3u_path);
 
 // Rename a playlist file to "<new_name>.m3u" in PLAYLISTS_DIR.
-// Refuses to overwrite an existing playlist. Returns 0 on success.
+// Refuses to overwrite an existing playlist. Returns 0 on success; else -1,
+// with errno EEXIST when the name is taken.
 int M3U_rename(const char* m3u_path, const char* new_name);
 
 // Append a track to an .m3u file. Returns 0 on success.

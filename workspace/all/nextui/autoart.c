@@ -422,6 +422,15 @@ void AutoArt_queue(uint32_t now_ms, const AutoArtTarget* targets, int count) {
 	dispatchNext(now_ms);
 }
 
+// The worker died or its pipe broke: the request it was on counts as tried, or a ROM that crashes it would be sent
+// again on every return to the game.
+static void workerLost(uint32_t now_ms) {
+	if (in_flight)
+		AutoArtTried_mark(&tried, flight_target.rom_path, flight_mask);
+	AutoArt_stop();
+	backoff_until = now_ms + AUTOART_RETRY_BACKOFF_MS;
+}
+
 bool AutoArt_poll(uint32_t now_ms) {
 	bool any_landed = false;
 
@@ -466,15 +475,12 @@ bool AutoArt_poll(uint32_t now_ms) {
 				read_len = leftover;
 				read_buf[read_len] = '\0';
 			} else if (r == 0) {
-				// Worker exited unexpectedly
-				AutoArt_stop();
-				backoff_until = now_ms + AUTOART_RETRY_BACKOFF_MS;
+				workerLost(now_ms);
 				break;
 			} else {
 				if (errno == EAGAIN || errno == EWOULDBLOCK)
 					break;
-				AutoArt_stop();
-				backoff_until = now_ms + AUTOART_RETRY_BACKOFF_MS;
+				workerLost(now_ms);
 				break;
 			}
 		}

@@ -333,8 +333,7 @@ void NET_generateHotspotSSID(char* ssid_out, size_t ssid_size, const NET_Hotspot
 void NET_initBroadcastTimer(NET_BroadcastTimer* timer, int interval_us) {
 	if (!timer)
 		return;
-	timer->last_broadcast.tv_sec = 0;
-	timer->last_broadcast.tv_usec = 0;
+	timer->last_broadcast_ms = 0;
 	timer->interval_us = interval_us;
 }
 
@@ -342,14 +341,9 @@ bool NET_shouldBroadcast(NET_BroadcastTimer* timer) {
 	if (!timer)
 		return false;
 
-	struct timeval now;
-	gettimeofday(&now, NULL);
-
-	long elapsed_us = (now.tv_sec - timer->last_broadcast.tv_sec) * 1000000 +
-					  (now.tv_usec - timer->last_broadcast.tv_usec);
-
-	if (elapsed_us >= timer->interval_us) {
-		timer->last_broadcast = now;
+	long long now = net_now_ms();
+	if ((now - timer->last_broadcast_ms) * 1000 >= timer->interval_us) {
+		timer->last_broadcast_ms = now;
 		return true;
 	}
 

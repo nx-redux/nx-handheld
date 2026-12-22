@@ -1023,7 +1023,7 @@ static void setAmbientLight(LightSettings* light, uint32_t color) {
 }
 
 void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size_t pitch, int mode) {
-	if (mode == 0)
+	if (mode == 0 || MAX_LIGHTS < 4) // the desktop has no lights
 		return;
 
 	uint32_t dominant_color = GFX_extract_average_color(data, width, height, pitch);
@@ -2009,48 +2009,36 @@ void GFX_blitMessage(TTF_Font* font, char* msg, SDL_Surface* dst, SDL_Rect* dst_
 	if (dst_rect->w <= 0 || dst_rect->h <= 0)
 		return;
 
-	SDL_Surface* text;
 #define TEXT_BOX_MAX_ROWS 16
-	char* rows[TEXT_BOX_MAX_ROWS];
+	SDL_Surface* rows[TEXT_BOX_MAX_ROWS];
+	int row_h[TEXT_BOX_MAX_ROWS];
 	int row_count = 0;
+	int line_height = TTF_FontHeight(font);
+	int rendered_height = 0;
 
-	char* tmp;
-	rows[row_count++] = msg;
-	while ((tmp = strchr(rows[row_count - 1], '\n')) != NULL) {
-		if (row_count + 1 >= TEXT_BOX_MAX_ROWS)
-			return; // TODO: bail
-		rows[row_count++] = tmp + 1;
+	// a row too wide for the box is wrapped inside its surface, so its height is only known once rendered
+	const char* next = msg;
+	while (next && row_count < TEXT_BOX_MAX_ROWS) {
+		size_t len = strcspn(next, "\n");
+		char line[256];
+		size_t kept = MIN(len, sizeof(line) - 1);
+		memcpy(line, next, kept);
+		line[kept] = '\0';
+		next = next[len] ? next + len + 1 : NULL;
+
+		SDL_Surface* text = GFX_renderTextWrapped(font, line, COLOR_WHITE, dst_rect->w);
+		rows[row_count] = text;
+		row_h[row_count] = text ? MAX(line_height, text->h) : line_height;
+		rendered_height += row_h[row_count++];
 	}
 
-	int line_height = TTF_FontHeight(font);
-	int rendered_height = line_height * row_count;
-	int y = dst_rect->y;
-	y += (dst_rect->h - rendered_height) / 2;
-
-	char line[256];
+	int y = dst_rect->y + (dst_rect->h - rendered_height) / 2;
 	for (int i = 0; i < row_count; i++) {
-		int len;
-		if (i + 1 < row_count)
-			len = rows[i + 1] - rows[i] - 1;
-		else
-			len = strlen(rows[i]);
-		if (len < 0)
-			len = 0;
-		if (len > (int)sizeof(line) - 1) // clamp: a single line may exceed the buffer
-			len = sizeof(line) - 1;
-		memcpy(line, rows[i], len);
-		line[len] = '\0';
-
-		if (len) {
-			text = GFX_renderTextWrapped(font, line, COLOR_WHITE, dst_rect->w);
-			if (text) {
-				int x = dst_rect->x;
-				x += (dst_rect->w - text->w) / 2;
-				SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){x, y});
-				SDL_FreeSurface(text);
-			}
+		if (rows[i]) {
+			SDL_BlitSurface(rows[i], NULL, dst, &(SDL_Rect){dst_rect->x + (dst_rect->w - rows[i]->w) / 2, y});
+			SDL_FreeSurface(rows[i]);
 		}
-		y += line_height;
+		y += row_h[i];
 	}
 }
 
@@ -3803,15 +3791,15 @@ void VIB_previewStrength(void) {
 
 void VIB_triplePulse(int strength, int duration_ms, int gap_ms) {
 	VIB_setStrength(0);
-	VIB_singlePulse(VIB_scaleStrength(strength), duration_ms);
+	VIB_singlePulse(strength, duration_ms);
 	usleep(gap_ms * 1000);
 	VIB_setStrength(0);
 	usleep(gap_ms * 1000);
-	VIB_singlePulse(VIB_scaleStrength(strength), duration_ms);
+	VIB_singlePulse(strength, duration_ms);
 	usleep(gap_ms * 1000);
 	VIB_setStrength(0);
 	usleep(gap_ms * 1000);
-	VIB_singlePulse(VIB_scaleStrength(strength), duration_ms);
+	VIB_singlePulse(strength, duration_ms);
 	usleep(gap_ms * 1000);
 	VIB_setStrength(0);
 }

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 // One folder per console, the one minarch reads for every core of it (MGBA
@@ -122,23 +123,19 @@ void Cheatdb_writeDbVersion(const CheatdbPaths* p, const char* lastmod) {
 	}
 }
 
-void Cheatdb_truncateManifest(const CheatdbPaths* p) {
-	mkdir(p->state_dir, 0755);
-	FILE* f = fopen(p->manifest, "w");
-	if (f)
-		fclose(f);
-}
-
 // Extract a folder's *.cht FLAT into destdir via 7zzs (or unzip fallback).
 int Cheatdb_extractFolder(const CheatdbPaths* p, const char* folder, const char* destdir) {
 	mkdir(destdir, 0755);
 	char cmd[2048];
-	if (strstr(p->unzip, "7zzs"))
+	bool sevenzip = strstr(p->unzip, "7zzs") != NULL;
+	if (sevenzip)
 		snprintf(cmd, sizeof(cmd), "'%s' e -y -o'%s' '%s' '%s/*.cht' >/dev/null 2>&1", p->unzip, destdir, p->zip, folder);
 	else
 		snprintf(cmd, sizeof(cmd), "'%s' -j -o -q '%s' '%s/*.cht' -d '%s' >/dev/null 2>&1", p->unzip, p->zip, folder, destdir);
-	system(cmd);
-	return 0; // missing folder is not fatal
+	int status = system(cmd);
+	int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	// 1 is a warning in both tools. A folder the archive doesn't have is no failure: 0 from 7zzs, 11 from unzip.
+	return code == 0 || code == 1 || (!sevenzip && code == 11) ? 0 : -1;
 }
 
 bool Cheatdb_listArchive(const CheatdbPaths* p) {
@@ -180,6 +177,8 @@ int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char
 }
 
 void Cheatdb_removeAll(const CheatdbPaths* p) {
+	// First: if this is cut short, the update check offers the download again.
+	remove(p->dbver);
 	FILE* f = fopen(p->manifest, "r");
 	if (f) {
 		char line[600];
@@ -217,7 +216,6 @@ void Cheatdb_removeAll(const CheatdbPaths* p) {
 			rmdir(dirs[i]); // fails (kept) if non-empty
 	}
 	remove(p->manifest);
-	remove(p->dbver);
 }
 
 // wget TLS flags: verify against ca_bundle when given (--check-certificate=on

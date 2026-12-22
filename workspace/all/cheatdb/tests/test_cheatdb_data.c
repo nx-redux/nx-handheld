@@ -33,10 +33,11 @@ int main(void) {
 			 p.state_dir, p.zip);
 	CHECK(system(mkfix) == 0, "fixture zip extended");
 	CHECK(Cheatdb_listArchive(&p), "archive listed");
-	Cheatdb_truncateManifest(&p);
 	char dest[600];
 	snprintf(dest, sizeof(dest), "%s/GBA", p.cheats_dir);
-	Cheatdb_extractFolder(&p, "Nintendo - Game Boy Advance", dest);
+	CHECK(Cheatdb_extractFolder(&p, "Nintendo - Game Boy Advance", dest) == 0, "folder extracted");
+	CHECK(Cheatdb_extractFolder(&p, "No Such Folder", dest) == 0, "folder missing from the archive: not a failure");
+	CHECK(Cheatdb_extractFolder(&p, "Nintendo - Game Boy", p.zip) == -1, "destination is a file: failure");
 	Cheatdb_appendManifest(&p, "Nintendo - Game Boy Advance", dest);
 	snprintf(dest, sizeof(dest), "%s/MD", p.cheats_dir);
 	Cheatdb_extractFolder(&p, "Sega - Mega Drive - Genesis", dest);
@@ -58,7 +59,7 @@ int main(void) {
 	// (Game Boy Color) and other files stay out.
 	snprintf(dest, sizeof(dest), "%s/GB", p.cheats_dir);
 	Cheatdb_extractFolder(&p, "Nintendo - Game Boy", dest);
-	Cheatdb_truncateManifest(&p);
+	remove(p.manifest);
 	Cheatdb_appendManifest(&p, "Nintendo - Game Boy", dest);
 	CHECK(Cheatdb_totalCount(&p) == 2, "only the folder's own .cht files are listed");
 	FILE* mf = fopen(p.manifest, "r");

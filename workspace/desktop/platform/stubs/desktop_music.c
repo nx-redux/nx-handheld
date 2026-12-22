@@ -99,9 +99,12 @@ int DesktopMusic_startOwner(void) {
 		return 0;
 	if (state == OWNER_DONE)
 		return -1;
-	if (pthread_create(&owner_thread, NULL, owner_main, NULL) != 0)
-		return -1;
+	// before the thread exists: an owner that exits at once stores DONE itself
 	atomic_store(&owner_state, OWNER_RUNNING);
+	if (pthread_create(&owner_thread, NULL, owner_main, NULL) != 0) {
+		atomic_store(&owner_state, OWNER_NONE);
+		return -1;
+	}
 	atexit(stop_at_exit);
 	return 0;
 }

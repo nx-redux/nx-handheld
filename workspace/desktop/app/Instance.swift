@@ -219,12 +219,12 @@ final class Instance: ObservableObject {
     }
 
     func prepareSD(then done: (@MainActor (Bool) -> Void)? = nil) {
-        guard let repo = repoRoot else { loop.note("Prepare SD card: no repo_root in \(Instance.resources.path)"); return }
+        guard let repo = repoRoot else { loop.note("Prepare SD card: no repo_root in \(Instance.resources.path)"); done?(false); return }
         runScript("Prepare SD card", "sdcard.sh", [sdFolder.path, device.platform, repo], then: done)
     }
 
     func importCard(from source: URL, then done: (@MainActor (Bool) -> Void)? = nil) {
-        guard let repo = repoRoot else { loop.note("Import from card: no repo_root in \(Instance.resources.path)"); return }
+        guard let repo = repoRoot else { loop.note("Import from card: no repo_root in \(Instance.resources.path)"); done?(false); return }
         runScript("Import from card", "import-card.sh", [source.path, sdFolder.path, device.platform, repo], then: done)
     }
 
@@ -272,7 +272,7 @@ final class Instance: ObservableObject {
     /// window close stops rsync/cp too, not just bash); output goes line by line into
     /// the log.
     private func runScript(_ title: String, _ script: String, _ args: [String], then done: (@MainActor (Bool) -> Void)?) {
-        guard scriptRunning == nil else { return }
+        guard scriptRunning == nil else { done?(false); return }
         let path = Instance.resources.appendingPathComponent(script).path
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"

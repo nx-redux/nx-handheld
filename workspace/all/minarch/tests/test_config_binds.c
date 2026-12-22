@@ -88,6 +88,12 @@ int main(void) {
 	CHECK(n == 4 && find(map, n, "e") == -1, "base over max: fifth bind dropped");
 	clear(map, n);
 
+	// CRLF line endings
+	n = Config_parseBinds("bind Up = UP\r\nbind Fire = A:B\r\n", 0, 4, map, labels, is_shortcut);
+	CHECK(n == 2 && map[0].local == 0 && map[0].retro == 4, "CRLF: Up = UP");
+	CHECK(map[1].local == 4 && map[1].retro == 0, "CRLF: Fire = A:B");
+	clear(map, n);
+
 	// shortcuts are not core buttons
 	n = Config_parseBinds("bind Save State = MENU\nbind Up = UP\n", 0, 4, map, labels, is_shortcut);
 	CHECK(n == 1 && find(map, n, "Save State") == -1, "shortcut bind skipped");

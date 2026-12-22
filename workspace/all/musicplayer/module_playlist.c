@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +78,7 @@ static void create_playlist(void) {
 			show_toast("Playlist created");
 			refresh_playlists();
 		} else {
-			show_toast("Already exists");
+			show_toast(errno == EEXIST ? "Already exists" : "Invalid name");
 		}
 	}
 	free(name);
@@ -111,7 +112,7 @@ static void rename_playlist(int idx) {
 				}
 			}
 		} else {
-			show_toast("Already exists");
+			show_toast(errno == EEXIST ? "Already exists" : "Invalid name");
 		}
 	}
 	free(name);

@@ -141,7 +141,16 @@ func runLaunchLoopTests(buildDir: String, scratch: String) {
         // relaunch = stop + launch with the last parameters
         loop.relaunch()
         check(loop.state == .running && loop.childPID != pid, "relaunch starts a new child")
+
+        // app quit: the SIGKILL can't wait for the run loop
+        _ = waitUntil(3) { loop.log.filter { $0.contains("hanging") }.count >= 2 }
+        let pid2 = loop.childPID
         loop.stop()
+        let t1 = Date()
+        LaunchLoop.killStopping()
+        let killTime = Date().timeIntervalSince(t1)
+        _ = waitUntil(0.4) { kill(pid2, 0) != 0 }
+        check(pid2 > 0 && kill(pid2, 0) != 0 && killTime < 0.9, "killStopping kills a TERM-ignoring child (\(killTime) s)")
         loop.removeInstance()
     }
 

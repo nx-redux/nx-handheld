@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -116,6 +117,11 @@ bool IvRotate_file(const char* path, int turns) {
 		ok = rotate_ffmpeg(path, tmp, turns,
 						   strcasecmp(ext, "jpg") == 0 || strcasecmp(ext, "jpeg") == 0);
 
+	// The rotated file must be on the card before it replaces the original
+	int fd = ok ? open(tmp, O_RDONLY) : -1;
+	ok = fd >= 0 && fsync(fd) == 0;
+	if (fd >= 0)
+		close(fd);
 	if (ok && rename(tmp, path) == 0) {
 		sync();
 		return true;

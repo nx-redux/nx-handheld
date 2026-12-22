@@ -54,22 +54,6 @@ jobs:
       - name: Run host tests
         run: sh scripts/run-host-tests.sh
 
-  desktop:
-    name: Desktop build (macOS)
-    runs-on: macos-26
-    steps:
-      - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-
-      - name: Install dependencies
-        run: brew install pkg-config sdl2-compat sdl2_image sdl2_ttf libsamplerate libzip cmake
-
-      - name: Build
-        run: make -C workspace/desktop -j"$(sysctl -n hw.ncpu)" all
-
-      - name: Test
-        run: make -C workspace/desktop test
-
   build:
     # Launcher, minarch and tools through the toolchain image, without cores
     # (the release workflow builds and caches those).

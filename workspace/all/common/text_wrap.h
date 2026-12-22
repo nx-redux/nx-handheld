@@ -91,7 +91,7 @@ static int TextWrap_wrap(TextWrap_measureFn measure, void* ctx, char* str, int m
 		if (!tmp) {
 			if (prev) {
 				line_width = measure(ctx, line);
-				if (line_width >= max_width) {
+				if (line_width > max_width) {
 					if (line_width > max_line_width)
 						max_line_width = line_width;
 					prev[0] = '\n';
@@ -104,7 +104,7 @@ static int TextWrap_wrap(TextWrap_measureFn measure, void* ctx, char* str, int m
 
 		line_width = measure(ctx, line);
 
-		if (line_width >= max_width) { // wrap
+		if (line_width > max_width) { // wrap
 			if (line_width > max_line_width)
 				max_line_width = line_width;
 			if (prev) {
