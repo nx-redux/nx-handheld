@@ -1,3 +1,4 @@
+#define _GNU_SOURCE // cpu_set_t
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -7,6 +8,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <pthread.h>
+#include <sched.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -68,6 +70,7 @@ static const char* shq(const char* path, char* buf, size_t size) {
 
 static char log_lines[LOG_MAX_LINES][LOG_LINE_LEN];
 static int log_count = 0;
+static volatile unsigned log_changes = 0; // bumped by every log_add
 static pthread_mutex_t log_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 // States
@@ -158,6 +161,7 @@ static void log_add(const char* line) {
 		log_lines[log_count][len - 1] = '\0';
 
 	log_count++;
+	log_changes++;
 	pthread_mutex_unlock(&log_mutex);
 }
 
@@ -611,13 +615,54 @@ static int write_rsync_config(void) {
 	return fclose(fp) == 0 ? 0 : -1;
 }
 
+// A child inherits the affinity of the thread that starts it, and main pins the
+// app to the small cores: lift that around starting rsync, which may run on any.
+#ifdef __linux__
+static bool unpin_thread(cpu_set_t* pinned) {
+	if (pthread_getaffinity_np(pthread_self(), sizeof(*pinned), pinned) != 0)
+		return false;
+	cpu_set_t all;
+	CPU_ZERO(&all);
+	for (int i = 0; i < CPU_SETSIZE; i++)
+		CPU_SET(i, &all);
+	return pthread_setaffinity_np(pthread_self(), sizeof(all), &all) == 0;
+}
+
+static void repin_thread(const cpu_set_t* pinned) {
+	pthread_setaffinity_np(pthread_self(), sizeof(*pinned), pinned);
+}
+#else
+typedef int cpu_set_t;
+static bool unpin_thread(cpu_set_t* pinned) {
+	(void)pinned;
+	return false;
+}
+static void repin_thread(const cpu_set_t* pinned) {
+	(void)pinned;
+}
+#endif
+
+static FILE* popen_rsync(const char* cmd) {
+	cpu_set_t pinned;
+	bool unpinned = unpin_thread(&pinned);
+	FILE* fp = popen(cmd, "r");
+	if (unpinned)
+		repin_thread(&pinned);
+	return fp;
+}
+
 static int start_rsync_daemon(void) {
 	if (access(sync_rsyncd_bin(), X_OK) != 0)
 		return -1;
 
 	if (write_rsync_config() != 0)
 		return -1;
-	return sync_rsyncd_start(RSYNC_CONF_PATH, RSYNC_PID_PATH);
+	cpu_set_t pinned;
+	bool unpinned = unpin_thread(&pinned);
+	int ret = sync_rsyncd_start(RSYNC_CONF_PATH, RSYNC_PID_PATH);
+	if (unpinned)
+		repin_thread(&pinned);
+	return ret;
 }
 
 static void stop_rsync_daemon(void) {
@@ -677,7 +722,7 @@ static bool peer_entries(const char* folder, bool dirs_only, SyncNames* out) {
 	snprintf(cmd, sizeof(cmd), "'%s' --list-only --8-bit-output --timeout=30 'rsync://%s:%d/roms/%s%s' 2>&1",
 			 shq(sync_rsyncd_bin(), bin_q, sizeof(bin_q)), peer_ip, SYNC_RSYNC_PORT, shq(folder, dir_q, sizeof(dir_q)),
 			 folder[0] ? "/" : "");
-	FILE* fp = popen(cmd, "r");
+	FILE* fp = popen_rsync(cmd);
 	if (!fp)
 		return false;
 	char line[MAX_PATH * 2];
@@ -858,7 +903,7 @@ static int run_rsync_phase(int phase, const char* extra) {
 	}
 }
 
-// Run one rsync command line via popen() and capture its output line by line
+// Run one rsync command line and capture its output line by line
 // into the log buffer, the progress into the phase counters. rsync's exit code.
 static int run_rsync_cmd(const char* cmd) {
 	phase_files_done = 0;
@@ -866,7 +911,7 @@ static int run_rsync_cmd(const char* cmd) {
 	phase_files_transferred = 0;
 	phase_unknown_module = false;
 
-	FILE* fp = popen(cmd, "r");
+	FILE* fp = popen_rsync(cmd);
 	if (!fp)
 		return -1;
 
@@ -1592,6 +1637,17 @@ static void render_log(int top_y, int bottom_y) {
 	pthread_mutex_unlock(&log_mutex);
 }
 
+// True when the sync thread changed something the syncing screen shows since the
+// last call. Read before drawing, so a change made meanwhile shows next frame.
+static bool sync_view_changed(void) {
+	static int shown[5];
+	int now[5] = {sync_phase, phase_files_done, phase_files_total, phase_files_transferred, (int)log_changes};
+	if (memcmp(now, shown, sizeof(now)) == 0)
+		return false;
+	memcpy(shown, now, sizeof(now));
+	return true;
+}
+
 static void render_screen(void) {
 	GFX_clear(screen);
 	int menu_h = UI_renderMenuBar(screen, "Device Sync");
@@ -1648,11 +1704,6 @@ static void render_screen(void) {
 	} break;
 
 	case STATE_WAITING: {
-		uint32_t now = SDL_GetTicks();
-		if (now - last_dot_time > 500) {
-			dot_count = (dot_count + 1) % 4;
-			last_dot_time = now;
-		}
 		int large_leading = TTF_FontLineSkip(font.large);
 		char msg[160];
 		const char* link_error = via_cable ? cable_link_error() : NULL;
@@ -1829,12 +1880,18 @@ int main(int argc, char* argv[]) {
 			break;
 
 		case STATE_WAITING:
-			dirty = true;
+			// The link error and own IP on this screen follow the dots' tick.
+			if (SDL_GetTicks() - last_dot_time > 500) {
+				dot_count = (dot_count + 1) % 4;
+				last_dot_time = SDL_GetTicks();
+				dirty = true;
+			}
 			if (PAD_justPressed(BTN_B)) {
 				stop_discovery();
 				cable_link_stop();
 				allow_power();
 				state = STATE_READY;
+				dirty = true;
 			} else if (peer_found) {
 				__sync_synchronize();
 				stop_discovery();
@@ -1875,7 +1932,8 @@ int main(int argc, char* argv[]) {
 			break;
 
 		case STATE_SYNCING:
-			dirty = true;
+			if (sync_view_changed())
+				dirty = true;
 			if (PAD_justPressed(BTN_B)) {
 				cancel_sync();
 				cable_link_stop();

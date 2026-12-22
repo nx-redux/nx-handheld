@@ -296,6 +296,83 @@ static SDL_Surface* rat_load_thumb(const char* path, int size) {
 	return thumb;
 }
 
+// The round thumbnails of a list, decoded as they are needed: a row's before it is drawn, the others one per idle
+// frame, so opening a long list doesn't wait for all of them.
+typedef struct {
+	SDL_Surface** surfs;
+	bool* tried; // a missing picture is looked for once
+	int count;
+	int next; // every row before it was tried
+	SDL_Surface* (*load)(const void* ctx, int i);
+	const void* ctx;
+} RatThumbs;
+
+static void rat_thumbs_init(RatThumbs* t, int count, SDL_Surface* (*load)(const void* ctx, int i), const void* ctx) {
+	*t = (RatThumbs){.count = count, .load = load, .ctx = ctx};
+	if (count <= 0)
+		return;
+	t->surfs = calloc(count, sizeof(*t->surfs));
+	t->tried = calloc(count, sizeof(*t->tried));
+}
+
+static SDL_Surface* rat_thumbs_get(RatThumbs* t, int i) {
+	if (!t->surfs || !t->tried)
+		return NULL;
+	if (!t->tried[i]) {
+		t->tried[i] = true;
+		t->surfs[i] = t->load(t->ctx, i);
+	}
+	return t->surfs[i];
+}
+
+static void rat_thumbs_idle(RatThumbs* t) {
+	while (t->tried && t->next < t->count && t->tried[t->next])
+		t->next++;
+	if (t->next < t->count)
+		rat_thumbs_get(t, t->next);
+}
+
+static void rat_thumbs_free(RatThumbs* t) {
+	for (int i = 0; t->surfs && i < t->count; i++)
+		if (t->surfs[i])
+			SDL_FreeSurface(t->surfs[i]);
+	free(t->surfs);
+	free(t->tried);
+}
+
+typedef struct {
+	const char* badge_dir;
+	const RAT_Achievement* achs;
+	int size;
+} RatBadgeCtx;
+
+static SDL_Surface* rat_load_badge(const void* ctx, int i) {
+	const RatBadgeCtx* c = ctx;
+	const RAT_Achievement* a = &c->achs[i];
+	char p[1024];
+	// unlocked/pending show the colored badge, locked the grey one
+	rat_badge_path(c->badge_dir, a->badge_name, a->state == RAT_ACH_LOCKED, p, sizeof(p));
+	SDL_Surface* badge = rat_load_thumb(p, c->size);
+	if (!badge) { // fall back to the other variant if only one is cached
+		rat_badge_path(c->badge_dir, a->badge_name, a->state != RAT_ACH_LOCKED, p, sizeof(p));
+		badge = rat_load_thumb(p, c->size);
+	}
+	return badge;
+}
+
+typedef struct {
+	const RAT_Game* games;
+	int size;
+} RatArtCtx;
+
+static SDL_Surface* rat_load_game_art(const void* ctx, int i) {
+	const RatArtCtx* c = ctx;
+	char art_path[1024];
+	if (!rat_game_art_path(c->games[i].hash, art_path, sizeof(art_path)))
+		return NULL;
+	return rat_load_thumb(art_path, c->size);
+}
+
 static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 	RAT_Achievement* achs = NULL;
 	int count = RAT_loadAchievements(game, &achs);
@@ -308,20 +385,9 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 
 	char badge_dir[1024];
 	rat_badge_dir(game, badge_dir, sizeof(badge_dir));
-	SDL_Surface** badges = NULL;
-	if (count > 0) {
-		badges = (SDL_Surface**)calloc(count, sizeof(SDL_Surface*));
-		for (int i = 0; i < count && badges; i++) {
-			char p[1024];
-			// unlocked/pending show the colored badge, locked the grey one
-			rat_badge_path(badge_dir, achs[i].badge_name, achs[i].state == RAT_ACH_LOCKED, p, sizeof(p));
-			badges[i] = rat_load_thumb(p, thumb_size);
-			if (!badges[i]) { // fall back to the other variant if only one is cached
-				rat_badge_path(badge_dir, achs[i].badge_name, achs[i].state != RAT_ACH_LOCKED, p, sizeof(p));
-				badges[i] = rat_load_thumb(p, thumb_size);
-			}
-		}
-	}
+	RatBadgeCtx badge_ctx = {badge_dir, achs, thumb_size};
+	RatThumbs badges;
+	rat_thumbs_init(&badges, count, rat_load_badge, &badge_ctx);
 
 	const SDL_Color col_state_unlocked = {130, 220, 130, 255};
 	const SDL_Color col_state_pending = {255, 200, 80, 255};
@@ -378,7 +444,7 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 				char sub[64];
 				snprintf(sub, sizeof(sub), "%s - %u pts", state_txt, achs[i].points);
 				// row 2 in the achievement's state color
-				rat_render_rich_row(screen, &layout, badges ? badges[i] : NULL, achs[i].title, sub, state_col, y,
+				rat_render_rich_row(screen, &layout, rat_thumbs_get(&badges, i), achs[i].title, sub, state_col, y,
 									i == selected);
 			}
 
@@ -393,16 +459,12 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 			GFX_flip(screen);
 			dirty = false;
 		} else {
+			rat_thumbs_idle(&badges);
 			GFX_sync();
 		}
 	}
 
-	if (badges) {
-		for (int i = 0; i < count; i++)
-			if (badges[i])
-				SDL_FreeSurface(badges[i]);
-		free(badges);
-	}
+	rat_thumbs_free(&badges);
 	free(achs);
 }
 
@@ -416,17 +478,9 @@ void RATBrowser_run(SDL_Surface* screen) {
 	int rows_visible = layout.items_per_page;
 	int thumb_size = UI_richRowImageSize(layout.item_h);
 
-	// Load box art up front (one shot, not lazy) — the list is small and
-	// this keeps the render loop free of I/O.
-	SDL_Surface** arts = NULL;
-	if (count > 0) {
-		arts = (SDL_Surface**)calloc(count, sizeof(SDL_Surface*));
-		for (int i = 0; i < count && arts; i++) {
-			char art_path[1024];
-			if (rat_game_art_path(games[i].hash, art_path, sizeof(art_path)))
-				arts[i] = rat_load_thumb(art_path, thumb_size);
-		}
-	}
+	RatArtCtx art_ctx = {games, thumb_size};
+	RatThumbs arts;
+	rat_thumbs_init(&arts, count, rat_load_game_art, &art_ctx);
 
 	const SDL_Color col_sub = {180, 180, 180, 255};
 	const SDL_Color col_pending = {255, 200, 80, 255};
@@ -471,7 +525,7 @@ void RATBrowser_run(SDL_Surface* screen) {
 				else
 					snprintf(sub, sizeof(sub), "%d/%d unlocked", games[i].unlocked, games[i].total);
 				// row 2 yellow while sync is pending
-				rat_render_rich_row(screen, &layout, arts ? arts[i] : NULL, games[i].title, sub,
+				rat_render_rich_row(screen, &layout, rat_thumbs_get(&arts, i), games[i].title, sub,
 									games[i].pending > 0 ? col_pending : col_sub, y, i == selected);
 			}
 
@@ -485,15 +539,11 @@ void RATBrowser_run(SDL_Surface* screen) {
 			GFX_flip(screen);
 			dirty = false;
 		} else {
+			rat_thumbs_idle(&arts);
 			GFX_sync();
 		}
 	}
 
-	if (arts) {
-		for (int i = 0; i < count; i++)
-			if (arts[i])
-				SDL_FreeSurface(arts[i]);
-		free(arts);
-	}
+	rat_thumbs_free(&arts);
 	free(games);
 }

@@ -20,6 +20,7 @@
 #include "ui_splash.h"
 #include "ui_quitrequest.h"
 #include "ui_list.h"
+#include "ui_list_layout.h"
 #include "ui_listview.h"
 #include "utils.h"
 
@@ -32,7 +33,6 @@
 #include "scraper_core.h"
 #include "scraper_fetch.h"
 #include "ui_keyboard.h"
-#include "display_helper.h"
 #include "scraper_scan.h"
 #include "scraper_optimize.h"
 #include "scraper_prefs.h"
@@ -103,6 +103,7 @@ typedef enum {
 
 static ScrapeQueue scrape_queue;
 static pthread_mutex_t queue_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t queue_cond = PTHREAD_COND_INITIALIZER; // an item was queued, or the worker must stop
 static pthread_t scraper_thread;
 static volatile bool scraper_running = false;
 static volatile bool scraper_thread_started = false;
@@ -395,12 +396,14 @@ static bool isROMQueued(const char* rom_path) {
 	return queued;
 }
 
-static ScrapeStatus getROMQueueStatus(const char* rom_path) {
+// False when the ROM isn't in the queue.
+static bool getROMQueueStatus(const char* rom_path, ScrapeStatus* out) {
 	pthread_mutex_lock(&queue_mutex);
 	int i = ScrapeQueue_find(&scrape_queue, rom_path);
-	ScrapeStatus s = i >= 0 ? scrape_queue.items[i].status : SCRAPE_STATUS_IDLE;
+	if (i >= 0)
+		*out = scrape_queue.items[i].status;
 	pthread_mutex_unlock(&queue_mutex);
-	return s;
+	return i >= 0;
 }
 
 static void* scraper_thread_func(void* arg);
@@ -433,8 +436,10 @@ static bool queueAddROM(ROMEntry* rom, SystemEntry* sys, bool force) {
 
 	pthread_mutex_lock(&queue_mutex);
 	int added = ScrapeQueue_add(&scrape_queue, &item); // a failed item is retried
-	if (added > 0)
+	if (added > 0) {
 		queue_dirty = true;
+		pthread_cond_signal(&queue_cond);
+	}
 	pthread_mutex_unlock(&queue_mutex);
 	if (added < 0)
 		LOG_error("Scraper: out of memory queueing %s\n", rom->path);
@@ -566,24 +571,21 @@ static void scrapeOneQueueItem(const ScrapeQueueItem* item) {
 
 static void* scraper_thread_func(void* arg) {
 	(void)arg;
-	while (scraper_running) {
+	for (;;) {
 		// Claim the next IDLE item: a copy, so nothing here points into the
 		// queue while the scrape runs unlocked
 		ScrapeQueueItem item;
 		pthread_mutex_lock(&queue_mutex);
-		bool got = ScrapeQueue_takeNext(&scrape_queue, &item);
-		if (got)
-			queue_dirty = true;
+		while (scraper_running && !ScrapeQueue_takeNext(&scrape_queue, &item))
+			pthread_cond_wait(&queue_cond, &queue_mutex);
+		bool stop = !scraper_running;
+		queue_dirty = true;
 		pthread_mutex_unlock(&queue_mutex);
-
-		if (!got) {
-			usleep(200000); // 200ms idle polling
-			continue;
-		}
+		if (stop)
+			return NULL;
 
 		scrapeOneQueueItem(&item);
 	}
-	return NULL;
 }
 
 // ============================================
@@ -622,11 +624,8 @@ static const char* romStatusLabel(ROMEntry* rom) {
 			return "No screenshot";
 		return "No box art";
 	}
-	if (!isROMQueued(rom->path))
-		return NULL;
-	// A queued ROM always has one of the ScrapeStatus values that
-	// scrapeStatusText() maps to a label, so reuse that mapping.
-	return scrapeStatusText(getROMQueueStatus(rom->path));
+	ScrapeStatus status;
+	return getROMQueueStatus(rom->path, &status) ? scrapeStatusText(status) : NULL;
 }
 
 // ============================================
@@ -750,11 +749,14 @@ static void renderROMList(void) {
 		items_cap = rom_count;
 	}
 
+	// A status costs a walk through the queue and only shown rows need theirs:
+	// those are at most a screenful either side of the selected one
+	int reach = screen->h / UI_optionsRowHeight(SCALE1(PILL_SIZE)) + 1;
 	for (int i = 0; i < rom_count; i++) {
 		ROMEntry* rom = &roms[i];
 		items[i] = (UISettingsItem){
 			.label = rom->label,
-			.value = romStatusLabel(rom),
+			.value = abs(i - rom_selected) <= reach ? romStatusLabel(rom) : NULL,
 			.swatch = -1,
 			.cycleable = 0,
 			.desc = NULL,
@@ -1452,12 +1454,7 @@ static void runSettingsPage(void) {
 	while (!done && !app_quit) {
 		GFX_startFrame();
 		PAD_poll();
-		settings_menu_handle_input(&done, &dirty);		   // B at the page pops it: done
-		SDL_Surface* ns = DisplayHelper_getReinitScreen(); // tg5050: the keyboard may have re-created the display
-		if (ns) {
-			screen = ns;
-			dirty = true;
-		}
+		settings_menu_handle_input(&done, &dirty); // B at the page pops it: done
 		PWR_update(&dirty, &show_setting, NULL, NULL);
 		if (UI_statusBarChanged())
 			dirty = true;
@@ -1603,9 +1600,13 @@ int main(int argc, char* argv[]) {
 		}
 		case SCREEN_ROMS: {
 			if (PAD_justPressed(BTN_B)) {
-				// Refresh system counts before going back
-				systems[systems_view.selected].scraped_count =
-					countGames(systems[systems_view.selected].path).scraped;
+				// The Library's count for this system, from the rows on show
+				refreshFinishedRoms();
+				int scraped = 0;
+				for (int i = 0; i < rom_count; i++)
+					if (roms[i].has_artwork)
+						scraped++;
+				systems[systems_view.selected].scraped_count = scraped;
 				current_screen = SCREEN_SYSTEMS;
 				dirty = true;
 				break;
@@ -1705,7 +1706,10 @@ int main(int argc, char* argv[]) {
 
 	// Cleanup: stop background thread
 	if (scraper_thread_started) {
+		pthread_mutex_lock(&queue_mutex);
 		scraper_running = false;
+		pthread_cond_signal(&queue_cond);
+		pthread_mutex_unlock(&queue_mutex);
 		pthread_join(scraper_thread, NULL);
 	}
 	ScraperSources_free();

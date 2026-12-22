@@ -17,7 +17,6 @@
 #include "ui_menubar.h"
 #include "ui_buttonhintbar.h"
 #include "ui_font.h"
-#include "display_helper.h"
 #include "ra_auth.h"
 #include "ra_offline.h"
 #include "ra_offline_net.h"
@@ -433,7 +432,7 @@ static void render_main_screen(SDL_Surface* screen) {
 // ra_settings_page has no submenu items, a single B press at depth 1 always
 // triggers exactly that. We feed it a *local* quit flag so that report only
 // breaks this sub-loop instead of the whole app.
-static void run_settings_menu(SDL_Surface** screen_ptr) {
+static void run_settings_menu(SDL_Surface* screen) {
 	settings_menu_push(&ra_settings_page);
 
 	bool sub_quit = false;
@@ -446,25 +445,15 @@ static void run_settings_menu(SDL_Surface** screen_ptr) {
 
 		settings_menu_handle_input(&sub_quit, &dirty);
 
-		// TG5050: keyboard may have triggered display recovery
-		{
-			SDL_Surface* ns = DisplayHelper_getReinitScreen();
-			if (ns) {
-				*screen_ptr = ns;
-				g_screen = ns;
-				dirty = true;
-			}
-		}
-
 		PWR_update(&dirty, &show_setting, NULL, NULL);
 
 		if (UI_statusBarChanged())
 			dirty = true;
 
 		if (dirty) {
-			GFX_clear(*screen_ptr);
-			settings_menu_render(*screen_ptr, show_setting);
-			GFX_flip(*screen_ptr);
+			GFX_clear(screen);
+			settings_menu_render(screen, show_setting);
+			GFX_flip(screen);
 			dirty = false;
 		} else {
 			GFX_sync();
@@ -522,7 +511,7 @@ int main(int argc, char* argv[]) {
 					RATPrefetch_runLibrary(g_screen);
 					break;
 				case 3:
-					run_settings_menu(&screen);
+					run_settings_menu(screen);
 					break;
 				}
 				// These are blocking sub-screens with their own input loops;
@@ -536,16 +525,6 @@ int main(int argc, char* argv[]) {
 
 			if (UI_listViewBusy(&main_view))
 				dirty = true;
-		}
-
-		// TG5050: keyboard may have triggered display recovery
-		{
-			SDL_Surface* ns = DisplayHelper_getReinitScreen();
-			if (ns) {
-				screen = ns;
-				g_screen = ns;
-				dirty = true;
-			}
 		}
 
 		PWR_update(&dirty, &show_setting, NULL, NULL);

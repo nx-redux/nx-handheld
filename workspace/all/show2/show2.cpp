@@ -57,6 +57,9 @@ constexpr int PROGRESS_BAR_HEIGHT = 10;
 constexpr int PROGRESS_BAR_WIDTH = 400;
 constexpr int HINT_GAP = 8;   // Pixels between the status line and the hint
 constexpr int FPS = 60;
+// An unchanged screen is still presented this often: an app closing after show2
+// started can blank the framebuffer under it.
+constexpr uint32_t IDLE_PRESENT_MS = 500;
 
 enum class DisplayMode {
     Simple,
@@ -85,6 +88,7 @@ private:
     SDL_Surface* screen = nullptr;
     SDL_Surface* logo = nullptr;
     SDL_Surface* scaled_logo = nullptr;
+    SDL_Surface* under_bar = nullptr;  // The pixels the progress bar is drawn over
     TTF_Font* font = nullptr;
     Config config;
     uint32_t bg_color_sdl = 0;
@@ -96,6 +100,8 @@ private:
     float indeterminate_pos = 0.0f;  // Position for indeterminate animation (0.0 to 1.0)
     bool indeterminate_forward = true;
     uint32_t start_time = 0;  // SDL ticks when app started
+    bool scene_dirty = true;  // Something but the bar animation changed (under mutex)
+    uint32_t last_present = 0;  // SDL ticks of the last SDL_UpdateWindowSurface
     // read by the render loop and the FIFO thread, cleared from the
     // SIGINT/SIGTERM handler too: a lock-free atomic is safe for all three
     std::atomic<bool> running{true};
@@ -148,6 +154,17 @@ public:
                                   (config.bg_color_rgb >> 16) & 0xFF,
                                   (config.bg_color_rgb >> 8) & 0xFF,
                                   config.bg_color_rgb & 0xFF);
+
+        if (config.mode != DisplayMode::Simple) {
+            under_bar = SDL_CreateRGBSurface(0, PROGRESS_BAR_WIDTH, PROGRESS_BAR_HEIGHT + 2,
+                                             screen->format->BitsPerPixel,
+                                             screen->format->Rmask, screen->format->Gmask,
+                                             screen->format->Bmask, screen->format->Amask);
+            // Copied both ways as is, never blended
+            if (under_bar)
+                SDL_SetSurfaceBlendMode(under_bar, SDL_BLENDMODE_NONE);
+            SDL_SetSurfaceBlendMode(screen, SDL_BLENDMODE_NONE);
+        }
 
         // Load image
         if (access(config.image_path.c_str(), F_OK) == 0) {
@@ -339,55 +356,62 @@ private:
     }
 
     void handleCommand(const std::string& cmd) {
+        pthread_mutex_lock(&mutex);
+        scene_dirty = true;
         if (cmd.find("TEXT:") == 0) {
-            pthread_mutex_lock(&mutex);
             current_text = cmd.substr(5);
-            pthread_mutex_unlock(&mutex);
         } else if (cmd.find("PROGRESS:") == 0) {
-            pthread_mutex_lock(&mutex);
             current_progress = parseInt(cmd.substr(9), current_progress);
-            pthread_mutex_unlock(&mutex);
         } else if (cmd == "QUIT") {
             running = false;
         } else if (cmd.find("BGCOLOR:") == 0) {
-            pthread_mutex_lock(&mutex);
             uint32_t rgb = parseColor(cmd.substr(8));
             bg_color_sdl = SDL_MapRGB(screen->format,
                                       (rgb >> 16) & 0xFF,
                                       (rgb >> 8) & 0xFF,
                                       rgb & 0xFF);
-            pthread_mutex_unlock(&mutex);
         } else if (cmd.find("FONTCOLOR:") == 0) {
-            pthread_mutex_lock(&mutex);
             uint32_t rgb = parseColor(cmd.substr(10));
             font_color.r = (rgb >> 16) & 0xFF;
             font_color.g = (rgb >> 8) & 0xFF;
             font_color.b = rgb & 0xFF;
             font_color.a = 255;
-            pthread_mutex_unlock(&mutex);
         } else if (cmd.find("TEXTY:") == 0) {
-            pthread_mutex_lock(&mutex);
             current_text_y_pct = parseInt(cmd.substr(6), current_text_y_pct);
-            pthread_mutex_unlock(&mutex);
         } else if (cmd.find("PROGRESSY:") == 0) {
-            pthread_mutex_lock(&mutex);
             current_progress_y_pct = parseInt(cmd.substr(10), current_progress_y_pct);
-            pthread_mutex_unlock(&mutex);
         }
+        pthread_mutex_unlock(&mutex);
     }
 
+    // One frame of the 60 fps loop. The window surface keeps its pixels, so the
+    // background, logo and text are drawn again only after a command.
     void render() {
         pthread_mutex_lock(&mutex);
 
-        SDL_FillRect(screen, nullptr, bg_color_sdl);
-
-        if (config.mode == DisplayMode::Simple) {
-            renderSimple();
-        } else {
-            renderProgress();
+        bool has_bar = config.mode != DisplayMode::Simple;
+        bool animated = has_bar && current_progress == -1;
+        uint32_t now = SDL_GetTicks();
+        if (scene_dirty || animated || now - last_present >= IDLE_PRESENT_MS) {
+            int bar_y = (screen->h * current_progress_y_pct) / 100;
+            // The bar's end circles reach one row past it at the top and bottom
+            SDL_Rect area = {(screen->w - PROGRESS_BAR_WIDTH) / 2, bar_y - 1,
+                             PROGRESS_BAR_WIDTH, PROGRESS_BAR_HEIGHT + 2};
+            if (scene_dirty || (has_bar && !under_bar)) {
+                SDL_FillRect(screen, nullptr, bg_color_sdl);
+                renderSimple();
+                if (under_bar)
+                    SDL_BlitSurface(screen, &area, under_bar, nullptr);
+            } else if (has_bar) {
+                SDL_BlitSurface(under_bar, nullptr, screen, &area);
+            }
+            if (has_bar)
+                drawProgressBar(bar_y);
+            scene_dirty = false;
+            last_present = now;
+            SDL_UpdateWindowSurface(window);
         }
 
-        SDL_UpdateWindowSurface(window);
         pthread_mutex_unlock(&mutex);
     }
 
@@ -423,8 +447,7 @@ private:
         // Optional second line, drawn under the status text. Absent --hint
         // this block is skipped entirely, so existing callers -- notably
         // the first-boot install splash in install/boot.sh -- render
-        // exactly as they did before. renderProgress() calls this function,
-        // so both display modes are covered.
+        // exactly as they did before.
         if (font && !config.hint.empty()) {
             SDL_Surface* hint_surface = TTF_RenderUTF8_Blended(font, config.hint.c_str(), font_color);
             if (hint_surface) {
@@ -440,14 +463,6 @@ private:
                 SDL_FreeSurface(hint_surface);
             }
         }
-    }
-
-    void renderProgress() {
-        renderSimple(); // Draw logo and text first
-
-        // Draw progress bar at percentage-based Y position
-        int progress_y = (screen->h * current_progress_y_pct) / 100;
-        drawProgressBar(progress_y);
     }
 
     void drawFilledCircle(int cx, int cy, int radius, uint32_t color) {
@@ -550,6 +565,11 @@ private:
             scaled_logo = nullptr;
         }
         
+        if (under_bar) {
+            SDL_FreeSurface(under_bar);
+            under_bar = nullptr;
+        }
+
         if (logo) {
             SDL_FreeSurface(logo);
             logo = nullptr;

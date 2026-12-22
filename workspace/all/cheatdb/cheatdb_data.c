@@ -71,6 +71,7 @@ void Cheatdb_initPaths(CheatdbPaths* p) {
 		snprintf(p->zip, sizeof(p->zip), "%s", testzip);
 	else
 		snprintf(p->zip, sizeof(p->zip), "%s/cheats.zip", p->tmpdir);
+	snprintf(p->list, sizeof(p->list), "%s/cheats.list", p->tmpdir);
 	char dflt[512];
 	snprintf(dflt, sizeof(dflt), "%s/.system/shared/bin/7zzs.aarch64", sd);
 	snprintf(p->unzip, sizeof(p->unzip), "%s", env_or("NX_EXTRAS_UNZIP", dflt));
@@ -140,29 +141,41 @@ int Cheatdb_extractFolder(const CheatdbPaths* p, const char* folder, const char*
 	return 0; // missing folder is not fatal
 }
 
-// Append the folder's *.cht basenames from the ARCHIVE INDEX to the manifest.
-int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char* destdir) {
+bool Cheatdb_listArchive(const CheatdbPaths* p) {
+	mkdir(p->tmpdir, 0755);
 	char cmd[2048];
 	if (strstr(p->unzip, "7zzs"))
-		snprintf(cmd, sizeof(cmd), "'%s' l '%s' '%s/*.cht' 2>/dev/null | grep '\\.cht$' | sed 's#.*/##'", p->unzip, p->zip, folder);
+		snprintf(cmd, sizeof(cmd), "'%s' l -ba -slt '%s' 2>/dev/null | sed -n 's/^Path = //p' >'%s'", p->unzip, p->zip, p->list);
 	else
-		snprintf(cmd, sizeof(cmd), "'%s' -l '%s' '%s/*.cht' 2>/dev/null | grep '\\.cht$' | sed 's#.*/##'", p->unzip, p->zip, folder);
-	FILE* in = popen(cmd, "r");
+		snprintf(cmd, sizeof(cmd), "'%s' -Z1 '%s' >'%s' 2>/dev/null", p->unzip, p->zip, p->list);
+	struct stat st;
+	return system(cmd) == 0 && stat(p->list, &st) == 0 && st.st_size > 0;
+}
+
+// Append the folder's *.cht basenames from the ARCHIVE INDEX to the manifest.
+int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char* destdir) {
+	FILE* in = fopen(p->list, "r");
 	if (!in)
 		return -1;
 	FILE* man = fopen(p->manifest, "a");
 	if (!man) {
-		pclose(in);
+		fclose(in);
 		return -1;
 	}
-	char line[512];
+	size_t folder_len = strlen(folder);
+	char line[1024];
 	while (fgets(line, sizeof(line), in)) {
 		line[strcspn(line, "\r\n")] = '\0';
-		if (line[0])
-			fprintf(man, "%s/%s\n", destdir, line);
+		if (strncmp(line, folder, folder_len) != 0 || line[folder_len] != '/')
+			continue;
+		const char* name = line + folder_len + 1;
+		size_t len = strlen(name);
+		// Directly in the folder only, as Cheatdb_extractFolder extracts
+		if (!strchr(name, '/') && len >= 4 && strcmp(name + len - 4, ".cht") == 0)
+			fprintf(man, "%s/%s\n", destdir, name);
 	}
 	fclose(man);
-	pclose(in);
+	fclose(in);
 	return 0;
 }
 
