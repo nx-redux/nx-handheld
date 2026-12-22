@@ -23,6 +23,7 @@
 #include "ui_font.h"
 #include "ui_menubar.h" // UI_pageTitleFont
 #include "ui_message.h"
+#include "ui_title_fit.h"
 #include "utils.h"
 
 #include "collcount.h"
@@ -143,7 +144,14 @@ static int headerLayout(int* line_y) {
 	return bottom > bar ? bottom : bar;
 }
 
-// The selection's name and, after a dot, its "N games" (grey; nothing while unknown), from the side margin.
+static int measureHeader(const char* s, void* ctx) {
+	int w = 0;
+	GFX_measureText((TTF_Font*)ctx, s, &w, NULL);
+	return w;
+}
+
+// The selection's name and, after a dot, its "N games" (grey; nothing while unknown), from the side margin. A name too
+// long for the line ends in an ellipsis before the count, which stays whole.
 static void drawHeader(SDL_Surface* screen, int sel) {
 	bool show_name = false, show_count = false;
 	if (!tabHeaderParts(&show_name, &show_count) || sel < 0 || sel >= top->entries->count)
@@ -161,16 +169,34 @@ static void drawHeader(SDL_Surface* screen, int sel) {
 	SDL_GetClipRect(screen, &clip);
 	SDL_SetClipRect(screen, NULL);
 	TTF_Font* f = UI_pageTitleFont();
-	SDL_Surface* name = (show_name && f) ? GFX_getCachedText(f, (char*)View_displayName(e), COLOR_WHITE) : NULL;
 	char games[32] = "", count[48] = "";
 	if (show_count) {
 		int n = GameList_lookTab() == MENU_TAB_CONSOLES ? Content_consoleGameCount(e) : CollCount_get(e->path);
 		GameInfo_gamesLabel(n, games, sizeof(games));
 		if (games[0])
-			snprintf(count, sizeof(count), name ? "\xc2\xb7 %s" : "%s", games);
+			snprintf(count, sizeof(count), show_name ? "\xc2\xb7 %s" : "%s", games);
 	}
-	TTF_Font* fc = count[0] ? UI_pageTitleFont() : NULL;
-	SDL_Surface* c = fc ? GFX_getCachedText(fc, count, COLOR_GRAY) : NULL;
+	SDL_Surface* c = f ? GFX_getCachedText(f, count, COLOR_GRAY) : NULL;
+	SDL_Surface* name = NULL;
+	if (show_name && f) {
+		// Fitting measures once per dropped character, too much for every frame of a glide. The font's height is
+		// checked too, since a reopened font can land at the same address.
+		static char fitted[256];
+		static UI_TitleKey fit_key;
+		static TTF_Font* fit_font = NULL;
+		static int fit_h = -1, fit_w = -1;
+		const char* text = View_displayName(e);
+		UI_TitleKey key = UI_titleFit_key(text);
+		int fh = TTF_FontHeight(f), name_w = max_w - (c ? NX_DP(6) + c->w : 0);
+		if (f != fit_font || fh != fit_h || name_w != fit_w || !UI_titleFit_keyEq(key, fit_key)) {
+			UI_titleFit(text, NULL, name_w, measureHeader, f, fitted, sizeof(fitted));
+			fit_key = key;
+			fit_font = f;
+			fit_h = fh;
+			fit_w = name_w;
+		}
+		name = GFX_getCachedText(f, fitted, COLOR_WHITE);
+	}
 	SDL_Surface* lines[2] = {name, c};
 	int ys[2] = {line_y, line_y};
 	int xs[2] = {x, name ? x + name->w + NX_DP(6) : x};

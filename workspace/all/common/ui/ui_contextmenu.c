@@ -46,6 +46,17 @@ void ContextMenu_addHeader(ContextMenuItem* items, int* idx, int max, const char
 	(*idx)++;
 }
 
+// The menu's full-screen overlay surface, kept only while the menu is open (about 3.7 MB at 1280x720).
+static SDL_Surface* cm_surf = NULL;
+
+static void closeMenu(void) {
+	cm_open = false;
+	cm_close_guard = 2;
+	SDL_FreeSurface(cm_surf);
+	cm_surf = NULL;
+	GFX_clearLayers(LAYER_OVERLAY);
+}
+
 ContextMenuResult ContextMenu_handleInput(void) {
 	ContextMenuResult result = {CONTEXTMENU_NONE, -1};
 
@@ -64,9 +75,7 @@ ContextMenuResult ContextMenu_handleInput(void) {
 	// the guard expired and instantly reopened the menu (broken toggle).
 	if (PAD_justPressed(BTN_B) || PAD_justReleased(BTN_MENU)) {
 		result.action = CONTEXTMENU_CANCEL;
-		cm_open = false;
-		cm_close_guard = 2;
-		GFX_clearLayers(LAYER_OVERLAY);
+		closeMenu();
 		return result;
 	}
 
@@ -79,9 +88,7 @@ ContextMenuResult ContextMenu_handleInput(void) {
 	if (PAD_justPressed(BTN_A)) {
 		result.action = CONTEXTMENU_SELECTED;
 		result.id = cm_items[cm_selected].id;
-		cm_open = false;
-		cm_close_guard = 2;
-		GFX_clearLayers(LAYER_OVERLAY);
+		closeMenu();
 		return result;
 	}
 
@@ -107,15 +114,14 @@ void ContextMenu_render(SDL_Surface* screen) {
 	int sh = screen->h;
 
 	// Render onto an ARGB surface, then blit to LAYER_OVERLAY (on top of everything)
-	static SDL_Surface* surf = NULL;
-	if (!surf || surf->w != sw || surf->h != sh) {
-		if (surf)
-			SDL_FreeSurface(surf);
-		surf = SDL_CreateRGBSurface(SDL_SWSURFACE, sw, sh, 32,
-									0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-		if (!surf)
+	if (!cm_surf || cm_surf->w != sw || cm_surf->h != sh) {
+		SDL_FreeSurface(cm_surf);
+		cm_surf = SDL_CreateRGBSurface(SDL_SWSURFACE, sw, sh, 32,
+									   0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+		if (!cm_surf)
 			return;
 	}
+	SDL_Surface* surf = cm_surf;
 
 	// Semi-transparent backdrop
 	SDL_FillRect(surf, NULL, SDL_MapRGBA(surf->format, 0, 0, 0, 178));

@@ -150,7 +150,7 @@ static void led_apply_and_save(void) {
 	// Push updated values to hardware so changes are visible immediately.
 	// Don't use LEDS_setProfile here — that would clobber the active
 	// operational profile (charging, low-battery, etc.).
-	LEDS_updateLeds(false);
+	LEDS_updateLeds();
 }
 
 // ============================================

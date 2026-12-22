@@ -94,8 +94,8 @@ gambatte_REPO = https://github.com/libretro/gambatte-libretro
 gambatte_HASH = 77f2567d718b8973d02caa2daa8dce4953faf811
 
 # Pinned: upstream gpsp drifts under the all/cores/patches/gpsp/* patches
-# (rfu.c for 001/002/007, the JIT cache mapping for 003, load_gamepak for 004,
-# sound.c for 006/008).
+# (rfu.c for 001/002/007/009, serial_proto.c for 009, the JIT cache mapping for
+# 003, load_gamepak for 004, sound.c for 006/008).
 # When bumping this hash, regen them against the new source in the same change.
 # Keep nx-mobile's gpsp_HASH on the same commit (it shares 001/002/004/007; its gpsp.patch carries
 # the same 006/008 changes).

@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 
 /**
  * Fetch URL content into memory buffer using wget.
@@ -89,6 +92,37 @@ bool wget_job_start(WgetDownloadJob* job, const char* url, const char* filepath,
 
 /** Wait for the job's thread (after `done`, or after setting `cancel`). */
 void wget_job_join(WgetDownloadJob* job);
+
+/**
+ * Size of the whole file per a wget -S header dump: the last 200's
+ * Content-Length, or the total in a later 206's Content-Range; 0 when neither
+ * gave one. A 206 (wget resuming after a cut) carries only the remaining bytes
+ * in Content-Length, and one without a total must not hide the size the 200
+ * gave. Redirects and errors are skipped: their Content-Length is their own
+ * body's.
+ */
+static inline long wget_headers_file_size(FILE* headers) {
+	char line[256];
+	int status = 0;
+	long size = 0;
+	while (fgets(line, sizeof(line), headers)) {
+		const char* p = line + strspn(line, " \t");
+		if (strncmp(p, "HTTP/", 5) == 0) {
+			const char* code = strchr(p, ' ');
+			status = code ? atoi(code) : 0;
+			if (status == 200)
+				size = 0;
+		} else if (status == 200 && strncasecmp(p, "Content-Length:", 15) == 0) {
+			size = atol(p + 15);
+		} else if (status == 206 && strncasecmp(p, "Content-Range:", 14) == 0) {
+			const char* total = strchr(p, '/');
+			long whole = total ? atol(total + 1) : 0; // "*" (unknown) reads as 0
+			if (whole > 0)
+				size = whole;
+		}
+	}
+	return size > 0 ? size : 0;
+}
 
 /** "1.5 MB/s", "12 KB/s", "512 B/s"; empty for 0 or less. */
 static inline void wget_format_speed(int speed_bps, char* out, size_t out_size) {

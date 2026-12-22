@@ -81,7 +81,7 @@ static union {
       u8 pstate;                 // Parsing state (packet parsing FSM)
       u16 data[MAX_FPACK];
       u16 count;                 // Number of queued bytes (full packets
-      u8 recvd;                  // Whether we are sending any data
+      u16 recvd;                 // Whether we are sending any data
       u8 timeout;                // Number of frames since last heard from.
     } peer[4];                   // One of them not used really
 
@@ -415,7 +415,13 @@ void serialpoke_net_receive(const void* buf, size_t len, uint16_t client_id) {
 #define CMD_SYNC       (serial_mode == SERIAL_MODE_SERIAL_AW1 ? 0x5678 : 0x9ABC)
 #define PACK_TAIL_SZ   (serial_mode == SERIAL_MODE_SERIAL_AW1 ? 1 : 2)
 
+// The word count travels in 8 bits, a longer packet cannot be sent.
+#define MAX_AW_WORDS   255
+
 static void serialaw_senddata(u16 cmd, u8 state, const u16 *packet, size_t wcnt) {
+  if (wcnt > MAX_AW_WORDS)
+    return;
+
   u32 flags = (cmd << 16) | (state << 8) | wcnt;
   u32 pkt[2 + 128] = {
     netorder32(NET_SERADWR_HEADER),  // Header magic
@@ -424,6 +430,12 @@ static void serialaw_senddata(u16 cmd, u8 state, const u16 *packet, size_t wcnt)
   pack16(&pkt[2], packet, wcnt);
 
   netpacket_send(RETRO_NETPACKET_BROADCAST, pkt, 8 + wcnt * 2);
+}
+
+// Queues a word sent by the game, which decides how many it sends in a row.
+static void append_awword(u32 i, u16 value) {
+  if (serstate.aw.peer[i].count < MAX_FPACK)
+    serstate.aw.peer[i].data[serstate.aw.peer[i].count++] = value;
 }
 
 static bool empty_awpeers() {
@@ -510,7 +522,7 @@ void serialaw_master_send(void) {
       for (i = 1; i <= 3; i++)
         write_ioreg(REG_SIOMULTI0 + i, process_awpeer_val(i) ?: (mvalue & 0xFC00));
       if (mvalue & 0x3FF)
-        serstate.aw.peer[0].data[serstate.aw.peer[0].count++] = mvalue;
+        append_awword(0, mvalue);
       else {
         serialaw_senddata(serstate.aw.lastcmd, STATE_INTERSYNC, serstate.aw.peer[0].data, serstate.aw.peer[0].count);
         serstate.aw.peer[0].count = 0;
@@ -545,7 +557,7 @@ void serialaw_master_send(void) {
     else {
       // We send the N+2 words (not sure why 2 extra words are sent though).
       unsigned pktlen = serstate.aw.peer[0].data[0] + PACK_TAIL_SZ;
-      serstate.aw.peer[0].data[serstate.aw.peer[0].count++] = mvalue;
+      append_awword(0, mvalue);
       if (serstate.aw.peer[0].count == pktlen + 1) {
         // Full packet received, send it to the clients.
         serstate.aw.peer[0].pstate = PSTATE_COMMANDS;
@@ -609,7 +621,7 @@ bool serialaw_update(unsigned cycles) {
           if (i != netplay_client_id)
             write_ioreg(REG_SIOMULTI0 + i, process_awpeer_val(i) ?: (mdata & 0xFC00));
         if (mdata & 0x3FF)
-          serstate.aw.peer[netplay_client_id].data[serstate.aw.peer[netplay_client_id].count++] = mdata;
+          append_awword(netplay_client_id, mdata);
         else {
           serialaw_senddata(serstate.aw.lastcmd, STATE_INTERSYNC,
                             serstate.aw.peer[netplay_client_id].data, serstate.aw.peer[netplay_client_id].count);
@@ -648,7 +660,7 @@ bool serialaw_update(unsigned cycles) {
       else {
         // We send the N+2 words (not sure why 2 extra words are sent though).
         unsigned pktlen = serstate.aw.peer[netplay_client_id].data[0] + PACK_TAIL_SZ;
-        serstate.aw.peer[netplay_client_id].data[serstate.aw.peer[netplay_client_id].count++] = mdata;
+        append_awword(netplay_client_id, mdata);
         if (serstate.aw.peer[netplay_client_id].count == pktlen + 1) {
           // Full packet received, send it to the clients.
           serstate.aw.peer[netplay_client_id].pstate = PSTATE_COMMANDS;

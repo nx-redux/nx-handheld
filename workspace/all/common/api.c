@@ -78,6 +78,7 @@ LightSettings lightsCriticalBattery[MAX_LIGHTS];
 LightSettings lightsSleep[MAX_LIGHTS];
 LightSettings lightsAmbient[MAX_LIGHTS];
 LightSettings (*lights)[MAX_LIGHTS] = NULL;
+static bool lights_indicator = false; // `lights` is shown at its info brightness
 
 #define PROFILE_OVERRIDE_SIZE 4
 int profile_override_top = -1;
@@ -4611,8 +4612,9 @@ static void leds_setProfileLocked(int profile) {
 	if (profile != LIGHT_PROFILE_AMBIENT && lights == (LightSettings(*)[MAX_LIGHTS])new_lights)
 		return;
 	lights = (LightSettings(*)[MAX_LIGHTS])new_lights;
+	lights_indicator = indicator;
 
-	LEDS_updateLeds(indicator);
+	LEDS_updateLeds();
 }
 
 void LEDS_setProfile(int profile) {
@@ -4666,7 +4668,7 @@ void LEDS_applyRules() {
 	leds_unlock(cancel_state);
 }
 
-static void leds_updateLedsLocked(bool indicator_only) {
+static void leds_updateLedsLocked(void) {
 	if (lights_initialized == 0) {
 		LOG_error("LEDS_updateLeds: lights not initialized, skipping\n");
 		return;
@@ -4679,10 +4681,10 @@ static void leds_updateLedsLocked(bool indicator_only) {
 	}
 	for (int i = 0; i < lightsize; i++) {
 		LightSettings led = (*lights)[i]; // local copy — we may force .effect off below
-		int eff_bright = indicator_only ? led.inbrightness : led.brightness;
+		int eff_bright = lights_indicator ? led.inbrightness : led.brightness;
 
 		// set brightness of each led
-		if (indicator_only)
+		if (lights_indicator)
 			PLAT_setLedInbrightness(&led);
 		else
 			PLAT_setLedBrightness(&led);
@@ -4702,9 +4704,9 @@ static void leds_updateLedsLocked(bool indicator_only) {
 	}
 }
 
-void LEDS_updateLeds(bool indicator_only) {
+void LEDS_updateLeds(void) {
 	int cancel_state = leds_lock();
-	leds_updateLedsLocked(indicator_only);
+	leds_updateLedsLocked();
 	leds_unlock(cancel_state);
 }
 

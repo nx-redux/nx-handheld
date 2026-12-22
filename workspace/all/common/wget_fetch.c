@@ -274,25 +274,14 @@ static void kill_download(const char* pid_file, const char* done_marker) {
 	unlink(pid_file);
 }
 
-// Content-Length of the last response in a wget -S header dump (after any
-// redirects), 0 when that response sent none or the dump cannot be read.
-static long last_content_length(const char* headers_file) {
+// wget_headers_file_size of a dump on disk, 0 when it cannot be read.
+static long headers_file_size(const char* headers_file) {
 	FILE* hf = fopen(headers_file, "r");
 	if (!hf)
 		return 0;
-	char line[256];
-	long cl = 0;
-	while (fgets(line, sizeof(line), hf)) {
-		const char* p = line;
-		while (*p == ' ' || *p == '\t')
-			p++;
-		if (strncmp(p, "HTTP/", 5) == 0)
-			cl = 0; // a new response starts
-		else if (strncasecmp(p, "Content-Length:", 15) == 0)
-			cl = atol(p + 15);
-	}
+	long size = wget_headers_file_size(hf);
 	fclose(hf);
-	return cl > 0 ? cl : 0;
+	return size;
 }
 
 int wget_download_file(const char* url, const char* filepath,
@@ -378,10 +367,10 @@ int wget_download_file(const char* url, const char* filepath,
 			break;
 		}
 
-		// Size for progress. A redirect's headers can be all that has arrived
-		// yet, so the size check after the download parses again.
+		// Size for progress. A retry can answer with another size, so the size
+		// check after the download parses again.
 		if (!headers_parsed) {
-			long cl = last_content_length(headers_file);
+			long cl = headers_file_size(headers_file);
 			// Only trust if it looks like a real file size (> 1KB)
 			if (cl > 1024) {
 				total_size = cl;
@@ -463,8 +452,8 @@ int wget_download_file(const char* url, const char* filepath,
 		return -1;
 	}
 
-	// Step 5: Verify download against the final response's size (0 = none sent)
-	total_size = last_content_length(headers_file);
+	// Step 5: Verify download against the file size the server gave (0 = none)
+	total_size = headers_file_size(headers_file);
 	unlink(done_marker);
 	unlink(headers_file);
 	unlink(pid_file);

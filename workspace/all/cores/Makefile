@@ -44,18 +44,25 @@ $(SRC_ROOT)/$(1):
 	$(if $($1_HASH),cd $(SRC_ROOT)/$$($1_BUILD_PATH) && git fetch --depth=1 origin $($1_HASH) && git checkout $($1_HASH) && echo $($1_HASH),)
 	$(if $($1_SUBMODULES),cd $(SRC_ROOT)/$(1) && git submodule init $($1_SUBMODULES) && git submodule update $($1_SUBMODULES),cd $(SRC_ROOT)/$(1) && git submodule update --init --recursive)
 
+# Checked on every build: the clone rule only runs without a checkout, so a
+# changed _HASH would otherwise keep building the old commit. Order-only below,
+# as a phony prerequisite would rebuild the core each time.
+.PHONY: pin-$(1)
+pin-$(1): | $(SRC_ROOT)/$(1)
+	$(if $($1_HASH),@sh $(CURDIR)/../../all/cores/check-pin.sh $(SRC_ROOT)/$(1) $($1_HASH))
+
 # The markers must exist even when a core has no patch to apply — a missing
 # marker file makes the .so target permanently stale, so the core rebuilds on
 # every invocation. Create it once (guarded: re-touching an existing marker
 # would make it newer than the built .so and cascade a rebuild).
-$(SRC_ROOT)/$(1)/.patched: $(SRC_ROOT)/$(1)
+$(SRC_ROOT)/$(1)/.patched: $(SRC_ROOT)/$(1) | pin-$(1)
 	(test ! -f patches/$(1).patch) || (test -f $(SRC_ROOT)/$(1)/.patched) || (cd $(SRC_ROOT)/$(1) && $(PATCH) -p1 < $(CURDIR)/patches/$(1).patch)
 	test -f $(SRC_ROOT)/$(1)/.patched || touch $(SRC_ROOT)/$(1)/.patched
 
 # Shared patches: depends on the patch files, and apply-patches.sh keeps a
 # checksum of the set in the marker, so a patch added or changed after the
 # checkout was patched stops the build instead of being silently skipped.
-$(SRC_ROOT)/$(1)/.patched-all: $(sort $(wildcard ../../all/cores/patches/$(1)/*.patch)) | $(SRC_ROOT)/$(1)
+$(SRC_ROOT)/$(1)/.patched-all: $(sort $(wildcard ../../all/cores/patches/$(1)/*.patch)) | $(SRC_ROOT)/$(1) pin-$(1)
 	sh $(CURDIR)/../../all/cores/apply-patches.sh $(SRC_ROOT)/$(1) ../../all/cores/patches/$(1)
 
 
