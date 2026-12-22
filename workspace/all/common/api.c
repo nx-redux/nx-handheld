@@ -176,19 +176,23 @@ static SDL_Surface* apply_text_alpha(SDL_Surface* surf, Uint8 a) {
 	return surf;
 }
 
+// The font to draw `*text` with. Arabic text is replaced by its visual form in `visual` and takes the Arabic font.
+static TTF_Font* shapeText(TTF_Font* primary, const char** text, char* visual, int visual_size) {
+	if (!TextShape_hasArabic(*text) || TextShape_toVisual(*text, visual, visual_size) <= 0)
+		return primary;
+	*text = visual;
+	TTF_Font* fb = GFX_fallbackFontFor(primary);
+	return fb ? fb : primary;
+}
+
 static SDL_Surface* render_text_internal(TTF_Font* primary, const char* text, SDL_Color color) {
 	if (!primary || !text || !text[0])
 		return NULL;
 	Uint8 alpha = color.a ? color.a : 255; // an alpha-less SDL_Color literal means opaque
 	color.a = 255;
-	if (!TextShape_hasArabic(text))
-		return apply_text_alpha(TTF_RenderUTF8_Blended(primary, text, color), alpha);
-
 	char visual[1024];
-	if (TextShape_toVisual(text, visual, sizeof(visual)) <= 0)
-		return apply_text_alpha(TTF_RenderUTF8_Blended(primary, text, color), alpha);
-	TTF_Font* fb = GFX_fallbackFontFor(primary);
-	return apply_text_alpha(TTF_RenderUTF8_Blended(fb ? fb : primary, visual, color), alpha);
+	TTF_Font* drawn = shapeText(primary, &text, visual, sizeof(visual));
+	return apply_text_alpha(TTF_RenderUTF8_Blended(drawn, text, color), alpha);
 }
 
 SDL_Surface* GFX_renderText(TTF_Font* primary, const char* utf8, SDL_Color color) {
@@ -202,32 +206,19 @@ void GFX_measureText(TTF_Font* primary, const char* utf8, int* w, int* h) {
 		*h = 0;
 	if (!primary || !utf8 || !utf8[0])
 		return;
-	if (!TextShape_hasArabic(utf8)) {
-		TTF_SizeUTF8(primary, utf8, w, h);
-		return;
-	}
 	char visual[1024];
-	if (TextShape_toVisual(utf8, visual, sizeof(visual)) <= 0) {
-		TTF_SizeUTF8(primary, utf8, w, h);
-		return;
-	}
-	TTF_Font* fb = GFX_fallbackFontFor(primary);
-	TTF_SizeUTF8(fb ? fb : primary, visual, w, h);
+	TTF_Font* drawn = shapeText(primary, &utf8, visual, sizeof(visual));
+	TTF_SizeUTF8(drawn, utf8, w, h);
 }
 
-SDL_Surface* GFX_renderTextWrapped(TTF_Font* primary, const char* utf8, SDL_Color color,
-								   uint32_t wrap_w) {
+static SDL_Surface* GFX_renderTextWrapped(TTF_Font* primary, const char* utf8, SDL_Color color, uint32_t wrap_w) {
 	if (!primary || !utf8 || !utf8[0])
 		return NULL;
 	Uint8 alpha = color.a ? color.a : 255; // an alpha-less SDL_Color literal means opaque
 	color.a = 255;
-	if (!TextShape_hasArabic(utf8))
-		return apply_text_alpha(TTF_RenderUTF8_Blended_Wrapped(primary, utf8, color, wrap_w), alpha);
 	char visual[1024];
-	if (TextShape_toVisual(utf8, visual, sizeof(visual)) <= 0)
-		return apply_text_alpha(TTF_RenderUTF8_Blended_Wrapped(primary, utf8, color, wrap_w), alpha);
-	TTF_Font* fb = GFX_fallbackFontFor(primary);
-	return apply_text_alpha(TTF_RenderUTF8_Blended_Wrapped(fb ? fb : primary, visual, color, wrap_w), alpha);
+	TTF_Font* drawn = shapeText(primary, &utf8, visual, sizeof(visual));
+	return apply_text_alpha(TTF_RenderUTF8_Blended_Wrapped(drawn, utf8, color, wrap_w), alpha);
 }
 
 ///////////////////////////////
@@ -535,6 +526,31 @@ void GFX_setFontReloadHook(void (*hook)(void)) {
 	font_reload_hook = hook;
 }
 
+static void closeFonts(GFX_Fonts* fonts) {
+	TTF_CloseFont(fonts->xlarge);
+	TTF_CloseFont(fonts->title);
+	TTF_CloseFont(fonts->large);
+	TTF_CloseFont(fonts->medium);
+	TTF_CloseFont(fonts->small);
+	TTF_CloseFont(fonts->tiny);
+	TTF_CloseFont(fonts->micro);
+	TTF_CloseFont(fonts->hint);
+	TTF_CloseFont(fonts->badge);
+	memset(fonts, 0, sizeof(*fonts));
+}
+
+static void openFonts(GFX_Fonts* fonts, const char* path) {
+	fonts->xlarge = TTF_OpenFont(path, SCALE1(FONT_XLARGE));
+	fonts->title = TTF_OpenFont(path, SCALE1(FONT_TITLE));
+	fonts->large = TTF_OpenFont(path, SCALE1(FONT_LARGE));
+	fonts->medium = TTF_OpenFont(path, SCALE1(FONT_MEDIUM));
+	fonts->small = TTF_OpenFont(path, SCALE1(FONT_SMALL));
+	fonts->tiny = TTF_OpenFont(path, SCALE1(FONT_TINY));
+	fonts->micro = TTF_OpenFont(path, SCALE1(FONT_MICRO));
+	fonts->hint = TTF_OpenFont(path, NX_DP(HINT_LABEL_DP));
+	fonts->badge = TTF_OpenFont(path, NX_DP(HINT_BADGE_DP));
+}
+
 int GFX_loadSystemFont(const char* fontPath) {
 	// Load/Reload fonts
 	if (!TTF_WasInit())
@@ -549,47 +565,14 @@ int GFX_loadSystemFont(const char* fontPath) {
 	// Cached text surfaces hold now-dangling font pointers; drop them all.
 	GFX_clearTextCache();
 
-	TTF_CloseFont(font.xlarge);
-	TTF_CloseFont(font.title);
-	TTF_CloseFont(font.large);
-	TTF_CloseFont(font.medium);
-	TTF_CloseFont(font.small);
-	TTF_CloseFont(font.tiny);
-	TTF_CloseFont(font.micro);
-	TTF_CloseFont(font.hint);
-	TTF_CloseFont(font.badge);
-
-	font.xlarge = TTF_OpenFont(fontPath, SCALE1(FONT_XLARGE));
-	font.title = TTF_OpenFont(fontPath, SCALE1(FONT_TITLE));
-	font.large = TTF_OpenFont(fontPath, SCALE1(FONT_LARGE));
-	font.medium = TTF_OpenFont(fontPath, SCALE1(FONT_MEDIUM));
-	font.small = TTF_OpenFont(fontPath, SCALE1(FONT_SMALL));
-	font.tiny = TTF_OpenFont(fontPath, SCALE1(FONT_TINY));
-	font.micro = TTF_OpenFont(fontPath, SCALE1(FONT_MICRO));
-	font.hint = TTF_OpenFont(fontPath, NX_DP(HINT_LABEL_DP));
-	font.badge = TTF_OpenFont(fontPath, NX_DP(HINT_BADGE_DP));
+	closeFonts(&font);
+	openFonts(&font, fontPath);
 
 	// Secondary Arabic font (fixed path — independent of the primary UI font).
 	// Missing file => NULL entries => Arabic falls back to primary (tofu), no crash.
 	const char* arPath = GFX_getArabicFontPath();
-	TTF_CloseFont(font_ar.xlarge);
-	TTF_CloseFont(font_ar.title);
-	TTF_CloseFont(font_ar.large);
-	TTF_CloseFont(font_ar.medium);
-	TTF_CloseFont(font_ar.small);
-	TTF_CloseFont(font_ar.tiny);
-	TTF_CloseFont(font_ar.micro);
-	TTF_CloseFont(font_ar.hint);
-	TTF_CloseFont(font_ar.badge);
-	font_ar.xlarge = TTF_OpenFont(arPath, SCALE1(FONT_XLARGE));
-	font_ar.title = TTF_OpenFont(arPath, SCALE1(FONT_TITLE));
-	font_ar.large = TTF_OpenFont(arPath, SCALE1(FONT_LARGE));
-	font_ar.medium = TTF_OpenFont(arPath, SCALE1(FONT_MEDIUM));
-	font_ar.small = TTF_OpenFont(arPath, SCALE1(FONT_SMALL));
-	font_ar.tiny = TTF_OpenFont(arPath, SCALE1(FONT_TINY));
-	font_ar.micro = TTF_OpenFont(arPath, SCALE1(FONT_MICRO));
-	font_ar.hint = TTF_OpenFont(arPath, NX_DP(HINT_LABEL_DP));
-	font_ar.badge = TTF_OpenFont(arPath, NX_DP(HINT_BADGE_DP));
+	closeFonts(&font_ar);
+	openFonts(&font_ar, arPath);
 
 	return 0;
 }
@@ -912,26 +895,8 @@ void GFX_quit(void) {
 	pillCachesFree();
 	hwIndicatorFree();
 
-	TTF_CloseFont(font.xlarge);
-	TTF_CloseFont(font.title);
-	TTF_CloseFont(font.large);
-	TTF_CloseFont(font.medium);
-	TTF_CloseFont(font.small);
-	TTF_CloseFont(font.tiny);
-	TTF_CloseFont(font.micro);
-	TTF_CloseFont(font.hint);
-	TTF_CloseFont(font.badge);
-	memset(&font, 0, sizeof(font));
-	TTF_CloseFont(font_ar.xlarge);
-	TTF_CloseFont(font_ar.title);
-	TTF_CloseFont(font_ar.large);
-	TTF_CloseFont(font_ar.medium);
-	TTF_CloseFont(font_ar.small);
-	TTF_CloseFont(font_ar.tiny);
-	TTF_CloseFont(font_ar.micro);
-	TTF_CloseFont(font_ar.hint);
-	TTF_CloseFont(font_ar.badge);
-	memset(&font_ar, 0, sizeof(font_ar));
+	closeFonts(&font);
+	closeFonts(&font_ar);
 
 	SDL_FreeSurface(gfx.assets);
 	gfx.assets = NULL;
@@ -964,7 +929,7 @@ void GFX_startFrame(void) {
 	frame_start = SDL_GetTicks();
 }
 
-uint32_t GFX_extract_average_color(const void* data, unsigned width, unsigned height, size_t pitch) {
+static uint32_t GFX_extract_average_color(const void* data, unsigned width, unsigned height, size_t pitch) {
 	if (!data) {
 		return 0;
 	}
@@ -1064,6 +1029,42 @@ void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size
 	}
 }
 
+// Adds the frame that ends here to the statistics buffers. clamp_fps: an fps reading far off the screen's counts as
+// the screen's.
+static void recordFrameTime(double target_ms, bool clamp_fps) {
+	uint64_t frame_duration = SDL_GetPerformanceCounter() - per_frame_start;
+	double elapsed_time_s = (double)frame_duration / SDL_GetPerformanceFrequency();
+	double tempfps = 1.0 / elapsed_time_s;
+	double frame_ms = elapsed_time_s * 1000.0;
+
+	perf.jitter = fabs(frame_ms - target_ms);
+	if (frame_ms > target_ms * 1.1)
+		perf.frame_drops++;
+
+	if (clamp_fps && (tempfps < SCREEN_FPS * 0.8 || tempfps > SCREEN_FPS * 1.2))
+		tempfps = SCREEN_FPS;
+
+	fps_buffer[fps_buffer_index] = tempfps;
+	frame_time_buffer[fps_buffer_index] = frame_ms;
+	fps_buffer_index = (fps_buffer_index + 1) % FPS_BUFFER_SIZE;
+}
+
+static void averageFrameTimes(void) {
+	double average_fps = 0.0;
+	double avg_ft = 0.0;
+	double max_ft = 0.0;
+	int fpsbuffersize = MIN(fps_counter, FPS_BUFFER_SIZE);
+	for (int i = 0; i < fpsbuffersize; i++) {
+		average_fps += fps_buffer[i];
+		avg_ft += frame_time_buffer[i];
+		if (frame_time_buffer[i] > max_ft)
+			max_ft = frame_time_buffer[i];
+	}
+	current_fps = average_fps / fpsbuffersize;
+	perf.avg_frame_ms = avg_ft / fpsbuffersize;
+	perf.max_frame_ms = max_ft;
+}
+
 static unsigned flip_count = 0;
 unsigned GFX_flipCount(void) {
 	return flip_count;
@@ -1073,50 +1074,7 @@ void GFX_flip(SDL_Surface* screen) {
 	flip_count++;
 	PLAT_flip(screen, 0);
 
-	perf.fps = current_fps;
-	fps_counter++;
-
-	uint64_t performance_frequency = SDL_GetPerformanceFrequency();
-	uint64_t frame_duration = SDL_GetPerformanceCounter() - per_frame_start;
-	double elapsed_time_s = (double)frame_duration / performance_frequency;
-	double tempfps = 1.0 / elapsed_time_s;
-
-	// Stats logic
-	double frame_ms = elapsed_time_s * 1000.0;
-	double target_ms = 1000.0 / SCREEN_FPS;
-	perf.jitter = fabs(frame_ms - target_ms);
-
-	if (frame_ms > target_ms * 1.1) {
-		perf.frame_drops++;
-	}
-
-	if (tempfps < SCREEN_FPS * 0.8 || tempfps > SCREEN_FPS * 1.2)
-		tempfps = SCREEN_FPS;
-
-	fps_buffer[fps_buffer_index] = tempfps;
-	frame_time_buffer[fps_buffer_index] = frame_ms;
-	fps_buffer_index = (fps_buffer_index + 1) % FPS_BUFFER_SIZE;
-	// give it a little bit to stabilize and then use, meanwhile the buffer will
-	// cover it
-	if (fps_counter > 100) {
-		double average_fps = 0.0;
-		double avg_ft = 0.0;
-		double max_ft = 0.0;
-		int fpsbuffersize = MIN(fps_counter, FPS_BUFFER_SIZE);
-		for (int i = 0; i < fpsbuffersize; i++) {
-			average_fps += fps_buffer[i];
-			avg_ft += frame_time_buffer[i];
-			if (frame_time_buffer[i] > max_ft)
-				max_ft = frame_time_buffer[i];
-		}
-		average_fps /= fpsbuffersize;
-		avg_ft /= fpsbuffersize;
-		current_fps = average_fps;
-		perf.avg_frame_ms = avg_ft;
-		perf.max_frame_ms = max_ft;
-	}
-
-	per_frame_start = SDL_GetPerformanceCounter();
+	GFX_GL_noteFrame();
 }
 void GFX_GL_Swap() {
 	PLAT_GL_Swap();
@@ -1131,45 +1089,11 @@ void GFX_GL_noteFrame(void) {
 	perf.fps = current_fps;
 	fps_counter++;
 
-	uint64_t performance_frequency = SDL_GetPerformanceFrequency();
-	uint64_t frame_duration = SDL_GetPerformanceCounter() - per_frame_start;
-	double elapsed_time_s = (double)frame_duration / performance_frequency;
-	double tempfps = 1.0 / elapsed_time_s;
-
-	// Stats logic
-	double frame_ms = elapsed_time_s * 1000.0;
-	double target_ms = 1000.0 / SCREEN_FPS;
-	perf.jitter = fabs(frame_ms - target_ms);
-
-	if (frame_ms > target_ms * 1.1) {
-		perf.frame_drops++;
-	}
-
-	if (tempfps < SCREEN_FPS * 0.8 || tempfps > SCREEN_FPS * 1.2)
-		tempfps = SCREEN_FPS;
-
-	fps_buffer[fps_buffer_index] = tempfps;
-	frame_time_buffer[fps_buffer_index] = frame_ms;
-	fps_buffer_index = (fps_buffer_index + 1) % FPS_BUFFER_SIZE;
+	recordFrameTime(1000.0 / SCREEN_FPS, true);
 	// give it a little bit to stabilize and then use, meanwhile the buffer will
 	// cover it
-	if (fps_counter > 100) {
-		double average_fps = 0.0;
-		double avg_ft = 0.0;
-		double max_ft = 0.0;
-		int fpsbuffersize = MIN(fps_counter, FPS_BUFFER_SIZE);
-		for (int i = 0; i < fpsbuffersize; i++) {
-			average_fps += fps_buffer[i];
-			avg_ft += frame_time_buffer[i];
-			if (frame_time_buffer[i] > max_ft)
-				max_ft = frame_time_buffer[i];
-		}
-		average_fps /= fpsbuffersize;
-		avg_ft /= fpsbuffersize;
-		current_fps = average_fps;
-		perf.avg_frame_ms = avg_ft;
-		perf.max_frame_ms = max_ft;
-	}
+	if (fps_counter > 100)
+		averageFrameTimes();
 
 	per_frame_start = SDL_GetPerformanceCounter();
 }
@@ -1220,42 +1144,15 @@ void GFX_flip_scheduled(SDL_Surface* screen, double slot_s, double target_fps) {
 	}
 	PLAT_GL_Swap();
 
-	double elapsed_time_s = (double)(SDL_GetPerformanceCounter() - per_frame_start) / perf_freq;
-	double tempfps = 1.0 / elapsed_time_s;
-
-	// Stats logic
-	double frame_ms = elapsed_time_s * 1000.0;
 	// a GPU core's present covers slot_s of game time (two frames for a 30 fps
 	// game): measure drops and jitter against that, not against 1/fps
 	double target_ms = slot_s > 0 ? slot_s * 1000.0 : 1000.0 / target_fps;
-	perf.jitter = fabs(frame_ms - target_ms);
-
-	if (frame_ms > target_ms * 1.1) {
-		perf.frame_drops++;
-	}
-
-	fps_buffer[fps_buffer_index] = tempfps;
-	frame_time_buffer[fps_buffer_index] = frame_ms;
-	fps_buffer_index = (fps_buffer_index + 1) % FPS_BUFFER_SIZE;
+	recordFrameTime(target_ms, false);
 	// give it a little bit to stabilize and then use, meanwhile the buffer will
 	// cover it
 	if (fps_counter++ > 100) {
-		double average_fps = 0.0;
-		double avg_ft = 0.0;
-		double max_ft = 0.0;
-		int fpsbuffersize = MIN(fps_counter, FPS_BUFFER_SIZE);
-		for (int i = 0; i < fpsbuffersize; i++) {
-			average_fps += fps_buffer[i];
-			avg_ft += frame_time_buffer[i];
-			if (frame_time_buffer[i] > max_ft)
-				max_ft = frame_time_buffer[i];
-		}
-		average_fps /= fpsbuffersize;
-		avg_ft /= fpsbuffersize;
-		current_fps = average_fps;
+		averageFrameTimes();
 		perf.fps = current_fps;
-		perf.avg_frame_ms = avg_ft;
-		perf.max_frame_ms = max_ft;
 	} else {
 		current_fps = target_fps;
 		perf.fps = target_fps;
@@ -1291,15 +1188,6 @@ int GFX_truncateText(TTF_Font* font, const char* in_name, char* out_name, size_t
 	if (!out_name || out_size == 0)
 		return 0;
 	return TextWrap_truncate(GFX_measureWidth, font, in_name, out_name, out_size, max_width, padding);
-}
-int GFX_getTextWidth(TTF_Font* font, const char* in_name, char* out_name, size_t out_size, int max_width,
-					 int padding) {
-	int text_width;
-	snprintf(out_name, out_size, "%s", in_name);
-	GFX_measureText(font, out_name, &text_width, NULL);
-	text_width += padding;
-
-	return text_width;
 }
 
 int GFX_wrapText(TTF_Font* font, char* str, int max_width, int max_lines) {
@@ -1393,21 +1281,7 @@ SDL_Color /*GFX_*/ uintToColour(uint32_t rgba) {
 	return (SDL_Color){.r = RGBA_r(rgba), .g = RGBA_g(rgba), .b = RGBA_b(rgba), .a = RGBA_a(rgba)};
 }
 
-SDL_Rect GFX_blitScaled(int scale, SDL_Surface* src, SDL_Surface* dst) {
-	switch (scale) {
-	case GFX_SCALE_FIT:
-		return GFX_blitScaleAspect(src, dst);
-		break;
-	case GFX_SCALE_FILL:
-		return GFX_blitScaleToFill(src, dst);
-		break;
-	case GFX_SCALE_FULLSCREEN:
-	default:
-		return GFX_blitStretch(src, dst);
-	}
-}
-
-SDL_Rect GFX_blitStretch(SDL_Surface* src, SDL_Surface* dst) {
+static SDL_Rect GFX_blitStretch(SDL_Surface* src, SDL_Surface* dst) {
 	if (!src || !dst) {
 		SDL_Rect none = {0, 0};
 		return none;
@@ -1483,7 +1357,7 @@ static inline SDL_Rect GFX_scaledRectAspectFill(SDL_Rect src, SDL_Rect dst) {
 	return scaled_rect;
 }
 
-SDL_Rect GFX_blitScaleToFill(SDL_Surface* src, SDL_Surface* dst) {
+static SDL_Rect GFX_blitScaleToFill(SDL_Surface* src, SDL_Surface* dst) {
 	if (!src || !dst) {
 		SDL_Rect none = {0, 0};
 		return none;
@@ -1497,37 +1371,21 @@ SDL_Rect GFX_blitScaleToFill(SDL_Surface* src, SDL_Surface* dst) {
 	return dst_rect;
 }
 
-///////////////////////////////
-
-void GFX_ApplyRoundedCorners(SDL_Surface* surface, SDL_Rect* rect, int radius) {
-	if (!surface)
-		return;
-
-	Uint32* pixels = (Uint32*)surface->pixels;
-	SDL_PixelFormat* fmt = surface->format;
-	SDL_Rect target = {0, 0, surface->w, surface->h};
-	if (rect)
-		target = *rect;
-
-	Uint32 transparent_black = SDL_MapRGBA(fmt, 0, 0, 0, 0); // Fully transparent black
-
-	const int xBeg = target.x;
-	const int xEnd = target.x + target.w;
-	const int yBeg = target.y;
-	const int yEnd = target.y + target.h;
-	for (int y = yBeg; y < yEnd; ++y) {
-		for (int x = xBeg; x < xEnd; ++x) {
-			int dx = (x < xBeg + radius) ? xBeg + radius - x : (x >= xEnd - radius) ? x - (xEnd - radius - 1)
-																					: 0;
-			int dy = (y < yBeg + radius) ? yBeg + radius - y : (y >= yEnd - radius) ? y - (yEnd - radius - 1)
-																					: 0;
-			if (dx * dx + dy * dy > radius * radius) {
-				pixels[y * target.w + x] = transparent_black; // Set to fully transparent black
-			}
-		}
+SDL_Rect GFX_blitScaled(int scale, SDL_Surface* src, SDL_Surface* dst) {
+	switch (scale) {
+	case GFX_SCALE_FIT:
+		return GFX_blitScaleAspect(src, dst);
+		break;
+	case GFX_SCALE_FILL:
+		return GFX_blitScaleToFill(src, dst);
+		break;
+	case GFX_SCALE_FULLSCREEN:
+	default:
+		return GFX_blitStretch(src, dst);
 	}
 }
 
+///////////////////////////////
 
 void GFX_ApplyRoundedCorners_8888(SDL_Surface* surface, SDL_Rect* rect, int radius) {
 	if (!surface ||
@@ -1616,7 +1474,7 @@ static void tint_end(SDL_Surface* src, TintRestore keep) {
 	SDL_SetSurfaceBlendMode(src, keep.blend);
 }
 
-void GFX_blitSurfaceColor(SDL_Surface* src, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color) {
+static void GFX_blitSurfaceColor(SDL_Surface* src, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color) {
 	if (asset_color == RGB_WHITE) {
 		SDL_BlitSurface(src, src_rect, dst, dst_rect);
 		return;
@@ -1916,10 +1774,7 @@ void GFX_blitPillDark(int asset, SDL_Surface* dst, SDL_Rect* dst_rect) {
 	GFX_blitPillColor(asset, dst, dst_rect, THEME_COLOR1, RGB_WHITE);
 }
 void GFX_blitRect(int asset, SDL_Surface* dst, SDL_Rect* dst_rect) {
-	int c = asset_rgbs[asset];
-	GFX_blitRectColor(asset, dst, dst_rect, c);
-}
-void GFX_blitRectColor(int asset, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color) {
+	uint32_t asset_color = asset_rgbs[asset];
 	int x = dst_rect->x;
 	int y = dst_rect->y;
 	int w = dst_rect->w;
@@ -2203,7 +2058,7 @@ static SDL_Rect batteryRect(void) {
 																					: ASSET_BATTERY];
 }
 
-void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y) {
+static void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y) {
 	SDL_Rect battery_rect = asset_rects[ASSET_BATTERY];
 	int is_charging = SDL_AtomicGet(&pwr.is_charging);
 
@@ -2252,9 +2107,8 @@ void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y) {
 	}
 }
 
-// Helper function to render a hardware indicator (volume/brightness/colortemp) at a specific position.
-// This is the reusable core extracted from GFX_blitHardwareGroup for use in notifications.
-int GFX_blitHardwareIndicator(SDL_Surface* dst, int x, int y, IndicatorType indicator_type) {
+// The volume / brightness / colour-temperature indicator at the current scale (HW1). Returns its width.
+static int GFX_blitHardwareIndicator(SDL_Surface* dst, int x, int y, IndicatorType indicator_type) {
 	int setting_value;
 	int setting_min;
 	int setting_max;
@@ -2399,11 +2253,10 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 					strftime(timeString, 12, "%R", &tm);
 				else
 					strftime(timeString, 12, "%-I:%M %p", &tm);
-				char display_name[12];
-				clock_width = GFX_getTextWidth(font.small, timeString, display_name, sizeof(display_name), bar_h, 0);
+				GFX_measureText(font.small, timeString, &clock_width, NULL);
 				// Cached: redrawn every frame during list animation but the
 				// string only changes once a minute (one stale entry at most).
-				clock = GFX_getCachedText(font.small, display_name, uintToColour(THEME_COLOR6_255));
+				clock = GFX_getCachedText(font.small, timeString, uintToColour(THEME_COLOR6_255));
 				ow += clock_width + HW1(BUTTON_MARGIN);
 			}
 
@@ -2836,80 +2689,28 @@ static SND_Frame tmpbuffer[BATCH_SIZE];
 static SND_Frame* unwritten_frames = NULL;
 static int unwritten_frame_count = 0;
 
-size_t SND_batchSamples(const SND_Frame* frames, size_t frame_count) {
-	int framecount = (int)frame_count;
-	int consumed = 0;
-	int total_consumed_frames = 0;
-	double ratio = 1.0;
+// Free frames in the output ring. Call with audio_mutex held.
+static int ringFreeLocked(void) {
+	if (snd.frame_in >= snd.frame_out)
+		return snd.frame_count - (snd.frame_in - snd.frame_out);
+	return snd.frame_out - snd.frame_in;
+}
 
-	if (snd.frame_count <= 0) {
-		snd.frame_count = 4096; // idk some random samples nr this should never hit tho, just to be safe
-	}
-
-	pthread_mutex_lock(&audio_mutex);
-	if (snd.frame_in < 0 || snd.frame_in >= snd.frame_count) {
-		snd.frame_in = 0;
-	}
-
-	if (snd.frame_out < 0 || snd.frame_out >= snd.frame_count) {
-		snd.frame_out = 0;
-	}
-
-	float remaining_space = 0.0f;
-	int frame_in_snapshot = snd.frame_in;
-	int frame_out_snapshot = snd.frame_out;
-	pthread_mutex_unlock(&audio_mutex);
-
-	if (frame_in_snapshot >= frame_out_snapshot) {
-		remaining_space = snd.frame_count - (frame_in_snapshot - frame_out_snapshot);
-	} else {
-		remaining_space = frame_out_snapshot - frame_in_snapshot;
-	}
+// Publishes the ring's fill level, and holds playback until the ring has filled a little, so no underruns occur.
+static void updateRingFill(float remaining_space) {
 	perf.buffer_free = remaining_space;
-
-	// let audio buffer fill a little first and then unpause audio so no underruns occur
 	if (perf.buffer_free < snd.frame_count * 0.6f) {
 		SND_pauseAudio(false);
 	} else if (perf.buffer_free > snd.frame_count * 0.99f) { // if for some reason buffer drops below threshold again, pause it (like psx core can stop sending audio in between scenes or after fast forward etc)
 		SND_pauseAudio(true);
 	}
+	perf.buffer_ms = ((snd.frame_count - remaining_space) / snd.sample_rate_out) * 1000.0f;
+}
 
-
-	float tempdelay = ((snd.frame_count - remaining_space) / snd.sample_rate_out) * 1000.0f;
-	perf.buffer_ms = tempdelay;
-
-	// do some checks
-	if (current_fps <= 0.0f || !isfinite(current_fps)) {
-		current_fps = 0.01f;
-	}
-	if (!isfinite(snd.frame_rate) || snd.frame_rate <= 0.0f) {
-		snd.frame_rate = 60.0f;
-	}
-
-	float bufferadjustment = calculateBufferAdjustment(remaining_space, snd.frame_count * 0.2, snd.frame_count * 0.8, frame_count);
-
-	if (!isfinite(bufferadjustment)) {
-		bufferadjustment = 0.0f;
-	}
-
-	float safe_ratio = snd.frame_rate / current_fps;
-	if (!isfinite(safe_ratio)) {
-		safe_ratio = 1.0f;
-	}
-
-	ratio = safe_ratio + bufferadjustment;
-
-	if (!isfinite(ratio)) {
-		ratio = 1.0;
-	}
-
-	// limit ratio so it wont go crazy for some reason
-	if (ratio > 1.5)
-		ratio = 1.5;
-	else if (ratio < 0.5)
-		ratio = 0.5;
-
-	perf.ratio = (ratio > 0.0) ? ratio : current_fps;
+// Resamples `frames` at `ratio` into the output ring; returns how many resampled frames fitted.
+static int pushResampled(const SND_Frame* frames, int framecount, double ratio) {
+	int consumed = 0;
+	int total_consumed_frames = 0;
 
 	while (framecount > 0) {
 		int amount = MIN(BATCH_SIZE, framecount);
@@ -2944,6 +2745,62 @@ size_t SND_batchSamples(const SND_Frame* frames, size_t frame_count) {
 	return total_consumed_frames;
 }
 
+size_t SND_batchSamples(const SND_Frame* frames, size_t frame_count) {
+	double ratio = 1.0;
+
+	if (snd.frame_count <= 0) {
+		snd.frame_count = 4096; // idk some random samples nr this should never hit tho, just to be safe
+	}
+
+	pthread_mutex_lock(&audio_mutex);
+	if (snd.frame_in < 0 || snd.frame_in >= snd.frame_count) {
+		snd.frame_in = 0;
+	}
+
+	if (snd.frame_out < 0 || snd.frame_out >= snd.frame_count) {
+		snd.frame_out = 0;
+	}
+
+	float remaining_space = ringFreeLocked();
+	pthread_mutex_unlock(&audio_mutex);
+	updateRingFill(remaining_space);
+
+	// do some checks
+	if (current_fps <= 0.0f || !isfinite(current_fps)) {
+		current_fps = 0.01f;
+	}
+	if (!isfinite(snd.frame_rate) || snd.frame_rate <= 0.0f) {
+		snd.frame_rate = 60.0f;
+	}
+
+	float bufferadjustment = calculateBufferAdjustment(remaining_space, snd.frame_count * 0.2, snd.frame_count * 0.8, frame_count);
+
+	if (!isfinite(bufferadjustment)) {
+		bufferadjustment = 0.0f;
+	}
+
+	float safe_ratio = snd.frame_rate / current_fps;
+	if (!isfinite(safe_ratio)) {
+		safe_ratio = 1.0f;
+	}
+
+	ratio = safe_ratio + bufferadjustment;
+
+	if (!isfinite(ratio)) {
+		ratio = 1.0;
+	}
+
+	// limit ratio so it wont go crazy for some reason
+	if (ratio > 1.5)
+		ratio = 1.5;
+	else if (ratio < 0.5)
+		ratio = 0.5;
+
+	perf.ratio = (ratio > 0.0) ? ratio : current_fps;
+
+	return pushResampled(frames, (int)frame_count, ratio);
+}
+
 enum {
 	SND_FF_ON_TIME,
 	SND_FF_LATE,
@@ -2964,29 +2821,10 @@ size_t SND_batchSamples_fixed_rate(const SND_Frame* frames, size_t frame_count) 
 	static int current_mode = SND_FF_ON_TIME;
 	double ratio = 1.0;
 
-	int framecount = (int)frame_count;
-
-	int consumed = 0;
-	int total_consumed_frames = 0;
-
-	float remaining_space = snd.frame_count;
 	pthread_mutex_lock(&audio_mutex);
-	if (snd.frame_in >= snd.frame_out) {
-		remaining_space = snd.frame_count - (snd.frame_in - snd.frame_out);
-	} else {
-		remaining_space = snd.frame_out - snd.frame_in;
-	}
+	float remaining_space = ringFreeLocked();
 	pthread_mutex_unlock(&audio_mutex);
-	perf.buffer_free = remaining_space;
-	// let audio buffer fill up a little before playing audio, so no underruns occur. Target fill rate of buffer is about 50% so start playing when about 40% full
-	if (perf.buffer_free < snd.frame_count * 0.6f) {
-		SND_pauseAudio(false);
-	} else if (perf.buffer_free > snd.frame_count * 0.99f) { // if for some reason buffer drops below 1% again, pause audio again (like psx core can stop sending audio in between scenes or after fast forward etc)
-		SND_pauseAudio(true);
-	}
-
-	float tempdelay = ((snd.frame_count - remaining_space) / snd.sample_rate_out) * 1000;
-	perf.buffer_ms = tempdelay;
+	updateRingFill(remaining_space);
 
 	float occupancy = (float)(snd.frame_count - perf.buffer_free) / snd.frame_count;
 	switch (current_mode) {
@@ -3024,37 +2862,7 @@ size_t SND_batchSamples_fixed_rate(const SND_Frame* frames, size_t frame_count) 
 	}
 	perf.ratio = ratio;
 
-	while (framecount > 0) {
-		int amount = MIN(BATCH_SIZE, framecount);
-
-		for (int i = 0; i < amount; i++) {
-			tmpbuffer[i] = frames[consumed + i];
-		}
-		consumed += amount;
-		framecount -= amount;
-
-		ResampledFrames resampled = resample_audio(
-			tmpbuffer, amount, snd.sample_rate_in, snd.sample_rate_out, ratio);
-
-		// Write resampled frames to the buffer
-		int written_frames = 0;
-
-		pthread_mutex_lock(&audio_mutex);
-		for (int i = 0; snd.buffer && snd.frame_count > 0 && i < resampled.frame_count; i++) {
-			if ((snd.frame_in + 1) % snd.frame_count == snd.frame_out) {
-				// Buffer is full, break. This should never happen tho, but just to be safe
-				break;
-			}
-			snd.buffer[snd.frame_in] = resampled.frames[i];
-			snd.frame_in = (snd.frame_in + 1) % snd.frame_count;
-			written_frames++;
-		}
-		pthread_mutex_unlock(&audio_mutex);
-
-		total_consumed_frames += written_frames;
-	}
-
-	return total_consumed_frames;
+	return pushResampled(frames, (int)frame_count, ratio);
 }
 
 
@@ -3190,7 +2998,7 @@ void SND_pauseAudio(bool paused) {
 #endif
 }
 
-FALLBACK_IMPLEMENTATION void PLAT_audioDeviceWatchRegister(void (*cb)(int, int)) {}
+FALLBACK_IMPLEMENTATION void PLAT_audioDeviceWatchRegister(void (*cb)(void)) {}
 FALLBACK_IMPLEMENTATION void PLAT_audioDeviceWatchUnregister(void) {}
 FALLBACK_IMPLEMENTATION void PLAT_overrideMute(int mute) {}
 

@@ -348,11 +348,10 @@ void GFX_setFontReloadHook(void (*hook)(void));
 
 // Arabic-aware text primitives (drop-in replacements). Non-Arabic input takes
 // the identical legacy path; Arabic is shaped + BiDi-reordered and drawn with
-// the Arabic font. GFX_renderText/GFX_renderTextWrapped return a NEW surface
-// (caller frees), like TTF_RenderUTF8_Blended[_Wrapped]. See text_shape.h.
+// the Arabic font. GFX_renderText returns a NEW surface (caller frees), like
+// TTF_RenderUTF8_Blended. See text_shape.h.
 SDL_Surface* GFX_renderText(TTF_Font* primary, const char* utf8, SDL_Color color);
 void GFX_measureText(TTF_Font* primary, const char* utf8, int* w, int* h);
-SDL_Surface* GFX_renderTextWrapped(TTF_Font* primary, const char* utf8, SDL_Color color, uint32_t wrap_w);
 
 // in_name cut with "..." to max_width into out_name (out_size bytes, never overrun); returns final width
 int GFX_truncateText(TTF_Font* font, const char* in_name, char* out_name, size_t out_size, int max_width, int padding);
@@ -369,8 +368,6 @@ unsigned GFX_flipCount(void);
 bool GFX_pillSprites(int asset, const SDL_Rect* rect, uint32_t asset_color, const SDL_Rect* clip);
 int PLAT_textShouldScroll(TTF_Font* font, const char* in_name, int max_width, SDL_mutex* fontMutex);
 void PLAT_resetScrollText(void);
-int GFX_getTextWidth(TTF_Font* font, const char* in_name, char* out_name, size_t out_size, int max_width,
-					 int padding); // returns final width
 int GFX_wrapText(TTF_Font* font, char* str, int max_width, int max_lines);
 int GFX_blitWrappedText(TTF_Font* font, const char* text, int max_width, int max_lines, SDL_Color color, SDL_Surface* surface, int y); // returns new y position
 
@@ -386,15 +383,10 @@ int GFX_blitWrappedText(TTF_Font* font, const char* text, int max_width, int max
 // calls the appropriate scale function based on the enum value.
 // returns the SDL_Rect of the resulting image in screen coordinates.
 SDL_Rect GFX_blitScaled(int scale, SDL_Surface* src, SDL_Surface* dst);
-// blits to the destination and stretches to fit.
-SDL_Rect GFX_blitStretch(SDL_Surface* src, SDL_Surface* dst);
 // blits to the destination while keeping the aspect ratio.
 SDL_Rect GFX_blitScaleAspect(SDL_Surface* src, SDL_Surface* dst);
-// same as GFX_blitScaleAspect, but fills both dimensions.
-SDL_Rect GFX_blitScaleToFill(SDL_Surface* src, SDL_Surface* dst);
 
 // NOTE: all dimensions should be pre-scaled
-void GFX_blitSurfaceColor(SDL_Surface* src, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color);
 void GFX_blitAssetColor(int asset, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color);
 void GFX_blitAsset(int asset, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitPillColor(int asset, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color, uint32_t fill_color);
@@ -402,11 +394,9 @@ void GFX_blitPill(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitPillLight(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitPillDark(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_blitRect(int asset, SDL_Surface* dst, SDL_Rect* dst_rect);
-void GFX_blitRectColor(int asset, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color);
 // Fill `rect` on `dst` with a screen-mapped colour. Alpha 255 is a plain
 // SDL_FillRect; lower alpha is blended over the existing pixels.
 void GFX_fillRectColor(SDL_Surface* dst, const SDL_Rect* rect, uint32_t mapped_color);
-void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y);
 // A button hint (glyph + label) at the UI scale: the button hint bar's.
 int GFX_getButtonWidth(char* hint, char* button);
 void GFX_blitButton(char* hint, char* button, SDL_Surface* dst, SDL_Rect* dst_rect);
@@ -424,17 +414,8 @@ void GFX_blitMessage(TTF_Font* font, char* msg, SDL_Surface* dst, SDL_Rect* dst_
 
 int GFX_blitHardwareGroup(SDL_Surface* dst, IndicatorType show_setting);
 
-/**
- * Render a hardware indicator (volume/brightness/colortemp) at a specific position.
- * This is the reusable helper extracted from GFX_blitHardwareGroup for in-game use.
- * @param dst The destination surface
- * @param x X position for the indicator
- * @param y Y position for the indicator  
- * @param indicator_type Which indicator to display
- * @return The width of the rendered indicator
- */
-int GFX_blitHardwareIndicator(SDL_Surface* dst, int x, int y, IndicatorType indicator_type);
-// The same at INDICATOR_SCALE (defines.h), two thirds of the UI scale: the top bar's and the in-game popup's.
+// The volume / brightness / colour-temperature indicator, drawn at (x, y) at INDICATOR_SCALE (defines.h), two thirds of
+// the UI scale: the top bar's and the in-game popup's. Returns its width.
 // GFX_hardwareIndicatorSize gives the box it fills.
 void GFX_hardwareIndicatorSize(int* w, int* h);
 int GFX_blitHardwareIndicatorFixed(SDL_Surface* dst, int x, int y, IndicatorType indicator_type);
@@ -455,8 +436,6 @@ void GFX_assetRect(int asset, SDL_Rect* dst_rect);
 void GFX_blitText(TTF_Font* font, const char* str, int leading, SDL_Color color, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size_t pitch, int mode);
 
-void GFX_ApplyRoundedCorners(SDL_Surface* surface, SDL_Rect* rect, int radius);
-// for both ARGB44444 and RGBA4444
 // for both ARGB8888 and RGBA8888
 void GFX_ApplyRoundedCorners_8888(SDL_Surface* surface, SDL_Rect* rect, int radius);
 ///////////////////////////////
@@ -487,20 +466,11 @@ void SND_pauseAudio(bool paused);
 float SND_bufferOccupancy(void); // 0 (empty) .. 1 (full)
 void SND_setQuality(int quality);
 
-// watch audio device changes
-typedef enum {
-	DIRWATCH_CREATE = 0,
-	DIRWATCH_DELETE,
-	FILEWATCH_MODIFY,
-	FILEWATCH_DELETE,
-	FILEWATCH_CLOSE_WRITE,
-} WatchEvent;
-void PLAT_audioDeviceWatchRegister(void (*cb)(int, int));
+// Calls cb (on the watcher's thread) when the audio device configuration changes.
+void PLAT_audioDeviceWatchRegister(void (*cb)(void));
 void PLAT_audioDeviceWatchUnregister(void);
 void PLAT_overrideMute(int mute); // Overrules and bypasses any mute state from msettings
 
-#define SND_registerDeviceWatcher PLAT_audioDeviceWatchRegister
-#define SND_removeDeviceWatcher PLAT_audioDeviceWatchUnregister
 #define SND_overrideMute PLAT_overrideMute
 
 ///////////////////////////////
@@ -928,7 +898,6 @@ void PWR_pinHelperThread(void);
 // No-op where there is one cluster.
 void PWR_pinBackgroundThread(void);
 void PLAT_setRumble(int strength);
-void PLAT_captureRecStop(void);
 void PLAT_pokeCapture(void); // republish a frame for the OSD capture daemons when the app is idle
 bool PLAT_isOSDShown(void);	 // the OSD panel is up (it owns the pad until it closes)
 

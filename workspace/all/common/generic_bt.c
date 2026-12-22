@@ -836,42 +836,9 @@ static volatile int running = 0;
 // PLAT_audioDeviceWatchUnregister writes here to wake the thread out of poll:
 // it slept 1 s between reads, and every app's exit waited for it (~0.5 s avg)
 static int wake_pipe[2] = {-1, -1};
-static void (*callback_fn)(int device, int watch_event) = NULL;
+static void (*callback_fn)(void) = NULL;
 static char watched_dir[MAX_PATH];
 static char watched_file_path[MAX_PATH];
-
-// Function to detect audio device type from .asoundrc content
-static int detect_audio_device_type() {
-	FILE* file = fopen(watched_file_path, "r");
-	if (!file) {
-		return AUDIO_SINK_DEFAULT;
-	}
-
-	char line[256];
-	int is_bluetooth = 0;
-	int is_usb_dac = 0;
-
-	while (fgets(line, sizeof(line), file)) {
-		if (strstr(line, "type bluealsa") || strstr(line, "defaults.bluealsa.device")) {
-			is_bluetooth = 1;
-			break;
-		}
-		if (strstr(line, "type hw") || strstr(line, "slave.pcm \"hw:")) {
-			is_usb_dac = 1;
-			break;
-		}
-	}
-
-	fclose(file);
-
-	if (is_bluetooth) {
-		return AUDIO_SINK_BLUETOOTH;
-	} else if (is_usb_dac) {
-		return AUDIO_SINK_USBDAC;
-	} else {
-		return AUDIO_SINK_DEFAULT;
-	}
-}
 
 static void add_file_watch() {
 	if (file_watch_fd >= 0)
@@ -922,9 +889,8 @@ static void* watcher_thread_func(void* arg) {
 				if (event->len > 0 && strcmp(event->name, WATCHED_FILE) == 0) {
 					if (event->mask & IN_CREATE) {
 						add_file_watch();
-						int device_type = detect_audio_device_type();
 						if (callback_fn)
-							callback_fn(device_type, DIRWATCH_CREATE);
+							callback_fn();
 					}
 					// IN_DELETE needs no handling here: the file watch's IN_DELETE_SELF covers it
 				}
@@ -933,13 +899,12 @@ static void* watcher_thread_func(void* arg) {
 					if (event->mask & IN_DELETE_SELF) {
 						remove_file_watch();
 						if (callback_fn)
-							callback_fn(AUDIO_SINK_DEFAULT, FILEWATCH_DELETE);
+							callback_fn();
 					}
 					// IN_CLOSE_WRITE alone needs no handling: it usually comes paired with IN_MODIFY
 					else if (event->mask & IN_MODIFY) {
-						int device_type = detect_audio_device_type();
 						if (callback_fn)
-							callback_fn(device_type, FILEWATCH_MODIFY);
+							callback_fn();
 					}
 				}
 			}
@@ -951,7 +916,7 @@ static void* watcher_thread_func(void* arg) {
 	return NULL;
 }
 
-void PLAT_audioDeviceWatchRegister(void (*cb)(int device, int event)) {
+void PLAT_audioDeviceWatchRegister(void (*cb)(void)) {
 	if (running)
 		return; // Already running
 
