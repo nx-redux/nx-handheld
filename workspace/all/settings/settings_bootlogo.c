@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <dirent.h>
 #include <stdbool.h>
 #include <unistd.h>
@@ -18,8 +19,8 @@
 // Globals
 // ============================================
 
-static SDL_Surface** images;
 static char** image_paths;
+static SDL_Surface* image; // the selected one: the full-screen logos take 2-3 MB each
 static int selected = 0;
 static int count = 0;
 
@@ -27,7 +28,7 @@ static int count = 0;
 // Image loading
 // ============================================
 
-static int loadImages(void) {
+static void listImages(void) {
 	char* device = getenv("DEVICE");
 	char basepath[MAX_PATH];
 	if (device && (exactMatch("brick", device) || exactMatch("brickpro", device) || exactMatch("smartpros", device))) {
@@ -43,25 +44,14 @@ static int loadImages(void) {
 			if (strstr(ent->d_name, ".bmp") != NULL) {
 				char path[MAX_PATH];
 				snprintf(path, sizeof(path), "%s%s", basepath, ent->d_name);
-				SDL_Surface* bmp = IMG_Load(path);
-				if (bmp) {
-					// each grown array is kept as soon as its realloc succeeds (the old block is gone then), so
-					// one failing after the other leaves both valid for unloadImages
-					SDL_Surface** new_images = realloc(images, sizeof(SDL_Surface*) * (count + 1));
-					if (new_images)
-						images = new_images;
-					char** new_paths = new_images ? realloc(image_paths, sizeof(char*) * (count + 1)) : NULL;
-					if (new_paths)
-						image_paths = new_paths;
-					char* path_copy = new_paths ? strdup(path) : NULL;
-					if (!path_copy) {
-						SDL_FreeSurface(bmp);
-						break;
-					}
-					images[count] = bmp;
-					image_paths[count] = path_copy;
-					count++;
-				}
+				char** new_paths = realloc(image_paths, sizeof(char*) * (count + 1));
+				if (!new_paths)
+					break;
+				image_paths = new_paths;
+				image_paths[count] = strdup(path);
+				if (!image_paths[count])
+					break;
+				count++;
 			}
 		}
 		closedir(dir);
@@ -70,19 +60,36 @@ static int loadImages(void) {
 		if (CFG_getHaptics()) {
 			VIB_triplePulse(5, 150, 200);
 		}
-		return 0;
 	}
-	return count;
+}
+
+// Select index idx (wrapping) and load its image. A file that can't be read leaves the list, and the next one in dir
+// (+1 or -1) takes its place.
+static void selectImage(int idx, int dir) {
+	if (image && count == 1)
+		return;
+	SDL_FreeSurface(image);
+	image = NULL;
+	while (count > 0) {
+		selected = idx < 0 ? count - 1 : idx >= count ? 0
+													  : idx;
+		image = IMG_Load(image_paths[selected]);
+		if (image)
+			return;
+		free(image_paths[selected]);
+		count--;
+		memmove(&image_paths[selected], &image_paths[selected + 1], sizeof(char*) * (count - selected));
+		idx = dir < 0 ? selected - 1 : selected;
+	}
+	selected = 0;
 }
 
 static void unloadImages(void) {
-	for (int i = 0; i < count; i++) {
-		SDL_FreeSurface(images[i]);
+	SDL_FreeSurface(image);
+	image = NULL;
+	for (int i = 0; i < count; i++)
 		free(image_paths[i]);
-	}
-	free(images);
 	free(image_paths);
-	images = NULL;
 	image_paths = NULL;
 	selected = 0;
 	count = 0;
@@ -93,7 +100,8 @@ static void unloadImages(void) {
 // ============================================
 
 void bootlogo_run(SDL_Surface* screen) {
-	loadImages();
+	listImages();
+	selectImage(0, 1);
 
 	bool quit = false;
 	bool dirty = true;
@@ -104,14 +112,10 @@ void bootlogo_run(SDL_Surface* screen) {
 		PAD_poll();
 
 		if (PAD_justRepeated(BTN_LEFT)) {
-			selected -= 1;
-			if (selected < 0)
-				selected = count - 1;
+			selectImage(selected - 1, -1);
 			dirty = true;
 		} else if (PAD_justRepeated(BTN_RIGHT)) {
-			selected += 1;
-			if (selected >= count)
-				selected = 0;
+			selectImage(selected + 1, 1);
 			dirty = true;
 		} else if (PAD_justPressed(BTN_A) && count > 0) {
 			if (UI_confirmModal(screen, "Set boot logo?", "The device restarts to apply it.", &app_quit, false, true)) {
@@ -147,8 +151,7 @@ void bootlogo_run(SDL_Surface* screen) {
 		if (dirty) {
 			GFX_clear(screen);
 
-			if (count > 0) {
-				SDL_Surface* image = images[selected];
+			if (image) {
 				SDL_Rect image_rect = {
 					screen->w / 2 - image->w / 2,
 					screen->h / 2 - image->h / 2,

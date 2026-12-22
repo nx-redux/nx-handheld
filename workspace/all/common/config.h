@@ -739,6 +739,10 @@ void CFG_setHintLabels(bool physical);
 
 
 void CFG_sync(void);
+// Between begin and end (they nest) the calling thread's setters only change memory; the last end writes the file
+// once. Pair them in one function with no return in between, around quick setters only: until then nothing is saved.
+void CFG_beginBatch(void);
+void CFG_endBatch(void);
 void CFG_quit(void);
 
 #endif

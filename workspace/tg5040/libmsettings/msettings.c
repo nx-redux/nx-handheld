@@ -441,6 +441,11 @@ static Settings* mapShared(int fd, int host) {
 	return p == MAP_FAILED ? NULL : p;
 }
 
+// InitSettings re-applies the values it just read: no need to write them back
+// (each save is an fsync on the card, six of them per app launch)
+static int saving_suppressed = 0;
+static inline void SaveSettings(void);
+
 void InitSettings(void) {
 	char* device = getenv("DEVICE");
 	is_brick = exactMatch("brick", device);
@@ -731,7 +736,14 @@ void InitSettings(void) {
 	}
 
 	// This will implicitly update all other settings based on FN switch state
+	saving_suppressed = 1;
 	SetFnMode(settings->fn_mode);
+	saving_suppressed = 0;
+
+	// A missing or older-version file is brought up to date here: poweroff_next
+	// reads it directly and ignores any other version.
+	if (load)
+		SaveSettings();
 }
 // InitSettings without touching the hardware: maps the shared settings as a
 // client and applies nothing (no mixer defaults, no FN-mode re-apply). For a
@@ -767,10 +779,21 @@ void QuitSettings(void) {
 	if (is_host)
 		shm_unlink(SHM_KEY);
 }
+// Compared with the file, not with what this process last saved: any process
+// sharing the settings may have written it since, or failed to.
+static int fileMatchesSettings(int fd) {
+	Settings saved;
+	return pread(fd, &saved, shm_size, 0) == shm_size && memcmp(&saved, settings, shm_size) == 0;
+}
 static inline void SaveSettings(void) {
-	int fd = open(SettingsPath, O_CREAT | O_WRONLY, 0644);
+	if (saving_suppressed)
+		return;
+	int fd = open(SettingsPath, O_CREAT | O_RDWR, 0644);
 	if (fd >= 0) {
-		write(fd, settings, shm_size);
+		if (!fileMatchesSettings(fd))
+			pwrite(fd, settings, shm_size, 0);
+		// Even with nothing to write: the matching bytes may be another
+		// process's write that hasn't reached the card yet.
 		fsync(fd);
 		close(fd);
 	}

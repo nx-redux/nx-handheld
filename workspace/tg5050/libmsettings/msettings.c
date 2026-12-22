@@ -316,6 +316,7 @@ static Settings* mapShared(int fd, int host) {
 // InitSettings re-applies what it just loaded from the file: no need to write
 // it back (each save is an fsync on the card, six of them per app launch)
 static int saving_suppressed = 0;
+static inline void SaveSettings(void);
 void InitSettings(void) {
 	sprintf(SettingsPath, "%s/msettings.bin", getenv("USERDATA_PATH"));
 
@@ -462,6 +463,11 @@ void InitSettings(void) {
 	SetFnMode(settings->fn_mode);
 	saving_suppressed = 0;
 
+	// A missing or older-version file is brought up to date here: poweroff_next
+	// reads it directly and ignores any other version.
+	if (load)
+		SaveSettings();
+
 	// Restarting the fan controller took ~160 ms of every app launch (a 100 ms
 	// wait and two shells); only start it when it is not already running the
 	// mode the settings ask for
@@ -500,12 +506,21 @@ void QuitSettings(void) {
 	if (is_host)
 		shm_unlink(SHM_KEY);
 }
+// Compared with the file, not with what this process last saved: any process
+// sharing the settings may have written it since, or failed to.
+static int fileMatchesSettings(int fd) {
+	Settings saved;
+	return pread(fd, &saved, shm_size, 0) == shm_size && memcmp(&saved, settings, shm_size) == 0;
+}
 static inline void SaveSettings(void) {
 	if (saving_suppressed)
 		return;
-	int fd = open(SettingsPath, O_CREAT | O_WRONLY, 0644);
+	int fd = open(SettingsPath, O_CREAT | O_RDWR, 0644);
 	if (fd >= 0) {
-		write(fd, settings, shm_size);
+		if (!fileMatchesSettings(fd))
+			pwrite(fd, settings, shm_size, 0);
+		// Even with nothing to write: the matching bytes may be another
+		// process's write that hasn't reached the card yet.
 		fsync(fd);
 		close(fd);
 	}

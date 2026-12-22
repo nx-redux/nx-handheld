@@ -398,6 +398,35 @@ int main(void) {
 	CHECK(count_key(merged, "menuOrientCollections=1") == 1 && count_key(merged, "menuOrientTools=1") == 1,
 		  "Orientation: Collections' and Tools' stored Vertical is not rewritten");
 
+	write_settings("");
+	CFG_init(NULL, NULL);
+	CFG_setHaptics(false);
+	CFG_beginBatch();
+	CFG_setHaptics(true);
+	CFG_beginBatch();
+	CFG_setShowClock(true);
+	CFG_endBatch();
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=0") == 1, "Batch: nothing is written until the outermost end");
+	CFG_endBatch();
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=1") == 1 && count_key(merged, "showclock=1") == 1,
+		  "Batch: the outermost end writes every change");
+	CFG_setHaptics(false);
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=0") == 1, "Batch: a setter after it writes at once");
+	CFG_endBatch();
+	CFG_setHaptics(true);
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=1") == 1, "Batch: an end without a begin is ignored");
+	CFG_beginBatch();
+	CFG_setWifi(true);
+	write_settings("wifi=0\nbluetooth=1\n");
+	CFG_endBatch();
+	merged = slurp();
+	CHECK(count_key(merged, "wifi=1") == 1 && count_key(merged, "bluetooth=1") == 1,
+		  "Batch: our radio toggle wins, one made outside meanwhile is kept");
+
 	free(canon);
 	unlink(path);
 	rmdir(dir);
