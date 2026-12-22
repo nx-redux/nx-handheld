@@ -175,7 +175,7 @@ same name in the SD card's own `Tools/<plat>/` is not run (`would launch`).
 | Image Viewer | Browses `Images/`. Y rotate works on PNG (in-process); on JPG it needs ffmpeg (forked on the device), so it shows "Couldn't save rotation" and leaves the file alone. |
 | Game Tracker | Reads `.userdata/shared/game_logs.sqlite`. Nothing adds play time here: games do not run. |
 | Emulator Settings | The picker, then the editor for the chosen emulator, looping back as `options.sh` does. The editor needs the options cache minarch writes on the device (`.userdata/<plat>/<tag>-<core>/options.json`; Import from card brings it): without one it shows "Settings unavailable" and the log says so. Changes are saved to the same cfg files as on the device. |
-| Artwork Manager | Scans the ROM folders and queries ScreenScraper for real (needs `workspace/all/scraper/ss_credentials.h`, as a device build does; without it the service refuses and the rows show "Not Found"). Art lands in the SD folder. nextui's own game-list "Fetch Artwork" runs a shell script, which is skipped: its modal waits until B or its timeout. |
+| Artwork Manager | Scans the ROM folders and queries ScreenScraper for real (needs `workspace/all/scraper/ss_credentials.h`, as a device build does; without it the service refuses and the rows show "Not Found"). Art lands in the SD folder. nextui's own game-list "Fetch Artwork" runs `fetchart.sh` on the device; here it runs `tools/scraper --fetch` instead (not built: skipped, and its modal waits until B or its timeout). |
 | RetroAchievements | Login, the library and its per-console progress over the network; ROM hashing in-process (zip through libzip, CHD through libchdr). The 7z prefetch execs `7zzs`, which is skipped (7z ROMs stay unhashed). Placeholder ROMs from Import from card hash as unknown. |
 | Xtras | The catalog, and each entry's latest release (fetched from GitHub). Install / Uninstall fail with "catalog scripts don't run on the desktop": the scripts are shell, skipped. The dialog points at the app's log pane, not `Xtras.txt`. |
 | Device Sync | Wi-Fi: broadcasts and listens on the LAN (UDP 19999) and shows the Mac's address, so it can discover a peer; the transfer (rsyncd / rsync) is skipped. Cable: waits for a cable that never comes. |
@@ -208,8 +208,11 @@ Under `-DNX_DESKTOP` (every desktop edit in `workspace/all/**` is behind it) and
   on `/tmp/…` paths run (with `PATH=/bin:/usr/bin`); everything else (`killall`,
   `gametimectl.elf`, `musicplayerctl.elf`, `suspend`, `date -s`/`hwclock`, pak
   launches) is skipped. The exec family and `posix_spawn(p)` (pak/script launches,
-  7zzs, ffmpeg, rsync) are always skipped: an exec leaves the forked child with 127 like
-  a failed exec, `posix_spawn` returns `EPERM`.
+  7zzs, ffmpeg, rsync) are skipped: an exec leaves the forked child with 127 like
+  a failed exec, `posix_spawn` returns `EPERM`. The exception is Artwork Manager, whose
+  scripts and `scraper.elf` have a native build: `fetchart.sh` becomes
+  `tools/scraper --fetch`, and nextui's background artwork worker is started as
+  `tools/scraper --worker` (`desktop_spawn_scraper_worker`).
   **Network fetches** run in both modes: a command that is exactly one `curl` or `wget`
   (the shapes `common/http.c`, `wget_fetch.c`, `scraper_api.c` and `stream_probe.c`
   build; the audit is at the top of `desktop_shell.c`) is rebuilt as `/usr/bin/curl`
