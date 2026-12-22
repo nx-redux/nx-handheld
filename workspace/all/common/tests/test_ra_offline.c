@@ -211,6 +211,36 @@ static void test_offline_handling(void) {
 	printf("ok test_offline_handling\n");
 }
 
+static uint32_t last_secs;
+static int stub_submit_keep_secs(const RA_PendingUnlock* e, uint32_t secs, void* ud) {
+	(void)e;
+	(void)ud;
+	last_secs = secs;
+	return 0;
+}
+
+// The time since the unlock that a sync at `now` sends for one earned at `when`.
+static uint32_t sent_secs(long long when, time_t now) {
+	reset_root();
+	mkdir(ROOT "/pending", 0755);
+	FILE* f = fopen(ROOT "/pending/unlocks.jsonl", "w");
+	assert(f);
+	fprintf(f, "{\"u\":\"bob\",\"a\":777,\"m\":\"cccc3333\",\"t\":%lld}\n", when);
+	fclose(f);
+	last_secs = 0;
+	assert(RA_Offline_sync("bob", now, stub_submit_keep_secs, NULL, NULL) == 1);
+	return last_secs;
+}
+
+static void test_sync_unset_clock(void) {
+	const time_t now = 1798000000; // 2026-12
+	assert(sent_secs(now - 3600, now) == 3600);
+	assert(sent_secs(500, now) == 1);		 // earned with the clock unset, synced with it set
+	assert(sent_secs(500, 500 + 60) == 60);	 // still unset: both times are from the same clock
+	assert(sent_secs(now + 3600, now) == 1); // the clock went back
+	printf("ok test_sync_unset_clock\n");
+}
+
 static void test_sync(void) {
 	reset_root();
 	RA_Offline_setMode(RA_NET_OFFLINE);
@@ -760,6 +790,7 @@ int main(void) {
 	test_get_param();
 	test_cache_classification();
 	test_offline_handling();
+	test_sync_unset_clock();
 	test_sync();
 	test_corrupt_cache();
 	test_confirmed();

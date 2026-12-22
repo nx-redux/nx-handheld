@@ -24,12 +24,16 @@
 #include <string.h>
 
 #include "minarch.h"
+#include "ma_menu.h"
 
 // The host boots its core and binds its listen socket while the client does
-// the same; whoever is slower decides the gap. 20 x 500ms rides out even a
-// slow-booting core (PS BIOS) without a perceptible wait in the common case.
+// the same; whoever is slower decides the gap. A booting host refuses at once,
+// so 20 x 500ms rides out even a slow-booting core (PS BIOS). A host that has
+// left the network answers nothing and each attempt takes its full 5 s: the
+// total stops those.
 #define BOOT_CONNECT_ATTEMPTS 20
 #define BOOT_CONNECT_DELAY_MS 500
+#define BOOT_CONNECT_TOTAL_MS 25000
 
 // Message for the caller's failure dialog; NULL = the generic one.
 static const char* boot_error;
@@ -104,7 +108,9 @@ int NetplayBoot_startFromEnv(const char* core_name) {
 		LOG_error("NetplayBoot: client launch with no NETPLAY_PEER_IP\n");
 		return -1;
 	}
-	for (int attempt = 0; attempt < BOOT_CONNECT_ATTEMPTS; attempt++) {
+	Menu_notice("Connecting...", "Waiting for the other player.", 0);
+	uint32_t start = SDL_GetTicks();
+	for (int attempt = 0; attempt < BOOT_CONNECT_ATTEMPTS && SDL_GetTicks() - start < BOOT_CONNECT_TOTAL_MS; attempt++) {
 		if (attempt)
 			SDL_Delay(BOOT_CONNECT_DELAY_MS);
 		int rc = boot_connect_once(type, peer_ip);
@@ -118,8 +124,9 @@ int NetplayBoot_startFromEnv(const char* core_name) {
 			GBALink_applyPendingLinkMode();
 			GBALink_disconnect();
 			minarch_reloadGame();
+			start = SDL_GetTicks(); // the host is there: the reload's time doesn't count
 		}
 	}
-	LOG_error("NetplayBoot: could not reach host %s after %d attempts\n", peer_ip, BOOT_CONNECT_ATTEMPTS);
+	LOG_error("NetplayBoot: could not reach host %s in %u ms\n", peer_ip, (unsigned)(SDL_GetTicks() - start));
 	return -1;
 }
