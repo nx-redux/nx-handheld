@@ -579,7 +579,7 @@ void selectScaler(int src_w, int src_h, int src_p) {
 	renderer.scale = scale;
 	renderer.aspect = (scaling == SCALE_ASPECT_SCREEN) ? aspect : (scaling == SCALE_NATIVE) ? 0
 																							: (scaling == SCALE_FULLSCREEN ? -1 : core.aspect_ratio);
-	renderer.blit = GFX_getScaler(&renderer);
+	PLAT_setEffectScale(renderer.scale);
 }
 static void screen_flip(SDL_Surface* screen) {
 	if (sync_ref == SYNC_SRC_EMULATED && HWR_active() && !Multiplayer_isActive()) {

@@ -1839,6 +1839,8 @@ void Menu_loop(void) {
 	SDL_Surface* preview = SDL_CreateRGBSurface(SDL_SWSURFACE, DEVICE_WIDTH / 2, DEVICE_HEIGHT / 2, 32, RGBA_MASK_8888);
 	char preview_path[MAX_PATH] = ""; // slot screenshot currently decoded into preview
 	int preview_valid = 0;
+	bool background_drawn = false; // menu.bitmap (the same for the whole menu) is on layer 1, untouched since
+	unsigned background_serial = 0;
 
 	//set vid.blit to null for menu drawing no need for blitrender drawing
 	GFX_clearShaders();
@@ -1983,8 +1985,11 @@ void Menu_loop(void) {
 		if (dirty) {
 			GFX_clear(screen);
 
-			GFX_drawOnLayer(menu.bitmap, 0, 0, DEVICE_WIDTH, DEVICE_HEIGHT, 0.15f, 1, 0);
-
+			if (!background_drawn || PLAT_layerSerial(1) != background_serial) {
+				GFX_drawOnLayer(menu.bitmap, 0, 0, DEVICE_WIDTH, DEVICE_HEIGHT, 0.15f, 1, 1);
+				background_serial = PLAT_layerSerial(1);
+				background_drawn = true;
+			}
 
 			UI_renderMenuBar(screen, rom_name);
 

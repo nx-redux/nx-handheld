@@ -2,9 +2,9 @@
 #define __API_H__
 #include "sdl.h"
 #include "platform.h"
-#include "scaler.h"
 #include "defines.h"
 #include <stdbool.h>
+#include <stdint.h>
 #include "hwr_plat.h"
 
 ///////////////////////////////
@@ -206,7 +206,6 @@ enum {
 typedef struct GFX_Renderer {
 	void* src;
 	void* dst;
-	void* blit;
 	double aspect; // 0 for integer, -1 for fullscreen, otherwise aspect ratio, used for SDL2 accelerated scaling
 	int scale;
 
@@ -336,8 +335,8 @@ void GFX_setVsync(int vsync);
 // colour changes need no invalidation because the colour is part of the key.
 // Purpose: eliminate per-frame TTF rasterization in animated list redraws.
 SDL_Surface* GFX_getCachedText(TTF_Font* font, const char* text, SDL_Color color);
-// Drop font's cached text surfaces. Call before TTF_CloseFont on a font that may have been passed to
-// GFX_getCachedText: the cache keys on the pointer, and a font reopened at the same address would hit them.
+// Drop font's cached text. Call before TTF_CloseFont on a font that may have been passed to
+// GFX_getCachedText or the marquee: both key on the pointer, and a font reopened at the same address would hit them.
 void GFX_forgetFontText(TTF_Font* font);
 // The TTF file the system fonts (font.*) were last loaded from: the user's selected UI font.
 const char* GFX_getSystemFontPath(void);
@@ -368,10 +367,11 @@ unsigned GFX_flipCount(void);
 bool GFX_pillSprites(int asset, const SDL_Rect* rect, uint32_t asset_color, const SDL_Rect* clip);
 int PLAT_textShouldScroll(TTF_Font* font, const char* in_name, int max_width, SDL_mutex* fontMutex);
 void PLAT_resetScrollText(void);
+// Drop the marquee's strip when it was drawn with font (NULL: any): it keys on the pointer, like the text cache
+void PLAT_forgetScrollText(TTF_Font* font);
 int GFX_wrapText(TTF_Font* font, char* str, int max_width, int max_lines);
 int GFX_blitWrappedText(TTF_Font* font, const char* text, int max_width, int max_lines, SDL_Color color, SDL_Surface* surface, int y); // returns new y position
 
-#define GFX_getScaler PLAT_getScaler	   // scaler_t:(GFX_Renderer* renderer)
 #define GFX_blitRenderer PLAT_blitRenderer // void:(GFX_Renderer* renderer)
 #define GFX_setShaders PLAT_setShaders	   // void:(GFX_Renderer* renderer)
 #define GFX_resetShaders PLAT_resetShaders // void:(GFX_Renderer* renderer)
@@ -756,7 +756,7 @@ void PLAT_scrollTextTexture(
 	bool clear_ground	  // the strip's ground clear (the text alone over what is under it) instead of the accent's
 );
 void PLAT_vsync(int remaining);
-scaler_t PLAT_getScaler(GFX_Renderer* renderer);
+void PLAT_setEffectScale(int scale); // the game's integer scale, which the screen effect's pattern follows
 void PLAT_blitRenderer(GFX_Renderer* renderer);
 void PLAT_flip(SDL_Surface* screen, int sync);
 void PLAT_GL_Swap();
@@ -1103,9 +1103,9 @@ void PLAT_bluetoothDiagnosticsEnable(bool on);
 // enables or disabled bt discovery.
 void PLAT_bluetoothDiscovery(int on);
 bool PLAT_bluetoothDiscovering();
-// returns the list of available devices
+// returns the devices found, paired ones included
 int PLAT_bluetoothScan(struct BT_device* devices, int max);
-// returns the list of paired devices
+// returns the list of paired devices, -1 when it couldn't be read
 int PLAT_bluetoothPaired(struct BT_devicePaired* devices, int max);
 // pair with the given address
 void PLAT_bluetoothPair(char* addr);

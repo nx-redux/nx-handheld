@@ -79,6 +79,11 @@ LightSettings lightsSleep[MAX_LIGHTS];
 LightSettings lightsAmbient[MAX_LIGHTS];
 LightSettings (*lights)[MAX_LIGHTS] = NULL;
 static bool lights_indicator = false; // `lights` is shown at its info brightness
+// Ambient colour (under leds_mutex): set by the thread that presents the game, written to the LEDs by the ones applying
+// the rules. Other processes write the LEDs too (the OSD's toggle), so an unchanged colour is still written this often.
+#define AMBIENT_REWRITE_MS 1000
+static bool ambient_changed = false;
+static uint32_t ambient_written_at = 0;
 
 #define PROFILE_OVERRIDE_SIZE 4
 int profile_override_top = -1;
@@ -452,12 +457,14 @@ static void GFX_clearTextCache(void) {
 	}
 	text_cache_lru = 0;
 	fitCacheForget(NULL);
+	PLAT_forgetScrollText(NULL);
 }
 
 void GFX_forgetFontText(TTF_Font* font) {
 	if (!font)
 		return;
 	fitCacheForget(font);
+	PLAT_forgetScrollText(font);
 	for (int i = 0; i < TEXT_CACHE_SIZE; i++) {
 		if (text_cache[i].surf && text_cache[i].font == font) {
 			PLAT_freeSurfaceTexture(text_cache[i].surf); // a List row drew it as a GPU sprite
@@ -1007,26 +1014,32 @@ static uint32_t GFX_extract_average_color(const void* data, unsigned width, unsi
 	return average_color;
 }
 
+static void setAmbientLight(LightSettings* light, uint32_t color) {
+	if (light->color1 == color && light->effect == 4)
+		return;
+	light->color1 = color;
+	light->effect = 4;
+	ambient_changed = true;
+}
+
 void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size_t pitch, int mode) {
 	if (mode == 0)
 		return;
 
 	uint32_t dominant_color = GFX_extract_average_color(data, width, height, pitch);
 
+	int cancel_state = leds_lock();
 	if (mode == 1 || mode == 2 || mode == 5) {
-		(lightsAmbient)[2].color1 = dominant_color;
-		(lightsAmbient)[2].effect = 4;
+		setAmbientLight(&lightsAmbient[2], dominant_color);
 	}
 	if (mode == 1 || mode == 3) {
-		(lightsAmbient)[0].color1 = dominant_color;
-		(lightsAmbient)[0].effect = 4;
-		(lightsAmbient)[1].color1 = dominant_color;
-		(lightsAmbient)[1].effect = 4;
+		setAmbientLight(&lightsAmbient[0], dominant_color);
+		setAmbientLight(&lightsAmbient[1], dominant_color);
 	}
 	if (mode == 1 || mode == 4 || mode == 5) {
-		(lightsAmbient)[3].color1 = dominant_color;
-		(lightsAmbient)[3].effect = 4;
+		setAmbientLight(&lightsAmbient[3], dominant_color);
 	}
+	leds_unlock(cancel_state);
 }
 
 // Adds the frame that ends here to the statistics buffers. clamp_fps: an fps reading far off the screen's counts as
@@ -4417,8 +4430,14 @@ static void leds_setProfileLocked(int profile) {
 	default:
 		return;
 	}
-	if (profile != LIGHT_PROFILE_AMBIENT && lights == (LightSettings(*)[MAX_LIGHTS])new_lights)
+	const uint32_t now = SDL_GetTicks();
+	if (lights == (LightSettings(*)[MAX_LIGHTS])new_lights &&
+		(profile != LIGHT_PROFILE_AMBIENT || (!ambient_changed && now - ambient_written_at < AMBIENT_REWRITE_MS)))
 		return;
+	if (profile == LIGHT_PROFILE_AMBIENT) {
+		ambient_changed = false;
+		ambient_written_at = now;
+	}
 	lights = (LightSettings(*)[MAX_LIGHTS])new_lights;
 	lights_indicator = indicator;
 
