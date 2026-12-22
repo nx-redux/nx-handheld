@@ -1,9 +1,9 @@
 # license: modifies PokeMini (https://github.com/libretro/PokeMini), GPL-3.0 (LICENSE); this patch is distributed under the same license.
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 1f8b3c2b46a79372860c928a47a840b18cc60710..9e849f174c05e78c7808a63ad151db64ab4c3b87 100644
+index 1f8b3c2b46a79372860c928a47a840b18cc60710..3dbc2ccec806b90232571d22c46e1a0e91fdffa4 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -1007,6 +1007,45 @@ void retro_init (void)
+@@ -1007,6 +1007,47 @@ void retro_init (void)
  
  ///////////////////////////////////////////////////////////
  
@@ -21,16 +21,18 @@ index 1f8b3c2b46a79372860c928a47a840b18cc60710..9e849f174c05e78c7808a63ad151db64
 +	}
 +}
 +
-+static void defer_unserialize(const void *data, size_t size) {
++static bool defer_unserialize(const void *data, size_t size) {
 +	free_deferred_data();
 +
-+	if (data==NULL || size<=0) return;
++	if (data==NULL || size<=0) return false;
 +
 +	if (log_cb) log_cb(RETRO_LOG_INFO, "Deferred save state load.\n");
 +
 +	deferred_data = malloc(size);
++	if (deferred_data==NULL) return false;
 +	memcpy(deferred_data, data, size);
 +	deferred_size = size;
++	return true;
 +}
 +static void update_deferred(void) {
 +	frames += 1;
@@ -49,16 +51,17 @@ index 1f8b3c2b46a79372860c928a47a840b18cc60710..9e849f174c05e78c7808a63ad151db64
  void retro_deinit(void)
  {
  	DeactivateControllerRumble();
-@@ -1029,6 +1068,8 @@ void retro_deinit(void)
+@@ -1029,6 +1070,9 @@ void retro_deinit(void)
  	turbo_counter     = 0;
  
  	update_av_info = false;
 +	
 +	free_deferred_data();
++	frames = 0;
  }
  
  ///////////////////////////////////////////////////////////
-@@ -1045,6 +1086,8 @@ void retro_reset (void)
+@@ -1045,6 +1089,8 @@ void retro_reset (void)
  
  void retro_run (void)
  {
@@ -67,13 +70,27 @@ index 1f8b3c2b46a79372860c928a47a840b18cc60710..9e849f174c05e78c7808a63ad151db64
  	size_t audio_samples_per_frame;
  	
  	// Check for core options updates
-@@ -1223,6 +1266,11 @@ bool retro_serialize(void *data, size_t size)
+@@ -1210,6 +1256,14 @@ size_t retro_serialize_size(void)
+ 
+ bool retro_serialize(void *data, size_t size)
+ {
++	// The running game is still the fresh boot while a load is queued: saving
++	// it would replace the player's progress.
++	if (deferred_size) {
++		if (size!=deferred_size) return false;
++		memcpy(data, deferred_data, size);
++		return true;
++	}
++
+ 	if (PokeMini_SaveSSStream((uint8_t*)data, size)) {
+ 		if (log_cb) log_cb(RETRO_LOG_INFO, "State saved successfully.\n");
+ 	} else {
+@@ -1223,6 +1277,10 @@ bool retro_serialize(void *data, size_t size)
  
  bool retro_unserialize(const void *data, size_t size)
  {
 +	if (frames<defer_frames) {
-+		defer_unserialize(data,size);
-+		return true;
++		return defer_unserialize(data,size);
 +	}
 +
  	if (PokeMini_LoadSSStream((uint8_t*)data, size)) {
