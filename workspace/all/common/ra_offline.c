@@ -331,20 +331,33 @@ static bool ra_off_journal_parse_line(const char* line, RA_PendingUnlock* out) {
 
 typedef void (*RA_OffPathFn)(char* p, size_t n);
 
+static FILE* ra_off_unlocks_open(RA_OffPathFn path_fn) {
+	char path[RA_OFFLINE_MAX_PATH];
+	path_fn(path, sizeof(path));
+	return fopen(path, "r");
+}
+
+// The next entry of an unlock file; false at its end. Malformed lines are
+// skipped here but preserved on rewrite (ra_off_unlocks_filter).
+static bool ra_off_unlocks_next(FILE* f, RA_PendingUnlock* out) {
+	char line[512];
+	while (fgets(line, sizeof(line), f)) {
+		if (ra_off_journal_parse_line(line, out))
+			return true;
+	}
+	return false;
+}
+
 // caller must hold ra_off_mutex
 static bool ra_off_unlocks_contain_locked(RA_OffPathFn path_fn, const char* user, uint32_t aid,
 										  const char* hash) {
-	char path[RA_OFFLINE_MAX_PATH];
-	path_fn(path, sizeof(path));
-	FILE* f = fopen(path, "r");
+	FILE* f = ra_off_unlocks_open(path_fn);
 	if (!f)
 		return false;
-	char line[512];
 	RA_PendingUnlock e;
 	bool found = false;
-	while (fgets(line, sizeof(line), f)) {
-		if (ra_off_journal_parse_line(line, &e) &&
-			strcasecmp(e.username, user) == 0 && e.achievement_id == aid &&
+	while (ra_off_unlocks_next(f, &e)) {
+		if (strcasecmp(e.username, user) == 0 && e.achievement_id == aid &&
 			strcmp(e.game_hash, hash) == 0) {
 			found = true;
 			break;
@@ -432,17 +445,11 @@ int RA_Offline_readJournal(RA_PendingUnlock* out, int max) {
 	if (!ra_root[0] || !out || max <= 0)
 		return 0;
 	pthread_mutex_lock(&ra_off_mutex);
-	char path[RA_OFFLINE_MAX_PATH];
-	ra_off_journal_path(path, sizeof(path));
-	FILE* f = fopen(path, "r");
+	FILE* f = ra_off_unlocks_open(ra_off_journal_path);
 	int count = 0;
 	if (f) {
-		char line[512];
-		while (count < max && fgets(line, sizeof(line), f)) {
-			if (ra_off_journal_parse_line(line, &out[count]))
-				count++;
-			// malformed lines are skipped here but preserved on rewrite
-		}
+		while (count < max && ra_off_unlocks_next(f, &out[count]))
+			count++;
 		fclose(f);
 	}
 	pthread_mutex_unlock(&ra_off_mutex);
@@ -453,17 +460,12 @@ int RA_Offline_pendingCount(void) {
 	if (!ra_root[0])
 		return 0;
 	pthread_mutex_lock(&ra_off_mutex);
-	char path[RA_OFFLINE_MAX_PATH];
-	ra_off_journal_path(path, sizeof(path));
-	FILE* f = fopen(path, "r");
+	FILE* f = ra_off_unlocks_open(ra_off_journal_path);
 	int count = 0;
 	if (f) {
-		char line[512];
 		RA_PendingUnlock e;
-		while (fgets(line, sizeof(line), f)) {
-			if (ra_off_journal_parse_line(line, &e))
-				count++;
-		}
+		while (ra_off_unlocks_next(f, &e))
+			count++;
 		fclose(f);
 	}
 	pthread_mutex_unlock(&ra_off_mutex);
@@ -487,17 +489,12 @@ static int ra_off_read_confirmed(RA_PendingUnlock* out, int max) {
 	if (!ra_root[0] || !out || max <= 0)
 		return 0;
 	pthread_mutex_lock(&ra_off_mutex);
-	char path[RA_OFFLINE_MAX_PATH];
-	ra_off_confirmed_path(path, sizeof(path));
-	FILE* f = fopen(path, "r");
+	FILE* f = ra_off_unlocks_open(ra_off_confirmed_path);
 	long total = 0;
 	if (f) {
-		char line[512];
 		RA_PendingUnlock e;
-		while (fgets(line, sizeof(line), f)) {
-			if (ra_off_journal_parse_line(line, &e))
-				out[total++ % max] = e;
-		}
+		while (ra_off_unlocks_next(f, &e))
+			out[total++ % max] = e;
 		fclose(f);
 	}
 	pthread_mutex_unlock(&ra_off_mutex);
@@ -585,15 +582,11 @@ static int ra_off_confirmed_entries_for(const char* user, const char* hash,
 	if (!ra_root[0] || !hash || !out || max <= 0)
 		return 0;
 	pthread_mutex_lock(&ra_off_mutex);
-	char path[RA_OFFLINE_MAX_PATH];
-	ra_off_confirmed_path(path, sizeof(path));
-	FILE* f = fopen(path, "r");
+	FILE* f = ra_off_unlocks_open(ra_off_confirmed_path);
 	int kept = 0;
 	if (f) {
-		char line[512];
-		while (kept < max && fgets(line, sizeof(line), f)) {
-			if (ra_off_journal_parse_line(line, &out[kept]) &&
-				(!user || strcasecmp(out[kept].username, user) == 0) &&
+		while (kept < max && ra_off_unlocks_next(f, &out[kept])) {
+			if ((!user || strcasecmp(out[kept].username, user) == 0) &&
 				strcmp(out[kept].game_hash, hash) == 0)
 				kept++;
 		}

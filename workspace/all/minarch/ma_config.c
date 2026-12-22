@@ -1000,66 +1000,6 @@ void Config_quit(void) {
 		free(core_button_mapping[i].name);
 	}
 }
-static void Config_setGamepadType(int type);
-void Config_readOptionsString(char* cfg) {
-	if (!cfg)
-		return;
-
-	char value[256];
-	for (int i = 0; config.frontend.options[i].key; i++) {
-		Option* option = &config.frontend.options[i];
-		if (!Config_getValue(cfg, option->key, value, &option->lock))
-			continue;
-		OptionList_setOptionValue(&config.frontend, option->key, value);
-		Config_syncFrontend(option->key, option->value);
-	}
-
-	int locked = 0;
-	if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
-		// An index into gamepad_values[] from a user-editable file: clamp it
-		int type = strtol(value, NULL, 0);
-		Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
-		if (locked)
-			gamepad_type_locked = 1;
-	}
-
-	// Per-pak CPU range (ma_cpu_profile.h). Plain integers in MHz; a user's
-	// minarch.cfg may override the pak's default.cfg like any other key.
-	if (Config_getValue(cfg, "minarch_cpu_min", value, NULL))
-		cpu_profile_min_mhz = atoi(value);
-	if (Config_getValue(cfg, "minarch_cpu_max", value, NULL))
-		cpu_profile_max_mhz = atoi(value);
-	if (Config_getValue(cfg, "minarch_cpu_affinity", value, NULL))
-		cpu_profile_affinity = CpuProfile_parseAffinity(value);
-	// Per-pak face-button positions (ma_input.h)
-	if (Config_getValue(cfg, "minarch_face_buttons", value, NULL))
-		input_positional_faces = strcmp(value, "positional") == 0;
-	// Per-pak left stick as D-pad (ma_input.h)
-	if (Config_getValue(cfg, "minarch_stick_dpad", value, NULL))
-		input_stick_dpad = strcmp(value, "off") != 0;
-	for (int i = 0; config.core.options && config.core.options[i].key; i++) { // NULL: core has no options
-		Option* option = &config.core.options[i];
-		if (!Config_getValue(cfg, option->key, value, &option->lock))
-			continue;
-		OptionList_setOptionValue(&config.core, option->key, value);
-	}
-	for (int i = 0; config.shaders.options[i].key; i++) {
-		Option* option = &config.shaders.options[i];
-		if (!Config_getValue(cfg, option->key, value, &option->lock))
-			continue;
-		OptionList_setOptionValue(&config.shaders, option->key, value);
-	}
-	for (int y = 0; y < config.shaders.options[SH_NROFSHADERS].value; y++) {
-		if (config.shaderpragmas[y].count > 0) {
-			for (int i = 0; config.shaderpragmas[y].options[i].key; i++) {
-				Option* option = &config.shaderpragmas[y].options[i];
-				if (!Config_getValue(cfg, option->key, value, &option->lock))
-					continue;
-				OptionList_setOptionValue(&config.shaderpragmas[y], option->key, value);
-			}
-		}
-	}
-}
 static void Config_readControlsString(char* cfg) {
 	if (!cfg)
 		return;
@@ -1389,7 +1329,7 @@ static void Config_forceNetplayOptions(void) {
 // without '-' in dev_cfg unlocks a base_cfg '-' lock (e.g. VB.pak unlocking
 // vb_right_analog_to_digital on brickpro). Earlier tiers' locks remain sticky.
 static void Config_readOptionListTier(OptionList* list, const char* base_cfg, const char* dev_cfg, bool sync_fe) {
-	if (!list->options)
+	if (!list->options) // the core has no options
 		return;
 	char value[256];
 	for (int i = 0; list->options[i].key; i++) {
@@ -1425,19 +1365,24 @@ static void Config_readTierScalarExtras(const char* base_cfg, const char* dev_cf
 			continue;
 		int locked = 0;
 		if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
+			// An index into gamepad_values[] from a user-editable file: clamp it
 			int type = strtol(value, NULL, 0);
 			Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
 			gp_tier_lock = locked;
 			gp_seen = true;
 		}
+		// Per-pak CPU range (ma_cpu_profile.h). Plain integers in MHz; a user's
+		// minarch.cfg may override the pak's default.cfg like any other key.
 		if (Config_getValue(cfg, "minarch_cpu_min", value, NULL))
 			cpu_profile_min_mhz = atoi(value);
 		if (Config_getValue(cfg, "minarch_cpu_max", value, NULL))
 			cpu_profile_max_mhz = atoi(value);
 		if (Config_getValue(cfg, "minarch_cpu_affinity", value, NULL))
 			cpu_profile_affinity = CpuProfile_parseAffinity(value);
+		// Per-pak face-button positions (ma_input.h)
 		if (Config_getValue(cfg, "minarch_face_buttons", value, NULL))
 			input_positional_faces = strcmp(value, "positional") == 0;
+		// Per-pak left stick as D-pad (ma_input.h)
 		if (Config_getValue(cfg, "minarch_stick_dpad", value, NULL))
 			input_stick_dpad = strcmp(value, "off") != 0;
 	}
@@ -1455,6 +1400,9 @@ static void Config_readTierOptions(char* base_cfg, char* dev_cfg) {
 		if (config.shaderpragmas[y].count > 0)
 			Config_readOptionListTier(&config.shaderpragmas[y], base_cfg, dev_cfg, false);
 	}
+}
+void Config_readOptionsString(char* cfg) {
+	Config_readTierOptions(cfg, NULL);
 }
 void Config_readOptions(void) {
 	Config_readTierOptions(config.system_cfg, config.device_system_cfg);
