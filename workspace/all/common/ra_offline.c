@@ -1010,6 +1010,9 @@ time_t RA_Offline_lastSyncTime(void) {
 	return (time_t)(t > 0 ? t : 0);
 }
 
+// 2026-01-01 UTC: older than any journal, so an earlier time means the clock wasn't set.
+#define RA_OFF_CLOCK_SET ((time_t)1767225600)
+
 int RA_Offline_sync(const char* username, time_t now, RA_SubmitFn submit,
 					RA_SyncProgressFn progress, void* userdata) {
 	if (!ra_root[0] || !username || !*username || !submit)
@@ -1045,6 +1048,9 @@ int RA_Offline_sync(const char* username, time_t now, RA_SubmitFn submit,
 		if (strcasecmp(all[i].username, username) != 0)
 			continue;
 		uint32_t secs = (now > all[i].when) ? (uint32_t)(now - all[i].when) : 1;
+		// earned before the clock was set: its date is unknown, so it counts from now, not from decades ago
+		if (all[i].when < RA_OFF_CLOCK_SET && now >= RA_OFF_CLOCK_SET)
+			secs = 1;
 		int rc = submit(&all[i], secs, userdata);
 		if (rc == 0) {
 			synced[i] = true;
