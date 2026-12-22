@@ -509,8 +509,8 @@ final class LaunchLoop: ObservableObject {
             posix_spawn_file_actions_addchdir_np(&fa, cwd.path)
         }
 
-        let lines = LineSplitter { [weak self] text in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.append(text) } }
+        let lines = LineSplitter { [weak self] batch in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.append(lines: batch) } }
         }
 
         // no stale markers: the previous child is gone by now (also a nextui that wrote
@@ -705,19 +705,22 @@ final class LaunchLoop: ObservableObject {
         }
     }
 
-    private func append(_ line: String) {
-        logTotal += 1
-        log.append(line)
+    private func append(_ line: String) { append(lines: [line]) }
+
+    /// A batch at a time: every call re-renders the window.
+    private func append(lines: [String]) {
+        logTotal += lines.count
+        log.append(contentsOf: lines)
         if log.count > LaunchLoop.maxLogLines { log.removeFirst(log.count - LaunchLoop.maxLogLines) }
     }
 }
 
-/// Child output → whole lines (a partial last line is held until its newline or flush).
+/// Child output → whole lines, one batch per read (a partial last line is held until its newline or flush).
 private final class LineSplitter: @unchecked Sendable {
     private let lock = NSLock()
     private var pending = Data()
-    private let emit: (String) -> Void
-    init(_ emit: @escaping (String) -> Void) { self.emit = emit }
+    private let emit: ([String]) -> Void
+    init(_ emit: @escaping ([String]) -> Void) { self.emit = emit }
 
     func feed(_ d: Data) {
         guard !d.isEmpty else { return }
@@ -729,7 +732,7 @@ private final class LineSplitter: @unchecked Sendable {
             pending.removeSubrange(pending.startIndex...nl)
         }
         lock.unlock()
-        out.forEach(emit)
+        if !out.isEmpty { emit(out) }
     }
 
     func flush() {
@@ -737,6 +740,6 @@ private final class LineSplitter: @unchecked Sendable {
         let rest = pending.isEmpty ? nil : String(decoding: pending, as: UTF8.self)
         pending.removeAll()
         lock.unlock()
-        if let rest { emit(rest) }
+        if let rest { emit([rest]) }
     }
 }
