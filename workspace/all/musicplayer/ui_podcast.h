@@ -19,7 +19,8 @@ void Podcast_clearThumbnailCache(void);
 bool UIPodcast_artworkLanded(void);
 bool Podcast_loadPendingThumbnails(void);
 void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
-						   int menu_selected, int subscription_count);
+						   int menu_selected, int subscription_count,
+						   const char* toast_message, uint32_t toast_time);
 void render_podcast_top_shows(SDL_Surface* screen, MusicIndicatorType show_setting,
 							  int selected, int* scroll,
 							  const char* toast_message, uint32_t toast_time);

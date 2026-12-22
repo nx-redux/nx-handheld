@@ -54,8 +54,8 @@ const char* UI_pageTitle(char* out, size_t size, const char* parent, const char*
 // Used to overlay a fixed menu bar during slide transitions. Returns NULL on failure.
 SDL_Surface* UI_captureMenuBar(SDL_Surface* screen);
 
-// Returns 1 when the wifi/bluetooth status shown in the bar changed since the
-// last call (used to trigger a redraw).
+// Returns 1 when the wifi/bluetooth status or the clock's minute shown in the bar
+// changed since the last call (used to trigger a redraw).
 int UI_statusBarChanged(void);
 
 #endif // UI_MENUBAR_H
