@@ -19,6 +19,7 @@
 #include <sys/time.h>
 #include <sys/epoll.h>
 #include <sys/inotify.h>
+#include <sys/wait.h>
 
 #include <msettings.h>
 
@@ -93,10 +94,12 @@ static void do_suspend(void) {
 	// Mute volume
 	SetRawVolume(0);
 
-	// Call platform suspend script (try PATH first, then known locations)
-	if (system("suspend") != 0) {
+	// The platform's suspend script, by its full path only when PATH doesn't have
+	// it (the shell's 127): it retries a failed sleep itself, so running it again
+	// would double the wait and stop Wi-Fi while the first run brings it back up.
+	int status = system("suspend");
+	if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
 		system("/mnt/SDCARD/.system/bin/suspend");
-	}
 
 	// Restore backlight and volume on wake
 	(void)system("musicplayerctl.elf wake >/dev/null 2>&1");
