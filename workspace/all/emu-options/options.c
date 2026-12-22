@@ -560,20 +560,13 @@ static void save_edits(bool per_game, const char* ini_path, const char* override
 		if (opts_write_override(&cfg, &st, override_path) < 0) {
 			fprintf(stderr, "options: failed to write override %s\n", override_path);
 			UI_showMessage(screen, "Failed to save - check SD card", OPTS_MESSAGE_MS);
-			return;
 		}
-		opts_commit(&cfg, &st);
 		return;
 	}
 
-	// Global mode. emu_ovl_cfg_write_ini/has_changes/apply_staged all dispatch
-	// on item->dirty, and this editor moves staged_value without setting it
-	// (opts_commit does the same flagging for the per-game path), so flag what
-	// actually moved first. The call order below is the in-game overlay's on
-	// close — flycast.patch's write_config_if_dirty(): has_changes -> write_ini
-	// -> apply_staged. The patch's cfgSaveBool/cfgSaveInt step between the last
-	// two has no counterpart here: flycast is not running yet, so there is no
-	// in-memory cfgdb to keep in sync, and it loads this file on start-up.
+	// Global mode. emu_ovl_cfg_has_changes/write_ini dispatch on item->dirty,
+	// and this editor moves staged_value without setting it, so flag what
+	// actually moved first.
 	for (int s = 0; s < cfg.section_count; s++) {
 		for (int i = 0; i < cfg.sections[s].item_count; i++) {
 			EmuOvlItem* item = &cfg.sections[s].items[i];
@@ -590,7 +583,6 @@ static void save_edits(bool per_game, const char* ini_path, const char* override
 		UI_showMessage(screen, "Failed to save - check SD card", OPTS_MESSAGE_MS);
 		return;
 	}
-	emu_ovl_cfg_apply_staged(&cfg);
 	sync();
 }
 
@@ -739,7 +731,7 @@ int main(int argc, char* argv[]) {
 		// empty.
 		opts_snapshot_globals(&cfg, &st);
 		if (per_game)
-			opts_read_override(&cfg, &st, override_path);
+			opts_read_override(&cfg, override_path);
 
 		if (launch_mode) {
 			// Saved on B as well as on Launch; only Launch changes the exit

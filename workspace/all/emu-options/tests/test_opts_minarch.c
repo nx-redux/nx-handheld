@@ -98,10 +98,9 @@ static void test_game_replaces_console(void) {
 	static OptsMinarchState st;
 	static OptsOverrideState ost;
 	load(&cfg, &st, &ost, NULL, ROOT "/default.cfg", "Game.gba");
-	assert(cfg.sections[0].items[0].current_value == 2);  // manual, from game file
-	assert(cfg.sections[0].items[1].current_value == 0);  // 4:3 — default layer, NOT console's 16:9
-	assert(ost.global_value[0][0] == 1);				  // console baseline still auto
-	assert(ost.overridden[0][0] && ost.overridden[0][1]); // both differ from console baseline
+	assert(cfg.sections[0].items[0].current_value == 2); // manual, from game file
+	assert(cfg.sections[0].items[1].current_value == 0); // 4:3 — default layer, NOT console's 16:9
+	assert(ost.global_value[0][0] == 1);				 // console baseline still auto
 	opts_minarch_free(&st);
 	emu_ovl_cfg_free(&cfg);
 }
@@ -353,7 +352,6 @@ static void test_pergame_preset_precedence(void) {
 										 ROOT "/presets.cfg", rom, "PSP", ROOT "/cfgdir", alt) == 0);
 	assert(cfg.sections[0].items[0].current_value == 1); // auto from presets.cfg
 	assert(ost.global_value[0][0] == 1);
-	assert(!ost.overridden[0][0]);
 	assert(opts_minarch_save(&cfg, &st, &ost) == 0);
 	assert(!file_exists(st.game_path)); // no redundant file written
 
@@ -370,7 +368,6 @@ static void test_pergame_preset_precedence(void) {
 										 ROOT "/presets.cfg", rom, "PSP", ROOT "/cfgdir", alt) == 0);
 	assert(cfg.sections[0].items[0].current_value == 0); // user override wins over preset!
 	assert(ost.global_value[0][0] == 1);				 // baseline is still preset (auto)
-	assert(ost.overridden[0][0]);						 // marked overridden vs preset
 
 	// Case C: user resets back to preset baseline (1) -> redundant game file unlinked.
 	cfg.sections[0].items[0].staged_value = 1;

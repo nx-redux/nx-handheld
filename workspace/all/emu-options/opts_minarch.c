@@ -441,7 +441,6 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 			// the shared UI's baseline is always the console+preset tier: the "* "
 			// markers, count_overrides and reset-to-global all key off it
 			ost->global_value[s][i] = st->console_value[s][i];
-			ost->overridden[s][i] = st->per_game && eff[s][i] != st->console_value[s][i];
 		}
 	}
 

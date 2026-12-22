@@ -152,7 +152,6 @@ static void check_platform(const char* plat, int item_count) {
 		set_staged("gpu", "performance");
 	assert(emu_ovl_cfg_has_changes(&cfg));
 	assert(emu_ovl_cfg_write_ini(&cfg, global) == 0);
-	emu_ovl_cfg_apply_staged(&cfg);
 	helper_load(plat, rom, got, sizeof(got));
 	assert(strcmp(got, item_count == 3 ? "auto normal performance" : "auto normal auto") == 0);
 
@@ -165,12 +164,11 @@ static void check_platform(const char* plat, int item_count) {
 	// 5. options.elf's override writer -> the helper finds and prefers it
 	assert(emu_ovl_cfg_read_ini(&cfg, global) == 0);
 	opts_snapshot_globals(&cfg, &st);
-	assert(opts_read_override(&cfg, &st, override) == 0); // missing: no-op
+	assert(opts_read_override(&cfg, override) == 0); // missing: no-op
 	set_staged("cpu", "powersave");
 	if (item_count == 3)
 		set_staged("cores", "little4");
 	assert(opts_write_override(&cfg, &st, override) == (item_count == 3 ? 2 : 1));
-	opts_commit(&cfg, &st);
 	helper_load(plat, rom, got, sizeof(got));
 	assert(strcmp(got, item_count == 3 ? "little4 powersave performance" : "auto powersave auto") == 0);
 
