@@ -250,26 +250,59 @@ Two handhelds in a netplay session:
 - [ ] Normal play does not drop under the 3 s stall limit on real Wi-Fi
       (`NETPLAY_STALL_TIMEOUT_MS` in `netplay.h` is the value to raise if it does).
 - [ ] A two-player wizard start still works, and a start that fails shows a message.
+- [ ] With the host's menu open, the peer quits: the host goes back to waiting and a rejoin
+      works.
+- [ ] A hotspot join with no DHCP answer fails at once; the Wi-Fi and hotspot pickers keep the
+      cursor on the selected network across a rescan.
+- [ ] GBA wireless (Union Room) and cable link trades still work with the queue backpressure
+      and the single-write send.
+- [ ] After a netplay session, Save Changes keeps the user's own values for the options the
+      session forced.
 
 Two devices in Device Sync:
 
 - [ ] A short sync still completes, handheld to handheld and phone to handheld.
 - [ ] A sync longer than one hour is not cut.
 - [ ] A client pulled mid-transfer still ends in a timeout on the server.
+- [ ] The server cancels (B or quit) while the client waits: the client shows that the other
+      device cancelled, and the server's screen does not freeze.
 
 A paired Bluetooth accessory:
 
 - [ ] With Bluetooth off, open Settings > Bluetooth, turn it on and let it scan: paired
       accessories that are not connected stay paired.
 - [ ] Sound moves to the speaker when the accessory disconnects, and back when it returns.
+- [ ] Volume steps still change a Bluetooth headphone's volume.
+- [ ] Leaving Settings > Bluetooth stops the scan; a long device name is cut before the
+      status label.
+- [ ] Pairing a second controller of a model that is already paired. The Available list
+      hides a device whose name matches a paired one, because 8BitDo pads advertise one pad
+      under two addresses; fixing it needs such a pad in hand to see how the two addresses
+      relate.
 
 A Wi-Fi network (check before changing any code; the finding is unverified):
 
 - [ ] A network name with a non-ASCII character (for example `Ana’s iPhone`) shows correctly
       and connects.
 - [ ] A password containing `"` or `\` connects.
+- [ ] A WEP or WPA3-only network shows "Not supported".
 
 Other:
 
-- [ ] tg5050: FN mode on the display settings and full-strength rumble.
-- [ ] A full `make package`, then an in-app update replaces a stock overlay on the card.
+- [ ] tg5050: FN mode on the display settings and full-strength rumble; brightness, colour
+      temperature, contrast, saturation and exposure look the same at every step; a debug HUD
+      turned off on a Vulkan core clears; the fan tile shows auto with the fan on Performance.
+- [ ] Brick Pro: a failed stick calibration (sticks not moved) keeps the previous calibration.
+- [ ] An in-app update (the download path) replaces a stock overlay on the card.
+- [ ] Starting an update on battery below 20% is refused; plugged in, it goes ahead.
+- [ ] A disc swap in a multi-disc game, including an `.m3u` of zipped discs.
+- [ ] Long-press power-off during a port and during an NDS game: one clean shutdown, saves
+      intact, no `sleepmon.elf` left after a DraStic crash.
+- [ ] A RetroAchievements account whose password changed shows "Sign in again" at launch.
+- [ ] The next release run: pinned actions, attestation and the tag push under the per-job
+      permissions, and the main-only guard.
+- [ ] Rebuild gpSP, mGBA and pokemini, then: a wireless adapter link, an Advance Wars cable
+      link, and a Pokémon Mini resume followed by an immediate quit (the resume state must
+      survive).
+- [ ] Port `patches/gpsp/009-link-buffer-bounds.patch` and the matching `gba_wifi_link`
+      change to nx-mobile, which keeps its own copy of both.
