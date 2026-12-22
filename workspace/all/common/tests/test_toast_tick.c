@@ -10,28 +10,33 @@ int main(void) {
 	bool dirty = false;
 
 	// No message: nothing to do.
-	UI_toastTickAt(msg, 0, 5000, 3000, &dirty);
+	assert(!UI_toastTickAt(msg, 0, 5000, 3000, &dirty));
 	assert(!dirty && msg[0] == '\0');
 
-	// Visible: redraw, message kept.
+	// Visible: message kept, no redraw asked for.
 	snprintf(msg, sizeof(msg), "Saved");
-	UI_toastTickAt(msg, 1000, 3999, 3000, &dirty);
-	assert(dirty && strcmp(msg, "Saved") == 0);
+	assert(!UI_toastTickAt(msg, 1000, 3999, 3000, &dirty));
+	assert(!dirty && strcmp(msg, "Saved") == 0);
 
-	// Expiry edge: message cleared with one more redraw.
+	// A redraw the page already wants is left alone.
+	dirty = true;
+	assert(!UI_toastTickAt(msg, 1000, 3999, 3000, &dirty));
+	assert(dirty);
+
+	// Expiry edge: message cleared with one redraw.
 	dirty = false;
-	UI_toastTickAt(msg, 1000, 4000, 3000, &dirty);
+	assert(UI_toastTickAt(msg, 1000, 4000, 3000, &dirty));
 	assert(dirty && msg[0] == '\0');
 
 	// Already cleared: no further redraws.
 	dirty = false;
-	UI_toastTickAt(msg, 1000, 4001, 3000, &dirty);
+	assert(!UI_toastTickAt(msg, 1000, 4001, 3000, &dirty));
 	assert(!dirty);
 
 	// Tick counter wrap: unsigned difference still measures the age.
 	snprintf(msg, sizeof(msg), "Wrap");
-	UI_toastTickAt(msg, 0xFFFFFF00u, 0x00000010u, 3000, &dirty);
-	assert(dirty && strcmp(msg, "Wrap") == 0);
+	assert(!UI_toastTickAt(msg, 0xFFFFFF00u, 0x00000010u, 3000, &dirty));
+	assert(!dirty && strcmp(msg, "Wrap") == 0);
 
 	printf("test_toast_tick: OK\n");
 	return 0;

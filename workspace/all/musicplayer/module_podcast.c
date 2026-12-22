@@ -12,7 +12,6 @@
 #include "music_client.h"
 #include "album_art.h"
 #include "../common/ui/ui_keyboard.h"
-#include "../common/display_helper.h"
 #include "../common/ui/ui_confirmdialog.h"
 #include "../common/ui/ui_contextmenu.h"
 #include "ui_podcast.h"
@@ -129,6 +128,16 @@ static void return_to_episodes(PodcastInternalState* state, bool* dirty) {
 	*dirty = 1;
 }
 
+// Whether the downloads look different from the last call. Entering a page
+// always draws it, so the pages can share the one signature.
+static bool download_view_changed(void) {
+	static uint32_t last_signature;
+	uint32_t signature = Podcast_getDownloadSignature();
+	bool changed = signature != last_signature;
+	last_signature = signature;
+	return changed;
+}
+
 ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 	Podcast_init();
 
@@ -140,6 +149,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 	}
 
 	PodcastInternalState state = PODCAST_INTERNAL_MENU;
+	int menu_dl_count = -1; // download queue length the main page was last drawn with
 	bool dirty = true;
 	IndicatorType show_setting = INDICATOR_NONE;
 
@@ -416,10 +426,10 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				podcast_menu_selected = total - 1;
 			}
 
-			if (podcast_toast_message[0] && (SDL_GetTicks() - podcast_toast_time < TOAST_DURATION))
+			if (dl_queue_count != menu_dl_count) {
+				menu_dl_count = dl_queue_count;
 				dirty = 1;
-			if (has_downloads_item)
-				dirty = 1; // Force redraw to update download status
+			}
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
 			if (Podcast_titleScrollNeedsRender())
@@ -549,11 +559,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					char* query = UIKeyboard_openEx("Search podcasts", NULL, "Search");
 					PAD_poll();
 					PAD_reset();
-					{
-						SDL_Surface* ns = DisplayHelper_getReinitScreen();
-						if (ns)
-							screen = ns;
-					}
 					SDL_Delay(100);
 					PAD_poll();
 					PAD_reset();
@@ -598,8 +603,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 			const PodcastChartsStatus* chart_status = Podcast_getChartsStatus();
 
 			if (chart_status->loading || chart_status->completed)
-				dirty = 1;
-			if (podcast_toast_message[0] && (SDL_GetTicks() - podcast_toast_time < TOAST_DURATION))
 				dirty = 1;
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
@@ -670,8 +673,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 			const PodcastSearchStatus* search_status = Podcast_getSearchStatus();
 
 			if (search_status->searching || search_status->completed)
-				dirty = 1;
-			if (podcast_toast_message[0] && (SDL_GetTicks() - podcast_toast_time < TOAST_DURATION))
 				dirty = 1;
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
@@ -765,21 +766,12 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				dirty = 1;
 			}
 
-			// Force redraw when downloads active
-			int queue_count = 0;
-			PodcastDownloadItem* queue = Podcast_getDownloadQueue(&queue_count);
-			for (int i = 0; i < queue_count; i++) {
-				if (queue[i].status == PODCAST_DOWNLOAD_DOWNLOADING || queue[i].status == PODCAST_DOWNLOAD_PENDING) {
-					dirty = 1;
-					break;
-				}
-			}
+			if (download_view_changed())
+				dirty = 1;
 
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
 			if (Podcast_titleScrollNeedsRender())
-				dirty = 1;
-			if (podcast_toast_message[0] && (SDL_GetTicks() - podcast_toast_time < TOAST_DURATION))
 				dirty = 1;
 
 			if (PAD_justRepeated(BTN_UP) && count > 0) {
@@ -868,14 +860,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 			}
 			prev_queue_count = queue_count;
 
-			// Force redraw when downloads are active
-			for (int qi = 0; qi < queue_count; qi++) {
-				PodcastDownloadItem* qitem = &Podcast_getDownloadQueue(NULL)[qi];
-				if (qitem->status == PODCAST_DOWNLOAD_DOWNLOADING || qitem->status == PODCAST_DOWNLOAD_PENDING) {
-					dirty = 1;
-					break;
-				}
-			}
+			if (download_view_changed())
+				dirty = 1;
 
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
@@ -898,8 +884,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				dirty = 1;
 			}
 
-			if (podcast_toast_message[0] && (SDL_GetTicks() - podcast_toast_time < TOAST_DURATION))
-				dirty = 1;
 		}
 		// =========================================
 		// SEEKING STATE (resuming to saved position)
@@ -1016,9 +1000,9 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					Podcast_animateTitleScroll();
 				if (Podcast_titleScrollNeedsRender())
 					dirty = 1;
-				// Keep redrawing while the episode artwork downloads in the
-				// background so it appears once it lands on disk.
-				if (UIPodcast_artworkBusy())
+				// The episode artwork downloads in the background and is
+				// drawn once it lands on disk.
+				if (UIPodcast_artworkLanded())
 					dirty = 1;
 
 				// Progress persistence and completion belong to the owner. The UI
@@ -1046,6 +1030,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		if (!screen_off && !ModuleCommon_isScreenOffHintActive()) {
 			ModuleCommon_PWR_update(&dirty, &show_setting);
 		}
+
+		UI_tickToast(podcast_toast_message, podcast_toast_time, &dirty);
 
 		// Render
 		if (dirty && !screen_off) {
@@ -1102,9 +1088,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 
 			GFX_flip(screen);
 			dirty = 0;
-
-			// Toast refresh
-			UI_tickToast(podcast_toast_message, podcast_toast_time, &dirty);
 		} else if (!screen_off) {
 			GFX_sync();
 		}

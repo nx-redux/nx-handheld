@@ -33,7 +33,6 @@ extern int psa_crypto_init(void);
 #include "settings.h"
 #include "resume.h"
 #include "background.h"
-#include "../common/display_helper.h"
 
 void InitSettings(void);
 void QuitSettings(void);
@@ -216,13 +215,6 @@ int main(int argc, char* argv[]) {
 		case MENU_SETTINGS:
 			reason = SettingsModule_run(screen);
 			break;
-		}
-
-		// TG5050: modules may have triggered display recovery (new screen surface)
-		{
-			SDL_Surface* ns = DisplayHelper_getReinitScreen();
-			if (ns)
-				screen = ns;
 		}
 
 		if (reason == MODULE_EXIT_QUIT) {

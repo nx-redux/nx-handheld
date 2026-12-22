@@ -185,9 +185,7 @@ static void render_browser(void) {
 
 	render_preview_pane();
 
-	// Unconditional: UI_renderToast clears its GPU layer itself when the
-	// message is empty or expired, which is what actually makes the toast
-	// disappear once UI_tickToast() clears the message on the expiry edge.
+	// Unconditional: with an empty message it clears the layer, where another screen may have left its toast
 	UI_renderToast(screen, browser_toast, browser_toast_time);
 
 	if (ContextMenu_isOpen())
@@ -468,10 +466,7 @@ int main(int argc, char* argv[]) {
 					dirty = true;
 				}
 
-				// Toast tick: keeps redrawing while a browser toast is
-				// visible, then once more on the expiry edge (clearing the
-				// message) so that one last render call wipes the GPU
-				// layer.
+				// Takes the browser's toast down once its time is up.
 				UI_tickToast(browser_toast, browser_toast_time, &dirty);
 			}
 		} else if (app_screen == SCREEN_PICKER) {
@@ -515,7 +510,7 @@ int main(int argc, char* argv[]) {
 
 		bool busy = app_screen == SCREEN_BROWSER  ? (UI_listViewBusy(&browser_view) || ContextMenu_isOpen())
 					: app_screen == SCREEN_PICKER ? IvPicker_busy()
-												  : IvViewer_busy();
+												  : false; // the viewer sets dirty itself
 		if (dirty || busy) {
 			if (app_screen == SCREEN_BROWSER) {
 				render_browser();

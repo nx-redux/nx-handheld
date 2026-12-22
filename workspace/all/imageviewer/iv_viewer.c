@@ -40,6 +40,7 @@ static uint32_t vw_hint_until;	 // hint bar auto-hides after this SDL_GetTicks()
 static bool vw_hint_was_visible; // hint-bar visibility as of the previous update, to catch its expiry edge
 static bool vw_loading;
 static uint32_t vw_load_start; // tick when the in-flight FULL request was issued; gates the loading overlay
+static bool vw_overlay_due;	   // the loading overlay's one redraw was asked for
 static IvLoadStatus vw_last_err;
 static char vw_toast[64];
 static uint32_t vw_toast_time;
@@ -200,6 +201,7 @@ static void vw_load_index(int index) {
 		vw_apply_image(hit, ow, oh);
 	} else {
 		vw_load_start = SDL_GetTicks();
+		vw_overlay_due = false;
 		IvLoader_request(path, IV_LOAD_FULL);
 	}
 }
@@ -298,17 +300,12 @@ IvViewerStatus IvViewer_update(SDL_Surface* screen, bool* dirty) {
 		}
 	}
 
-	// Toast tick, same idiom as the browser's: keeps redrawing while
-	// vw_toast is visible, then once more on the expiry edge so the final
-	// render call wipes the GPU layer.
+	// Takes the viewer's toast down once its time is up.
 	UI_tickToast(vw_toast, vw_toast_time, dirty);
 
-	// Hint-bar expiry edge: IvViewer_busy() below stops treating the viewer
-	// as busy the instant SDL_GetTicks() passes vw_hint_until, so without
-	// this the last rendered frame (drawn just before expiry, hint bar
-	// still visible) is simply never replaced - nothing else forces a
-	// redraw once the loop goes idle. Firing *dirty here, exactly once on
-	// the visible->hidden transition, gets that one last frame rendered.
+	// The viewer is only redrawn on *dirty, so each change that comes from
+	// the clock alone asks for its own frame: the hint bar's expiry here,
+	// the loading overlay's delay below.
 	bool hint_visible = SDL_GetTicks() < vw_hint_until;
 	if (vw_hint_was_visible && !hint_visible)
 		*dirty = true;
@@ -321,6 +318,10 @@ IvViewerStatus IvViewer_update(SDL_Surface* screen, bool* dirty) {
 	}
 
 	if (vw_loading) {
+		if (!vw_overlay_due && SDL_GetTicks() - vw_load_start > IV_LOADING_OVERLAY_DELAY_MS) {
+			vw_overlay_due = true;
+			*dirty = true;
+		}
 		if (PAD_justPressed(BTN_B))
 			return IV_VIEWER_EXIT; // cancel back to browser
 		return IV_VIEWER_CONTINUE;
@@ -509,20 +510,12 @@ void IvViewer_render(SDL_Surface* screen) {
 		static char* hints[] = {"B", "BACK", "A", "INFO", "Y", "ROTATE", NULL};
 		UI_renderButtonHintBar(screen, hints);
 	}
-	// Unconditional: UI_renderToast clears its GPU layer itself when the
-	// message is empty or expired, which is what actually makes the toast
-	// disappear once UI_tickToast() clears the message on the expiry edge.
+	// Unconditional: with an empty message it clears the layer, where another screen may have left its toast
 	UI_renderToast(screen, vw_toast, vw_toast_time);
 }
 
 IvLoadStatus IvViewer_lastError(void) {
 	return vw_last_err;
-}
-
-bool IvViewer_busy(void) {
-	return vw_loading || vw_prefetch_step < 2 || vw_rot_pending ||
-		   (vw_toast[0] && SDL_GetTicks() - vw_toast_time < TOAST_DURATION) ||
-		   SDL_GetTicks() < vw_hint_until;
 }
 
 bool IvViewer_filesChanged(void) {

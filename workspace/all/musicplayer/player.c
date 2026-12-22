@@ -240,7 +240,7 @@ static void on_audio_device_changed(int sink_type);
 static int start_stream_thread(void);
 
 // Vorbis comment (FLAC/Ogg/Opus) tag state for one decoder open. adopt_art is
-// false for Player_validate()'s throwaway open, which must not replace the
+// false for Player_open(), which must not replace the
 // playing track's cover.
 typedef struct {
 	TrackInfo* info;
@@ -2300,9 +2300,16 @@ void Player_setSampleRate(int sample_rate) {
 }
 
 // Load file using streaming playback (decode on-the-fly)
-static int load_streaming(const char* filepath) {
-	// Open decoder
-	if (stream_decoder_open(&player.stream_decoder, filepath, &player.track_info) != 0) {
+static int load_streaming(const char* filepath, StreamDecoder* opened) {
+	// A FLAC's tags and cover are only read while it is opened, so it opens
+	// again to fill in the track info
+	if (opened && opened->format == AUDIO_FORMAT_FLAC) {
+		stream_decoder_close(opened);
+		opened = NULL;
+	}
+	if (opened) {
+		player.stream_decoder = *opened;
+	} else if (stream_decoder_open(&player.stream_decoder, filepath, &player.track_info) != 0) {
 		return -1;
 	}
 
@@ -2340,19 +2347,23 @@ static int load_streaming(const char* filepath) {
 	return 0;
 }
 
-int Player_validate(const char* filepath) {
+int Player_open(const char* filepath, StreamDecoder* out) {
 	if (!filepath || !player_core_initialized)
 		return -1;
-	StreamDecoder decoder = {0};
 	TrackInfo metadata = {0};
-	int result = stream_decoder_open(&decoder, filepath, &metadata);
-	stream_decoder_close(&decoder);
-	return result;
+	return stream_decoder_open(out, filepath, &metadata);
 }
 
 int Player_load(const char* filepath) {
-	if (!filepath || !player_core_initialized)
+	return Player_loadOpened(filepath, NULL);
+}
+
+int Player_loadOpened(const char* filepath, StreamDecoder* opened) {
+	if (!filepath || !player_core_initialized) {
+		if (opened)
+			stream_decoder_close(opened);
 		return -1;
+	}
 
 	// Stop any current playback
 	Player_stop();
@@ -2389,7 +2400,7 @@ int Player_load(const char* filepath) {
 		format == AUDIO_FORMAT_FLAC || format == AUDIO_FORMAT_OGG ||
 		format == AUDIO_FORMAT_M4A || format == AUDIO_FORMAT_AAC ||
 		format == AUDIO_FORMAT_OPUS) {
-		result = load_streaming(filepath);
+		result = load_streaming(filepath, opened);
 
 		// Metadata is part of the copied client snapshot, so publish it under
 		// the same lock used by snapshot readers.
@@ -2636,8 +2647,12 @@ int Player_getSnapshot(PlayerSnapshot* snapshot) {
 }
 
 PlayerState Player_getState(void) {
-	PlayerSnapshot snapshot;
-	return Player_getSnapshot(&snapshot) == 0 ? snapshot.state : PLAYER_STATE_STOPPED;
+	if (!player_core_initialized)
+		return PLAYER_STATE_STOPPED;
+	pthread_mutex_lock(&player.mutex);
+	PlayerState state = player.state;
+	pthread_mutex_unlock(&player.mutex);
+	return state;
 }
 
 int Player_getPosition(void) {

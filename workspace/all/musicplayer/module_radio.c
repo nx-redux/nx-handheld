@@ -380,6 +380,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 						} else {
 							if (MusicClient_loadRadio(stations[act.index].url) == 0) {
 								GFX_clearLayers(LAYER_SCROLLTEXT);
+								UI_clearToast(); // the playing page never draws one, so it wouldn't take it off
 								ModuleCommon_recordInputTime();
 								last_rendered_artist[0] = '\0';
 								last_rendered_title[0] = '\0';
@@ -632,6 +633,12 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 			ModuleCommon_PWR_update(&dirty, &show_setting);
 		}
 
+		// The other pages don't draw the toast
+		if (state == RADIO_INTERNAL_LIST || state == RADIO_INTERNAL_ADD_COUNTRY ||
+			state == RADIO_INTERNAL_ADD_STATIONS) {
+			UI_tickToast(radio_toast_message, radio_toast_time, &dirty);
+		}
+
 		// Render. The busy checks keep the dirty-flag loop redrawing while
 		// the active view's pill glides or its marquee needs a main-surface
 		// render.
@@ -674,12 +681,6 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 
 			GFX_flip(screen);
 			dirty = 0;
-
-			// Keep refreshing while toast is visible
-			if (state == RADIO_INTERNAL_LIST || state == RADIO_INTERNAL_ADD_COUNTRY ||
-				state == RADIO_INTERNAL_ADD_STATIONS) {
-				UI_tickToast(radio_toast_message, radio_toast_time, &dirty);
-			}
 		} else if (!screen_off) {
 			// Idle marquee tick for the active list view (activate-after-
 			// delay + steady GPU scroll happen here, not via dirty).

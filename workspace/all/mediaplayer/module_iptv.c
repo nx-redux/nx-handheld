@@ -294,12 +294,12 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				dirty = 1;
 
 			ModuleCommon_PWR_update(&dirty, &show_setting);
+			UI_tickToast(curated_toast_message, curated_toast_time, &dirty);
 			if (dirty) {
 				render_iptv_curated_countries(screen, show_setting,
 											  curated_toast_message, curated_toast_time);
 				GFX_flip(screen);
 				dirty = 0;
-				UI_tickToast(curated_toast_message, curated_toast_time, &dirty);
 			} else {
 				UI_listViewTickIdle(v);
 				GFX_sync();
@@ -408,6 +408,7 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 			}
 
 			ModuleCommon_PWR_update(&dirty, &show_setting);
+			UI_tickToast(curated_toast_message, curated_toast_time, &dirty);
 			if (dirty) {
 				render_iptv_curated_channels(screen, show_setting, curated_selected_country_code,
 											 curated_channel_selected, &curated_channel_scroll,
@@ -415,8 +416,6 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 											 curated_toast_message, curated_toast_time);
 				GFX_flip(screen);
 				dirty = 0;
-
-				UI_tickToast(curated_toast_message, curated_toast_time, &dirty);
 			} else {
 				GFX_sync();
 			}
@@ -544,11 +543,11 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 			dirty = 1;
 
 		ModuleCommon_PWR_update(&dirty, &show_setting);
+		UI_tickToast(user_toast_message, user_toast_time, &dirty);
 		if (dirty) {
 			render_iptv_user_channels(screen, show_setting, user_toast_message, user_toast_time);
 			GFX_flip(screen);
 			dirty = 0;
-			UI_tickToast(user_toast_message, user_toast_time, &dirty);
 		} else {
 			UI_listViewTickIdle(v);
 			GFX_sync();

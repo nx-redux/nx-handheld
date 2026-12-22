@@ -17,8 +17,6 @@ void IvViewer_open(ImageBrowserContext* browser, int entry_index);
 IvViewerStatus IvViewer_update(SDL_Surface* screen, bool* dirty);
 void IvViewer_render(SDL_Surface* screen);
 IvLoadStatus IvViewer_lastError(void);
-// True while a load/prefetch is outstanding (caller keeps the loop hot).
-bool IvViewer_busy(void);
 // True once a rotation has been written to a file since IvViewer_open (the
 // browser's preview of it is stale).
 bool IvViewer_filesChanged(void);

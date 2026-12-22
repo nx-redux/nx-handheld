@@ -15,7 +15,8 @@ void render_podcast_main_page(SDL_Surface* screen, MusicIndicatorType show_setti
 							  int selected, int* scroll,
 							  const char* toast_message, uint32_t toast_time);
 void Podcast_clearThumbnailCache(void);
-bool UIPodcast_artworkBusy(void);
+// True once after the playing page's artwork finished downloading: redraw to show it
+bool UIPodcast_artworkLanded(void);
 bool Podcast_loadPendingThumbnails(void);
 void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
 						   int menu_selected, int subscription_count);

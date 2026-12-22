@@ -323,16 +323,18 @@ void Podcast_stopDownloads(void);
 // Get download progress
 const PodcastDownloadProgress* Podcast_getDownloadProgress(void);
 
+// Changes whenever something the pages show about the downloads does (queue
+// length, a row's status, progress, speed, time left).
+uint32_t Podcast_getDownloadSignature(void);
+
 // Save/load download queue
 void Podcast_saveDownloadQueue(void);
 void Podcast_loadDownloadQueue(void);
 
-// Count how many episodes are downloaded for a feed
-int Podcast_countDownloadedEpisodes(int feed_index);
-
-// Get the index of an episode among downloaded episodes only
-// Returns -1 if episode is not downloaded
-int Podcast_getDownloadedEpisodeIndex(int feed_index, int episode_index);
+// Get the index of an episode among the feed's downloaded episodes only, and
+// how many those are. Returns -1 if the episode is not downloaded. Checks a
+// file per episode.
+int Podcast_getDownloadedPosition(int feed_index, int episode_index, int* total_out);
 
 // ============================================================================
 // Episode Management (on-disk storage)

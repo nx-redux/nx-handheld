@@ -152,7 +152,12 @@ void Player_quit(void);
 
 // Load a file (does not start playing)
 int Player_load(const char* filepath);
-int Player_validate(const char* filepath);
+// Open a file's decoder without touching the loaded track. Returns 0 and fills
+// *out, which goes to Player_loadOpened, or -1 when the file cannot be played.
+int Player_open(const char* filepath, StreamDecoder* out);
+// Player_load with the decoder Player_open returned for the same file. Takes
+// ownership of *opened, on failure too.
+int Player_loadOpened(const char* filepath, StreamDecoder* opened);
 
 // Start/resume playback
 int Player_play(void);

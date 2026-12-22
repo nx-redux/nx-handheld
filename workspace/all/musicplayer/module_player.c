@@ -13,7 +13,6 @@
 #include "../../tg5040/platform/platform.h"
 #endif
 #include "../common/api.h"
-#include "../common/display_helper.h"
 #include "../common/ui/ui_contextmenu.h"
 
 extern uint32_t SDL_GetTicks(void);
@@ -341,18 +340,12 @@ static int remove_recursive(const char* path, int depth) {
 
 // Rename the selected browser entry via the on-screen keyboard. Files keep
 // their original extension unless the typed name already ends with it.
-// May swap *screen_p on TG5050 display recovery.
-static void rename_browser_entry(SDL_Surface** screen_p, FileEntry* entry) {
+static void rename_browser_entry(FileEntry* entry) {
 	char prompt[300];
 	snprintf(prompt, sizeof(prompt), "Rename: %s", entry->name);
 	char* newname = UIKeyboard_open(prompt);
 	PAD_poll();
 	PAD_reset();
-	{
-		SDL_Surface* ns = DisplayHelper_getReinitScreen();
-		if (ns)
-			*screen_p = ns;
-	}
 	if (!newname || !newname[0] || strchr(newname, '/')) {
 		free(newname);
 		return;
@@ -422,6 +415,7 @@ static bool handle_browser_input(PlayerInternalState* state, bool* dirty) {
 			}
 		} else {
 			GFX_clearLayers(LAYER_SCROLLTEXT);
+			UI_clearToast(); // the Library page never draws one, so it wouldn't take it off
 			if (!Background_isPlaying()) {
 				Spectrum_quit();
 				Browser_freeEntries(&browser);
@@ -570,6 +564,21 @@ static bool handle_playing_input(SDL_Surface* screen, PlayerInternalState* state
 	return false;
 }
 
+// Take the toasts down when their time is up. On the playing page they are also
+// drawn again every frame while they show: the spectrum shares their GPU layer
+// and clears it each time it moves.
+static void tick_toasts(bool playing, bool* dirty) {
+	if (AddToPlaylist_getToastMessage()[0] &&
+		SDL_GetTicks() - AddToPlaylist_getToastTime() >= TOAST_DURATION) {
+		AddToPlaylist_clearToast();
+		UI_clearToast();
+		*dirty = true;
+	}
+	UI_tickToast(player_toast_message, player_toast_time, dirty);
+	if (playing && (AddToPlaylist_getToastMessage()[0] || player_toast_message[0]))
+		*dirty = true;
+}
+
 ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 	init_player();
 	load_directory(browser.current_path[0] ? browser.current_path : MUSIC_PATH);
@@ -602,12 +611,6 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 		// Handle add-to-playlist dialog overlay
 		if (AddToPlaylist_isActive()) {
 			if (AddToPlaylist_handleInput()) {
-				// TG5050: keyboard in add-to-playlist may have triggered display recovery
-				{
-					SDL_Surface* ns = DisplayHelper_getReinitScreen();
-					if (ns)
-						screen = ns;
-				}
 				// Dialog closed — skip rest of input to avoid double-handling buttons
 				dirty = 1;
 				continue;
@@ -696,7 +699,7 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 					FileEntry* entry = &browser.entries[v->selected];
 					switch (global.context_id) {
 					case PLAYER_CTX_RENAME:
-						rename_browser_entry(&screen, entry);
+						rename_browser_entry(entry);
 						break;
 					case PLAYER_CTX_DELETE:
 						snprintf(delete_target_path, sizeof(delete_target_path), "%s", entry->path);
@@ -752,15 +755,7 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 			ModuleCommon_PWR_update(&dirty, &show_setting);
 		}
 
-		// Auto-clear toast after duration; force re-render while visible
-		const char* atp_toast = AddToPlaylist_getToastMessage();
-		if (atp_toast && atp_toast[0]) {
-			if (SDL_GetTicks() - AddToPlaylist_getToastTime() > TOAST_DURATION) {
-				AddToPlaylist_clearToast();
-				UI_clearToast();
-			}
-			dirty = 1;
-		}
+		tick_toasts(state == PLAYER_INTERNAL_PLAYING, &dirty);
 
 		// Render. The busy check keeps the dirty-flag loop redrawing while
 		// the browser view's pill glides or its marquee needs a main-surface
@@ -777,8 +772,8 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 				render_playing(screen, show_setting, &browser, shuffle_enabled, repeat_enabled, pl_track, pl_total);
 			}
 
-			// Show add-to-playlist toast (if still active after auto-clear check)
-			atp_toast = AddToPlaylist_getToastMessage();
+			// Show add-to-playlist toast
+			const char* atp_toast = AddToPlaylist_getToastMessage();
 			if (atp_toast && atp_toast[0]) {
 				UI_renderToast(screen, atp_toast, AddToPlaylist_getToastTime());
 			}
@@ -790,8 +785,6 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 
 			GFX_flip(screen);
 			dirty = 0;
-
-			UI_tickToast(player_toast_message, player_toast_time, &dirty);
 		} else if (!screen_off) {
 			// Idle marquee tick for the browser view (activate-after-delay +
 			// steady GPU scroll happen here, not via dirty).
@@ -865,12 +858,6 @@ ModuleExitReason PlayerModule_runWithPlaylist(SDL_Surface* screen,
 		// Handle add-to-playlist dialog overlay
 		if (AddToPlaylist_isActive()) {
 			if (AddToPlaylist_handleInput()) {
-				// TG5050: keyboard in add-to-playlist may have triggered display recovery
-				{
-					SDL_Surface* ns = DisplayHelper_getReinitScreen();
-					if (ns)
-						screen = ns;
-				}
 				// Dialog closed — skip rest of input to avoid double-handling buttons
 				dirty = 1;
 				continue;
@@ -1015,15 +1002,7 @@ ModuleExitReason PlayerModule_runWithPlaylist(SDL_Surface* screen,
 			ModuleCommon_PWR_update(&dirty, &show_setting);
 		}
 
-		// Auto-clear toast after duration; force re-render while visible
-		const char* atp_toast = AddToPlaylist_getToastMessage();
-		if (atp_toast && atp_toast[0]) {
-			if (SDL_GetTicks() - AddToPlaylist_getToastTime() > TOAST_DURATION) {
-				AddToPlaylist_clearToast();
-				UI_clearToast();
-			}
-			dirty = 1;
-		}
+		tick_toasts(true, &dirty);
 
 		// Render
 		if (dirty && !screen_off) {
@@ -1036,8 +1015,8 @@ ModuleExitReason PlayerModule_runWithPlaylist(SDL_Surface* screen,
 				render_playing(screen, show_setting, &browser, shuffle_enabled, repeat_enabled, pl_track, pl_total);
 			}
 
-			// Show add-to-playlist toast (if still active after auto-clear check)
-			atp_toast = AddToPlaylist_getToastMessage();
+			// Show add-to-playlist toast
+			const char* atp_toast = AddToPlaylist_getToastMessage();
 			if (atp_toast && atp_toast[0]) {
 				UI_renderToast(screen, atp_toast, AddToPlaylist_getToastTime());
 			}
@@ -1112,12 +1091,6 @@ ModuleExitReason PlayerModule_runResume(SDL_Surface* screen, const ResumeState* 
 			// Handle add-to-playlist dialog overlay
 			if (AddToPlaylist_isActive()) {
 				if (AddToPlaylist_handleInput()) {
-					// TG5050: keyboard in add-to-playlist may have triggered display recovery
-					{
-						SDL_Surface* ns = DisplayHelper_getReinitScreen();
-						if (ns)
-							screen = ns;
-					}
 					dirty = 1;
 					continue;
 				}
@@ -1170,15 +1143,7 @@ ModuleExitReason PlayerModule_runResume(SDL_Surface* screen, const ResumeState* 
 				ModuleCommon_PWR_update(&dirty, &show_setting);
 			}
 
-			// Auto-clear toast
-			const char* atp_toast = AddToPlaylist_getToastMessage();
-			if (atp_toast && atp_toast[0]) {
-				if (SDL_GetTicks() - AddToPlaylist_getToastTime() > TOAST_DURATION) {
-					AddToPlaylist_clearToast();
-					UI_clearToast();
-				}
-				dirty = 1;
-			}
+			tick_toasts(true, &dirty);
 
 			// Render
 			if (dirty && !screen_off) {
@@ -1191,7 +1156,7 @@ ModuleExitReason PlayerModule_runResume(SDL_Surface* screen, const ResumeState* 
 					render_playing(screen, show_setting, &browser, shuffle_enabled, repeat_enabled, pl_track, pl_total);
 				}
 
-				atp_toast = AddToPlaylist_getToastMessage();
+				const char* atp_toast = AddToPlaylist_getToastMessage();
 				if (atp_toast && atp_toast[0]) {
 					UI_renderToast(screen, atp_toast, AddToPlaylist_getToastTime());
 				}

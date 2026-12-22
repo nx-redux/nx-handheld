@@ -19,6 +19,7 @@ typedef struct {
 	char current_path[512];
 	FileEntry* entries;
 	int entry_count;
+	bool has_audio; // audio files were found under current_path (Browser_hasAudio)
 } BrowserContext;
 
 // Free browser entries
@@ -42,7 +43,7 @@ bool Browser_isAudioFile(const char* filename);
 // Check if browser has a parent entry (..) — i.e., not at root
 bool Browser_hasParent(const BrowserContext* ctx);
 
-// Recursively check if any audio files exist under a directory
-bool Browser_hasAudioRecursive(const char* path);
+// Check if any audio files exist under the loaded directory, subfolders included
+bool Browser_hasAudio(BrowserContext* ctx);
 
 #endif

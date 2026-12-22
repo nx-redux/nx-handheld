@@ -328,7 +328,7 @@ static void complete_active_podcast(void) {
 }
 
 static void stop_active_source(void) {
-	/* Persist intent before stopping the decoder or network source. */
+	/* Taken while the source still knows its position; a command writes it at its end. */
 	save_resume_state();
 	if (active_source == MUSIC_SOURCE_PODCAST)
 		save_podcast_progress();
@@ -376,6 +376,9 @@ static int enter_sleep(void) {
 							  radio_state == RADIO_STATE_BUFFERING || radio_state == RADIO_STATE_PLAYING;
 	}
 	save_resume_state();
+	/* On the card before the audio close below, which can outlast the caller's
+	 * wait and leave the device suspended with the save still held. */
+	Resume_flush();
 	if (active_source == MUSIC_SOURCE_PODCAST) {
 		save_podcast_progress();
 		if (podcast_waiting_for_seek)
@@ -717,12 +720,13 @@ static int load_path(const MusicLoadRequest* request) {
 		(void)Playlist_buildFromDirectory(&loaded, directory, path);
 	}
 	file_path[sizeof(file_path) - 1] = '\0';
-	if (Player_validate(file_path) != 0) {
+	StreamDecoder opened;
+	if (Player_open(file_path, &opened) != 0) {
 		Playlist_free(&loaded);
 		return MUSIC_STATUS_INTERNAL;
 	}
 	stop_active_source();
-	if (Player_load(file_path) != 0) {
+	if (Player_loadOpened(file_path, &opened) != 0) {
 		Playlist_free(&loaded);
 		return MUSIC_STATUS_INTERNAL;
 	}
@@ -757,12 +761,13 @@ static int load_playlist(const MusicPlaylistLoadRequest* request) {
 	}
 	loaded.track_count = count;
 	loaded.current_index = request->index;
-	if (Player_validate(loaded.tracks[request->index].path) != 0) {
+	StreamDecoder opened;
+	if (Player_open(loaded.tracks[request->index].path, &opened) != 0) {
 		Playlist_free(&loaded);
 		return MUSIC_STATUS_INTERNAL;
 	}
 	stop_active_source();
-	if (Player_load(loaded.tracks[request->index].path) != 0) {
+	if (Player_loadOpened(loaded.tracks[request->index].path, &opened) != 0) {
 		Playlist_free(&loaded);
 		return MUSIC_STATUS_INTERNAL;
 	}
@@ -870,6 +875,9 @@ static void handle_command(uint16_t command, const unsigned char* payload, size_
 		return;
 	}
 	int status = MUSIC_STATUS_OK;
+	/* Stopping the old source, loading the new one and the command itself each
+	 * save; only the last state is worth an fsync. */
+	Resume_hold();
 	switch (command) {
 	case MUSIC_CMD_SNAPSHOT:
 		break;
@@ -1069,6 +1077,7 @@ static void handle_command(uint16_t command, const unsigned char* payload, size_
 		if (command != MUSIC_CMD_STOP)
 			save_resume_state();
 	}
+	Resume_flush();
 	response_error(response, status, status == MUSIC_STATUS_OK ? NULL : "command failed");
 }
 
@@ -1092,12 +1101,10 @@ static IdleClass idle_class(void) {
 			return IDLE_PAUSED;
 		return IDLE_STOPPED;
 	}
-	PlayerSnapshot snapshot;
-	if (Player_getSnapshot(&snapshot) != 0)
-		return IDLE_STOPPED;
-	if (snapshot.state == PLAYER_STATE_PLAYING)
+	PlayerState state = Player_getState();
+	if (state == PLAYER_STATE_PLAYING)
 		return IDLE_PLAYING;
-	if (snapshot.state == PLAYER_STATE_PAUSED)
+	if (state == PLAYER_STATE_PAUSED)
 		return IDLE_PAUSED;
 	return IDLE_STOPPED;
 }
@@ -1253,22 +1260,26 @@ int main(void) {
 		service_tick();
 		check_idle_exit();
 		PlayerSnapshot snapshot;
-		if (active_source == MUSIC_SOURCE_LOCAL && !eof_advanced &&
-			Player_getSnapshot(&snapshot) == 0 && snapshot.stream_eof &&
-			snapshot.state == PLAYER_STATE_STOPPED) {
+		bool have_snapshot = Player_getSnapshot(&snapshot) == 0;
+		if (active_source == MUSIC_SOURCE_LOCAL && !eof_advanced && have_snapshot &&
+			snapshot.stream_eof && snapshot.state == PLAYER_STATE_STOPPED) {
 			/* Player handles repeat at the decoder boundary. Otherwise the owner,
 			 * not the detached UI, advances its queue (including shuffle). */
+			Resume_hold();
 			if (advance(1) == MUSIC_STATUS_OK) {
+				Resume_flush();
 				(void)Player_play();
 			} else {
 				/* A naturally exhausted queue is not a boot-resume request. */
 				stop_active_source();
 				Resume_clear();
 				clear_queue_identity();
+				Resume_flush();
 			}
 			eof_advanced = true;
+			have_snapshot = Player_getSnapshot(&snapshot) == 0;
 		}
-		if (Player_getSnapshot(&snapshot) == 0 && !snapshot.stream_eof)
+		if (have_snapshot && !snapshot.stream_eof)
 			eof_advanced = false;
 		/* Clients poll with a 100 ms budget; a longer stall here (track change,
 		 * sink reopen) is what they see as an unanswered snapshot. */
@@ -1276,9 +1287,6 @@ int main(void) {
 		if (work_ms > 100)
 			LOG_info("owner loop busy %lld ms\n", (long long)work_ms);
 	}
-	if (active_source == MUSIC_SOURCE_PODCAST)
-		save_podcast_progress();
-	save_resume_state();
 	stop_active_source();
 	Radio_quit();
 	Podcast_cleanupPlayback();

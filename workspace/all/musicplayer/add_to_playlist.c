@@ -6,7 +6,6 @@
 #include "playlist_m3u.h"
 #include "ui_keyboard.h"
 #include "ui_listdialog.h"
-#include "display_helper.h"
 
 // Internal state
 static bool active = false;

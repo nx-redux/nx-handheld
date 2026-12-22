@@ -16,11 +16,12 @@ void UI_renderToast(SDL_Surface* screen, const char* message, uint32_t toast_tim
 // caller draws it on each frame it shows and takes it off (a clear of the layer, then its own redraw) when it is over.
 void UI_drawToastOver(SDL_Surface* screen, const char* message);
 
-// Keeps `message`'s GPU toast layer in sync with its lifetime: forces a redraw
-// every frame it's visible, then once more on the expiry edge (clearing the
-// message) so the next UI_renderToast call actually wipes the layer -
-// otherwise UI_renderToast only re-clears when called again, and nothing would
-// call it once the loop goes idle. Call once per loop iteration.
+// Takes `message`'s toast down when its time is up: clears the message and the
+// GPU layer and marks the screen dirty, once. Call it on every loop iteration,
+// before the dirty check, not only on the ones that draw. It does not ask for
+// the frame that puts the toast up: whoever sets `message` marks the screen
+// dirty too. The layer keeps the toast until then, so nothing else may draw on
+// it (or clear it) meanwhile without the page being drawn again.
 void UI_tickToast(char* message, uint32_t toast_time, bool* dirty);
 
 // Clear toast from GPU layer (call when leaving screen or clearing state).
