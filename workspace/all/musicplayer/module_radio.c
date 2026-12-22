@@ -633,11 +633,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 			ModuleCommon_PWR_update(&dirty, &show_setting);
 		}
 
-		// The other pages don't draw the toast
-		if (state == RADIO_INTERNAL_LIST || state == RADIO_INTERNAL_ADD_COUNTRY ||
-			state == RADIO_INTERNAL_ADD_STATIONS) {
-			UI_tickToast(radio_toast_message, radio_toast_time, &dirty);
-		}
+		UI_tickToast(radio_toast_message, radio_toast_time, &dirty);
 
 		// Render. The busy checks keep the dirty-flag loop redrawing while
 		// the active view's pill glides or its marquee needs a main-surface

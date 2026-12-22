@@ -568,12 +568,7 @@ static bool handle_playing_input(SDL_Surface* screen, PlayerInternalState* state
 // drawn again every frame while they show: the spectrum shares their GPU layer
 // and clears it each time it moves.
 static void tick_toasts(bool playing, bool* dirty) {
-	if (AddToPlaylist_getToastMessage()[0] &&
-		SDL_GetTicks() - AddToPlaylist_getToastTime() >= TOAST_DURATION) {
-		AddToPlaylist_clearToast();
-		UI_clearToast();
-		*dirty = true;
-	}
+	AddToPlaylist_tickToast(dirty);
 	UI_tickToast(player_toast_message, player_toast_time, dirty);
 	if (playing && (AddToPlaylist_getToastMessage()[0] || player_toast_message[0]))
 		*dirty = true;

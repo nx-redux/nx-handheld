@@ -6,6 +6,7 @@
 #include "playlist_m3u.h"
 #include "ui_keyboard.h"
 #include "ui_listdialog.h"
+#include "ui_toast.h"
 
 // Internal state
 static bool active = false;
@@ -157,7 +158,6 @@ uint32_t AddToPlaylist_getToastTime(void) {
 	return toast_time;
 }
 
-void AddToPlaylist_clearToast(void) {
-	toast_msg[0] = '\0';
-	toast_time = 0;
+void AddToPlaylist_tickToast(bool* dirty) {
+	UI_tickToast(toast_msg, toast_time, dirty);
 }

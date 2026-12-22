@@ -1985,9 +1985,9 @@ void Menu_loop(void) {
 		if (dirty) {
 			GFX_clear(screen);
 
-			if (!background_drawn || PLAT_layerSerial(1) != background_serial) {
-				GFX_drawOnLayer(menu.bitmap, 0, 0, DEVICE_WIDTH, DEVICE_HEIGHT, 0.15f, 1, 1);
-				background_serial = PLAT_layerSerial(1);
+			if (!background_drawn || PLAT_layerSerial(LAYER_BACKGROUND) != background_serial) {
+				GFX_drawOnLayer(menu.bitmap, 0, 0, DEVICE_WIDTH, DEVICE_HEIGHT, 0.15f, 1, LAYER_BACKGROUND);
+				background_serial = PLAT_layerSerial(LAYER_BACKGROUND);
 				background_drawn = true;
 			}
 

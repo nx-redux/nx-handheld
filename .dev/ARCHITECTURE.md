@@ -65,8 +65,10 @@ Hard-won semantics:
   radio-down window (boot, suspend, teardown) then persists `wifi=0` and the
   next boot hard-disables WiFi. The OSD toggles sed their own lines into the
   file, which this contract protects.
-- `nextval.elf` links config.c and `CFG_init` ends in `CFG_sync` — it runs at
-  boot before the radio is up, which is exactly the poisoning scenario above.
+- `nextval.elf` links config.c and `CFG_init` ends in `CFG_sync` — when
+  `minuisettings.txt` is missing it runs at boot before the radio is up, which
+  is exactly the poisoning scenario above. Otherwise `MinUI.pak/launch.sh` reads
+  the keys from the file itself.
 - Radio state reads are live (`PLAT_wifiEnabled` reads sysfs, BT via HCI
   ioctl), never cached config. Passive connectivity checks go through
   `Wifi_isConnected()` (common/wifi.c); interactive gates through

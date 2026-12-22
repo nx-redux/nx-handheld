@@ -444,10 +444,7 @@ private:
             }
         }
 
-        // Optional second line, drawn under the status text. Absent --hint
-        // this block is skipped entirely, so existing callers -- notably
-        // the first-boot install splash in install/boot.sh -- render
-        // exactly as they did before.
+        // Optional second line, drawn under the status text; nothing without --hint
         if (font && !config.hint.empty()) {
             SDL_Surface* hint_surface = TTF_RenderUTF8_Blended(font, config.hint.c_str(), font_color);
             if (hint_surface) {

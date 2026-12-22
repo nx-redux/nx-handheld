@@ -556,7 +556,8 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 			pthread_rwlock_unlock(&page->lock);
 		}
 
-		wifi_sleep(3);
+		if (wifi_visit == visit)
+			wifi_sleep(3);
 	}
 }
 

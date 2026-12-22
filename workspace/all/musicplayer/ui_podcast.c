@@ -188,6 +188,11 @@ static void podcast_fetch_artwork(const char* artwork_url, const char* feed_id) 
 	char cache_path[768];
 	snprintf(cache_path, sizeof(cache_path), "%s/artwork.jpg", feed_dir);
 
+	// Read before the file is opened: a download still running then may have left it half written
+	pthread_mutex_lock(&artwork_mutex);
+	bool downloading = artwork_thread_active;
+	pthread_mutex_unlock(&artwork_mutex);
+
 	// Try the disk cache (fast, synchronous)
 	FILE* f = fopen(cache_path, "rb");
 	if (f) {
@@ -217,7 +222,7 @@ static void podcast_fetch_artwork(const char* artwork_url, const char* feed_id) 
 		remove(cache_path);
 		// Unless it is what this URL just gave us: the next download would be no better
 		pthread_mutex_lock(&artwork_mutex);
-		if (!artwork_thread_active && strcmp(artwork_req_url, artwork_url) == 0)
+		if (!downloading && strcmp(artwork_req_url, artwork_url) == 0)
 			artwork_mark_failed(artwork_url);
 		pthread_mutex_unlock(&artwork_mutex);
 	}
