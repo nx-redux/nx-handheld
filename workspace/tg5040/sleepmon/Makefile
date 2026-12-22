@@ -7,6 +7,7 @@ PLATFORM=$(UNION_PLATFORM)
 endif
 
 TARGET = sleepmon
+SOURCE = ../../all/sleepmon/$(TARGET).c
 PRODUCT = $(TARGET).elf
 
 CC = $(CROSS_COMPILE)gcc
@@ -14,7 +15,7 @@ CFLAGS	= -Os -lmsettings -lpthread -lrt -ldl -Wl,--gc-sections -s
 CFLAGS  += -I. -I../../all/common -I../platform/ -I$(PREFIX_LOCAL)/include -L$(PREFIX_LOCAL)/lib -DPLATFORM=\"$(UNION_PLATFORM)\"
 
 all: $(PREFIX)/include/msettings.h
-	$(CC) $(TARGET).c -o $(PRODUCT) $(CFLAGS)
+	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS)
 clean:
 	rm -rf $(PRODUCT)
 
