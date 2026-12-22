@@ -800,24 +800,31 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 				}
 
 				// Draw ">" on the right side (always white)
+				int arrow_width = 0;
 				SDL_Surface* arrow = GFX_renderText(font.small, ">", COLOR_WHITE);
 				if (arrow) {
+					arrow_width = arrow->w;
 					SDL_BlitSurface(arrow, NULL, screen, &(SDL_Rect){ox + mw - arrow->w - opt_pad, oy + SCALE1((row * BUTTON_SIZE) + 3)});
 					SDL_FreeSurface(arrow);
 				}
 
+				int badge_display_size = SCALE1(BUTTON_SIZE - 4); // Badge sized to fit in row
+				int mute_width = 0;
+				if (is_muted) {
+					GFX_measureText(font.tiny, "[M]", &mute_width, NULL);
+					mute_width += SCALE1(4); // spacing
+				}
+				// The selected row's text pill without its title: badge + spacing + mute indicator + padding.
+				// The title gets what is left of the row before the ">".
+				int pill_base = opt_pad + badge_display_size + SCALE1(6) + mute_width + opt_pad;
+				char title[256];
+				GFX_fitTextCached(font.small, ach->title, title, sizeof(title), mw - opt_pad - arrow_width - pill_base, 0, NULL);
+				int title_width = 0;
+				GFX_measureText(font.small, title, &title_width, NULL);
+
 				if (is_selected) {
 					// White pill for the text area with icon (like MENU_FIXED selected text pill)
-					// Calculate width needed for: badge + spacing + title + mute indicator + padding
-					int badge_display_size = SCALE1(BUTTON_SIZE - 4); // Badge sized to fit in row
-					int title_width = 0;
-					GFX_measureText(font.small, ach->title, &title_width, NULL);
-					int mute_width = 0;
-					if (is_muted) {
-						GFX_measureText(font.tiny, "[M]", &mute_width, NULL);
-						mute_width += SCALE1(4); // spacing
-					}
-					int pill_width = opt_pad + badge_display_size + SCALE1(6) + title_width + mute_width + opt_pad;
+					int pill_width = pill_base + title_width;
 
 					GFX_blitPillDark(ASSET_BUTTON, screen, &(SDL_Rect){ox, oy + SCALE1(row * BUTTON_SIZE), pill_width, row_height});
 					text_color = uintToColour(THEME_COLOR5_255);
@@ -834,7 +841,7 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 					}
 
 					// Title text
-					SDL_Surface* title_text = GFX_renderText(font.small, ach->title, text_color);
+					SDL_Surface* title_text = GFX_renderText(font.small, title, text_color);
 					if (title_text) {
 						SDL_BlitSurface(title_text, NULL, screen, &(SDL_Rect){ox + opt_pad + badge_display_size + SCALE1(6), oy + SCALE1((row * BUTTON_SIZE) + 1)});
 						SDL_FreeSurface(title_text);
@@ -850,7 +857,6 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 					}
 				} else {
 					// Unselected row - just badge + title + mute indicator, no pills
-					int badge_display_size = SCALE1(BUTTON_SIZE - 4);
 
 					// Badge icon
 					SDL_Surface* badge = RA_Badges_get(RA_getGameId(), ach->badge_name, !ach->unlocked);
@@ -864,7 +870,7 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 					}
 
 					// Title text (theme color for unselected)
-					SDL_Surface* title_text = GFX_renderText(font.small, ach->title, COLOR_WHITE);
+					SDL_Surface* title_text = GFX_renderText(font.small, title, COLOR_WHITE);
 					if (title_text) {
 						SDL_BlitSurface(title_text, NULL, screen, &(SDL_Rect){ox + opt_pad + badge_display_size + SCALE1(6), oy + SCALE1((row * BUTTON_SIZE) + 1)});
 						SDL_FreeSurface(title_text);
@@ -874,8 +880,6 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 					if (is_muted) {
 						SDL_Surface* mute_text = GFX_renderText(font.tiny, "[M]", COLOR_WHITE);
 						if (mute_text) {
-							int title_width = 0;
-							GFX_measureText(font.small, ach->title, &title_width, NULL);
 							SDL_BlitSurface(mute_text, NULL, screen, &(SDL_Rect){ox + opt_pad + badge_display_size + SCALE1(6) + title_width + SCALE1(4), oy + SCALE1((row * BUTTON_SIZE) + 3)});
 							SDL_FreeSurface(mute_text);
 						}
