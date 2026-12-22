@@ -14,7 +14,6 @@
 #include <unistd.h>
 
 #include "content.h"
-#include "display_helper.h"
 #include "collcount.h"
 #include "autoart.h"
 #include "gameinfo.h"
@@ -461,15 +460,6 @@ int main(int argc, char* argv[]) {
 				animationdirection = glr.animdir;
 			if (glr.folderbgchanged)
 				requestBackgroundReupload();
-		}
-
-		// TG5050: search keyboard may have triggered display recovery (new screen surface)
-		{
-			SDL_Surface* ns = DisplayHelper_getReinitScreen();
-			if (ns) {
-				screen = ns;
-				dirty = true;
-			}
 		}
 
 		// The screen drawn: the Game Switcher's List (Layouts > Game Switcher layout: List) is a game list's List

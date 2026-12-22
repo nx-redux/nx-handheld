@@ -17,10 +17,8 @@ typedef struct {
 	bool can_resume;
 	bool should_resume;
 	bool has_preview;
-	bool has_boxart;
 	char slot_path[MAX_PATH];
 	char preview_path[MAX_PATH];
-	char boxart_path[MAX_PATH];
 } ResumeState;
 
 typedef struct {

@@ -12,6 +12,7 @@
 #include "infoband.h"
 #include "launcher.h"
 #include "list_window.h"
+#include "menutabs.h"
 #include "recents.h"
 #include "types.h"
 #include "ui_font.h"
@@ -58,9 +59,9 @@ static bool gs_shown = false;
 static void gs_listBuild(void);
 
 // Clobbers the shared `resume` global while probing each recent; safe because
-// GameSwitcher_render re-runs readyResume for the selected entry on every
-// dirty frame, and the A-press handler reads `resume` only after a render
-// has refreshed it for the current selection.
+// both layouts probe the selected entry again before they draw (gs_readyResume:
+// the rebuild and these probes both void its key), and the A-press handler
+// reads `resume` only after a render has refreshed it for the current selection.
 static void gs_rebuildIndices(void) {
 	gs_count = 0;
 	bool resumable_only = CFG_getGameSwitcherResumableOnly();
@@ -160,20 +161,33 @@ bool GameSwitcher_listArtPathAt(int i, char* out, size_t size) {
 	return out[0] != '\0';
 }
 
-void GameSwitcher_readyList(void) {
-	if (!GameSwitcher_isList())
-		return;
-	// the selected game's resume state, for its art (the resume frame), its hint (RESUME / START) and A. Probed once
-	// per selection (it checks files on the card), as a game list's readySelectedResume: again after a rebuild (gs_gen)
-	// or any other probe since (readyResumeCount)
+// The selected game's resume state, for its art (the resume frame), its hint (RESUME / START) and A. Probed once per
+// selection (it checks files on the card), as a game list's readySelectedResume: again after a rebuild (gs_gen: the
+// switcher opened, a game removed), on the other layout, or after any other probe (readyResumeCount). A save state only
+// changes in a game, and nextui starts anew after one.
+static void gs_readyResume(bool list) {
 	static int last_sel = -1;
 	static unsigned last_gen, last_count;
-	if (last_sel == switcher_selected && last_gen == gs_gen && last_count == readyResumeCount())
+	static bool last_list;
+	if (last_sel == switcher_selected && last_gen == gs_gen && last_list == list && last_count == readyResumeCount())
 		return;
-	readyResume(gs_entries->items[switcher_selected]);
+	if (list) {
+		readyResume(gs_entries->items[switcher_selected]);
+	} else {
+		// NULL (no resume) for a game whose emulator is gone
+		Entry* entry = Recents_entryFromRecent(Recents_at(gs_indices[switcher_selected]));
+		readyResume(entry);
+		Entry_free(entry);
+	}
 	last_sel = switcher_selected;
 	last_gen = gs_gen;
+	last_list = list;
 	last_count = readyResumeCount();
+}
+
+void GameSwitcher_readyList(void) {
+	if (GameSwitcher_isList())
+		gs_readyResume(true);
 }
 
 // The hint pairs for the selected recent (`resume` probed): A resumes a game with a save state while Settings > System >
@@ -209,8 +223,7 @@ void GameSwitcher_renderListHints(SDL_Surface* dst) {
 static char gs_img_path[MAX_PATH] = {0};
 static SDL_Surface* gs_img_surf = NULL; // NULL with gs_img_valid: the path failed to load, not retried every frame
 static bool gs_img_valid = false;
-// rounded corners mutate the cached surface, so apply them once per cache fill
-// (the render runs every dirty frame — battery ticks included)
+static unsigned gs_img_gen = 0; // bumped by every load, so a picture drawn earlier is told from a new one
 
 static SDL_Surface* gs_get_cached_image(const char* path) {
 	if (gs_img_valid && strcmp(gs_img_path, path) == 0)
@@ -219,6 +232,7 @@ static SDL_Surface* gs_get_cached_image(const char* path) {
 		SDL_FreeSurface(gs_img_surf);
 		gs_img_surf = NULL;
 	}
+	gs_img_gen++;
 	// a huge picture is not decoded (cached as a miss like a missing file)
 	SDL_Surface* raw = ImageProbe_isOversized(path, IMAGE_PROBE_MAX_SIDE) ? NULL : Image_load(path);
 	if (raw)
@@ -424,7 +438,28 @@ static void drawInfo(const char* rom_path) {
 		SDL_BlitSurface(fade, NULL, screen, &(SDL_Rect){0, bar_top - fade_h});
 	int x = UI_pageTitleX(); // the side margin, as the header
 	int y = in_bar ? bar_top + (BAR_HEIGHT - text_h) / 2 : bar_top - SCALE1(BUTTON_MARGIN) - text_h;
-	InfoBand_drawSegments(screen, segs, n, x, false, y, screen->w - 2 * x, font.small);
+	InfoBand_drawSegments(screen, segs, n, x, false, y, screen->w - 2 * x, font.small, true);
+}
+
+// The picture on the background layer, over black: which one, where, and the layer's write count after it
+// (PLAT_layerSerial: anything else drawing on or clearing the layer moves it on).
+static struct {
+	bool drawn;
+	unsigned img_gen, serial;
+	SDL_Rect at;
+} gs_bg;
+
+static void drawPicture(SDL_Surface* surface, int x, int y, int w, int h) {
+	GFX_drawOnLayer(surface, x, y, w, h, 1.0f, 0, LAYER_BACKGROUND);
+	gs_bg.drawn = true;
+	gs_bg.img_gen = gs_img_gen;
+	gs_bg.serial = PLAT_layerSerial(LAYER_BACKGROUND);
+	gs_bg.at = (SDL_Rect){x, y, w, h};
+}
+
+static bool pictureUp(int x, int y, int w, int h) {
+	return gs_bg.drawn && gs_bg.img_gen == gs_img_gen && gs_bg.serial == PLAT_layerSerial(LAYER_BACKGROUND) &&
+		   gs_bg.at.x == x && gs_bg.at.y == y && gs_bg.at.w == w && gs_bg.at.h == h;
 }
 
 static void drawBackground(SDL_Surface* surface, int x, int y, int w, int h,
@@ -432,7 +467,7 @@ static void drawBackground(SDL_Surface* surface, int x, int y, int w, int h,
 	GFX_flipHidden();
 	GFX_drawOnLayer(blackBG, 0, 0, screen->w, screen->h, 1.0f, 0,
 					LAYER_BACKGROUND);
-	GFX_drawOnLayer(surface, x, y, w, h, 1.0f, 0, LAYER_BACKGROUND);
+	drawPicture(surface, x, y, w, h);
 }
 
 static void drawCarouselAnimation(SDL_Surface* surface, int x, int y, int w,
@@ -449,7 +484,7 @@ static void drawCarouselAnimation(SDL_Surface* surface, int x, int y, int w,
 		GFX_animateSurface(surface, x - screen->w, y, x, y, w, h,
 						   CFG_getMenuTransitions() ? 80 : 20, 0, 255,
 						   LAYER_ALL);
-	GFX_drawOnLayer(surface, x, y, w, h, 1.0f, 0, LAYER_BACKGROUND);
+	drawPicture(surface, x, y, w, h);
 }
 
 static bool held_frame = false;
@@ -464,9 +499,8 @@ void GameSwitcher_render(int lastScreen, SDL_Surface* blackBG, int gsanimdir, in
 }
 
 static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsanimdir, int status_w) {
-	GFX_clearLayers(LAYER_ALL);
-
 	if (gs_count <= 0) {
+		GFX_clearLayers(LAYER_ALL);
 		SDL_FillRect(screen, &(SDL_Rect){0, 0, screen->w, screen->h}, 0);
 		if (Recents_count() > 0) {
 			UI_renderEmptyState(screen, "No Resumable Games", "Suspend a game to see it here", NULL);
@@ -483,81 +517,77 @@ static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsani
 		return;
 	}
 
-	Entry* selectedEntry =
-		Recents_entryFromRecent(Recents_at(gs_indices[switcher_selected]));
-	readyResume(selectedEntry);
+	gs_readyResume(false);
+	Recent* recent = Recents_at(gs_indices[switcher_selected]);
+	char rom_path[MAX_PATH] = "";
+	if (recent)
+		snprintf(rom_path, sizeof(rom_path), "%s%s", SDCARD_PATH, recent->path);
+
+	// the resume frame filling the screen, else the box art, smaller. The box art is looked up every frame, not once
+	// per selection: it may land on the card while the switcher is open.
+	char art_path[MAX_PATH];
+	bool has_art = !resume.has_preview && recent && recent->available && MenuTabs_underPath(rom_path, ROMS_PATH) &&
+				   ROM_findArt(rom_path, art_path, sizeof(art_path));
+	SDL_Surface* pic = resume.has_preview ? gs_get_cached_image(resume.preview_path)
+					   : has_art		  ? gs_get_cached_image(art_path)
+										  : NULL;
+	int aw = screen->w, ah = screen->h;
+	if (pic && resume.has_preview) {
+		float aspectRatio = (float)pic->w / (float)pic->h;
+		float screenRatio = (float)screen->w / (float)screen->h;
+		if (screenRatio > aspectRatio)
+			aw = (int)(screen->h * aspectRatio);
+		else
+			ah = (int)(screen->w / aspectRatio);
+	} else if (pic) {
+		UI_calcImageFit(pic->w, pic->h, (int)(screen->w * GS_BOXART_WIDTH), (int)(screen->h * 0.6), &aw, &ah);
+	}
+	int ax = (screen->w - aw) / 2;
+	int ay = (screen->h - ah) / 2;
+
+	// a frame with the same picture still up (a status tick, the game's info arriving) keeps the background layer, and
+	// clears only what LAYER_ALL would beside it
+	bool kept = pic && lastScreen == SCREEN_GAMESWITCHER && gsanimdir == ANIM_NONE && pictureUp(ax, ay, aw, ah);
+	if (kept) {
+		PLAT_spritesClear();
+		PLAT_setLayerArt(NULL, NULL);
+		for (int l = LAYER_TRANSITION; l <= LAYER_OVERLAY; l++)
+			GFX_clearLayers(l);
+	} else {
+		GFX_clearLayers(LAYER_ALL);
+	}
 
 	// on `screen` with the hint bar; the preview/box art goes to LAYER_BACKGROUND underneath
 	if (CFG_getButtonHints())
 		UI_renderButtonHintBarEx(screen, gs_hintPairs(), GS_SCRIM_ALPHA);
-	Recent* recent = Recents_at(gs_indices[switcher_selected]);
 	if (recent) {
-		char rom_path[MAX_PATH];
-		snprintf(rom_path, sizeof(rom_path), "%s%s", SDCARD_PATH, recent->path);
 		drawHeader(rom_path, status_w);
 		drawInfo(rom_path); // over the bar's scrim when it sits in its row
 	}
 
-	if (resume.has_preview) {
-		SDL_Surface* bmp = gs_get_cached_image(resume.preview_path);
-		if (bmp) {
-			int aw = screen->w;
-			int ah = screen->h;
-
-			float aspectRatio = (float)bmp->w / (float)bmp->h;
-			float screenRatio = (float)screen->w / (float)screen->h;
-
-			if (screenRatio > aspectRatio) {
-				aw = (int)(screen->h * aspectRatio);
-				ah = screen->h;
-			} else {
-				aw = screen->w;
-				ah = (int)(screen->w / aspectRatio);
-			}
-			int ax = (screen->w - aw) / 2;
-			int ay = (screen->h - ah) / 2;
-
-			if (lastScreen == SCREEN_GAME) {
-				GFX_flipHidden();
+	if (kept) {
+		GFX_flipHidden();
+	} else if (pic) {
+		if (lastScreen == SCREEN_GAME) {
+			GFX_flipHidden();
+			if (resume.has_preview) {
 				// from the frame minarch left up: this same picture, no fade from black
 				GFX_animateSurfaceOpacity(
-					bmp, 0, 0, screen->w, screen->h, held_frame ? 255 : 0, 255,
+					pic, 0, 0, screen->w, screen->h, held_frame ? 255 : 0, 255,
 					CFG_getMenuTransitions() && !held_frame ? 150 : 20, LAYER_ALL);
-			} else if (lastScreen == SCREEN_GAMESWITCHER) {
-				drawCarouselAnimation(bmp, ax, ay, aw, ah, gsanimdir, blackBG);
 			} else {
-				drawBackground(bmp, ax, ay, aw, ah, blackBG);
-			}
-		}
-	} else if (resume.has_boxart) {
-		SDL_Surface* boxart = gs_get_cached_image(resume.boxart_path);
-		if (boxart) {
-			int img_w = boxart->w;
-			int img_h = boxart->h;
-			int max_w = (int)(screen->w * GS_BOXART_WIDTH);
-			int max_h = (int)(screen->h * 0.6);
-			int new_w, new_h;
-			UI_calcImageFit(img_w, img_h, max_w, max_h, &new_w, &new_h);
-
-
-			int ax = (screen->w - new_w) / 2;
-			int ay = (screen->h - new_h) / 2;
-
-			if (lastScreen == SCREEN_GAME) {
-				GFX_flipHidden();
 				GFX_drawOnLayer(blackBG, 0, 0, screen->w, screen->h, 1.0f, 0,
 								LAYER_BACKGROUND);
-				GFX_animateSurfaceOpacity(boxart, ax, ay, new_w, new_h, 0, 255,
+				GFX_animateSurfaceOpacity(pic, ax, ay, aw, ah, 0, 255,
 										  CFG_getMenuTransitions() ? 150 : 20,
 										  LAYER_ALL);
-			} else if (lastScreen == SCREEN_GAMESWITCHER) {
-				drawCarouselAnimation(boxart, ax, ay, new_w, new_h, gsanimdir,
-									  blackBG);
-			} else {
-				drawBackground(boxart, ax, ay, new_w, new_h, blackBG);
 			}
+		} else if (lastScreen == SCREEN_GAMESWITCHER) {
+			drawCarouselAnimation(pic, ax, ay, aw, ah, gsanimdir, blackBG);
+		} else {
+			drawBackground(pic, ax, ay, aw, ah, blackBG);
 		}
-	} else {
+	} else if (!resume.has_preview && !has_art) {
 		// No savestate preview and no boxart - show "No Preview"
 		if (lastScreen == SCREEN_GAME) {
 			SDL_Surface* tmpsur = SDL_CreateRGBSurfaceWithFormat(
@@ -576,7 +606,6 @@ static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsani
 		}
 		UI_renderCenteredMessage(screen, "No Preview");
 	}
-	Entry_free(selectedEntry);
 
 	GFX_flipHidden();
 }

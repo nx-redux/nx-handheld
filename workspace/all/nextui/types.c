@@ -137,11 +137,15 @@ char* Hash_get(Hash* self, const char* key) {
 Entry* Entry_new(const char* path, int type) {
 	char display_name[MAX_PATH];
 	getDisplayName(path, display_name);
+	return Entry_newNamed(path, type, display_name);
+}
+
+Entry* Entry_newNamed(const char* path, int type, const char* displayName) {
 	Entry* self = malloc(sizeof(Entry));
 	if (!self)
 		return NULL;
 	self->path = strdup(path);
-	self->name = strdup(display_name);
+	self->name = strdup(displayName);
 	self->unique = NULL;
 	self->type = type;
 	self->alpha = 0;
@@ -149,20 +153,6 @@ Entry* Entry_new(const char* path, int type) {
 		Entry_free(self);
 		return NULL;
 	}
-	return self;
-}
-
-Entry* Entry_newNamed(const char* path, int type, const char* displayName) {
-	Entry* self = Entry_new(path, type);
-	if (!self)
-		return NULL;
-	char* name = strdup(displayName);
-	if (!name) {
-		Entry_free(self);
-		return NULL;
-	}
-	free(self->name);
-	self->name = name;
 	return self;
 }
 

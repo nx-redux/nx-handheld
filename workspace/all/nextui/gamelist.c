@@ -8,7 +8,6 @@
 #include "api.h"
 #include "config.h"
 #include "defines.h"
-#include "display_helper.h"
 #include "shortcuts.h"
 #include "ui_buttonhintbar.h"
 #include "ui_draw.h"
@@ -460,20 +459,18 @@ static void reloadDirectoryAt(int idx, int keep_selected) {
 		top = fresh;
 }
 
+// A folder under Roms that may be a folder game (told from its path alone). A console dir is a library, never a game —
+// even if it happens to contain a playlist named after itself.
+static bool entryRomsFolder(const Entry* entry) {
+	return entry && entry->type == ENTRY_DIR && prefixMatch(ROMS_PATH, entry->path) && !isConsoleDir(entry->path);
+}
+
 // A "folder game" is an ENTRY_DIR under Roms containing a folder-named .cue
 // or .m3u (multi-disc game); opening it auto-launches disc 1, so the context
 // menu treats it like a ROM. Fills game_file_out (>= MAX_PATH) with the
 // resolved cue/m3u — the entry's effective ROM file for all actions.
 static bool entryFolderGame(const Entry* entry, char* game_file_out) {
-	if (!entry || entry->type != ENTRY_DIR)
-		return false;
-	if (!prefixMatch(ROMS_PATH, entry->path))
-		return false;
-	// a console dir is a library, never a game — even if it happens to
-	// contain a playlist named after itself
-	if (isConsoleDir(entry->path))
-		return false;
-	return dirGameFile(entry->path, game_file_out) != 0;
+	return entryRomsFolder(entry) && dirGameFile(entry->path, game_file_out) != 0;
 }
 
 bool GameList_entryIsFolderGame(Entry* entry) {
@@ -3384,70 +3381,57 @@ void GameList_autoArtInit(void) {
 	AutoArt_init(artFetchLanded);
 }
 
+// The games of entries (the focused one first) into targets; 0 when the focused one isn't a fetchable game (console,
+// collection, tool, plain folder). Checks a folder game's files on the card.
+static int autoArtTargets(Entry** entries, int n, AutoArtTarget* targets) {
+	int nt = 0;
+	for (int k = 0; k < n; k++) {
+		char rom[MAX_PATH], out_png[MAX_PATH], tag[MAX_PATH];
+		if (!entryArtInfo(entries[k], rom, out_png, tag)) {
+			if (k == 0)
+				return 0;
+			continue;
+		}
+		AutoArtTarget* t = &targets[nt++];
+		snprintf(t->rom_path, sizeof(t->rom_path), "%s", rom);
+		snprintf(t->entry_path, sizeof(t->entry_path), "%s", entries[k]->path);
+		snprintf(t->out_png, sizeof(t->out_png), "%s", out_png);
+		snprintf(t->tag, sizeof(t->tag), "%s", tag);
+	}
+	return nt;
+}
+
 void GameList_autoArtTick(uint32_t now_ms, int currentScreen, bool* dirty) {
+	unsigned int mask = 0;
+	Entry* entries[5];
+	int n = 0;
 	if (currentScreen != SCREEN_GAMELIST || ContextMenu_isOpen() || LayoutPanel_isOpen()) {
-		AutoArt_observe(now_ms, NULL, 0, 0);
+		// nothing to fetch for
 	} else if (Home_active()) {
 		AutoArtViewKind view = Home_isCarousel()						  ? AUTOART_VIEW_CAROUSEL
 							   : Home_isList()							  ? AUTOART_VIEW_LIST
 							   : CFG_getHomeStyle() == MENU_STYLE_MINIMAL ? AUTOART_VIEW_MINIMAL
 																		  : AUTOART_VIEW_GRID;
-		unsigned int mask = AutoArt_maskForLayout(view, CFG_getHomeListArt(), CFG_getHomeGridArt(),
-												  CFG_getHomeCarouselArt(), CFG_getHomeCarouselBackdrop(),
-												  CFG_getInfoDetails(INFO_PAGE_HOME));
-		AutoArtTarget targets[5];
-		int nt = 0;
-		Entry* entries[5];
-		int ne = (mask != 0) ? Home_focusWindow(entries, 5, 2) : 0;
-		for (int k = 0; k < ne; k++) {
-			char rom[MAX_PATH], out_png[MAX_PATH], tag[MAX_PATH];
-			if (!entryArtInfo(entries[k], rom, out_png, tag)) {
-				if (k == 0) {
-					nt = 0;
-					break;
-				}
-				continue;
-			}
-			snprintf(targets[nt].rom_path, sizeof(targets[nt].rom_path), "%s", rom);
-			snprintf(targets[nt].entry_path, sizeof(targets[nt].entry_path), "%s", entries[k]->path);
-			snprintf(targets[nt].out_png, sizeof(targets[nt].out_png), "%s", out_png);
-			snprintf(targets[nt].tag, sizeof(targets[nt].tag), "%s", tag);
-			nt++;
-		}
-		AutoArt_observe(now_ms, targets, nt, mask);
-	} else if (!top || !top->entries || top->entries->count <= 0) {
-		AutoArt_observe(now_ms, NULL, 0, 0);
-	} else {
+		mask = AutoArt_maskForLayout(view, CFG_getHomeListArt(), CFG_getHomeGridArt(), CFG_getHomeCarouselArt(),
+									 CFG_getHomeCarouselBackdrop(), CFG_getInfoDetails(INFO_PAGE_HOME));
+		n = (mask != 0) ? Home_focusWindow(entries, 5, 2) : 0;
+	} else if (top && top->entries && top->entries->count > 0) {
 		AutoArtViewKind view = MinView_active()	   ? AUTOART_VIEW_MINIMAL
 							   : GridView_active() ? AUTOART_VIEW_GRID
 							   : RowView_active()  ? AUTOART_VIEW_CAROUSEL
 												   : AUTOART_VIEW_LIST;
-		unsigned int mask = AutoArt_maskForLayout(view, CFG_getGameListArt(), CFG_getGameListGridArt(),
-												  CFG_getCarouselArt(), CFG_getGameListBackdrop(),
-												  CFG_getInfoDetails(INFO_PAGE_GAMES));
-		int n = top->entries->count;
-		int sel = top->selected;
+		mask = AutoArt_maskForLayout(view, CFG_getGameListArt(), CFG_getGameListGridArt(), CFG_getCarouselArt(),
+									 CFG_getGameListBackdrop(), CFG_getInfoDetails(INFO_PAGE_GAMES));
 		int order[5];
-		int no = (mask != 0) ? AutoArt_neighborOrder(sel, n, 2, order, 5) : 0;
+		n = (mask != 0) ? AutoArt_neighborOrder(top->selected, top->entries->count, 2, order, 5) : 0;
+		for (int k = 0; k < n; k++)
+			entries[k] = top->entries->items[order[k]];
+	}
+	Entry* focus = n > 0 ? entries[0] : NULL;
+	bool may_fetch = focus && (focus->type == ENTRY_ROM || entryRomsFolder(focus));
+	if (AutoArt_due(now_ms, may_fetch ? focus->path : NULL, mask)) {
 		AutoArtTarget targets[5];
-		int nt = 0;
-		for (int k = 0; k < no; k++) {
-			Entry* e = top->entries->items[order[k]];
-			char rom[MAX_PATH], out_png[MAX_PATH], tag[MAX_PATH];
-			if (!e || !entryArtInfo(e, rom, out_png, tag)) {
-				if (k == 0) {
-					nt = 0; // focused item isn't a fetchable game (console, collection, tool, plain folder)
-					break;
-				}
-				continue;
-			}
-			snprintf(targets[nt].rom_path, sizeof(targets[nt].rom_path), "%s", rom);
-			snprintf(targets[nt].entry_path, sizeof(targets[nt].entry_path), "%s", e->path);
-			snprintf(targets[nt].out_png, sizeof(targets[nt].out_png), "%s", out_png);
-			snprintf(targets[nt].tag, sizeof(targets[nt].tag), "%s", tag);
-			nt++;
-		}
-		AutoArt_observe(now_ms, targets, nt, mask);
+		AutoArt_queue(now_ms, targets, autoArtTargets(entries, n, targets));
 	}
 
 	if (AutoArt_poll(now_ms) && dirty)

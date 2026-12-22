@@ -1,6 +1,7 @@
 // area_scale.c — alpha-aware area-average resampling of ARGB8888 pixels. SDL-free.
 #include "area_scale.h"
 #include <stdlib.h>
+#include <string.h>
 #ifdef __ARM_NEON
 #include <arm_neon.h>
 #endif
@@ -43,46 +44,60 @@ static uint8_t to8(float v) {
 int AreaScale_argb(const uint32_t* src, int sw, int sh, int spitch, uint32_t* dst, int dw, int dh, int dpitch) {
 	if (!src || !dst || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
 		return -1;
-	// pass 1: across, into premultiplied float rows (dw × sh × 4)
-	float* mid = malloc(sizeof(float) * 4 * (size_t)dw * (size_t)sh);
-	if (!mid)
+	Span* xs = malloc(sizeof(Span) * (size_t)dw);
+	// one source row scaled across (premultiplied floats), and the output row's sums
+	float* mid = malloc(sizeof(float) * 4 * (size_t)dw);
+	float* sum = malloc(sizeof(float) * 4 * (size_t)dw);
+	if (!xs || !mid || !sum) {
+		free(xs);
+		free(mid);
+		free(sum);
 		return -1;
+	}
 	float rx = (float)sw / dw, ry = (float)sh / dh;
-	for (int x = 0; x < dw; x++) {
-		Span s = spanOf(x, rx, sw);
-		for (int y = 0; y < sh; y++) {
-			const uint32_t* row = src + (size_t)y * spitch;
-			float a = 0, r = 0, g = 0, b = 0;
-			for (int i = s.i0; i < s.i1; i++) {
-				uint32_t p = row[i];
-				float pa = (float)(p >> 24) * weightAt(&s, i);
-				a += pa;
-				r += pa * ((p >> 16) & 0xFF);
-				g += pa * ((p >> 8) & 0xFF);
-				b += pa * (p & 0xFF);
-			}
-			float* m = mid + 4 * ((size_t)y * dw + x);
-			m[0] = a / rx, m[1] = r / rx, m[2] = g / rx, m[3] = b / rx;
-		}
-	}
-	// pass 2: down, then back to straight alpha
+	for (int x = 0; x < dw; x++)
+		xs[x] = spanOf(x, rx, sw);
+	// Source rows are read in memory order, never column by column. Two neighbouring output rows share at most one
+	// source row (the first's last), so keeping the last one scaled is enough to scale each once.
+	int have = -1;
 	for (int y = 0; y < dh; y++) {
-		Span s = spanOf(y, ry, sh);
-		for (int x = 0; x < dw; x++) {
-			float a = 0, r = 0, g = 0, b = 0;
-			for (int i = s.i0; i < s.i1; i++) {
-				const float* m = mid + 4 * ((size_t)i * dw + x);
-				float w = weightAt(&s, i);
-				a += m[0] * w, r += m[1] * w, g += m[2] * w, b += m[3] * w;
+		Span sy = spanOf(y, ry, sh);
+		memset(sum, 0, sizeof(float) * 4 * (size_t)dw);
+		for (int j = sy.i0; j < sy.i1; j++) {
+			if (j != have) {
+				const uint32_t* row = src + (size_t)j * spitch;
+				for (int x = 0; x < dw; x++) {
+					const Span* s = &xs[x];
+					float a = 0, r = 0, g = 0, b = 0;
+					for (int i = s->i0; i < s->i1; i++) {
+						uint32_t p = row[i];
+						float pa = (float)(p >> 24) * weightAt(s, i);
+						a += pa;
+						r += pa * ((p >> 16) & 0xFF);
+						g += pa * ((p >> 8) & 0xFF);
+						b += pa * (p & 0xFF);
+					}
+					float* m = mid + 4 * (size_t)x;
+					m[0] = a / rx, m[1] = r / rx, m[2] = g / rx, m[3] = b / rx;
+				}
+				have = j;
 			}
-			a /= ry, r /= ry, g /= ry, b /= ry;
-			uint32_t out = 0;
-			if (a > 0.0f) // r, g, b are premultiplied × 255: divide by the alpha sum to get the straight colour
-				out = (uint32_t)to8(a) << 24 | (uint32_t)to8(r / a) << 16 | (uint32_t)to8(g / a) << 8 | to8(b / a);
-			dst[(size_t)y * dpitch + x] = out;
+			float w = weightAt(&sy, j);
+			for (size_t k = 0; k < 4 * (size_t)dw; k++)
+				sum[k] += mid[k] * w;
+		}
+		// back to straight alpha
+		uint32_t* out = dst + (size_t)y * dpitch;
+		for (int x = 0; x < dw; x++) {
+			const float* t = sum + 4 * (size_t)x;
+			float a = t[0] / ry, r = t[1] / ry, g = t[2] / ry, b = t[3] / ry;
+			// r, g, b are premultiplied × 255: divide by the alpha sum to get the straight colour
+			out[x] = a > 0.0f ? (uint32_t)to8(a) << 24 | (uint32_t)to8(r / a) << 16 | (uint32_t)to8(g / a) << 8 | to8(b / a) : 0;
 		}
 	}
+	free(xs);
 	free(mid);
+	free(sum);
 	return 0;
 }
 

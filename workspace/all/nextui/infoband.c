@@ -54,14 +54,14 @@ void InfoBand_blitShadowed(SDL_Surface* s, SDL_Surface* dst, int x, int y, Uint8
 // Text with the dark shadow, its top-left at (x, line top + centring); returns its measured width
 // (textW, the same measure the layout used, so advancing by it lands exactly where the layout said).
 static int drawShadowedText(TTF_Font* f, SDL_Surface* dst, const char* text, SDL_Color color, int x, int line_y,
-							int line_h) {
+							int line_h, bool shared) {
 	if (!text[0])
 		return 0;
-	// Rendered fresh, not from the shared text cache (callers bake the result into their own cached surfaces), except
-	// the separator, the same few glyphs every time. The shadow is the same render blitted black: a blended render
-	// is its colour over the glyphs' coverage, so a black colour mod gives what rendering it black did, at one
-	// render instead of two.
-	bool shared = strcmp(text, SEPARATOR) == 0;
+	// Rendered fresh, not from the shared text cache, when the caller bakes the line into a surface of its own (shared
+	// off), except the separator, the same few glyphs every time. The shadow is the same render blitted black: a
+	// blended render is its colour over the glyphs' coverage, so a black colour mod gives what rendering it black did,
+	// at one render instead of two.
+	shared = shared || strcmp(text, SEPARATOR) == 0;
 	SDL_Surface* surf = shared ? GFX_getCachedText(f, text, color) : NULL;
 	if (!surf) {
 		shared = false;
@@ -131,7 +131,7 @@ static int fitSegments(TTF_Font* f, InfoSeg* segs, int n, int avail) {
 }
 
 int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* in, int n, int x, bool align_right, int y, int max_w,
-						  TTF_Font* f) {
+						  TTF_Font* f, bool shared) {
 	if (!dst || !in || n <= 0 || max_w <= 0 || !f)
 		return 0;
 	InfoSeg segs[MAX_SEGS];
@@ -153,12 +153,12 @@ int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* in, int n, int x, boo
 		x -= total;
 	for (int i = 0; i < n; i++) {
 		if (i)
-			x += drawShadowedText(f, dst, SEPARATOR, COLOR_GRAY, x, y, line_h);
+			x += drawShadowedText(f, dst, SEPARATOR, COLOR_GRAY, x, y, line_h, true);
 		if (segs[i].kind == INFO_SEG_ACH && trophy) {
 			InfoBand_blitShadowed(trophy, dst, x, y + (line_h - trophy->h) / 2, SHADOW_ALPHA);
 			x += trophy_w;
 		}
-		x += drawShadowedText(f, dst, segs[i].text, segColor(segs[i].kind), x, y, line_h);
+		x += drawShadowedText(f, dst, segs[i].text, segColor(segs[i].kind), x, y, line_h, shared);
 	}
 	return total;
 }
@@ -240,7 +240,7 @@ static SDL_Surface* buildText(const InfoSeg* in, int nsegs, int w, int text_off,
 	TTF_Font* f = infoFont(info_off, text_off);
 	// centred in the line box (a font other than font.small has its own height)
 	int fy = info_off - y0 + (text_h - TTF_FontHeight(f)) / 2 - (text_h - TTF_FontHeight(font.small)) / 2;
-	InfoBand_drawSegments(s, in, nsegs, left, false, fy, right - left, f);
+	InfoBand_drawSegments(s, in, nsegs, left, false, fy, right - left, f, false);
 	unpremultiply(s);
 	*y = y0;
 	return s;

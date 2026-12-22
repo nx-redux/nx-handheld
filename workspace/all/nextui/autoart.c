@@ -33,7 +33,7 @@ static bool prefs_loaded = false;
 static AutoArtTried tried;
 
 // Current focus observation
-static char focus_rom[512] = "";
+static char focus_path[MAX_PATH] = "";
 static unsigned int focus_mask = 0;
 static uint32_t idle_since = 0;
 static bool dispatched_for_idle = false;
@@ -115,7 +115,7 @@ void AutoArt_init(AutoArtLandedCb on_landed) {
 	signal(SIGPIPE, SIG_IGN);
 	landed_cb = on_landed;
 	AutoArt_reloadPrefs();
-	focus_rom[0] = '\0';
+	focus_path[0] = '\0';
 	focus_mask = 0;
 	pending_count = 0;
 	in_flight = false;
@@ -373,37 +373,35 @@ static void dispatchNext(uint32_t now_ms) {
 	LOG_info("AutoArt: fetching mask=0x%x %s\n", item.mask, item.target.rom_path);
 }
 
-void AutoArt_observe(uint32_t now_ms, const AutoArtTarget* targets, int count, unsigned int slot_mask) {
+bool AutoArt_due(uint32_t now_ms, const char* entry_path, unsigned int slot_mask) {
 	if (!prefs_loaded)
 		AutoArt_reloadPrefs();
-	if (!enabled || !targets || count <= 0 || slot_mask == 0 || !targets[0].rom_path[0]) {
-		if (focus_rom[0] || pending_count > 0) {
-			focus_rom[0] = '\0';
+	if (!enabled || !entry_path || !entry_path[0] || slot_mask == 0) {
+		if (focus_path[0] || pending_count > 0) {
+			focus_path[0] = '\0';
 			focus_mask = 0;
 			pending_count = 0;
 			dispatched_for_idle = false;
 		}
-		return;
+		return false;
 	}
 
-	if (strcmp(focus_rom, targets[0].rom_path) != 0 || focus_mask != slot_mask) {
-		snprintf(focus_rom, sizeof(focus_rom), "%s", targets[0].rom_path);
+	if (strcmp(focus_path, entry_path) != 0 || focus_mask != slot_mask) {
+		snprintf(focus_path, sizeof(focus_path), "%s", entry_path);
 		focus_mask = slot_mask;
 		idle_since = now_ms;
 		pending_count = 0; // drop unstarted neighbors so the new focus always wins
 		dispatched_for_idle = false;
-		return;
+		return false;
 	}
 
-	if (dispatched_for_idle)
-		return;
-	if (now_ms - idle_since < AUTOART_IDLE_MS)
-		return;
-
-	if (!checkOnline(now_ms))
-		return;
+	if (dispatched_for_idle || now_ms - idle_since < AUTOART_IDLE_MS || !checkOnline(now_ms))
+		return false;
 	dispatched_for_idle = true;
+	return true;
+}
 
+void AutoArt_queue(uint32_t now_ms, const AutoArtTarget* targets, int count) {
 	pending_count = 0;
 	for (int i = 0; i < count && pending_count < AUTOART_QUEUE_MAX; i++) {
 		if (!targets[i].rom_path[0] || !targets[i].tag[0] || !targets[i].out_png[0])
@@ -411,7 +409,7 @@ void AutoArt_observe(uint32_t now_ms, const AutoArtTarget* targets, int count, u
 		// Focused item may already be in flight from a previous dwell
 		if (in_flight && strcmp(flight_target.rom_path, targets[i].rom_path) == 0)
 			continue;
-		unsigned int missing = missingMaskFor(targets[i].entry_path, slot_mask);
+		unsigned int missing = missingMaskFor(targets[i].entry_path, focus_mask);
 		unsigned int already = AutoArtTried_get(&tried, targets[i].rom_path);
 		unsigned int rem = missing & ~already;
 		if (rem == 0)

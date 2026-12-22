@@ -18,9 +18,10 @@ void InfoBand_draw(int layer);
 // screens, 14 sp; Home's tiles use 11 sp) with the dark shadow, separators and the trophy (12 dp at font.small,
 // scaled with the line height otherwise), fitted to max_w (the last segment is cut, then dropped). Its right edge
 // at x (align_right) or its left edge at x; y is the top of a TTF_FontHeight(font) line. Returns the drawn width
-// (0 = nothing).
+// (0 = nothing). shared: the texts come from the shared text cache, for a line drawn again every frame; off for one the
+// caller bakes into a surface of its own.
 int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* segs, int n, int x, bool align_right, int y, int max_w,
-						  TTF_Font* font);
+						  TTF_Font* font, bool shared);
 // A rendered text surface with its dark shadow, the glyphs rendered once for both: s blitted black at shadow_a
 // SCALE1(1) right and down (none at 0), then as it is (its own colour and alpha mods) at (x, y). s's mods are left as
 // they were (it may be a shared cached surface); the caller keeps ownership.
