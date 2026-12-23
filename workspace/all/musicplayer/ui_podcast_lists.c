@@ -8,11 +8,11 @@
 #include "../common/ui/ui_buttonhintbar.h"
 #include "../common/ui/ui_emptystate.h"
 #include "../common/ui/ui_list.h"
-#include "ui_list_layout.h"
 #include "ui_list_rich.h"
 #include "../common/ui/ui_listview.h"
 #include "../common/ui/ui_loadingoverlay.h"
 #include "../common/ui/ui_menubar.h"
+#include "../common/ui/ui_richlistview.h"
 #include "../common/ui/ui_toast.h"
 #include "podcast.h"
 #include "ui_podcast.h"
@@ -348,10 +348,62 @@ void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
 	UI_renderToast(screen, toast_message, toast_time);
 }
 
+// --- Top Shows and Search Results: thumbnail rows of shows to subscribe to ---
+
+static UIRichListView top_shows_view = {.ellipsis = true, .glide = true, .marquee = true};
+static UIRichListView search_view = {.ellipsis = true, .glide = true, .marquee = true};
+
+// The row's artwork if it is already decoded; render_show_list fetches the visible rows' a frame at a time.
+static void top_show_row(void* ctx, int i, UIRichListRow* out) {
+	PodcastChartItem* item = &((PodcastChartItem*)ctx)[i];
+	out->title = item->title;
+	out->spans[0] = (UIRichSpan){item->author, COLOR_GRAY};
+	out->thumb = item->itunes_id[0] ? find_cached_thumbnail(item->itunes_id) : NULL;
+}
+
+static void search_result_row(void* ctx, int i, UIRichListRow* out) {
+	PodcastSearchResult* result = &((PodcastSearchResult*)ctx)[i];
+	out->title = result->title;
+	out->spans[0] = (UIRichSpan){result->author, COLOR_GRAY};
+	out->thumb = result->itunes_id[0] ? find_cached_thumbnail(result->itunes_id) : NULL;
+}
+
+UIRichListView* PodcastTopShows_view(void) {
+	UIRichListView* v = &top_shows_view;
+	int count = 0;
+	PodcastChartItem* items = Podcast_getTopShows(&count);
+	v->get_row = top_show_row;
+	v->ctx = items;
+	v->list_id = items;
+	v->count = count;
+	return v;
+}
+
+UIRichListView* PodcastSearch_view(void) {
+	UIRichListView* v = &search_view;
+	int count = 0;
+	PodcastSearchResult* results = Podcast_getSearchResults(&count);
+	v->get_row = search_result_row;
+	v->ctx = results;
+	v->list_id = results;
+	v->count = count;
+	return v;
+}
+
+static void render_show_list(SDL_Surface* screen, UIRichListView* v, bool subscribed,
+							 const char* toast_message, uint32_t toast_time) {
+	char* hints[] = {"B", "BACK", "A", subscribed ? "UNSUBSCRIBE" : "SUBSCRIBE", NULL};
+	v->hint_pairs = hints;
+	UI_richListViewRender(v, screen);
+	v->hint_pairs = NULL;
+
+	UI_renderToast(screen, toast_message, toast_time);
+}
+
 // Render Top Shows list
 void render_podcast_top_shows(SDL_Surface* screen, MusicIndicatorType show_setting,
-							  int selected, int* scroll,
 							  const char* toast_message, uint32_t toast_time) {
+	(void)show_setting;
 	GFX_clear(screen);
 
 	UI_renderMenuBar(screen, "Music Player | Top Shows");
@@ -364,58 +416,34 @@ void render_podcast_top_shows(SDL_Surface* screen, MusicIndicatorType show_setti
 		return;
 	}
 
-	int count = 0;
-	PodcastChartItem* items = Podcast_getTopShows(&count);
+	UIRichListView* v = PodcastTopShows_view();
+	PodcastChartItem* items = v->ctx;
 
 	// Empty state
-	if (count == 0) {
+	if (v->count == 0) {
 		const char* msg = status->error_message[0] ? status->error_message : "No shows available";
 		UI_renderEmptyState(screen, msg, NULL, NULL);
+		v->input_pending = false; // the list isn't drawn, so nothing else clears it: the page would never idle
 		return;
 	}
 
-	// List layout (rich 2-row items)
-	ListLayout layout = UI_calcListLayout(screen);
-	UI_listLayoutSetRowHeight(&layout, UI_listFitRowHeight(layout.avail_bottom - layout.avail_top, SCALE1(PILL_SIZE) * 3 / 2), 0);
-	*scroll = UI_scrollKeepClear(selected, *scroll, layout.items_per_page, count); // a row clear of the fades
-
-	int thumb_size = layout.item_h - SCALE1(4) * 2; // same as image_size in pill_rich
-	for (int i = 0; i < layout.items_per_page && *scroll + i < count; i++) {
-		int idx = *scroll + i;
-		PodcastChartItem* item = &items[idx];
-		bool is_selected = (idx == selected);
-
-		int y = layout.list_y + i * layout.item_h;
-
-		render_rich_list_item(screen, &layout, item->title, item->author,
-							  NULL, item->itunes_id, y, is_selected, 0);
-	}
+	bool subscribed = v->selected < v->count && items[v->selected].itunes_id[0] &&
+					  Podcast_isSubscribedByItunesId(items[v->selected].itunes_id);
+	render_show_list(screen, v, subscribed, toast_message, toast_time);
 
 	// Lazy fetch: fetch one uncached artwork per frame for visible items
-	for (int i = 0; i < layout.items_per_page && *scroll + i < count; i++) {
-		PodcastChartItem* item = &items[*scroll + i];
-		if (artwork_fetch_one(item->itunes_id, item->artwork_url, thumb_size))
+	int thumb_size = UI_richListViewThumbSize(v->style, screen);
+	int rows = UI_richListViewPageRows(v->style, screen);
+	for (int i = v->scroll; i < v->scroll + rows && i < v->count; i++) {
+		if (artwork_fetch_one(items[i].itunes_id, items[i].artwork_url, thumb_size))
 			break;
 	}
-
-	UI_renderScrollIndicatorsAt(screen, &layout, *scroll, layout.items_per_page, count);
-
-	// Check if selected item is already subscribed (by iTunes ID)
-	bool selected_is_subscribed = false;
-	if (selected < count && items[selected].itunes_id[0]) {
-		selected_is_subscribed = Podcast_isSubscribedByItunesId(items[selected].itunes_id);
-	}
-
-	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", selected_is_subscribed ? "UNSUBSCRIBE" : "SUBSCRIBE", NULL});
-
-	// Toast notification
-	UI_renderToast(screen, toast_message, toast_time);
 }
 
 // Render search results
 void render_podcast_search_results(SDL_Surface* screen, MusicIndicatorType show_setting,
-								   int selected, int* scroll,
 								   const char* toast_message, uint32_t toast_time) {
+	(void)show_setting;
 	GFX_clear(screen);
 
 	UI_renderMenuBar(screen, "Music Player | Search Results");
@@ -428,50 +456,26 @@ void render_podcast_search_results(SDL_Surface* screen, MusicIndicatorType show_
 		return;
 	}
 
-	int count = 0;
-	PodcastSearchResult* results = Podcast_getSearchResults(&count);
+	UIRichListView* v = PodcastSearch_view();
+	PodcastSearchResult* results = v->ctx;
 
 	// Empty/error state
-	if (count == 0) {
+	if (v->count == 0) {
 		const char* msg = status->error_message[0] ? status->error_message : "No results found";
 		UI_renderEmptyState(screen, msg, NULL, NULL);
+		v->input_pending = false; // the list isn't drawn, so nothing else clears it: the page would never idle
 		return;
 	}
 
-	// List layout (rich 2-row items)
-	ListLayout layout = UI_calcListLayout(screen);
-	UI_listLayoutSetRowHeight(&layout, UI_listFitRowHeight(layout.avail_bottom - layout.avail_top, SCALE1(PILL_SIZE) * 3 / 2), 0);
-	*scroll = UI_scrollKeepClear(selected, *scroll, layout.items_per_page, count); // a row clear of the fades
-
-	// Check if selected item is already subscribed
-	bool selected_is_subscribed = false;
-	if (selected < count && results[selected].feed_url[0]) {
-		selected_is_subscribed = Podcast_isSubscribed(results[selected].feed_url);
-	}
-
-	int thumb_size = layout.item_h - SCALE1(4) * 2; // same as image_size in pill_rich
-	for (int i = 0; i < layout.items_per_page && *scroll + i < count; i++) {
-		int idx = *scroll + i;
-		PodcastSearchResult* result = &results[idx];
-		bool is_selected = (idx == selected);
-
-		int y = layout.list_y + i * layout.item_h;
-
-		render_rich_list_item(screen, &layout, result->title, result->author,
-							  NULL, result->itunes_id, y, is_selected, 0);
-	}
+	bool subscribed = v->selected < v->count && results[v->selected].feed_url[0] &&
+					  Podcast_isSubscribed(results[v->selected].feed_url);
+	render_show_list(screen, v, subscribed, toast_message, toast_time);
 
 	// Lazy fetch: fetch one uncached artwork per frame for visible items
-	for (int i = 0; i < layout.items_per_page && *scroll + i < count; i++) {
-		PodcastSearchResult* result = &results[*scroll + i];
-		if (artwork_fetch_one(result->itunes_id, result->artwork_url, thumb_size))
+	int thumb_size = UI_richListViewThumbSize(v->style, screen);
+	int rows = UI_richListViewPageRows(v->style, screen);
+	for (int i = v->scroll; i < v->scroll + rows && i < v->count; i++) {
+		if (artwork_fetch_one(results[i].itunes_id, results[i].artwork_url, thumb_size))
 			break;
 	}
-
-	UI_renderScrollIndicatorsAt(screen, &layout, *scroll, layout.items_per_page, count);
-
-	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", selected_is_subscribed ? "UNSUBSCRIBE" : "SUBSCRIBE", NULL});
-
-	// Toast notification
-	UI_renderToast(screen, toast_message, toast_time);
 }

@@ -312,6 +312,9 @@ static void get_artwork_cache_path(const char* itunes_id, char* path, int path_s
 	snprintf(path, path_size, PODCAST_CACHE_DIR "/%s.jpg", itunes_id);
 }
 
+// A show list's last frame left artwork still to come: a download running, or rows not looked at yet
+static bool show_art_pending = false;
+
 // Lazy fetch: download one artwork from network, save to disk, cache in memory
 // Returns true if an image was fetched (caller should break to limit one per frame)
 bool artwork_fetch_one(const char* itunes_id, const char* artwork_url, int size) {
@@ -328,6 +331,7 @@ bool artwork_fetch_one(const char* itunes_id, const char* artwork_url, int size)
 	SDL_Surface* thumb = load_circular_thumbnail(cache_path, size);
 	if (thumb) {
 		cache_thumbnail(itunes_id, thumb);
+		show_art_pending = true; // the rows after this one weren't looked at this frame
 		return true;
 	}
 
@@ -335,8 +339,15 @@ bool artwork_fetch_one(const char* itunes_id, const char* artwork_url, int size)
 	// frame's disk load above picks it up. Returns false (nothing loaded now).
 	mkdir(PODCAST_CACHE_PARENT, 493);
 	mkdir(PODCAST_CACHE_DIR, 493);
-	artwork_request_async(artwork_url, cache_path);
+	if (artwork_request_async(artwork_url, cache_path))
+		show_art_pending = true;
 	return false;
+}
+
+bool UIPodcast_showArtPending(void) {
+	bool pending = show_art_pending;
+	show_art_pending = false;
+	return pending;
 }
 
 void Podcast_clearThumbnailCache(void) {

@@ -38,11 +38,8 @@ typedef enum {
 // Module state
 static int podcast_menu_selected = 0;
 static int podcast_menu_scroll = 0;
-static int podcast_top_shows_selected = 0;
-static int podcast_top_shows_scroll = 0;
-static int podcast_search_selected = 0;
-static int podcast_search_scroll = 0;
 static char podcast_search_query[256] = "";
+static bool podcast_fetch_pending = false; // a Top Shows or search fetch whose end hasn't been drawn yet
 static int podcast_episodes_selected = 0;
 static int podcast_episodes_scroll = 0;
 static int podcast_current_feed_index = -1;
@@ -271,7 +268,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 						int sub_idx = podcast_menu_selected - cl;
 						PodcastFeed* feed = Podcast_getSubscription(sub_idx);
 						if (feed && confirm_unsubscribe(screen, sub_idx, feed->title)) {
-							// Clamp the selection to the new total
 							cl_raw = Podcast_getContinueListeningCount();
 							cl = (cl_raw > PODCAST_CONTINUE_LISTENING_DISPLAY) ? PODCAST_CONTINUE_LISTENING_DISPLAY : cl_raw;
 							int total = cl + Podcast_getSubscriptionCount();
@@ -297,8 +293,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					} else {
 						Podcast_clearChartsCache();
 						Podcast_loadCharts(NULL);
-						podcast_top_shows_selected = 0;
-						podcast_top_shows_scroll = 0;
+						podcast_fetch_pending = true;
+						UI_richListViewReset(PodcastTopShows_view(), 0, NULL);
 						strncpy(podcast_toast_message, "Refreshing...", sizeof(podcast_toast_message) - 1);
 						podcast_toast_time = SDL_GetTicks();
 					}
@@ -534,8 +530,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					if (query && query[0]) {
 						strncpy(podcast_search_query, query, sizeof(podcast_search_query) - 1);
 						Podcast_startSearch(podcast_search_query);
-						podcast_search_selected = 0;
-						podcast_search_scroll = 0;
+						podcast_fetch_pending = true;
+						UI_richListViewReset(PodcastSearch_view(), 0, NULL);
 						podcast_toast_message[0] = '\0';
 						state = PODCAST_INTERNAL_SEARCH_RESULTS;
 					}
@@ -552,8 +548,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 						break;
 					}
 					Podcast_loadCharts(NULL);
-					podcast_top_shows_selected = 0;
-					podcast_top_shows_scroll = 0;
+					podcast_fetch_pending = true;
+					UI_richListViewReset(PodcastTopShows_view(), 0, NULL);
 					podcast_toast_message[0] = '\0';
 					state = PODCAST_INTERNAL_TOP_SHOWS;
 					dirty = 1;
@@ -574,57 +570,38 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		else if (state == PODCAST_INTERNAL_TOP_SHOWS) {
 			Podcast_update();
 			const PodcastChartsStatus* chart_status = Podcast_getChartsStatus();
-			static bool was_chart_loading = false;
-
+			// redraw while the fetch runs and once when it ends, even one that ended before a frame saw it loading
 			if (chart_status->loading) {
 				dirty = 1;
-				was_chart_loading = true;
-			} else if (was_chart_loading) {
-				was_chart_loading = false;
+			} else if (podcast_fetch_pending) {
+				podcast_fetch_pending = false;
 				dirty = 1;
 			}
-			// a fetch that ends within one frame is never seen loading: its result still needs a draw
-			static bool chart_completed_seen = false;
-			if (chart_status->completed != chart_completed_seen) {
-				chart_completed_seen = chart_status->completed;
-				dirty = 1;
-			}
-			if (Podcast_isTitleScrolling())
-				Podcast_animateTitleScroll();
-			if (Podcast_titleScrollNeedsRender())
-				dirty = 1;
+			UIRichListView* v = PodcastTopShows_view();
 
 			if (!chart_status->loading) {
-				int count = 0;
-				Podcast_getTopShows(&count);
-
-				if (PAD_justRepeated(BTN_UP) && count > 0) {
-					podcast_top_shows_selected = (podcast_top_shows_selected > 0) ? podcast_top_shows_selected - 1 : count - 1;
-					Podcast_clearTitleScroll();
-					dirty = 1;
-				} else if (PAD_justRepeated(BTN_DOWN) && count > 0) {
-					podcast_top_shows_selected = (podcast_top_shows_selected < count - 1) ? podcast_top_shows_selected + 1 : 0;
-					Podcast_clearTitleScroll();
-					dirty = 1;
-				} else if (PAD_justPressed(BTN_A) && count > 0) {
+				int count = v->count;
+				ListViewAction act = UI_richListViewHandleInput(v);
+				int sel = v->selected;
+				if (act.type == LISTVIEW_ACTIVATED) {
 					PodcastChartItem* items = Podcast_getTopShows(&count);
-					if (podcast_top_shows_selected < count) {
-						bool already_subscribed = Podcast_isSubscribedByItunesId(items[podcast_top_shows_selected].itunes_id);
+					if (sel < count) {
+						bool already_subscribed = Podcast_isSubscribedByItunesId(items[sel].itunes_id);
 						if (already_subscribed) {
-							// Find subscription index and ask
 							int sub_count = 0;
 							PodcastFeed* feeds = Podcast_getSubscriptions(&sub_count);
 							for (int si = 0; si < sub_count; si++) {
-								if (feeds[si].itunes_id[0] && strcmp(feeds[si].itunes_id, items[podcast_top_shows_selected].itunes_id) == 0) {
-									confirm_unsubscribe(screen, si, items[podcast_top_shows_selected].title);
+								if (feeds[si].itunes_id[0] && strcmp(feeds[si].itunes_id, items[sel].itunes_id) == 0) {
+									confirm_unsubscribe(screen, si, items[sel].title);
 									break;
 								}
 							}
 						} else {
+							ScrollText_clear(&v->marquee_state);
 							Podcast_clearTitleScroll();
 							UI_renderLoadingOverlay(screen, "Subscribing...", NULL);
 							GFX_flip(screen);
-							int sub_result = Podcast_subscribeFromItunes(items[podcast_top_shows_selected].itunes_id);
+							int sub_result = Podcast_subscribeFromItunes(items[sel].itunes_id);
 							if (sub_result == 0) {
 								strncpy(podcast_toast_message, "Subscribed!", sizeof(podcast_toast_message) - 1);
 							} else {
@@ -638,7 +615,11 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				}
 			}
 
+			if (UI_richListViewBusy(v) || UIPodcast_showArtPending())
+				dirty = 1;
+
 			if (PAD_justPressed(BTN_B)) {
+				ScrollText_clear(&v->marquee_state);
 				Podcast_clearTitleScroll();
 				podcast_toast_message[0] = '\0';
 				UI_clearToast();
@@ -652,62 +633,42 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		else if (state == PODCAST_INTERNAL_SEARCH_RESULTS) {
 			Podcast_update();
 			const PodcastSearchStatus* search_status = Podcast_getSearchStatus();
-			static bool was_searching = false;
-
 			if (search_status->searching) {
 				dirty = 1;
-				was_searching = true;
-			} else if (was_searching) {
-				was_searching = false;
+			} else if (podcast_fetch_pending) {
+				podcast_fetch_pending = false;
 				dirty = 1;
 			}
-			// a search that ends within one frame is never seen searching: its result still needs a draw
-			static bool search_completed_seen = false;
-			if (search_status->completed != search_completed_seen) {
-				search_completed_seen = search_status->completed;
-				dirty = 1;
-			}
-			if (Podcast_isTitleScrolling())
-				Podcast_animateTitleScroll();
-			if (Podcast_titleScrollNeedsRender())
-				dirty = 1;
+			UIRichListView* v = PodcastSearch_view();
 
 			if (!search_status->searching) {
-				int count = 0;
-				Podcast_getSearchResults(&count);
-
-				if (PAD_justRepeated(BTN_UP) && count > 0) {
-					podcast_search_selected = (podcast_search_selected > 0) ? podcast_search_selected - 1 : count - 1;
-					Podcast_clearTitleScroll();
-					dirty = 1;
-				} else if (PAD_justRepeated(BTN_DOWN) && count > 0) {
-					podcast_search_selected = (podcast_search_selected < count - 1) ? podcast_search_selected + 1 : 0;
-					Podcast_clearTitleScroll();
-					dirty = 1;
-				} else if (PAD_justPressed(BTN_A) && count > 0) {
+				int count = v->count;
+				ListViewAction act = UI_richListViewHandleInput(v);
+				int sel = v->selected;
+				if (act.type == LISTVIEW_ACTIVATED) {
 					PodcastSearchResult* results = Podcast_getSearchResults(&count);
-					if (podcast_search_selected < count) {
-						bool already_subscribed = results[podcast_search_selected].feed_url[0] &&
-												  Podcast_isSubscribed(results[podcast_search_selected].feed_url);
+					if (sel < count) {
+						bool already_subscribed = results[sel].feed_url[0] &&
+												  Podcast_isSubscribed(results[sel].feed_url);
 						if (already_subscribed) {
-							// Find subscription index and ask
 							int sub_count = 0;
 							PodcastFeed* feeds = Podcast_getSubscriptions(&sub_count);
 							for (int si = 0; si < sub_count; si++) {
-								if (strcmp(feeds[si].feed_url, results[podcast_search_selected].feed_url) == 0) {
-									confirm_unsubscribe(screen, si, results[podcast_search_selected].title);
+								if (strcmp(feeds[si].feed_url, results[sel].feed_url) == 0) {
+									confirm_unsubscribe(screen, si, results[sel].title);
 									break;
 								}
 							}
 						} else {
+							ScrollText_clear(&v->marquee_state);
 							Podcast_clearTitleScroll();
 							UI_renderLoadingOverlay(screen, "Subscribing...", NULL);
 							GFX_flip(screen);
 							int sub_result;
-							if (results[podcast_search_selected].feed_url[0]) {
-								sub_result = Podcast_subscribe(results[podcast_search_selected].feed_url);
+							if (results[sel].feed_url[0]) {
+								sub_result = Podcast_subscribe(results[sel].feed_url);
 							} else {
-								sub_result = Podcast_subscribeFromItunes(results[podcast_search_selected].itunes_id);
+								sub_result = Podcast_subscribeFromItunes(results[sel].itunes_id);
 							}
 							if (sub_result == 0) {
 								strncpy(podcast_toast_message, "Subscribed!", sizeof(podcast_toast_message) - 1);
@@ -722,7 +683,11 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				}
 			}
 
+			if (UI_richListViewBusy(v) || UIPodcast_showArtPending())
+				dirty = 1;
+
 			if (PAD_justPressed(BTN_B)) {
+				ScrollText_clear(&v->marquee_state);
 				Podcast_clearTitleScroll();
 				Podcast_cancelSearch();
 				podcast_toast_message[0] = '\0';
@@ -1038,12 +1003,10 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 										  podcast_toast_message, podcast_toast_time);
 					break;
 				case PODCAST_INTERNAL_TOP_SHOWS:
-					render_podcast_top_shows(screen, show_setting, podcast_top_shows_selected, &podcast_top_shows_scroll,
-											 podcast_toast_message, podcast_toast_time);
+					render_podcast_top_shows(screen, show_setting, podcast_toast_message, podcast_toast_time);
 					break;
 				case PODCAST_INTERNAL_SEARCH_RESULTS:
-					render_podcast_search_results(screen, show_setting, podcast_search_selected, &podcast_search_scroll,
-												  podcast_toast_message, podcast_toast_time);
+					render_podcast_search_results(screen, show_setting, podcast_toast_message, podcast_toast_time);
 					break;
 				case PODCAST_INTERNAL_EPISODES:
 					render_podcast_episodes(screen, show_setting, podcast_current_feed_index, podcast_episodes_selected,
@@ -1081,6 +1044,10 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		} else if (!screen_off) {
 			if (state == PODCAST_INTERNAL_MANAGE)
 				UI_listViewTickIdle(PodcastManage_view());
+			else if (state == PODCAST_INTERNAL_TOP_SHOWS)
+				UI_richListViewTickIdle(PodcastTopShows_view());
+			else if (state == PODCAST_INTERNAL_SEARCH_RESULTS)
+				UI_richListViewTickIdle(PodcastSearch_view());
 			GFX_sync();
 		}
 	}

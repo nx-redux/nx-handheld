@@ -72,6 +72,10 @@ int UI_richListViewThumbSize(UIRichListStyle style, SDL_Surface* screen) {
 	return UI_richRowImageSize(rich_layout(style, screen).item_h);
 }
 
+int UI_richListViewPageRows(UIRichListStyle style, SDL_Surface* screen) {
+	return rich_layout(style, screen).items_per_page;
+}
+
 // The rows' fonts, fetched right where they are used (a UIFont pointer is only valid until the next UIFont_get).
 static TTF_Font* title_font(UIRichListStyle style, int px) {
 	TTF_Font* f = style == UI_RICHLIST_WIDE ? UI_textRole(UI_TEXT_LABEL, false) : UIFont_getPx(px, false);

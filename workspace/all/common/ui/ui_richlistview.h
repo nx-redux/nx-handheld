@@ -95,4 +95,7 @@ void UI_richListViewReset(UIRichListView* v, int count, const void* list_id);
 // The thumbnails' diameter in this style (px): what the loader makes them at.
 int UI_richListViewThumbSize(UIRichListStyle style, SDL_Surface* screen);
 
+// The rows a page shows in this style.
+int UI_richListViewPageRows(UIRichListStyle style, SDL_Surface* screen);
+
 #endif // UI_RICHLISTVIEW_H
