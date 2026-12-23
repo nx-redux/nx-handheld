@@ -1,5 +1,5 @@
-// Host test for common/minarch_cfg.c: MinarchCfg_getValue, tier lock/unlock,
-// parseLine, peekLine, and userPath.
+// Host test for common/minarch_cfg.c: MinarchCfg_getValue, tier lock/unlock
+// and userPath.
 #include <stdio.h>
 #include <string.h>
 #include "minarch_cfg.h"

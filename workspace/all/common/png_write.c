@@ -19,7 +19,6 @@ bool PngWrite_writeChunkFile(FILE* f, const char type[4], const uint8_t* data, u
 
 typedef enum {
 	PNG_SRC_ARGB_TO_RGB,
-	PNG_SRC_ARGB_TO_RGBA,
 	PNG_SRC_RGBA8,
 } PngSrcKind;
 
@@ -68,14 +67,6 @@ static bool save_png_stream(const char* path, const void* pixels, int w, int h, 
 			*dst++ = 0; // filter: none
 			if (kind == PNG_SRC_RGBA8) {
 				memcpy(dst, src_row, (size_t)w * 4);
-			} else if (kind == PNG_SRC_ARGB_TO_RGB) {
-				const uint32_t* src = (const uint32_t*)src_row;
-				for (int x = 0; x < w; x++) {
-					uint32_t p = src[x];
-					*dst++ = (uint8_t)(p >> 16);
-					*dst++ = (uint8_t)(p >> 8);
-					*dst++ = (uint8_t)p;
-				}
 			} else {
 				const uint32_t* src = (const uint32_t*)src_row;
 				for (int x = 0; x < w; x++) {
@@ -83,7 +74,6 @@ static bool save_png_stream(const char* path, const void* pixels, int w, int h, 
 					*dst++ = (uint8_t)(p >> 16);
 					*dst++ = (uint8_t)(p >> 8);
 					*dst++ = (uint8_t)p;
-					*dst++ = (uint8_t)(p >> 24);
 				}
 			}
 			z.next_in = row;
@@ -119,10 +109,6 @@ static bool save_png_stream(const char* path, const void* pixels, int w, int h, 
 
 bool PngWrite_saveARGB_toRGB(const char* path, const uint32_t* argb, int w, int h, int pitch_bytes, int zlib_level) {
 	return save_png_stream(path, argb, w, h, pitch_bytes, PNG_SRC_ARGB_TO_RGB, zlib_level);
-}
-
-bool PngWrite_saveARGB_toRGBA(const char* path, const uint32_t* argb, int w, int h, int pitch_bytes, int zlib_level) {
-	return save_png_stream(path, argb, w, h, pitch_bytes, PNG_SRC_ARGB_TO_RGBA, zlib_level);
 }
 
 bool PngWrite_saveRGBA8(const char* path, const uint8_t* rgba, int w, int h, int pitch_bytes, int zlib_level) {

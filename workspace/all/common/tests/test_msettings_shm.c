@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 
 #include "../msettings_shm.h"
 
@@ -37,9 +38,16 @@ int main(void) {
 	assert(msettings_shm_decode_softvol(21, 20) == 20);
 	assert(msettings_shm_decode_softvol(99, 20) == 20);
 
-	// Save + idempotent second save + verify binary content
+	// Saving the same values again leaves the file alone (its old mtime stays); a changed one is written
 	assert(msettings_shm_save(&s, DIR_));
+	struct timeval old[2] = {{1000, 0}, {1000, 0}};
+	struct stat st;
+	assert(utimes(DIR_ "/msettings.bin", old) == 0);
 	assert(msettings_shm_save(&s, DIR_));
+	assert(stat(DIR_ "/msettings.bin", &st) == 0 && st.st_mtime == 1000);
+	s.speaker = 13;
+	assert(msettings_shm_save(&s, DIR_));
+	assert(stat(DIR_ "/msettings.bin", &st) == 0 && st.st_mtime != 1000);
 	FILE* f = fopen(DIR_ "/msettings.bin", "rb");
 	assert(f);
 	SettingsShm loaded;

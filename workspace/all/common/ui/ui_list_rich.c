@@ -7,7 +7,6 @@
 #include "defines.h"
 #include "ui_draw.h"
 #include "ui_list_layout.h"
-#include "ui_text_sizes.h"
 #include "ui_font.h"
 #include "ui_accent.h"
 

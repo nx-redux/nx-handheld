@@ -394,15 +394,6 @@ int UI_groupLabelWidth(const char* label) {
 // Scroll Helpers
 // ============================================
 
-void UI_adjustListScroll(int selected, int* scroll, int items_per_page) {
-	if (selected < *scroll) {
-		*scroll = selected;
-	}
-	if (selected >= *scroll + items_per_page) {
-		*scroll = selected - items_per_page + 1;
-	}
-}
-
 TTF_Font* UI_mainListFont(void) {
 	int px = (int)TextPx_for(TEXT_MENU_LIST, UIScale_deviceIndex(UI_DEVICE_NAME));
 	TTF_Font* f = px > 0 && px != SCALE1(FONT_LARGE) ? UIFont_getPx(px, false) : NULL;
@@ -469,29 +460,6 @@ void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, 
 		return;
 	UI_renderScrollFades(screen, 0, layout->list_y, screen->w, items_per_page * layout->item_h, scroll > 0,
 						 scroll + items_per_page < total_count);
-}
-
-// ============================================
-// Menu Item Pill Rendering
-// ============================================
-
-MenuItemPos UI_renderMenuItemPill(SDL_Surface* screen, ListLayout* layout,
-								  const char* text, char* truncated,
-								  int index, bool selected, int prefix_width) {
-	MenuItemPos pos;
-
-	int item_h = SCALE1(PILL_SIZE);
-	pos.item_y = layout->list_y + index * item_h;
-
-	pos.pill_width = UI_calcListPillWidth(font.large, text, truncated, layout->max_width - prefix_width, prefix_width);
-
-	SDL_Rect pill_rect = {UI_listPillX(), pos.item_y, pos.pill_width, SCALE1(PILL_SIZE)};
-	UI_drawListItemBg(screen, &pill_rect, selected);
-
-	pos.text_x = UI_listPillX() + SCALE1(BUTTON_PADDING);
-	pos.text_y = pos.item_y + (SCALE1(PILL_SIZE) - TTF_FontHeight(font.large)) / 2;
-
-	return pos;
 }
 
 // ============================================

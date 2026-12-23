@@ -7,8 +7,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <sys/statvfs.h>
-
 // SDCARD_PATH is defined in platform.h via api.h
 
 // JSON library

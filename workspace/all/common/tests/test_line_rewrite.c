@@ -1,4 +1,4 @@
-// Host test for nextui/line_rewrite.c: the map.txt / collection line filter.
+// Host test for common/map_alias.c's LineRewrite_filter: the map.txt / collection line filter.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

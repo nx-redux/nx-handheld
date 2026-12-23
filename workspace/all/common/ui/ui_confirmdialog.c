@@ -22,11 +22,6 @@ static int confirm_wrap_lines(TTF_Font* font, const char* text, int max_w,
 	return ConfirmWrap_lines(text, max_w, confirm_measure, font, lines, CONFIRM_MAX_SUB_LINES);
 }
 
-void UI_renderConfirmDialog(SDL_Surface* dst, const char* title,
-							const char* subtitle) {
-	UI_renderConfirmDialogHints(dst, title, subtitle, NULL);
-}
-
 // Default button hints (file scope: a compound literal inside the function
 // would not outlive the block it is declared in).
 static char* confirm_default_hints[] = {"B", "CANCEL", "A", "CONFIRM", NULL};

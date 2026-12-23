@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "../folder_tag.h"
-#include "../tz_country.h"
 
 static const char* tag(const char* name, size_t size, int flags) {
 	static char out[64];
@@ -64,19 +63,6 @@ int main(void) {
 	assert(folderEntryHidden("patch.BPS", true));
 	assert(folderEntryHidden("patch.xdelta", true));
 	assert(!folderEntryHidden("Super Mario.gba", true));
-
-	// TZ_sortCountriesHomeFirst
-	TZCountry countries[4] = {
-		{"United States", "US"},
-		{"Japan", "JP"},
-		{"Malaysia", "MY"},
-		{"australia", "AU"},
-	};
-	TZ_sortCountriesHomeFirst(countries, 4, "my");
-	assert(strcmp(countries[0].code, "MY") == 0);
-	assert(strcmp(countries[1].code, "AU") == 0);
-	assert(strcmp(countries[2].code, "JP") == 0);
-	assert(strcmp(countries[3].code, "US") == 0);
 
 	printf("test_folder_tag: OK\n");
 	return 0;

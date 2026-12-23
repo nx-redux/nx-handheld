@@ -92,20 +92,4 @@ static inline int settings_kv_int(const char* path, const char* key, int fallbac
 	return value;
 }
 
-// Hex value of `key` written as 0x... / 0X... (a theme color): the first
-// "key=" line with such a value wins. false when missing.
-static inline bool settings_kv_hex(const char* path, const char* key, unsigned* out) {
-	FILE* f = fopen(path, "r");
-	if (!f)
-		return false;
-	char line[256];
-	bool found = false;
-	while (!found && fgets(line, sizeof(line), f)) {
-		const char* v = settings_kv_value(line, key);
-		found = v && (sscanf(v, "0x%x", out) == 1 || sscanf(v, "0X%x", out) == 1);
-	}
-	fclose(f);
-	return found;
-}
-
 #endif // SETTINGS_KV_H

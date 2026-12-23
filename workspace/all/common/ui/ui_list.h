@@ -11,7 +11,7 @@
 // A list is a block of whole rows with a margin strip of equal height (half a row) directly above
 // the first row and below the last (a list that scrolls shows scroll fades over its first and last rows,
 // UI_renderScrollFades), and the block is centred between the page title's letters (UI_pageTitleBandTop) and the hint
-// bar's icons (UI_buttonHintIconTop). The math is the pure UI_listBlock (common/ui_list_layout.h).
+// bar's icons (UI_buttonHintIconTop). The math is the pure UI_listBlock (ui_list_layout.h).
 typedef struct {
 	int list_y;			// Y of the first row
 	int list_h;			// Height of the rows (items_per_page * item_h)
@@ -124,7 +124,6 @@ int UI_groupLabelWidth(const char* label);
 
 // ---- Scroll Helpers ----
 
-void UI_adjustListScroll(int selected, int* scroll, int items_per_page);
 // Scroll fades: black, 20 dp tall, from alpha 0 on the inner side to 230 (90%) at the edge
 // on a smoothstep-like curve, over the top (top) and bottom (bottom) of the rect (x, y, w, h); each only while content
 // lies beyond that edge. A list that draws them keeps its selection a row clear of them (UI_scrollKeepClear,
@@ -134,23 +133,6 @@ void UI_renderScrollFades(SDL_Surface* screen, int x, int y, int w, int h, bool 
 // scroll > 0, bottom when rows follow.
 void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, int scroll,
 								 int items_per_page, int total_count);
-
-// ---- Menu Item Pill Rendering ----
-
-// Position information returned by UI_renderMenuItemPill
-typedef struct {
-	int pill_width; // Width of the rendered pill
-	int text_x;		// X position for text (after padding)
-	int text_y;		// Y position for text (vertically centered in pill)
-	int item_y;		// Y position of this menu item
-} MenuItemPos;
-
-// Render a menu item's pill background and calculate text position
-// Menu items use PILL_SIZE height. index: menu item index (0-based)
-// prefix_width: extra width to account for (e.g., icon)
-MenuItemPos UI_renderMenuItemPill(SDL_Surface* screen, ListLayout* layout,
-								  const char* text, char* truncated,
-								  int index, bool selected, int prefix_width);
 
 // ---- Rounded Rectangle Background ----
 

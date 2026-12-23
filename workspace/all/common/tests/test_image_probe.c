@@ -113,6 +113,31 @@ int main(void) {
 	}
 	assert(ImageProbe_isOversized(p, IMAGE_PROBE_MAX_SIDE));
 
+	// GIF: the logical screen size, 16-bit little-endian, right after the signature
+	path_for(p, sizeof(p), "small.gif");
+	const unsigned char gif[] = {'G', 'I', 'F', '8', '9', 'a', 0x40, 0x01, 0xC8, 0x00, 0xF7, 0x00, 0x00};
+	f = fopen(p, "wb");
+	fwrite(gif, 1, sizeof(gif), f);
+	fclose(f);
+	w = h = -1;
+	assert(ImageProbe_dimensions(p, &w, &h) && w == 320 && h == 200);
+
+	// BMP: the 14-byte file header, then a BITMAPINFOHEADER with 32-bit little-endian width and height; rows stored
+	// top first have a negative height (-600)
+	unsigned char bmp[54] = {'B', 'M', 0x36, 0xF9, 0x15, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+							 40, 0, 0, 0, 0x20, 0x03, 0, 0, 0x58, 0x02, 0, 0, 1, 0, 24, 0};
+	const unsigned char top_down[4] = {0xA8, 0xFD, 0xFF, 0xFF};
+	for (int i = 0; i < 2; i++) {
+		if (i == 1)
+			memcpy(bmp + 22, top_down, sizeof(top_down));
+		path_for(p, sizeof(p), "photo.bmp");
+		f = fopen(p, "wb");
+		fwrite(bmp, 1, sizeof(bmp), f);
+		fclose(f);
+		w = h = -1;
+		assert(ImageProbe_dimensions(p, &w, &h) && w == 800 && h == 600);
+	}
+
 	// unknown format / missing file
 	path_for(p, sizeof(p), "x.webp");
 	f = fopen(p, "wb");
@@ -121,7 +146,8 @@ int main(void) {
 	assert(!ImageProbe_dimensions(p, &w, &h));
 	assert(!ImageProbe_dimensions("/nonexistent/x.png", &w, &h));
 
-	const char* names[] = {"small.jpg", "exif.jpg", "icc.jpg", "trunc.jpg", "bad.jpg", "wide.png", "probe.webp", "x.webp"};
+	const char* names[] = {"small.jpg", "exif.jpg", "icc.jpg", "trunc.jpg", "bad.jpg", "wide.png", "probe.webp",
+						   "small.gif", "photo.bmp", "x.webp"};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
 		path_for(p, sizeof(p), names[i]);
 		unlink(p);

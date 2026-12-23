@@ -1,4 +1,4 @@
-// Host-compiled unit test for common/file_ops.c (promoted from imageviewer/iv_fileops.c).
+// Host-compiled unit test for common/file_ops.c.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

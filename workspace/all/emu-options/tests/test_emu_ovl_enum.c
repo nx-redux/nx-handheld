@@ -1,9 +1,10 @@
 /*
- * Host-side tests for the enum item type in emu_overlay_cfg.c
+ * Host-side tests for the enum item type in emu_overlay_schema.c and emu_overlay_ini.c
  * Build+run:
  *   cd workspace/all/emu-options/tests && mkdir -p build && \
  *   cc -std=gnu99 -Wall -o build/test_emu_ovl_enum test_emu_ovl_enum.c \
- *      ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
+ *      ../../common/emu_overlay_schema.c ../../common/emu_overlay_ini.c \
+ *      ../../common/cjson/cJSON.c \
  *      -I.. -I../../common && \
  *   ./build/test_emu_ovl_enum
  */

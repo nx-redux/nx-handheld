@@ -362,10 +362,8 @@ int GFX_blitWrappedText(TTF_Font* font, const char* text, int max_width, int max
 #define GFX_initShaders PLAT_initShaders
 
 
-// calls the appropriate scale function based on the enum value.
-// returns the SDL_Rect of the resulting image in screen coordinates.
-SDL_Rect GFX_blitScaled(int scale, SDL_Surface* src, SDL_Surface* dst);
 // blits to the destination while keeping the aspect ratio.
+// returns the SDL_Rect of the resulting image in screen coordinates.
 SDL_Rect GFX_blitScaleAspect(SDL_Surface* src, SDL_Surface* dst);
 
 // NOTE: all dimensions should be pre-scaled
@@ -661,7 +659,7 @@ void PLAT_quitVideo(void);
 void PLAT_clearVideo(SDL_Surface* screen);
 void PLAT_clearAll(void);
 void PLAT_setClearImage(SDL_Surface* image); // NULL: back to black
-bool PLAT_holdDisplayOnExit(void);			 // DRM: a child keeps this frame up after exit (see generic_video.c)
+bool PLAT_holdDisplayOnExit(void);			 // DRM: a child keeps this frame up after exit (see video/vid_core.c)
 void PLAT_keepScreenOnQuit(void);			 // GFX_quit leaves the last frame up instead of clearing to black
 void PLAT_drawClearImage(SDL_Surface* screen);
 void PLAT_holdFrames(bool hold); // PLAT_GL_Swap presents nothing while set
@@ -852,7 +850,7 @@ void PLAT_setGPUShaderBoost(int on, const char* base_governor);
 bool PLAT_getCPUHwRangeKhz(int* min_khz, int* max_khz);
 // Launcher-only topology hook (nextui/cpu_policy.h): false takes the big core
 // offline while the launcher runs, true brings it back for the boot phase.
-// No-op on single-cluster devices (weak fallback in api.c). Pak launch scripts
+// No-op on single-cluster devices (weak fallback in plat_fallbacks.c). Pak launch scripts
 // never see the core offline: MinUI.pak/launch.sh re-onlines it before eval.
 void PLAT_setBigCoreOnline(bool online);
 // note: this affects the calling thread and every thread spawned from it (after)

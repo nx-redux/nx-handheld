@@ -1,7 +1,7 @@
 #include "ratools_scan.h"
-#include "../common/archive_util.h"
 #include "../common/folder_tag.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -54,15 +54,8 @@ bool rat_entry_is_rom(const char* name, size_t n) {
 	return !rat_skip_extension(base) && !rat_is_archive(base);
 }
 
-typedef struct {
-	char* entry;
-	size_t n;
-	long long* size;
-	bool found;
-} RatPickCtx;
-
-static bool rat_pick_cb(const char* path, long long size, bool is_dir, void* ctx) {
-	RatPickCtx* c = (RatPickCtx*)ctx;
+bool rat_7z_pick_cb(const char* path, long long size, bool is_dir, void* ctx) {
+	Rat7zPickCtx* c = (Rat7zPickCtx*)ctx;
 	if (!is_dir && rat_entry_is_rom(path, c->n)) {
 		snprintf(c->entry, c->n, "%s", path);
 		*c->size = size >= 0 ? size : 0;
@@ -70,12 +63,6 @@ static bool rat_pick_cb(const char* path, long long size, bool is_dir, void* ctx
 		return false;
 	}
 	return true;
-}
-
-bool rat_7z_pick_entry(FILE* listing, char* entry, size_t n, long long* size) {
-	RatPickCtx ctx = {.entry = entry, .n = n, .size = size, .found = false};
-	Archive_parse7zSlt(listing, rat_pick_cb, &ctx);
-	return ctx.found;
 }
 
 void rat_launch_core(const char* launch_path, char* out, size_t n) {

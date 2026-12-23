@@ -35,6 +35,24 @@ static char* slurp(void) {
 	return buf;
 }
 
+// What CFG_print writes to stdout.
+static char* printed(void) {
+	static char buf[65536];
+	FILE* out = tmpfile();
+	fflush(stdout);
+	int saved = dup(STDOUT_FILENO);
+	dup2(fileno(out), STDOUT_FILENO);
+	CFG_print();
+	fflush(stdout);
+	dup2(saved, STDOUT_FILENO);
+	close(saved);
+	rewind(out);
+	size_t n = fread(buf, 1, sizeof(buf) - 1, out);
+	buf[n] = '\0';
+	fclose(out);
+	return buf;
+}
+
 static int count_lines(const char* s) {
 	int n = 0;
 	for (; *s; s++)
@@ -439,7 +457,30 @@ int main(void) {
 	CHECK(count_key(merged, "wifi=1") == 1 && count_key(merged, "bluetooth=1") == 1,
 		  "Batch: our radio toggle wins, one made outside meanwhile is kept");
 
-	// Table-driven CFG_get coverage (previously-omitted keys, JSON escaping, and disableSleep override)
+	CFG_setHaptics(false);
+	CFG_beginBatch();
+	CFG_setHaptics(true);
+	CFG_flushPending();
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=1") == 1, "Batch: a flush writes what is pending");
+	CFG_setHaptics(false);
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=1") == 1, "Batch: a flush leaves the batch open");
+	CFG_endBatch();
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=0") == 1, "Batch: the end after a flush writes the later change");
+	write_settings("untouched=1\n");
+	CFG_flushPending();
+	CHECK(strcmp(slurp(), "untouched=1\n") == 0, "Batch: a flush with nothing pending writes nothing");
+
+	write_settings("raUsername=player\nraPassword=hunter2\nraToken=tok123\n");
+	CFG_init(NULL, NULL);
+	const char* print = printed();
+	CHECK(strstr(print, "\"raUsername\": \"player\""), "CFG_print shows the username");
+	CHECK(!strstr(print, "raPassword") && !strstr(print, "hunter2"), "CFG_print leaves out raPassword");
+	CHECK(!strstr(print, "raToken") && !strstr(print, "tok123"), "CFG_print leaves out raToken");
+
+	// CFG_get: plain keys, JSON escaping, and the disableSleep override
 	write_settings("haptics=0\nemulators=1\nnotifyManualSave=0\nraUsername=a\"b\\c\nsuspendTimeout=120\ndisableSleep=1\n");
 	CFG_init(NULL, NULL);
 	char val[256];

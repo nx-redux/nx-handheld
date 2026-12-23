@@ -1,4 +1,4 @@
-// Host unit test for wifi_escape.h (generic_wifi.c's wpa_cli escaper). Built with AddressSanitizer by run_tests.sh.
+// Host unit test for wifi_escape.h (wifi_wpa.c's wpa_cli escaper). Built with AddressSanitizer by run_tests.sh.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

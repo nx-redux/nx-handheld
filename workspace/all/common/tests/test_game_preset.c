@@ -1,4 +1,4 @@
-// Host test for ma_game_preset.c: ID normalization, sectioned presets.cfg
+// Host test for common/game_preset.c: ID normalization, sectioned presets.cfg
 // extraction, and PSP disc/image ID detection (ISO-9660, CISO, PBP, filename).
 #include "game_preset.h"
 #include "minarch_cfg.h"

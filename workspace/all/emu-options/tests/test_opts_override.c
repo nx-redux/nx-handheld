@@ -3,7 +3,8 @@
  * Build+run:
  *   cd workspace/all/emu-options/tests && mkdir -p build && \
  *   cc -std=gnu99 -Wall -o build/test_opts_override test_opts_override.c \
- *      ../opts_override.c ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c \
+ *      ../opts_override.c ../../common/emu_overlay_schema.c ../../common/emu_overlay_ini.c \
+ *      ../../common/cjson/cJSON.c \
  *      -I.. -I../../common && \
  *   ./build/test_opts_override
  */

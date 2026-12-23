@@ -10,7 +10,6 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <sys/stat.h>
 #include <sys/mman.h>
 #ifndef NX_DESKTOP // the desktop (macOS) build has no framebuffer
 #include <linux/fb.h>

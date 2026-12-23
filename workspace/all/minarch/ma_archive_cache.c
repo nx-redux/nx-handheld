@@ -117,21 +117,3 @@ unsigned long long ArchiveCache_available(const char* path) {
 	uint64_t avail = 0;
 	return fs_avail_bytes(path, &avail) ? (unsigned long long)avail : 0;
 }
-
-long long ArchiveCache_sum7zListing(FILE* listing) {
-	char line[1024];
-	long long total = 0;
-	int found = 0;
-	while (fgets(line, sizeof(line), listing)) {
-		// "Physical Size = " / "Packed Size = " lines don't start with "Size"
-		if (strncmp(line, "Size = ", 7) != 0)
-			continue;
-		char* end;
-		long long v = strtoll(line + 7, &end, 10);
-		if (end == line + 7 || v < 0)
-			continue;
-		total += v;
-		found = 1;
-	}
-	return found ? total : -1;
-}

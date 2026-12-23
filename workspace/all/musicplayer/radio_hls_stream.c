@@ -2,7 +2,6 @@
 // decodes segments. Playback owner (musicplayerd) only.
 #include "radio_internal.h"
 #include "album_art.h"
-#include "tag_meta.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -3,7 +3,6 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdio.h>
 
 // Pure helpers behind the achievement prefetch's rom scan (ratools_prefetch.c). No libzip, no
 // SDL: host-testable.
@@ -25,10 +24,15 @@ bool rat_is_archive(const char* name);
 // base name is neither a skipped extension nor another archive, and whose full path fits in n.
 bool rat_entry_is_rom(const char* name, size_t n);
 
-// The first rom (rat_entry_is_rom) in a 7zzs "l -slt" technical listing: "Path = ...",
-// "Size = ...", "Attributes = D..." per entry, a blank line between entries. Its path goes to
-// entry, its unpacked size to *size.
-bool rat_7z_pick_entry(FILE* listing, char* entry, size_t n, long long* size);
+// Picks the first rom (rat_entry_is_rom) of a 7z listing: the ArchiveEntryFn (archive_util.h) and
+// its ctx. The rom's path goes to entry (n bytes), its unpacked size to *size, 0 when not listed.
+typedef struct {
+	char* entry;
+	size_t n;
+	long long* size;
+	bool found;
+} Rat7zPickCtx;
+bool rat_7z_pick_cb(const char* path, long long size, bool is_dir, void* ctx);
 
 // The libretro core a pak's launch.sh runs, as minarch's core.name: the EMU_EXE= value (stock and
 // most community paks), else the name in front of the first "_libretro.so". Empty when the script

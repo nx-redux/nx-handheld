@@ -169,7 +169,7 @@ if [ -d "$RC/src/rapi" ]; then
 		"$RC/src/rc_version.c" "$RC/src/rhash/md5.c" -lm
 	/tmp/nx_test_ra_offline_net
 else
-	echo "test_ra_offline_net: skipped (rcheevos source not fetched)"
+	echo "SKIP: test_ra_offline_net (rcheevos source not fetched)"
 fi
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_emu_shortcuts ../emu_shortcuts.c test_emu_shortcuts.c
 /tmp/nx_test_emu_shortcuts
@@ -260,7 +260,6 @@ cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_s
 /tmp/nx_test_shot_link
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_uci_config test_uci_config.c
 /tmp/nx_test_uci_config
-# Phase 3 shared leaf modules
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_file_ops ../file_ops.c test_file_ops.c
 /tmp/nx_test_file_ops
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_pidfile test_pidfile.c
@@ -291,12 +290,12 @@ if [ -d ../../minarch/libchdr/include ]; then
 	cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../minarch/libchdr/include -o /tmp/nx_test_chd_tracks ../chd_tracks.c test_chd_tracks.c
 	/tmp/nx_test_chd_tracks
 else
-	echo "test_chd_tracks: skipped (libchdr headers not fetched)"
+	echo "SKIP: test_chd_tracks (libchdr headers not fetched)"
 fi
 if [ -d ../../minarch/rcheevos/src/include ]; then
 	mkdir -p /tmp/nx_rcinc && ln -sfn "$(cd ../../minarch/rcheevos/src/include && pwd)" /tmp/nx_rcinc/rcheevos
 	cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I/tmp/nx_rcinc -o /tmp/nx_test_ra_consoles test_ra_consoles.c
 	/tmp/nx_test_ra_consoles
 else
-	echo "test_ra_consoles: skipped (rcheevos headers not fetched)"
+	echo "SKIP: test_ra_consoles (rcheevos headers not fetched)"
 fi

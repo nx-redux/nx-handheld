@@ -1,6 +1,5 @@
 // Host-compiled unit test for m3u.c (no device toolchain).
-// Build & run:
-//   cc -I. m3u.c tests/test_m3u.c -o /tmp/test_m3u && /tmp/test_m3u
+// Run by tests/run_tests.sh.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +104,22 @@ int main(void) {
 	assert(strcmp(ch[0].category, "News, World") == 0);
 	assert(strcmp(ch[1].name, "Rome") == 0);
 	assert(strcmp(ch[2].name, "Oslo") == 0);
+	free(ch);
+	ch = NULL;
+
+	// Without a comma the whole line stands in for the name; a comma with nothing
+	// after it is an empty name.
+	write_file(path,
+			   "#EXTINF:-1 tvg-id=\"nocomma\"\n"
+			   "http://host/nocomma\n"
+			   "#EXTINF:-1,\n"
+			   "http://host/untitled\n");
+	n = M3U_parseFile(path, &ch, NULL);
+	assert(n == 2);
+	assert(strcmp(ch[0].name, "#EXTINF:-1 tvg-id=\"nocomma\"") == 0);
+	assert(strcmp(ch[0].url, "http://host/nocomma") == 0);
+	assert(strcmp(ch[1].name, "") == 0);
+	assert(strcmp(ch[1].url, "http://host/untitled") == 0);
 	free(ch);
 	ch = NULL;
 

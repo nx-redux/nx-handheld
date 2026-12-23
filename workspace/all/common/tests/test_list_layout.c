@@ -89,7 +89,8 @@ static void test_options_row_and_gap(void) {
 	assert(UI_optionsTitleGap(12, 3) == 18); // 2x
 }
 
-// A titled options block: the first row the gap under the band's top, the rows inside the band, no strips.
+// The scroll that keeps the selection in view and, from 3 rows a page, one row clear of an edge with rows beyond it
+// (where a scroll fade shows); at the list's ends the row may sit on the edge.
 static void test_scroll_keep_clear(void) {
 	// 20 rows, 7 a page
 	assert(UI_scrollKeepClear(0, 0, 7, 20) == 0);	// top: no fade above, row may sit at the edge

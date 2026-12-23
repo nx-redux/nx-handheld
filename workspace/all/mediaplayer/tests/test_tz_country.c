@@ -111,6 +111,19 @@ int main(void) {
 	relink(NULL, TZ_DIR "/tmp_localtime");
 	relink(NULL, TZ_DIR "/mid_localtime");
 
+	// The country lists: the home country first, the rest by name whatever the case.
+	TZCountry countries[4] = {
+		{"United States", "US"},
+		{"Japan", "JP"},
+		{"Malaysia", "MY"},
+		{"australia", "AU"},
+	};
+	TZ_sortCountriesHomeFirst(countries, 4, "my");
+	assert(strcmp(countries[0].code, "MY") == 0);
+	assert(strcmp(countries[1].code, "AU") == 0);
+	assert(strcmp(countries[2].code, "JP") == 0);
+	assert(strcmp(countries[3].code, "US") == 0);
+
 	printf("test_tz_country: OK\n");
 	return 0;
 }

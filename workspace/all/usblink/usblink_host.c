@@ -17,16 +17,9 @@
 #define NXLINK_SUBCLASS 0x4e
 #define WRITE_TIMEOUT_MS 1000
 
-// Reads one small named sysfs attribute. Only the specific files named by the
-// callers are ever opened: some sysfs nodes on these boards have side effects
-// on read (port role switches), so nothing here sweeps directories.
-static int read_attr(const char* dir, const char* name, char* buf, int size) {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/%s", dir, name);
-	ssize_t r = sysfs_read_str(path, buf, (size_t)size);
-	return r > 0 ? (int)r : -1;
-}
-
+// Reads one small named sysfs number, -1 when it can't. Only the specific files
+// named by the callers are ever opened: some sysfs nodes on these boards have
+// side effects on read (port role switches), so nothing here sweeps directories.
 static long read_num(const char* dir, const char* name, int base) {
 	char path[512];
 	snprintf(path, sizeof(path), "%s/%s", dir, name);

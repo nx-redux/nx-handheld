@@ -1,5 +1,5 @@
-// Host test for common/map_alias.c: MapAlias_forPath, MapAlias_readFile,
-// MapAlias_lookupBuffer, and MapFile_setAlias/dropKey.
+// Host test for common/map_alias.c: MapAlias_forPath and
+// MapFile_setAlias/dropKey.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

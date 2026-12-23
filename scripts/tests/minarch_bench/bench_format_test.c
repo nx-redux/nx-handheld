@@ -5,7 +5,7 @@
 #include "api.h"
 #include "ma_bench.h"
 
-// Bench_tick references the shared extern PerfProfile perf (defined in api.c on
+// Bench_tick references the shared extern PerfProfile perf (defined in gfx_core.c on
 // device). This host test links only the pure formatter, so it owns a stand-in.
 PerfProfile perf;
 

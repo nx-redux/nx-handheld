@@ -4,7 +4,6 @@
 // - FN (night) mode Set*() guard: when fn_mode == 1 and fn_<field> != UNCHANGED,
 //   Set*() must not overwrite the underlying base setting; when fn_<field> == UNCHANGED,
 //   Set*() updates the base setting normally (matching device generic_msettings.c)
-// - fan speed accessors on tg5050
 #include <assert.h>
 #include <stdio.h>
 
@@ -96,20 +95,9 @@ static void test_fn_mode_preserves_base_settings(void) {
 	QuitSettings();
 }
 
-static void test_fan_speed(void) {
-	InitSettings();
-	assert(GetFanSpeed() == SETTINGS_DEFAULT_FAN_SPEED);
-	SetFanSpeed(75);
-	assert(GetFanSpeed() == 75);
-	SetFanSpeed(-3);
-	assert(GetFanSpeed() == -3);
-	QuitSettings();
-}
-
 int main(void) {
 	test_refcount_init_quit();
 	test_fn_mode_preserves_base_settings();
-	test_fan_speed();
 	printf("test_desktop_msettings: ok\n");
 	return 0;
 }

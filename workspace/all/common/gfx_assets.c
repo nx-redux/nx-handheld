@@ -13,17 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static SDL_Rect GFX_blitStretch(SDL_Surface* src, SDL_Surface* dst) {
-	if (!src || !dst) {
-		SDL_Rect none = {0, 0};
-		return none;
-	}
-
-	SDL_Rect image_rect = {0, 0, dst->w, dst->h};
-	SDL_BlitScaled(src, NULL, dst, &image_rect);
-	return image_rect;
-}
-
 static inline SDL_Rect GFX_scaledRectAspect(SDL_Rect src, SDL_Rect dst) {
 	SDL_Rect scaled_rect;
 
@@ -61,60 +50,6 @@ SDL_Rect GFX_blitScaleAspect(SDL_Surface* src, SDL_Surface* dst) {
 	SDL_FillRect(dst, NULL, 0);
 	SDL_BlitScaled(src, NULL, dst, &scaled_rect);
 	return scaled_rect;
-}
-
-static inline SDL_Rect GFX_scaledRectAspectFill(SDL_Rect src, SDL_Rect dst) {
-	SDL_Rect scaled_rect;
-
-	// Calculate the aspect ratios
-	float image_aspect = (float)src.w / (float)src.h;
-	float preview_aspect = (float)dst.w / (float)dst.h;
-
-	// Determine scaling factor
-	if (preview_aspect > image_aspect) {
-		scaled_rect.w = src.w;
-		scaled_rect.h = (int)(src.w / preview_aspect + 0.5f);
-	} else {
-		scaled_rect.w = (int)(src.h * preview_aspect + 0.5f);
-		scaled_rect.h = src.h;
-	}
-
-	// Calculate the coordinates of the visible part of the input image
-	int offsetX = abs(scaled_rect.w - src.w) / 2;
-	int offsetY = abs(scaled_rect.h - src.h) / 2;
-
-	scaled_rect.x = offsetX;
-	scaled_rect.y = offsetY;
-
-	return scaled_rect;
-}
-
-static SDL_Rect GFX_blitScaleToFill(SDL_Surface* src, SDL_Surface* dst) {
-	if (!src || !dst) {
-		SDL_Rect none = {0, 0};
-		return none;
-	}
-
-	SDL_Rect src_rect = {0, 0, src->w, src->h};
-	SDL_Rect dst_rect = {0, 0, dst->w, dst->h};
-	SDL_Rect scaled_rect = GFX_scaledRectAspectFill(src_rect, dst_rect);
-	SDL_BlitScaled(src, &scaled_rect, dst, NULL);
-
-	return dst_rect;
-}
-
-SDL_Rect GFX_blitScaled(int scale, SDL_Surface* src, SDL_Surface* dst) {
-	switch (scale) {
-	case GFX_SCALE_FIT:
-		return GFX_blitScaleAspect(src, dst);
-		break;
-	case GFX_SCALE_FILL:
-		return GFX_blitScaleToFill(src, dst);
-		break;
-	case GFX_SCALE_FULLSCREEN:
-	default:
-		return GFX_blitStretch(src, dst);
-	}
 }
 
 ///////////////////////////////

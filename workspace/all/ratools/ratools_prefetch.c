@@ -107,24 +107,6 @@ static bool rat_zip_entry(const char* path, char* entry, size_t n, long long* si
 	return found;
 }
 
-typedef struct {
-	char* entry;
-	size_t n;
-	long long* size;
-	bool found;
-} Rat7zPickCtx;
-
-static bool rat_7z_pick_cb(const char* path, long long size, bool is_dir, void* ctx) {
-	Rat7zPickCtx* c = (Rat7zPickCtx*)ctx;
-	if (!is_dir && rat_entry_is_rom(path, c->n)) {
-		snprintf(c->entry, c->n, "%s", path);
-		*c->size = size >= 0 ? size : 0;
-		c->found = true;
-		return false;
-	}
-	return true;
-}
-
 // rat_zip_entry for a .7z, from 7zzs' technical listing.
 static bool rat_7z_entry(const char* path, char* entry, size_t n, long long* size) {
 	char bin[512];

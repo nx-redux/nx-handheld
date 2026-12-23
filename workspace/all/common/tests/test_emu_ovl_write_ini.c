@@ -1,4 +1,4 @@
-// Host test for emu_overlay_cfg.c's emu_ovl_cfg_write_ini edge cases (emu-options/tests covers a section missing
+// Host test for emu_overlay_ini.c's emu_ovl_cfg_write_ini edge cases (emu-options/tests covers a section missing
 // from the file): a dirty key replaced in place, a missing key appended at the end of its section, a final line
 // without '\n', and a line longer than the 1024-byte inspection buffer copied through whole. Built with
 // AddressSanitizer by run_tests.sh.

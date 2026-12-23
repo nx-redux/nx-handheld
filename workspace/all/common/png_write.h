@@ -35,14 +35,12 @@ static inline void PngWrite_putChunkBuf(uint8_t* buf, size_t* pos, const char ty
 	*pos += 12 + (size_t)len;
 }
 
-// Stream one PNG chunk to `f`.
 bool PngWrite_writeChunkFile(FILE* f, const char type[4], const uint8_t* data, uint32_t len);
 
 // Streaming deflate (256 KB IDAT chunks, filter 0) + atomic <path>.tmp -> fsync -> rename.
 // `pitch_bytes` is the source row stride in BYTES.
 // `zlib_level`: Z_BEST_SPEED (1) .. Z_BEST_COMPRESSION (9) or Z_DEFAULT_COMPRESSION (-1).
 bool PngWrite_saveARGB_toRGB(const char* path, const uint32_t* argb, int w, int h, int pitch_bytes, int zlib_level);
-bool PngWrite_saveARGB_toRGBA(const char* path, const uint32_t* argb, int w, int h, int pitch_bytes, int zlib_level);
 bool PngWrite_saveRGBA8(const char* path, const uint8_t* rgba, int w, int h, int pitch_bytes, int zlib_level);
 
 #endif // PNG_WRITE_H

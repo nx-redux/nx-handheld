@@ -1,6 +1,6 @@
-// Host test for common/png_write.c: verifies ARGB->RGB8, ARGB->RGBA8, and
-// RGBA32->RGBA8 streaming PNG round-trips, chunk CRCs, IHDR fields, and atomic
-// unwritable-path failure.
+// Host test for common/png_write.c: verifies ARGB->RGB8 and RGBA32->RGBA8
+// streaming PNG round-trips, chunk CRCs, IHDR fields, and atomic unwritable-path
+// failure.
 #include "../png_write.h"
 
 #include <stdio.h>
@@ -114,25 +114,7 @@ int main(void) {
 	CHECK(same, "ARGB->RGB8 pixels round-trip");
 	free(raw);
 
-	// 2. ARGB -> RGBA8
-	CHECK(PngWrite_saveARGB_toRGBA(path, argb, w, h, pitch, Z_DEFAULT_COMPRESSION), "saveARGB_toRGBA writes file");
-	raw = decode_png(path, w, h, 6, &raw_len);
-	same = raw != NULL;
-	for (int y = 0; same && y < h; y++) {
-		const unsigned char* r = raw + y * (1 + w * 4);
-		if (r[0] != 0)
-			same = 0;
-		for (int x = 0; x < w; x++) {
-			uint32_t p = ((uint32_t*)((uint8_t*)argb + (size_t)y * (size_t)pitch))[x];
-			if (r[1 + x * 4] != (uint8_t)(p >> 16) || r[2 + x * 4] != (uint8_t)(p >> 8) ||
-				r[3 + x * 4] != (uint8_t)p || r[4 + x * 4] != (uint8_t)(p >> 24))
-				same = 0;
-		}
-	}
-	CHECK(same, "ARGB->RGBA8 pixels round-trip");
-	free(raw);
-
-	// 3. RGBA8 -> RGBA8
+	// 2. RGBA8 -> RGBA8
 	CHECK(PngWrite_saveRGBA8(path, rgba, w, h, pitch, Z_DEFAULT_COMPRESSION), "saveRGBA8 writes file");
 	raw = decode_png(path, w, h, 6, &raw_len);
 	same = raw != NULL;

@@ -7,11 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Full-screen confirmation dialog: centered title, optional subtitle,
-// CANCEL (B) / CONFIRM (A) button hints.
-void UI_renderConfirmDialog(SDL_Surface* dst, const char* title,
-							const char* subtitle);
-// Same dialog with caller-supplied button hints: NULL-terminated
+// Full-screen confirmation dialog: centered title, optional subtitle and
+// caller-supplied button hints: NULL-terminated
 // "button","label" pairs, e.g. (char*[]){"B", "BACK", "A", "RETRY", NULL}.
 // NULL hints = the default CANCEL/CONFIRM pair; an empty list ((char*[]){NULL})
 // = no button row (a notice).

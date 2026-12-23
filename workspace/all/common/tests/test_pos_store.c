@@ -15,7 +15,7 @@ int main(void) {
 	// Malformed / invalid lines skipped on init
 	FILE* f = fopen(CFG, "w");
 	assert(f);
-	fputs("garbage\n0|/zero.mp4\n-3|/neg.mp4\n45|relative.mp4\n120|/ok/movie.mp4\n", f);
+	fputs("garbage\nx|/no/number\n0|/zero.mp4\n-3|/neg.mp4\n45|relative.mp4\n120|/ok/movie.mp4\n", f);
 	fclose(f);
 
 	PosStore s;
@@ -23,6 +23,13 @@ int main(void) {
 	assert(s.count == 1);
 	assert(PosStore_get(&s, "/ok/movie.mp4") == 120);
 	assert(PosStore_get(&s, "/zero.mp4") == 0);
+
+	// An empty path or no position is refused
+	PosStore_set(&s, "", 50);
+	PosStore_set(&s, NULL, 10);
+	PosStore_set(&s, "/c.avi", 0);
+	assert(s.count == 1);
+	assert(PosStore_get(&s, NULL) == 0 && PosStore_get(&s, "") == 0);
 
 	// MRU update & persistence across reload
 	PosStore_set(&s, "/a.mp4", 10);
