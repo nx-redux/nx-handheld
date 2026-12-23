@@ -1,4 +1,5 @@
 #include "ui_pindialog.h"
+#include "ui_modal.h"
 #include "ui_accent.h"
 #include "ui_draw.h"
 #include "ui_menubar.h"
@@ -9,29 +10,16 @@
 #include <stdio.h>
 #include <string.h>
 
-static char pin_title[128];
-static char pin_error[128];
-static int pin_digits[PINDIALOG_PIN_LEN];
-static int pin_focus;
-
-void PinDialog_init(const char* title) {
-	strncpy(pin_title, title, sizeof(pin_title) - 1);
-	pin_title[sizeof(pin_title) - 1] = '\0';
-	pin_error[0] = '\0';
-	memset(pin_digits, 0, sizeof(pin_digits));
-	pin_focus = 0;
+void UI_pinDialogInit(PinDialog* d, const char* title) {
+	memset(d, 0, sizeof(*d));
+	snprintf(d->title, sizeof(d->title), "%s", title ? title : "");
 }
 
-void PinDialog_setError(const char* msg) {
-	if (msg) {
-		strncpy(pin_error, msg, sizeof(pin_error) - 1);
-		pin_error[sizeof(pin_error) - 1] = '\0';
-	} else {
-		pin_error[0] = '\0';
-	}
+void UI_pinDialogSetError(PinDialog* d, const char* msg) {
+	snprintf(d->error, sizeof(d->error), "%s", msg ? msg : "");
 }
 
-PinDialogResult PinDialog_handleInput(void) {
+PinDialogResult UI_pinDialogHandleInput(PinDialog* d) {
 	PinDialogResult result = {PINDIALOG_NONE, ""};
 
 	if (PAD_justPressed(BTN_B)) {
@@ -41,28 +29,28 @@ PinDialogResult PinDialog_handleInput(void) {
 	if (PAD_justPressed(BTN_A)) {
 		result.action = PINDIALOG_CONFIRMED;
 		for (int i = 0; i < PINDIALOG_PIN_LEN; i++)
-			result.pin[i] = (char)('0' + pin_digits[i]);
+			result.pin[i] = (char)('0' + d->digits[i]);
 		result.pin[PINDIALOG_PIN_LEN] = '\0';
 		return result;
 	}
 
 	if (PAD_justRepeated(BTN_UP))
-		pin_digits[pin_focus] = (pin_digits[pin_focus] + 1) % 10;
+		d->digits[d->focus] = (d->digits[d->focus] + 1) % 10;
 	else if (PAD_justRepeated(BTN_DOWN))
-		pin_digits[pin_focus] = (pin_digits[pin_focus] + 9) % 10;
+		d->digits[d->focus] = (d->digits[d->focus] + 9) % 10;
 	else if (PAD_justRepeated(BTN_LEFT))
-		pin_focus = (pin_focus + PINDIALOG_PIN_LEN - 1) % PINDIALOG_PIN_LEN;
+		d->focus = (d->focus + PINDIALOG_PIN_LEN - 1) % PINDIALOG_PIN_LEN;
 	else if (PAD_justRepeated(BTN_RIGHT))
-		pin_focus = (pin_focus + 1) % PINDIALOG_PIN_LEN;
+		d->focus = (d->focus + 1) % PINDIALOG_PIN_LEN;
 
 	return result;
 }
 
-void PinDialog_render(SDL_Surface* screen) {
+void UI_pinDialogRender(const PinDialog* d, SDL_Surface* screen) {
 	GFX_clearLayers(LAYER_SCROLLTEXT);
 	SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 0, 0, 0));
 
-	UI_renderMenuBar(screen, pin_title);
+	UI_renderMenuBar(screen, d->title);
 
 	int slot_w = SCALE1(BUTTON_SIZE * 2);
 	int slot_h = SCALE1(BUTTON_SIZE * 2);
@@ -76,12 +64,12 @@ void PinDialog_render(SDL_Surface* screen) {
 	int y = band_top + (band_bottom - band_top - slot_h) / 2;
 
 	for (int i = 0; i < PINDIALOG_PIN_LEN; i++) {
-		int focused = (i == pin_focus);
+		int focused = (i == d->focus);
 		UI_fillRoundedRect(screen, x, y, slot_w, slot_h, slot_h / 4,
 						   focused ? UI_accentMapped(screen->format) : THEME_COLOR2);
 
 		if (focused) {
-			char glyph[2] = {(char)('0' + pin_digits[i]), '\0'};
+			char glyph[2] = {(char)('0' + d->digits[i]), '\0'};
 			SDL_Surface* text = GFX_renderText(font.large, glyph, UI_onAccent());
 			if (text) {
 				SDL_BlitSurface(text, NULL, screen,
@@ -109,8 +97,8 @@ void PinDialog_render(SDL_Surface* screen) {
 		x += slot_w + gap;
 	}
 
-	if (pin_error[0]) {
-		SDL_Surface* err = GFX_renderText(font.small, pin_error, COLOR_GRAY);
+	if (d->error[0]) {
+		SDL_Surface* err = GFX_renderText(font.small, d->error, COLOR_GRAY);
 		if (err) {
 			SDL_BlitSurface(err, NULL, screen,
 							&(SDL_Rect){(screen->w - err->w) / 2,
@@ -122,9 +110,43 @@ void PinDialog_render(SDL_Surface* screen) {
 	UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "CONFIRM", NULL});
 }
 
-void PinDialog_quit(void) {
-	pin_title[0] = '\0';
-	pin_error[0] = '\0';
-	memset(pin_digits, 0, sizeof(pin_digits));
-	pin_focus = 0;
+typedef struct {
+	PinDialog dialog;
+	char* pin_out;
+} UI_PinModalCtx;
+
+static void pinModal_render(SDL_Surface* screen, void* vctx) {
+	UI_PinModalCtx* ctx = vctx;
+	UI_pinDialogRender(&ctx->dialog, screen);
+}
+
+static int pinModal_handle(void* vctx) {
+	UI_PinModalCtx* ctx = vctx;
+	PinDialogResult r = UI_pinDialogHandleInput(&ctx->dialog);
+	if (r.action == PINDIALOG_CONFIRMED) {
+		snprintf(ctx->pin_out, PINDIALOG_PIN_LEN + 1, "%s", r.pin);
+		return 1;
+	}
+	if (r.action == PINDIALOG_CANCEL)
+		return 0;
+	// any held/pressed button may have changed a digit
+	return PAD_anyPressed() ? UI_MODAL_DIRTY : UI_MODAL_CONTINUE;
+}
+
+bool UI_pinModal(SDL_Surface* screen, const char* title, const char* error, char* pin_out,
+				 const volatile bool* quit_flag, bool clear_layers, bool reset_pad) {
+	UI_PinModalCtx ctx = {.pin_out = pin_out};
+	UI_pinDialogInit(&ctx.dialog, title);
+	UI_pinDialogSetError(&ctx.dialog, error);
+	UI_ModalOpts opts = {
+		.screen = screen,
+		.render = pinModal_render,
+		.handle = pinModal_handle,
+		.ctx = &ctx,
+		.quit_flag = quit_flag,
+		.timeout_ms = 0,
+		.clear_layers = clear_layers,
+		.reset_pad = reset_pad,
+	};
+	return UI_modalLoop(&opts) == 1;
 }

@@ -46,29 +46,6 @@ void Collections_removeGame(const char* old_rel) {
 	closedir(d);
 }
 
-typedef struct {
-	int chosen;
-} PickCollectionCtx;
-
-static void pickCollectionModal_render(SDL_Surface* screen, void* vctx) {
-	(void)vctx;
-	ListDialog_render(screen);
-}
-
-static int pickCollectionModal_handle(void* vctx) {
-	PickCollectionCtx* ctx = vctx;
-	ListDialogResult r = ListDialog_handleInput();
-	if (r.action == LISTDIALOG_SELECTED) {
-		ctx->chosen = r.index;
-		return 1;
-	}
-	if (r.action == LISTDIALOG_CANCEL)
-		return 0;
-	// a fresh press, or a held UP/DOWN's repeat, may have moved the selection
-	return PAD_anyJustPressed() || PAD_justRepeated(BTN_UP) || PAD_justRepeated(BTN_DOWN) ? UI_MODAL_DIRTY
-																						  : UI_MODAL_CONTINUE;
-}
-
 // Full-screen blocking collection picker. Returns the chosen collection index
 // (0..count-1), COLLECTION_PICK_NEW for "New collection…", or -1 on cancel.
 #define COLLECTION_PICK_NEW (-2)
@@ -89,29 +66,14 @@ static int pickCollectionModal(Array* collections) {
 	items[n].append_icons[0] = -1;
 	int count = n + 1;
 
-	ListDialog_init("Add to collection");
-	ListDialog_setItems(items, count);
-	free(items); // the dialog keeps its own copy
+	int chosen = UI_listDialogModal(screen, "Add to collection", items, count, NULL, true, false);
+	free(items);
 
-	PickCollectionCtx ctx = {.chosen = -1};
-	UI_ModalOpts opts = {
-		.screen = screen,
-		.render = pickCollectionModal_render,
-		.handle = pickCollectionModal_handle,
-		.ctx = &ctx,
-		.quit_flag = NULL,
-		.timeout_ms = 0,
-		.clear_layers = true,
-		.reset_pad = false,
-	};
-	UI_modalLoop(&opts);
-	ListDialog_quit();
-
-	if (ctx.chosen < 0)
+	if (chosen < 0)
 		return -1;
-	if (ctx.chosen == n)
+	if (chosen == n)
 		return COLLECTION_PICK_NEW;
-	return ctx.chosen;
+	return chosen;
 }
 
 // Append the ROM's SD-relative path to a collection .txt (deduped), atomically (MapFile_rewriteLines, which also

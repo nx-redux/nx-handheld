@@ -1,4 +1,5 @@
 #include "ui_listdialog.h"
+#include "ui_modal.h"
 #include "ui_list.h"
 #include "list_nav.h"
 #include "ui_list_layout.h"
@@ -12,40 +13,32 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static char dialog_title[128];
-// a copy of the caller's rows, any number of them (LISTDIALOG_MAX_ITEMS is only a size for callers' own arrays)
-static ListDialogItem* dialog_items = NULL;
-static int dialog_count;
-static int dialog_selected;
-static int dialog_scroll;
-
-void ListDialog_init(const char* title) {
-	strncpy(dialog_title, title, sizeof(dialog_title) - 1);
-	dialog_title[sizeof(dialog_title) - 1] = '\0';
-	dialog_count = 0;
-	dialog_selected = 0;
-	dialog_scroll = 0;
-	free(dialog_items);
-	dialog_items = NULL;
+void UI_listDialogInit(ListDialog* d, const char* title) {
+	snprintf(d->title, sizeof(d->title), "%s", title ? title : "");
+	d->count = 0;
+	d->selected = 0;
+	d->scroll = 0;
+	free(d->items);
+	d->items = NULL;
 }
 
-void ListDialog_setItems(ListDialogItem* items, int count) {
+void UI_listDialogSetItems(ListDialog* d, const ListDialogItem* items, int count) {
 	if (items == NULL || count < 0)
 		count = 0;
 	if (count > 0) {
-		ListDialogItem* copy = realloc(dialog_items, (size_t)count * sizeof(ListDialogItem));
+		ListDialogItem* copy = realloc(d->items, (size_t)count * sizeof(ListDialogItem));
 		if (copy) {
-			dialog_items = copy;
-			memcpy(dialog_items, items, (size_t)count * sizeof(ListDialogItem));
+			d->items = copy;
+			memcpy(d->items, items, (size_t)count * sizeof(ListDialogItem));
 		} else {
 			count = 0; // out of memory: no rows
 		}
 	}
-	dialog_count = count;
-	ListNav_clampSelection(dialog_count, &dialog_selected, &dialog_scroll);
+	d->count = count;
+	ListNav_clampSelection(d->count, &d->selected, &d->scroll);
 }
 
-ListDialogResult ListDialog_handleInput(void) {
+ListDialogResult UI_listDialogHandleInput(ListDialog* d) {
 	ListDialogResult result = {LISTDIALOG_NONE, -1};
 
 	if (PAD_justPressed(BTN_B)) {
@@ -53,16 +46,16 @@ ListDialogResult ListDialog_handleInput(void) {
 		return result;
 	}
 
-	if (dialog_count == 0)
+	if (d->count == 0)
 		return result;
 
 	if (PAD_justPressed(BTN_A)) {
 		result.action = LISTDIALOG_SELECTED;
-		result.index = dialog_selected;
+		result.index = d->selected;
 		return result;
 	}
 
-	PAD_navigateMenu(&dialog_selected, dialog_count);
+	PAD_navigateMenu(&d->selected, d->count);
 
 	return result;
 }
@@ -157,13 +150,13 @@ static void render_item(SDL_Surface* screen, ListLayout* layout,
 	}
 }
 
-void ListDialog_render(SDL_Surface* screen) {
+void UI_listDialogRender(ListDialog* d, SDL_Surface* screen) {
 	GFX_clearLayers(LAYER_SCROLLTEXT);
 	SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 0, 0, 0));
 
-	UI_renderMenuBar(screen, dialog_title);
+	UI_renderMenuBar(screen, d->title);
 
-	if (dialog_count == 0) {
+	if (d->count == 0) {
 		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
 		return;
 	}
@@ -172,29 +165,63 @@ void ListDialog_render(SDL_Surface* screen) {
 	ListLayout layout = UI_calcListLayoutEx(screen, -1, -1, SCALE1(PILL_SIZE) * 3 / 4, 0);
 
 	// in view, a row clear of the scroll fades
-	dialog_scroll = UI_scrollKeepClear(dialog_selected, dialog_scroll, layout.items_per_page, dialog_count);
+	d->scroll = UI_scrollKeepClear(d->selected, d->scroll, layout.items_per_page, d->count);
 
-	int end = dialog_scroll + layout.items_per_page;
-	if (end > dialog_count)
-		end = dialog_count;
+	int end = d->scroll + layout.items_per_page;
+	if (end > d->count)
+		end = d->count;
 
-	for (int i = dialog_scroll; i < end; i++) {
-		bool selected = (i == dialog_selected);
-		int y = layout.list_y + (i - dialog_scroll) * layout.item_h;
-		ListDialogItem* item = &dialog_items[i];
+	for (int i = d->scroll; i < end; i++) {
+		bool selected = (i == d->selected);
+		int y = layout.list_y + (i - d->scroll) * layout.item_h;
+		ListDialogItem* item = &d->items[i];
 
 		render_item(screen, &layout, item, y, selected);
 	}
 
-	UI_renderScrollIndicatorsAt(screen, &layout, dialog_scroll, layout.items_per_page, dialog_count);
+	UI_renderScrollIndicatorsAt(screen, &layout, d->scroll, layout.items_per_page, d->count);
 	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "SELECT", NULL});
 }
 
-void ListDialog_quit(void) {
-	free(dialog_items);
-	dialog_items = NULL;
-	dialog_count = 0;
-	dialog_selected = 0;
-	dialog_scroll = 0;
-	dialog_title[0] = '\0';
+void UI_listDialogQuit(ListDialog* d) {
+	free(d->items);
+	d->items = NULL;
+	d->count = 0;
+	d->selected = 0;
+	d->scroll = 0;
+	d->title[0] = '\0';
+}
+
+static void listDialogModal_render(SDL_Surface* screen, void* vctx) {
+	UI_listDialogRender(vctx, screen);
+}
+
+static int listDialogModal_handle(void* vctx) {
+	ListDialog* d = vctx;
+	int before = d->selected;
+	ListDialogResult r = UI_listDialogHandleInput(d);
+	if (r.action == LISTDIALOG_SELECTED)
+		return r.index + 1;
+	if (r.action == LISTDIALOG_CANCEL)
+		return 0;
+	return d->selected != before ? UI_MODAL_DIRTY : UI_MODAL_CONTINUE;
+}
+
+int UI_listDialogModal(SDL_Surface* screen, const char* title, const ListDialogItem* items, int count,
+					   const volatile bool* quit_flag, bool clear_layers, bool reset_pad) {
+	ListDialog d = {0};
+	UI_listDialogInit(&d, title);
+	UI_listDialogSetItems(&d, items, count);
+	UI_ModalOpts opts = {
+		.screen = screen,
+		.render = listDialogModal_render,
+		.handle = listDialogModal_handle,
+		.ctx = &d,
+		.quit_flag = quit_flag,
+		.clear_layers = clear_layers,
+		.reset_pad = reset_pad,
+	};
+	int r = UI_modalLoop(&opts);
+	UI_listDialogQuit(&d);
+	return r > 0 ? r - 1 : -1;
 }

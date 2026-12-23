@@ -2,6 +2,8 @@
 #define UI_CONFIRMDIALOG_H
 
 #include "sdl.h"
+#include "ui_modal.h"
+#include "ui_pindialog.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -15,25 +17,13 @@ void UI_renderConfirmDialog(SDL_Surface* dst, const char* title,
 // = no button row (a notice).
 void UI_renderConfirmDialogHints(SDL_Surface* dst, const char* title,
 								 const char* subtitle, char** hints);
-
-// The power-aware blocking modal loop. The caller supplies render (draw
-// only - the loop flips) and handle (poll input / advance state); handle
-// returns UI_MODAL_CONTINUE to keep looping, UI_MODAL_DIRTY to force a
-// redraw without ending the loop, or any value >= 0 to end the loop with
-// that result.
-enum { UI_MODAL_CONTINUE = -1,
-	   UI_MODAL_DIRTY = -2 };
-typedef struct {
-	SDL_Surface* screen;
-	void (*render)(SDL_Surface* screen, void* ctx); // draw only; loop flips
-	int (*handle)(void* ctx);						// UI_MODAL_CONTINUE / UI_MODAL_DIRTY / >=0 ends loop with that result
-	void* ctx;
-	const volatile bool* quit_flag; // optional external abort (returns -1); NULL to ignore
-	uint32_t timeout_ms;			// 0 = none; expiry returns -1
-	bool clear_layers;				// GFX_clearLayers(LAYER_ALL) on entry + exit (GPU sprites are dropped either way)
-	bool reset_pad;					// trailing PAD_poll(); PAD_reset();
-} UI_ModalOpts;
-int UI_modalLoop(const UI_ModalOpts* o);
+// The same with an optional third block under the subtitle: detail, drawn
+// gray in font.tiny and wrapped the same way (NULL or "" for none). The
+// subtitle and the detail both break at '\n' and wrap to at most
+// CONFIRM_MAX_SUB_LINES lines each.
+#define CONFIRM_MAX_SUB_LINES 8
+void UI_renderConfirmDialogDetail(SDL_Surface* dst, const char* title, const char* subtitle,
+								  const char* detail, char** hints);
 
 // Full-screen confirm/cancel modal built on UI_modalLoop. Returns true on A
 // (confirm), false on B (cancel) or on quit_flag/timeout abort.
@@ -55,10 +45,9 @@ enum {
 int UI_choiceModal(SDL_Surface* screen, const char* title, const char* subtitle,
 				   const volatile bool* quit_flag, bool clear_layers, bool reset_pad);
 
-// Full-screen PIN-entry modal built on UI_modalLoop. Owns PinDialog_init/
-// PinDialog_quit for the call. Returns true and fills pin_out (at least
-// PINDIALOG_PIN_LEN+1 bytes) on confirm, false on cancel/quit_flag/timeout.
-bool UI_pinModal(SDL_Surface* screen, const char* title, const char* error, char* pin_out,
-				 const volatile bool* quit_flag, bool clear_layers, bool reset_pad);
+// UI_confirmModalHints with a detail block (see UI_renderConfirmDialogDetail).
+bool UI_confirmModalDetail(SDL_Surface* screen, const char* title, const char* subtitle,
+						   const char* detail, char** hints, const volatile bool* quit_flag,
+						   bool clear_layers, bool reset_pad);
 
 #endif // UI_CONFIRMDIALOG_H

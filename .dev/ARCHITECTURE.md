@@ -44,8 +44,9 @@ everywhere:
   screenshots ([TESTING.md](TESTING.md)) and capture
   ([CAPTURE.md](CAPTURE.md)).
 - Any blocking modal loop must keep calling `PWR_update` (auto-sleep, power
-  button) and gate its redraws on dirty; `UI_modalLoop`/`UI_confirmModal` in
-  `common/ui/ui_confirmdialog.c` are the canonical PWR-aware helpers.
+  button) and gate its redraws on dirty; `UI_modalLoop`
+  (`common/ui/ui_modal.c`) and `UI_confirmModal`
+  (`common/ui/ui_confirmdialog.c`) are the canonical PWR-aware helpers.
 - After a blocking modal returns inside a menu handler, call
   `PAD_poll(); PAD_reset();` — otherwise the caller's own back/press checks
   see the modal's final button event and act on it again.

@@ -10,6 +10,7 @@
 #include "ui_toast.h"
 
 // Internal state
+static ListDialog dialog = {0};
 static bool active = false;
 static bool is_folder = false; // track_path is a directory: add all audio under it
 static char track_path[512];
@@ -41,7 +42,7 @@ static void populate_items(void) {
 		items[i + 1].append_icons[0] = -1;
 	}
 
-	ListDialog_setItems(items, total);
+	UI_listDialogSetItems(&dialog, items, total);
 }
 
 void AddToPlaylist_open(const char* path, const char* display_name) {
@@ -56,7 +57,7 @@ void AddToPlaylist_open(const char* path, const char* display_name) {
 
 	playlist_count = M3U_listPlaylists(playlists, MAX_PLAYLISTS);
 
-	ListDialog_init("Add to Playlist");
+	UI_listDialogInit(&dialog, "Add to Playlist");
 	populate_items();
 
 	active = true;
@@ -106,10 +107,10 @@ int AddToPlaylist_handleInput(void) {
 	if (!active)
 		return 1;
 
-	ListDialogResult result = ListDialog_handleInput();
+	ListDialogResult result = UI_listDialogHandleInput(&dialog);
 
 	if (result.action == LISTDIALOG_CANCEL) {
-		ListDialog_quit();
+		UI_listDialogQuit(&dialog);
 		active = false;
 		return 1;
 	}
@@ -141,7 +142,7 @@ int AddToPlaylist_handleInput(void) {
 				add_to(playlists[idx].path, playlists[idx].name);
 			}
 		}
-		ListDialog_quit();
+		UI_listDialogQuit(&dialog);
 		active = false;
 		return 1;
 	}
@@ -153,7 +154,7 @@ void AddToPlaylist_render(SDL_Surface* screen) {
 	if (!active)
 		return;
 
-	ListDialog_render(screen);
+	UI_listDialogRender(&dialog, screen);
 }
 
 // Get toast message and time (for callers to display after dialog closes)
