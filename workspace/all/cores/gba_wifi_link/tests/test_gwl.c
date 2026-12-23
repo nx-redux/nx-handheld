@@ -161,6 +161,12 @@ static void test_disconnect_frees_slot(void) {
 	gwl_disconnected(2);
 	assert(gwl_connected(2));
 	assert(!gwl_connected(3));
+
+	// A disconnect with nobody connected must not wrap the count: that would
+	// refuse every later peer.
+	setup(GWL_POKE, 0);
+	gwl_disconnected(1);
+	assert(gwl_connected(1));
 }
 
 static void test_disconnect_tells_the_game(void) {
@@ -236,7 +242,6 @@ static uint32_t rfu_host_with_client(void) {
 
 static void test_rfu_bad_client_data_dropped(void) {
 	uint32_t id = rfu_host_with_client();
-	int before = dispatched;
 	// More bytes than the 16-byte slot holds, even with a packet that long.
 	const uint32_t big[] = {RFU1, 0x06, 200u << 24 | id};
 	deliver(1, 12 + 200, big, 3);
@@ -245,7 +250,6 @@ static void test_rfu_bad_client_data_dropped(void) {
 	deliver(1, 12 + 4, cut, 4);
 	// Too short for its header.
 	deliver(1, 11, cut, 2);
-	assert(dispatched == before + 1);			  // only the short one: rfu.c drops it itself
 	assert(rfu_cmd(0x26, NULL, 0) == 0x996601A6); // RECV_DATA: nothing queued
 	assert(xfer(0x80000000) == 0);
 
@@ -262,11 +266,23 @@ static void test_rfu_short_broadcast_dropped(void) {
 	rfu_handshake();
 	const uint32_t bc[] = {RFU1, 0x00, 0x1234, 1, 2, 3, 4, 5, 6};
 	deliver(2, 12 + 8, bc, 9);
-	assert(dispatched == 0);
 	assert(rfu_cmd(0x1d, NULL, 0) == 0x9966009D); // BCRD_FETCH: no peers
 	deliver(2, 36, bc, 9);
-	assert(dispatched == 1);
 	assert(rfu_cmd(0x1d, NULL, 0) == 0x9966079D); // one peer: id + 6 words
+}
+
+// The host's slot number is used as a shift, so one past 3 is masked.
+static void test_rfu_ack_slot_masked(void) {
+	setup(GWL_RFU, 1);
+	rfu_handshake();
+	const uint32_t bc[] = {RFU1, 0x00, 0x1234, 1, 2, 3, 4, 5, 6};
+	deliver(0, 36, bc, 9);
+	const uint32_t host_id = 0x1234;
+	assert(rfu_cmd(0x1f, &host_id, 1) == 0x9966009F); // CONNECT
+	const uint32_t ack[] = {RFU1, 0x02, 0xFFFF0000u | 0x4321};
+	deliver(0, 12, ack, 3);
+	assert(rfu_cmd(0x20, NULL, 0) == 0x996601A0); // ISCONNECTED
+	assert(xfer(0x80000000) == (0x00030000u | 0x4321));
 }
 
 static void test_out_of_range_ids_dropped(void) {
@@ -394,6 +410,7 @@ int main(void) {
 	test_end_drops_transport();
 	test_rfu_bad_client_data_dropped();
 	test_rfu_short_broadcast_dropped();
+	test_rfu_ack_slot_masked();
 	test_out_of_range_ids_dropped();
 	test_rfu_long_send_data_clamped();
 	test_aw_packet_length_bounded();

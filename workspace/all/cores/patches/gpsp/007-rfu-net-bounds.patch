@@ -1,5 +1,20 @@
 # license: modifies gpSP (https://github.com/libretro/gpsp), GPL-2.0 (COPYING); this patch is distributed under the same license.
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index d965c8f..6904861 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -592,7 +592,8 @@ static void netpacket_disconnected(uint16_t client_id) {
+   // This fixes CLIENT getting stuck when HOST disconnects during gameplay
+   rfu_net_disconnect();
+   lockstep_net_stop();
+-  netplay_num_clients--;
++  if (netplay_num_clients)
++    netplay_num_clients--;
+ }
+ 
+ const struct retro_netpacket_callback netpacket_iface = {
 diff --git a/rfu.c b/rfu.c
+index 69a0e85..741632b 100644
 --- a/rfu.c
 +++ b/rfu.c
 @@ -764,7 +764,8 @@ void rfu_net_receive(const void* buf, size_t len, uint16_t client_id) {
@@ -12,6 +27,15 @@ diff --git a/rfu.c b/rfu.c
          rfu_peer_bcst[client_id].device_id = hdata;
          rfu_peer_bcst[client_id].valid = 1;
          rfu_peer_bcst[client_id].ttl = 0xff;
+@@ -813,7 +814,7 @@ void rfu_net_receive(const void* buf, size_t len, uint16_t client_id) {
+         // Clear state and install device ID and slot number.
+         memset(&rfu_client, 0, sizeof(rfu_client));
+         rfu_client.devid = hdata & 0xffff;
+-        rfu_client.clnum = hdata >> 16;
++        rfu_client.clnum = (hdata >> 16) & 0x3;   // a slot number, used as a shift
+         rfu_client.host_id = client_id;
+         rfu_state = RFU_STATE_CLIENT;
+         RFU_DEBUG_LOG("Client connected with slot ID %d\n", rfu_client.clnum);
 @@ -873,6 +874,11 @@ void rfu_net_receive(const void* buf, size_t len, uint16_t client_id) {
          u32 clid = (hdata >> 16) & 0x3;
          u32 blen = hdata >> 24;

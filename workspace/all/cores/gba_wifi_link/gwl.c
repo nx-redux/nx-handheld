@@ -113,48 +113,18 @@ void gwl_disconnected(uint16_t client_id) {
 	// Without this a client whose host drops stays "connected" and the game
 	// never sees the disconnect; gpSP's netpacket_disconnected does the same.
 	rfu_net_disconnect();
-	netplay_num_clients--;
-}
-
-// rfu.c's wire format (pinned by check_upstream.sh): a 12-byte header of
-// three big-endian words (magic, type, header word), then the payload.
-#define RFU_NET_HDR 12
-#define RFU_NET_BROADCAST 0x00	 // payload: 6 words of broadcast data
-#define RFU_NET_CLIENT_SEND 0x06 // header word bits 24-31: payload bytes
-#define RFU_BCST_BYTES (6 * 4)	 // rfu_peer_bcst[].data
-#define RFU_CLIENT_DATA 16		 // rfu_host.clients[].pkts[].data
-
-static uint32_t be32(const uint8_t* p) {
-	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-}
-
-// rfu.c trusts the peer for two sizes: a short broadcast is read past its
-// end, and a client packet's byte count is copied into a 16-byte slot
-// unchecked. It bounds the rest itself (HOST_SEND checks len against its
-// count, the other types carry no payload).
-static bool rfu_packet_ok(const uint8_t* b, size_t len) {
-	if (len < RFU_NET_HDR)
-		return true; // rfu.c drops it
-	switch (be32(b + 4)) {
-	case RFU_NET_BROADCAST:
-		return len >= RFU_NET_HDR + RFU_BCST_BYTES;
-	case RFU_NET_CLIENT_SEND: {
-		uint32_t blen = be32(b + 8) >> 24;
-		return blen <= RFU_CLIENT_DATA && len >= RFU_NET_HDR + blen;
-	}
-	}
-	return true;
+	if (netplay_num_clients)
+		netplay_num_clients--;
 }
 
 void gwl_receive(const void* buf, size_t len, uint16_t client_id) {
-	// gpSP indexes per-peer state by client id; serial_proto.c checks its own
+	// gpSP indexes per-peer state by client id; its receive functions check the
 	// packet sizes.
 	if (!id_in_range(client_id))
 		return;
 	switch (serial_mode) {
 	case SERIAL_MODE_RFU:
-		if (rfu_packet_ok(buf, len))
-			rfu_net_receive(buf, len, client_id);
+		rfu_net_receive(buf, len, client_id);
 		break;
 	case SERIAL_MODE_SERIAL_POKE:
 		serialpoke_net_receive(buf, len, client_id);

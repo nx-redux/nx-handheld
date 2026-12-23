@@ -15,7 +15,7 @@ index 060acb9..c982cad 100644
  
  ifneq ($(STATIC_LINKING), 1)
 diff --git a/libgambatte/libretro/net_serial.cpp b/libgambatte/libretro/net_serial.cpp
-index 713cc44..2b5aa62 100644
+index 713cc44..5ae8244 100644
 --- a/libgambatte/libretro/net_serial.cpp
 +++ b/libgambatte/libretro/net_serial.cpp
 @@ -6,15 +6,51 @@
@@ -123,7 +123,7 @@ index 713cc44..2b5aa62 100644
  		is_stopped_ = true;
  		if (sockfd_ >= 0) {
  			close(sockfd_);
-@@ -58,9 +114,20 @@ void NetSerial::stop()
+@@ -58,9 +114,23 @@ void NetSerial::stop()
  			close(server_fd_);
  			server_fd_ = -1;
  		}
@@ -136,6 +136,9 @@ index 713cc44..2b5aa62 100644
 +// moment the cadence slips — and free to turn off.
 +void NetSerial::configureSocket(int fd)
 +{
++	// The late reply it waits for died with the old connection: left set, it
++	// would swallow the new peer's first transfer.
++	expect_stale_reply_ = false;
 +	int nodelay = 1;
 +	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 +}
@@ -144,7 +147,7 @@ index 713cc44..2b5aa62 100644
  bool NetSerial::checkAndRestoreConnection(bool throttle)
  {
  	if (is_stopped_) {
-@@ -131,8 +198,6 @@ bool NetSerial::acceptClient()
+@@ -131,8 +201,6 @@ bool NetSerial::acceptClient()
  		return false;
  	}
  	if (sockfd_ < 0) {
@@ -153,7 +156,7 @@ index 713cc44..2b5aa62 100644
  		FD_ZERO(&rfds);
  		FD_SET(server_fd_, &rfds);
  		tv.tv_sec = 0;
-@@ -148,6 +213,7 @@ bool NetSerial::acceptClient()
+@@ -148,6 +216,7 @@ bool NetSerial::acceptClient()
  			gambatte_log(RETRO_LOG_ERROR, "Error on accept: %s\n", strerror(errno));
  			return false;
  		}
@@ -161,7 +164,7 @@ index 713cc44..2b5aa62 100644
  		gambatte_log(RETRO_LOG_INFO, "GameLink network server connected to client!\n");
  	}
  	return true;
-@@ -180,12 +246,111 @@ bool NetSerial::startClientSocket()
+@@ -180,12 +249,112 @@ bool NetSerial::startClientSocket()
  			close(fd);
  			return false;
  		}
@@ -178,11 +181,12 @@ index 713cc44..2b5aa62 100644
 +		return;
 +	}
 +	service_stop_ = false;
-+	if (pthread_create(&service_thread_, NULL, serviceThreadEntry, this) == 0) {
++	int err = pthread_create(&service_thread_, NULL, serviceThreadEntry, this);
++	if (err == 0) {
 +		service_running_ = true;
 +	} else {
 +		gambatte_log(RETRO_LOG_ERROR, "GameLink: could not start link service thread: %s\n",
-+				strerror(errno));
++				strerror(err));
 +	}
 +}
 +
@@ -273,7 +277,7 @@ index 713cc44..2b5aa62 100644
  unsigned char NetSerial::send(unsigned char data, bool fastCgb)
  {
  	unsigned char buffer[2];
-@@ -193,102 +358,82 @@ unsigned char NetSerial::send(unsigned char data, bool fastCgb)
+@@ -193,102 +362,82 @@ unsigned char NetSerial::send(unsigned char data, bool fastCgb)
  	if (is_stopped_) {
  		return 0xFF;
  	}

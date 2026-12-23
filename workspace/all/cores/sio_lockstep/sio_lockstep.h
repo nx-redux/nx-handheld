@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #define SIOLS_MSG_SIZE 24
 #define SIOLS_FRAME_CYCLES 280896u						   // one GBA frame
@@ -103,7 +104,25 @@ static inline bool siols_is_packet(const void* buf, size_t len) {
 	return buf && len == SIOLS_MSG_SIZE && p[0] == 'N' && p[1] == 'X' && p[2] == 'L' && p[3] == 'S';
 }
 
-int siols_encode(const SioLsMsg* m, uint8_t* out);
+static inline void siols_put_le(uint8_t* p, uint64_t v, int bytes) {
+	for (int i = 0; i < bytes; i++)
+		p[i] = (uint8_t)(v >> (8 * i));
+}
+
+// [0..3] "NXLS" [4] type [5] mode [6] ctrl [7] 0 [8..9] seq [10..11] 0 [12..15] word [16..23] cycle
+// Inline: the frontend sends SIOLS_HOLD itself and does not link sio_lockstep.c.
+static inline int siols_encode(const SioLsMsg* m, uint8_t* out) {
+	memset(out, 0, SIOLS_MSG_SIZE);
+	memcpy(out, "NXLS", 4);
+	out[4] = m->type;
+	out[5] = m->mode;
+	out[6] = m->ctrl;
+	siols_put_le(out + 8, m->seq, 2);
+	siols_put_le(out + 12, m->word, 4);
+	siols_put_le(out + 16, m->cycle, 8);
+	return SIOLS_MSG_SIZE;
+}
+
 int siols_decode(const void* buf, size_t len, SioLsMsg* m);
 void siols_init(SioLs* s, const SioLsIo* io);
 void siols_start(SioLs* s, bool leader);

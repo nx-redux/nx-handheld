@@ -1,8 +1,7 @@
+// Build & run: workspace/all/cores/mupen64plus_next/tests/run_tests.sh
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <unistd.h>
 #include "../nx/nx_legacy_save.h"
 
 static int fails;
@@ -25,9 +24,9 @@ static void put(const char* dir, const char* name, int fill, size_t n) {
 	fclose(f);
 }
 
-int main(void) {
-	char dir[] = "/tmp/nxlegacyXXXXXX";
-	if (!mkdtemp(dir))
+int main(int argc, char** argv) {
+	const char* dir = argc > 1 ? argv[1] : NULL; // an empty directory, run_tests.sh removes it
+	if (!dir)
 		return 1;
 	uint8_t eep[0x800], mpk[0x8000 * 4], sra[0x8000], fla[0x20000];
 	const char* md5 = "3A67D998AABBCCDDEEFF001122334455";
