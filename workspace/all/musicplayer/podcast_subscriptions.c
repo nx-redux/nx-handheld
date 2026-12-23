@@ -38,25 +38,35 @@ static bool validate_cached_image(const char* path) {
 		return false;
 	}
 
-	// Read just the header and tail bytes for validation
-	uint8_t header[4], tail[4];
+	// Read just the header and the last few KB for validation: the end marker may be followed by trailing data
+	// (the download side, UI_imageDataComplete, accepts that too), so it is looked for in the tail, not only at
+	// the very end.
+	uint8_t header[4] = {0};
+	uint8_t tail[4096];
+	long tail_len = fsize < (long)sizeof(tail) ? fsize : (long)sizeof(tail);
 	fseek(f, 0, SEEK_SET);
-	fread(header, 1, 4, f);
-	fseek(f, fsize - 4, SEEK_SET);
-	fread(tail, 1, 4, f);
+	size_t got_header = fread(header, 1, 4, f);
+	fseek(f, fsize - tail_len, SEEK_SET);
+	size_t got_tail = fread(tail, 1, (size_t)tail_len, f);
 	fclose(f);
+	if (got_header != 4 || got_tail != (size_t)tail_len) {
+		remove(path);
+		return false;
+	}
 
 	// Check JPEG: FF D8 ... FF D9
 	if (header[0] == 0xFF && header[1] == 0xD8) {
-		if (tail[2] == 0xFF && tail[3] == 0xD9)
-			return true;
+		for (long i = tail_len - 2; i >= 0; i--)
+			if (tail[i] == 0xFF && tail[i + 1] == 0xD9)
+				return true;
 		remove(path);
 		return false;
 	}
 	// Check PNG: 89 50 4E 47 ... AE 42 60 82
 	if (header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47) {
-		if (tail[0] == 0xAE && tail[1] == 0x42 && tail[2] == 0x60 && tail[3] == 0x82)
-			return true;
+		for (long i = tail_len - 4; i >= 0; i--)
+			if (tail[i] == 0xAE && tail[i + 1] == 0x42 && tail[i + 2] == 0x60 && tail[i + 3] == 0x82)
+				return true;
 		remove(path);
 		return false;
 	}

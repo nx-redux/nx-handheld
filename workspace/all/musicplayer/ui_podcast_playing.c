@@ -306,7 +306,7 @@ void PodcastProgress_renderGPU(void) {
 	// Calculate progress bar fill width
 	int fill_w = 0;
 	if (duration_ms > 0) {
-		fill_w = (progress_bar_w * position_ms) / duration_ms;
+		fill_w = (int)(((int64_t)progress_bar_w * position_ms) / duration_ms); // 64-bit: the product passes 2^31 half an hour in
 		if (fill_w > progress_bar_w)
 			fill_w = progress_bar_w;
 	}

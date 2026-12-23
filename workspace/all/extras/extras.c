@@ -645,6 +645,7 @@ int main(int argc, char* argv[]) {
 
 	run_list();
 
+	PWR_enablePowerOff();
 	PWR_enableSleep();
 	PWR_enableAutosleep();
 	QuitSettings();
