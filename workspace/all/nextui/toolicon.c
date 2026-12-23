@@ -39,6 +39,12 @@ const char* ToolIcon_fileFor(const char* pak_path) {
 	return slots[i].file[0] ? slots[i].file : NULL;
 }
 
+bool ToolIcon_isIcon(const char* path) {
+	static const char end[] = ".pak/icon.png";
+	size_t len = strlen(path), n = sizeof(end) - 1;
+	return len > n && strcasecmp(path + len - n, end) == 0;
+}
+
 void ToolIcon_forget(void) {
 	slot_count = 0;
 }
