@@ -36,12 +36,12 @@ static void brick_units(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK, ITEMS6, 6, &g);
 	// the most even columns whose unit is still 56 dp
-	assert(g.cols == 6 && near(g.unit, 134.905f) && near(g.gap, 25.714f));
-	assert(near(g.name_top, 84) && near(g.name_row, 51.429f) && near(g.reason_row, 41.143f)); // 20 and 16 sp
-	assert(near(g.name_foot, 185.143f) && near(g.top, 206.571f));
-	assert(near(g.view_top, 185.143f) && near(g.view_bottom, 684));
-	assert(near(g.tile_h, 295.524f) && near(g.pitch, 321.238f));
-	assert(near(g.fade, 42.857f) && near(g.ring_out, 10.714f));
+	assert(g.b.cols == 6 && near(g.b.unit, 134.905f) && near(g.b.gap, 25.714f));
+	assert(near(g.b.name_top, 84) && near(g.b.name_row, 51.429f) && near(g.b.reason_row, 41.143f)); // 20 and 16 sp
+	assert(near(g.b.name_foot, 185.143f) && near(g.b.top, 206.571f));
+	assert(near(g.b.view_top, 185.143f) && near(g.b.view_bottom, 684));
+	assert(near(g.b.tile_h, 295.524f) && near(g.b.pitch, 321.238f));
+	assert(near(g.b.fade, 42.857f) && near(g.b.ring_out, 10.714f));
 }
 
 static void brick_pack(void) {
@@ -82,21 +82,21 @@ static void brick_dropped_row(void) {
 	f.bottom_row = 0;
 	HomeGrid g;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(near(g.view_bottom, 742.286f) && near(g.scroll_end, 455.857f));
+	assert(near(g.b.view_bottom, 742.286f) && near(g.scroll_end, 455.857f));
 }
 
 static void brickpro_smartpro(void) {
 	HomeGrid g;
 	HomeGrid_compute(&BRICK_PRO, ITEMS6, 6, &g);
-	assert(g.cols == 8 && near(g.unit, 100.250f) && near(g.top, 137.857f) && near(g.view_bottom, 698));
-	assert(near(g.reason_row, 0)); // one line
+	assert(g.b.cols == 8 && near(g.b.unit, 100.250f) && near(g.b.top, 137.857f) && near(g.b.view_bottom, 698));
+	assert(near(g.b.reason_row, 0)); // one line
 	assert(g.rows == 2);
 	assert(g.row[0] == 0 && g.col[0] == 0 && g.row[1] == 0 && g.col[1] == 4 && g.row[2] == 0 && g.col[2] == 6);
 	assert(g.row[3] == 1 && g.row[4] == 1 && g.row[5] == 1);
 	assert(near(g.scroll_end, 0));
 
 	HomeGrid_compute(&SMART_PRO_S, ITEMS6, 6, &g);
-	assert(g.cols == 10 && near(g.unit, 104.243f) && near(g.top, 124.071f) && near(g.name_foot, 108.000f));
+	assert(g.b.cols == 10 && near(g.b.unit, 104.243f) && near(g.b.top, 124.071f) && near(g.b.name_foot, 108.000f));
 	assert(g.rows == 2);
 	assert(g.row[3] == 0 && g.col[3] == 8);
 	assert(g.row[4] == 1 && g.row[5] == 1);
@@ -108,7 +108,7 @@ static void brick_landscape(void) {
 	f.landscape = true; // 8 columns: two landscape tiles across
 	HomeGrid g;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(g.cols == 8 && near(g.unit, 94.750f));
+	assert(g.b.cols == 8 && near(g.b.unit, 94.750f));
 	assert(near(g.tiles[0].r.w, 456.143f) && near(g.tiles[0].r.h, 215.214f));
 	assert(g.row[1] == 0 && g.col[1] == 4 && near(g.tiles[1].r.x, 524.857f));
 	assert(g.row[2] == 1 && g.col[2] == 0);
@@ -120,7 +120,7 @@ static void brick_landscape(void) {
 	f = SMART_PRO_S;
 	f.landscape = true; // 12 columns: three across
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(g.cols == 12 && near(g.unit, 83.655f));
+	assert(g.b.cols == 12 && near(g.b.unit, 83.655f));
 	assert(g.row[0] == 0 && g.row[1] == 0 && g.row[2] == 0 && g.col[2] == 8 && g.row[3] == 1);
 }
 
@@ -209,26 +209,26 @@ static void top_row_empty(void) {
 	f.top_row_empty = true;
 	HomeGrid g;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(near(g.name_top, (84.0f - g.name_row) / 2.0f));
-	assert(near(g.name_foot, g.name_top + g.name_row + g.reason_row + HOMEGRID_NAME_PAD_DP * f.px_per_dp));
-	assert(g.name_foot > 84.0f && g.name_foot < 120.0f);
-	assert(near(g.top, g.name_foot + HOMEGRID_NAME_GAP_DP * f.px_per_dp));
+	assert(near(g.b.name_top, (84.0f - g.b.name_row) / 2.0f));
+	assert(near(g.b.name_foot, g.b.name_top + g.b.name_row + g.b.reason_row + HOMEGRID_NAME_PAD_DP * f.px_per_dp));
+	assert(g.b.name_foot > 84.0f && g.b.name_foot < 120.0f);
+	assert(near(g.b.top, g.b.name_foot + HOMEGRID_NAME_GAP_DP * f.px_per_dp));
 
 	// Smart Pro S (one-line): row 1 centred in the 63 px top bar, name_foot clamped to top_row so tiles clear icons
 	f = SMART_PRO_S;
 	f.top_row_empty = true;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(near(g.name_top, (63.0f - g.name_row) / 2.0f));
-	assert(near(g.reason_row, 0));
-	assert(near(g.name_foot, 63.0f));
-	assert(near(g.top, 63.0f + HOMEGRID_NAME_GAP_DP * f.px_per_dp));
+	assert(near(g.b.name_top, (63.0f - g.b.name_row) / 2.0f));
+	assert(near(g.b.reason_row, 0));
+	assert(near(g.b.name_foot, 63.0f));
+	assert(near(g.b.top, 63.0f + HOMEGRID_NAME_GAP_DP * f.px_per_dp));
 
 	// no_name with top_row_empty: name_foot stays at top_row so tiles still clear the status icons
 	f = BRICK;
 	f.no_name = true;
 	f.top_row_empty = true;
 	HomeGrid_compute(&f, ITEMS6, 6, &g);
-	assert(near(g.name_top, 84.0f) && near(g.name_foot, 84.0f) && near(g.name_row, 0));
+	assert(near(g.b.name_top, 84.0f) && near(g.b.name_foot, 84.0f) && near(g.b.name_row, 0));
 }
 
 int main(void) {

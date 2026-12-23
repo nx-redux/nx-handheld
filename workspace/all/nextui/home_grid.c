@@ -75,46 +75,10 @@ float HomeGrid_rowScroll(const HomeGridBands* b, int row, float end) {
 	return s > 0 ? s : 0;
 }
 
-// HomeGrid keeps the bands as its own fields (home*.c reads them there): copied in and out whole.
-static void setBands(HomeGrid* g, const HomeGridBands* b) {
-	g->cols = b->cols;
-	g->unit = b->unit;
-	g->gap = b->gap;
-	g->name_top = b->name_top;
-	g->name_row = b->name_row;
-	g->reason_row = b->reason_row;
-	g->name_foot = b->name_foot;
-	g->top = b->top;
-	g->view_top = b->view_top;
-	g->view_bottom = b->view_bottom;
-	g->tile_h = b->tile_h;
-	g->pitch = b->pitch;
-	g->fade = b->fade;
-	g->ring_out = b->ring_out;
-}
-
-void HomeGrid_bands(const HomeGrid* g, HomeGridBands* b) {
-	b->cols = g->cols;
-	b->unit = g->unit;
-	b->gap = g->gap;
-	b->name_top = g->name_top;
-	b->name_row = g->name_row;
-	b->reason_row = g->reason_row;
-	b->name_foot = g->name_foot;
-	b->top = g->top;
-	b->view_top = g->view_top;
-	b->view_bottom = g->view_bottom;
-	b->tile_h = g->tile_h;
-	b->pitch = g->pitch;
-	b->fade = g->fade;
-	b->ring_out = g->ring_out;
-}
-
 void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, HomeGrid* out) {
-	HomeGridBands b;
-	HomeGrid_frame(f, &b);
-	setBands(out, &b);
-	int cols = b.cols;
+	HomeGridBands* b = &out->b;
+	HomeGrid_frame(f, b);
+	int cols = b->cols;
 
 	if (n < 0)
 		n = 0;
@@ -134,16 +98,16 @@ void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, 
 		HomeTile* t = &out->tiles[k];
 		t->kind = items[k].kind;
 		t->ref = items[k].ref;
-		t->r.x = f->edge + col * (out->unit + out->gap);
-		t->r.y = out->top + row * out->pitch;
-		t->r.w = units * out->unit + (units - 1) * out->gap;
-		t->r.h = out->tile_h;
+		t->r.x = f->edge + col * (b->unit + b->gap);
+		t->r.y = b->top + row * b->pitch;
+		t->r.w = units * b->unit + (units - 1) * b->gap;
+		t->r.h = b->tile_h;
 		col += units;
 		if (col >= cols)
 			row++, col = 0;
 	}
 	out->rows = n > 0 ? out->row[n - 1] + 1 : 0;
-	out->scroll_end = HomeGrid_endFor(&b, out->rows);
+	out->scroll_end = HomeGrid_endFor(b, out->rows);
 }
 
 float HomeGrid_centreX(const HomeGrid* g, int index) {
@@ -215,9 +179,7 @@ HomeGridMove HomeGrid_step(const HomeGrid* g, int* index, HomeDir dir, bool tool
 float HomeGrid_scrollFor(const HomeGrid* g, int index) {
 	if (index < 0 || index >= g->n)
 		return 0;
-	HomeGridBands b;
-	HomeGrid_bands(g, &b);
-	return HomeGrid_rowScroll(&b, g->row[index], g->scroll_end);
+	return HomeGrid_rowScroll(&g->b, g->row[index], g->scroll_end);
 }
 
 bool HomeGrid_moreBelowEnd(float scroll, float end) {

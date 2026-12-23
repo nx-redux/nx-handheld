@@ -1,9 +1,9 @@
 // The Grid style: render and D-pad input over the current Directory `top`. The Consoles and Collections tabs' Grid is
-// drawn here: geometry and moves from grid_layout.c (dp, host-tested), the tile look from tiles.c. A game list's Grid
-// (the Games tab's too) and the Tools tab's are handed to Home's Grid code (home.h Home_listGrid*): their tiles, name
-// line, motion and the D-pad on their grid (game_grid.h). Everything else (A, B, X, Y, L1/R1, MENU, SELECT, START,
-// the F keys) stays on GameList_handleInput's own paths, so a Grid screen opens, resumes, netplays and shows the same
-// context menu as a List one.
+// drawn here: geometry from grid_layout.c (dp, host-tested), the tile look from tiles.c. A game list's Grid (the Games
+// tab's too) and the Tools tab's are handed to Home's Grid code (home.h Home_listGrid*): their tiles, name line and
+// scroll (game_grid.h). Both share the D-pad's step (grid_step.c) and the motion (grid_motion.c). Everything else (A,
+// B, X, Y, L1/R1, MENU, SELECT, START, the F keys) stays on GameList_handleInput's own paths, so a Grid screen opens,
+// resumes, netplays and shows the same context menu as a List one.
 //
 // Drawing (the Brick's A133 draws the UI in software, where SDL's per-pixel-alpha blit costs ~20 ns a pixel): each
 // tile is composed once per look (plain, lit) into its own opaque surface, on the Grid's plain black ground with the
@@ -18,7 +18,6 @@
 #include "config.h"
 #include "defines.h"
 #include "ui_text_sizes.h"
-#include "ui_ease.h"
 #include "ui_accent.h"
 #include "ui_font.h"
 #include "ui_menubar.h" // UI_pageTitleFont
@@ -31,6 +30,8 @@
 #include "gameinfo_text.h"
 #include "gamelist.h"
 #include "grid_layout.h"
+#include "grid_motion.h"
+#include "grid_step.h"
 #include "home.h"
 #include "imgloader.h" // screen
 #include "launcher.h"
@@ -52,35 +53,24 @@
 #include <string.h>
 
 #define SLIDE_MS 260			  // the rows' scroll to the selection's row (UI_easeStandard)
-#define LIT_MS 120				  // the selection's lit look crossfading in, the last one's out
 #define PREFETCH_TWEEN_SHARE 0.6f // a single move's slide and crossfade this far through let prefetch run
 #define GRID_ROOT_SHRINK 0.85f	  // the main menu's tiles (computeLayout)
 
-// the slide: the content offset (dp) eases from `off_from` to `off_to`
-static float off_from = 0, off_to = 0;
-static Tween slide_tw;
-// the lit crossfade: `lit_sel` fades in, `lit_prev` fades out
+// the scroll (dp) and the lit crossfade: `lit_sel` fades in, `lit_prev` fades out. Prefetch builds for the target of a
+// tween that began while its last one ran.
+static GridMotion motion = {.scroll_ms = SLIDE_MS};
 static int lit_sel = -1, lit_prev = -1;
-static Tween lit_tw;
-// the slide or the crossfade began while the last one ran (a held D-pad's repeats): prefetch builds for the target
-static bool slide_retargeted = false, lit_retargeted = false;
 // what the state above belongs to: a change of any snaps (no slide in, no crossfade from a stale index)
 static ViewSeen seen = {0};
 
 ///////////////////////////////////////
 // Timing
 
-static float currentOffset(void) {
-	if (!slide_tw.active)
-		return off_to;
-	return off_from + (off_to - off_from) * UI_easeStandard(tweenProgress(&slide_tw, SLIDE_MS));
-}
-
 static float litAmount(int index) {
-	float p = tweenProgress(&lit_tw, LIT_MS);
+	float p = GridMotion_look(&motion);
 	if (index == lit_sel)
 		return p;
-	if (index == lit_prev && lit_tw.active)
+	if (index == lit_prev && motion.look.active)
 		return 1.0f - p;
 	return 0.0f;
 }
@@ -568,8 +558,7 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 	if (n <= 0 || body_h <= 0) {
 		fillBlack(screen, 0, bar, screen->w, screen->h - bar);
 		lit_sel = lit_prev = -1;
-		lit_tw.active = slide_tw.active = false;
-		off_from = off_to = 0;
+		GridMotion_snap(&motion, 0);
 		UI_renderCenteredMessage(screen, GameList_emptyText());
 		return;
 	}
@@ -581,33 +570,22 @@ void GridView_render(SDL_Surface* screen, int lastScreen) {
 	GridLayout g;
 	computeLayout(screen, n, &g);
 	int sel = View_selectedIndex(n);
-	int sel_col, sel_row;
-	GridLayout_cell(&g, sel, &sel_col, &sel_row);
-	(void)sel_col;
 
 	// the scroll toward the least that shows the selected row (whole rows)
-	float target = GridLayout_offsetFor(&g, sel_row, off_to);
-	if (snap || !animationsOn()) {
-		off_from = off_to = target;
-		slide_tw.active = false;
-	} else if (target != off_to) {
-		slide_retargeted = slide_tw.active && tweenProgress(&slide_tw, SLIDE_MS) < 1.0f;
-		off_from = currentOffset();
-		off_to = target;
-		tweenStart(&slide_tw);
-	}
-	// the lit crossfade from the previous selection
+	float target = GridLayout_offsetFor(&g, sel / g.cols, motion.to);
 	if (snap || lit_sel < 0) {
 		lit_sel = sel;
 		lit_prev = -1;
-		lit_tw.active = false;
-	} else if (sel != lit_sel) {
-		lit_retargeted = lit_tw.active && tweenProgress(&lit_tw, LIT_MS) < 1.0f;
-		lit_prev = lit_sel;
-		lit_sel = sel;
-		tweenStart(&lit_tw);
+		GridMotion_snap(&motion, target);
+	} else {
+		GridMotion_scrollTo(&motion, target); // the page laid out again scrolls too, not only a move
+		if (sel != lit_sel) {
+			lit_prev = lit_sel;
+			lit_sel = sel;
+			GridMotion_startLook(&motion);
+		}
 	}
-	float off = currentOffset();
+	float off = GridMotion_scroll(&motion);
 
 	int tw = NX_DPF(g.tile_w), th = NX_DPF(g.tile_h);
 	float scale = GridLayout_tileK(&g);
@@ -683,10 +661,10 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 	float scale = GridLayout_tileK(g);
 	bool more = false, asked = false, counted = false;
 	int first, last;
-	GridLayout_visibleRows(g, off_to, &first, &last);
+	GridLayout_visibleRows(g, motion.to, &first, &last);
 	int body_top = NX_DPF(g->body_top), body_bottom = NX_DPF(g->body_top + g->body_h);
 	for (int row = first; row <= last && !more; row++) {
-		int y = NX_DPF(GridLayout_rowY(g, row, off_to));
+		int y = NX_DPF(GridLayout_rowY(g, row, motion.to));
 		if (y + th > body_top && y < body_bottom)
 			continue; // in the body at the target: drawn (cached) as the scroll brings it in
 		for (int col = 0; col < g->cols; col++) {
@@ -742,7 +720,7 @@ static bool prefetchTiles(const GridLayout* g, int n, int sel, Uint32 deadline) 
 	}
 	// A main-menu tab at the root (a short list): every tile's plain look, then its lit one (with its count), nearest
 	// first, while the grid is still, so a move only ever reuses composed tiles (a compose costs about a frame).
-	if (!more && stack->count == 1 && n <= MAIN_MENU_PRECOMPOSE && !slide_tw.active && !lit_tw.active) {
+	if (!more && stack->count == 1 && n <= MAIN_MENU_PRECOMPOSE && !motion.scroll.active && !motion.look.active) {
 		for (int lit = 0; lit <= 1 && !more; lit++) {
 			for (int d = 0; d < n && !more; d++) {
 				for (int side = -1; side <= 1 && !more; side += 2) {
@@ -796,8 +774,9 @@ bool GridView_prefetchStep(Uint32 deadline) {
 	// not through the first part of a single move's slide or crossfade (a compose would stall their frames); past
 	// PREFETCH_TWEEN_SHARE, or on a held D-pad (its repeats retarget both before they get that far), the target's
 	// tiles are composed so the next moves land on cached ones
-	if ((slide_tw.active && !slide_retargeted && tweenProgress(&slide_tw, SLIDE_MS) < PREFETCH_TWEEN_SHARE) ||
-		(lit_tw.active && !lit_retargeted && tweenProgress(&lit_tw, LIT_MS) < PREFETCH_TWEEN_SHARE))
+	if ((motion.scroll.active && !motion.scroll_again &&
+		 tweenProgress(&motion.scroll, motion.scroll_ms) < PREFETCH_TWEEN_SHARE) ||
+		(motion.look.active && !motion.look_again && GridMotion_look(&motion) < PREFETCH_TWEEN_SHARE))
 		return true;
 	if (prefetchTiles(&pf.g, pf.n, pf.sel, deadline))
 		return true;
@@ -811,77 +790,58 @@ static void selectTile(int index, int n) {
 	ListWindow_selectAtTop(n, GameList_rowCount(), index, &top->start, &top->end);
 }
 
-// A Grid of Home's Grid code past a row's end: the Games and Tools tabs' root switches tab (wraps with no other tab),
-// their list pushed over a tab wraps, every other game list stops.
-static GameGridEnds listEnds(void) {
-	if (GameList_gamesRoot() || (GameList_lookTab() == MENU_TAB_TOOLS && stack->count == 1))
-		return MenuTabs_count() <= 1 ? GAMEGRID_ENDS_WRAP : GAMEGRID_ENDS_TAB;
-	return GameList_allGamesList() || GameList_lookTab() == MENU_TAB_TOOLS ? GAMEGRID_ENDS_WRAP : GAMEGRID_ENDS_STOP;
+// The grid on screen: its tiles across, and what a fresh press does past its ends. A root tab's switches tab (wraps
+// with no other tab); a tab's list pushed over another tab wraps, every other game list stops.
+static int gridAcross(int n, GridStepEnds* ends) {
+	bool only_tab = MenuTabs_count() <= 1;
+	if (GridView_homeGrid()) { // on the grid Home's Grid code draws
+		GameGrid g;
+		Home_listGrid(screen, n, &g);
+		bool tools = GameList_lookTab() == MENU_TAB_TOOLS;
+		ends->wrap_rows = true;
+		if (GameList_gamesRoot() || (tools && stack->count == 1))
+			ends->side = only_tab ? GRIDSTEP_SIDE_WRAP : GRIDSTEP_SIDE_TAB;
+		else
+			ends->side = GameList_allGamesList() || tools ? GRIDSTEP_SIDE_WRAP : GRIDSTEP_SIDE_STOP;
+		return g.across;
+	}
+	GridLayout g;
+	computeLayout(screen, n, &g);
+	ends->wrap_rows = false;
+	ends->side = stack->count > 1 || only_tab ? GRIDSTEP_SIDE_WRAP_ROW : GRIDSTEP_SIDE_TAB;
+	return g.cols;
 }
 
 bool GridView_handleInput(unsigned long now, bool* dirty, bool* switched_tab) {
 	(void)now;
 	if (switched_tab)
 		*switched_tab = false;
-	int btn;
-	GridDir dir;
-	HomeDir hdir;
-	if (PAD_justRepeated(BTN_UP)) {
-		btn = BTN_UP;
-		dir = GRID_DIR_UP;
-		hdir = HOME_DIR_UP;
-	} else if (PAD_justRepeated(BTN_DOWN)) {
-		btn = BTN_DOWN;
-		dir = GRID_DIR_DOWN;
-		hdir = HOME_DIR_DOWN;
-	} else if (PAD_justRepeated(BTN_LEFT)) {
-		btn = BTN_LEFT;
-		dir = GRID_DIR_LEFT;
-		hdir = HOME_DIR_LEFT;
-	} else if (PAD_justRepeated(BTN_RIGHT)) {
-		btn = BTN_RIGHT;
-		dir = GRID_DIR_RIGHT;
-		hdir = HOME_DIR_RIGHT;
-	} else {
+	static const struct {
+		int btn;
+		HomeDir dir;
+	} keys[] = {
+		{BTN_UP, HOME_DIR_UP},
+		{BTN_DOWN, HOME_DIR_DOWN},
+		{BTN_LEFT, HOME_DIR_LEFT},
+		{BTN_RIGHT, HOME_DIR_RIGHT},
+	};
+	int k = 0;
+	while (k < 4 && !PAD_justRepeated(keys[k].btn))
+		k++;
+	if (k == 4)
 		return false;
-	}
 
 	int n = top->entries->count;
 	int index = n > 0 ? View_selectedIndex(n) : 0;
-	unsigned gen = MenuTabs_generation();
-	if (GridView_homeGrid()) { // on the grid Home's Grid code draws
-		GameGrid gg;
-		Home_listGrid(screen, n, &gg);
-		GameGridMove m = GameGrid_step(&gg, &index, hdir, listEnds(), PAD_justPressed(btn));
-		if (m == GAMEGRID_MOVED) {
-			selectTile(index, n);
-			*dirty = true;
-		} else if (m == GAMEGRID_TAB_PREV || m == GAMEGRID_TAB_NEXT) {
-			GameList_switchTab(m == GAMEGRID_TAB_PREV ? -1 : 1, dirty);
-			if (switched_tab)
-				*switched_tab = MenuTabs_generation() != gen;
-		}
-		return true;
-	}
-
-	GridLayout g;
-	computeLayout(screen, n, &g);
-	GridMove m = GridLayout_move(&g, &index, dir);
-	bool edge = m == GRID_MOVE_EDGE_PREV || m == GRID_MOVE_EDGE_NEXT;
-	if (m == GRID_MOVE_MOVED) {
+	GridStepEnds ends;
+	int across = gridAcross(n, &ends);
+	GridStepMove m = GridStep_move(n, across, &index, keys[k].dir, ends, PAD_justPressed(keys[k].btn));
+	if (m == GRIDSTEP_MOVED) {
 		selectTile(index, n);
 		*dirty = true;
-	} else if (edge && PAD_justPressed(btn) && (stack->count > 1 || MenuTabs_count() <= 1)) {
-		// no tab to switch to (a hidden tab's list pushed over a tab, or the only tab): a fresh press wraps to the
-		// row's other end; a held key stops
-		int t = GridLayout_wrap(&g, index, m);
-		if (t != index) {
-			selectTile(t, n);
-			*dirty = true;
-		}
-	} else if (edge && PAD_justPressed(btn)) {
-		// the main menu: past a row's end, a fresh press switches tab; a held key stops
-		GameList_switchTab(m == GRID_MOVE_EDGE_PREV ? -1 : 1, dirty);
+	} else if (m == GRIDSTEP_TAB_PREV || m == GRIDSTEP_TAB_NEXT) {
+		unsigned gen = MenuTabs_generation();
+		GameList_switchTab(m == GRIDSTEP_TAB_PREV ? -1 : 1, dirty);
 		if (switched_tab)
 			*switched_tab = MenuTabs_generation() != gen;
 	}
@@ -897,14 +857,9 @@ bool GridView_animating(void) {
 	bool list = Home_listGridAnimating(GridView_homeGrid()); // settled while no list's Grid is drawn
 	if (!GridView_active() || GridView_homeGrid()) {		 // the Consoles and Collections Grid is not drawn
 		pf.armed = false;
-		slide_tw.active = lit_tw.active = false;
-		off_from = off_to;
+		GridMotion_snap(&motion, motion.to);
 		tileCacheRelease();
 		return list;
 	}
-	bool a = tweenTick(&slide_tw, SLIDE_MS);
-	bool b = tweenTick(&lit_tw, LIT_MS);
-	if (a && !slide_tw.active)
-		off_from = off_to;
-	return a || b;
+	return GridMotion_tick(&motion);
 }

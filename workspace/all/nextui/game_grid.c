@@ -112,56 +112,6 @@ void GameGrid_rows(const GameGrid* g, float scroll, float y0, float y1, int* fir
 	*last = l;
 }
 
-static GameGridMove moveTo(int* index, int to) {
-	if (to == *index)
-		return GAMEGRID_STAY;
-	*index = to;
-	return GAMEGRID_MOVED;
-}
-
-GameGridMove GameGrid_step(const GameGrid* g, int* index, HomeDir dir, GameGridEnds ends, bool fresh) {
-	if (g->n <= 0) {
-		if (fresh && ends == GAMEGRID_ENDS_TAB && (dir == HOME_DIR_LEFT || dir == HOME_DIR_RIGHT))
-			return dir == HOME_DIR_RIGHT ? GAMEGRID_TAB_NEXT : GAMEGRID_TAB_PREV;
-		return GAMEGRID_STAY;
-	}
-	int i = *index;
-	if (i < 0 || i >= g->n)
-		return GAMEGRID_STAY;
-	int last = g->n - 1;
-	int row = GameGrid_row(g, i), col = GameGrid_col(g, i);
-	switch (dir) {
-	case HOME_DIR_LEFT:
-	case HOME_DIR_RIGHT: {
-		bool right = dir == HOME_DIR_RIGHT;
-		if (right ? col < g->across - 1 && i < last : col > 0)
-			return moveTo(index, right ? i + 1 : i - 1);
-		// past the row's end: a held key stops there
-		if (!fresh || ends == GAMEGRID_ENDS_STOP)
-			return GAMEGRID_STAY;
-		if (ends == GAMEGRID_ENDS_TAB)
-			return right ? GAMEGRID_TAB_NEXT : GAMEGRID_TAB_PREV;
-		return moveTo(index, right ? 0 : last);
-	}
-	case HOME_DIR_UP:
-	case HOME_DIR_DOWN: {
-		if (g->rows <= 1)
-			return GAMEGRID_STAY;
-		bool up = dir == HOME_DIR_UP;
-		int to_row = up ? row - 1 : row + 1;
-		if (to_row < 0 || to_row >= g->rows) {
-			// off the first or last row: a held key stops there, a fresh press wraps to the other end
-			if (!fresh)
-				return GAMEGRID_STAY;
-			to_row = up ? g->rows - 1 : 0;
-		}
-		int to = to_row * g->across + col;
-		return moveTo(index, to < last ? to : last);
-	}
-	}
-	return GAMEGRID_STAY;
-}
-
 bool GameGrid_nameShown(bool name, bool games_tab, bool place, bool console, bool time, bool ach) {
 	// the console shows only on the Games tab: elsewhere the top row names it
 	return name || place || (games_tab && console) || time || ach;

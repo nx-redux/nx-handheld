@@ -40,15 +40,15 @@ typedef struct {
 	bool top_row_empty; // nothing on the top row's left (no tabs, tab/console title or count): row 1 moves into top_row
 } HomeGridFrame;
 
-// The frame's unit grid, bands and view: what Home's Grid and the game lists' Grid share (fields as HomeGrid's).
+// The frame's unit grid, bands and view: what Home's Grid and the game lists' Grid share.
 typedef struct {
 	int cols;
-	float unit, gap;
-	float name_top, name_row, reason_row, name_foot;
-	float top;
-	float view_top, view_bottom;
-	float tile_h, pitch;
-	float fade, ring_out;
+	float unit, gap;								 // px
+	float name_top, name_row, reason_row, name_foot; // the name line; reason_row 0 on one line; name_foot incl. its pad
+	float top;										 // the first row's top
+	float view_top, view_bottom;					 // name_foot .. the bottom row's top (12 dp up with it dropped)
+	float tile_h, pitch;							 // 2 units + a gap; tile_h + gap
+	float fade, ring_out;							 // px
 } HomeGridBands;
 
 typedef struct {
@@ -57,13 +57,7 @@ typedef struct {
 } HomeGridItem;
 
 typedef struct {
-	int cols;
-	float unit, gap;								 // px
-	float name_top, name_row, reason_row, name_foot; // the name line; reason_row 0 on one line; name_foot incl. its pad
-	float top;										 // the first row's top
-	float view_top, view_bottom;					 // name_foot .. the bottom row's top (screen_h - 12 dp with the row dropped)
-	float tile_h, pitch;							 // 2 units + a gap; tile_h + gap
-	float fade, ring_out;							 // px
+	HomeGridBands b;
 	int n, rows;
 	HomeTile tiles[HOMEGRID_MAX]; // kind, ref and rect (page px, unscrolled)
 	int row[HOMEGRID_MAX], col[HOMEGRID_MAX], units[HOMEGRID_MAX];
@@ -87,8 +81,6 @@ float HomeGrid_endFor(const HomeGridBands* b, int rows);
 float HomeGrid_rowScroll(const HomeGridBands* b, int row, float end);
 // Whether rows lie below a view at `scroll` that ends at `end`: scroll < end - 0.5 (closer is at the end).
 bool HomeGrid_moreBelowEnd(float scroll, float end);
-// A computed grid's units, bands and view (as HomeGrid_frame gave them).
-void HomeGrid_bands(const HomeGrid* g, HomeGridBands* b);
 // HomeGrid_frame's units and bands, items packed in order (an item that doesn't fit the row's rest starts the next),
 // scroll_end. n is clamped to HOMEGRID_MAX.
 void HomeGrid_compute(const HomeGridFrame* f, const HomeGridItem* items, int n, HomeGrid* out);
