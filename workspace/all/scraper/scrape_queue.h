@@ -2,7 +2,7 @@
 #define SCRAPE_QUEUE_H
 // The Artwork Manager's scrape queue, kept free of SDL and threads so the
 // host test (common/tests/test_scrape_queue.c) covers it. Not locked: the
-// caller (scraper.c) holds its queue mutex around every call.
+// caller (scraper_library.c, scraper.c) holds its queue mutex around every call.
 //
 // The worker never keeps a pointer into the queue: ScrapeQueue_takeNext hands
 // it a copy, and it reports back by rom_path. Finished (Done) items leave the

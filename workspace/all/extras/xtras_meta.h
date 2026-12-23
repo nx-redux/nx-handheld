@@ -2,7 +2,7 @@
 #define XTRAS_META_H
 #include <stdbool.h>
 
-// Pure parts of the Xtras catalog (extras.c): meta.txt parsing, catalog ordering and the
+// Pure parts of the Xtras catalog (xtras_catalog.c): meta.txt parsing, catalog ordering and the
 // install-script progress hint. No SDL: host-testable.
 
 #define META_STR 256

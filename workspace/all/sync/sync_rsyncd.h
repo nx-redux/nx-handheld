@@ -1,4 +1,4 @@
-// rsync's daemon, shared by Device Sync (sync.c) and the netplay wizard's save
+// rsync's daemon, shared by Device Sync (sync_engine.c) and the netplay wizard's save
 // sharing (netplay-wizard/wizard_sync.c). Each passes its own config and
 // pidfile, so the two never touch each other's files.
 #ifndef SYNC_RSYNCD_H

@@ -28,7 +28,7 @@ Games: emu paks run `minarch.elf <core> <rom>`. Resume-slot files
 (`.userdata/shared/.minui/<EMU>/<rom>.txt`) are written only by minarch's
 save/load-state paths — MENU+SELECT quit-to-switcher saves, and in-menu Quit
 with A auto-saves to the hidden auto-resume slot (X on Quit skips that save;
-`Menu_autosaveQuit` in `ma_menu.c`). `/tmp/resume_slot.txt` carries the slot to load into the next launch
+`Menu_autosaveQuit` in `ma_menu_states.c`). `/tmp/resume_slot.txt` carries the slot to load into the next launch
 (minarch consumes it in `ma_saves.c`).
 
 ## Rendering model: dirty-flag

@@ -152,7 +152,7 @@ decoder also has AArch64 NEON, `aac_fixed` doesn't).
       `--disable-everything --enable-decoder=aac --enable-decoder=aac_latm --enable-parser=aac
       --enable-parser=aac_latm --disable-programs --enable-static --disable-shared`, sha256-pinned
       tarball; build it in CI next to ffplay (could share the FFmpeg version with ffplay's build).
-- [ ] Port the four fdk call paths (~30 `aacDecoder_*` calls, `player.c` + `radio.c`):
+- [ ] Port the four fdk call paths (~30 `aacDecoder_*` calls, `player_decoders.c`, `radio.c`, `radio_icy.c`, `radio_hls_stream.c`):
       `.m4a` via minimp4 (DSI → `extradata`, one `avcodec_send_packet` per MP4 sample), `.aac`
       ADTS files, Icecast/ICY AAC/AAC+ streams, and HLS radio (our TS demux → ADTS). ADTS paths
       need `av_parser_parse2` to split frames (fdk took arbitrary byte chunks via `Fill`).
@@ -210,7 +210,7 @@ that is named, so the more of it we rewrite, the smaller it gets.
 
 ## Netplay wizard: harden the 3-4 player lobby before enabling it
 
-The lobby in `workspace/all/netplay-wizard/wizard_net.c` (`wiz_host_rendezvous`) already
+The lobby in `workspace/all/netplay-wizard/wizard_net_host.c` (`wiz_host_rendezvous`) already
 handles up to four players, but no launcher passes `--max-players` above 2, so only the
 two-player auto-start runs today. These faults only show with three or more players and must
 be fixed before the limit is raised:
