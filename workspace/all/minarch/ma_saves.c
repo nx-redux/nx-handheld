@@ -82,6 +82,17 @@ static bool rtc_saved_valid = false;
 static uint64_t rtc_saved_hash = 0;
 static size_t rtc_saved_size = 0;
 
+// Whether the save file starts with rzipstream's "#RZIPv" magic (a compressed .srm).
+static bool SRAM_fileIsCompressed(const char* filename) {
+	char magic[6] = {0};
+	FILE* f = fopen(filename, "rb");
+	if (!f)
+		return false;
+	size_t n = fread(magic, 1, sizeof(magic), f);
+	fclose(f);
+	return n == sizeof(magic) && memcmp(magic, "#RZIPv", sizeof(magic)) == 0;
+}
+
 void SRAM_read(void) {
 	sram_saved_valid = false;
 	size_t sram_size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
@@ -110,7 +121,10 @@ void SRAM_read(void) {
 	} else {
 		sram_saved_hash = fnv1a_64(sram, sram_size);
 		sram_saved_size = sram_size;
-		sram_saved_format = CFG_getSaveFormat();
+		// The format the file is in, not the setting: a file whose compression differs from what the setting
+		// writes is recorded as no format, so the next SRAM_write converts it even with unchanged data.
+		int fmt = CFG_getSaveFormat();
+		sram_saved_format = SRAM_fileIsCompressed(filename) == (fmt == SAVE_FORMAT_SRM) ? fmt : -1;
 		sram_saved_valid = true;
 	}
 

@@ -690,7 +690,11 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	// --- Extract phase ---
 	ExtractContext ex = {0};
 
+	// The progress loop runs the power handling: a held Power button must not shut the device down while the
+	// system is half unpacked.
+	PWR_disablePowerOff();
 	if (pthread_create(&tid, NULL, extract_thread, &ex) != 0) {
+		PWR_enablePowerOff();
 		PWR_enableSleep();
 		PWR_enableAutosleep();
 		show_message_page(screen, "Update Error", "Failed to start installation");
@@ -700,6 +704,7 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	UI_runProgressLoop(screen, extract_poll, NULL, &ex, NULL);
 	__sync_synchronize();
 	pthread_join(tid, NULL);
+	PWR_enablePowerOff();
 
 	if (!ex.success) {
 		PWR_enableSleep();

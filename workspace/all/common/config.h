@@ -743,6 +743,9 @@ void CFG_sync(void);
 // once. Pair them in one function with no return in between, around quick setters only: until then nothing is saved.
 void CFG_beginBatch(void);
 void CFG_endBatch(void);
+// Write now what an open batch on this thread is holding back (the batch stays open): before a power-off, so a value
+// still being edited is not lost.
+void CFG_flushPending(void);
 void CFG_quit(void);
 
 #endif

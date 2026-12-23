@@ -357,15 +357,32 @@ void PLAT_bluetoothDeinit() {
 	}
 }
 
-// Ends the background scan PLAT_bluetoothDiscovery starts.
+static pthread_mutex_t bt_scan_pid_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// Ends the background scan PLAT_bluetoothDiscovery starts. The scanner and the toggle thread both call it: the pid
+// is taken under a lock, so neither signals a pid the other has just reset. bluetoothctl can ignore SIGTERM when
+// bluetoothd has died, so it gets a second to exit and is then killed.
 static void bt_kill_scan(void) {
-	if (bt_scan_pid > 0) {
-		kill(-bt_scan_pid, SIGTERM);
-		int status = 0;
-		while (waitpid(bt_scan_pid, &status, 0) < 0 && errno == EINTR)
-			;
-		bt_scan_pid = -1;
+	pthread_mutex_lock(&bt_scan_pid_lock);
+	pid_t pid = bt_scan_pid;
+	bt_scan_pid = -1;
+	pthread_mutex_unlock(&bt_scan_pid_lock);
+	if (pid <= 0)
+		return;
+
+	kill(-pid, SIGTERM); // its session, once the child has made one
+	kill(pid, SIGTERM);	 // the child itself, if it has not yet
+	int status = 0;
+	for (int i = 0; i < 20; i++) { // up to 1 s
+		pid_t r = waitpid(pid, &status, WNOHANG);
+		if (r == pid || (r < 0 && errno != EINTR))
+			return;
+		usleep(50000);
 	}
+	kill(-pid, SIGKILL);
+	kill(pid, SIGKILL);
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+		;
 }
 
 void PLAT_bluetoothEnable(bool shouldBeOn) {
@@ -440,7 +457,10 @@ void PLAT_bluetoothDiscovery(int on) {
 		// Start scanning in background in its own session so bt_kill_scan can terminate it cleanly.
 		bt_kill_scan();
 		if (bt_daemon_alive()) {
-			bt_scan_pid = spawn_quiet_vp((char*[]){"bluetoothctl", "--timeout", "60", "scan", "on", NULL}, -1, true);
+			pid_t scan = spawn_quiet_vp((char*[]){"bluetoothctl", "--timeout", "60", "scan", "on", NULL}, -1, true);
+			pthread_mutex_lock(&bt_scan_pid_lock);
+			bt_scan_pid = scan;
+			pthread_mutex_unlock(&bt_scan_pid_lock);
 		}
 		bt_discovering = true;
 	} else {

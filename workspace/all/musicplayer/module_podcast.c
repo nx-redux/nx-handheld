@@ -583,6 +583,12 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				was_chart_loading = false;
 				dirty = 1;
 			}
+			// a fetch that ends within one frame is never seen loading: its result still needs a draw
+			static bool chart_completed_seen = false;
+			if (chart_status->completed != chart_completed_seen) {
+				chart_completed_seen = chart_status->completed;
+				dirty = 1;
+			}
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
 			if (Podcast_titleScrollNeedsRender())
@@ -653,6 +659,12 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 				was_searching = true;
 			} else if (was_searching) {
 				was_searching = false;
+				dirty = 1;
+			}
+			// a search that ends within one frame is never seen searching: its result still needs a draw
+			static bool search_completed_seen = false;
+			if (search_status->completed != search_completed_seen) {
+				search_completed_seen = search_status->completed;
 				dirty = 1;
 			}
 			if (Podcast_isTitleScrolling())

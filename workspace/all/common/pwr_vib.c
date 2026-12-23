@@ -586,6 +586,7 @@ void PWR_enablePowerOff(void) {
 }
 void PWR_powerOff(int reboot) {
 	if (pwr.can_poweroff) {
+		CFG_flushPending(); // a Settings value mid-edit is only in memory until its edit ends
 		SDL_Surface* screen = GFX_resize(FIXED_WIDTH, FIXED_HEIGHT, FIXED_PITCH);
 		GFX_setScreen(screen);
 

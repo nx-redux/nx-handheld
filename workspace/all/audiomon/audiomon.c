@@ -392,6 +392,9 @@ static bool prime_game_volume(int rate) {
 	}
 	static const unsigned char zeros[4096] = {0};
 	size_t off = 0;
+	// aplay may be gone before the write: a broken pipe must end the write (EPIPE), not this daemon. Ignored only
+	// from here, after the spawn, so aplay keeps the default.
+	void (*old_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);
 	while (off < sizeof(zeros)) {
 		ssize_t n = write(fds[1], zeros + off, sizeof(zeros) - off);
 		if (n <= 0) {
@@ -401,6 +404,7 @@ static bool prime_game_volume(int rate) {
 		}
 		off += (size_t)n;
 	}
+	signal(SIGPIPE, old_sigpipe);
 	close(fds[1]);
 	int status = 0;
 	while (waitpid(pid, &status, 0) < 0 && errno == EINTR)

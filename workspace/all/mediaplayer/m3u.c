@@ -41,7 +41,9 @@ static bool collect_channel(const char* uri, const char* extinf_line, bool has_e
 		cur.logo[0] = '\0';
 	// Display text: cut to fit.
 	(void)M3UExt_getAttr(extinf_line, "group-title", cur.category, sizeof(cur.category));
-	(void)M3UExt_getTitle(extinf_line, cur.name, sizeof(cur.name));
+	// no comma, so no title: the whole #EXTINF line stands in for the name rather than a blank row
+	if (!M3UExt_getTitle(extinf_line, cur.name, sizeof(cur.name)) || !cur.name[0])
+		snprintf(cur.name, sizeof(cur.name), "%s", extinf_line);
 	snprintf(cur.country_code, sizeof(cur.country_code), "%s", c->country_code ? c->country_code : "");
 	memcpy(cur.url, uri, url_len + 1);
 

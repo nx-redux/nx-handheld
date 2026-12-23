@@ -733,9 +733,19 @@ void CFG_setButtonLayout(int layout) {
 
 // ---- Query, Serialization, Sync, Print --------------------------------------
 
+// The RetroAchievements password and token: never handed out by key or printed (nextval's output gets pasted into
+// bug reports).
+static bool cfg_key_is_secret(const char* key) {
+	return strcmp(key, "raPassword") == 0 || strcmp(key, "raToken") == 0;
+}
+
 void CFG_get(const char* key, char* value) {
 	if (!key || !value)
 		return;
+	if (cfg_key_is_secret(key)) {
+		value[0] = '\0';
+		return;
+	}
 
 	// Meta & legacy alias keys
 	if (strcmp(key, "fontpath") == 0) {
@@ -884,6 +894,16 @@ void CFG_sync(void) {
 		printf("[CFG] Unable to write settings file\n");
 }
 
+void CFG_flushPending(void) {
+	if (!cfg_batch_pending)
+		return;
+	int depth = cfg_batch_depth;
+	cfg_batch_depth = 0;
+	cfg_batch_pending = false;
+	CFG_sync();
+	cfg_batch_depth = depth;
+}
+
 void CFG_beginBatch(void) {
 	cfg_batch_depth++;
 }
@@ -899,6 +919,8 @@ void CFG_print(void) {
 	printf("{\n");
 	for (int i = 0; i < CFG_SCHEMA_COUNT; i++) {
 		const CfgFieldDesc* f = &CFG_SCHEMA[i];
+		if (cfg_key_is_secret(f->key))
+			continue;
 		switch (f->type) {
 		case CFG_T_BOOL:
 			printf("\t\"%s\": %i,\n", f->key, *cfg_bool_ptr(&settings, f->offset) ? 1 : 0);

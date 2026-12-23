@@ -451,6 +451,12 @@ int main(void) {
 	CHECK(strcmp(val, "0") == 0, "CFG_get exposes notifyManualSave");
 	CFG_get("raUsername", val);
 	CHECK(strcmp(val, "\"a\\\"b\\\\c\"") == 0, "CFG_get JSON-escapes string keys");
+	strcpy(val, "x");
+	CFG_get("raPassword", val);
+	CHECK(val[0] == '\0', "CFG_get(raPassword) gives nothing");
+	strcpy(val, "x");
+	CFG_get("raToken", val);
+	CHECK(val[0] == '\0', "CFG_get(raToken) gives nothing");
 	CFG_get("suspendTimeout", val);
 	CHECK(strcmp(val, "0") == 0, "CFG_get(suspendTimeout) returns 0 when disableSleep=1");
 	CFG_sync();

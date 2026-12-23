@@ -82,7 +82,11 @@ static void* watcher_thread_func(void* arg) {
 
 			if (event->wd == dir_watch_fd) {
 				if (event->len > 0 && strcmp(event->name, WATCHED_FILE) == 0) {
-					if (event->mask & IN_CREATE) {
+					if (event->mask & (IN_CREATE | IN_MOVED_TO)) {
+						// a rename over the file (an atomic rewrite) puts a new inode under the name: the watch
+						// on the old one is dead, so take a fresh one
+						if (event->mask & IN_MOVED_TO)
+							remove_file_watch();
 						add_file_watch();
 						if (callback_fn)
 							callback_fn();
@@ -135,7 +139,7 @@ void PLAT_audioDeviceWatchRegister(void (*cb)(void)) {
 		return;
 	}
 
-	dir_watch_fd = inotify_add_watch(inotify_fd, watched_dir, IN_CREATE | IN_DELETE);
+	dir_watch_fd = inotify_add_watch(inotify_fd, watched_dir, IN_CREATE | IN_DELETE | IN_MOVED_TO);
 	if (dir_watch_fd < 0) {
 		LOG_error("PLAT_audioDeviceWatchRegister: failed to add directory watch\n");
 		close(inotify_fd);

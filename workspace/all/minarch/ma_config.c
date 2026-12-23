@@ -411,6 +411,12 @@ static void Config_readOptionListTier(OptionList* list, const char* base_cfg, co
 		Option* option = &list->options[i];
 		bool tier_lock = false;
 		if (MinarchCfg_getTierValue(&tier, option->key, value, sizeof(value), &tier_lock)) {
+			// The base value first, then the tier's (the device's when it has one): a device value this core
+			// build does not know is ignored by the setter, and the base value must then still apply.
+			char base_value[256];
+			int base_lock = 0;
+			if (base_cfg && MinarchCfg_getValue(base_cfg, option->key, base_value, sizeof(base_value), &base_lock))
+				OptionList_setOptionValue(list, option->key, base_value);
 			OptionList_setOptionValue(list, option->key, value);
 			if (tier_lock)
 				option->lock = 1;
