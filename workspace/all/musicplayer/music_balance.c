@@ -73,7 +73,3 @@ const char* MusicBalance_formatValue(int value) {
 		snprintf(display, sizeof(display), "%s +%d", offset < 0 ? "Game" : "Music", offset < 0 ? -offset : offset);
 	return display;
 }
-
-const char* MusicBalance_getDisplayString(void) {
-	return MusicBalance_formatValue(MusicBalance_getValue());
-}

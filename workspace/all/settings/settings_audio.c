@@ -17,11 +17,9 @@ static int neg_values[] = {1, 0};
 static const char* rate_labels[] = {"44100 Hz", "48000 Hz"};
 static int rate_values[] = {44100, 48000};
 
-static int volume_values[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
-static const char* volume_labels[] = {
+const char* volume_labels[VOLUME_LABEL_COUNT] = {
 	"Muted", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%",
 	"55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"};
-#define VOLUME_LABEL_COUNT 21
 
 // Ask audiomon to re-probe and republish /tmp/nx_audio_sink with the new
 // policy immediately, instead of waiting for the next hotplug event.
@@ -104,7 +102,6 @@ SettingsPage* audio_page_create(void) {
 		.get_value = audio_get_volume,
 		.set_value = audio_set_volume,
 		.on_reset = audio_reset_volume,
-		.values = volume_values,
 	};
 
 	page->items[AUDIO_IDX_NEGOTIATION] = (SettingItem){
@@ -137,8 +134,4 @@ SettingsPage* audio_page_create(void) {
 	page->on_show = audio_on_show;
 
 	return page;
-}
-
-void audio_page_destroy(SettingsPage* page) {
-	(void)page; // process exit cleans up, matching bt_page_destroy
 }

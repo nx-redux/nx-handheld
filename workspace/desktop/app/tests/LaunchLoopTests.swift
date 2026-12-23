@@ -375,7 +375,7 @@ func runLaunchLoopTests(buildDir: String, scratch: String) {
         loop.removeInstance()
     }
 
-    // 12. Launch refuses folders Prepare did not set up (I2), under /tmp (M5) or on a card
+    // 12. Launch refuses folders Prepare did not set up, under /tmp or on a card
     do {
         let script = URL(fileURLWithPath: sdcardScript(buildDir))
         let bare = "\(scratch)/bare"
@@ -434,7 +434,7 @@ func runLaunchLoopTests(buildDir: String, scratch: String) {
         try? fm.removeItem(atPath: tmpSD)
     }
 
-    // 13. platform warning (M4): logged, not blocking
+    // 13. platform warning: logged, not blocking
     do {
         let only50 = "\(scratch)/sd-5050"
         makePreparedFolder(only50, platforms: ["tg5050"])
@@ -455,7 +455,7 @@ func runLaunchLoopTests(buildDir: String, scratch: String) {
         loop.removeInstance()
     }
 
-    // 14. a tight reboot loop backs off too (M1)
+    // 14. a tight reboot loop backs off too
     do {
         let br = "\(scratch)/bin-rebootloop"
         makeFakeBinDir(br, script: """
@@ -484,8 +484,8 @@ func runLaunchLoopTests(buildDir: String, scratch: String) {
         loop.removeInstance()
     }
 
-    // 15. NXDESKTOP_BRIDGE_LOG passes through to nextui; other NXDESKTOP_* do not (M3);
-    //     logTotal keeps counting past the log cap (M2)
+    // 15. NXDESKTOP_BRIDGE_LOG passes through to nextui; other NXDESKTOP_* do not;
+    //     logTotal keeps counting past the log cap
     do {
         let be = "\(scratch)/bin-env"
         makeFakeBinDir(be, script: "#!/bin/sh\necho \"bridge=${NXDESKTOP_BRIDGE_LOG:-unset} other=${NXDESKTOP_OTHER:-unset}\"\nexit 0\n",

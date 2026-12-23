@@ -107,24 +107,6 @@ void PLAT_updateInput(const SDL_Event* event) {
 
 ///////////////////////////////
 
-void PLAT_getBatteryStatus(int* is_charging, int* charge) {
-	PLAT_getBatteryStatusFine(is_charging, charge);
-
-	// worry less about battery and more about the game you're playing
-	if (*charge > 80)
-		*charge = 100;
-	else if (*charge > 60)
-		*charge = 80;
-	else if (*charge > 40)
-		*charge = 60;
-	else if (*charge > 20)
-		*charge = 40;
-	else if (*charge > 10)
-		*charge = 20;
-	else
-		*charge = 10;
-}
-
 void PLAT_getCPUTemp() {
 	perf.cpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone0/temp") / 1000;
 }
@@ -142,25 +124,20 @@ void PLAT_getGPUSpeed() {
 }
 
 void PLAT_getGPUUsage() {
-	// cat /sys/devices/platform/soc@3000000/1800000.gpu/sunxi_gpu/sunxi_gpu_freq | grep -o '[0-9]*%' | tr -d '%'
-
 	char buffer[256];
 	buffer[0] = '\0';
 	getFile("/sys/devices/platform/soc@3000000/1800000.gpu/sunxi_gpu/sunxi_gpu_freq", buffer, sizeof(buffer));
 
-	// Parse the percentage value from the buffer
-	// Look for a number followed by '%'
+	// the usage is the first number followed by '%'
 	char* ptr = buffer;
 	while (*ptr) {
 		if (*ptr >= '0' && *ptr <= '9') {
-			// Found start of a number
 			char* start = ptr;
 			while (*ptr >= '0' && *ptr <= '9') {
 				ptr++;
 			}
-			// Check if followed by '%'
 			if (*ptr == '%') {
-				*ptr = '\0'; // Temporarily null-terminate
+				*ptr = '\0';
 				perf.gpu_usage = (double)atoi(start);
 				return;
 			}
@@ -169,7 +146,6 @@ void PLAT_getGPUUsage() {
 		}
 	}
 
-	// If no percentage found, set to 0.0
 	perf.gpu_usage = 0.0;
 }
 
@@ -215,9 +191,9 @@ int PLAT_isUSBConnected(void) {
 	// - VBUS present (axp2202-usb/online, the node battery status keys off) —
 	//   it drops to 0 the moment the cable is pulled. Needed because on this
 	//   hardware /sys/class/udc/<name>/state LATCHES at "configured" forever
-	//   after the first host connection (verified on tg5050 2026-07-27: state
-	//   stayed "configured" through a 30 s unplug while online tracked the
-	//   cable) — the state node alone would keep the device awake forever.
+	//   after the first host connection (seen on tg5050: state stayed
+	//   "configured" through a 30 s unplug while online tracked the cable) —
+	//   the state node alone would keep the device awake forever.
 	// - gadget state "configured" (a host actually enumerated us), so a dumb
 	//   wall charger before any host session doesn't count as connected.
 	// Accepted edge: a charger plugged in AFTER a host session in the same
@@ -296,8 +272,7 @@ double get_process_cpu_time_sec() {
 	return ts.tv_sec + ts.tv_nsec / 1e9; // Convert to seconds
 }
 
-static pthread_mutex_t currentcpuinfo;
-// a roling average for the display values of about 2 frames, otherwise they are unreadable jumping too fast up and down and stuff to read
+// The displayed usage is an average of this many 100 ms samples (12 s): single samples jump too fast to read.
 #define ROLLING_WINDOW 120
 
 void PLAT_pinToCores(int core_type) {
@@ -311,7 +286,7 @@ void PLAT_pinToCores(int core_type) {
 		CPU_SET(i, &cpuset);
 	}
 
-	//// This will SUCCEED as long as at least one of the cores is online
+	// This will SUCCEED as long as at least one of the cores is online
 	pthread_t current_thread = pthread_self();
 	int s = pthread_setaffinity_np(current_thread, sizeof(cpu_set_t), &cpuset);
 
@@ -420,8 +395,6 @@ void* PLAT_cpu_monitor(void* arg) {
 		if (elapsed_real_time > 0) {
 			double cpu_usage = (elapsed_cpu_time / elapsed_real_time) * 100.0;
 
-			pthread_mutex_lock(&currentcpuinfo);
-
 			cpu_usage_history[history_index] = cpu_usage;
 			history_index = (history_index + 1) % ROLLING_WINDOW;
 			if (history_count < ROLLING_WINDOW) {
@@ -433,8 +406,6 @@ void* PLAT_cpu_monitor(void* arg) {
 				sum_cpu_usage += cpu_usage_history[i];
 			}
 			perf.cpu_usage = sum_cpu_usage / history_count;
-
-			pthread_mutex_unlock(&currentcpuinfo);
 		}
 
 		prev_real_time = curr_real_time;
@@ -448,7 +419,7 @@ void* PLAT_cpu_monitor(void* arg) {
 #define MAX_FREQ_PATH CPU_FREQ_BASE "/scaling_max_freq"
 #define CPU_FREQ_MIN 408000
 #define CPU_FREQ_MAX 2160000
-#define CPU_AUTO_GOVERNOR "schedutil" // 5.15 schedutil scales correctly here (measured 2026-09-20)
+#define CPU_AUTO_GOVERNOR "schedutil" // 5.15 schedutil scales correctly here
 
 #define GPU_GOVERNOR_PATH "/sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.gpu/governor"
 
@@ -479,9 +450,7 @@ static void setFreqRange(int min_khz, int max_khz) {
 	// preset to 408-1008) needs min first, or the kernel rejects a max below the
 	// current min; raising past the current max needs max first (the first min
 	// write is then rejected silently and the last one lands). min-max-min is
-	// valid in both directions. This is also what lets CPU_SPEED_MENU drop to its
-	// capped range from a fixed-clock preset (POWERSAVE/NORMAL/PERFORMANCE),
-	// whose max write used to be rejected.
+	// valid in both directions.
 	putInt(MIN_FREQ_PATH, min_khz);
 	putInt(MAX_FREQ_PATH, max_khz);
 	putInt(MIN_FREQ_PATH, min_khz);
@@ -520,8 +489,8 @@ void PLAT_setCPUSpeed(int speed) {
 	case CPU_SPEED_MENU:
 		// CPU_FREQ_BASE is the BIG-core policy (cpu4-7) on this device. The
 		// little cluster (cpu0-3), where the launcher UI actually runs, is
-		// left at launch.sh's uncapped 408-1416 schedutil range. Measured
-		// 2026-09-20: the glide frame is ~18 ms flat for any big-core cap from
+		// left at launch.sh's uncapped 408-1416 schedutil range.
+		// Measured: the glide frame is ~18 ms flat for any big-core cap from
 		// 408 to 2160, but climbs to 36 ms if the little cluster is capped at
 		// 408 — so the menu keeps the big core cheap (672, the second step)
 		// and never touches the little cluster.
@@ -540,7 +509,7 @@ void PLAT_setCPUSpeed(int speed) {
 		// with a profiled pak cpu4 is offline (its launch.sh), so this is the
 		// little cluster; with cpu4 up it is both. The launcher speeds above
 		// stay big-core only on purpose — the launcher lives on the little
-		// cluster and a cap there costs it frames (measured 2026-09-20).
+		// cluster and a cap there costs it frames.
 		setAllOnlinePoliciesRange("schedutil", 1200000, 1200000);
 		break;
 	case CPU_SPEED_NORMAL:
@@ -564,7 +533,7 @@ void PLAT_setCPUSpeedAuto(void) {
 // it is up, is held at the top of it. A game on Auto runs every thread (emulation,
 // audio, render, mali helpers) on cpu4 alone, and schedutil there swings
 // 840-2160 MHz frame to frame: Mega Man 2 (fceumm), no shader, 18 frames/s late
-// with audio crackle; held at 2160, 0.1/s at 40% CPU (scripts/bench 2026-10-12).
+// with audio crackle; held at 2160, 0.1/s at 40% CPU (scripts/bench).
 void PLAT_setCPUSpeedRange(int min_khz, int max_khz) {
 	gpuLeaveMenu();
 	setPolicyRange("/sys/devices/system/cpu/cpu0", CPU_AUTO_GOVERNOR, min_khz, max_khz);
@@ -592,8 +561,8 @@ bool PLAT_getCPUHwRangeKhz(int* min_khz, int* max_khz) {
 	*max_khz = hi;
 	return true;
 }
-// The launcher runs on the little cluster (glide ~18 ms for any big-core cap,
-// 2026-09-20), so while it is up the big core is taken offline outright — an
+// The launcher runs on the little cluster (glide ~18 ms for any big-core cap),
+// so while it is up the big core is taken offline outright — an
 // offline core is power-gated, a parked one at 408 is not. Only the launcher
 // calls this (nextui/cpu_policy.h): minarch's in-game menu must keep cpu4 up
 // because the emulator returns to it. MinUI.pak/launch.sh onlines cpu4 before
@@ -769,37 +738,20 @@ void PLAT_initLeds(LightSettings* lights) {
 	}
 }
 
-#define LED_PATH1 "/sys/class/led_anim/max_scale"
-#define LED_PATH2 "/sys/class/led_anim/max_scale_lr"
-#define LED_PATH3 "/sys/class/led_anim/max_scale_f1f2"
-
-void PLAT_setLedInbrightness(LightSettings* led) {
-	char filepath[256];
-	FILE* file;
-	// first set brightness
-	snprintf(filepath, sizeof(filepath), LED_PATH1);
-	if (strcmp(led->filename, "f2") != 0) {
-		// do nothhing for f2
-		file = fopen(filepath, "w");
-		if (file != NULL) {
-			fprintf(file, "%i\n", led->inbrightness);
-			fclose(file);
-		}
+// Every zone shares one brightness node.
+static void PLAT_writeLedBrightness(int value) {
+	FILE* file = fopen("/sys/class/led_anim/max_scale", "w");
+	if (file != NULL) {
+		fprintf(file, "%i\n", value);
+		fclose(file);
 	}
 }
+
+void PLAT_setLedInbrightness(LightSettings* led) {
+	PLAT_writeLedBrightness(led->inbrightness);
+}
 void PLAT_setLedBrightness(LightSettings* led) {
-	char filepath[256];
-	FILE* file;
-	// first set brightness
-	snprintf(filepath, sizeof(filepath), "/sys/class/led_anim/max_scale");
-	if (strcmp(led->filename, "f2") != 0) {
-		// do nothhing for f2
-		file = fopen(filepath, "w");
-		if (file != NULL) {
-			fprintf(file, "%i\n", led->brightness);
-			fclose(file);
-		}
-	}
+	PLAT_writeLedBrightness(led->brightness);
 }
 void PLAT_setLedEffect(LightSettings* led) {
 	char filepath[256];
@@ -935,7 +887,7 @@ int PLAT_setDateTime(int y, int m, int d, int h, int i, int s) {
 	char cmd[512];
 	sprintf(cmd, "date -s '%d-%d-%d %d:%d:%d'; hwclock -u -w", y, m, d, h, i, s);
 	system(cmd);
-	return 0; // why does this return an int?
+	return 0;
 }
 
 #define MAX_LINE_LENGTH 200
@@ -1113,16 +1065,13 @@ void PLAT_setNetworkTimeSync(bool on) {
 
 /////////////////////////
 
-// We use the generic video implementation here
 #include "generic_video.c"
 
 /////////////////////////
 
-// We use the generic wifi implementation here
 #define WIFI_SOCK_DIR "/etc/wifi/sockets"
 #include "generic_wifi.c"
 
 /////////////////////////
 
-// We use the generic bluetooth implementation here
 #include "generic_bt.c"

@@ -1,4 +1,4 @@
-// The Consoles tab's controller art (docs/controller-art.md): which console gets which pad, its boxes and opacity,
+// The Consoles tab's controller art: which console gets which pad, its boxes and opacity,
 // the List's baked placements, and that every pad in the table has its images in res/menu.
 #include "../../nextui/controller_art_model.h"
 #include <assert.h>

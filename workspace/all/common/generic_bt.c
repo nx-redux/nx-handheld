@@ -79,7 +79,6 @@ bool PLAT_bluetoothEnabled() {
 #define btlog(fmt, ...) \
 	LOG_note(PLAT_bluetoothDiagnosticsEnabled() ? LOG_INFO : LOG_DEBUG, fmt, ##__VA_ARGS__)
 
-// Forward declarations
 static int bt_run_cmd(const char* cmd, char* output, size_t output_len);
 static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complete);
 
@@ -227,7 +226,6 @@ static bool bt_detect_version(void) {
 	return true;
 }
 
-// Helper to check if bluetoothctl version is >= specified version
 static bool bt_version_gte(int major, int minor) {
 	if (bluetoothctl_major_version > major)
 		return true;
@@ -241,9 +239,6 @@ static bool bt_version_gte(int major, int minor) {
 #define GET_MAJOR_CLASS(cod) ((cod & COD_MAJOR_MASK) >> 8)
 #define BT_CLASS_AUDIO_VIDEO 0x04
 #define BT_CLASS_PERIPHERAL 0x05
-
-// Maximum discovered devices to track
-#define MAX_DISCOVERED_DEVICES 64
 
 typedef struct bt_dev_node {
 	char addr[18];
@@ -291,15 +286,12 @@ static int bt_batch_cmd(bool* alive, const char* cmd, char* output, size_t outpu
 	return ret;
 }
 
-// Helper to add device to discovered list
 static void bt_add_discovered_device(const char* addr, const char* name, BluetoothDeviceType kind) {
 	pthread_mutex_lock(&discovered_devices_mtx);
 
-	// Check if device already exists
 	bt_dev_node_t* node = discovered_devices;
 	while (node) {
 		if (strcmp(node->addr, addr) == 0) {
-			// Update name if it changed
 			if (name && name[0] && strcmp(node->name, name) != 0) {
 				strncpy(node->name, name, sizeof(node->name) - 1);
 				node->name[sizeof(node->name) - 1] = '\0';
@@ -314,7 +306,6 @@ static void bt_add_discovered_device(const char* addr, const char* name, Bluetoo
 		node = node->next;
 	}
 
-	// Add new device
 	bt_dev_node_t* new_node = (bt_dev_node_t*)malloc(sizeof(bt_dev_node_t));
 	if (!new_node) {
 		pthread_mutex_unlock(&discovered_devices_mtx);
@@ -354,7 +345,6 @@ static BluetoothDeviceType bt_discovered_kind(const char* addr) {
 	return kind;
 }
 
-// Helper to clear discovered devices list
 static void bt_clear_discovered_devices(void) {
 	pthread_mutex_lock(&discovered_devices_mtx);
 	bt_dev_node_t* node = discovered_devices;
@@ -367,7 +357,6 @@ static void bt_clear_discovered_devices(void) {
 	pthread_mutex_unlock(&discovered_devices_mtx);
 }
 
-// Helper to remove a device from discovered list (e.g., after pairing)
 static void bt_remove_discovered_device(const char* addr) {
 	pthread_mutex_lock(&discovered_devices_mtx);
 	bt_dev_node_t** pp = &discovered_devices;
@@ -384,7 +373,6 @@ static void bt_remove_discovered_device(const char* addr) {
 	pthread_mutex_unlock(&discovered_devices_mtx);
 }
 
-// Parse device class from bluetoothctl info output
 static BluetoothDeviceType bt_parse_device_class(const char* info_output) {
 	// Look for "Class:" line in bluetoothctl info output
 	// Format: Class: 0x240404 (audio-card)
@@ -414,7 +402,6 @@ static BluetoothDeviceType bt_parse_device_class(const char* info_output) {
 	return BLUETOOTH_NONE;
 }
 
-// Get device info using bluetoothctl
 static BluetoothDeviceType bt_get_device_type(bool* alive, const char* addr) {
 	char cmd[256];
 	char output[2048];
@@ -428,18 +415,13 @@ static BluetoothDeviceType bt_get_device_type(bool* alive, const char* addr) {
 	return BLUETOOTH_NONE;
 }
 
-// Check if bluetooth adapter is powered on
-
 /////////////////////////////////
 
 void PLAT_bluetoothInit() {
-	LOG_info("BT init (generic Linux)\n");
-
-	if (bt_initialized) {
-		LOG_error("BT is already initialized.\n");
+	if (bt_initialized) // the Bluetooth page calls this each time it opens
 		return;
-	}
 
+	LOG_info("BT init (generic Linux)\n");
 	bt_initialized = true;
 	// If BT is on, ensure daemon is running and power on the adapter.
 	if (CFG_getBluetooth()) {
@@ -480,12 +462,9 @@ void PLAT_bluetoothEnable(bool shouldBeOn) {
 		// stopped or WiFi throughput drops from ~330 KB/s to ~2 KB/s.
 		// On tg5050 (separate WiFi/BT chips), keep bluetoothd running and
 		// just power off the adapter so bluetoothctl commands don't hang.
-		if (strcmp(PLATFORM, "tg5040") == 0) {
-			bt_system("bluetoothctl power off 2>/dev/null");
+		bt_system("bluetoothctl power off 2>/dev/null");
+		if (strcmp(PLATFORM, "tg5040") == 0)
 			system(SYSTEM_PATH "/etc/bluetooth/bt_init.sh stop");
-		} else {
-			bt_system("bluetoothctl power off 2>/dev/null");
-		}
 	}
 	CFG_setBluetooth(shouldBeOn);
 }
@@ -501,7 +480,6 @@ void PLAT_bluetoothDiagnosticsEnable(bool on) {
 void PLAT_bluetoothDiscovery(int on) {
 	if (on) {
 		btlog("Starting BT discovery.\n");
-		// Clear old discovered devices
 		bt_clear_discovered_devices();
 
 		// Remove stale devices from BlueZ cache (devices that are neither
@@ -549,17 +527,12 @@ void PLAT_bluetoothDiscovery(int on) {
 	}
 }
 
-bool PLAT_bluetoothDiscovering() {
-	return bt_discovering;
-}
-
 // Paired devices are included: the caller has the paired listing to filter by
 int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 	if (!PLAT_bluetoothEnabled()) {
 		return 0;
 	}
 
-	// Get list of discovered devices from bluetoothctl
 	bool alive = bt_daemon_alive();
 	char output[8192];
 	if (bt_batch_cmd(&alive, "bluetoothctl devices 2>/dev/null", output, sizeof(output)) != 0) {
@@ -567,7 +540,6 @@ int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 		return 0;
 	}
 
-	// Parse output: "Device XX:XX:XX:XX:XX:XX DeviceName"
 	char* line = strtok(output, "\n");
 	while (line) {
 		char addr[18] = {0};
@@ -587,7 +559,6 @@ int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 		line = strtok(NULL, "\n");
 	}
 
-	// Copy discovered devices to output array
 	int count = 0;
 	pthread_mutex_lock(&discovered_devices_mtx);
 	bt_dev_node_t* node = discovered_devices;
@@ -694,7 +665,6 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 			device->is_bonded = true;
 			device->rssi = -50; // Default value, actual RSSI requires active connection
 
-			// Check if connected
 			char cmd[256];
 			char info_output[1024];
 			snprintf(cmd, sizeof(cmd), "bluetoothctl info %s 2>/dev/null | grep 'Connected: yes'", addr);
@@ -733,7 +703,6 @@ void PLAT_bluetoothPair(char* addr) {
 		LOG_error("BT pair failed: %d\n", ret);
 	}
 
-	// Connect after pairing
 	snprintf(cmd, sizeof(cmd), "bluetoothctl connect %s 2>/dev/null", addr);
 	bt_system(cmd);
 
@@ -748,7 +717,6 @@ void PLAT_bluetoothUnpair(char* addr) {
 
 	char cmd[256];
 
-	// Disconnect first if connected
 	snprintf(cmd, sizeof(cmd), "bluetoothctl disconnect %s 2>/dev/null", addr);
 	bt_system(cmd);
 
@@ -800,37 +768,6 @@ bool PLAT_bluetoothConnected() {
 	return false;
 }
 
-int PLAT_bluetoothVolume() {
-	// Try to get volume from ALSA mixer for bluealsa
-	char output[256];
-	int vol = 100; // Default to 100%
-
-	// Try bluealsa-aplay volume or amixer
-	if (bt_run_cmd("amixer -D bluealsa get 'A2DP' 2>/dev/null | grep -o '[0-9]*%' | head -1 | tr -d '%'", output, sizeof(output)) == 0) {
-		int parsed_vol;
-		if (sscanf(output, "%d", &parsed_vol) == 1) {
-			vol = parsed_vol;
-		}
-	}
-
-	btlog("BT volume: %d\n", vol);
-	return vol;
-}
-
-void PLAT_bluetoothSetVolume(int vol) {
-	if (vol > 100)
-		vol = 100;
-	if (vol < 0)
-		vol = 0;
-
-	char cmd[256];
-	// Try to set bluealsa volume
-	snprintf(cmd, sizeof(cmd), "amixer -D bluealsa set 'A2DP' %d%% 2>/dev/null", vol);
-	system(cmd);
-
-	btlog("Set BT volume: %d\n", vol);
-}
-
 // bt_device_watcher.c
 
 #include <sys/inotify.h>
@@ -847,8 +784,8 @@ static int inotify_fd = -1;
 static int dir_watch_fd = -1;
 static int file_watch_fd = -1;
 static volatile int running = 0;
-// PLAT_audioDeviceWatchUnregister writes here to wake the thread out of poll:
-// it slept 1 s between reads, and every app's exit waited for it (~0.5 s avg)
+// PLAT_audioDeviceWatchUnregister writes here to wake the thread out of poll,
+// so an app's exit doesn't wait for it
 static int wake_pipe[2] = {-1, -1};
 static void (*callback_fn)(void) = NULL;
 static char watched_dir[MAX_PATH];
@@ -879,7 +816,6 @@ static void remove_file_watch() {
 static void* watcher_thread_func(void* arg) {
 	char buffer[EVENT_BUF_LEN] __attribute__((aligned(__alignof__(struct inotify_event))));
 
-	// At start try to watch file if exists
 	add_file_watch();
 
 	while (running) {

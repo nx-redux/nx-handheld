@@ -27,7 +27,6 @@ typedef struct {
 
 /**
  * Synchronous authentication (blocks until complete).
- * Useful for simpler contexts where async isn't needed.
  * 
  * @param username RetroAchievements username
  * @param password RetroAchievements password

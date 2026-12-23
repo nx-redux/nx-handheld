@@ -1,8 +1,8 @@
 #include "menu_transition.h"
 #include "ui_ease.h"
 
-bool MenuTransition_exitBegin(MenuTransitionExit* x, uint32_t now, bool picture, bool animations) {
-	x->active = picture && animations;
+bool MenuTransition_exitBegin(MenuTransitionExit* x, uint32_t now, bool animations) {
+	x->active = animations;
 	x->start = now;
 	return x->active;
 }

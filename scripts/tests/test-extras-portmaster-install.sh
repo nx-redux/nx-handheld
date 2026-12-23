@@ -226,7 +226,7 @@ cmp -s "$TOOLS_PAK/launch.sh" "$ENTRY/pak/launch.sh" \
   && pass "Ports Roms folder created" || fail "Ports Roms folder missing"
 [ ! -e "$CACHE" ] \
   && pass "emu list cache invalidated" || fail "emu list cache survived"
-# extras.elf writes the version record from the catalog version (#108).
+# extras.elf writes the version record from the catalog version.
 [ ! -e "$VER" ] \
   && pass "version record left to extras.elf" || fail "install.sh wrote the version record: '$(cat "$VER" 2>/dev/null)'"
 grep -q '@90 ' "$TMP/log1.txt" \

@@ -2,8 +2,9 @@
  * NX Redux Netplay Helper Module
  *
  * What minarch needs beside the pre-launch wizard, which owns netplay setup
- * (workspace/all/netplay-wizard/): core link-support detection, session-active checks, quit-time cleanup, and the async hotspot
- * teardown the engine backends (netplay.c / gbalink.c / gblink.c) call on quit.
+ * (workspace/all/netplay-wizard/): core link-support detection, session-active
+ * checks, quit-time cleanup, and the async hotspot teardown the engine backends
+ * (netplay.c / gbalink.c / gblink.c) call on quit.
  */
 
 #ifndef NETPLAY_HELPER_H

@@ -32,8 +32,7 @@
 #include <rcheevos/rc_client.h>
 #include <SDL2/SDL_image.h>
 
-// Achievement menu state (stored so on_confirm handler can access achievement data)
-static const rc_client_achievement_list_t* ach_menu_list = NULL;
+// Achievement rows, for the detail view to walk
 static const rc_client_achievement_t** ach_menu_achievements = NULL; // Flattened array for index lookup
 static int ach_menu_count = 0;
 static bool ach_filter_locked_only = false; // Y button toggle: show all or locked only
@@ -52,7 +51,6 @@ enum {
 
 #define MENU_MAX_DISCS 64 // floppy sets run past 10 disks
 
-// TODO: I don't love how overloaded this has become
 static struct {
 	SDL_Surface* bitmap;
 	char* items[MENU_ITEM_COUNT];
@@ -342,7 +340,18 @@ static void ach_sort_achievements(AchSortEntry* entries, int count) {
 	}
 }
 
-static int OptionAchievements_showDetail(MenuList* list, int i) {
+// One line of the detail view's small print, centred at y; returns the y of the next line.
+static int blitTinyCentered(SDL_Surface* dst, const char* text, int y) {
+	SDL_Surface* line = GFX_renderText(font.tiny, text, COLOR_LIGHT_TEXT);
+	if (!line)
+		return y;
+	SDL_BlitSurface(line, NULL, dst, &(SDL_Rect){(dst->w / 2) - line->w / 2, y});
+	y += line->h + SCALE1(2);
+	SDL_FreeSurface(line);
+	return y;
+}
+
+static int OptionAchievements_showDetail(int i) {
 	if (!ach_menu_achievements || i < 0 || i >= ach_menu_count) {
 		return MENU_CALLBACK_NOP;
 	}
@@ -432,45 +441,25 @@ static int OptionAchievements_showDetail(MenuList* list, int i) {
 			} else {
 				snprintf(points_str, sizeof(points_str), "%u points", ach->points);
 			}
-			SDL_Surface* points_text = GFX_renderText(font.tiny, points_str, COLOR_LIGHT_TEXT);
-			if (points_text) {
-				SDL_BlitSurface(points_text, NULL, detail_canvas, &(SDL_Rect){center_x - points_text->w / 2, content_y});
-				content_y += points_text->h + SCALE1(2);
-				SDL_FreeSurface(points_text);
-			}
+			content_y = blitTinyCentered(detail_canvas, points_str, content_y);
 
 			// Unlock time or progress (smaller font, gray)
 			if (ach->unlocked && ach->unlock_time > 0) {
 				struct tm* tm_info = localtime(&ach->unlock_time);
 				char time_buf[64];
 				strftime(time_buf, sizeof(time_buf), "Unlocked %B %d %Y, %I:%M%p", tm_info);
-				SDL_Surface* time_text = GFX_renderText(font.tiny, time_buf, COLOR_LIGHT_TEXT);
-				if (time_text) {
-					SDL_BlitSurface(time_text, NULL, detail_canvas, &(SDL_Rect){center_x - time_text->w / 2, content_y});
-					content_y += time_text->h + SCALE1(2);
-					SDL_FreeSurface(time_text);
-				}
+				content_y = blitTinyCentered(detail_canvas, time_buf, content_y);
 			} else if (ach->measured_progress[0]) {
 				char progress_buf[64];
 				snprintf(progress_buf, sizeof(progress_buf), "Progress: %s", ach->measured_progress);
-				SDL_Surface* progress_text = GFX_renderText(font.tiny, progress_buf, COLOR_LIGHT_TEXT);
-				if (progress_text) {
-					SDL_BlitSurface(progress_text, NULL, detail_canvas, &(SDL_Rect){center_x - progress_text->w / 2, content_y});
-					content_y += progress_text->h + SCALE1(2);
-					SDL_FreeSurface(progress_text);
-				}
+				content_y = blitTinyCentered(detail_canvas, progress_buf, content_y);
 			}
 
 			// Unlock rate/rarity (smaller font, gray)
 			if (ach->rarity > 0) {
 				char rarity_buf[32];
 				snprintf(rarity_buf, sizeof(rarity_buf), "%.2f%% unlock rate", ach->rarity);
-				SDL_Surface* rarity_text = GFX_renderText(font.tiny, rarity_buf, COLOR_LIGHT_TEXT);
-				if (rarity_text) {
-					SDL_BlitSurface(rarity_text, NULL, detail_canvas, &(SDL_Rect){center_x - rarity_text->w / 2, content_y});
-					content_y += rarity_text->h + SCALE1(2);
-					SDL_FreeSurface(rarity_text);
-				}
+				content_y = blitTinyCentered(detail_canvas, rarity_buf, content_y);
 			}
 
 			// Type tag
@@ -489,12 +478,7 @@ static int OptionAchievements_showDetail(MenuList* list, int i) {
 				break;
 			}
 			if (type_str) {
-				SDL_Surface* type_text = GFX_renderText(font.tiny, type_str, COLOR_LIGHT_TEXT);
-				if (type_text) {
-					SDL_BlitSurface(type_text, NULL, detail_canvas, &(SDL_Rect){center_x - type_text->w / 2, content_y});
-					content_y += type_text->h + SCALE1(2);
-					SDL_FreeSurface(type_text);
-				}
+				content_y = blitTinyCentered(detail_canvas, type_str, content_y);
 			}
 
 			// Muted status below other info with gap before title
@@ -552,35 +536,22 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 		return MENU_CALLBACK_NOP;
 	}
 
-	// Clean up any previous achievement list
-	if (ach_menu_list) {
-		RA_destroyAchievementList(ach_menu_list);
-		ach_menu_list = NULL;
-	}
-	if (ach_menu_achievements) {
-		free(ach_menu_achievements);
-		ach_menu_achievements = NULL;
-	}
-	ach_menu_count = 0;
-
-	// Create achievement list grouped by lock state
-	ach_menu_list = (const rc_client_achievement_list_t*)RA_createAchievementList(
+	const rc_client_achievement_list_t* ach_list = (const rc_client_achievement_list_t*)RA_createAchievementList(
 		RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
 
-	if (!ach_menu_list) {
+	if (!ach_list) {
 		Menu_message("Failed to load achievements", (char*[]){"B", "BACK", NULL});
 		return MENU_CALLBACK_NOP;
 	}
 
 	// Count total achievements across all buckets and build flattened array
 	int total_achievements = 0;
-	for (uint32_t b = 0; b < ach_menu_list->num_buckets; b++) {
-		total_achievements += ach_menu_list->buckets[b].num_achievements;
+	for (uint32_t b = 0; b < ach_list->num_buckets; b++) {
+		total_achievements += ach_list->buckets[b].num_achievements;
 	}
 
 	if (total_achievements == 0) {
-		RA_destroyAchievementList(ach_menu_list);
-		ach_menu_list = NULL;
+		RA_destroyAchievementList(ach_list);
 		// This can happen with unsupported game versions where pseudo-achievements
 		// are counted in the summary but not available in the achievement list
 		Menu_message("Achievement list not available", (char*[]){"B", "BACK", NULL});
@@ -596,17 +567,16 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 		free(all_achievements);
 		free(sort_entries);
 		free(filtered);
-		RA_destroyAchievementList(ach_menu_list);
-		ach_menu_list = NULL;
+		RA_destroyAchievementList(ach_list);
 		Menu_message("Failed to load achievements", (char*[]){"B", "BACK", NULL});
 		return MENU_CALLBACK_NOP;
 	}
 	int idx = 0;
 	uint32_t subset = 0;
-	for (uint32_t b = 0; b < ach_menu_list->num_buckets && idx < total_achievements; b++) {
-		const rc_client_achievement_bucket_t* bucket = &ach_menu_list->buckets[b];
+	for (uint32_t b = 0; b < ach_list->num_buckets && idx < total_achievements; b++) {
+		const rc_client_achievement_bucket_t* bucket = &ach_list->buckets[b];
 		// buckets come subset by subset (subset_id is 0 when the game has only one)
-		if (b > 0 && bucket->subset_id != ach_menu_list->buckets[b - 1].subset_id)
+		if (b > 0 && bucket->subset_id != ach_list->buckets[b - 1].subset_id)
 			subset++;
 		for (uint32_t a = 0; a < bucket->num_achievements && idx < total_achievements; a++) {
 			sort_entries[idx].ach = bucket->achievements[a];
@@ -661,8 +631,7 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 				// No achievements at all after filtering - exit menu
 				free(all_achievements);
 				free(filtered);
-				RA_destroyAchievementList(ach_menu_list);
-				ach_menu_list = NULL;
+				RA_destroyAchievementList(ach_list);
 				ach_menu_achievements = NULL;
 				ach_menu_count = 0;
 				Menu_message("No achievements found", (char*[]){"B", "BACK", NULL});
@@ -728,7 +697,7 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 			show_menu = 0;
 		} else if (PAD_justPressed(BTN_A)) {
 			// Show detail view (returns updated index after navigation)
-			selected = OptionAchievements_showDetail(NULL, selected);
+			selected = OptionAchievements_showDetail(selected);
 			// Adjust scroll position if needed
 			if (selected < start) {
 				start = selected;
@@ -798,11 +767,10 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 				SDL_Color text_color = COLOR_WHITE;
 
 				if (is_selected) {
-					// Gray pill background for full row width (like MENU_FIXED selected)
+					// the full-width pill; the text pill goes over it
 					GFX_blitPillLight(ASSET_BUTTON, screen, &(SDL_Rect){ox, oy + SCALE1(row * BUTTON_SIZE), mw, row_height});
 				}
 
-				// Draw ">" on the right side (always white)
 				int arrow_width = 0;
 				SDL_Surface* arrow = GFX_renderText(font.small, ">", COLOR_WHITE);
 				if (arrow) {
@@ -826,13 +794,11 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 				GFX_measureText(font.small, title, &title_width, NULL);
 
 				if (is_selected) {
-					// White pill for the text area with icon (like MENU_FIXED selected text pill)
 					int pill_width = pill_base + title_width;
 
 					GFX_blitPillDark(ASSET_BUTTON, screen, &(SDL_Rect){ox, oy + SCALE1(row * BUTTON_SIZE), pill_width, row_height});
 					text_color = uintToColour(THEME_COLOR5_255);
 
-					// Badge icon inside the white pill
 					SDL_Surface* badge = RA_Badges_get(RA_getGameId(), ach->badge_name, !ach->unlocked);
 					if (badge) {
 						SDL_Rect badge_src = {0, 0, badge->w, badge->h};
@@ -843,14 +809,12 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 						SDL_BlitScaled(badge, &badge_src, screen, &badge_dst);
 					}
 
-					// Title text
 					SDL_Surface* title_text = GFX_renderText(font.small, title, text_color);
 					if (title_text) {
 						SDL_BlitSurface(title_text, NULL, screen, &(SDL_Rect){ox + opt_pad + badge_display_size + SCALE1(6), oy + SCALE1((row * BUTTON_SIZE) + 1)});
 						SDL_FreeSurface(title_text);
 					}
 
-					// Mute indicator inside the pill
 					if (is_muted) {
 						SDL_Surface* mute_text = GFX_renderText(font.tiny, "[M]", text_color);
 						if (mute_text) {
@@ -859,9 +823,7 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 						}
 					}
 				} else {
-					// Unselected row - just badge + title + mute indicator, no pills
-
-					// Badge icon
+					// unselected: no pills
 					SDL_Surface* badge = RA_Badges_get(RA_getGameId(), ach->badge_name, !ach->unlocked);
 					if (badge) {
 						SDL_Rect badge_src = {0, 0, badge->w, badge->h};
@@ -872,14 +834,12 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 						SDL_BlitScaled(badge, &badge_src, screen, &badge_dst);
 					}
 
-					// Title text (theme color for unselected)
 					SDL_Surface* title_text = GFX_renderText(font.small, title, COLOR_WHITE);
 					if (title_text) {
 						SDL_BlitSurface(title_text, NULL, screen, &(SDL_Rect){ox + opt_pad + badge_display_size + SCALE1(6), oy + SCALE1((row * BUTTON_SIZE) + 1)});
 						SDL_FreeSurface(title_text);
 					}
 
-					// Mute indicator
 					if (is_muted) {
 						SDL_Surface* mute_text = GFX_renderText(font.tiny, "[M]", COLOR_WHITE);
 						if (mute_text) {
@@ -906,10 +866,7 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 	free(filtered); // This was assigned to ach_menu_achievements
 	ach_menu_achievements = NULL;
 	ach_menu_count = 0;
-	if (ach_menu_list) {
-		RA_destroyAchievementList(ach_menu_list);
-		ach_menu_list = NULL;
-	}
+	RA_destroyAchievementList(ach_list);
 
 	return MENU_CALLBACK_NOP;
 }
@@ -1217,9 +1174,7 @@ int Menu_options(MenuList* list) {
 			defer_menu = true;
 			list->on_confirm(list, selected);
 
-			selected += 1;
-			if (selected >= count)
-				selected = 0;
+			selected = (selected + 1) % count;
 			dirty = true;
 			await_input = false;
 		}
@@ -1297,11 +1252,8 @@ int Menu_options(MenuList* list) {
 			if (result == MENU_CALLBACK_EXIT)
 				show_options = 0;
 			else {
-				if (result == MENU_CALLBACK_NEXT_ITEM) {
-					selected += 1;
-					if (selected >= count)
-						selected = 0;
-				}
+				if (result == MENU_CALLBACK_NEXT_ITEM)
+					selected = (selected + 1) % count;
 				dirty = true;
 			}
 		} else if (PAD_justPressed(BTN_X) && item) {
@@ -1311,9 +1263,7 @@ int Menu_options(MenuList* list) {
 					item->on_change(list, selected);
 				else if (list->on_change)
 					list->on_change(list, selected);
-				selected += 1;
-				if (selected >= count)
-					selected = 0;
+				selected = (selected + 1) % count;
 				dirty = true;
 			} else if (m.info_cut && row && row->desc) { // the "?": the whole description
 				menu_help(&m, row);
@@ -1325,10 +1275,9 @@ int Menu_options(MenuList* list) {
 			PWR_update(&dirty, &show_settings, Menu_beforeSleep, Menu_afterSleep);
 
 		// defer_menu suppresses power handling while the just-bound button (and
-		// any held MENU modifier) is released. Clear it once input has settled
-		// — keying off BTN_MENU alone left it stuck on forever when the user
-		// bound a plain button without holding MENU, disabling sleep/power for
-		// the rest of the options session.
+		// any held MENU modifier) is released. Cleared once no button is down, not
+		// on BTN_MENU's release: a plain button is bound without MENU, and sleep and
+		// power would stay disabled for the rest of the options session.
 		if (defer_menu && !PAD_anyPressed())
 			defer_menu = false;
 
@@ -1396,14 +1345,9 @@ void Menu_initState(void) {
 	menu.save_exists = 0;
 	menu.preview_exists = 0;
 }
-void Menu_updateState(void) {
-	int last_slot = state_slot;
-	state_slot = menu.slot;
-
+static void Menu_updateState(void) {
 	char save_path[MAX_PATH];
-	State_getPath(save_path);
-
-	state_slot = last_slot;
+	State_getSlotPath(menu.slot, save_path);
 
 	// always sanitized/outer name, to keep main UI from having to inspect archives
 	snprintf(menu.bmp_path, sizeof(menu.bmp_path), "%s/%s.%d.bmp", menu.minui_dir, game.name, menu.slot);
@@ -1431,7 +1375,7 @@ static SDL_Surface* rawCaptureToSurface(unsigned char* pixels, int w, int h, Uin
 	SDL_FreeSurface(rawSurface);
 	return converted;
 }
-int save_screenshot_thread(void* data) {
+static int save_screenshot_thread(void* data) {
 	PWR_pinHelperThread(); // minarch_cpu_affinity=big -> SLOW set (no-op otherwise)
 	SaveImageArgs* args = (SaveImageArgs*)data;
 	SDL_Surface* converted = args->surface ? args->surface
@@ -1454,7 +1398,7 @@ int save_screenshot_thread(void* data) {
 	free(args);
 	return 0;
 }
-SDL_Thread* screenshotsavethread;
+static SDL_Thread* screenshotsavethread; // joined by Menu_waitScreenshotSave
 // Hands `pixels` or `surface` (ownership passes here) to the PNG-save worker
 // after any previous save finishes. Without memory for the hand-off the image
 // is dropped; without a thread it is saved inline.
@@ -1553,10 +1497,6 @@ static bool Menu_canAutosaveQuit(void) {
 		return false;
 	return core.serialize_size && core.serialize_size(); // core cannot save states otherwise
 }
-// Quit with A auto-saves to the hidden auto-resume slot with a switcher
-// screenshot and repoints the .minui slot file at it, so RESUME always returns
-// to the exact quit moment (parity with DC.pak's quit behavior). Without this,
-// a bare quit leaves the switcher pointing at a stale (or no) state.
 // Quitting from the menu: the screen as shown stays up while minarch exits
 // and nextui starts on it (HELD_FRAME_PATH), instead of a fade to black. A BMP:
 // encoding the PNG took ~0.3 s.
@@ -1572,6 +1512,10 @@ static void Menu_holdScreenForQuit(void) {
 		putFile(HELD_FRAME_PATH, HELD_FRAME_BMP);
 	SDL_FreeSurface(shown);
 }
+// Quit with A auto-saves to the hidden auto-resume slot with a switcher
+// screenshot and repoints the .minui slot file at it, so RESUME always returns
+// to the exact quit moment; a bare quit would leave the switcher pointing at a
+// stale (or no) state.
 static void Menu_autosaveQuit(void) {
 	if (!Menu_canAutosaveQuit())
 		return;
@@ -1847,7 +1791,7 @@ void Menu_loop(void) {
 	bool background_drawn = false; // menu.bitmap (the same for the whole menu) is on layer 1, untouched since
 	unsigned background_serial = 0;
 
-	//set vid.blit to null for menu drawing no need for blitrender drawing
+	// the menu is drawn without the game's shaders
 	GFX_clearShaders();
 	if (Multiplayer_isActive()) {
 		// The GBA link peer was paused before we got here (minarch.c) and is
@@ -1979,7 +1923,7 @@ void Menu_loop(void) {
 				Menu_autosaveQuit();
 				Netplay_quitAll();
 				show_menu = 0;
-				quit = 1; // TODO: tmp?
+				quit = 1;
 				break;
 			}
 			if (!show_menu)
@@ -2046,7 +1990,7 @@ void Menu_loop(void) {
 
 			// slot preview
 			if (selected == ITEM_SAVE || selected == ITEM_LOAD) {
-#define WINDOW_RADIUS 4 // TODO: this logic belongs in blitRect?
+#define WINDOW_RADIUS 4
 #define PAGINATION_HEIGHT 6
 				// unscaled
 				int hw = DEVICE_WIDTH / 2;
@@ -2148,7 +2092,7 @@ void Menu_loop(void) {
 		if (!HAS_POWER_BUTTON)
 			PWR_disableSleep();
 	} else if (exists(NOUI_PATH))
-		PWR_powerOff(0); // TODO: won't work with threaded core, only check this once per launch
+		PWR_powerOff(0);
 
 	PWR_disableAutosleep();
 }

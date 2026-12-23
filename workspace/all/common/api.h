@@ -47,10 +47,6 @@ typedef enum {
 #define SCREEN_FPS 60.0
 #endif
 
-#define SHADERS_FOLDER SDCARD_PATH "/Shaders"
-#define SYSSHADERS_FOLDER SYSTEM_PATH "/shaders"
-#define OVERLAYS_FOLDER SDCARD_PATH "/Overlays"
-
 ///////////////////////////////
 
 extern uint32_t RGB_WHITE;
@@ -95,8 +91,6 @@ typedef struct {
 
 extern PerfProfile perf;
 
-// TODO: do we need that many free externs? This should move
-// to a structure or something.
 extern int currentshaderpass;
 extern int currentshadersrcw;
 extern int currentshadersrch;
@@ -118,7 +112,6 @@ enum {
 	ASSET_DARK_GRAY_RECT,
 	ASSET_OPTION_RECT,
 	ASSET_BUTTON_RECT,
-	ASSET_PAGE_BG,
 	ASSET_STATE_BG,
 	ASSET_PAGE,
 	ASSET_BAR,
@@ -158,12 +151,7 @@ enum {
 	ASSET_LOCK,
 	ASSET_SCREENSHOT,
 	ASSET_RECORD,
-	ASSET_SETTINGS,
-	ASSET_STORE,
 	ASSET_GAMEPAD,
-	ASSET_POWEROFF,
-	ASSET_RESTART,
-	ASSET_SUSPEND,
 
 	ASSET_COUNT,
 };
@@ -200,7 +188,6 @@ enum {
 	EFFECT_NONE,
 	EFFECT_LINE,
 	EFFECT_GRID,
-	EFFECT_COUNT,
 };
 
 typedef struct GFX_Renderer {
@@ -209,7 +196,6 @@ typedef struct GFX_Renderer {
 	double aspect; // 0 for integer, -1 for fullscreen, otherwise aspect ratio, used for SDL2 accelerated scaling
 	int scale;
 
-	// TODO: document this better
 	int true_w;
 	int true_h;
 
@@ -219,7 +205,6 @@ typedef struct GFX_Renderer {
 	int src_h;
 	int src_p;
 
-	// TODO: I think this is overscaled
 	int dst_x;
 	int dst_y;
 	int dst_w;
@@ -282,24 +267,23 @@ SDL_Surface* GFX_init(int mode);
 // itself for MODE_MAIN and is a no-op if a boost is already active.
 void GFX_startStartupBoost(int mode);
 void GFX_endStartupBoost(void);
-SDL_Surface* GFX_getScreen(void);								   // current screen surface (owned by GFX; do not free)
-void GFX_setScreen(SDL_Surface* s);								   // refresh the cached screen after an external display re-init
-#define GFX_resize PLAT_resizeVideo								   // (int w, int h, int pitch);
-#define GFX_setSharpness PLAT_setSharpness						   // (int sharpness)
-#define GFX_setEffectColor PLAT_setEffectColor					   // (int color)
-#define GFX_setEffect PLAT_setEffect							   // (int effect)
-#define GFX_setOverlay PLAT_setOverlay							   // (int effect)
-#define GFX_setOffsetX PLAT_setOffsetX							   // (int effect)
-#define GFX_setOffsetY PLAT_setOffsetY							   // (int effect)
-#define GFX_drawOnLayer PLAT_drawOnLayer						   //(SDL_Surface *inputSurface,int x, int y)
-#define GFX_clearLayers PLAT_clearLayers						   //(SDL_Surface *inputSurface,int x, int y)
-#define GFX_captureRendererToSurface PLAT_captureRendererToSurface //(void)
-#define GFX_animateSurface PLAT_animateSurface					   //(SDL_Surface *inputSurface,int x, int y)
-#define GFX_animateSurfaceOpacity PLAT_animateSurfaceOpacity	   //(SDL_Surface *inputSurface,int x, int y)
+SDL_Surface* GFX_getScreen(void);			   // current screen surface (owned by GFX; do not free)
+void GFX_setScreen(SDL_Surface* s);			   // refresh the cached screen after an external display re-init
+#define GFX_resize PLAT_resizeVideo			   // (int w, int h, int pitch);
+#define GFX_setSharpness PLAT_setSharpness	   // (int sharpness)
+#define GFX_setEffectColor PLAT_setEffectColor // (int color)
+#define GFX_setEffect PLAT_setEffect		   // (int effect)
+#define GFX_setOverlay PLAT_setOverlay
+#define GFX_setOffsetX PLAT_setOffsetX
+#define GFX_setOffsetY PLAT_setOffsetY
+#define GFX_drawOnLayer PLAT_drawOnLayer
+#define GFX_clearLayers PLAT_clearLayers
+#define GFX_captureRendererToSurface PLAT_captureRendererToSurface
+#define GFX_animateSurface PLAT_animateSurface
+#define GFX_animateSurfaceOpacity PLAT_animateSurfaceOpacity
 #define GFX_animateSlidePages PLAT_animateSlidePages
-#define GFX_textShouldScroll PLAT_textShouldScroll			 // (TTF_Font* font, const char* in_name,int max_width, SDL_mutex* fontMutex);
-#define GFX_resetScrollText PLAT_resetScrollText			 // (void);
-#define GFX_scrollTextTexture PLAT_scrollTextTexture		 // (TTF_Font* font, const char* in_name,int x, int y, int w, int h, SDL_Color color, float transparency, bool rtl, SDL_mutex* fontMutex, const SDL_Rect* clip, bool clear_ground);
+#define GFX_resetScrollText PLAT_resetScrollText // (void);
+#define GFX_scrollTextTexture PLAT_scrollTextTexture
 #define GFX_flipHidden PLAT_flipHidden						 //(void)
 #define GFX_GL_screenCapture PLAT_GL_screenCapture			 //(void)
 #define GFX_GL_screenCaptureClean PLAT_GL_screenCaptureClean //(void)
@@ -316,7 +300,7 @@ void PLAT_flipHidden();
 void GFX_flip_fixed_rate(SDL_Surface* screen, double target_fps);				// if target_fps is 0, then use the native screen FPS
 void GFX_flip_scheduled(SDL_Surface* screen, double slot_s, double target_fps); // present one slot after the previous; a 1/fps slot is fixed rate
 void GFX_sync(void);															// call this to maintain 60fps when not calling GFX_flip() this frame
-void GFX_delay(void);															// gfx_sync() is only for everywhere where there is no audio buffer to rely on for delaying, stupid so doing gfx_delay() for like waiting for input loop in binding menu. Need to remove gfx_sync() everwhere eventually
+void GFX_delay(void);															// plain frame-length wait, for a loop that only waits for input (the binding menu)
 void GFX_quit(void);
 
 enum {
@@ -345,8 +329,7 @@ const char* GFX_getSystemFontPath(void);
 // new font. It must GFX_forgetFontText each font it closes.
 void GFX_setFontReloadHook(void (*hook)(void));
 
-// Arabic-aware text primitives (drop-in replacements). Non-Arabic input takes
-// the identical legacy path; Arabic is shaped + BiDi-reordered and drawn with
+// Arabic-aware text primitives (drop-in replacements for the TTF_ calls). Arabic is shaped + BiDi-reordered and drawn with
 // the Arabic font. GFX_renderText returns a NEW surface (caller frees), like
 // TTF_RenderUTF8_Blended. See text_shape.h.
 SDL_Surface* GFX_renderText(TTF_Font* primary, const char* utf8, SDL_Color color);
@@ -365,7 +348,6 @@ unsigned GFX_flipCount(void);
 // A pill (as GFX_blitPillColor draws it) added as GPU sprites over the screen instead, clipped to `clip` (NULL: none).
 // False when it couldn't be (draw it the software way).
 bool GFX_pillSprites(int asset, const SDL_Rect* rect, uint32_t asset_color, const SDL_Rect* clip);
-int PLAT_textShouldScroll(TTF_Font* font, const char* in_name, int max_width, SDL_mutex* fontMutex);
 void PLAT_resetScrollText(void);
 // Drop the marquee's strip when it was drawn with font (NULL: any): it keys on the pointer, like the text cache
 void PLAT_forgetScrollText(TTF_Font* font);
@@ -373,11 +355,11 @@ int GFX_wrapText(TTF_Font* font, char* str, int max_width, int max_lines);
 int GFX_blitWrappedText(TTF_Font* font, const char* text, int max_width, int max_lines, SDL_Color color, SDL_Surface* surface, int y); // returns new y position
 
 #define GFX_blitRenderer PLAT_blitRenderer // void:(GFX_Renderer* renderer)
-#define GFX_setShaders PLAT_setShaders	   // void:(GFX_Renderer* renderer)
-#define GFX_resetShaders PLAT_resetShaders // void:(GFX_Renderer* renderer)
-#define GFX_clearShaders PLAT_clearShaders // void:(GFX_Renderer* renderer)
-#define GFX_updateShader PLAT_updateShader // void:(GFX_Renderer* renderer)
-#define GFX_initShaders PLAT_initShaders   // void:(GFX_Renderer* renderer)
+#define GFX_setShaders PLAT_setShaders
+#define GFX_resetShaders PLAT_resetShaders
+#define GFX_clearShaders PLAT_clearShaders
+#define GFX_updateShader PLAT_updateShader
+#define GFX_initShaders PLAT_initShaders
 
 
 // calls the appropriate scale function based on the enum value.
@@ -449,12 +431,6 @@ typedef struct {
 	SND_Frame* frames; // owned by resample_audio() and reused: valid until its next call
 	int frame_count;
 } ResampledFrames;
-
-// Returns the name of a non-internal audio device (USB DAC) if one is present, or NULL for default.
-// The returned pointer is only valid until the next SDL audio call.
-
-// Returns the name of the internal speaker audio device (audiocodec), or NULL if not found.
-// Use this instead of NULL when opening SDL audio to bypass stale ALSA config cache.
 
 void SND_init(double sample_rate, double frame_rate);
 size_t SND_batchSamples(const SND_Frame* frames, size_t frame_count);
@@ -556,7 +532,6 @@ void VIB_init(void);
 void VIB_quit(void);
 void VIB_setStrength(int strength);
 int VIB_getStrength(void);
-int VIB_scaleStrength(int strength);
 void VIB_singlePulse(int strength, int duration_ms);
 void VIB_startPulse(int strength, int duration_ms);
 void VIB_triplePulse(int strength, int duration_ms, int gap_ms);
@@ -564,7 +539,7 @@ void VIB_previewStrength(void); // feedback pulse for the "Vibration strength" s
 
 ///////////////////////////////
 
-#define BRIGHTNESS_BUTTON_LABEL "+ -" // ew
+#define BRIGHTNESS_BUTTON_LABEL "+ -"
 
 typedef void (*PWR_callback_t)();
 void PWR_init(void);
@@ -666,8 +641,7 @@ enum {
 // minarch's helpers and the GPU driver's threads. tg5050: FAST = the online
 // big cores (cpu4-7), SLOW = cpu0-1. tg5040 (one cluster): FAST = cpu3 alone,
 // SLOW = cpu0-2 — isolation rather than a cluster split.
-// Unlike PLAT_pinToCores (legacy, untouched, tg5050-only) these exist on both
-// devices, so "none" stays exactly today's behaviour.
+// Unlike PLAT_pinToCores (tg5050 only) these exist on both devices.
 enum {
 	CPU_SET_FAST,
 	CPU_SET_SLOW,
@@ -678,7 +652,6 @@ enum {
 void PLAT_initPlatform(void); // *actual* platform-specific init
 
 FILE* PLAT_OpenSettings(const char* filename);
-FILE* PLAT_WriteSettings(const char* filename);
 void PLAT_initInput(void);
 void PLAT_updateInput(const SDL_Event* event);
 void PLAT_quitInput(void);
@@ -845,7 +818,6 @@ void PLAT_initNotificationTexture(void);
 ShaderParam* PLAT_getShaderPragmas(int i);
 
 #define PWR_LOW_CHARGE 10
-void PLAT_getBatteryStatus(int* is_charging, int* charge);	   // 0,1 and 0,10,20,40,60,80,100
 void PLAT_getBatteryStatusFine(int* is_charging, int* charge); // 0,1 and 0-100
 int PLAT_isUSBConnected(void);								   // 1 while configured as a USB gadget by a host
 void PLAT_enableBacklight(int enable);
@@ -965,7 +937,7 @@ typedef enum {
 	SECURITY_WPA_PSK,
 	SECURITY_WPA2_PSK,
 	SECURITY_WEP,
-	SECURITY_UNSUPPORTED, // pull requests welcome, I dont think we need to deal with EAP
+	SECURITY_UNSUPPORTED, // EAP, WPA3-only, ...
 } WifiSecurityType;
 
 struct WIFI_network {
@@ -1042,9 +1014,8 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 void PLAT_wifiSelectOnly(const char* ssid);
 // disconnect from any active network
 void PLAT_wifiDisconnect();
-// enable wifi diagnostic logging
-bool PLAT_wifiDiagnosticsEnabled();
 // returns true if diagnostic logging is enabled
+bool PLAT_wifiDiagnosticsEnabled();
 void PLAT_wifiDiagnosticsEnable(bool on);
 
 #define WIFI_init PLAT_wifiInit
@@ -1096,13 +1067,11 @@ bool PLAT_hasBluetooth();
 // \sa PLAT_bluetoothEnable
 bool PLAT_bluetoothEnabled();
 void PLAT_bluetoothEnable(bool on);
-// enable bt diagnostic logging
-bool PLAT_bluetoothDiagnosticsEnabled();
 // returns true if diagnostic logging is enabled
+bool PLAT_bluetoothDiagnosticsEnabled();
 void PLAT_bluetoothDiagnosticsEnable(bool on);
 // enables or disabled bt discovery.
 void PLAT_bluetoothDiscovery(int on);
-bool PLAT_bluetoothDiscovering();
 // returns the devices found, paired ones included
 int PLAT_bluetoothScan(struct BT_device* devices, int max);
 // returns the list of paired devices, -1 when it couldn't be read
@@ -1117,17 +1086,6 @@ void PLAT_bluetoothConnect(char* addr);
 void PLAT_bluetoothDisconnect(char* addr);
 // returns true if connected to at least one sink
 bool PLAT_bluetoothConnected();
-// init audio stream
-void PLAT_bluetoothStreamInit(int ch, int samplerate);
-// start audio stream
-void PLAT_bluetoothStreamBegin(int buffersize);
-// stop audio stream
-void PLAT_bluetoothStreamEnd();
-// deinit audio stream
-void PLAT_bluetoothStreamQuit();
-// volume getter/setter
-int PLAT_bluetoothVolume();
-void PLAT_bluetoothSetVolume(int vol);
 
 #define BT_init PLAT_bluetoothInit
 #define BT_quit PLAT_bluetoothDeinit
@@ -1137,7 +1095,6 @@ void PLAT_bluetoothSetVolume(int vol);
 #define BT_diagnosticsEnabled PLAT_bluetoothDiagnosticsEnabled
 #define BT_diagnosticsEnable PLAT_bluetoothDiagnosticsEnable
 #define BT_discovery PLAT_bluetoothDiscovery
-#define BT_discovering PLAT_bluetoothDiscovering
 #define BT_availableDevices PLAT_bluetoothScan
 #define BT_pairedDevices PLAT_bluetoothPaired
 #define BT_pair PLAT_bluetoothPair
@@ -1145,7 +1102,5 @@ void PLAT_bluetoothSetVolume(int vol);
 #define BT_connect PLAT_bluetoothConnect
 #define BT_disconnect PLAT_bluetoothDisconnect
 #define BT_isConnected PLAT_bluetoothConnected
-#define BT_getVolume PLAT_bluetoothVolume
-#define BT_setVolume PLAT_bluetoothSetVolume
 
 #endif

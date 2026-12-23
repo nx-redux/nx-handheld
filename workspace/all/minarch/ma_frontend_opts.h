@@ -1,28 +1,18 @@
 #pragma once
 
 #include "sdl.h"
+#include "minarch.h" // MENU_CALLBACK_*
 
 // -----------------------------------------------------------------------
 // Menu type system
 // -----------------------------------------------------------------------
 
-// Guarded like MENU_CALLBACK_CODES_DEFINED below: ma_menu.h forward-declares
-// the same typedef, and C99 forbids repeating a typedef.
+// Guarded: ma_menu.h forward-declares the same typedef, and C99 forbids repeating a typedef.
 #ifndef MENULIST_TYPEDEF_DEFINED
 #define MENULIST_TYPEDEF_DEFINED
 typedef struct MenuList MenuList;
 #endif
 typedef struct MenuItem MenuItem;
-// MENU_CALLBACK_* codes come from minarch.h (guarded there so the netplay
-// module sees the same values without pulling in this file's statics).
-#ifndef MENU_CALLBACK_CODES_DEFINED
-#define MENU_CALLBACK_CODES_DEFINED
-enum {
-	MENU_CALLBACK_NOP,
-	MENU_CALLBACK_EXIT,
-	MENU_CALLBACK_NEXT_ITEM,
-};
-#endif
 typedef int (*MenuList_callback_t)(MenuList* list, int i);
 struct MenuItem {
 	char* name;

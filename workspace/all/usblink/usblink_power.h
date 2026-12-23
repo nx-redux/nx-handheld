@@ -71,9 +71,8 @@ int usblink_cc_sink_value(int orig);
 bool usblink_cc_hold_sink(void);
 // While held: re-apply after the driver reset it, and log the attach state.
 void usblink_cc_check(void);
-// Put the original mode back. No-op when not held.
-void usblink_cc_restore(void);
-// Async-signal-safe restore for the shutdown path.
+// Put the original mode back in the shutdown path (async-signal-safe). No-op
+// when not held.
 void usblink_cc_restore_signal_safe(void);
 // `usblink stop` after a SIGKILLed daemon: restore from USBLINK_CC_SAVE.
 void usblink_cc_restore_saved(void);

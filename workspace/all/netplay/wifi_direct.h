@@ -1,6 +1,6 @@
 /*
- * WiFi Direct - wpa_cli based WiFi operations for netplay
- * Uses wpa_cli directly, bypassing wifi_daemon for more reliable operation
+ * WiFi Direct - WiFi operations for netplay: client calls go through the
+ * platform WiFi stack (WIFI_* in api.h), the hotspot is run here
  */
 
 #ifndef WIFI_DIRECT_H
@@ -12,11 +12,6 @@
 
 // Maximum SSID length
 #define WIFI_DIRECT_SSID_MAX 33
-
-// Unified SSID prefix for all link hotspots (shared with minarch via network_common.h)
-#ifndef LINK_HOTSPOT_SSID_PREFIX
-#define LINK_HOTSPOT_SSID_PREFIX "NXRedux-"
-#endif
 
 // Hotspot configuration
 #define WIFI_DIRECT_HOTSPOT_IP "10.0.0.1"
@@ -46,10 +41,10 @@ int WIFI_direct_scanNetworks(WIFI_direct_network_t* networks, int max_count);
 // Returns 0 on success with SSID in ssid_out, -1 if not connected
 int WIFI_direct_getCurrentSSID(char* ssid_out, size_t ssid_size);
 
-// Check if WiFi is connected using wpa_cli
+// Check if WiFi is connected
 bool WIFI_direct_isConnected(void);
 
-// Connect to a WiFi network using wpa_cli
+// Connect to a WiFi network
 // pass can be NULL for open networks
 // Returns 0 on success, -1 on failure
 int WIFI_direct_connect(const char* ssid, const char* pass);

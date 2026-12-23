@@ -37,7 +37,7 @@ static inline int RA_Auth_findJsonBool(const char* json, const char* key) {
 	return -1;
 }
 
-// Parse a login2 response into *response (zeroed by the caller): success needs a Token; a "Success":false
+// Parse a login response into *response (zeroed by the caller): success needs a Token; a "Success":false
 // carries the server's Error (or "Invalid credentials"); anything else is a parse error.
 static inline void RA_Auth_parseLogin(const char* json, RA_AuthResponse* response) {
 	if (!json || !response)

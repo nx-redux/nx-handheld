@@ -22,8 +22,7 @@ static CuratedTVCountry curated_countries[MAX_CURATED_COUNTRIES];
 static int curated_country_count = 0;
 
 // Sized per country by M3U_parseFile (some countries carry well over 1000
-// channels -- a fixed cap here previously truncated the list silently, e.g.
-// alphabetically stopping partway through the US list).
+// channels: a fixed cap would cut the list silently).
 static CuratedTVChannel* curated_channels = NULL;
 static int curated_channel_count = 0;
 static char loaded_country_code[8] = ""; // which country curated_channels holds

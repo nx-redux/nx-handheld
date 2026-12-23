@@ -6,8 +6,8 @@
 #include <stdint.h>
 
 // A failed badge download is tried again after this long, this many times in
-// all per game load: one network blip no longer leaves it blank until the
-// next game, and a badge the server never serves stops costing requests.
+// all per game load: one network blip doesn't leave it blank until the next
+// game, and a badge the server never serves stops costing requests.
 #define RA_BADGE_RETRY_MS 30000
 #define RA_BADGE_MAX_ATTEMPTS 3
 

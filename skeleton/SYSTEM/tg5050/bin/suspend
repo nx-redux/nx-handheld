@@ -3,9 +3,6 @@ set -uo pipefail
 set +e
 exec 0<&-
 
-# logfile="/mnt/SDCARD/.userdata/tg5050/logs/suspend_$(date +%Y%m%d_%H%M%S).log"
-# exec >> "$logfile" 2>&1
-
 wifid_running=
 bluetoothd_running=
 bluetooth_setting=
@@ -27,8 +24,8 @@ before() {
 		# On tg5050 bluetoothd is always alive (so bluetoothctl never hangs), so
 		# its presence says nothing about whether the user has Bluetooth on.
 		# Remember the setting now: after() restarts the whole stack, and
-		# bt_init.sh start always powers the adapter on, which used to turn
-		# Bluetooth back on after every sleep for users who had it off.
+		# bt_init.sh start always powers the adapter on, which would turn
+		# Bluetooth back on after every sleep for users who have it off.
 		bluetooth_setting=$(sed -n 's/^bluetooth=\([01]\).*/\1/p' "$settings_file" 2>/dev/null)
 		>&2 echo "Stopping bluetoothd..."
 		/etc/bluetooth/bt_init.sh stop || true
@@ -63,10 +60,6 @@ after() {
 			bluetoothctl power off >/dev/null 2>&1 || true
 		fi
 	fi
-
-	# >&2 echo "Restoring mixer state..."
-	# alsactl --file "$asound_state_dir/asound.state.post" store || true
-	# alsactl --file "$asound_state_dir/asound.state.pre" restore || true
 }
 
 before

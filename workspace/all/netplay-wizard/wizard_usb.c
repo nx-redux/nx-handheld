@@ -58,12 +58,8 @@ static void wiz_usb_render(const char* status, bool cancelable) {
 	GFX_flip(wiz_screen);
 }
 
-// Terminal message, drawn the way wizard.c's show_message() draws its own.
 static void wiz_usb_fail(const char* message, int hold_ms) {
-	GFX_clear(wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
-	GFX_flip(wiz_screen);
-	SDL_Delay(hold_ms);
+	UI_showMessage(wiz_screen, message, hold_ms);
 	wiz_usb_link_stop();
 }
 

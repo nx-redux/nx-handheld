@@ -1146,12 +1146,6 @@ pid_t desktop_spawn_scraper_worker(int stdin_fd, int stdout_fd) {
 }
 
 int desktop_execv(const char* path, char* const argv[]) {
-	// AutoArt background worker fallback if invoked via execv.
-	if (hasSuffix(path, "/Artwork Manager.pak/scraper.elf") && argv && argv[1] && strcmp(argv[1], "--worker") == 0 &&
-		cached_scraper_bin[0]) {
-		char* wargv[] = {cached_scraper_bin, "--worker", NULL};
-		execv(cached_scraper_bin, wargv);
-	}
 	exec_skipped(path, argv);
 	_exit(127);
 }
@@ -1194,10 +1188,9 @@ int desktop_posix_spawn(void* pid, const char* path, const void* file_actions, c
 	return EPERM;
 }
 
-// launcher.c's runCommandAsync calls execvp in a forked grandchild to start a device
-// script (eg. the Artwork Manager's fetchart.sh; nobody waits for it), the Settings
-// updater's run_command to run 7zzs: Artwork Manager's fetchart.sh is redirected to
-// the native desktop tools/scraper binary; everything else is skipped (exit 127).
+// Callers: launcher.c's runCommandAsync, in a forked grandchild nobody waits for (device
+// scripts), and the Settings updater's run_command (7zzs). Only the Artwork Manager's
+// fetchart.sh runs, as the native tools/scraper.
 int desktop_execvp(const char* file, char* const argv[]) {
 	if (hasSuffix(file, "/Artwork Manager.pak/fetchart.sh") && argv && argv[1] && argv[2] && argv[3] && argv[4] &&
 		cached_scraper_bin[0]) {

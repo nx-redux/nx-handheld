@@ -153,7 +153,7 @@ log_since "$since" | grep -qE "wrong key" && ok "backend reported wrong key" || 
 [ -z "$(profile_id)" ] && ok "no profile left in wpa_supplicant" || fail "rejected password persisted as profile id $(profile_id) flags $(profile_flags)"
 [ "$(conf_has_ssid)" = "0" ] && ok "config file untouched" || fail "rejected password saved to $CONF"
 
-[ "$FAIL" -eq 0 ] || { echo "== T1 failed; skipping T1b/T2 (UI position depends on the fix). $PASS passed, $FAIL failed"; exit 1; }
+[ "$FAIL" -eq 0 ] || { echo "== T1 failed; skipping T1b/T2 (they start from its error dialog). $PASS passed, $FAIL failed"; exit 1; }
 
 echo "== T1b: retry from the error dialog reopens the keyboard"
 press a; sleep 1.2

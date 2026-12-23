@@ -114,14 +114,13 @@ int main(void) {
 			  "right edge carries the source colour");
 	}
 
-	// 3. Diagonal fade. The bottom boundary sits at 1 - art_width, the top one
-	// ART_BG_LEAN further right.
+	// 3. Diagonal fade, the top boundary further right than the bottom one.
 	{
 		int top = 0, bot = H - 1;
 		const float TOPF = top_frac(W, H), BOTF = bot_frac(W, H);
 		int xa = (int)(TOPF * W) - (int)(FEATHER * W) - 2; // left of top boundary
-		// Probe 70% of the way from each boundary to the right screen edge: the
-		// ramp reaches full opacity at 85% of that span, so this is deep in it.
+		// Probe 70% of the way from each boundary to the right screen edge,
+		// deep in the ramp.
 		int xc = (int)(TOPF * W + 0.70f * (1.0f - TOPF) * W); // right of top boundary
 		int xb = (int)(BOTF * W + 0.70f * (1.0f - BOTF) * W); // right of bottom boundary
 		int xd = (int)(BOTF * W) - (int)(FEATHER * W) - 2;	  // left of bottom boundary
@@ -178,8 +177,8 @@ int main(void) {
 	}
 
 	// 6. No hard edge: once the fade starts painting on a row, every column to
-	// its right is painted too (a 16:9 panel used to run out of image partway
-	// through the ramp, leaving a visible vertical cut).
+	// its right is painted too (art running out partway through the ramp would
+	// leave a visible vertical cut).
 	{
 		SDL_Surface* a2 = make_art(640, 480, 255);
 		int fail_rows = 0;
@@ -250,7 +249,7 @@ int main(void) {
 		SDL_FreeSurface(a3);
 	}
 
-	// 8. The push-right (LIST-LAYOUT §6): art that, fitted to the screen height,
+	// 8. The push-right: art that, fitted to the screen height,
 	// covers the screen width is pushed 20% of its drawn width off the right
 	// edge, narrower art only 7%. A 640x480 source is 1024 wide on 1024x768
 	// (covers: 20%) and 960 on 1280x720 (narrower: 7%).

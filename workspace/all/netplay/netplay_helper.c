@@ -40,7 +40,7 @@ static void* hotspot_stop_thread(void* arg) {
 
 	// Forget every saved hotspot network (this session's plus any left behind by
 	// earlier sessions that didn't tear down cleanly), and re-enable other networks
-	// so wpa_supplicant.conf doesn't accumulate stale NextUI-* entries over time.
+	// so wpa_supplicant.conf doesn't accumulate stale NXRedux-* entries over time.
 	WIFI_direct_forgetAllHotspots();
 
 	WIFI_direct_restorePreviousConnection();

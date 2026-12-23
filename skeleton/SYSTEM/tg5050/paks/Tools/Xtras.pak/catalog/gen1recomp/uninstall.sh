@@ -51,11 +51,9 @@ echo "Removing game runtime..."
 rm -rf "${LOVE:?}/src" "${LOVE:?}/data" "${LOVE:?}/assets" "${LOVE:?}/libs" "${LOVE:?}/tools" "${LOVE:?}/mods"
 rm -f "$LOVE/main.lua" "$LOVE/conf.lua" "$LOVE/portable.txt"
 
-# Legacy swapfile cleanup (2026-09-16): earlier launchers created an eMMC
-# swapfile for the voxel overworld mods (/swapfile, later /mnt/UDISK/
-# swapfile[.new]). Those mods are no longer bundled and the base game needs
-# no swap (116MB peak RSS in play on the Brick), so reclaim the space -
-# the last version cost 2GB of UDISK plus eMMC wear. Non-fatal throughout.
+# Legacy swapfile cleanup: older launchers created an eMMC swapfile of up to
+# 2GB (/swapfile, later /mnt/UDISK/swapfile[.new]) that the game does not
+# need. Non-fatal throughout.
 # NX_SWAP_ROOT is a test seam (the host test can't touch the real /).
 for _sf in "${NX_SWAP_ROOT:-}/swapfile" "${NX_SWAP_ROOT:-}/mnt/UDISK/swapfile" "${NX_SWAP_ROOT:-}/mnt/UDISK/swapfile.new"; do
     [ -e "$_sf" ] || continue

@@ -75,33 +75,33 @@ little672:"echo 0 > /sys/devices/system/cpu/cpu4/online;echo 672000 > /sys/devic
 
 ## Example command lines
 
-TrimUI Brick (tg5040, serial `5c000c8997414781d1d`) — cap cpu0's big cores:
+TrimUI Brick (tg5040) — cap cpu0's big cores:
 
 ```bash
-scripts/bench/bench-minarch.sh tg5040 5c000c8997414781d1d GB \
+scripts/bench/bench-minarch.sh tg5040 "$ANDROID_SERIAL" GB \
   "/mnt/SDCARD/Roms/001)Game Boy (GB)/Pokemon - Red.gb" \
   base: \
   cap600:"echo 600000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq" \
   cap408:"echo 408000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"
 
-scripts/bench/bench-minarch.sh tg5040 5c000c8997414781d1d SFC \
+scripts/bench/bench-minarch.sh tg5040 "$ANDROID_SERIAL" SFC \
   "/mnt/SDCARD/Roms/Super Nintendo ES (SFC)/Super Mario World 2 - Yoshi's Island.sfc" \
   base: \
   cap1008:"echo 1008000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq" \
   cap600:"echo 600000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"
 ```
 
-Smart Pro S (tg5050, serial `7057408880c2c8c239a`) — take the big cluster
+Smart Pro S (tg5050) — take the big cluster
 (cpu4) offline; the ROM dir is `Game Boy (GB)`:
 
 ```bash
-scripts/bench/bench-minarch.sh tg5050 7057408880c2c8c239a GB \
+scripts/bench/bench-minarch.sh tg5050 "$ANDROID_SERIAL" GB \
   "/mnt/SDCARD/Roms/Game Boy (GB)/Pokemon - Red.gb" \
   base: \
   little:"echo 0 > /sys/devices/system/cpu/cpu4/online" \
   little672:"echo 0 > /sys/devices/system/cpu/cpu4/online;echo 672000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"
 
-scripts/bench/bench-minarch.sh tg5050 7057408880c2c8c239a SFC \
+scripts/bench/bench-minarch.sh tg5050 "$ANDROID_SERIAL" SFC \
   "/mnt/SDCARD/Roms/Super Nintendo ES (SFC)/Super Mario World 2 - Yoshi's Island.sfc" \
   base: \
   little:"echo 0 > /sys/devices/system/cpu/cpu4/online" \
@@ -130,7 +130,7 @@ the variants are pak data, so both runs use an empty command list) and diff the
 4. Restore the backed-up files.
 
 ```bash
-BENCH_SECS=20 scripts/bench/bench-minarch.sh tg5050 7057408880c2c8c239a SFC \
+BENCH_SECS=20 scripts/bench/bench-minarch.sh tg5050 "$ANDROID_SERIAL" SFC \
   "/mnt/SDCARD/Roms/Super Nintendo ES (SFC)/Super Mario World 2 - Yoshi's Island.sfc" \
   none:   # then, after editing the on-device pak, run big:
 ```

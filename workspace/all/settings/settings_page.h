@@ -19,7 +19,7 @@ typedef enum {
 	ITEM_SUBMENU,	 // A opens sub-page
 	ITEM_STATIC,	 // display-only (e.g., About version info)
 	ITEM_TEXT_INPUT, // A opens UIKeyboard_open()
-	ITEM_SECTION,	 // a group label over the rows that follow: dim small caps, never selected (the cursor skips it)
+	ITEM_SECTION,	 // a group label over the rows that follow, never selected (the cursor skips it)
 	ITEM_PARAGRAPH,	 // a paragraph of text (name), wrapped the full width: the cursor stops on it to scroll it in, A does nothing
 } ItemType;
 
@@ -57,7 +57,6 @@ typedef struct SettingItem {
 	const char* (*get_display)(void); // dynamic display text getter
 
 	// ITEM_TEXT_INPUT
-	char text_value[128];
 	void (*on_text_set)(const char* text);
 	const char* (*get_text)(void); // returns current text value for display
 
@@ -93,7 +92,6 @@ typedef struct SettingsPage {
 	int max_items;				// allocated capacity of items array
 	pthread_rwlock_t lock;		// reader/writer lock for thread safety
 	int needs_layout;			// flag: scanner thread updated items
-	int input_blocked;			// flag: block value cycling (e.g. async toggle in progress)
 	const char* status_msg;		// transient message rendered below items (e.g. "Scanning...")
 	struct SDL_Surface* screen; // screen surface for overlay rendering (set by main app)
 } SettingsPage;
@@ -152,27 +150,25 @@ int settings_item_step_clamped(SettingItem* item, int delta);
 // ============================================
 
 #define ITEM_CYCLE_INIT(_name, _desc, _labels, _lcount, _values, _get, _set, _reset) \
-	{.name = (_name), .desc = (_desc), .type = ITEM_CYCLE, .visible = 1, .labels = (_labels), .label_count = (_lcount), .current_idx = 0, .get_value = (_get), .set_value = (_set), .values = (_values), .on_press = NULL, .submenu = NULL, .display_text = {0}, .get_display = NULL, .text_value = {0}, .on_text_set = NULL, .get_text = NULL, .on_reset = (_reset), .custom_draw = NULL, .user_data = NULL}
+	{.name = (_name), .desc = (_desc), .type = ITEM_CYCLE, .visible = 1, .labels = (_labels), .label_count = (_lcount), .get_value = (_get), .set_value = (_set), .values = (_values), .on_reset = (_reset)}
 
 #define ITEM_COLOR_INIT(_name, _desc, _labels, _lcount, _values, _get, _set, _reset) \
-	{.name = (_name), .desc = (_desc), .type = ITEM_COLOR, .visible = 1, .labels = (_labels), .label_count = (_lcount), .current_idx = 0, .get_value = (_get), .set_value = (_set), .values = (_values), .on_press = NULL, .submenu = NULL, .display_text = {0}, .get_display = NULL, .text_value = {0}, .on_text_set = NULL, .get_text = NULL, .on_reset = (_reset), .custom_draw = NULL, .user_data = NULL}
+	{.name = (_name), .desc = (_desc), .type = ITEM_COLOR, .visible = 1, .labels = (_labels), .label_count = (_lcount), .get_value = (_get), .set_value = (_set), .values = (_values), .on_reset = (_reset)}
 
 #define ITEM_BUTTON_INIT(_name, _desc, _on_press) \
-	{.name = (_name), .desc = (_desc), .type = ITEM_BUTTON, .visible = 1, .labels = NULL, .label_count = 0, .current_idx = 0, .get_value = NULL, .set_value = NULL, .values = NULL, .on_press = (_on_press), .submenu = NULL, .display_text = {0}, .get_display = NULL, .text_value = {0}, .on_text_set = NULL, .get_text = NULL, .on_reset = NULL, .custom_draw = NULL, .user_data = NULL}
+	{.name = (_name), .desc = (_desc), .type = ITEM_BUTTON, .visible = 1, .on_press = (_on_press)}
 
 #define ITEM_SUBMENU_INIT(_name, _desc, _submenu) \
-	{.name = (_name), .desc = (_desc), .type = ITEM_SUBMENU, .visible = 1, .labels = NULL, .label_count = 0, .current_idx = 0, .get_value = NULL, .set_value = NULL, .values = NULL, .on_press = NULL, .submenu = (_submenu), .display_text = {0}, .get_display = NULL, .text_value = {0}, .on_text_set = NULL, .get_text = NULL, .on_reset = NULL, .custom_draw = NULL, .user_data = NULL}
+	{.name = (_name), .desc = (_desc), .type = ITEM_SUBMENU, .visible = 1, .submenu = (_submenu)}
 
 #define ITEM_STATIC_INIT(_name, _desc, _get_display) \
-	{.name = (_name), .desc = (_desc), .type = ITEM_STATIC, .visible = 1, .labels = NULL, .label_count = 0, .current_idx = 0, .get_value = NULL, .set_value = NULL, .values = NULL, .on_press = NULL, .submenu = NULL, .display_text = {0}, .get_display = (_get_display), .text_value = {0}, .on_text_set = NULL, .get_text = NULL, .on_reset = NULL, .custom_draw = NULL, .user_data = NULL}
+	{.name = (_name), .desc = (_desc), .type = ITEM_STATIC, .visible = 1, .get_display = (_get_display)}
 
-#define ITEM_PARAGRAPH_INIT(_text) \
-	{.name = (_text), .desc = NULL, .type = ITEM_PARAGRAPH, .visible = 1, .labels = NULL, .label_count = 0, .current_idx = 0, .get_value = NULL, .set_value = NULL, .values = NULL, .on_press = NULL, .submenu = NULL, .display_text = {0}, .get_display = NULL, .text_value = {0}, .on_text_set = NULL, .get_text = NULL, .on_reset = NULL, .custom_draw = NULL, .user_data = NULL}
+#define ITEM_PARAGRAPH_INIT(_text) {.name = (_text), .type = ITEM_PARAGRAPH, .visible = 1}
 
-#define ITEM_SECTION_INIT(_name) \
-	{.name = (_name), .desc = NULL, .type = ITEM_SECTION, .visible = 1, .labels = NULL, .label_count = 0, .current_idx = 0, .get_value = NULL, .set_value = NULL, .values = NULL, .on_press = NULL, .submenu = NULL, .display_text = {0}, .get_display = NULL, .text_value = {0}, .on_text_set = NULL, .get_text = NULL, .on_reset = NULL, .custom_draw = NULL, .user_data = NULL}
+#define ITEM_SECTION_INIT(_name) {.name = (_name), .type = ITEM_SECTION, .visible = 1}
 
 #define ITEM_TEXT_INPUT_INIT(_name, _desc, _get_text, _on_text_set) \
-	{.name = (_name), .desc = (_desc), .type = ITEM_TEXT_INPUT, .visible = 1, .labels = NULL, .label_count = 0, .current_idx = 0, .get_value = NULL, .set_value = NULL, .values = NULL, .on_press = NULL, .submenu = NULL, .display_text = {0}, .get_display = NULL, .text_value = {0}, .on_text_set = (_on_text_set), .get_text = (_get_text), .on_reset = NULL, .custom_draw = NULL, .user_data = NULL}
+	{.name = (_name), .desc = (_desc), .type = ITEM_TEXT_INPUT, .visible = 1, .on_text_set = (_on_text_set), .get_text = (_get_text)}
 
 #endif // SETTINGS_PAGE_H

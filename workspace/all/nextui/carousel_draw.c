@@ -88,7 +88,7 @@ static int splitRowLines(TTF_Font* fi, const CarRow* row, int avail_w, char* lin
 			line2[0] = '\0';
 		return 1;
 	}
-	// Line 1: first segment (e.g. genre); Line 2: remaining segments joined by " · " (e.g. year · publisher)
+	// Line 1: first segment (e.g. genre); Line 2: remaining segments joined by " · " (e.g. year)
 	if (line1)
 		snprintf(line1, s1, "%s", row->line[0].text);
 	if (line2 && s2 > 0) {

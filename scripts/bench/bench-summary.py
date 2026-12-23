@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Summarise scripts/bench/results/<plat>/<TAG>-<id>.log into a pass table.
 
-Pass (spec §4.4, fix round 2): fps mean >= 99% req, fps min >= 95% req,
+Pass: fps mean >= 99% req, fps min >= 95% req,
 buf_free never 0, and both drops and worst frame within baseline-relative bounds.
 `frame_drops` counts any frame over 1.1x the display period (jitter included), so
 a healthy run at full fps still logs a handful of "drops" per second; a run that

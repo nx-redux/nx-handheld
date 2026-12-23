@@ -29,7 +29,7 @@ export LD_LIBRARY_PATH="$PAK_DIR/libs:$EMU_DIR/libs:/usr/lib:$LD_LIBRARY_PATH"
 # The firmware's speaker dmix (PlaybackDmix in /etc/asound.conf) has
 # 2048-frame periods at 48 kHz. DraStic plays at 44.1 kHz, and with those
 # periods its output carries 87 frames (~2 ms) of silence every ~85 ms, heard
-# as a steady crackle in music (#348, captured on a Brick Pro). With
+# as a steady crackle in music. With
 # 1600-frame periods (exactly 1470 at 44.1 kHz, 1/30 s) the gaps and the
 # crackle are gone; a 44.1 kHz dmix alone didn't help. ALSA_CONFIG_PATH can't
 # carry the override (this alsa-lib, 1.1.8, ignores definitions in extra

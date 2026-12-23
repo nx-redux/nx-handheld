@@ -12,15 +12,11 @@
 #include <stddef.h>
 
 // Menu callback result codes
-// Guarded so it can coexist with the identical enum in minarch.c.
-#ifndef MENU_CALLBACK_CODES_DEFINED
-#define MENU_CALLBACK_CODES_DEFINED
 enum {
 	MENU_CALLBACK_NOP = 0,
 	MENU_CALLBACK_EXIT = 1,
 	MENU_CALLBACK_NEXT_ITEM = 2,
 };
-#endif
 
 // Core option accessors
 char* minarch_getCoreOptionValue(const char* key);

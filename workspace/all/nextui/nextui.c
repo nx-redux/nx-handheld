@@ -121,7 +121,6 @@ static bool cpu_policy_started = false;
 static bool cpuBootDone(void) {
 	return exists(CPU_POLICY_BOOT_MARKER);
 }
-static void startCPUPolicy(bool boot_done);
 static void applyCPUPolicy(CPUPolicyAction action) {
 	// Big core (tg5050): online for the boot phase, offline for the rest of the
 	// launcher's life — see PLAT_setBigCoreOnline. Order matters: online before
@@ -157,28 +156,8 @@ static SDL_Surface* blackBG = NULL;
 
 // Game list screen (input + render) lives in gamelist.c
 
-// Crop away the top menu-bar strip of a captured full-screen surface, returning
-// just the content region below it. The vertical (game switcher) screen
-// transition slides these cropped pages so they carry no menu bar of their own —
-// the fixed LAYER_OVERLAY bar owns the top strip and stays put while only the
-// content beneath it slides. Caller frees the returned surface.
-static SDL_Surface* cropBelowMenuBar(SDL_Surface* src, int bar_h) {
-	if (!src || bar_h < 0 || bar_h >= src->h)
-		return NULL;
-	int cw = src->w;
-	int ch = src->h - bar_h;
-	SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(
-		0, cw, ch, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!out)
-		return NULL;
-	SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
-	SDL_BlitSurface(src, &(SDL_Rect){0, bar_h, cw, ch}, out, NULL);
-	SDL_SetSurfaceBlendMode(out, SDL_BLENDMODE_NONE);
-	return out;
-}
-
-// Crop a sub-rectangle of a captured surface (for the fixed status strip on horizontal slides when the page owns the
-// top-left, or the top bar on vertical slides). Caller frees the returned surface.
+// Crop a sub-rectangle of a captured surface: the fixed status strip on horizontal slides when the page owns the
+// top-left, and on vertical slides the top bar and the pages below it. Caller frees the returned surface.
 static SDL_Surface* cropSurfaceRect(SDL_Surface* src, SDL_Rect r) {
 	if (!src || r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > src->w || r.y + r.h > src->h)
 		return NULL;
@@ -328,8 +307,6 @@ int main(int argc, char* argv[]) {
 	GFX_clear(screen);
 
 	IndicatorType show_setting = INDICATOR_NONE;
-
-	folderbgbmp = NULL;
 
 	blackBG = SDL_CreateRGBSurfaceWithFormat(
 		0, screen->w, screen->h, screen->format->BitsPerPixel,
@@ -729,12 +706,10 @@ int main(int argc, char* argv[]) {
 							// overlay no longer masks them. So slide only the
 							// region *below* the bar and let the fixed overlay own
 							// the top strip.
-							int bar_h = SCALE1(BUTTON_SIZE) +
-										SCALE1(BUTTON_MARGIN * 2);
-							SDL_Surface* oldContent =
-								cropBelowMenuBar(tmpOldScreen, bar_h);
-							SDL_Surface* newContent =
-								cropBelowMenuBar(tmpNewScreen, bar_h);
+							int bar_h = BAR_HEIGHT;
+							SDL_Rect below = {0, bar_h, tmpNewScreen->w, tmpNewScreen->h - bar_h};
+							SDL_Surface* oldContent = cropSurfaceRect(tmpOldScreen, below);
+							SDL_Surface* newContent = cropSurfaceRect(tmpNewScreen, below);
 							if (oldContent && newContent) {
 								int cw = newContent->w;
 								int ch = newContent->h;
@@ -865,7 +840,7 @@ int main(int argc, char* argv[]) {
 		} else if (backgroundLayerPending() ||
 				   (GameList_scrollBusy() && !ContextMenu_isOpen())) {
 			updateBackgroundLayer(blackBG);
-			// Same flash as the dirty pass (see gamelist.c / 81a0c40a): the idle
+			// Same flash as the dirty pass (see gamelist.c's row loop): the idle
 			// marquee tick presents the screen itself (ScrollText_animateOnly ->
 			// GFX_scrollTextTexture -> PLAT_GPU_Flip), which would blink the
 			// marquee band out from under the context menu's scrim. Gate the
@@ -884,10 +859,6 @@ int main(int argc, char* argv[]) {
 			}
 			dirty = false;
 		} else {
-			// want to draw only if needed. getNeedDraw() is an SDL atomic, so it
-			// needs no locking — holding the loader queue mutexes here (across the
-			// idle SDL_Delay below) only blocked the worker threads from dequeuing
-			// pending thumbnail/background loads for up to IDLE_FRAME_MS.
 			if (getNeedDraw()) {
 				PLAT_GPU_Flip();
 				setNeedDraw(0);

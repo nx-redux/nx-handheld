@@ -80,7 +80,11 @@ static void test_cache_classification(void) {
 
 	// non-cacheable / failed responses must not be written
 	RA_Offline_cacheResponse("r=ping&u=bob&t=tok&g=1446", "{\"Success\":true}", 16);
-	assert(!file_exists("cache/sessions/ping.json"));
+	char* kept = NULL;
+	size_t kept_len = 0;
+	assert(RA_Offline_readCacheFile("cache/sessions/1446.json", &kept, &kept_len));
+	assert(kept_len == strlen(sess) && !strcmp(kept, sess)); // same game id: the session file is untouched
+	free(kept);
 	const char* fail = "{\"Success\":false,\"Error\":\"nope\"}";
 	RA_Offline_cacheResponse("r=startsession&u=bob&t=tok&g=999", fail, strlen(fail));
 	assert(!file_exists("cache/sessions/999.json"));

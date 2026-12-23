@@ -97,7 +97,6 @@ int main(void) {
 	assert(!NXDS_popInput(s, &out));
 
 	// the app's accessors (Swift side)
-	assert(NXDS_sharedSize() == sizeof(NXDSShared));
 	NXDS_init(s);
 	assert(s->magic == NXDS_MAGIC && s->version == NXDS_VERSION);
 	uint32_t lw = 1, lh = 1;

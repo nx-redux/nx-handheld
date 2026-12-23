@@ -1,4 +1,4 @@
-# NXRedux
+# NX Redux
 # NOTE: this runs on the host system (eg. macOS) not in a docker image
 # it has to, otherwise we'd be running a docker in a docker and oof
 
@@ -6,7 +6,6 @@
 # DEVICE is included because `deploy` is the default goal: without it,
 # `make DEVICE=brick` with no target runs a full build and pushes to a
 # connected device.
-# pi-lens-ignore: SC1073, SC1065, SC1064, SC1072
 ifneq (,$(PLATFORM)$(DEVICE))
 ifeq (,$(MAKECMDGOALS))
 $(error found PLATFORM/DEVICE arg but no target, did you mean "make deploy DEVICE=$(DEVICE)" or "make PLATFORM=$(PLATFORM) shell"?)
@@ -49,11 +48,6 @@ else
 endif
 TOOLCHAIN_FILE := Makefile.toolchain
 RELEASE_NAME ?= NXRedux-$(RELEASE_TIME)$(RELEASE_BETA)
-
-# Extra paks to ship
-VENDOR_DEST := ./build/VENDOR/Tools
-PACKAGE_URL_MAPPINGS := \
-	# add more URLs as needed
 
 ###########################################################
 
@@ -150,7 +144,6 @@ system:
 	cp ./workspace/all/imageviewer/build/$(PLATFORM)/imageviewer.elf ./build/SYSTEM/$(PLATFORM)/paks/Tools/Image\ Viewer.pak/
 	cp ./workspace/all/sync/build/$(PLATFORM)/sync.elf ./build/SYSTEM/$(PLATFORM)/paks/Tools/Device\ Sync.pak/
 	cp ./workspace/all/scraper/build/$(PLATFORM)/scraper.elf ./build/SYSTEM/$(PLATFORM)/paks/Tools/Artwork\ Manager.pak/
-ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 	# Fast shutdown (and limbo fix on tg5040)
 	cp ./workspace/$(PLATFORM)/poweroff_next/build/$(PLATFORM)/poweroff_next.elf ./build/SYSTEM/$(PLATFORM)/bin/poweroff_next
 	# Audio resampling
@@ -188,9 +181,7 @@ ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 	cp ./workspace/all/cheatdb/build/$(PLATFORM)/cheatdb.elf ./build/SYSTEM/$(PLATFORM)/paks/Tools/Xtras.pak/catalog/cheatdb/pak/
 
 	# Netplay pre-launch wizard (run bare off PATH by netplay-prelaunch.sh and the
-	# DC/N64 netplay helpers);
-	# gated here, not with the other SYSTEM bin copies, because it is only built
-	# for tg5040/tg5050 (see workspace/Makefile).
+	# DC/N64 netplay helpers)
 	cp ./workspace/all/netplay-wizard/build/$(PLATFORM)/netplay.elf ./build/SYSTEM/$(PLATFORM)/bin/
 	# USB cable netplay link daemon (started/stopped by netplay.elf)
 	cp ./workspace/all/usblink/build/$(PLATFORM)/usblink.elf ./build/SYSTEM/$(PLATFORM)/bin/
@@ -213,9 +204,8 @@ ifeq ($(PLATFORM), tg5040)
 	# liblz4 for Rewind support
 	cp -L ./workspace/all/minarch/build/$(PLATFORM)/liblz4.so.1 ./build/SYSTEM/$(PLATFORM)/lib/
 endif
-endif
 
-cores: # TODO: can't assume every platform will have the same stock cores (platform should be responsible for copy too)
+cores:
 	# stock cores
 	cp ./workspace/$(PLATFORM)/cores/output/fceumm_libretro.so ./build/SYSTEM/$(PLATFORM)/cores
 	cp ./workspace/$(PLATFORM)/cores/output/licenses/fceumm.txt ./build/SYSTEM/$(PLATFORM)/cores/LICENSE-fceumm.txt
@@ -412,9 +402,6 @@ clean:
 
 setup: name
 	# ----------------------------------------------------
-	# make sure we're running in an input device
-	tty -s || echo "No tty detected"
-	
 	# ready fresh build
 	rm -rf ./build
 	mkdir -p ./releases
@@ -481,19 +468,6 @@ package: tidy
 	cd ./build/SYSTEM && printf "%s\n%s\n%s\n%s\n" "$(RELEASE_NAME)" "$(BUILD_HASH)" "$(BUILD_TAG)" "$(BUILD_COMMIT_DATE)" > version.txt
 	./commits.sh > ./build/SYSTEM/commits.txt
 	cd ./build && find . -type f -name '.DS_Store' -delete
-
-	# Fetch, rename, and stage vendored packages
-	mkdir -p $(VENDOR_DEST)
-	@for entry in $(PACKAGE_URL_MAPPINGS); do \
-		url=$$(echo $$entry | awk '{print $$1}'); \
-		target=$$(echo $$entry | awk '{print $$2}'); \
-		echo "Downloading $$url → $(VENDOR_DEST)/$$target"; \
-		curl -Ls -o "$(VENDOR_DEST)/$$target" "$$url"; \
-	done
-
-	# Move renamed .pakz files into base folder
-	mkdir -p ./build/BASE
-	-mv $(VENDOR_DEST)/* ./build/BASE/ 2>/dev/null; true
 
 	# --- Per-device packaging ---
 	# DEVICES format: device=platform,overlay_res,osd_res

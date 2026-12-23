@@ -25,7 +25,7 @@ enum { MENU_STYLE_LIST = 0,
 #define MENUSTYLE_GAMELIST_DEFAULT MENU_STYLE_CAROUSEL
 
 // The value to store for a main-menu tab: an out-of-range value becomes the default. A Backdrop (3) is kept as
-// written, so a file from an older build is left alone; MenuStyle_mainMenu reads it as Carousel.
+// written, so the stored value is left alone; MenuStyle_mainMenu reads it as Carousel.
 static inline int MenuStyle_storeMainMenu(int style) {
 	if (style < MENU_STYLE_LIST || style >= MENU_STYLE_COUNT)
 		return MENUSTYLE_MAIN_DEFAULT;

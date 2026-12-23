@@ -313,8 +313,8 @@ static void tools(void) {
 static void name_shown(void) {
 	assert(!GameGrid_nameShown(false, false, false, false, false, false));
 	assert(GameGrid_nameShown(true, false, false, false, false, false));
-	assert(!GameGrid_nameShown(false, false, true, true, false, false)); // place and console: the Games tab's only
-	assert(GameGrid_nameShown(false, true, true, false, false, false));
+	assert(!GameGrid_nameShown(false, false, false, true, false, false)); // the console: the Games tab's only
+	assert(GameGrid_nameShown(false, false, true, false, false, false));
 	assert(GameGrid_nameShown(false, true, false, true, false, false));
 	assert(GameGrid_nameShown(false, false, false, false, true, false));
 	assert(GameGrid_nameShown(false, false, false, false, false, true));

@@ -8,7 +8,7 @@
 // button flagged via /tmp/trimui_inputd/turbo_* on its own GPIO poll cadence
 // (Brick: 8 ms pulses at 60 Hz, Smart Pro S: 16 ms pulses at 31 Hz). minarch
 // samples the pad once per frame, so those pulses alias into "held" or
-// "nothing" instead of repeated presses (upstream #780). Rather than fight
+// "nothing" instead of repeated presses. Rather than fight
 // the daemon, minarch reconstructs "physically held" from the pulse train
 // (any press/hold/release seen in a frame counts as activity, with a short
 // release grace) and emits its own frame-based cadence to the core.

@@ -57,8 +57,7 @@ static char confirm_channel_url[IPTV_MAX_URL] = "";
 
 // Sorted channel index mapping for alphabetical display. Allocated per
 // country by build_sorted_channel_indices (some countries carry well over
-// 1000 channels -- a fixed 256-slot cap here previously hid every channel
-// past it, on top of the separate storage cap fixed in iptv_curated.c).
+// 1000 channels).
 static int* sorted_channel_indices = NULL;
 static int sorted_channel_count = 0;
 
@@ -91,7 +90,7 @@ static void build_sorted_channel_indices(const char* country_code) {
 	sorted_channel_count = sc;
 	for (int i = 0; i < sorted_channel_count; i++)
 		sorted_channel_indices[i] = i;
-	// O(n log n): the list is uncapped now (the US playlist alone is ~1,500
+	// O(n log n): the list is uncapped (the US playlist alone is ~1,500
 	// entries) and this runs on the UI thread after the loading overlay.
 	sort_channels_base = cs;
 	qsort(sorted_channel_indices, sorted_channel_count, sizeof(int), compare_channel_index_by_name);
@@ -153,7 +152,7 @@ static int browse_load_channels(SDL_Surface* screen, IndicatorType show_setting,
 
 // Load the country list and enter the curated-countries screen. On the first
 // successful browse, surfaces the iptv-org disclaimer; on failure, an error
-// toast (both shown on the countries screen, which now renders toasts).
+// toast (both shown on the countries screen).
 static void enter_country_browse(SDL_Surface* screen, IndicatorType show_setting,
 								 IPTVModuleState* state, bool force) {
 	int n = browse_load_countries(screen, show_setting, force);

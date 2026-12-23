@@ -102,7 +102,7 @@ void run_frame(void) {
 			fast_forward = 0;
 			core.run();
 		} else if (rewind_result == REWIND_STEP_CADENCE) {
-			// Waiting for cadence - don't run core, just re-render current frame
+			// Waiting for cadence: the frame on screen stays
 			rewinding = 1;
 			fast_forward = 0;
 			// Poll input manually since core.run() isn't called
@@ -121,7 +121,7 @@ void run_frame(void) {
 					rewind_toggle = 0;
 				if (ff_paused_by_rewind_hold && ff_toggled) {
 					ff_paused_by_rewind_hold = 0;
-					fast_forward = setFastForward(1);
+					setFastForward(1);
 				}
 				if (was_rewinding) {
 					rewinding = 1;
@@ -138,7 +138,7 @@ void run_frame(void) {
 		if (ff_paused_by_rewind_hold && !rewind_pressed) {
 			// resume fast forward after hold rewind ends
 			if (ff_toggled)
-				fast_forward = setFastForward(1);
+				setFastForward(1);
 			ff_paused_by_rewind_hold = 0;
 		}
 

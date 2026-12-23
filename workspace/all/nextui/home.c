@@ -204,9 +204,6 @@ bool min_sprites = false; // this frame draws the names as GPU sprites (not unde
 
 static GridMotion grid_motion = {0}; // the Grid's looks crossfade and page scroll (the other layouts don't scroll)
 
-SDL_Surface* hint_bar = NULL; // the rendered hint bar (see renderHints)
-char hint_key[256] = {0};
-
 ///////////////////////////////////////
 // Units and timing
 
@@ -580,8 +577,8 @@ static void listRelayout(void) {
 
 // The shelves' games for this build: each shown shelf's picks (Continue, the pins and, for Not started, the recents
 // left out; a folder game also by the file the ROM index lists for it, game_file / cont_file), as entries of their
-// own. A game whose file is gone (a cached result while the ROM index is rebuilt) is
-// left out: the shelf is one short until the worker runs again.
+// own. A game whose file is gone (a cached result while the ROM index is rebuilt) is left out: the shelf is one short
+// until the worker runs again.
 static void shelvesPick(void) {
 	for (int i = 0; i < nshelf; i++)
 		Entry_free(shelf_games[i]);
@@ -890,8 +887,7 @@ static void minRelayout(void) {
 	min_sel = HomeList_clampSel(min_sel, ngames, nshelf);
 	CarSlide_to(&home_slide, (float)min_sel, true);
 	min_glide.dir = 0;
-	grid_motion.from = grid_motion.to = 0; // the Grid's scroll stays with it: the Minimal doesn't scroll
-	grid_motion.scroll.active = false;
+	gridMotionSnap(&grid_motion, 0); // the Grid's scroll stays with it: the Minimal doesn't scroll
 	MinNames_clear(&min_names);
 }
 

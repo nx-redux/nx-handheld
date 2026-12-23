@@ -327,8 +327,6 @@ static bool ra_net_refresh_session(const char* username, const char* token,
 	HTTP_Response* resp = HTTP_post(request.url, request.post_data, request.content_type);
 	bool ok = false;
 	if (resp && resp->data && !resp->error && resp->http_status == 200) {
-		// request.post_data is still alive here (destroyed below), matching
-		// prefetch's rat_post_and_cache ordering
 		RA_Offline_cacheResponse(request.post_data, resp->data, resp->size);
 		ok = true;
 	}

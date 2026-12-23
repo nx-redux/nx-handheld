@@ -3,7 +3,7 @@
 // The daemon's input thread blocks in SDL_WaitEvent. It never creates an SDL
 // window, so SDL 2.30's wait has nothing to block on and falls back to
 // "pump, then SDL_Delay(1)": ~920 wakeups/s and ~4.5% of a core, forever,
-// while the panel is hidden and nothing is happening (measured 2026-09-19 on
+// while the panel is hidden and nothing is happening (measured on
 // Brick Pro and Smart Pro S — two thirds of the daemon's idle CPU). The daemon
 // imports only SDL_WaitEvent, so a byte patch cannot switch it to a cheaper
 // poll; interposing that one symbol can. MinUI.pak/launch.sh starts the daemon

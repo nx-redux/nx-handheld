@@ -1,6 +1,4 @@
 /*
- * settings_updater.c - System updater for NxRedux Settings
- *
  * Checks GitHub for the latest release, compares against the installed
  * version, and allows the user to download + install updates.
  *
@@ -30,7 +28,6 @@
 #include "wget_fetch.h"
 #include "updater_url.h"
 #include <ctype.h>
-#include <signal.h>
 #include <strings.h>
 #include <sys/statvfs.h>
 
@@ -69,13 +66,6 @@ static const char* get_device_name(void) {
 	if (device && strcmp(device, "brickpro") == 0)
 		return "brickpro";
 	return "smartpro";
-}
-
-// Release-asset filename suffix after "NXRedux-<tag>-": one zip per device.
-static const char* get_asset_suffix(void) {
-	static char suffix[80];
-	snprintf(suffix, sizeof(suffix), "%s.zip", get_device_name());
-	return suffix;
 }
 
 // ============================================
@@ -118,34 +108,16 @@ static char auto_error[256] = "";
 // Version reading
 // ============================================
 
-static void read_current_version(char* version, size_t ver_size,
-								 char* sha, size_t sha_size,
-								 char* tag, size_t tag_size) {
-	version[0] = '\0';
-	sha[0] = '\0';
+// The installed release's tag: line 3 of version.txt, after the release name and the commit ("" when missing)
+static void read_current_tag(char* tag, size_t tag_size) {
 	tag[0] = '\0';
-
 	FILE* f = fopen(VERSION_FILE_PATH, "r");
-	if (!f) {
-		snprintf(version, ver_size, "Unknown");
+	if (!f)
 		return;
-	}
-
-	if (!fgets(version, ver_size, f)) {
-		snprintf(version, ver_size, "Unknown");
-		fclose(f);
-		return;
-	}
-	version[strcspn(version, "\r\n")] = '\0';
-
-	if (!fgets(sha, sha_size, f))
-		sha[0] = '\0';
-	sha[strcspn(sha, "\r\n")] = '\0';
-
-	if (!fgets(tag, tag_size, f))
+	char skipped[128];
+	if (!fgets(skipped, sizeof(skipped), f) || !fgets(skipped, sizeof(skipped), f) || !fgets(tag, tag_size, f))
 		tag[0] = '\0';
 	tag[strcspn(tag, "\r\n")] = '\0';
-
 	fclose(f);
 }
 
@@ -459,9 +431,11 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 	if (data) {
 		// Full release info from the API: exact asset URL, notes, sha256.
 		ReleaseInfo api = {0};
+		char suffix[32]; // after "NXRedux-<tag>-" in the asset's name: one zip per device
+		snprintf(suffix, sizeof(suffix), "%s.zip", get_device_name());
 		if (json_extract_string(data, "tag_name", api.tag_name,
 								sizeof(api.tag_name)) &&
-			updater_find_zip_asset_url(data, get_asset_suffix(), api.download_url,
+			updater_find_zip_asset_url(data, suffix, api.download_url,
 									   sizeof(api.download_url),
 									   api.expected_sha256, sizeof(api.expected_sha256))) {
 			const char* body = strstr(data, "\"body\":");
@@ -480,8 +454,7 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 	}
 
 	// API unavailable (rate limited) or unparsable: derive the asset URL
-	// from the tag. Assets are named NXRedux-<tag>-<suffix> from the
-	// first release that ships this updater.
+	// from the tag. Assets are named NXRedux-<tag>-<suffix>.
 	release->release_notes[0] = '\0';
 	release->expected_sha256[0] = '\0';
 	if (updater_build_fallback_url(UPDATER_REPO_OWNER, UPDATER_REPO_NAME,
@@ -568,8 +541,7 @@ static int sha256_file_hex(const char* path, char out_hex[65]) {
 // JSON (GitHub's asset "digest"). This guards against a corrupted/truncated
 // download being extracted over the system partition. It is an integrity check,
 // not authentication — a network attacker who can rewrite the download can also
-// rewrite the digest (see the audit notes for why signing would be needed for
-// that). Returns 1 = matched, 0 = no digest advertised (skip), -1 = MISMATCH.
+// rewrite the digest. Returns 1 = matched, 0 = no digest advertised (skip), -1 = MISMATCH.
 static int verify_update_hash(const char* zip_path, const char* expected_sha256) {
 	if (!expected_sha256 || expected_sha256[0] == '\0') {
 		LOG_warn("[Updater] release has no sha256 digest; skipping hash check\n");
@@ -626,9 +598,6 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	system("iw dev wlan0 set power_save off 2>/dev/null");
 
 	// --- Download phase ---
-	unlink(DOWNLOAD_PATH);
-
-	// Start download in background thread via wget_download_file
 	if (!wget_job_start(&dl_ctx, release->download_url, DOWNLOAD_PATH, 0)) {
 		PWR_enableSleep();
 		PWR_enableAutosleep();
@@ -644,7 +613,6 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 		GFX_startFrame();
 		PAD_poll();
 
-		// Cancel
 		if (PAD_justPressed(BTN_B)) {
 			dl_ctx.cancel = true;
 			wget_job_join(&dl_ctx);
@@ -653,7 +621,6 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 			break;
 		}
 
-		// Read progress from download thread
 		int progress_pct = dl_ctx.progress;
 		int speed_bps = dl_ctx.speed;
 		int eta_sec = dl_ctx.eta;
@@ -688,9 +655,8 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	}
 
 	if (!dl_success) {
-		// wget_download_file keeps partial files for resume, but the updater
-		// never resumes (it unlinks before each download). A truncated zip
-		// left in the card root makes Windows Explorer prompt for "the last
+		// wget_download_file keeps partial files. A truncated zip left in the
+		// card root makes Windows Explorer prompt for "the last
 		// disk of the multi-volume set" whenever the card is plugged in.
 		unlink(DOWNLOAD_PATH);
 		PWR_enableSleep();
@@ -722,7 +688,6 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 		return;
 	}
 
-	// Render installing page until done
 	while (!ex.done) {
 		GFX_startFrame();
 		PAD_poll();
@@ -765,13 +730,7 @@ static SettingItem* find_updater_item(SettingsPage* page) {
 // ============================================
 
 void updater_about_on_show(SettingsPage* page) {
-	(void)page;
-
-	char version[128];
-	char sha[64];
-	read_current_version(version, sizeof(version),
-						 sha, sizeof(sha),
-						 current_tag_cache, sizeof(current_tag_cache));
+	read_current_tag(current_tag_cache, sizeof(current_tag_cache));
 
 	// Only auto-check once per session (retry allowed on error)
 	if (auto_state == UPDATE_CHECKING || auto_state == UPDATE_UP_TO_DATE ||
@@ -843,11 +802,9 @@ void updater_check_for_updates(void) {
 	if (auto_state == UPDATE_CHECKING)
 		return;
 
-	// Do nothing if already up to date
 	if (auto_state == UPDATE_UP_TO_DATE)
 		return;
 
-	// If update available, show info and install
 	if (auto_state == UPDATE_AVAILABLE) {
 		SettingsPage* page = settings_menu_current();
 		if (!page || !page->screen)

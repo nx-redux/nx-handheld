@@ -41,10 +41,8 @@
 #include "netplay_helper.h"
 #include "netplay_boot.h"
 #include "core_netplay.h"
-#include <dirent.h>
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL.h>
-#include <rcheevos/rc_client.h>
 #include "ma_emutime.h"
 #include "ma_present.h"
 
@@ -61,7 +59,6 @@ enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
 int screen_scaling = SCALE_ASPECT;
 int resampling_quality = 2;
 int ambient_mode = 0;
-int screen_sharpness = SHARPNESS_SOFT;
 int screen_effect = EFFECT_NONE;
 int cfg_screenx = 64;
 int cfg_screeny = 64;
@@ -98,11 +95,10 @@ int gamepad_type_locked = 0; // the pak locks minarch_gamepad_type (-minarch_gam
 // uses this to run one core frame purely to trigger check_variables() without flashing.
 int skip_video_output = 0;
 
-// these are no longer constants as of the RG CubeXX (even though they look like it)
+// the display size, set from GFX_init's surface
 int DEVICE_WIDTH = 0;
 int DEVICE_HEIGHT = 0;
 int DEVICE_PITCH = 0;
-int shader_reset_suppressed = 0;
 
 GFX_Renderer renderer;
 
@@ -136,7 +132,7 @@ void Special_render(void) {
 		Special_refreshDMGPalette();
 }
 static void Special_quit(void) {
-	unlink("/tmp/dmg_grid_color"); // avoid spawning a shell on every quit
+	unlink("/tmp/dmg_grid_color");
 }
 ///////////////////////////////
 
@@ -187,7 +183,7 @@ static int runMenu(void) {
 	// Clear FF/rewind state if multiplayer is now active
 	if (Multiplayer_isActive()) {
 		State_invalidateUndo();
-		fast_forward = setFastForward(0);
+		setFastForward(0);
 		ff_toggled = 0;
 		ff_hold_active = 0;
 		rewind_toggle = 0;
@@ -257,17 +253,17 @@ int main(int argc, char* argv[]) {
 
 	// declared before the goto: finish reads it
 	int hold_frame = 0;
-	Game_open(rom_path); // nes tries to load gamegenie setting before this returns ffs
+	Game_open(rom_path);
 	if (!game.is_open)
 		goto finish;
 
 	simple_mode = exists(SIMPLE_MODE_PATH);
 
 	// restore options
-	Config_load(); // before init?
+	Config_load();
 	Config_init();
-	Config_readOptions();	 // cores with boot logo option (eg. gb) need to load options early
-	setOverclock(overclock); // why twice?
+	Config_readOptions(); // cores with boot logo option (eg. gb) need to load options early
+	setOverclock(overclock);
 
 	// Per-pak thread placement (minarch_cpu_affinity). Must run before Core_init:
 	// pinning the main thread here makes the core's own threads inherit the set.
@@ -333,8 +329,7 @@ int main(int argc, char* argv[]) {
 	// we dont need five second updates while ingame, and wifi status isnt displayed either
 	PWR_updateFrequency(PWR_UPDATE_FREQ, 0);
 
-	// force a vsync immediately before loop
-	// for better frame pacing?
+	// one flip right before the loop, so the first frame starts from a vsync
 	GFX_clearAll();
 	GFX_clearLayers(0);
 	GFX_clear(screen);
@@ -459,9 +454,8 @@ int main(int argc, char* argv[]) {
 		Notification_update(SDL_GetTicks());
 
 		// Poll for volume/brightness/colortemp changes and show system indicators.
-		// Guard the whole block on the setting so we skip three sysfs/msettings
-		// reads every frame when the feature is off (it previously polled
-		// unconditionally and only gated the notification).
+		// The setting guards the whole block, so with it off the three sysfs/msettings
+		// reads are skipped too.
 		if (CFG_getNotifyAdjustments()) {
 			static int last_volume = -1;
 			static int last_brightness = -1;
@@ -555,10 +549,8 @@ finish:
 	PWR_quit();
 	VIB_quit();
 	AudioMgr_quit();
-	// Disabling this is a dumb hack for bluetooth, we should really be using
-	// bluealsa with --keep-alive=-1 - but SDL wont reconnect the stream on next start.
-	// Reenable as soon as we have a more recent SDL available, if ever.
-	//SND_quit();
+	// No SND_quit(): after it, SDL does not reconnect a Bluetooth stream on the
+	// next start.
 	PAD_quit();
 	if (hold_frame) {
 		// the frame stays up for nextui: tearing the GL window down blanks
@@ -570,12 +562,10 @@ finish:
 		GFX_quit();
 	}
 	Menu_waitScreenshotSave();
-	// Last: QuitSettings() munmaps the libmsettings shared memory. It used to run
-	// right after Notification_quit(), while the VIB_thread (stopped only by
-	// VIB_quit() above) could still be polling GetRumble() for an active burst;
-	// its next poll faulted and took the whole process down mid-teardown, in the
-	// window where Core_quit() writes the SRAM file, leaving a 0 KB .srm behind
-	// (issue #115).
+	// Last: QuitSettings() munmaps the libmsettings shared memory, which the
+	// VIB_thread polls (GetRumble) until VIB_quit() above. A fault there takes the
+	// process down mid-teardown, and while Core_quit() writes the SRAM file that
+	// leaves a 0 KB .srm behind.
 	QuitSettings();
 	return EXIT_SUCCESS;
 }

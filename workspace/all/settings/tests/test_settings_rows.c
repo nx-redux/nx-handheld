@@ -344,20 +344,20 @@ static void test_keep_in_view(void) {
 
 static void test_help_place(void) {
 	// 1024x768, margin 16, gap 12; a row at y 100..160
-	SRHelpPlace p = SR_helpPlace(1024, 768, 40, 100, 900, 60, 480, 200, 12, 16);
+	SRHelpPlace p = SR_helpPlace(1024, 768, 40, 100, 60, 480, 200, 12, 16);
 	assert(p.below && p.y == 172 && p.max_h == 200 && p.x == 40);
 	// no room below, room above
-	p = SR_helpPlace(1024, 768, 40, 600, 900, 60, 480, 300, 12, 16);
+	p = SR_helpPlace(1024, 768, 40, 600, 60, 480, 300, 12, 16);
 	assert(!p.below && p.max_h == 300 && p.y == 600 - 12 - 300);
 	// neither: the roomier side, capped to its room
-	p = SR_helpPlace(1024, 768, 40, 300, 900, 60, 480, 700, 12, 16); // above 272, below 768-16-372 = 380
+	p = SR_helpPlace(1024, 768, 40, 300, 60, 480, 700, 12, 16); // above 272, below 768-16-372 = 380
 	assert(p.below && p.y == 372 && p.max_h == 380);
-	p = SR_helpPlace(1024, 768, 40, 420, 900, 60, 480, 700, 12, 16); // above 392, below 260
+	p = SR_helpPlace(1024, 768, 40, 420, 60, 480, 700, 12, 16); // above 392, below 260
 	assert(!p.below && p.y == 16 && p.max_h == 392);
 	// x clamped to the margin on both sides
-	p = SR_helpPlace(1024, 768, 4, 100, 900, 60, 480, 200, 12, 16);
+	p = SR_helpPlace(1024, 768, 4, 100, 60, 480, 200, 12, 16);
 	assert(p.x == 16);
-	p = SR_helpPlace(1024, 768, 700, 100, 300, 60, 480, 200, 12, 16);
+	p = SR_helpPlace(1024, 768, 700, 100, 60, 480, 200, 12, 16);
 	assert(p.x == 1024 - 16 - 480);
 
 	// the room below the row (and above, mirrored)
@@ -366,21 +366,21 @@ static void test_help_place(void) {
 	assert(SR_helpRoom(768, 768 - 600 - 60, 60, 12, 16) == 600 - 12 - 16); // mirrored: the room above y 600
 
 	// SR_helpClamp: a place that fits is unchanged
-	p = SR_helpPlace(1024, 768, 40, 100, 900, 60, 480, 200, 12, 16);
+	p = SR_helpPlace(1024, 768, 40, 100, 60, 480, 200, 12, 16);
 	SRHelpPlace c = SR_helpClamp(p, 768, 200, 120, 16);
 	assert(c.x == p.x && c.y == p.y && c.max_h == p.max_h && c.below == p.below);
 	// no room on either side (a row filling the screen): min_h, inside the screen, over the row
-	p = SR_helpPlace(1024, 768, 40, 20, 900, 730, 480, 400, 12, 16);
+	p = SR_helpPlace(1024, 768, 40, 20, 730, 480, 400, 12, 16);
 	assert(p.max_h == 0);
 	c = SR_helpClamp(p, 768, 400, 120, 16);
 	assert(c.max_h == 120 && c.y >= 16 && c.y + c.max_h <= 768 - 16);
 	// little room above: grown upward from the row, then pushed down to the margin
-	p = SR_helpPlace(1024, 768, 40, 60, 900, 680, 480, 400, 12, 16); // above 32, below 0
+	p = SR_helpPlace(1024, 768, 40, 60, 680, 480, 400, 12, 16); // above 32, below 0
 	assert(!p.below && p.max_h == 32);
 	c = SR_helpClamp(p, 768, 400, 120, 16);
 	assert(c.max_h == 120 && c.y == 16);
 	// little room below: kept under the row, pulled up to stay on the screen
-	p = SR_helpPlace(1024, 768, 40, 10, 900, 700, 480, 400, 12, 16); // above 0, below 30
+	p = SR_helpPlace(1024, 768, 40, 10, 700, 480, 400, 12, 16); // above 0, below 30
 	assert(p.below && p.max_h == 30);
 	c = SR_helpClamp(p, 768, 400, 120, 16);
 	assert(c.max_h == 120 && c.y + c.max_h == 768 - 16);
@@ -390,24 +390,24 @@ static void test_help_place(void) {
 
 	// a note shorter than min_h that fits is left where it is: 12 dp from the row, never over it
 	// below (row 100..160, note 80): y 172
-	p = SR_helpPlace(1024, 768, 40, 100, 900, 60, 480, 80, 12, 16);
+	p = SR_helpPlace(1024, 768, 40, 100, 60, 480, 80, 12, 16);
 	c = SR_helpClamp(p, 768, 80, 120, 16);
 	assert(c.below && c.y == 160 + 12 && c.max_h == 80);
 	// below with the room exactly the note's (row 600..660: room 768-16-672 = 80)
-	p = SR_helpPlace(1024, 768, 40, 600, 900, 60, 480, 80, 12, 16);
+	p = SR_helpPlace(1024, 768, 40, 600, 60, 480, 80, 12, 16);
 	c = SR_helpClamp(p, 768, 80, 120, 16);
 	assert(c.below && c.y == 660 + 12 && c.max_h == 80 && c.y + c.max_h <= 768 - 16);
 	// above (row 640..700: room below 40, above 612): its foot 12 dp over the row
-	p = SR_helpPlace(1024, 768, 40, 640, 900, 60, 480, 80, 12, 16);
+	p = SR_helpPlace(1024, 768, 40, 640, 60, 480, 80, 12, 16);
 	c = SR_helpClamp(p, 768, 80, 120, 16);
 	assert(!c.below && c.max_h == 80 && c.y + c.max_h == 640 - 12);
 }
 
 static void test_help_width(void) {
-	assert(SR_helpWidth(1024, 40, 900, 280, 480, 16) == 480); // capped at max
-	assert(SR_helpWidth(1024, 40, 200, 280, 480, 16) == 280); // raised to min
-	assert(SR_helpWidth(1024, 40, 400, 280, 480, 16) == 400);
-	assert(SR_helpWidth(300, 0, 900, 280, 480, 16) == 268); // the screen less a margin each side
+	assert(SR_helpWidth(1024, 900, 280, 480, 16) == 480); // capped at max
+	assert(SR_helpWidth(1024, 200, 280, 480, 16) == 280); // raised to min
+	assert(SR_helpWidth(1024, 400, 280, 480, 16) == 400);
+	assert(SR_helpWidth(300, 900, 280, 480, 16) == 268); // the screen less a margin each side
 }
 
 static void test_help_flow(void) {

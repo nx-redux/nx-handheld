@@ -18,7 +18,6 @@ int ThumbCache_find(const ThumbCacheEntry* cache, int n, const char* key) {
 }
 
 void* ThumbCache_insert(ThumbCacheEntry* cache, int n, int* counter, const char* key, void* surface) {
-	// Check if already cached (update in place)
 	int target = ThumbCache_find(cache, n, key);
 	if (target >= 0) {
 		void* old = cache[target].surface;
@@ -27,7 +26,6 @@ void* ThumbCache_insert(ThumbCacheEntry* cache, int n, int* counter, const char*
 		return old;
 	}
 
-	// Find empty slot
 	for (int i = 0; i < n; i++) {
 		if (!cache[i].occupied) {
 			target = i;
@@ -35,7 +33,6 @@ void* ThumbCache_insert(ThumbCacheEntry* cache, int n, int* counter, const char*
 		}
 	}
 
-	// No empty slot - evict LRU
 	void* old = NULL;
 	if (target < 0) {
 		int min_lru = INT_MAX;

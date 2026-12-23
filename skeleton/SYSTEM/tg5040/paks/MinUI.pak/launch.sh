@@ -1,5 +1,4 @@
 #!/bin/sh
-# MinUI.pak
 
 export PLATFORM="tg5040"
 export SDCARD_PATH="/mnt/SDCARD"
@@ -18,7 +17,7 @@ export HOME="$USERDATA_PATH"
 
 # Keep kernel messages off the 115200-baud serial console (dmesg still records them).
 # At loglevel 8 the xradio Wi-Fi join burst stalls the Brick Pro's I2C stick polling,
-# and the stock sunxi_i2c timeout path then panics (NextUI#824).
+# and the stock sunxi_i2c timeout path then panics.
 echo "0 7 1 7" > /proc/sys/kernel/printk 2>/dev/null
 
 #######################################
@@ -64,7 +63,7 @@ export IS_NEXT="yes"
 
 #######################################
 
-##Remove Old Led Daemon
+# Remove old LED daemon
 if [ -f "/etc/LedControl" ]; then
 	rm -Rf "/etc/LedControl" 2> /dev/null
 fi
@@ -120,7 +119,7 @@ fi
 
 # start the device's own stock gpio input daemon, by absolute path: Smart Pro
 # and Brick wire their buttons differently, so a single vendored inputd can't
-# serve both (v1.2.0 shipped one and broke all Smart Pro buttons). The tg5040
+# serve both. The tg5040
 # OSD trigger is keymon's MENU long-press, which the stock inputd fully covers.
 /usr/trimui/bin/trimui_inputd &
 
@@ -137,7 +136,7 @@ keymon.elf &
 # overlay-mounts the SD tree itself as the lower layer, but tg5040's kernel
 # 4.9 overlayfs rejects the exFAT SD card outright ("filesystem on '...' not
 # supported" — its exfat driver's dentry revalidation isn't supported by
-# overlayfs; hardware-verified on Brick 2026-07-26). So here the assembled
+# overlayfs). So here the assembled
 # tree (~1MB, no font) is staged into tmpfs first and the overlay is built
 # from that staging copy instead of straight off the SD card. The copy lands
 # in RAM, never on the rootfs, so rootfs writes stay at zero; SD edits take
@@ -238,7 +237,7 @@ cd "$SYSTEM_PATH/bin"
 # Ensure .asoundrc is clean at boot — /etc/asound.conf handles speaker routing.
 # audiomon will write .asoundrc when USB/BT devices connect.
 rm -f $USERDATA_PATH/.asoundrc /tmp/nx_audio_sink
-audiomon.elf & # &> $SDCARD_PATH/audiomon.txt &
+audiomon.elf &
 # Debug logging (Developer setting). App/game logs are redirected by every
 # pak's launch.sh through $LOGS_PATH. When the setting is off, point that at
 # tmpfs (wiped before every launch) so nothing lands on the SD card; when on,
@@ -274,7 +273,7 @@ musicplayerd.elf </dev/null >> "$MPD_LOG" 2>&1 &
 # full range until all of it has exited, polling this marker (20 s fallback —
 # see workspace/all/nextui/cpu_policy.h). /tmp is tmpfs, so the marker never
 # outlives a boot; the rm is belt and braces. A relaunch after a game or tool
-# finds the marker present and caps at its first frame as before.
+# finds the marker present and caps at its first frame.
 BOOT_DONE_MARKER=/tmp/nx_boot_done
 rm -f "$BOOT_DONE_MARKER"
 BOOT_JOBS=""
@@ -283,7 +282,6 @@ BOOT_JOBS=""
 # NOTE: On tg5040 (xradio combo chip), running bluetoothd+hciattach degrades
 # WiFi throughput from ~330 KB/s to ~2 KB/s due to coexistence interference.
 # Only start BT when the user has it enabled.
-# somehow trimui deploys aic?
 cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
 if [ "$bluetoothon" -eq 1 ]; then
 	/etc/bluetooth/bt_init.sh start > /dev/null 2>&1 &

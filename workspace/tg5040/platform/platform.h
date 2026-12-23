@@ -51,7 +51,7 @@ extern float ui_scale;
 
 #define BUTTON_MENU BUTTON_NA
 #define BUTTON_MENU_ALT BUTTON_NA
-#define BUTTON_POWER 116 // BUTTON_NA
+#define BUTTON_POWER 116
 #define BUTTON_PLUS BUTTON_NA
 #define BUTTON_MINUS BUTTON_NA
 
@@ -95,7 +95,7 @@ extern float ui_scale;
 #define JOY_SELECT 6
 #define JOY_START 7
 
-// TODO: these ended up swapped in the first public release of stock :sob:
+// A/B and X/Y are swapped in the stock firmware's joystick numbering
 #define JOY_A 1
 #define JOY_B 0
 #define JOY_X 3
@@ -183,8 +183,8 @@ extern float ui_scale;
 #define RUMBLE_VOLTAGE_PATH "/sys/class/motor/voltage"
 // Motor drive range (microvolts). The Brick Pro's larger motor is unpleasantly
 // strong (and coasts noticeably longer) at the Brick's 3.3 V, so it gets a lower
-// ceiling that every "Vibration strength" level is scaled under. 2.5 V was still
-// felt as too hard at Normal (2026-09-15), then 2.0 V still a touch strong, hence 1.7 V.
+// ceiling that every "Vibration strength" level is scaled under: 2.0 V
+// is still a touch strong at Normal, hence 1.7 V.
 #define RUMBLE_MIN_VOLTAGE 500000
 #define RUMBLE_MAX_VOLTAGE 3300000
 #define RUMBLE_MAX_VOLTAGE_BRICKPRO 1700000

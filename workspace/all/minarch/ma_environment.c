@@ -18,9 +18,9 @@
 
 static bool set_rumble_state(unsigned port, enum retro_rumble_effect effect, uint16_t strength) {
 	(void)port; // single motor, port is not distinguishable
-	// track the strong and weak effects separately and drive the one motor at
-	// the stronger of the two — previously a weak-effect request drove the
-	// motor at full strength (and clobbered the strong value)
+	// Track the strong and weak effects separately and drive the one motor at the
+	// stronger of the two, so a weak request neither runs it at full strength nor
+	// clobbers the strong value.
 	static uint16_t rumble_strong = 0;
 	static uint16_t rumble_weak = 0;
 	if (effect == RETRO_RUMBLE_STRONG)
@@ -98,7 +98,6 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		break;
 	}
 	case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL: { /* 8 */
-		// TODO: used by fceumm at least
 		break;
 	}
 	case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: { /* 9 */
@@ -112,16 +111,15 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		const enum retro_pixel_format* format = (const enum retro_pixel_format*)data;
 		if (!format)
 			return false;
-		// Check if the requested format is supported
 		if (*format == RETRO_PIXEL_FORMAT_XRGB8888) {
 			fmt = RETRO_PIXEL_FORMAT_XRGB8888;
-			return true; // Indicate success
+			return true;
 		} else if (*format == RETRO_PIXEL_FORMAT_RGB565) {
 			fmt = RETRO_PIXEL_FORMAT_RGB565;
-			return true; // Indicate success
+			return true;
 		}
 		fmt = RETRO_PIXEL_FORMAT_RGB565;
-		return false; // Indicate failure
+		return false;
 	}
 	case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: { /* 11 */
 		Input_init((const struct retro_input_descriptor*)data);
@@ -139,7 +137,7 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		break;
 	}
 
-	// TODO: this is called whether using variables or options
+	// called by cores that use variables and by those that use options
 	case RETRO_ENVIRONMENT_GET_VARIABLE: { /* 15 */
 		struct retro_variable* var = (struct retro_variable*)data;
 		if (var && var->key) {
@@ -223,7 +221,6 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 	case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO: { /* 35 */
 		const struct retro_controller_info* infos = (const struct retro_controller_info*)data;
 		if (infos) {
-			// TODO: store to gamepad_values/gamepad_labels for gamepad_device
 			const struct retro_controller_info* info = &infos[0];
 			// Genesis Plus GX: "MD Joypad 3 Button" / "MD Joypad 6 Button", and Auto (the
 			// plain joypad: the core picks from the cart header)
@@ -258,8 +255,7 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 			}
 		}
 		fflush(stdout);
-		return false; // TODO: tmp
-		break;
+		return false;
 	}
 	case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: { /* 36 | RETRO_ENVIRONMENT_EXPERIMENTAL */
 		// Core is providing its memory map for achievement checking
@@ -348,14 +344,9 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		}
 		break;
 	}
-		// TODO: RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION 59
-		// TODO: RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK 62 and
-		// SET_MINIMUM_AUDIO_LATENCY 63 (used by mgba, but only during frameskip?)
-
 	case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE: { /* 65 */
 		break;
 	}
-	// RETRO_ENVIRONMENT_GET_GAME_INFO_EXT 66
 	case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: { /* 67 */
 		if (data) {
 			OptsCache_refreshV2((const struct retro_core_options_v2*)data);
@@ -384,8 +375,7 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		}
 		break;
 	}
-	// used by fceumm
-	// TODO: used by gambatte for L/R palette switching (seems like it needs to return true even if data is NULL to indicate support)
+	// used by fceumm, and by gambatte for L/R palette switching
 	case RETRO_ENVIRONMENT_SET_VARIABLE: {
 		const struct retro_variable* var = (const struct retro_variable*)data;
 		if (var && var->key) {
@@ -408,8 +398,8 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		return HWR_setCallback((struct retro_hw_render_callback*)data);
 	}
 	case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: { /* 32 */
-		// GPU cores only: software cores keep today's "unsupported" answer
-		// until this is verified across the bundled cores.
+		// GPU cores only: software cores get "unsupported" (accepting it is not
+		// verified across the bundled ones)
 		const struct retro_system_av_info* av = (const struct retro_system_av_info*)data;
 		if (!av || !HWR_active())
 			return false;

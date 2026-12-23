@@ -4,9 +4,7 @@
  *
  * This module manages gambatte's built-in network serial (HAVE_NETWORK=1)
  * by setting core options programmatically. Gambatte handles the actual
- * TCP connection internally - this module provides:
- * - Core option management for link mode and IP configuration
- * - Consistent UI with GBA Link menus
+ * TCP connection internally - this module sets its link mode and IP options.
  *
  * Unlike GBA Link (which uses netpacket callbacks), GB Link:
  * - Gambatte manages TCP connection internally (port 56400)
@@ -43,11 +41,11 @@ void GBLink_quit(void);
 
 // Check if a core supports GB Link (link cable via gambatte)
 // core_name is derived from the .so filename (e.g., "gambatte" from "gambatte_libretro.so")
-// Returns true if supported (gambatte), also sets internal support flag
+// Returns true if supported (gambatte)
 bool GBLink_checkCoreSupport(const char* core_name);
 
 // Host mode (sets gambatte_gb_link_mode = "Network Server")
-// If hotspot_ip is NULL, uses WiFi mode. Otherwise, uses hotspot mode with given IP.
+// hotspot_ip: NULL in WiFi mode; otherwise GBLink_quit also stops the hotspot.
 int GBLink_startHost(const char* hotspot_ip);
 int GBLink_stopHostFast(void);
 
@@ -62,7 +60,7 @@ void GBLink_stopAllFast(void);
 // Status queries
 bool GBLink_isConnected(void);
 
-// Core option management - called by minarch to configure gambatte
+// Core option management
 // Sets gambatte_gb_link_mode to "Network Server"
 void GBLink_setCoreOptionsForHost(void);
 // Sets gambatte_gb_link_mode to "Network Client" and IP digit options

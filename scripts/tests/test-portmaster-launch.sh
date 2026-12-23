@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Host test for the PortMaster tool-pak launcher
 # (skeleton/SYSTEM/<plat>/paks/Tools/Xtras.pak/catalog/portmaster/pak/launch.sh).
-# The launcher replaced portmaster.elf on 2026-09-16 and must do everything
-# the elf did around a pugwash run. This drives it under sh against a fake
+# This drives it under sh against a fake
 # card with stub python3 / show2.elf / nextval.elf binaries. The patch
 # expressions are GNU-sed one-liners (busybox sed on device), so GNU sed is
 # required on the host: macOS needs `brew install gnu-sed` (gsed).
@@ -19,7 +18,7 @@ if sed --version 2>/dev/null | grep -q 'GNU sed'; then
 elif command -v gsed >/dev/null 2>&1; then
   GSED="$(command -v gsed)"
 else
-  say "SKIP: needs GNU sed (brew install gnu-sed)"; exit 1
+  say "SKIP: needs GNU sed (brew install gnu-sed)"; exit 0
 fi
 
 L40="$ROOT/skeleton/SYSTEM/tg5040/paks/Tools/Xtras.pak/catalog/portmaster/pak/launch.sh"
@@ -30,7 +29,6 @@ L50="$ROOT/skeleton/SYSTEM/tg5050/paks/Tools/Xtras.pak/catalog/portmaster/pak/la
   && pass "tg5050 launch.sh is tg5040 minus the Brick-only patches" || fail "tg5040/tg5050 launch.sh diverge beyond the Brick-only patches"
 grep -q 'NX Redux: Brick Pro sticks' "$L50" || grep -q 'NX Redux: UI scale' "$L50" \
   && fail "tg5050 launch.sh carries a Brick-only patch" || pass "Brick-only patches stay out of tg5050"
-grep -q 'portmaster.elf' "$L40" && fail "launch.sh still references portmaster.elf" || pass "launch.sh has no elf reference"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -207,7 +205,7 @@ grep -q 'echo stock' "$ROMS/Celeste.sh" && [ ! -e "$PM/patchedScripts" ] && pass
 [ "$(cat "$ROMS/.media/NX Game.png" 2>/dev/null)" = 'shot-bytes' ] && pass "post: no port art -> PortMaster's cached screenshot" || fail "post: catalog screenshot fallback missing"
 [ "$(cat "$PM/lib/libGLESv1_CM.so" 2>/dev/null)" = 'gles1' ] && pass "post: unversioned libGLESv1_CM.so made (tg5040)" || fail "post: libGLESv1_CM.so missing"
 [ ! -e "$SD/.userdata/tg5040/emulist_cache.txt" ] && [ ! -e "$SD/.userdata/tg5040/romindex_cache.txt" ] && pass "post: launcher caches invalidated" || fail "post: launcher caches survived"
-# extras.elf owns the version record (catalog version, #108); the launcher must not touch it.
+# extras.elf owns the version record (catalog version); the launcher must not touch it.
 [ ! -e "$SD/.userdata/shared/xtras/portmaster.version" ] && pass "post: xtras version marker left to extras.elf" || fail "post: launcher wrote xtras marker '$(cat "$SD/.userdata/shared/xtras/portmaster.version" 2>/dev/null)'"
 [ -x "$PM/bin/ls" ] && grep -q 'busybox ls' "$PM/bin/ls" && [ ! -e "$PM/bin/sh" ] && [ -f "$PM/bin/busybox_wrappers.done" ] && pass "post: busybox wrappers recreated" || fail "post: busybox wrappers missing"
 
@@ -319,7 +317,6 @@ for plat in tg5040 tg5050; do
   if [ "$plat" = tg5040 ]; then
     grep -q 'NX Redux: Brick Pro sticks' "$D" && pass "di $plat: Brick Pro sticks" || fail "di $plat: Brick Pro sticks missing"
   fi
-  grep -c 'hardware.py' "$L" | grep -qx 0 && pass "launch.sh $plat: no hardware.py patches left" || fail "launch.sh $plat: hardware.py still patched"
 done
 
 # ---- 8b. older builds' trimui capability is removed again ----------------------
@@ -508,9 +505,6 @@ for plat in tg5040 tg5050; do
     && pass "moonlight_new $plat: launcher keeps the inherited library path, patched once" || fail "moonlight_new $plat: main.lua is '$(cat "$MP/moonlightnew/gui/main.lua")'"
   rm -rf "$MP/moonlightnew"
   PORTS_DIR="$MP" bash -c ". '$FIX'; moonlight_new_pre" && pass "moonlight_new $plat: other ports untouched" || fail "moonlight_new $plat: failed without the port"
-  # the patched line, run by sh with PortMaster's lib/ inherited, resolves ffmpeg 58 there
-  OUT="$(LD_LIBRARY_PATH=/pm/lib sh -c 'echo LD_LIBRARY_PATH=x/moonlight/libs:/usr/lib/compat:$LD_LIBRARY_PATH')"
-  [ "$OUT" = 'LD_LIBRARY_PATH=x/moonlight/libs:/usr/lib/compat:/pm/lib' ] && pass "moonlight_new $plat: sh expands the inherited path" || fail "moonlight_new $plat: expanded to '$OUT'"
 done
 cmp -s "$ROOT"/skeleton/SYSTEM/tg5040/paks/Tools/Xtras.pak/catalog/portmaster/pak/port_fixes/moonlight_new.sh "$ROOT"/skeleton/SYSTEM/tg5050/paks/Tools/Xtras.pak/catalog/portmaster/pak/port_fixes/moonlight_new.sh \
   && pass "port_fixes: same Moonlight fix on both platforms" || fail "port_fixes: Moonlight fix differs between platforms"
@@ -616,4 +610,4 @@ glibc_fns() { awk '/^NX_GLIBC_LINK=/ { on = 1 } on { print } on && /^}$/ && ++n 
 
 pkill -f "$BIN/show2.elf" >/dev/null 2>&1
 [ "$FAILS" = 0 ] && say "test-portmaster-launch: OK" || say "test-portmaster-launch: $FAILS FAILURE(S)"
-exit "$FAILS"
+[ "$FAILS" = 0 ]

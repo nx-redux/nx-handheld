@@ -2,18 +2,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The size of a RASTATE file's MEM block (header "RASTATE<ver>MEM <le32>"), 0 for raw core data.
 size_t State_memSize(const uint8_t* header) {
 	if (memcmp(header, "RASTATE", 7) != 0 || memcmp(header + 8, "MEM ", 4) != 0)
 		return 0;
 	return (size_t)header[12] | (size_t)header[13] << 8 | (size_t)header[14] << 16 | (size_t)header[15] << 24;
 }
 
-// Reads the state data: [want] bytes when known, else to the end. The buffer is at least
-// [min_size] (the core's serialize_size, zero-filled past the data) but grows past it: a
-// core's live size can be smaller than a state it wrote later in a game (flycast includes
-// its render lists, ~27 MB after boot and ~36 MB mid-game), and unserialize rejects data
-// cut to the smaller size. *out_size is what to pass to unserialize: max(data, min_size).
+// The buffer grows past [min_size]: a core's live size can be smaller than a state it wrote
+// later in a game (flycast includes its render lists, ~27 MB after boot and ~36 MB
+// mid-game), and unserialize rejects data cut to the smaller size.
 void* State_readData(StateReadFn rd, void* stream, size_t min_size, size_t want, size_t* out_size) {
 	size_t cap = want > min_size ? want : min_size;
 	if (cap > STATE_READ_MAX)

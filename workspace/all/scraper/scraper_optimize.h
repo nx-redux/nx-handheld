@@ -1,7 +1,7 @@
 // scraper_optimize.h - the Artwork Manager's "Optimize images" pass.
 //
 // Rewrites the game art already on the card as 256-colour PNGs (png_palette),
-// the format the scraper now saves new downloads in: same width and height,
+// the format the scraper saves new downloads in: same width and height,
 // fewer colours, a third of the bytes or less. Covers the screenshot/,
 // boxart/ and boxart2d/ variants of every .media folder under Roms (nested
 // game folders too). The root .media pictures (the user's own art: Ports,

@@ -16,8 +16,8 @@
 
 static size_t parse_count(FILE* file) {
 	// The count may be quoted: every libretro PSP .cht (and many DC, SNES, MSX,
-	// ...) has `cheats = "15"`, which the unquoted form read as 0 (#257). Files
-	// saved by RetroArch's cheat search put the line last, not first.
+	// ...) has `cheats = "15"`, which "%lu" alone doesn't match. Files saved
+	// by RetroArch's cheat search put the line last, not first.
 	unsigned long count = 0;
 	char* line = NULL;
 	size_t cap = 0;
@@ -152,8 +152,8 @@ static int parse_string(const char* ptr, char* buf, size_t len) {
 
 static int parse_cheats(struct Cheats* cheats, FILE* file, CheatParseLog log) {
 	int ret = -1;
-	// Lines have no fixed limit: database codes run to 15,000 chars (PSP), and
-	// a 512-byte line buffer dropped every longer cheat. buf grows with line.
+	// Lines have no fixed limit: database codes run to 15,000 chars (PSP). buf
+	// grows with line.
 	char* line = NULL;
 	size_t line_cap = 0;
 	char* buf = NULL;
@@ -206,19 +206,15 @@ static int parse_cheats(struct Cheats* cheats, FILE* file, CheatParseLog log) {
 				free((char*)cheat->name);
 				free((char*)cheat->info);
 				cheat->info = NULL;
-				cheat->name = calloc(len + 1, sizeof(char));
+				cheat->name = strdup(buf);
 				if (!cheat->name)
 					goto finish;
-
-				strncpy((char*)cheat->name, buf, len);
 				truncateString((char*)cheat->name, CHEAT_MAX_DESC_LEN);
 
 				if (len >= CHEAT_MAX_DESC_LEN) {
-					cheat->info = calloc(len + 1, sizeof(char));
+					cheat->info = strdup(buf);
 					if (!cheat->info)
 						goto finish;
-
-					strncpy((char*)cheat->info, buf, len);
 					wrapString((char*)cheat->info, CHEAT_MAX_LINE_LEN, CHEAT_MAX_LINES);
 				}
 			} else if (key_is(ptr, "code")) {
@@ -233,11 +229,9 @@ static int parse_cheats(struct Cheats* cheats, FILE* file, CheatParseLog log) {
 					continue;
 
 				free((char*)cheat->code);
-				cheat->code = calloc(len + 1, sizeof(char));
+				cheat->code = strdup(buf);
 				if (!cheat->code)
 					goto finish;
-
-				strncpy((char*)cheat->code, buf, len);
 			} else if (key_is(ptr, "enable")) {
 				ptr = find_val(ptr);
 				// A quoted value is RetroArch's own format, which the database

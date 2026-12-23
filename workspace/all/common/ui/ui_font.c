@@ -153,7 +153,7 @@ TTF_Font* UIFont_regular(int px, TTF_Font* fallback) {
 	return f ? f : fallback;
 }
 
-// ---- Text roles (LIST-LAYOUT §10.6) ----
+// ---- Text roles ----
 
 float UI_textRoleLogical(UITextRole role) {
 	switch (role) {

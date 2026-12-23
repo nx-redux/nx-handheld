@@ -138,13 +138,6 @@ int siolink_start(void) {
 	return 0;
 }
 
-bool siolink_is_up(void) {
-	pthread_mutex_lock(&s.mu);
-	bool up = s.fd >= 0 && !s.dead && s.hs.up;
-	pthread_mutex_unlock(&s.mu);
-	return up;
-}
-
 int siolink_send(const void* buf, size_t len) {
 	if (!buf || len == 0 || len > SIOLINK_PAYLOAD_MAX)
 		return -1;

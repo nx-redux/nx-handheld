@@ -79,7 +79,7 @@ static bool too_large(const char* path) {
 	int w = 0, h = 0;
 	if (IvProbe_dimensions(path, &w, &h))
 		return (long long)w * h > IV_GAMEART_MAX_PIXELS;
-	// no size probe for this format (WebP) or a corrupt header: judge by file size
+	// an unknown or corrupt header: judge by file size
 	struct stat st;
 	return stat(path, &st) != 0 || st.st_size > IV_MAX_UNPROBED_FILE_BYTES;
 }

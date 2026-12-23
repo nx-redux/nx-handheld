@@ -1,5 +1,4 @@
 #!/bin/sh
-# MinUI.pak
 
 export PLATFORM="tg5050"
 export SDCARD_PATH="/mnt/SDCARD"
@@ -126,9 +125,9 @@ keymon.elf &
 # /etc writes below (wifi init script) still need a writable rootfs
 mount -o remount,rw /
 
-# One-time rootfs patch: stop stock rcS from starting sshd. launch.sh fully
-# owns sshd via the sshOnBoot setting (below), and the stock start blocked
-# every boot ~1.8s waiting on kernel entropy — only for tg5050.sh to kill it
+# Rootfs patch, applied once: stop stock rcS from starting sshd. launch.sh fully
+# owns sshd via the sshOnBoot setting (below), and the stock start blocks
+# every boot ~1.8s waiting on kernel entropy, only for tg5050.sh to kill it
 # again. Original rcS is kept as rcS.nxbak; restore-to-stock puts it back.
 if ! grep -q nx_skip_stock_sshd /etc/init.d/rcS; then
 	cp -f /etc/init.d/rcS /etc/init.d/rcS.nxbak
@@ -231,7 +230,7 @@ cd "$SYSTEM_PATH/bin"
 # Ensure .asoundrc is clean at boot — /etc/asound.conf handles speaker routing.
 # audiomon will write .asoundrc when USB/BT devices connect.
 rm -f $USERDATA_PATH/.asoundrc /tmp/nx_audio_sink
-audiomon.elf & #&> $SDCARD_PATH/audiomon.txt &
+audiomon.elf &
 # Debug logging (Developer setting). App/game logs are redirected by every
 # pak's launch.sh through $LOGS_PATH. When the setting is off, point that at
 # tmpfs (wiped before every launch) so nothing lands on the SD card; when on,
@@ -267,7 +266,7 @@ musicplayerd.elf </dev/null >> "$MPD_LOG" 2>&1 &
 # full range until all of it has exited, polling this marker (20 s fallback —
 # see workspace/all/nextui/cpu_policy.h). /tmp is tmpfs, so the marker never
 # outlives a boot; the rm is belt and braces. A relaunch after a game or tool
-# finds the marker present and caps at its first frame as before.
+# finds the marker present and caps at its first frame.
 BOOT_DONE_MARKER=/tmp/nx_boot_done
 rm -f "$BOOT_DONE_MARKER"
 BOOT_JOBS=""
@@ -283,11 +282,10 @@ boot_stamp "after wifi"
 # BT handling — always start bluetoothd so bluetoothctl commands never hang.
 # If BT is off, the adapter gets powered off but the daemon stays alive.
 cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
-# Power the adapter off only after bt_init.sh start has finished. It used to
-# be a detached "sleep 5; power off": the start script spends ~7 s loading the
-# aic8800 modules and attaching, so that power-off hit a controller that did
-# not exist yet and the script's own "power on" landed afterwards, turning
-# Bluetooth on at every boot for users who had it off.
+# Power the adapter off only after bt_init.sh start has finished: it spends
+# ~7 s loading the aic8800 modules and attaching, so an earlier power-off hits
+# a controller that does not exist yet, and the script's own "power on" lands
+# afterwards.
 (
 	/etc/bluetooth/bt_init.sh start
 	if [ "$bluetoothon" -ne 1 ]; then

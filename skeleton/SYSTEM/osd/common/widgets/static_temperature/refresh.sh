@@ -1,7 +1,7 @@
 #!/bin/sh
 # SoC temperature: the hottest CPU/GPU thermal zone, picked by type since the
 # devices name them differently (Brick: cpu_/gpu_thermal_zone; Smart Pro S:
-# cpul_/cpub_/gpu_thermal_zone). The battery sensor this used to show stays near
+# cpul_/cpub_/gpu_thermal_zone). The battery sensor stays near
 # room temperature while the SoC runs hot enough to throttle. Falls back to the
 # battery zone only when no CPU/GPU zone exists.
 THERMAL_ROOT="${THERMAL_ROOT:-/sys/class/thermal}"

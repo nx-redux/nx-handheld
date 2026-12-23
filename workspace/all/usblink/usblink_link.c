@@ -6,8 +6,6 @@
 
 void usblink_link_init(UsbLink* l) {
 	memset(l, 0, sizeof(*l));
-	l->last_hello_ms = 0;
-	l->last_rx_ms = 0;
 }
 
 int usblink_link_tick(UsbLink* l, int host_attached, uint32_t now_ms) {

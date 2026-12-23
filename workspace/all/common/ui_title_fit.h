@@ -1,7 +1,7 @@
 #ifndef UI_TITLE_FIT_H
 #define UI_TITLE_FIT_H
 
-// Page-title truncation (LIST-LAYOUT §10.1). Header-only, font-agnostic and dependency-free (the caller
+// Page-title truncation. Header-only, font-agnostic and dependency-free (the caller
 // supplies a width-measuring callback) so it links into nextui, every tool, minarch and the emulator
 // overlay's foreign builds, and is host-tested in tests/test_title_fit.c.
 //
@@ -82,8 +82,8 @@ static inline size_t UI_titleFit_floorCp(const char* s, size_t n) {
 // out = head[0..head_n) + cut[0..cut_n) + ellipsis + suffix. Spaces before the ellipsis are dropped, and
 // so is a dangling separator ("Consoles |") when the prefix itself is cut. Returns its width.
 static inline int UI_titleFit_build(const char* head, size_t head_n, const char* cut, size_t cut_n,
-									const char* ellipsis, const char* suffix, UI_TitleMeasureFn measure,
-									void* ctx, char* out, size_t size) {
+									const char* suffix, UI_TitleMeasureFn measure, void* ctx,
+									char* out, size_t size) {
 	size_t len = 0;
 	out[0] = '\0';
 	if (cut) {
@@ -96,22 +96,21 @@ static inline int UI_titleFit_build(const char* head, size_t head_n, const char*
 	UI_titleFit_append(out, size, &len, head, head_n);
 	if (cut)
 		UI_titleFit_append(out, size, &len, cut, cut_n);
-	UI_titleFit_append(out, size, &len, ellipsis, strlen(ellipsis));
+	UI_titleFit_append(out, size, &len, UI_TITLE_ELLIPSIS, strlen(UI_TITLE_ELLIPSIS));
 	if (suffix)
 		UI_titleFit_append(out, size, &len, suffix, strlen(suffix));
 	return measure(out, ctx);
 }
 
-// UI_titleFit with a chosen ellipsis (NULL: UI_TITLE_ELLIPSIS), e.g. "..." for an ASCII-only bitmap font.
-static inline int UI_titleFitEx(const char* title, const char* suffix, int max_w, UI_TitleMeasureFn measure,
-								void* ctx, const char* ellipsis, char* out, size_t size) {
+// Fit title (+ optional suffix, NULL for none) into max_w px with the "…" ellipsis; writes the result into
+// out (size bytes). Returns the result's measured width (0 for an empty title).
+static inline int UI_titleFit(const char* title, const char* suffix, int max_w, UI_TitleMeasureFn measure,
+							  void* ctx, char* out, size_t size) {
 	if (!out || size == 0)
 		return 0;
 	out[0] = '\0';
 	if (!title || !title[0] || !measure)
 		return 0;
-	if (!ellipsis)
-		ellipsis = UI_TITLE_ELLIPSIS;
 	size_t title_n = strlen(title);
 	size_t suffix_n = suffix ? strlen(suffix) : 0;
 
@@ -129,7 +128,7 @@ static inline int UI_titleFitEx(const char* title, const char* suffix, int max_w
 
 	// Bytes left for the title's text once the ellipsis and the suffix are reserved, so a title longer
 	// than the buffer still ends in the ellipsis and keeps its suffix.
-	size_t tail = strlen(ellipsis) + suffix_n;
+	size_t tail = strlen(UI_TITLE_ELLIPSIS) + suffix_n;
 	size_t avail = size - 1 > tail ? size - 1 - tail : 0;
 
 	// Protected prefix: through the first " | " (empty when there is none).
@@ -150,7 +149,7 @@ static inline int UI_titleFitEx(const char* title, const char* suffix, int max_w
 		}
 		if (probe > avail - prefix_n)
 			probe = UI_titleFit_floorCp(middle, avail - prefix_n);
-		w = UI_titleFit_build(title, prefix_n, middle, probe, ellipsis, suffix, measure, ctx, out, size);
+		w = UI_titleFit_build(title, prefix_n, middle, probe, suffix, measure, ctx, out, size);
 		if (w > max_w) {
 			// the middle + the suffix whole, when that fits the width and the buffer
 			if (middle_n + suffix_n < size) {
@@ -165,7 +164,7 @@ static inline int UI_titleFitEx(const char* title, const char* suffix, int max_w
 			}
 			size_t n = UI_titleFit_floorCp(middle, middle_n < avail ? middle_n : avail);
 			for (;;) {
-				w = UI_titleFit_build(middle, 0, middle, n, ellipsis, suffix, measure, ctx, out, size);
+				w = UI_titleFit_build(middle, 0, middle, n, suffix, measure, ctx, out, size);
 				if (w <= max_w || n == 0)
 					break;
 				n = UI_titleFit_prevCp(middle, n);
@@ -179,7 +178,7 @@ static inline int UI_titleFitEx(const char* title, const char* suffix, int max_w
 		size_t n = middle_n < avail - prefix_n ? middle_n : avail - prefix_n;
 		n = UI_titleFit_floorCp(middle, n);
 		for (;;) {
-			w = UI_titleFit_build(title, prefix_n, middle, n, ellipsis, suffix, measure, ctx, out, size);
+			w = UI_titleFit_build(title, prefix_n, middle, n, suffix, measure, ctx, out, size);
 			if (w <= max_w || n == 0)
 				break;
 			n = UI_titleFit_prevCp(middle, n);
@@ -191,19 +190,12 @@ static inline int UI_titleFitEx(const char* title, const char* suffix, int max_w
 	// Prefix + ellipsis + suffix is still too wide: cut the prefix's own end (first just its separator).
 	size_t n = UI_titleFit_floorCp(title, prefix_n < avail ? prefix_n : avail);
 	for (;;) {
-		w = UI_titleFit_build(title, n, NULL, 0, ellipsis, suffix, measure, ctx, out, size);
+		w = UI_titleFit_build(title, n, NULL, 0, suffix, measure, ctx, out, size);
 		if (w <= max_w || n == 0)
 			break;
 		n = UI_titleFit_prevCp(title, n);
 	}
 	return w;
-}
-
-// Fit title (+ optional suffix, NULL for none) into max_w px with the "…" ellipsis; writes the result into
-// out (size bytes). Returns the result's measured width (0 for an empty title).
-static inline int UI_titleFit(const char* title, const char* suffix, int max_w, UI_TitleMeasureFn measure,
-							  void* ctx, char* out, size_t size) {
-	return UI_titleFitEx(title, suffix, max_w, measure, ctx, UI_TITLE_ELLIPSIS, out, size);
 }
 
 #endif // UI_TITLE_FIT_H

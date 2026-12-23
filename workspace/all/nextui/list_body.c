@@ -1,7 +1,7 @@
 // The launcher's List body on the frame, from the top row's foot to the bottom row's top at one pitch, and the px
 // scroll that keeps a row past the selection in view. The whole-row window the rest of the launcher keeps
-// (Directory.start/end) is derived from the scroll, so steps, pages, jumps and reloads keep moving that window as they
-// always have. Pure, host-tested.
+// (Directory.start/end) is derived from the scroll, so steps, pages, jumps and reloads can move that window alone.
+// Pure, host-tested.
 
 #include "list_body.h"
 

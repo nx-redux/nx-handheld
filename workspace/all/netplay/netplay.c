@@ -9,7 +9,7 @@
  * - Both devices run identical emulation with identical inputs
  */
 
-#define _GNU_SOURCE // For strcasestr
+#define _GNU_SOURCE // For POLLRDHUP
 
 #include "netplay.h"
 #include "netplay_ports.h"
@@ -92,8 +92,6 @@ static struct {
 	int listen_fd; // Server listen socket
 
 	// Connection info
-	char local_ip[16];
-	char remote_ip[16];
 	char allowed_ip[16]; // host: the one peer the wizard paired with ("" = anyone)
 	uint16_t port;
 
@@ -120,9 +118,6 @@ static struct {
 
 	uint64_t stall_start_ms; // monotonic; 0 while not stalled
 	uint64_t keepalive_ms;	 // last keepalive sent
-
-	// Optimization: Cached audio silence state (updated per frame)
-	volatile bool audio_should_silence;
 
 	// Hotspot mode
 	bool using_hotspot;
@@ -166,7 +161,6 @@ void Netplay_init(void) {
 	np.listen_fd = -1;
 	np.port = NETPLAY_DEFAULT_PORT;
 	pthread_mutex_init(&np.mutex, NULL);
-	NET_getLocalIP(np.local_ip, sizeof(np.local_ip));
 	np.initialized = true;
 }
 
@@ -208,7 +202,7 @@ bool Netplay_checkCoreSupport(const char* core_name) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// Helper Functions (extracted for code reuse)
+// Helper Functions
 //////////////////////////////////////////////////////////////////////////////
 
 static FrameInput* get_frame_slot(uint32_t frame) {
@@ -234,7 +228,6 @@ static void send_input(uint32_t frame) {
 	send_packet(CMD_INPUT, frame, &pkt, sizeof(pkt));
 }
 
-// Optimization: Extracted duplicate frame buffer initialization
 static void init_frame_buffer(void) {
 	for (int i = 0; i < NETPLAY_FRAME_BUFFER_SIZE; i++) {
 		init_frame_slot(i);
@@ -252,12 +245,8 @@ int Netplay_startHost(const char* hotspot_ip, const char* peer_ip) {
 	}
 	snprintf(np.allowed_ip, sizeof(np.allowed_ip), "%s", peer_ip ? peer_ip : "");
 
-	// Set up IP based on mode
-	if (hotspot_ip) {
+	if (hotspot_ip)
 		np.using_hotspot = true;
-		strncpy(np.local_ip, hotspot_ip, sizeof(np.local_ip) - 1);
-		np.local_ip[sizeof(np.local_ip) - 1] = '\0';
-	}
 
 	// Create TCP listen socket using shared utility
 	np.listen_fd = NET_createListenSocket(np.port, NULL, 0);
@@ -353,7 +342,6 @@ static void* listen_thread_func(void* arg) {
 					NET_configureTCPSocket(fd, NULL);
 
 					np.tcp_fd = fd;
-					inet_ntop(AF_INET, &client_addr.sin_addr, np.remote_ip, sizeof(np.remote_ip));
 
 					np.state = NETPLAY_STATE_SYNCING;
 					np.needs_state_sync = true;
@@ -367,7 +355,7 @@ static void* listen_thread_func(void* arg) {
 			}
 		} else {
 			// Not waiting, just sleep briefly to avoid busy loop
-			usleep(50000); // 50ms (reduced from 100ms)
+			usleep(50000);
 		}
 	}
 
@@ -415,7 +403,6 @@ int Netplay_connectToHost(const char* ip, uint16_t port) {
 	// Configure TCP socket using shared utility (default: 64KB buffers)
 	NET_configureTCPSocket(np.tcp_fd, NULL);
 
-	strncpy(np.remote_ip, ip, sizeof(np.remote_ip) - 1);
 	np.port = port;
 	np.mode = NETPLAY_CLIENT;
 	np.state = NETPLAY_STATE_SYNCING;
@@ -439,9 +426,6 @@ void Netplay_disconnect(void) {
 		np.tcp_fd = -1;
 	}
 	pthread_mutex_unlock(&np.mutex);
-
-	// Update cached audio state
-	np.audio_should_silence = false;
 
 	// Reset pause state
 	np.local_paused = false;
@@ -467,7 +451,6 @@ static void drop_connection(void) {
 		close(np.tcp_fd);
 		np.tcp_fd = -1;
 	}
-	np.audio_should_silence = false;
 	np.local_paused = false;
 	np.remote_paused = false;
 	np.stall_start_ms = 0;
@@ -548,7 +531,6 @@ bool Netplay_preFrame(void) {
 
 		// Check if disconnected during recv
 		if (np.state == NETPLAY_STATE_DISCONNECTED) {
-			np.audio_should_silence = false;
 			pthread_mutex_unlock(&np.mutex);
 			return false;
 		}
@@ -619,18 +601,15 @@ bool Netplay_preFrame(void) {
 		uint64_t limit = np.remote_paused ? NETPLAY_PAUSED_STALL_TIMEOUT_MS : NETPLAY_STALL_TIMEOUT_MS;
 		if (now - np.stall_start_ms > limit) {
 			np.state = NETPLAY_STATE_DISCONNECTED;
-			np.audio_should_silence = false;
 			pthread_mutex_unlock(&np.mutex);
 			return false;
 		}
 		np.state = NETPLAY_STATE_STALLED;
-		np.audio_should_silence = true;
 		pthread_mutex_unlock(&np.mutex);
 		return false;
 	}
 
 	np.stall_start_ms = 0;
-	np.audio_should_silence = false;
 	np.state = NETPLAY_STATE_PLAYING;
 	pthread_mutex_unlock(&np.mutex);
 	return true;
@@ -796,7 +775,6 @@ void Netplay_completeStateSync(void) {
 	np.run_frame = 0;
 	np.self_frame = NETPLAY_INPUT_LATENCY_FRAMES;
 	np.stall_start_ms = 0;
-	np.audio_should_silence = false;
 
 	pthread_mutex_unlock(&np.mutex);
 }
@@ -804,10 +782,6 @@ void Netplay_completeStateSync(void) {
 //////////////////////////////////////////////////////////////////////////////
 // Status Functions
 //////////////////////////////////////////////////////////////////////////////
-
-NetplayMode Netplay_getMode(void) {
-	return np.mode;
-}
 
 bool Netplay_isConnected(void) {
 	return np.tcp_fd >= 0 &&

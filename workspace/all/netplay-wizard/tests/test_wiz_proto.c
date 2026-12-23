@@ -100,7 +100,6 @@ static void test_names(void) {
 	CHECK(!wiz_names_equivalent("Street Fighter 2", "Street Fighter 3"), "equivalent: 2 vs 3 differ");
 	CHECK(!wiz_names_equivalent("(USA) [!]", "(USA) [!]"), "equivalent: all-tag name matches nothing");
 	CHECK(!wiz_names_equivalent(NULL, "x") && !wiz_names_equivalent("x", NULL), "equivalent: NULL");
-	CHECK(wiz_game_matches_broadcast("Tetris (World)", "TETRIS"), "broadcast: same rule");
 
 	// mismatch order: version, then game (unless waived), then role
 	CHECK(wiz_hello_mismatch(WIZ_PROTO_VERSION, "Tetris", "client", "Tetris", "client", false) == NULL,

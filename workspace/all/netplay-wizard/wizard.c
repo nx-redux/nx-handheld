@@ -1,9 +1,10 @@
 /*
- * netplay.elf — Dreamcast netplay pre-launch wizard.
+ * netplay.elf — netplay pre-launch wizard.
  *
- * DC.pak's launch.sh runs this before flycast when nextui left the
- * /tmp/netplay_launch flag. Role -> connection mode -> network set-up ->
- * rendezvous, then a shell-sourceable session file for launch.sh.
+ * A pak's launch.sh runs this before the emulator (netplay-prelaunch.sh, or
+ * DC.pak's nx_dc_netplay.sh) when nextui left the /tmp/netplay_launch flag.
+ * Role -> connection mode -> network set-up -> rendezvous, then a
+ * shell-sourceable session file for launch.sh.
  *
  * Exit codes are the launch.sh contract:
  *   0 = session file written, start the game with netplay
@@ -281,8 +282,7 @@ int wizard_read_session(const char* path, WizSession* s) {
 // started it (--cleanup, the start-up heal, or a cancel arm) and covering
 // everything that follows, orphan AP stop included. The arithmetic in
 // wiz_teardown()'s header lands under this on every path; this is what makes
-// the bound hold anyway when a step overruns the estimate — which it did once
-// already, when the first version of that comment priced wifi_init.sh at zero.
+// the bound hold anyway when a step overruns the estimate.
 #define WIZ_TEARDOWN_BUDGET_MS 19000
 
 // WIFI_connectPass()'s own ceiling: its 10 s association wait (generic_wifi.c,
@@ -604,19 +604,17 @@ static void wiz_restore_prev_ssid(const char* ssid, bool interactive, uint32_t d
  *   headless host, reconnecting     <=24.3 s  -> CLAMPED to 19 s by `deadline`
  *   interactive host, reconnecting  <=26.6 s  -> CLAMPED to 19 s by `deadline`
  *
- * That last row is why the deadline exists rather than the arithmetic alone:
- * the estimate above is the third one written for this function and the first
- * two were wrong, in one case by pricing wifi_init.sh at zero. THE ASSUMPTION
- * THE WHOLE TABLE RESTS ON is that busybox `udhcpc -b` backgrounds itself on
- * leasefail instead of retrying in the foreground; if a platform ever ships a
- * udhcpc that does not, wifi_init.sh start never returns and no deadline in
+ * That last row is why the deadline exists rather than the arithmetic alone.
+ * THE ASSUMPTION THE WHOLE TABLE RESTS ON is that busybox `udhcpc -b`
+ * backgrounds itself on leasefail instead of retrying in the foreground; if a
+ * platform ever ships a udhcpc that does not, wifi_init.sh start never returns and no deadline in
  * this file can help, because the block is inside system(). That is the one
  * thing to check on device.
  *
- * What used to make this ~70 s was WIFI_direct_connect()'s three blocking
- * udhcpc rounds — see wiz_restore_prev_ssid(). Nothing here may reintroduce an
- * unbounded wait: the wizard holds PWR_disablePowerOff, so a hang is one the
- * user cannot even switch the device off out of.
+ * WIFI_direct_connect()'s three blocking udhcpc rounds would make this ~70 s —
+ * see wiz_restore_prev_ssid(). Nothing here may add an unbounded wait: the
+ * wizard holds PWR_disablePowerOff, so a hang is one the user cannot even
+ * switch the device off out of.
  */
 static void wiz_teardown(const WizSession* s, bool interactive, uint32_t deadline) {
 	// Unconditional, and the one part of this that is mandatory for --cleanup:
@@ -801,7 +799,7 @@ static int shown_count;
 // tells the widget which one is on screen, so switching states snaps the pill
 // instead of gliding between unrelated menus. The per-state cursor lives in
 // main()'s role_selected/mode_selected and is saved/restored on every state
-// transition, preserving the old locals-persist-across-states behaviour.
+// transition.
 static ListView wiz_menu_view;
 
 static void wiz_menu_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
@@ -838,13 +836,6 @@ static void render_mode_menu(void) {
 	GFX_flip(wiz_screen);
 }
 
-static void show_message(const char* message, int hold_ms) {
-	GFX_clear(wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
-	GFX_flip(wiz_screen);
-	SDL_Delay(hold_ms);
-}
-
 //////////////////////////////////
 // Wizard
 //////////////////////////////////
@@ -878,7 +869,7 @@ static void show_message(const char* message, int hold_ms) {
  * extra wait it buys is the one a -2 retry benefits from.
  */
 static void wiz_cancel(WizSession* s) {
-	show_message("Cleaning up...", 0);
+	UI_showMessage(wiz_screen, "Cleaning up...", 0);
 	wiz_teardown(s, true, wiz_now_ms() + WIZ_TEARDOWN_BUDGET_MS);
 	s->mode[0] = '\0';
 }
@@ -936,7 +927,7 @@ int main(int argc, char* argv[]) {
 	if (stale_session || orphan_ap || orphan_usb) {
 		uint32_t deadline = wiz_now_ms() + WIZ_TEARDOWN_BUDGET_MS;
 
-		show_message("Cleaning up previous session...", 0);
+		UI_showMessage(wiz_screen, "Cleaning up previous session...", 0);
 		if (orphan_ap)
 			wiz_stop_hotspot_orphan();
 		if (orphan_usb)
@@ -1019,7 +1010,7 @@ int main(int argc, char* argv[]) {
 
 			bool is_host = (strcmp(session.role, "host") == 0);
 			if (strcmp(session.mode, "hotspot") == 0)
-				rc = is_host ? wiz_hotspot_start(&session, args.game) : wiz_hotspot_join(&session);
+				rc = is_host ? wiz_hotspot_start(&session) : wiz_hotspot_join(&session);
 			else if (strcmp(session.mode, "usb") == 0)
 				rc = wiz_usb_link_up(&session);
 			else
@@ -1071,7 +1062,7 @@ int main(int argc, char* argv[]) {
 
 		case ST_DONE:
 			if (wizard_write_session(args.session_path, &session, args.game, args.caps) != 0) {
-				show_message("Failed to write session file", WIZ_MESSAGE_MS);
+				UI_showMessage(wiz_screen, "Failed to write session file", WIZ_MESSAGE_MS);
 				// wizard_write_session() unlinks what it half-wrote, so
 				// launch.sh's --cleanup would find no session file and undo
 				// nothing (run_cleanup's first test) — the AP and the rsyncd
@@ -1080,7 +1071,7 @@ int main(int argc, char* argv[]) {
 				wiz_cancel(&session);
 				exit_code = 2;
 			} else {
-				show_message("Connected - starting game...", WIZ_MESSAGE_MS);
+				UI_showMessage(wiz_screen, "Connected - starting game...", WIZ_MESSAGE_MS);
 				exit_code = 0;
 			}
 			app_quit = true;

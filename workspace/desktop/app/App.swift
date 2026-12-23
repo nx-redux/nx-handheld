@@ -1,6 +1,6 @@
 // NX Redux Desktop: runs the host-built nextui and shows its screen in the window.
 // Each window is one instance (its own LaunchLoop + SharedScreen, id "<pid>-<n>");
-// File > New Window (⌘N) opens another. Spec "Multiple instances".
+// File > New Window (⌘N) opens another.
 import AppKit
 import SwiftUI
 

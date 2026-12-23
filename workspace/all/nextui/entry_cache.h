@@ -15,9 +15,8 @@ typedef void (*EntryCache_lineFn)(char* path, char* name, void* ctx);
 // Walks the "path\tname\n" lines, calling cb(path, name, ctx) for each (name is the rest of the line after the
 // first tab; blank lines are skipped, CRLF read as LF). Returns the line count, or -1 when the cache is missing or
 // malformed (a line without a tab), or when expect_fp is set and the recorded source fingerprint differs (stale, or a
-// pre-fingerprint file). fp_out (may be NULL) receives the recorded fingerprint, 0 when there is none.
-int EntryCache_forEachLine(const char* cache_path, const uint64_t* expect_fp, uint64_t* fp_out, EntryCache_lineFn cb,
-						   void* ctx);
+// pre-fingerprint file).
+int EntryCache_forEachLine(const char* cache_path, const uint64_t* expect_fp, EntryCache_lineFn cb, void* ctx);
 
 // The fingerprint header of a cache file; false when the file is missing or has none.
 bool EntryCache_readFp(const char* cache_path, uint64_t* fp);

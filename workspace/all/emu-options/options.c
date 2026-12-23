@@ -60,7 +60,7 @@
 
 // --entry pairs accepted in picker mode; extras are reported and dropped.
 // A card carrying every minarch EXTRAS pak plus DC/N64 plus the 7 BASE paks
-// offers 39 entries (seen in the field 2026-07-31 — the BASE paks, appended
+// offers 39 entries (the BASE paks, appended
 // last by Emulator Settings.pak, were all silently dropped at 32), so the
 // cap needs real headroom above the worst known card.
 #define MAX_PICK_ENTRIES 64
@@ -116,8 +116,7 @@ static void run_pages(SettingsPage* root, const char* back, const char* quit_pro
 		if (UI_statusBarChanged())
 			dirty = true;
 		if (dirty && !done) {
-			GFX_clear(screen);
-			settings_menu_render(screen, show_setting);
+			settings_menu_render(screen);
 			GFX_flip(screen);
 			dirty = false;
 		} else

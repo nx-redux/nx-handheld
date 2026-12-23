@@ -14,7 +14,7 @@
 
 #define NETPLAY_DEFAULT_PORT 55435
 
-// Frame buffer for rollback (power of 2 for efficient wraparound)
+// Input history ring (power of 2 for efficient wraparound)
 #define NETPLAY_FRAME_BUFFER_SIZE 64
 #define NETPLAY_FRAME_MASK (NETPLAY_FRAME_BUFFER_SIZE - 1)
 
@@ -66,7 +66,7 @@ void Netplay_quit(void);
 bool Netplay_checkCoreSupport(const char* core_name);
 
 // Connection management
-// If hotspot_ip is NULL, uses WiFi mode. Otherwise, uses hotspot mode with given IP.
+// hotspot_ip: NULL in WiFi mode; otherwise Netplay_quit also stops the hotspot.
 // peer_ip (the wizard's NETPLAY_PEER_IP) is the only address accepted; NULL or "" accepts anyone.
 int Netplay_startHost(const char* hotspot_ip, const char* peer_ip);
 int Netplay_stopHostFast(void);
@@ -74,11 +74,10 @@ int Netplay_connectToHost(const char* ip, uint16_t port);
 void Netplay_disconnect(void);
 
 // Status queries
-NetplayMode Netplay_getMode(void);
 bool Netplay_isConnected(void);
 bool Netplay_isActive(void);
 
-// Frame synchronization (RetroArch-style)
+// Frame synchronization
 // Called at the start of each frame - handles network polling and sync
 bool Netplay_preFrame(void);
 

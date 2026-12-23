@@ -9,8 +9,8 @@
 // Implements the badge download/caching that the integration guide leaves to the emulator.
 // See: https://github.com/RetroAchievements/rcheevos/wiki/rc_client-integration#showing-the-game-placard
 
-// Badge size for notifications (will be scaled)
-#define RA_BADGE_NOTIFY_SIZE 24 // Size for notification icons
+// Badge size in notifications (scaled down from the full size)
+#define RA_BADGE_NOTIFY_SIZE 24
 
 // Cache directory: one folder per game id in the loaded rom's console folder,
 // Roms/<Folder>/.retroachievements/badges/<game_id>/, or RA_BADGE_CACHE_DIR
@@ -19,18 +19,9 @@
 // call takes the RA game id the badge belongs to; game id 0 has no badges.
 #include "ra_paths.h"
 
-// Badge state
-typedef enum {
-	RA_BADGE_STATE_UNKNOWN,		// Badge not yet requested
-	RA_BADGE_STATE_DOWNLOADING, // Download in progress
-	RA_BADGE_STATE_CACHED,		// Downloaded and cached locally
-	RA_BADGE_STATE_FAILED,		// Download failed
-	RA_BADGE_STATE_QUEUED,		// Waiting in the download queue
-} RA_BadgeState;
-
 /**
- * Initialize the badge cache system.
- * Creates cache directory if needed.
+ * Initialize the badge cache system. Call after RA_Offline_init, which creates
+ * the fallback badge folder.
  */
 void RA_Badges_init(void);
 
@@ -95,29 +86,5 @@ SDL_Surface* RA_Badges_get(uint32_t game_id, const char* badge_name, bool locked
  *         Caller does NOT own the surface - do not free it.
  */
 SDL_Surface* RA_Badges_getNotificationSize(uint32_t game_id, const char* badge_name, bool locked);
-
-/**
- * Get the cache file path for a badge of the rom set by RA_Badges_setRomPath():
- * <badge folder of that rom>/<game_id>/<badge_name>[_lock].png
- * 
- * @param game_id RetroAchievements game ID the badge belongs to
- * @param badge_name The badge name
- * @param locked Whether to get the locked version path
- * @param buffer Output buffer for the path
- * @param buffer_size Size of the output buffer
- * @return false (buffer empty) for game id 0 or an unusable name
- */
-bool RA_Badges_getCachePath(uint32_t game_id, const char* badge_name, bool locked, char* buffer,
-							size_t buffer_size);
-
-/**
- * Build the URL for a badge.
- * 
- * @param badge_name The badge name
- * @param locked Whether to get the locked version URL
- * @param buffer Output buffer for the URL
- * @param buffer_size Size of the output buffer
- */
-void RA_Badges_getUrl(const char* badge_name, bool locked, char* buffer, size_t buffer_size);
 
 #endif // __RA_BADGES_H__

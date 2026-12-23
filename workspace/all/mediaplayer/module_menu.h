@@ -8,6 +8,5 @@
 #define MENU_QUIT -1
 
 int MenuModule_run(SDL_Surface* screen);
-void MenuModule_setToast(const char* message);
 
 #endif

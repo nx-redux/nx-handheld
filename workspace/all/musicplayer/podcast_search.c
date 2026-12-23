@@ -228,8 +228,6 @@ int podcast_search_lookup_full(const char* itunes_id, char* feed_url, int feed_u
 				artwork_url_upscale(art, artwork_url, artwork_url_size);
 			}
 		}
-		if (artwork_url[0]) {
-		}
 	}
 
 	json_value_free(root);
@@ -381,7 +379,6 @@ int podcast_charts_filter_premium(PodcastChartItem* items, int count, int max_it
 	typedef struct {
 		char itunes_id[32];
 		char feed_url[PODCAST_MAX_URL];
-		bool is_valid; // true if free and has feed URL
 	} LookupResult;
 
 	int result_count = json_array_get_count(results);
@@ -419,13 +416,12 @@ int podcast_charts_filter_premium(PodcastChartItem* items, int count, int max_it
 		snprintf(lr->itunes_id, sizeof(lr->itunes_id), "%.0f", track_id);
 		strncpy(lr->feed_url, feed_url, PODCAST_MAX_URL - 1);
 		lr->feed_url[PODCAST_MAX_URL - 1] = '\0';
-		lr->is_valid = true;
 		valid_count++;
 	}
 
 	json_value_free(root);
 
-	// Now filter the original items array - keep only valid ones
+	// Filter the original items array - keep only valid ones
 	int filtered_count = 0;
 	for (int i = 0; i < count && filtered_count < max_items; i++) {
 		// Find this item in lookup results

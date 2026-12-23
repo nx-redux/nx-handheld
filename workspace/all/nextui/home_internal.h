@@ -118,8 +118,6 @@ extern MinMetrics min_m;
 extern bool min_have_m;
 extern MinOpen min_open;
 extern bool min_sprites;
-extern SDL_Surface* hint_bar;
-extern char hint_key[256];
 extern bool stamp_waiting;
 float homeScale(void);
 float homeSp(float sp);

@@ -23,8 +23,7 @@ typedef struct Shortcut {
 
 static void Shortcut_free(Shortcut* self) {
 	free(self->path);
-	if (self->name)
-		free(self->name);
+	free(self->name);
 	free(self);
 }
 
@@ -86,7 +85,7 @@ static void saveShortcuts(void) {
 		LOG_warn("Shortcuts: couldn't save %s\n", SHORTCUTS_PATH);
 }
 
-static int loadShortcuts(void) {
+static void loadShortcuts(void) {
 	if (shortcuts) {
 		ShortcutArray_free(shortcuts);
 	}
@@ -119,8 +118,6 @@ static int loadShortcuts(void) {
 	// Auto-clean: re-save if any were removed
 	if (removed_any)
 		saveShortcuts();
-
-	return shortcuts->count > 0;
 }
 
 ///////////////////////////////////////

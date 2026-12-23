@@ -25,7 +25,6 @@ typedef enum {
 typedef struct {
 	char filename[256];
 	char rom_path[512];
-	char system_path[512];
 	char system_name[128];
 	char tag[64];
 	char out_png[512];

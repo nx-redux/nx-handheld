@@ -22,7 +22,6 @@
 
 static bool _simple_mode = false;
 
-// file-local content builders (exported API lives in content.h)
 static Array* getRoms(void);
 static Array* getPinned(void);
 static Array* getSimpleTools(void);
@@ -30,8 +29,6 @@ static Array* getCollection(char* path);
 static Array* getDiscs(char* path);
 static Array* getEntries(char* path);
 static void addEntries(Array* entries, char* path);
-
-// EMULIST_CACHE_PATH and ROMINDEX_CACHE_PATH defined in defines.h
 
 void Content_setSimpleMode(bool mode) {
 	_simple_mode = mode;
@@ -254,7 +251,7 @@ static void Directory_index(Directory* self) {
 		if (alias) {
 			free(entry->name);
 			entry->name = strdup(alias);
-			// collections keep their file order unless map.txt renames (as before)
+			// collections keep their file order unless map.txt renames
 			if (from_map || !is_collection)
 				resort = true;
 			if (!filter && hide(entry->name))
@@ -357,7 +354,7 @@ Directory* Directory_new(char* path, int selected) {
 		self->entries = Content_searchRoms(search_query);
 		free(self->name);
 		char title[MAX_PATH];
-		snprintf(title, sizeof(title), "Search: %s", search_query); // as nx-mobile's
+		snprintf(title, sizeof(title), "Search: %s", search_query);
 		self->name = strdup(title);
 	} else if (exactMatch(path, FAUX_GAMES_PATH)) {
 		self->entries = Content_allGames();
@@ -367,7 +364,7 @@ Directory* Directory_new(char* path, int selected) {
 		self->entries = getRoms();
 	} else if (exactMatch(path, COLLECTIONS_PATH)) {
 		self->entries = getCollections(); // the Collections tab: finishes a cut-short rename first
-	} else if (!exactMatch(path, COLLECTIONS_PATH) && prefixMatch(COLLECTIONS_PATH, path) && suffixMatch(".txt", path)) {
+	} else if (prefixMatch(COLLECTIONS_PATH, path) && suffixMatch(".txt", path)) {
 		self->entries = getCollection(path);
 	} else if (suffixMatch(".m3u", path)) {
 		self->entries = getDiscs(path);
@@ -461,50 +458,32 @@ int canPinEntry(Entry* entry) {
 	return 0;
 }
 
-int hasCollections(void) {
-	int has = 0;
-	if (!exists(COLLECTIONS_PATH))
-		return has;
-
-	DIR* dh = opendir(COLLECTIONS_PATH);
+// The folder holds at least one non-hidden entry.
+static int hasVisibleEntry(const char* dir_path) {
+	DIR* dh = opendir(dir_path);
 	if (!dh)
-		return has;
+		return 0;
+	int has = 0;
 	struct dirent* dp;
-	while ((dp = readdir(dh)) != NULL) {
-		if (hide(dp->d_name))
-			continue;
-		has = 1;
-		break;
-	}
+	while (!has && (dp = readdir(dh)) != NULL)
+		has = !hide(dp->d_name);
 	closedir(dh);
 	return has;
 }
 
+int hasCollections(void) {
+	return hasVisibleEntry(COLLECTIONS_PATH);
+}
+
+// The console folder has its emulator pak and something in it (taken for a rom).
 static int hasRoms(char* dir_name) {
-	int has = 0;
 	char emu_name[MAX_PATH];
-	char rom_path[MAX_PATH];
-
 	getEmuName(dir_name, emu_name);
-
-	// check for emu pak
 	if (!hasEmu(emu_name))
-		return has;
-
-	// check for at least one non-hidden file (we're going to assume it's a rom)
+		return 0;
+	char rom_path[MAX_PATH];
 	snprintf(rom_path, sizeof(rom_path), "%s/%s/", ROMS_PATH, dir_name);
-	DIR* dh = opendir(rom_path);
-	if (dh != NULL) {
-		struct dirent* dp;
-		while ((dp = readdir(dh)) != NULL) {
-			if (hide(dp->d_name))
-				continue;
-			has = 1;
-			break;
-		}
-		closedir(dh);
-	}
-	return has;
+	return hasVisibleEntry(rom_path);
 }
 
 int hasTools(void) {
@@ -556,11 +535,15 @@ static uint64_t fnv1a64(const char* str) {
 	return h;
 }
 
+// st: path's stat, NULL when it is missing, which still contributes (a pak root appearing is a change)
+static void fingerprintMixStat(uint64_t* fp, const char* path, const struct stat* st) {
+	uint64_t mtime = st ? (uint64_t)st->st_mtime + 1 : 0;
+	*fp += fnv1a64(path) ^ (mtime * 0x9E3779B97F4A7C15ULL);
+}
+
 static void fingerprintMix(uint64_t* fp, const char* path) {
 	struct stat st;
-	// missing sources still contribute (a pak root appearing is a change)
-	uint64_t mtime = stat(path, &st) == 0 ? (uint64_t)st.st_mtime + 1 : 0;
-	*fp += fnv1a64(path) ^ (mtime * 0x9E3779B97F4A7C15ULL);
+	fingerprintMixStat(fp, path, stat(path, &st) == 0 ? &st : NULL);
 }
 
 static uint64_t cacheSourcesFingerprint(void) {
@@ -615,7 +598,7 @@ static uint64_t cacheSourcesFingerprint(void) {
 			continue;
 		snprintf(path, sizeof(path), "%s/%s", ROMS_PATH, dp->d_name);
 		if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
-			fingerprintMix(&fp, path);
+			fingerprintMixStat(&fp, path, &st);
 			// per-console map.txt: appearing, vanishing, or being edited all
 			// change the fingerprint (a missing file is a stable contribution)
 			snprintf(map_path, sizeof(map_path), "%s/map.txt", path);
@@ -626,8 +609,8 @@ static uint64_t cacheSourcesFingerprint(void) {
 	return fp;
 }
 
-// The walk above is ~100 stats on a stock card (5 roots, each arcade table, and a stat, the folder and its
-// map.txt per Roms entry), and the Consoles memo, Search, and Delete (before and after) each need it. It is
+// The walk above is a stat per source (the 5 roots, each arcade table, and the folder and its map.txt per Roms
+// entry), and the Consoles memo, Search, and Delete (before and after) each need it. It is
 // taken once and kept like the memo: out-of-band card edits are picked up at the next nextui start, which follows
 // every game, and every in-app write to a source clears it -- Content_sourcesChanged (an edited map.txt: Rename),
 // Content_invalidateEmulist (Refresh games), Content_forgetRom (the delete and its map.txt clean-up).
@@ -666,7 +649,7 @@ static bool cacheBufReserve(char** buf, size_t* cap, size_t len, size_t need) {
 // serialize entries as "path\tname\n" lines and stage via writeFileAtomic so a
 // power cut can never leave a truncated cache. Only the rom index uses it, and an empty one is written too (just the
 // "#fp=" header): the Consoles cache written beside it may still list consoles (folders holding no game file), and
-// refusing left the previous scan's index on the card for Search to read back. readEntryCacheFile never trusts an
+// refusing would leave the previous scan's index on the card for Search to read back. readEntryCacheFile never trusts an
 // empty index, so Search's rebuild finds it empty and shows no results, without a rescan.
 static void writeEntryCache(const char* cache_path, Array* entries, uint64_t fp) {
 	size_t cap = 16384, len = 0;
@@ -710,7 +693,7 @@ static void readEntryCacheCb(char* path, char* name, void* ctx) {
 // With a query, only its matches come back: an empty Array when a good cache has none.
 static Array* readEntryCacheFile(const char* cache_path, int type, const uint64_t* expect_fp, const char* query) {
 	EntryCacheRead read = {Array_new(), type, query};
-	int count = EntryCache_forEachLine(cache_path, expect_fp, NULL, readEntryCacheCb, &read);
+	int count = EntryCache_forEachLine(cache_path, expect_fp, readEntryCacheCb, &read);
 	if (count <= 0) { // missing/stale/malformed; an empty cache is never trusted either: force rescan
 		EntryArray_free(read.entries);
 		return NULL;
@@ -721,12 +704,11 @@ static Array* readEntryCacheFile(const char* cache_path, int type, const uint64_
 ///////////////////////////////////////
 // The Consoles list memo and its cache (emulist_model.h)
 
-// The Consoles rows, validated against the card once per process (T1-4): the fingerprint walks every
-// Roms folder (~100 stats on a stock card), and the boot, each tab switch onto Consoles and every
-// MenuTabs_reload used to pay it again. In-app changes clear the memo (Content_invalidateEmulist,
-// Content_forgetRom, a stale Search index); out-of-band card edits are picked up at the next nextui
-// start, which follows every game. A rename keeps the rows (its labels are read from map.txt as each
-// list is built) but clears the fingerprint (sourcesFingerprint), so Search sees its index is stale.
+// The Consoles rows, validated against the card once per process: the fingerprint walks every Roms folder, too
+// much for each tab switch onto Consoles and every MenuTabs_reload. In-app changes clear the memo
+// (Content_invalidateEmulist, Content_forgetRom, a stale Search index); out-of-band card edits are picked up at the
+// next nextui start, which follows every game. A rename keeps the rows (its labels are read from map.txt as each list
+// is built) but clears the fingerprint (sourcesFingerprint), so Search sees its index is stale.
 // UI thread only.
 static Array* emu_memo = NULL; // Entries as the Consoles tab lists them (path, type, name)
 static int* emu_counts = NULL; // per memo row: the games opening it lists (the cache's third column)
@@ -808,7 +790,7 @@ static void readEmulistCb(char* path, char* name, void* ctx) {
 // empty, or has any row that isn't "path\tname\tcount".
 static Array* readEmulistCache(uint64_t fp, int** counts_out) {
 	EmulistRead read = {Array_new(), NULL, 0, false};
-	int rows = EntryCache_forEachLine(EMULIST_CACHE_PATH, &fp, NULL, readEmulistCb, &read);
+	int rows = EntryCache_forEachLine(EMULIST_CACHE_PATH, &fp, readEmulistCb, &read);
 	if (rows <= 0 || read.bad) {
 		EntryArray_free(read.entries);
 		free(read.counts);
@@ -924,12 +906,7 @@ Array* Content_searchRoms(const char* query) {
 		dropEmulistMemo();
 		Array* consoles = getRoms();
 		EntryArray_free(consoles);
-		// Read the index we just wrote WITHOUT the staleness gate. The gate
-		// used to be "source mtime newer than cache", which a bogus future
-		// mtime (seen: an Emus dir dated 2098) kept true forever — the gated
-		// re-read returned NULL and every search came back "No results" while
-		// the index on disk was complete. The fingerprint gate cannot loop
-		// like that, but a just-written file needs no gate at all.
+		// just written: no staleness gate
 		results = readEntryCacheFile(ROMINDEX_CACHE_PATH, ENTRY_ROM, NULL, query);
 		if (!results)
 			return Array_new();
@@ -1038,9 +1015,7 @@ static void labelArcadeIndexRows(ArcadeIndexRow* rows, int count, const char* ta
 // disambiguates the same ROM indexed from several cores.
 // Per-console Roms/<Console>/map.txt aliases and folder sort prefixes (e.g.
 // "001)Game Boy (GB)") are resolved here at index time, so Search matches and
-// shows the same names as the folder views. (search.c still calls
-// trimSortingMeta at render; with the prefix already gone that is a harmless
-// no-op.)
+// shows the same names as the folder views.
 static void indexRomDir(Array* rom_index, const char* dir_path) {
 	DIR* rom_dh = opendir(dir_path);
 	if (!rom_dh)
@@ -1205,7 +1180,6 @@ static Array* scanRoms(uint64_t fp, int** counts_out) {
 		Array_free(emus);
 	}
 
-	// Handle mapping logic
 	char map_path[MAX_PATH];
 	snprintf(map_path, sizeof(map_path), "%s/map.txt", ROMS_PATH);
 	Hash* map = entries->count > 0 ? EntryNames_readMap(map_path) : NULL;
@@ -1239,7 +1213,7 @@ static Array* scanRoms(uint64_t fp, int** counts_out) {
 	{
 		Array* rom_index = Array_new();
 		// rows added per indexed folder; a sibling indexed under two survivors is tallied twice, so the
-		// collated counts match the index rows exactly (what the old per-folder index read summed)
+		// collated counts match the index rows exactly
 		FolderTally tally = {NULL, NULL, 0, 0};
 		bool tallied = true;
 		for (int i = 0; i < entries->count; i++) {
@@ -1398,7 +1372,6 @@ static Array* getPinned(void) {
 			char sd_path[MAX_PATH];
 			snprintf(sd_path, sizeof(sd_path), "%s%s", SDCARD_PATH, path);
 
-			// Determine entry type based on path
 			int type;
 			if (suffixMatch(".pak", sd_path)) {
 				type = ENTRY_PAK;

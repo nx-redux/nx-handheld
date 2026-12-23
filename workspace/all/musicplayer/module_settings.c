@@ -94,8 +94,7 @@ static bool mp_confirm(const char* title) {
 			return false;
 		ModuleCommon_PWR_update(&dirty, &show_setting);
 		if (dirty) {
-			GFX_clear(mp_screen);
-			settings_menu_render(mp_screen, show_setting);
+			settings_menu_render(mp_screen);
 			UI_renderConfirmDialog(mp_screen, title, NULL);
 			GFX_flip(mp_screen);
 			dirty = false;
@@ -244,8 +243,7 @@ ModuleExitReason SettingsModule_run(SDL_Surface* screen) {
 		ModuleCommon_PWR_update(&dirty, &show_setting);
 
 		if (dirty) {
-			GFX_clear(screen);
-			settings_menu_render(screen, show_setting);
+			settings_menu_render(screen);
 			GFX_flip(screen);
 			dirty = false;
 		} else {

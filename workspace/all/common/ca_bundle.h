@@ -15,13 +15,11 @@
 // skeleton/SYSTEM/shared/bin/nx_ca_bundle.sh, which exports CURL_CA_BUNDLE /
 // SSL_CERT_FILE for pak launch scripts). When this returns a path the caller
 // passes --cacert / --ca-certificate= for a verified connection; when it
-// returns NULL the caller keeps the historical skip-verification fallback so
-// behaviour on a card without any bundle is unchanged.
+// returns NULL the caller skips verification.
 //
 // Resolution order, first readable wins: the CURL_CA_BUNDLE env var (what the
 // curl CLI itself honours), then SSL_CERT_FILE (OpenSSL-level consumers), then
-// the shipped bundle path. Header-only + static so both http.c and
-// wget_fetch.c share it without a new Makefile object. Nothing is cached: the
+// the shipped bundle path. Nothing is cached: the
 // callers run on parallel download threads, and a few access() calls are
 // nothing next to the fetch itself.
 static inline const char* nx_ca_bundle_path(void) {

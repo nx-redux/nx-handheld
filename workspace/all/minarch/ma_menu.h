@@ -28,7 +28,6 @@ const char* Menu_slotPreviewPath(void); // the current slot's screenshot, as Men
 void Menu_loadState(void);
 void Menu_undoLoadState(void);
 void Menu_initState(void);
-void Menu_updateState(void);
 void Menu_loop(void);
 // A notice in the leave dialog's style, without buttons ("Connecting...",
 // "Netplay ended", a core's progress before its first real frame); shown for
@@ -37,7 +36,6 @@ void Menu_notice(const char* title, const char* subtitle, int hold_ms);
 void Options_updateVisibility(void);
 void OptionSaveChanges_updateDesc(void);
 void OptionAchievements_updateDesc(void);
-int save_screenshot_thread(void* data);
 SDL_Surface* Menu_captureScreenSurface(Uint32 pixel_format);
 bool Menu_queueScreenshotSave(const char* png_path); // false: nothing captured
 void Menu_waitScreenshotSave(void);

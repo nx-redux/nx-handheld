@@ -69,7 +69,7 @@ void PinDialog_render(SDL_Surface* screen) {
 	int total_w = PINDIALOG_PIN_LEN * slot_w + (PINDIALOG_PIN_LEN - 1) * gap;
 	int x = (screen->w - total_w) / 2;
 	// the slots (their spinner arrows sit symmetrically above and below) centred between the title's letters
-	// and the hint icons (LIST-LAYOUT §10.2's optical centre), not the screen
+	// and the hint icons, not the screen
 	int band_top = UI_pageTitleBandTop();
 	int band_bottom = UI_buttonHintIconTop(screen->h);
 	int y = band_top + (band_bottom - band_top - slot_h) / 2;

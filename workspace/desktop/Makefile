@@ -82,8 +82,7 @@ $(error could not read the rcheevos / libretro-common URL and version from $(RC_
 endif
 # libchdr (RetroAchievements' CHD hashing), the git-ignored all/minarch/libchdr that
 # minarch's "libchdr" rule clones (URL read from there). The device build clones the
-# default branch unpinned; the desktop pins this commit (that branch's head when the
-# desktop build was added) so host builds are reproducible. Built with host cmake, out
+# default branch unpinned; the desktop pins a commit so host builds are reproducible. Built with host cmake, out
 # of tree into build/libchdr (static, bundled zlib/miniz like the device's
 # -DWITH_SYSTEM_ZLIB=OFF), then merged into one build/libchdr.a.
 LIBCHDR_DIR := $(MINARCH_DIR)/libchdr
@@ -296,7 +295,7 @@ $$($(1)_NEXTUI_OBJS): $$($(1)_OBJ)/%.o: $(WORKSPACE)/%.c | $(BUILD)/$(1)/include
 # PLATFORM_TG5040 / PLATFORM_TG5050 select the per-platform stubs (these files only)
 $$($(1)_DESKTOP_OBJS): $$($(1)_OBJ)/%.o: $(WORKSPACE)/%.c
 	@mkdir -p $$(dir $$@)
-	$(CC) $$($(1)_CFLAGS) -DPLATFORM_$(shell echo $(1) | tr a-z A-Z) -c -o $$@ $$<
+	$(CC) $$($(1)_CFLAGS) -DPLATFORM_$(call upper,$(1)) -c -o $$@ $$<
 
 $$($(1)_RC_OBJS): $$($(1)_OBJ)/%.o: $(WORKSPACE)/%.c | $(RC_STAMP) $(LRC_STAMP)
 	@mkdir -p $$(dir $$@)
@@ -516,7 +515,7 @@ tools: $(TOOL_BINS)
 # imported through app/Bridging.h. Swift 6 language mode (strict concurrency).
 ###########################################################
 APP_DIR := $(DESKTOP)/app
-# the UI-free core; App/ContentView/... (Task 8) are not part of the tests
+# the UI-free core; App/ContentView/... are not part of the tests
 APP_CORE_SWIFT := $(addprefix $(APP_DIR)/,Devices.swift DisplayMath.swift SharedScreen.swift LaunchLoop.swift Tools.swift ScriptRunner.swift ButtonState.swift)
 APP_TEST_SWIFT := $(wildcard $(APP_DIR)/tests/*.swift)
 SWIFTC := swiftc

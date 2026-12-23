@@ -34,7 +34,7 @@ void Option_initVar(Option* item, const char* key, const char* value) {
 
 	// spec format is "Name; val1|val2" — tolerate a missing "; "
 	// separator: fall back to the key for the name and treat the whole
-	// string as the value list (was a NULL deref below)
+	// string as the value list
 	char* tmp = strchr(item->var, ';');
 	if (tmp && *(tmp + 1) == ' ') {
 		*tmp = '\0';

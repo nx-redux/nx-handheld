@@ -12,7 +12,6 @@
 ListView* MediaMainMenu_view(void);
 
 // Render the main menu
-void render_menu(SDL_Surface* screen, IndicatorType show_setting,
-				 char* toast_message, uint32_t toast_time);
+void render_menu(SDL_Surface* screen);
 
 #endif

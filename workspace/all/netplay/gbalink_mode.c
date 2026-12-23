@@ -23,7 +23,7 @@ static bool has_wl(const char* caps) {
 // gpsp_serial "auto" in a USB Cable session: the gpSP 004 patch resolves
 // "auto_cable" like "auto" (wireless adapter for games that have one), then
 // real cable for everything else; mGBA's mgba_link_mode does the same. gpSP's
-// "lockstep" is USB-only (decision 1 of the lockstep spec): anywhere else it
+// "lockstep" is USB-only: anywhere else it
 // behaves as "auto", so a value persisted by an earlier USB session never
 // changes Wi-Fi or single-player play. mGBA's real cable is the lockstep one,
 // so off USB its "cable" and "auto_cable" become "auto" too.

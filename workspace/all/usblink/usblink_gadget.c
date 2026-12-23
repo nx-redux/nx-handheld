@@ -174,7 +174,7 @@ int usblink_gadget_attach(int* out_fd, int* in_fd) {
 		goto fail;
 	}
 	write_file(G_UDC, udc_name, udc_len);
-	// A UDC that refuses the rebind (as tg5040's did for a second endpoint
+	// A UDC that refuses the rebind (tg5040's does for a second endpoint
 	// pair) leaves UDC empty, and adb with it: take our function back out
 	// (fail -> detach unlinks it and rebinds the stock gadget). On tg5040
 	// (4.9) the rebind write reports ENODEV and the bind lands a moment

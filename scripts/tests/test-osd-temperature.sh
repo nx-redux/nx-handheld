@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Host test for the OSD temperature widget (skeleton/SYSTEM/osd/common/widgets/
-# static_temperature/refresh.sh). It used to show the battery sensor
-# (axp2202-battery: ~25-36 C) while the SoC ran at 55-70 C and throttled; it must
+# static_temperature/refresh.sh). The battery sensor (axp2202-battery)
+# stays at ~25-36 C while the SoC runs at 55-70 C and throttles, so it must
 # show the SoC: the hottest cpu*/gpu* thermal zone, whatever the device names them
 # (Brick: cpu_/gpu_thermal_zone; Smart Pro S: cpul_/cpub_/gpu_thermal_zone), never
 # the battery, charger or DDR zones.
@@ -25,11 +25,11 @@ zone "$S" 2 gpu_thermal_zone 64740; zone "$S" 3 npu_thermal_zone 64740
 zone "$S" 4 ddr_thermal_zone 70000; zone "$S" 5 axp2202-usb 71600; zone "$S" 6 axp2202-battery 25400
 [ "$(run "$S")" = "69.2" ] || fail "sps: got '$(run "$S")', want 69.2 (cpub, not usb/ddr/battery)"
 
-# tenths are truncated like the old widget, and a leading zero stays
+# tenths are truncated, and a leading zero stays
 Z="$TMP/zero"; zone "$Z" 0 cpu_thermal_zone 50049
 [ "$(run "$Z")" = "50.0" ] || fail "rounding: got '$(run "$Z")', want 50.0"
 
-# no cpu/gpu zone at all: fall back to the battery reading (old behaviour)
+# no cpu/gpu zone at all: fall back to the battery reading
 N="$TMP/none"; mkdir -p "$N"; zone "$N" 0 axp2202-battery 30100
 [ "$(run "$N")" = "30.1" ] || fail "fallback: got '$(run "$N")', want 30.1 (battery)"
 

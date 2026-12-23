@@ -31,7 +31,7 @@ int updater_parse_location_header(const char* headers_text, char* out, size_t ou
 /**
  * Build the predictable release-asset download URL
  * "https://github.com/<owner>/<repo>/releases/download/<tag>/NXRedux-<tag>-<device>.zip".
- * Only valid for releases whose assets use tag-based names (v1.9.0+).
+ * Only valid for releases whose assets use tag-based names.
  *
  * @return 0 on success, -1 if any piece is missing or the URL does not fit.
  */

@@ -73,7 +73,7 @@ if [ -d "$SRC/Roms" ]; then
 	while IFS= read -r -d '' p; do
 		rel=${p#"$SRC/Roms/"}
 		[ "$p" != "$SRC/Roms" ] || continue
-		case "$(basename "$rel")" in ._*|.DS_Store) continue ;; esac
+		case "${rel##*/}" in ._*|.DS_Store) continue ;; esac
 		if [ -d "$p" ]; then
 			mkdir -p "$FOLDER/Roms/$rel"
 		elif is_art "$rel"; then

@@ -24,7 +24,7 @@ int UI_renderButtonHintBarAt(SDL_Surface* dst, char** pairs, Uint8 scrim_alpha, 
 int UI_renderButtonHintsEnd(SDL_Surface* dst, char** pairs, int right, int room, int max_hints);
 
 // y of the hint icons' top in a screen of screen_h rows (the bar is SCALE1(BUTTON_SIZE + 2 x BUTTON_MARGIN)
-// tall at the bottom, its icons centred in it): where a list's band ends (LIST-LAYOUT §10.2).
+// tall at the bottom, its icons centred in it): where a list's band ends.
 int UI_buttonHintIconTop(int screen_h);
 // y of the hint bar's top (its scrim) in a screen of screen_h rows.
 int UI_buttonHintBarTop(int screen_h);

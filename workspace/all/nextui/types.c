@@ -31,8 +31,6 @@ bool Array_push(Array* self, void* item) {
 	return true;
 }
 bool Array_unshift(Array* self, void* item) {
-	if (self->count == 0)
-		return Array_push(self, item);
 	if (!Array_push(self, NULL)) // ensures we have enough capacity
 		return false;			 // realloc OOM: don't shift out of bounds
 	for (int i = self->count - 2; i >= 0; i--) {
@@ -73,8 +71,7 @@ void StringArray_free(Array* self) {
 ///////////////////////////////////////
 // Hash
 
-// djb2 over the key bytes; lookups are exact-match (case-sensitive), same as
-// the old linear implementation
+// djb2 over the key bytes; lookups are exact-match (case-sensitive)
 static unsigned int Hash_bucket(const char* key) {
 	return hashString(key) % HASH_BUCKETS;
 }
@@ -161,8 +158,7 @@ void Entry_free(Entry* self) {
 		return;
 	free(self->path);
 	free(self->name);
-	if (self->unique)
-		free(self->unique);
+	free(self->unique);
 	free(self);
 }
 

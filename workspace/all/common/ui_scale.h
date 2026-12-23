@@ -44,7 +44,7 @@ static inline float UIScale_forDevice(const char* device) {
 	if (device && strcmp(device, "brick") == 0)
 		return 3.0f; // 3.2" 1024x768, 400 ppi
 	if (device && strcmp(device, "brickpro") == 0)
-		return 2.5f; // 3.95" 1024x768, 324 ppi (2.4375 by density; 2.5 for rounder sizes, 2026-10-07)
+		return 2.5f; // 3.95" 1024x768, 324 ppi (2.4375 by density; 2.5 for rounder sizes)
 	return 2.25f;	 // 4.96" 1280x720, 296 ppi (the Smart Pro family)
 }
 

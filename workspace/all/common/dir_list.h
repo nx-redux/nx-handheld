@@ -15,7 +15,7 @@ typedef struct {
 typedef bool (*DirListFilter)(const char* name);
 
 // List `path` for a browser: every subdirectory plus the files `accept` keeps,
-// hidden (dot) entries and paths over 1023 bytes skipped. When `path` is not
+// hidden (dot) entries and paths over 511 bytes skipped. When `path` is not
 // `root`, a ".." row comes first, pointing at the parent of `path` (or at
 // `root` when `path` has no '/'); the rest are sorted directories first, then
 // case-insensitively by name. Returns a malloc'd array (never zero-sized; free

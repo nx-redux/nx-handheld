@@ -12,7 +12,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ENTRY="$ROOT/skeleton/SYSTEM/tg5050/paks/Tools/Xtras.pak/catalog/cheatdb"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
-# The thin installer now requires BOTH payload files (launch.sh + cheatdb.elf).
+# The thin installer requires BOTH payload files (launch.sh + cheatdb.elf).
 # cheatdb.elf is a build artifact (not in git), so work from a temp copy of the
 # catalog entry and seed a stub elf into its pak/; point CATALOG_DIR at the copy.
 CDIR="$TMP/entry"

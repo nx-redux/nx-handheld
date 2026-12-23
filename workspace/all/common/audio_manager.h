@@ -3,19 +3,12 @@
 
 #include <stdbool.h>
 
-// Audio sink types (mirrors msettings AUDIO_SINK_* values)
-#define AUDIOMGR_SINK_DEFAULT 0
-#define AUDIOMGR_SINK_BLUETOOTH 1
-#define AUDIOMGR_SINK_USBDAC 2
-
-// Initialize audio manager: detect sink, configure mixer, start device watcher, init HID
+// Initialize audio manager: detect sink, start device watcher, init HID
 void AudioMgr_init(void);
 
 // Shutdown audio manager: stop watcher, close HID, reset state
 void AudioMgr_quit(void);
 
-// Query current audio sink type
-int AudioMgr_getSinkType(void);
 bool AudioMgr_isBluetoothActive(void);
 bool AudioMgr_isUSBDACActive(void);
 
@@ -23,12 +16,9 @@ bool AudioMgr_isUSBDACActive(void);
 // device. Global mixer mute paths use this to avoid silencing music.
 bool AudioMgr_isMusicAudioOpen(void);
 
-// Get the preferred SDL audio device name for the current sink.
-// Returns NULL — apps always use ALSA default, audiomon manages .asoundrc.
-
 // Pick the shared active mixer rate published by audiomon
-// (/tmp/nx_audio_sink). The desired rate is retained for API compatibility;
-// concurrent streams must consume the same active rate.
+// (/tmp/nx_audio_sink). The desired rate is ignored: concurrent streams must
+// consume the same active rate.
 int AudioMgr_pickRate(int desired);
 // True when audiomon's published sink is the built-in speaker (its dmix).
 // Reads the state file, so it works before AudioMgr_init.
@@ -37,12 +27,12 @@ bool AudioMgr_publishedSinkIsSpeaker(void);
 // Human-readable "sink - rate" line for the settings Output row. Static buffer.
 const char* AudioMgr_getSinkDescription(void);
 
-// Callback invoked on main thread when audio sink changes
+// Callback invoked on main thread when audio sink changes, with the msettings AUDIO_SINK_* value
 typedef void (*AudioMgrCallback)(int sink_type);
 void AudioMgr_setCallback(AudioMgrCallback cb);
 
 // Poll for pending audio device changes (call from main thread).
-// Re-detects sink, reconfigures mixer, invokes callback if changed.
+// Re-detects sink, invokes callback if changed.
 // Returns true if a change was processed.
 bool AudioMgr_pollEvents(void);
 

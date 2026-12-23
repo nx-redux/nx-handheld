@@ -3,7 +3,7 @@
 .PHONY: build clean
 
 ifeq (,$(PLATFORM))
-$(error please specify PLATFORM, eg. make PLATFORM=trimui)
+$(error please specify PLATFORM, eg. make PLATFORM=tg5040)
 endif
 
 HOST_WORKSPACE=$(shell pwd)/workspace

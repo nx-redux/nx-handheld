@@ -3,9 +3,6 @@ set -uo pipefail
 set +e
 exec 0<&-
 
-#logfile="/mnt/SDCARD/.userdata/tg5040/logs/suspend_$(date +%Y%m%d_%H%M%S).log"
-#exec >> "$logfile" 2>&1
-
 wifid_running=
 bluetoothd_running=
 
@@ -21,7 +18,7 @@ before() {
 	# pauses its input threads while it exists -- on the Brick Pro that includes
 	# the thread reading the I2C hall-effect sticks (/dev/i2c-3) every 16 ms.
 	# Without the flag those transfers keep running straight through suspend
-	# entry and resume, and the Brick Pro never wakes from deep sleep (#90).
+	# entry and resume, and the Brick Pro never wakes from deep sleep.
 	# inputd also drops a stale flag by itself once it sees input with the
 	# LCD lit, so a missed cleanup can't leave the buttons dead for good.
 	touch /tmp/system_suspend
@@ -57,10 +54,6 @@ after() {
 		>&2 echo "Starting bluetoothd..."
 		/etc/bluetooth/bt_init.sh start || true
 	fi
-
-	# >&2 echo "Restoring mixer state..."
-	# alsactl --file "$asound_state_dir/asound.state.post" store || true
-	# alsactl --file "$asound_state_dir/asound.state.pre" restore || true
 }
 
 before

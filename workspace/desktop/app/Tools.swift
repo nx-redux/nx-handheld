@@ -1,5 +1,5 @@
 // The tool table: which Tools/<X>.pak launches the app runs itself (desktop builds of
-// the tools, build/<plat>/tools/<tool>), and how. Spec part 2 "Launching tools".
+// the tools, build/<plat>/tools/<tool>), and how.
 //
 // nextui queues a pak as `'<SDCARD>/.system/paks/Tools/<X>.pak/launch.sh'` in /tmp/next
 // (launcher.c queuePakLaunch: each word single-quoted, ' escaped as '\''), with SDCARD =
@@ -63,11 +63,6 @@ enum ToolTable {
 
     struct Context: Sendable {
         let sdFolder: URL
-        let device: DeviceProfile
-        /// The pak dir in the SD folder (<sd>/.system/paks/Tools/<X>.pak).
-        let pakDir: URL
-        /// The words of the queued command after launch.sh, unmapped.
-        let extraArgs: [String]
     }
 
     /// The SDCARD_PATH the desktop tools are built with (platform/<plat>/platform.h).
@@ -82,9 +77,7 @@ enum ToolTable {
         "Image Viewer.pak": Entry("imageviewer", env: { ["HOME": $0.sdFolder.path] }, folders: ["Images"]),
         // ./gametime.elf (the launch.sh cpufreq cap is device-only)
         "Game Tracker.pak": Entry("gametime"),
-        // options.elf --pick --entry NAME PATH ... (the launch.sh scan, emuSettingsArgs). On the
-        // device the chosen options.sh then runs (minarch --dump-options + the editor); it is
-        // a shell script, so on the desktop the pick ends the tool (printed to the log).
+        // options.elf --pick --entry NAME PATH ... (the launch.sh scan, emuSettingsArgs), in
         // the device's loop: `while CHOSEN="$(options.elf --pick "$@")" && [ -n "$CHOSEN" ];
         // do "$CHOSEN"; done`. The chosen options.sh is not run (a shell script): its
         // editor call is derived from its text (emuEditorPlan) and run, then the picker
@@ -188,11 +181,10 @@ enum ToolTable {
     /// system tool pak, a pak with no desktop build, or an emulator/ROM launch).
     /// binDir holds <platform>/tools/<tool> (the bundle's Resources or the build dir).
     static func resolve(nextCommand: String, sdFolder: URL, device: DeviceProfile, binDir: URL) -> ToolLaunch? {
-        guard let pak = toolPak(nextCommand: nextCommand, sdFolder: sdFolder), let entry = entries[pak],
-              let words = shellWords(nextCommand) else { return nil }
+        guard let pak = toolPak(nextCommand: nextCommand, sdFolder: sdFolder), let entry = entries[pak] else { return nil }
         let sd = sdFolder.standardizedFileURL
         let pakDir = sd.appendingPathComponent(".system/paks/Tools/\(pak)")
-        let ctx = Context(sdFolder: sd, device: device, pakDir: pakDir, extraArgs: Array(words.dropFirst()))
+        let ctx = Context(sdFolder: sd)
         var env = baseEnv(device: device)
         env.merge(entry.env(ctx)) { _, new in new }
         var isDir: ObjCBool = false

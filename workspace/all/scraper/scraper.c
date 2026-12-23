@@ -426,7 +426,6 @@ static bool queueAddROM(ROMEntry* rom, SystemEntry* sys, bool force) {
 	memset(&item, 0, sizeof(item));
 	snprintf(item.filename, sizeof(item.filename), "%s", rom->filename);
 	snprintf(item.rom_path, sizeof(item.rom_path), "%s", rom->path);
-	snprintf(item.system_path, sizeof(item.system_path), "%s", sys->path);
 	snprintf(item.system_name, sizeof(item.system_name), "%s", sys->name);
 	snprintf(item.tag, sizeof(item.tag), "%s", sys->tag);
 	snprintf(item.out_png, sizeof(item.out_png), "%s", rom->art_png);
@@ -1109,7 +1108,7 @@ static int run_headless_scan(void) {
 			continue;
 		scanROMs(sys);
 		for (int r = 0; r < rom_count; r++) {
-			// Trailing column reports variant completeness (issue 4): the same
+			// Trailing column reports variant completeness: the same
 			// wording the game list shows, or "-" when nothing is scraped yet.
 			const char* completeness = romStatusLabel(&roms[r]);
 			printf("game\t%s\t%s\t%s\t%s\t%s\n", sys->tag, roms[r].label,
@@ -1460,8 +1459,7 @@ static void runSettingsPage(void) {
 		if (UI_statusBarChanged())
 			dirty = true;
 		if (dirty) {
-			GFX_clear(screen);
-			settings_menu_render(screen, show_setting);
+			settings_menu_render(screen);
 			GFX_flip(screen);
 			dirty = false;
 		} else
@@ -1502,7 +1500,7 @@ int main(int argc, char* argv[]) {
 	scanSystems();
 
 	// Cold-start the main-menu ListView; selection persists across screen
-	// changes thereafter (static view), matching the old module-static index.
+	// changes thereafter (static view).
 	UI_listViewReset(&main_menu_view, MAIN_MENU_COUNT, main_menu_items);
 
 	bool dirty = true;

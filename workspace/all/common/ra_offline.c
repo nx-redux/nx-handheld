@@ -277,8 +277,7 @@ bool RA_Offline_getGameRomPath(const char* game_hash, char* out, size_t out_size
 	if (!RA_File_read(path, RA_OFFLINE_MAX_FILE, &body, &len) || !body)
 		return false;
 
-	// strip a single trailing newline, if any (RA_File_writeAtomic
-	// writes exactly what it's given, but be defensive)
+	// a hand-edited record may end in a newline
 	while (len > 0 && (body[len - 1] == '\n' || body[len - 1] == '\r'))
 		body[--len] = '\0';
 
@@ -485,7 +484,7 @@ static int ra_off_journal_entries_for(const char* user, const char* hash,
 }
 
 // Keeps the newest `max` entries (ring buffer), returned oldest first.
-static int ra_off_read_confirmed(RA_PendingUnlock* out, int max) {
+int RA_Offline_readConfirmed(RA_PendingUnlock* out, int max) {
 	if (!ra_root[0] || !out || max <= 0)
 		return 0;
 	pthread_mutex_lock(&ra_off_mutex);
@@ -513,9 +512,6 @@ static int ra_off_read_confirmed(RA_PendingUnlock* out, int max) {
 	}
 	return max;
 }
-
-// confirmed entries for a specific (user, hash) — used by the session merge.
-// NOT counted by RA_Offline_pendingCount: these are already-synced.
 
 // Replace the unsigned integer value of "key":<digits> inside body (compact
 // server JSON). Returns a malloc'd copy with the replacement applied, or
@@ -570,15 +566,11 @@ void RA_Offline_updateCachedScores(uint32_t score, uint32_t softcore_score) {
 	free(body);
 }
 
-int RA_Offline_readConfirmed(RA_PendingUnlock* out, int max) {
-	return ra_off_read_confirmed(out, max);
-}
-
 // Filters while reading, so `max` bounds this game's matches rather than the
 // whole file: an old file past `max` lines must not hide newer entries.
 // NULL user matches any user.
-static int ra_off_confirmed_entries_for(const char* user, const char* hash,
-										RA_PendingUnlock* out, int max) {
+int RA_Offline_readConfirmedFor(const char* user, const char* hash,
+								RA_PendingUnlock* out, int max) {
 	if (!ra_root[0] || !hash || !out || max <= 0)
 		return 0;
 	pthread_mutex_lock(&ra_off_mutex);
@@ -638,11 +630,6 @@ static bool ra_off_id_in_body(const char* body, uint32_t id) {
 	return false;
 }
 
-int RA_Offline_readConfirmedFor(const char* user, const char* hash,
-								RA_PendingUnlock* out, int max) {
-	return ra_off_confirmed_entries_for(user, hash, out, max);
-}
-
 typedef struct {
 	const char* user;
 	const char* session_body;
@@ -680,7 +667,7 @@ static char* ra_off_merge_unlocks(const char* base, size_t base_len, const char*
 		if (jentries)
 			jn = ra_off_journal_entries_for(user, hash, jentries, RA_OFFLINE_MAX_PENDING);
 		if (centries)
-			cn = ra_off_confirmed_entries_for(user, hash, centries, RA_OFFLINE_MAX_PENDING);
+			cn = RA_Offline_readConfirmedFor(user, hash, centries, RA_OFFLINE_MAX_PENDING);
 	}
 
 	size_t ent_cap = (size_t)(jn + cn) * 64 + 1;
@@ -1025,7 +1012,7 @@ int RA_Offline_sync(const char* username, time_t now, RA_SubmitFn submit,
 	int total = RA_Offline_readJournal(all, RA_OFFLINE_MAX_PENDING);
 
 	// usernames are case-insensitive: entries carry the server's
-	// case-corrected name, callers pass the one typed in Settings (#161)
+	// case-corrected name, callers pass the one typed in Settings
 	int mine = 0;
 	for (int i = 0; i < total; i++) {
 		if (strcasecmp(all[i].username, username) == 0)

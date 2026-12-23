@@ -54,7 +54,6 @@ static void CFG_settingsPath(char* out, size_t cap) {
 	snprintf(out, cap, "%s/minuisettings.txt", shared_userdata);
 }
 
-// deprecated
 uint32_t THEME_COLOR1_255;
 uint32_t THEME_COLOR2_255;
 uint32_t THEME_COLOR3_255;
@@ -700,7 +699,7 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb) {
 			settings.gameListBackdrop = MenuStyle_backdropFor(seenGameListStyle, storedGameListStyle);
 	}
 
-	// load gfx related stuff until we drop the indirection
+	// sets the THEME_COLORn globals too
 	CFG_setColor(1, CFG_getColor(1));
 	CFG_setColor(2, CFG_getColor(2));
 	CFG_setColor(3, CFG_getColor(3));
@@ -2084,8 +2083,7 @@ static int CFG_lineKeyLen(const char* line, size_t len) {
 
 void CFG_sync(void) {
 	// CFG_init loads the file through the public setters, each of which calls
-	// CFG_sync — never write while it is mid-parse (it used to rewrite the file
-	// it was reading once per parsed key).
+	// CFG_sync — never write while it is mid-parse.
 	if (cfg_loading)
 		return;
 	if (cfg_batch_depth > 0) {
@@ -2113,12 +2111,11 @@ void CFG_sync(void) {
 	// but those widgets sed their wifi=/bluetooth= lines into this file
 	// themselves — so the on-disk value is authoritative unless THIS process
 	// explicitly toggled the radio (CFG_setWifi/CFG_setBluetooth set the
-	// explicit flag, consumed here). Re-sampling the live radio state instead
-	// (the previous approach) persisted wifi=0 whenever a sync landed while
-	// the interface was transiently down — the suspend script's stop/start
-	// window, early boot before wifi_init.sh finished — and the next boot's
-	// launch.sh then honored the poisoned value and kept wifi off entirely
-	// (reported as "wifi keeps turning itself off").
+	// explicit flag, consumed here). Sampling the live radio state instead
+	// would persist wifi=0 whenever a sync lands while the interface is
+	// transiently down (the suspend script's stop/start window, early boot
+	// before wifi_init.sh finished), and the next boot's launch.sh would then
+	// keep wifi off entirely.
 	int disk_val;
 	if (cfg_wifi_explicit)
 		cfg_wifi_explicit = false; // consumed: our value wins this sync
@@ -2144,9 +2141,8 @@ void CFG_sync(void) {
 	static char merged[CFG_FILE_MAX];
 	const char* out = ours;
 	size_t out_len = strlen(ours);
-	// The line table is sized from the serialization itself: a fixed cap used
-	// to drop every key past it from the merge, so their changes silently
-	// stopped saving once the settings grew.
+	// The line table is sized from the serialization itself: a fixed cap would
+	// silently drop every key past it from the merge.
 	int oalloc = 1;
 	for (const char* q = ours; *q; q++)
 		if (*q == '\n')

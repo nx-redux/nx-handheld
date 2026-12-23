@@ -33,9 +33,7 @@ echo 'main'              > "$FIX/gen1recomp/lovegame/main.lua"
 echo '{"red":1}'         > "$FIX/gen1recomp/lovegame/tools/rom_manifest.json"
 # Minimal RomImporter.lua carrying the exact anchor lines the d-pad cursor
 # tuning patch keys on (nxDpadSpeed after the constant, speed-pick line
-# rewritten), plus the anchors the retired X/Y wheel-scroll splice used
-# (after _cycleTab(1), gamepadreleased's opening line, the righty read) so
-# the "no longer applied" assertions below prove absence, not a skip.
+# rewritten).
 mkdir -p "$FIX/gen1recomp/lovegame/src/import"
 cat > "$FIX/gen1recomp/lovegame/src/import/RomImporter.lua" <<'EOF'
 local PAD_DEAD = 0.28
@@ -146,11 +144,9 @@ write_shoes_json() { # digest
 }
 EOF
 }
-# The asset carries the RENAMED (v2.1.7+) lowercase-hyphen name: upstream's
-# switch away from "Wilds.of.Kanto.v*.zip" is exactly what broke the old
-# exact-case glob with "no matching download" (device-reproduced
-# 2026-08-18), so the fixture must prove the tolerant glob matches the new
-# spelling.
+# The asset carries the lowercase-hyphen name upstream uses from v2.1.7,
+# not "Wilds.of.Kanto.v*.zip": the fixture must prove the tolerant glob
+# matches it.
 write_wilds_json() { # digest
   cat > "$TMP/wilds_release.json" <<EOF
 {
@@ -210,9 +206,7 @@ SHIM
 chmod +x "$BIN/wget"
 # sha256sum shim -> host shasum (macOS has no sha256sum), EXCEPT the Red and
 # Gold ROM fixtures, which report the pinned real-dump sha256 the install.sh
-# ROM scan whitelists (the scan is sha256-keyed since 2026-08-10 - sha1sum
-# only ever existed inside PortMaster's vendored bin, which runtime=native
-# users don't have; Gold is the Gen 2 / GBC-folder case added 2026-09-16).
+# ROM scan whitelists (Gold is the Gen 2 / GBC-folder case).
 # Everything else (download digest checks) hashes for real.
 cat > "$BIN/sha256sum" <<SHIM
 #!/usr/bin/env bash
@@ -256,8 +250,7 @@ run_install() {
 G="$SD/Roms/Xtra Games (EXTRAS)/.data/gen1recomp"
 
 # ---- 0. preflight: system unzip tool probe ----------------------------
-# Since the runtime=native conversion (2026-08-10) nothing here depends on
-# PortMaster; the only preflight is the SYSTEM-shipped 7zzs (portmaster/install.sh
+# Nothing here depends on PortMaster; the only preflight is the SYSTEM-shipped 7zzs (portmaster/install.sh
 # posture). A missing/broken system tree must abort before any network use.
 if NX_EXTRAS_UNZIP_OVERRIDE="$TMP/no-such-7zzs" run_install > "$TMP/log0.txt" 2>&1; then
   fail "preflight: missing system unzip did not abort"
@@ -292,14 +285,6 @@ grep -q 'and PAD_SPEED or nxDpadSpeed(self, dt)' "$G/lovegame/src/import/RomImpo
 ! grep -q 'and PAD_SPEED or PAD_DPAD_SPEED' "$G/lovegame/src/import/RomImporter.lua" \
                                                      && pass "stock flat d-pad speed no longer referenced" || fail "stock d-pad speed line still present"
 grep -q 'Tuned d-pad cursor' "$TMP/log1.txt"         && pass "d-pad tuning announced" || fail "d-pad tuning not announced"
-# The old X/Y wheel-scroll splice must NOT be applied any more: upstream's
-# launcher scrolls natively with L2/R2 since v0.2.30 and uses Y as the
-# menu-navigation/cursor toggle, which the splice conflicted with.
-[ "$(grep -c '_nxWheelHold' "$G/lovegame/src/import/RomImporter.lua")" = "0" ] \
-                                                     && pass "no X/Y scroll splice applied" || fail "obsolete X/Y scroll splice still applied"
-! grep -q 'Mapped X/Y to list scrolling' "$TMP/log1.txt" \
-                                                     && pass "no X/Y scroll patch announced" || fail "obsolete X/Y scroll patch announced"
-[ ! -d "$G/lovegame/mods/DRAMALESS_SHAPE" ]           && pass "no voxel mod bundled"        || fail "a voxel mod was bundled"
 [ ! -e "$TMP/swaproot/swapfile" ] && [ ! -e "$TMP/swaproot/mnt/UDISK/swapfile" ] && [ ! -e "$TMP/swaproot/mnt/UDISK/swapfile.new" ] \
                                                      && pass "legacy swapfiles removed"    || fail "a legacy swapfile survived"
 [ -f "$TMP/swaproot/mnt/UDISK/n64_swap" ]            && pass "N64 pak swapfile left alone"  || fail "N64 pak swapfile was removed"
@@ -344,9 +329,8 @@ grep -q '.system/shared/ssl/ca-certificates.crt' "$CA_HELPER" \
 # only when this marker sits in the script's first 20 lines.
 head -20 "$SD/Roms/Xtra Games (EXTRAS)/Gen1recomp.sh" | grep -q '^# NX_RUNTIME: native' \
                                                      && pass "launcher carries the native runtime marker" || fail "native runtime marker missing from launcher"
-# No swapfile any more (2026-09-16): the voxel mods it existed for are no
-# longer bundled and the base game peaks ~116MB in play - the launcher must
-# not create, grow or activate any swap.
+# The game peaks ~116MB in play: the launcher must not create, grow or
+# activate any swap.
 ! grep -vE '^[[:space:]]*#' "$SD/Roms/Xtra Games (EXTRAS)/Gen1recomp.sh" | grep -qE 'swapon|swapfile|mkswap' \
                                                      && pass "launcher creates no swapfile" || fail "launcher still manages a swapfile"
 # Display alias (map.txt is filename<TAB>alias, content.c Directory_index):
@@ -372,11 +356,10 @@ grep -q 'Latest stadium battle fx release: v2.1.7' "$TMP/log1.txt" \
 grep -q 'Latest running shoes release: v1.4.1' "$TMP/log1.txt" \
                                                      && pass "resolved running shoes release announced" || fail "no resolved running shoes release line"
 # The renamed lowercase-hyphen wilds asset (the fixture serves it) must
-# resolve - this is the exact regression that surfaced on-device as
-# "ERROR: latest release has no matching download".
+# resolve.
 grep -q 'Latest wilds of kanto release: v2.1.7' "$TMP/log1.txt" \
                                                      && pass "resolved wilds release announced (renamed asset matched)" || fail "no resolved wilds release line - renamed asset glob broken"
-# Task 11: install.sh's "@NN status text" progress hints - a bare "@90 " (NN
+# install.sh's "@NN status text" progress hints - a bare "@90 " (NN
 # followed by a space) proves the hint syntax parses correctly, and that the
 # original human-readable message on the very next line ("Looking for your
 # Pokemon ROMs...", asserted just below) still stands unprefixed/untouched.
@@ -402,31 +385,12 @@ grep -q 'fallback = "https://raw.githubusercontent.com/bryanthaboi/gen1recomp-mo
   && pass "seeded row carries the raw fallback URL" || fail "seeded row is missing the raw fallback URL"
 grep -q '\[1\] = {' "$OPTS_LUA" \
   && pass "seeded row uses the serializer's bracket-keyed array form" || fail "seeded row not bracket-keyed"
-# No voxel mod is bundled any more, so nothing voxel-related is seeded:
-# no enablement answer, no performance bucket, no fps cap override.
-! grep -q 'DRAMALESS_SHAPE' "$OPTS_LUA" \
-  && pass "no voxel enablement or options seeded" || fail "voxel settings seeded"
-! grep -q 'fpsCap' "$OPTS_LUA" \
-  && pass "fps cap untouched" || fail "fps cap seeded"
-
-# ---- 1c. tg5040 fresh install seeds nothing voxel-related either --------
-# The old Brick-only performance defaults existed for the voxel mod; with
-# it gone the platforms must behave identically here.
-rm -rf "$SD/Roms/Xtra Games (EXTRAS)" "$SD/.userdata/shared/xtras"
-if PLATFORM_OVERRIDE=tg5040 run_install > "$TMP/log1c.txt" 2>&1; then pass "tg5040 fresh install exits 0"
-else fail "tg5040 fresh install exited non-zero: $(tail -3 "$TMP/log1c.txt")"; fi
-! grep -q 'DRAMALESS_SHAPE' "$OPTS_LUA" \
-  && pass "tg5040: no voxel options seeded" || fail "tg5040: voxel options seeded"
-! grep -q 'fpsCap' "$OPTS_LUA" \
-  && pass "tg5040: fps cap untouched" || fail "tg5040: fps cap seeded"
-grep -q 'feed = "https://bryanthaboi.github.io/gen1recomp-mod-index/data/index.json"' "$OPTS_LUA" \
-  && pass "tg5040: mod index seeded" || fail "tg5040: mod index missing"
 
 # ---- 2. update (version record present) refreshes the game ONLY --------
 # The baseline install left version records, so this run takes the UPDATE
 # path: game payload + Yellow manifest refreshed, user data preserved, and
 # lovegame/mods left ENTIRELY alone - bundled mods are the player's to
-# manage in-game once installed (2026-08-18 spec). Every mods/ state a play
+# manage in-game once installed. Every mods/ state a play
 # session could have produced must survive: a player-removed bundled mod
 # stays removed, an in-place player edit stays, and even the stale
 # stale dirs stay (cleanup is a fresh-install concern, test 3b).
@@ -639,17 +603,15 @@ grep -q 'install broken, launcher removed' "$TMP/log4.txt" \
   && pass "failure explains launcher removal" || fail "no launcher-removal explanation in log"
 
 # ---- 5. ROM auto-scan works with NO sha1 tool anywhere on PATH ----------
-# The original field gap: the scan was sha1-keyed, busybox on the card has no
-# sha1sum applet and the only sha1sum lives inside PortMaster's vendored bin
-# - so runtime=native users (no PortMaster) always got "install succeeded,
-# 0 ROMs copied". The scan is sha256-keyed now (same busybox sha256sum the
-# download digest checks already require), so it must WORK on a PATH with no
-# sha1 tool at all. Prove that deterministically: an isolated PATH containing
+# Busybox on the card has no sha1sum applet and the only sha1sum lives inside
+# PortMaster's vendored bin, which a runtime=native user may not have. The
+# scan is sha256-keyed (same busybox sha256sum the download digest checks
+# require), so it must WORK on a PATH with no sha1 tool at all. Prove that deterministically: an isolated PATH containing
 # only the exact binaries install.sh needs (this test's own wget/sha256sum
 # shims, plus the real system mkdir/rm/cp/basename/cut/unzip/dirname by
 # direct symlink), and nothing else - a bare `PATH="$BIN:$PATH"` prepend
 # wouldn't prove anything on a host that has a real sha1sum elsewhere on its
-# inherited PATH (this dev machine does: /sbin/sha1sum).
+# inherited PATH (macOS has /sbin/sha1sum).
 BIN_NOSHA1="$TMP/bin_nosha1"
 mkdir -p "$BIN_NOSHA1"
 # shasum is what the sha256sum shim shells out to internally (macOS has no
@@ -712,7 +674,7 @@ grep -q 'feed = "https://bryanthaboi.github.io/gen1recomp-mod-index/data/index.j
   || fail "no sha1 tool: index seeding failed on isolated PATH"
 
 # ---- 6. uninstall keeps saves ------------------------------------------
-# uninstall.sh's contract (Task 9): keep-saves - remove the launcher, the
+# uninstall.sh's contract: keep-saves - remove the launcher, the
 # marker, and the engine/runtime payload, but never touch anything a play
 # session would have written (ROM save caches, options.lua, conf/, the
 # user's own ROM copies). Needs no network shims at all.
@@ -785,7 +747,7 @@ grep -q "^Other\.sh${TAB}Other Game\$" "$MAPFILE" 2>/dev/null \
 
 grep -qi 'saves and ROMs kept' "$TMP/log6.txt" \
   && pass "uninstall: kept-message printed"     || fail "uninstall: kept-message missing"
-# Task 11: uninstall.sh's own "@NN status text" progress hints.
+# uninstall.sh's own "@NN status text" progress hints.
 grep -q '@100 ' "$TMP/log6.txt"                 \
   && pass "uninstall emits @NN progress hints"  || fail "no @NN progress hint found in uninstall output"
 

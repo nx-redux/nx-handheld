@@ -73,9 +73,7 @@ static void main_menu_get_row(void* ctx, int i, bool selected,
 }
 
 // Render the main menu
-void render_menu(SDL_Surface* screen, IndicatorType show_setting,
-				 char* toast_message, uint32_t toast_time, int first_item_mode) {
-	(void)show_setting;
+void render_menu(SDL_Surface* screen, int first_item_mode) {
 	current_first_item_mode = first_item_mode;
 	bool has_first = (first_item_mode != MENU_FIRST_NONE);
 
@@ -100,8 +98,8 @@ void render_menu(SDL_Surface* screen, IndicatorType show_setting,
 	v->hint_pairs = (char*[]){"B", "EXIT", "A", "OPEN", NULL};
 	UI_listViewRender(v, screen);
 
-	// Toast notification
-	UI_renderToast(screen, toast_message, toast_time);
+	// Clears a toast the page we came from left on its layer
+	UI_clearToast();
 }
 
 // Controls help text. Only the playing pages still surface this modal

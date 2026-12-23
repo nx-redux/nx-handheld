@@ -78,11 +78,6 @@ static void HTTPBuffer_free(HTTPBuffer* buf) {
 	buf->capacity = 0;
 }
 
-// Escape a string for shell use: a malloc'd, single-quoted argument.
-static char* shell_escape(const char* str) {
-	return shellQuoteAlloc(str);
-}
-
 // Execute curl and capture output
 static HTTP_Response* execute_curl(const char* url, const char* post_data, const char* content_type,
 								   const char* const* headers, int header_count) {
@@ -100,8 +95,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 	// TLS: NX Redux ships a CA bundle (the firmware itself carries none), so
 	//   verify against it with --cacert when nx_ca_bundle_path() finds one.
 	//   Only when no bundle exists on the card do we fall back to -k (skip SSL
-	//   verification) - unchanged behaviour there, but the common case is now
-	//   a verified connection instead of a blindly-trusted one.
+	//   verification).
 	// -w '%{http_code}': write HTTP status at end
 	// -o -: output to stdout
 	// --connect-timeout: connection timeout
@@ -112,8 +106,8 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 	char user_agent[256];
 	HTTP_getUserAgent(user_agent, sizeof(user_agent));
 
-	char* escaped_url = shell_escape(url);
-	char* escaped_ua = shell_escape(user_agent);
+	char* escaped_url = shellQuoteAlloc(url);
+	char* escaped_ua = shellQuoteAlloc(user_agent);
 
 	if (!escaped_url || !escaped_ua) {
 		free(escaped_url);
@@ -126,7 +120,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 	const char* ca_bundle = nx_ca_bundle_path();
 	char tls_opt[MAX_PATH + 16];
 	if (ca_bundle) {
-		char* escaped_ca = shell_escape(ca_bundle);
+		char* escaped_ca = shellQuoteAlloc(ca_bundle);
 		if (escaped_ca) {
 			snprintf(tls_opt, sizeof(tls_opt), "--cacert %s", escaped_ca);
 			free(escaped_ca);
@@ -143,7 +137,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 	for (int i = 0; i < header_count && headers; i++) {
 		if (!headers[i] || !headers[i][0])
 			continue;
-		char* escaped_h = shell_escape(headers[i]);
+		char* escaped_h = shellQuoteAlloc(headers[i]);
 		if (!escaped_h) {
 			free(escaped_url);
 			free(escaped_ua);
@@ -163,14 +157,14 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 	}
 
 	if (post_data) {
-		char* escaped_data = shell_escape(post_data);
+		char* escaped_data = shellQuoteAlloc(post_data);
 		const char* ct = content_type ? content_type : "application/x-www-form-urlencoded";
 
-		// Escape the whole header — shell_escape wraps it in single quotes — so a
+		// Escape the whole header — shellQuoteAlloc wraps it in single quotes — so a
 		// caller-supplied content type can't break out of the command string.
 		char header[512];
 		snprintf(header, sizeof(header), "Content-Type: %s", ct);
-		char* escaped_ct = shell_escape(header);
+		char* escaped_ct = shellQuoteAlloc(header);
 
 		if (!escaped_data || !escaped_ct) {
 			free(escaped_url);
@@ -290,21 +284,14 @@ static int async_request_thread(void* data) {
 	PWR_pinBackgroundThread();
 	AsyncRequestData* req = (AsyncRequestData*)data;
 
-	HTTP_Response* response;
-	if (req->post_data) {
-		response = execute_curl(req->url, req->post_data, req->content_type, NULL, 0);
-	} else {
-		response = execute_curl(req->url, NULL, NULL, NULL, 0);
-	}
+	HTTP_Response* response = execute_curl(req->url, req->post_data, req->content_type, NULL, 0);
 
-	// Call callback on completion
 	if (req->callback) {
 		req->callback(response, req->userdata);
 	} else {
 		HTTP_freeResponse(response);
 	}
 
-	// Cleanup request data
 	free(req->url);
 	free(req->post_data);
 	free(req->content_type);

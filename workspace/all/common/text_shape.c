@@ -59,8 +59,7 @@ static int utf8_encode(uint32_t cp, char* buf) {
 }
 
 // ---------------------------------------------------------------------------
-// Arabic classification + shaping tables (Unicode-derived; see
-// docs/superpowers/specs/arabic-shaping-table.txt)
+// Arabic classification + shaping tables (Unicode-derived)
 // ---------------------------------------------------------------------------
 
 static bool is_arabic_cp(uint32_t cp) {

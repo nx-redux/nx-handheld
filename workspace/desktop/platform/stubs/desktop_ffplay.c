@@ -43,7 +43,6 @@ __attribute__((constructor)) static void desktop_ffplay_audio(void) {
 }
 
 static volatile sig_atomic_t stop_requested = 0; // sticky (FfplayEngine_signalStop)
-static bool last_failed = false;
 static bool have_last_pos = false;
 static int last_pos_sec = 0, last_dur_sec = 0;
 
@@ -268,7 +267,6 @@ int FfplayEngine_play(FfplayConfig* config) {
 	LOG_info("[desktop] media: playing %s (UI only: no decoding, no audio)\n", config->path);
 	// stop_requested is never cleared: a quit signal is final, as the device's
 	// ffplay_stop is (one before this call ends it at once)
-	last_failed = false;
 	have_last_pos = false;
 
 	SDL_Surface* screen = GFX_getScreen();
@@ -393,7 +391,7 @@ int FfplayEngine_play(FfplayConfig* config) {
 }
 
 bool FfplayEngine_lastFailed(void) {
-	return last_failed;
+	return false; // nothing is decoded, so nothing fails
 }
 
 void FfplayEngine_signalStop(void) {

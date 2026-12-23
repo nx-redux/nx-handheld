@@ -140,7 +140,6 @@ static SDL_Surface* getMask(ShapeKind kind, int w, int h, int rad, int inset) {
 	return s;
 }
 
-// A rounded rect (or its inset outline) in grey level c at alpha a.
 // The white mask tinted to colour c at alpha a.
 static void blitShapeColor(SDL_Surface* dst, ShapeKind kind, int x, int y, int w, int h, int rad, int inset,
 						   SDL_Color c, Uint8 a) {
@@ -328,7 +327,6 @@ static void blitTextShadowed(SDL_Surface* dst, TTF_Font* f, const char* text, in
 	GFX_freeSurfaceAndTexture(s);
 }
 
-// Lines centred on cx, the block's top at y.
 // Visual centring: what a block shows, not its boxes. A line's ink starts at its capitals' top (capTop px under the
 // line box's top) and is taken to end at its baseline (descenders hang under, as a word's centre is read).
 static int capTop(TTF_Font* f) {
@@ -418,6 +416,7 @@ SDL_Surface* Tiles_toolIconSized(const char* file, int ink_h, SDL_Rect* ink) {
 	return sized;
 }
 
+// Lines centred on cx, the block's top at y.
 static void blitLinesCentred(SDL_Surface* dst, TTF_Font* f, const Lines* l, int cx, int y, SDL_Color c, Uint8 a) {
 	int lh = TTF_FontHeight(f);
 	for (int i = 0; i < l->n; i++)
@@ -425,25 +424,17 @@ static void blitLinesCentred(SDL_Surface* dst, TTF_Font* f, const Lines* l, int 
 }
 
 // A name as the tile's whole content ("word": title tile, logo fallback) at 17 sp (× the tile scale), centred.
-// count_h > 0: a count line (count_h px, gap under the name) follows, and the lines are capped so it fits the tile.
-// Returns the block's bottom (px), r's centre when nothing is drawn.
-static int drawWord(SDL_Surface* dst, SDL_Rect r, const char* name, float s, SDL_Color c, Uint8 a, int gap,
-					int count_h) {
+static void drawWord(SDL_Surface* dst, SDL_Rect r, const char* name, float s, SDL_Color c, Uint8 a) {
 	if (!name || !name[0])
-		return r.y + r.h / 2;
+		return;
 	int pad = NX_DPF(WORD_PAD_DP * s);
 	TTF_Font* f = UIFont_get(WORD_TEXT_SP * s, false);
 	if (!f)
-		return r.y + r.h / 2;
+		return;
 	int lh = TTF_FontHeight(f);
-	// a count under the name (count_h > 0) caps the lines so it stays inside the tile, clear of the selected outline
-	int edge = NX_DPF(GRID_SEL_OUTLINE_DP);
-	int max_lines = GridLayout_wordMaxLines(r.h, pad, lh, gap, count_h, edge < 1 ? 1 : edge, WORD_MAX_LINES);
 	Lines l;
-	layoutLines(f, name, r.w - 2 * pad, max_lines, false, &l);
-	int y = r.y + GridLayout_wordTop(r.h, l.n, lh);
-	blitLinesCentred(dst, f, &l, r.x + r.w / 2, y, c, a);
-	return y + l.n * lh;
+	layoutLines(f, name, r.w - 2 * pad, GridLayout_wordMaxLines(r.h, pad, lh, WORD_MAX_LINES), false, &l);
+	blitLinesCentred(dst, f, &l, r.x + r.w / 2, r.y + GridLayout_wordTop(r.h, l.n, lh), c, a);
 }
 
 // The selected main-menu tile's "N games" (Grid): centred on cx, its top at y, in colour c (opaque) at alpha a.
@@ -523,9 +514,6 @@ static void drawNameTile(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float 
 	int avail = r.w - 2 * pad;
 	float start = GRID_COLL_NAME_SP * s;
 	float count_sp = GridLayout_countSp(count_spec_sp, s);
-	TTF_Font* f = UIFont_get(start, false);
-	if (!f)
-		return;
 	float sp = Tiles_collNameSp(name, start, count_sp, avail);
 	// fonts last: a font pointer is only good until the next UIFont_get
 	TTF_Font* fc = UIFont_get(count_sp, false);
@@ -533,7 +521,7 @@ static void drawNameTile(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float 
 	int step = Row_lineStep(NX_SP(sp), GRID_COLL_LINE);
 	int gap = NX_DPF(GRID_COLL_COUNT_GAP_DP);
 	int max_lines = GridLayout_collMaxLines(r.h - 2 * pad - top, step, gap, count_h);
-	f = UIFont_get(sp, false);
+	TTF_Font* f = UIFont_get(sp, false);
 	if (!f)
 		return;
 	int nh = textBlockStepColor(NULL, f, name, 0, 0, avail, max_lines, false, c, a, false, step);
@@ -705,17 +693,12 @@ static void drawLogo(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float s, S
 		(t->logo_file && box_w > 0 && logo_box_h > 0) ? MenuArt_get(t->logo_file, box_w, logo_box_h) : NULL;
 	if (!logo && !t->carousel) {
 		// the Grid: drawn like a collection tile with the unknown-console emblem over its name, in the off-white at the
-		// content's alpha, and its 13 sp count
-		// 4 dp under the name, the count line reserved unlit
+		// content's alpha, and its 13 sp count 4 dp under the name (its line reserved while unknown)
 		drawNameTile(dst, r, t, s, c, a, GRID_LOGO_COUNT_SP, count_a, TILE_UNKNOWN_CONSOLE_ICON);
 		return;
 	}
 	if (!logo) {
-		// fonts in order: a font pointer is only good until the next UIFont_get
-		TTF_Font* fc = (t->count && t->count[0]) ? UIFont_get(count_sp, false) : NULL;
-		int count_h = fc ? TTF_FontHeight(fc) : 0;
-		int bottom = drawWord(dst, r, t->name, s, c, a, gap, count_h);
-		drawCount(dst, t->count, count_sp, r.x + r.w / 2, bottom + gap, UI_accent(), count_a);
+		drawWord(dst, r, t->name, s, c, a);
 		return;
 	}
 	int lw = logo->w, lh = logo->h;
@@ -794,7 +777,7 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 			drawPicture(dst, r, rad, t->picture);
 		break;
 	case TILE_TITLE:
-		drawWord(dst, r, t->name, s, c, a, 0, 0);
+		drawWord(dst, r, t->name, s, c, a);
 		break;
 	}
 
@@ -812,7 +795,6 @@ void Tiles_draw(SDL_Surface* dst, SDL_Rect r, const TileSpec* t, float lit) {
 	}
 }
 
-// x: each line's centre, or (left) every line's left edge.
 // align: -1 every line's left edge at x0, 0 centred on x0, 1 its right edge at x0.
 static int textBlockAligned(SDL_Surface* dst, TTF_Font* f, const char* text, int x0, int align, int y, int max_w,
 							int max_lines, bool camel_split, SDL_Color c, Uint8 alpha, bool shadow, int line_h) {

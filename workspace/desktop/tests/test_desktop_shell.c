@@ -156,7 +156,6 @@ static void netTests(void) {
 	assert(system(cmd) == 0);
 	setenv("NXDESKTOP_ROOT", root, 1);
 
-	// the brief's cases
 	netHas(root, "curl -s -L https://x -o /tmp/a", PRE "'-s' '-L' '-o' '%R/tmp/a' -- 'https://x'", NULL);
 	assert(desktop_shell_classify("curl -s -L https://x -o /tmp/a") == DESKTOP_SHELL_ALLOW_NET);
 	assert(desktop_shell_classify("curl -s https://x ; rm -rf ~") == DESKTOP_SHELL_SKIP);
@@ -347,7 +346,6 @@ static void netTests(void) {
 	netHas(root, "/usr/local/bin/curl -s https://x", PRE "'-s' -- 'https://x'", NULL);
 	netHas(root, "curl -s -- 'https://x'", PRE "'-s' -- 'https://x'", NULL);
 	netHas(root, "curl -sL https://x", PRE "'-sL' -- 'https://x'", NULL);
-	// URL globbing off (-g in the prefix): [] {} in a URL are literal, never expanded
 
 	// no root (headless): paths unchanged and confined to /tmp/
 	netHas(NULL, "curl -s -o /tmp/a https://x", PRE "'-s' '-o' '/tmp/a' -- 'https://x'", NULL);
@@ -394,7 +392,6 @@ static void netTests(void) {
 	} else {
 		char p[512], q[512];
 		const char* name = strrchr(base, '/') + 1; // unique per run
-		// curl, the brief's shape
 		snprintf(cmd, sizeof(cmd), "curl -s -L https://example.com -o /tmp/%s.html", name);
 		assert(desktop_system(cmd) == 0);
 		snprintf(p, sizeof(p), "%s/tmp/%s.html", root, name);
@@ -455,7 +452,6 @@ static void netTests(void) {
 int main(void) {
 	// the allowlist mode below runs without NXDESKTOP_ROOT (headless / tests)
 	unsetenv("NXDESKTOP_ROOT");
-	// the brief's cases
 	assert(!desktop_shell_allowed("killall -STOP musicplayer.elf"));
 	assert(!desktop_shell_allowed("date -s '2026-01-01 00:00:00'; hwclock -w"));
 	assert(!desktop_shell_allowed("gametimectl.elf start x"));
@@ -465,7 +461,7 @@ int main(void) {
 	assert(desktop_shell_allowed("mkdir -p /tmp/nxdesktop/SDCARD/.userdata/tg5040"));
 	assert(desktop_system("killall -STOP x") == 0); // skipped, reports success
 
-	// every command shape nextui's build can reach today (see the task 2 audit)
+	// every command shape nextui's build can reach
 	assert(!desktop_shell_allowed("gametimectl.elf stop_all &"));
 	assert(!desktop_shell_allowed("gametimectl.elf stop_all"));
 	assert(!desktop_shell_allowed("gametimectl.elf resume"));

@@ -36,7 +36,6 @@ typedef struct {
 	bool is_live;
 	bool encrypted; // #EXT-X-KEY with a non-NONE method — segments can't be decoded
 	bool has_more;	// finished playlist with segments after the kept window
-	uint32_t last_playlist_fetch;
 } HLSContext;
 
 // Check if URL is an HLS stream (.m3u8)

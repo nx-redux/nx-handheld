@@ -1,8 +1,8 @@
 #pragma once
 
-// Shared minarch state and types, used by the ma_* modules.
-// Split from the former minarch.c monolith: types and globals that cross
-// module boundaries live here; everything else stays file-static in its module.
+// Shared minarch state and types, used by the ma_* modules: types and globals
+// that cross module boundaries live here; everything else stays file-static in
+// its module.
 
 #include <SDL2/SDL.h>
 #include <stdint.h>
@@ -67,7 +67,7 @@ struct Core {
 
 struct Game {
 	char path[MAX_PATH];
-	char name[MAX_PATH];	 // TODO: rename to basename?
+	char name[MAX_PATH];	 // basename of path (or of its .m3u)
 	char alt_name[MAX_PATH]; // alternate name, eg. unzipped rom file name
 	char m3u_path[MAX_PATH];
 	char tmp_path[MAX_PATH]; // location of unzipped file
@@ -109,7 +109,6 @@ extern int ff_paused_by_rewind_hold;
 
 extern int screen_scaling;
 extern int screen_effect;
-extern int screen_sharpness;
 extern int resampling_quality;
 extern int ambient_mode;
 extern int cfg_screenx;
@@ -123,7 +122,6 @@ extern int overclock;
 extern int DEVICE_WIDTH;
 extern int DEVICE_HEIGHT;
 extern int DEVICE_PITCH;
-extern int shader_reset_suppressed;
 
 extern int has_custom_controllers;
 extern int gamepad_type;
@@ -151,9 +149,6 @@ extern int option_batch_changed;
 // Used by minarch_forceCoreOptionUpdate() to run a frame purely to trigger
 // the core's check_variables() without flashing a frame on screen.
 extern int skip_video_output;
-
-// Screenshot writer thread (defined in ma_menu.c, joined at shutdown in minarch.c)
-extern SDL_Thread* screenshotsavethread;
 
 /* -----------------------------------------------------------------------
    Input / shortcut / options enums and types
@@ -285,8 +280,6 @@ enum {
 /* -----------------------------------------------------------------------
    Cross-module functions that live in minarch.c
    ----------------------------------------------------------------------- */
-
-struct Cheats; // forward declaration for Core_applyCheats
 
 // Special per-game hooks (defined in minarch.c)
 void Special_updatedDMGPalette(int frames);

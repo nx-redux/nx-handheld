@@ -6,9 +6,8 @@
 // Userspace Arabic text shaping for the no-HarfBuzz SDL_ttf build. Transforms a
 // logical UTF-8 string into a display-ready UTF-8 string: Arabic base letters
 // are replaced by their contextual presentation forms (U+FE70..FEFF, incl.
-// lam-alef ligatures) and — once BiDi lands — reordered for visual display.
-// Non-Arabic codepoints pass through unchanged. See
-// docs/superpowers/specs/2026-08-13-arabic-text-rendering-design.md.
+// lam-alef ligatures) and reordered for visual display (BiDi). Non-Arabic
+// codepoints pass through unchanged.
 
 // True if s contains any Arabic-script codepoint (cheap pre-check; callers use
 // it to skip all shaping for the non-Arabic common case).

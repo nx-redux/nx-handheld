@@ -4,11 +4,9 @@
 // Pull the ROM path back out of the launch command nextui queues in /tmp/next.
 //
 // launcher.c writes `'<pak>/launch.sh' '<rom>'` with both words single-quoted
-// and every embedded apostrophe escaped as '\'' (escapeSingleQuotes). The old
-// reader here took the text between the last two quote characters, which for
-// "Link's Awakening.gb" is the tail of that escape sequence, so the tracker
-// looked up "s Awakening.gb" and never matched the game. Parse the line the
-// way the shell will instead: single-quoted spans are literal, a backslash
+// and every embedded apostrophe escaped as '\'' (escapeSingleQuotes), so the
+// text between the last two quotes is not the path of "Link's Awakening.gb".
+// Parse the line the way the shell will: single-quoted spans are literal, a backslash
 // outside quotes escapes the next byte, unquoted whitespace splits words.
 // Header-only so the host test (common/tests/test_next_cmd.c) needs no sqlite.
 

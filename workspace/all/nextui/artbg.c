@@ -2,8 +2,9 @@
 // List's game art. The screenshot ("Background" style): scale the art to full
 // screen height, right-align it, and fade its left edge into transparency along
 // a diagonal so the game list stays readable over it. The mix, 2D box art or
-// wheel: fitted whole into a hard-edged box on the right (ArtBg_composeFit). Kept free of api.h/config.h so it can run on the thumbnail worker thread
-// and be unit-tested on the host against plain SDL2.
+// wheel: fitted whole into a hard-edged box on the right (ArtBg_composeFit).
+// Kept free of api.h/config.h so it can run on the thumbnail worker thread and
+// be unit-tested on the host against plain SDL2.
 #include <math.h>
 #include <stdbool.h>
 #include <SDL2/SDL.h>
@@ -11,14 +12,14 @@
 #include "area_scale.h"
 
 // ---------------------------------------------------------------------------
-// Geometry tunables. Every value is a fraction of the screen (user-approved,
-// to be tuned later) so the look scales across resolutions. The fade boundary
-// is a diagonal line that leans left toward the bottom of the screen.
+// Geometry tunables. Every value is a fraction of the screen so the look scales
+// across resolutions. The fade boundary is a diagonal line that leans left
+// toward the bottom of the screen.
 // ---------------------------------------------------------------------------
 
 // Fade-boundary positions, measured IN FROM THE RIGHT EDGE: the diagonal runs
 // from 40% in at the top row to 60% in at the bottom row, so it leans left
-// going down. Fixed: "Game art width" sizes the thumbnail style only.
+// going down.
 #define ART_BG_TOP_FROM_RIGHT 0.40f
 #define ART_BG_BOTTOM_FROM_RIGHT 0.60f
 // A wide (16:9) panel gets a narrower strip: the same percentages of a 1280px
@@ -139,8 +140,6 @@ SDL_Surface* ArtBg_compose(SDL_Surface* art, int screen_w, int screen_h, Uint32 
 		// Stacked source: scale it to the box width and keep the top band that
 		// fills the screen height, so as much of the top screen as fits shows.
 		int band = (int)((double)H * (double)art->w / (double)box_w + 0.5);
-		if (band < 1)
-			band = 1;
 		// Never cross into the second screen: a few rows of it read as a seam.
 		if (band > art->h / 2)
 			band = art->h / 2;

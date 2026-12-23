@@ -93,11 +93,8 @@ void UI_fillRoundedRect(SDL_Surface* dst, int x, int y, int w, int h,
 		GFX_fillRectColor(dst, &(SDL_Rect){x + r, y, w - 2 * r, r}, color);
 		GFX_fillRectColor(dst, &(SDL_Rect){x + r, y + h - r, w - 2 * r, r}, color);
 	}
-	if (r == 0) {
-		if (h - 2 * r <= 0)
-			GFX_fillRectColor(dst, &(SDL_Rect){x, y, w, h}, color);
+	if (r == 0)
 		return;
-	}
 
 	uint8_t cr, cg, cb, ca;
 	SDL_GetRGBA(color, dst->format, &cr, &cg, &cb, &ca);

@@ -4,7 +4,7 @@
 // pak's launch.sh) does all interactive setup: network (hotspot/WiFi), peer
 // discovery, handshake. It hands the result to minarch as environment
 // variables; this module turns them into a running link-engine session
-// before the first frame, replacing the deleted in-game Host/Join menus.
+// before the first frame.
 // Env-based on purpose: /tmp/netplay_session can survive an OSD/power-quit,
 // env vars cannot, so a stale session file never starts netplay.
 

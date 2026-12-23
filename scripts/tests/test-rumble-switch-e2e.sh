@@ -22,9 +22,8 @@ set -u
 die()  { echo "ABORT: $*"; exit 2; }
 adb get-state >/dev/null 2>&1 || die "no adb device (set ANDROID_SERIAL)"
 
-PLAT=$(adb shell 'readlink /proc/$(pidof nextui.elf)/exe' | tr -d '\r' | sed -n 's|.*/\.system/\(tg[0-9]*\)/.*|\1|p')
 # busybox ls colours its output even on a pipe: strip the escapes
-[ -z "$PLAT" ] && PLAT=$(adb shell 'ls -d /mnt/SDCARD/.userdata/tg50*' | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g' | head -1 | xargs -n1 basename)
+PLAT=$(adb shell 'ls -d /mnt/SDCARD/.userdata/tg50*' | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g' | head -1 | xargs -n1 basename)
 case "$PLAT" in tg5040|tg5050) ;; *) die "cannot determine platform ($PLAT)";; esac
 if [ "$PLAT" = tg5040 ]; then MOTOR=/sys/class/gpio/gpio227/value; ON_RE='^1$'; else MOTOR=/sys/class/motor/level; ON_RE='^[1-9][0-9]*$'; fi
 echo "platform=$PLAT motor=$MOTOR"

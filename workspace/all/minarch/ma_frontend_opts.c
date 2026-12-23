@@ -41,7 +41,7 @@ static int Menu_messageWithFont(char* message, char** pairs, TTF_Font* f) {
 		}
 	}
 	GFX_setMode(MODE_MENU);
-	return MENU_CALLBACK_NOP; // TODO: this should probably be an arg
+	return MENU_CALLBACK_NOP;
 }
 
 int Menu_message(char* message, char** pairs) {
@@ -62,7 +62,7 @@ static MenuList OptionFrontend_menu = {
 };
 int OptionFrontend_openMenu(MenuList* list, int i) {
 	if (OptionFrontend_menu.items == NULL) {
-		// TODO: where do I free this? I guess I don't :sweat_smile:
+		// built once, kept until exit
 		if (!config.frontend.enabled_count) {
 			int enabled_count = 0;
 			for (int i = 0; i < config.frontend.count; i++) {
@@ -133,7 +133,7 @@ static int OptionEmulator_optionDetail(MenuList* list, int i);
 static MenuList OptionEmulator_menu = {
 	.type = MENU_FIXED,
 	.title = "Core Options",
-	.on_confirm = OptionEmulator_optionDetail, // TODO: this needs pagination to be truly useful
+	.on_confirm = OptionEmulator_optionDetail,
 	.on_change = OptionEmulator_optionChanged,
 	.items = NULL,
 };
@@ -332,12 +332,8 @@ int OptionControls_optionChanged(MenuList* list, int i) {
 	if (item->values != gamepad_labels)
 		return MENU_CALLBACK_NOP;
 
-	if (Config_gamepadRowShown()) {
-		gamepad_type = item->value;
-		int device = strtol(gamepad_values[item->value], NULL, 0);
-		core.set_controller_port_device(0, device);
-		core.set_controller_port_device(1, device); // player 2 (netplay) gets the same pad
-	}
+	if (Config_gamepadRowShown())
+		Config_setGamepadType(item->value);
 	return MENU_CALLBACK_NOP;
 }
 static MenuList OptionControls_menu = {
@@ -351,7 +347,7 @@ static MenuList OptionControls_menu = {
 
 int OptionControls_openMenu(MenuList* list, int i) {
 	if (OptionControls_menu.items == NULL) {
-		// TODO: where do I free this?
+		// built once, kept until exit
 		OptionControls_menu.items = calloc(RETRO_BUTTON_COUNT + 1 + Config_gamepadRowShown(), sizeof(MenuItem));
 		int k = 0;
 
@@ -561,7 +557,7 @@ int OptionCheats_optionDetail(MenuList* list, int i) {
 static MenuList OptionCheats_menu = {
 	.type = MENU_FIXED,
 	.title = "Cheats",
-	.on_confirm = OptionCheats_optionDetail, // TODO: this needs pagination to be truly useful
+	.on_confirm = OptionCheats_optionDetail,
 	.on_change = OptionCheats_optionChanged,
 	.items = NULL,
 };
@@ -661,8 +657,7 @@ int OptionPragmas_optionChanged(MenuList* list, int i) {
 			}
 		}
 	}
-	// iterate the active shader count, not SH_NROFSHADERS (an enum index, 2) —
-	// this must mirror the loop that built the menu in OptionPragmas_openMenu
+	// must mirror the loop that built the menu in OptionPragmas_openMenu
 	int global_index = 0;
 	for (int y = 0; y < config.shaders.options[SH_NROFSHADERS].value; y++) {
 		for (int j = 0; j < config.shaderpragmas[y].count; j++) {
@@ -691,9 +686,7 @@ static int OptionPragmas_openMenu(MenuList* list, int i) {
 		Menu_message("Out of memory.", (char*[]){"B", "BACK", NULL});
 		return MENU_CALLBACK_NOP;
 	}
-	// fill bound must match the allocation loop above — SH_NROFSHADERS is an
-	// enum index (2), not the shader count, and using it both overflowed the
-	// allocation and dropped shader 3's settings
+	// same bound as the allocation loop above
 	for (int y = 0; y < config.shaders.options[SH_NROFSHADERS].value; y++) {
 		for (int j = 0; j < config.shaderpragmas[y].count; j++) {
 			MenuItem* item = &PragmasOptions_menu.items[progressCount];
@@ -720,8 +713,8 @@ static int OptionPragmas_openMenu(MenuList* list, int i) {
 	return MENU_CALLBACK_NOP;
 }
 // Rows of a shader slot past "Number of Shaders" are hidden: with shaders
-// off the menu shows only the preset and the count, so a slot's file name no
-// longer looks like an active shader; Shader settings shows only while a
+// off the menu shows only the preset and the count, so a slot's file name
+// doesn't look like an active shader; Shader settings shows only while a
 // shader is on.
 static int shaderRowVisible(int opt) {
 	if (opt == SH_EXTRASETTINGS)
@@ -876,17 +869,15 @@ static int OptionShaders_previewPreset(MenuList* list, int i) {
 int OptionShaders_optionChanged(MenuList* list, int i) {
 	MenuItem* item = &list->items[i];
 	int id = item->id;
-	// Process menu entry change, update underlying config cruft and call handler
 	Config_syncShaders(item->key, item->value);
 	// no shaders: no preset in use
 	if (id == SH_NROFSHADERS && item->value == 0)
 		config.shaders.options[SH_SHADERS_PRESET].value = 0;
-	// Apply shader pragmas if needed
 	applyShaderSettings();
 	// Rebuild the rows: values may have changed in the handler and the
 	// shader count decides which slots are shown
 	fillShaderItems(list->items);
-	// Recursively call Config_syncShaders again for some reason
+	// a preset only sets the options; this applies them
 	if (id == SH_SHADERS_PRESET)
 		initShaders();
 	return MENU_CALLBACK_NOP;
@@ -913,8 +904,7 @@ int OptionShaders_openMenu(MenuList* list, int i) {
 	}
 
 	// the three shader options share one file list (values AND labels alias
-	// it); replace it once and free the previous list, which used to leak on
-	// every menu open
+	// it): replace it once and free the previous list
 	char** old_filelist = config.shaders.options[SH_SHADER1].values;
 
 	for (int i = SH_SHADER1; i < config.shaders.count; i += SH_SHADER2 - SH_SHADER1) {

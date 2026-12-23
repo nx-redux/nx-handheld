@@ -1,6 +1,6 @@
 // Unified list widget: render + state + input for the OS's pill lists,
 // composed from the ui_list.c primitives (glide core, marquee, pill
-// helpers). Spec: docs/superpowers/specs/2026-08-10-unified-listview-design.md
+// helpers).
 #include <stdlib.h>
 #include <string.h>
 #include "ui_listview.h"
@@ -39,14 +39,11 @@ static bool row_is_header_cb(void* v, int i) {
 }
 
 // Header rows' layout: ListNav_rowHeight (a quarter-row gap above, a half-row label band, a quarter-row gap below).
-static int header_top_gap(int i, int item_h) {
-	return ListNav_headerTopGap(i, item_h);
-}
 static int row_height(ListView* v, int i, int item_h) {
 	return ListNav_rowHeight(row_is_header(v, i), i, item_h);
 }
 
-// A list in the large font is a main list: its text and rows per device (UI_mainListFont, UI_mainListRows).
+// A list in the large font is a main list: its text per device (UI_mainListFont).
 static bool is_main_list(ListView* v) {
 	return !v->font || v->font == font.large;
 }
@@ -191,9 +188,6 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 	ListLayout layout = v->list_y_override > 0
 							? UI_calcListLayoutEx(screen, v->list_y_override, -1, SCALE1(PILL_SIZE), 0)
 							: UI_calcListLayout(screen);
-	if (is_main_list(v))
-		UI_listLayoutSetRowHeight(
-			&layout, UI_mainListRowHeight(layout.avail_bottom - layout.avail_top, layout.item_h, UI_mainListRows()), 0);
 	if (v->max_width_override > 0)
 		layout.max_width = v->max_width_override;
 	// the rows against the caller's header instead of centred in the band (the half of the leftover above them
@@ -294,7 +288,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 										  layout.max_width, sel_prefix);
 	}
 
-	// Adjacent-step-across-header pre-target (lifted from extras.c): an
+	// Adjacent-step-across-header pre-target: an
 	// adjacent selection step whose pixel travel exceeds one row (a header
 	// sits between) must read as continuous travel, not the core's
 	// edge-entry jump. Pre-target the anim from its true position and mark
@@ -323,7 +317,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 		get_row_safe(v, i, row_sel, &row);
 
 		if (row.is_header) {
-			int label_y = y + header_top_gap(i, layout.item_h);
+			int label_y = y + ListNav_headerTopGap(i, layout.item_h);
 			int h = layout.item_h / 2;
 			SDL_Surface* surf =
 				GFX_renderText(font.small, row.label, COLOR_GRAY);
@@ -404,7 +398,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 		}
 
 		if (row.badge && row.badge[0]) {
-			// Scraper convention preserved verbatim: in-pill, right-aligned.
+			// in the pill, right-aligned
 			SDL_Color badge_color = row_sel ? COLOR_BLACK : COLOR_GRAY;
 			int badge_x = UI_listPillX() + pos.pill_width - SCALE1(PADDING * 2) - b_tw;
 			GFX_blitText(font.tiny, (char*)row.badge, 0, badge_color, screen,

@@ -1,5 +1,4 @@
-// The app's stand-in for MinUI.pak/launch.sh's loop, one per instance (window); spec
-// "Launch loop (app)" and "Multiple instances".
+// The app's stand-in for MinUI.pak/launch.sh's loop, one per instance (window).
 //
 // Instance dir /tmp/nxdesktop/<id>/ holds tmp/, an SDCARD symlink to the SD folder and
 // nextui.pid; libnxdesktop_paths.dylib (NXDESKTOP_ROOT) maps nextui's /tmp/... and
@@ -58,7 +57,7 @@ final class LaunchLoop: ObservableObject {
         let device: DeviceProfile; let sdFolder: URL; let binDir: URL; let dylib: URL?; let sdcardScript: URL
     }
     private var params: Params?
-    /// The running nextui (nil when none, or while waiting to start one).
+    /// The running nextui or tool (nil when none, or while waiting to start one).
     private var current: Child?
     /// Stopped children that have not exited yet; a start waits for them.
     private var dying: [Child] = []
@@ -77,7 +76,6 @@ final class LaunchLoop: ObservableObject {
 
     var childPID: Int32 { current?.pid ?? 0 }
     var device: DeviceProfile? { params?.device }
-    var sdFolder: URL? { params?.sdFolder }
 
     /// instanceID: "<app pid>-<window n>" (reapStaleInstances relies on that form).
     init(instanceID: String) {
@@ -309,7 +307,7 @@ final class LaunchLoop: ObservableObject {
 
     // MARK: - internals
 
-    /// One nextui process. Its exit is handled once both the process has terminated and
+    /// One nextui or tool process. Its exit is handled once both the process has terminated and
     /// its output reached EOF (or 0.5 s after termination, if a grandchild holds the pipe).
     /// Its mutable fields are only touched on the main actor (the callbacks hop there).
     private final class Child: @unchecked Sendable {

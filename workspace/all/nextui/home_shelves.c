@@ -193,7 +193,7 @@ static bool compute(long long now, int day, HomeShelfCands* out) {
 	bool ok = loadTotals(totals);
 	IndexScan scan = {.totals = totals};
 	if (ok)
-		ok = EntryCache_forEachLine(ROMINDEX_CACHE_PATH, NULL, NULL, indexLine, &scan) >= 0 && !scan.failed;
+		ok = EntryCache_forEachLine(ROMINDEX_CACHE_PATH, NULL, indexLine, &scan) >= 0 && !scan.failed;
 	if (ok)
 		HomeShelves_candidates(scan.rows, scan.n, now, day, out);
 	freeRows(&scan);

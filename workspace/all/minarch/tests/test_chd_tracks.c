@@ -43,7 +43,7 @@ int main(void) {
 		CHECK(ChdTrack_parseMetadata("TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:1001 PREGAP:150 PGTYPE:V PGSUB:RW POSTGAP:2",
 									 0, &t, &cum) == 1,
 			  "CD v2 metadata parsed");
-		CHECK(t.type == CD_TRACK_MODE2_RAW && t.frames == 1001 && t.pregap_frames == 150 && t.postgap_frames == 2 &&
+		CHECK(t.type == CD_TRACK_MODE2_RAW && t.frames == 1001 && t.pregap_frames == 150 &&
 				  t.start_frame == 0 && !t.is_gdrom,
 			  "CD v2 fields");
 		CHECK(cum == 1004, "next track starts 4-frame aligned");

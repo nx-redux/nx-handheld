@@ -1,9 +1,4 @@
-/*
- * settings_developer.c - Developer settings for NxRedux Settings
- *
- * Provides developer-oriented options: disable sleep, SSH toggle,
- * SSH on boot and debug logging within the settings framework.
- */
+// The Developer page: sleep, SSH, debug logging and card cleanup.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +15,7 @@
 #include "ssh_desc.h"
 
 // ============================================
-// Developer settings page
+// Items and state
 // ============================================
 
 #define DEV_ITEM_COUNT 6
@@ -42,7 +37,7 @@ static int ssh_running = 0;
 
 // Background WiFi-IP poller for the SSH login hint. WIFI_connectionInfo() shells
 // out to wpa_cli + ip (tens of ms), so it must never run on the UI thread per
-// frame; a detached-style long-lived thread refreshes ssh_ip every ~3s while the
+// frame; a thread refreshes ssh_ip every ~3s while the
 // page is shown. The UI thread only ever snapshots ssh_ip under the mutex.
 static char ssh_ip[32];
 static pthread_mutex_t ssh_ip_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -89,11 +84,9 @@ static void dev_reset_keep_awake_usb(void) {
 // Enable SSH (runtime toggle with overlay)
 // ============================================
 
-static int dev_ssh_check_running(void) {
-	// Check if sshd process is running
+static void dev_ssh_check_running(void) {
 	int ret = system("pidof sshd > /dev/null 2>&1");
 	ssh_running = (ret == 0) ? 1 : 0;
-	return ssh_running;
 }
 
 // Static, not on dev_set_ssh's stack: B cancels the wait but the detached
@@ -123,7 +116,7 @@ static void* ssh_toggle_thread(void* arg) {
 }
 
 static int dev_get_ssh(void) {
-	return dev_ssh_check_running();
+	return ssh_running;
 }
 
 static void dev_set_ssh(int val) {
@@ -138,19 +131,14 @@ static void dev_set_ssh(int val) {
 	const char* title = val ? "Starting SSH..." : "Stopping SSH...";
 	settings_run_async(page->screen, title, ssh_toggle_thread, NULL, &ssh_toggle_ctx.done, &ssh_toggle_ctx.busy);
 
-	// Update runtime state
 	dev_ssh_check_running();
 
 	// Refresh the hint immediately so the login line appears the moment the
 	// server comes up (on_tick also does this every frame).
 	page->items[DEV_IDX_SSH_TOGGLE].desc = dev_get_ssh_desc();
-
-	// Re-sync the SSH toggle item with actual state
-	settings_item_sync(&page->items[DEV_IDX_SSH_TOGGLE]);
 }
 
 static void dev_reset_ssh(void) {
-	// Reset = stop SSH
 	if (ssh_running) {
 		dev_set_ssh(0);
 	}
@@ -197,12 +185,7 @@ static int dotclean_count = 0;
 
 static void* dotclean_thread(void* arg) {
 	(void)arg;
-	dotclean_count = 0;
 
-	// Build and run a shell command that finds and deletes macOS dot files
-	// Matches: .Spotlight-V100, .apDisk, .fseventsd, .TemporaryItems,
-	//          .Trash, .Trashes, ._*, .DS_Store, *_cache[0-9].db, __MACOSX
-	// The card root is quoted for the shell like any other path.
 	// find deletes each match itself (-exec rm on the whole path it found) and
 	// prints what it removed, which is only counted here: a path is never read
 	// back and re-split, so an over-long name or one with a newline can never
@@ -259,13 +242,11 @@ static void dev_clean_dotfiles(void) {
 		GFX_startFrame();
 		PAD_poll();
 
-		GFX_clear(page->screen);
-		settings_menu_render(page->screen, 0);
+		settings_menu_render(page->screen);
 		UI_renderLoadingOverlay(page->screen, "Cleaning dot files...", NULL);
 		GFX_flip(page->screen);
 	}
 
-	// Show result
 	char msg[128];
 	if (dotclean_count == 0) {
 		snprintf(msg, sizeof(msg), "Nothing to clean up.");
@@ -282,8 +263,7 @@ static void dev_clean_dotfiles(void) {
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
 			break;
 
-		GFX_clear(page->screen);
-		settings_menu_render(page->screen, 0);
+		settings_menu_render(page->screen);
 		UI_renderLoadingOverlay(page->screen, msg, NULL);
 		GFX_flip(page->screen);
 	}
@@ -309,9 +289,7 @@ static void ssh_ip_lookup(void) {
 
 static void* ssh_ip_poller(void* arg) {
 	(void)arg;
-	// WIFI_init (PLAT_wifiInit) is idempotent and cheap (sets diagnostics config
-	// + logs); settings_wifi.c calls it in wifi_on_show, so mirror that here in
-	// case the Developer page is entered without first visiting Network.
+	// the Network page, which also calls it, may not have been opened
 	WIFI_init();
 	ssh_ip_lookup(); // immediate first lookup: IP shows within one frame
 	while (ssh_ip_running) {
@@ -348,19 +326,13 @@ static const char* dev_get_ssh_desc(void) {
 // ============================================
 
 static void dev_on_show(SettingsPage* page) {
-	// Re-check SSH status when page is shown
 	dev_ssh_check_running();
-	// Start the background WiFi-IP poller (long-lived while the page is shown)
 	if (!ssh_ip_started) {
 		ssh_ip_running = 1;
 		ssh_ip_started = 1;
 		pthread_create(&ssh_ip_thread, NULL, ssh_ip_poller, NULL);
 	}
-	// Update SSH item description
-	if (page->item_count > DEV_IDX_SSH_TOGGLE) {
-		page->items[DEV_IDX_SSH_TOGGLE].desc = dev_get_ssh_desc();
-	}
-	// Sync all items
+	page->items[DEV_IDX_SSH_TOGGLE].desc = dev_get_ssh_desc();
 	for (int i = 0; i < page->item_count; i++) {
 		settings_item_sync(&page->items[i]);
 	}
@@ -387,10 +359,7 @@ static void dev_on_tick(SettingsPage* page) {
 	}
 	was_busy = ssh_toggle_ctx.busy;
 
-	// Update SSH description dynamically
-	if (page->item_count > DEV_IDX_SSH_TOGGLE) {
-		page->items[DEV_IDX_SSH_TOGGLE].desc = dev_get_ssh_desc();
-	}
+	page->items[DEV_IDX_SSH_TOGGLE].desc = dev_get_ssh_desc();
 }
 
 // ============================================
@@ -400,7 +369,6 @@ static void dev_on_tick(SettingsPage* page) {
 SettingsPage* developer_page_create(int ssh_no_password) {
 	no_password = ssh_no_password;
 
-	// Check initial SSH state
 	dev_ssh_check_running();
 
 	SettingsPage* page = calloc(1, sizeof(SettingsPage));
@@ -449,16 +417,12 @@ SettingsPage* developer_page_create(int ssh_no_password) {
 	page->title = "Settings | Developer";
 	page->items = items;
 	page->item_count = idx;
-	page->selected = 0;
-	page->scroll = 0;
-	page->is_list = 0;
 	page->on_show = dev_on_show;
 	page->on_hide = dev_on_hide;
 	page->on_tick = dev_on_tick;
 	page->dynamic_start = -1;
 	page->max_items = DEV_ITEM_COUNT;
 
-	// Sync initial values
 	for (int i = 0; i < idx; i++) {
 		settings_item_sync(&items[i]);
 	}

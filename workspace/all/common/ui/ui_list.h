@@ -13,7 +13,7 @@ typedef struct {
 	uint32_t start_time; // Animation start time
 	bool needs_scroll;	 // True if text is wider than max_width
 	int scroll_offset;	 // Current pixel offset for smooth scrolling
-	bool use_gpu_scroll; // True = use GPU layer (for lists), False = software (for player)
+	bool use_gpu_scroll; // True = use GPU layer (every caller), False = software
 	int last_x, last_y;	 // Last render position (for animate-only mode)
 	// Last font used (for animate-only mode, which draws with it on later frames): must be a long-lived font
 	// (font.* from api.h), never a UIFont_get / UI_textRole pointer, which a later UIFont_get may evict and close.
@@ -43,7 +43,7 @@ void ScrollText_render(ScrollTextState* state, TTF_Font* font,
 					   SDL_Color color, SDL_Surface* screen, int x, int y);
 
 // Unified update: checks for text change, resets if needed, and renders
-// use_gpu: true for lists (GPU layer with pill bg), false for player (software, no bg)
+// use_gpu: true for lists (GPU layer with pill bg), false for software (no bg); every caller passes true
 void ScrollText_update(ScrollTextState* state, const char* text, TTF_Font* font,
 					   int max_width, SDL_Color color, SDL_Surface* screen, int x, int y, bool use_gpu);
 
@@ -54,7 +54,7 @@ void ScrollText_renderGPU_NoBg(ScrollTextState* state, TTF_Font* font,
 
 // ---- List Layout ----
 
-// LIST-LAYOUT §10.2: a list is a block of whole rows with a margin strip of equal height (half a row) directly above
+// A list is a block of whole rows with a margin strip of equal height (half a row) directly above
 // the first row and below the last (a list that scrolls shows scroll fades over its first and last rows,
 // UI_renderScrollFades), and the block is centred between the page title's letters (UI_pageTitleBandTop) and the hint
 // bar's icons (UI_buttonHintIconTop). The math is the pure UI_listBlock (common/ui_list_layout.h).
@@ -72,10 +72,9 @@ typedef struct {
 } ListLayout;
 
 // The standard pill list: SCALE1(PILL_SIZE) rows, as many as fit, under a page title and over a hint bar.
-// The apps' main lists (a ListView in the large font): their text and row count on this device (ui_text_sizes.h
-// TEXT_MENU_LIST, MENU_LIST_ROWS; 0 rows: as many as fit). The font is font.large where the sizes match.
+// The apps' main lists (a ListView in the large font): their text on this device (ui_text_sizes.h TEXT_MENU_LIST). The
+// font is font.large where the sizes match.
 TTF_Font* UI_mainListFont(void);
-int UI_mainListRows(void);
 
 // The arrow art (ASSET_SCROLL_UP / _DOWN at the UI scale), white at UI_SCROLL_ARROW_ALPHA in their pixels' alpha: the
 // PIN dialog's digit up/down marks (lists scroll with fades, UI_renderScrollFades).
@@ -84,8 +83,8 @@ SDL_Surface* UI_scrollArrow(bool up);
 
 ListLayout UI_calcListLayout(SDL_Surface* screen);
 // The same in a chosen band: avail_top < 0 is the title's letters, avail_bottom < 0 the hint icons. Rows of
-// row_h; rows_wanted > 0 caps the count. For a list under its own header (ratools, Xtras tabs) pass the
-// header's bottom as avail_top: the up strip then sits between the header and the first row.
+// row_h; rows_wanted > 0 caps the count. For a list under its own header pass the header's bottom
+// as avail_top (ListView.list_y_override does): the up strip then sits between the header and the first row.
 ListLayout UI_calcListLayoutEx(SDL_Surface* screen, int avail_top, int avail_bottom, int row_h, int rows_wanted);
 // Re-block an existing layout's band for another row height (rich rows: SCALE1(PILL_SIZE) * 3 / 2).
 void UI_listLayoutSetRowHeight(ListLayout* layout, int row_h, int rows_wanted);
@@ -156,8 +155,7 @@ void UI_renderListItemText(SDL_Surface* screen, ScrollTextState* scroll_state,
 // Like UI_renderListItemText, but for a "unique" duplicate-name label whose
 // text is `name` immediately followed by `suffix` (e.g. "Zelda" + " (GBA)").
 // The name is drawn in the normal list colour and the suffix in
-// COLOR_DARK_TEXT so the disambiguating part reads as secondary, matching
-// upstream NextUI. Static (non-marquee) path only: callers use
+// COLOR_DARK_TEXT so the disambiguating part reads as secondary. Static (non-marquee) path only: callers use
 // UI_renderListItemText with a scroll state for the marquee row.
 void UI_renderListItemTextDimSuffix(SDL_Surface* screen,
 									const char* name, const char* suffix,
@@ -206,7 +204,7 @@ typedef struct {
 
 // Render a compact settings (options) page. Handles layout calculation, scrolling, item
 // rendering, scroll fades, status message, and description text.
-// LIST-LAYOUT §10.2 options pages: rows at 0.75 x the pill list pitch (UI_optionsRowHeight); a titled page is
+// Options pages: rows at 0.75 x the pill list pitch (UI_optionsRowHeight); a titled page is
 // top-anchored, its first row UI_optionsTitleGap under the title's letters whether it fits or scrolls, the rows down
 // to the hint icons with no strips (a page that scrolls shows scroll fades, its selection a row clear of them); an
 // untitled page (layout->titled = false) keeps the pill list's first-row y. Reserves 1.5 rows below the list for the selected
@@ -265,9 +263,8 @@ bool UI_pillAnimIsActive(PillAnimState* state);
 // ---- List Selection Glide ----
 // Core wiring for the animated selection pill (PILL_ANIM_MS smoothstep,
 // width morphs with y). Render-only: the caller keeps owning selection and
-// input. New list surfaces should use the ListView widget (ui_listview.h),
-// which drives this core; direct use remains for the game list until it
-// migrates. Per frame, BEFORE the row loop: call UI_listGlideDrawAtY with
+// input. List surfaces use the ListView widget (ui_listview.h), which
+// drives this core. Per frame, BEFORE the row loop: call UI_listGlideDrawAtY with
 // the selected row's target y and the band, then render every row with
 // selected=false and tint its text with UI_listGlideRowSelected(&frame,
 // row_y, item_h). Dirty-flag main loops must keep redrawing while
@@ -320,7 +317,7 @@ ListItemRichPos UI_renderListItemPillRich(SDL_Surface* screen, ListLayout* layou
 										  int y, bool selected, bool has_image,
 										  int extra_subtitle_width);
 
-// ---- Rich Row (LIST-LAYOUT §10.2 / §10.6) ----
+// ---- Rich Row ----
 
 // A thumbnail row: a full-round capsule whose left end holds a circular thumbnail 4 dp in from its left, top and
 // bottom edges, with the thumbnail's left edge on the list text start (UI_listTextX, the page title's x), so the

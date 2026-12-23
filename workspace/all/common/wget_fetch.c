@@ -45,11 +45,11 @@ static void shell_escape_single(const char* src, char* dst, int dst_size) {
 
 // TLS verification argument for wget. NX Redux ships a CA bundle (the
 // firmware carries none), so when nx_ca_bundle_path() finds one we verify
-// against it; on a card without any bundle we keep the historical
-// skip-verification flag (--no-check-certificate). --check-certificate=on is
+// against it; on a card without any bundle verification is skipped
+// (--no-check-certificate). --check-certificate=on is
 // required: the vendored wget is built with certificate checks OFF by
-// default, and --ca-certificate alone does not turn them on (verified on the
-// Brick, 2026-10-04: it accepted self-signed and wrong-host certificates).
+// default, and --ca-certificate alone does not turn them on (it accepts
+// self-signed and wrong-host certificates).
 // Written into a caller-provided buffer so the download threads never share
 // state.
 static void fetch_tls_arg(char* buf, int buf_size) {
@@ -169,8 +169,7 @@ int wget_fetch(const char* url, uint8_t* buffer, int buffer_size) {
 	if (!wget_available())
 		return -1;
 
-	// Use temp file approach (reliable from within app process, same as selfupdate.c)
-	// popen + "-O -" has pipe issues when called from SDL/audio threads
+	// A temp file: popen + "-O -" has pipe issues when called from SDL/audio threads
 	char tmpfile[64];
 	if (make_tmpfile(tmpfile, sizeof(tmpfile), "wget") != 0)
 		return -1;
@@ -217,7 +216,6 @@ int wget_fetch_headers_noredirect(const char* url, char* buffer, int buffer_size
 	// -S writes server headers to stderr; with --max-redirect=0 wget exits
 	// non-zero on a redirect, so success is judged by the captured headers,
 	// not the exit code.
-
 	char tls_arg[MAX_PATH * 4 + 64];
 	fetch_tls_arg(tls_arg, sizeof(tls_arg));
 
@@ -251,9 +249,7 @@ int wget_fetch_headers_noredirect(const char* url, char* buffer, int buffer_size
 
 // Stops a background download started by wget_download_file: kills the wget
 // whose PID the launch shell wrote to pid_file, then waits briefly for the
-// shell to drop its done marker so the caller can remove it. (A pgrep on the
-// file path missed paths with regex characters such as '(' or '[', leaving
-// wget running.)
+// shell to drop its done marker so the caller can remove it.
 static void kill_download(const char* pid_file, const char* done_marker) {
 	for (int i = 0; i < 10; i++) { // the shell writes the PID right after the fork
 		FILE* f = fopen(pid_file, "r");
@@ -305,7 +301,6 @@ int wget_download_file(const char* url, const char* filepath,
 	shell_escape_single(url, safe_url, sizeof(safe_url));
 	shell_escape_single(filepath, safe_filepath, sizeof(safe_filepath));
 
-	// Step 1: Start wget download in background with completion marker.
 	// A cut marker name could collide with the download itself, so a path too
 	// long for the marker buffers is refused.
 	char done_marker[MAX_DOWNLOAD_PATH + 16];
@@ -343,8 +338,6 @@ int wget_download_file(const char* url, const char* filepath,
 			 wget_bin_path(), tls_arg, safe_filepath, safe_url, safe_headers_file, safe_pid_file, safe_done_marker);
 	system(cmd);
 
-	// Step 2: Poll file size for progress with speed/stall tracking
-	// Parse Content-Length from headers file during polling
 	int result = -1;
 	long total_size = 0;
 	bool headers_parsed = false;
@@ -426,7 +419,6 @@ int wget_download_file(const char* url, const char* filepath,
 				kill_download(pid_file, done_marker);
 				unlink(done_marker);
 				unlink(headers_file);
-				// Keep partial file for resume
 				if (speed_bps_out)
 					*speed_bps_out = 0;
 				if (eta_sec_out)
@@ -438,9 +430,7 @@ int wget_download_file(const char* url, const char* filepath,
 		usleep(200000); // 200ms polling interval
 	}
 
-	// Step 4: Handle cancellation
 	if (should_stop && *should_stop) {
-		// Kill wget and clean up — remove file on cancel
 		kill_download(pid_file, done_marker);
 		unlink(done_marker);
 		unlink(headers_file);
@@ -452,7 +442,7 @@ int wget_download_file(const char* url, const char* filepath,
 		return -1;
 	}
 
-	// Step 5: Verify download against the file size the server gave (0 = none)
+	// Verify download against the file size the server gave (0 = none)
 	total_size = headers_file_size(headers_file);
 	unlink(done_marker);
 	unlink(headers_file);
@@ -469,7 +459,6 @@ int wget_download_file(const char* url, const char* filepath,
 		if (total_size > 0 && st.st_size < total_size) {
 			LOG_error("[WgetFetch] truncated download (%ld/%ld bytes): %s\n",
 					  (long)st.st_size, total_size, url);
-			// Keep the partial file so a retry can resume.
 			return -1;
 		}
 		result = (int)st.st_size;
@@ -477,7 +466,6 @@ int wget_download_file(const char* url, const char* filepath,
 			*progress_pct = 100;
 	} else {
 		LOG_error("[WgetFetch] download failed: %s\n", url);
-		// Don't unlink — keep partial file for resume on retry
 	}
 
 	return result;

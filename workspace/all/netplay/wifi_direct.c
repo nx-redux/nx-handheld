@@ -12,7 +12,8 @@
  */
 
 #include "wifi_direct.h"
-#include "api.h" // WIFI_*/PLAT_wifi* client API, WIFI_network/WIFI_connection, LOG_*
+#include "network_common.h" // LINK_HOTSPOT_SSID_PREFIX
+#include "api.h"			// WIFI_*/PLAT_wifi* client API, WIFI_network/WIFI_connection, LOG_*
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +25,6 @@
 
 // Static state for hotspot
 static bool hotspot_active = false;
-static char hotspot_ssid[WIFI_DIRECT_SSID_MAX] = {0};
 static char hotspot_previous_ssid[128] = {0};
 
 // Helper to sleep in milliseconds
@@ -338,8 +338,6 @@ int WIFI_direct_startHotspot(const char* ssid, const char* password) {
 		return -1;
 	}
 
-	strncpy(hotspot_ssid, ssid, sizeof(hotspot_ssid) - 1);
-	hotspot_ssid[sizeof(hotspot_ssid) - 1] = '\0';
 	hotspot_active = true;
 	return 0;
 }
@@ -367,7 +365,6 @@ int WIFI_direct_stopHotspot(void) {
 	WIFI_direct_stopAP();
 
 	hotspot_active = false;
-	hotspot_ssid[0] = '\0';
 	// NOTE: Don't clear hotspot_previous_ssid here - it's needed by
 	// WIFI_direct_restorePreviousConnection() which is called later
 

@@ -11,7 +11,6 @@
 // scr=NULL (background threads) just returns the connected state with no UI.
 bool Wifi_ensureConnected(SDL_Surface* scr, IndicatorType show_setting);
 
-// Check if WiFi is currently connected
 bool Wifi_isConnected(void);
 
 // Register an app hook run before the WiFi status message render, replacing the

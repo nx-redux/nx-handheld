@@ -66,13 +66,6 @@ static void test_degenerate(void) {
 	assert(b.rows == 0);
 }
 
-static void test_custom_strip(void) {
-	// detail pages: 16 dp strips (NX_DP(16) = 34 at 3x)
-	UIListBlock b = UI_listBlockStrip(BRICK_TOP, BRICK_BOTTOM, 90, 0, 34);
-	assert(b.strip == 34);
-	assert(b.rows == 6); // 645 - 68 = 577 -> 6 x 90
-}
-
 // The standard pill list (UI_calcListLayout): rows SCALE1(PILL_SIZE).
 static void test_pill_list_vectors(void) {
 	// Brick 3x: 90 px rows. 645 px: 6 rows (540) + 90 = 630, slack 15 (7 above, 8 below).
@@ -168,11 +161,14 @@ static void test_scroll_keep_clear(void) {
 	assert(UI_scrollKeepClear(18, 0, 7, 20) == 13);
 	// a stale scroll past the end is clamped
 	assert(UI_scrollKeepClear(10, 30, 7, 20) == 9);
+	// an empty list and a list of one row
+	assert(UI_scrollKeepClear(0, 0, 7, 0) == 0);
+	assert(UI_scrollKeepClear(0, 3, 7, 1) == 0);
 	// in the middle with room either side: unchanged
 	assert(UI_scrollKeepClear(10, 7, 7, 20) == 7);
 }
 
-// Rich rows (LIST-LAYOUT §10.2/§10.6): title = secondary (0.8 x label) capped at row / 2.16, second line =
+// Rich rows: title = secondary (0.8 x label) capped at row / 2.16, second line =
 // caption (0.64 x label), line boxes 1.2 x the size, the pair centred in the row.
 static void test_rich_row_text(void) {
 	// Brick 3x: label SCALE1(16) = 48 px; row 129 (fitted)
@@ -192,7 +188,7 @@ static void test_rich_row_text(void) {
 }
 
 // Rich lists round their row count to the nearest whole number of nominal rows and stretch or shrink the rows to
-// fill the band (§10.6: the pitch is "rounded to whole rows"), so the half-row strips don't cost a 1.5x row.
+// fill the band, so the half-row strips don't cost a 1.5x row.
 static void test_fit_row_height(void) {
 	// Brick 3x: nominal 135 (1.5 x 90), 645 px band: 645 / 135 = 4.78 -> 5 pitches = 4 rows + the strips
 	int h = UI_listFitRowHeight(BRICK_BOTTOM - BRICK_TOP, 135);
@@ -212,7 +208,7 @@ static void test_fit_row_height(void) {
 	assert(UI_listFitRowHeight(500, 0) == 0);
 }
 
-// Achievement detail page (§10.6): the badge takes the height left over, 40..96 dp.
+// Achievement detail page: the badge takes the height left over, 40..96 dp.
 static void test_detail_badge(void) {
 	// plenty of room: capped at max
 	assert(UI_detailBadgeSize(1000, 300, 86, 206) == 206);
@@ -223,24 +219,11 @@ static void test_detail_badge(void) {
 	assert(UI_detailBadgeSize(320, 300, 86, 206) == 86);
 }
 
-// A main list tuned to a row count: rows of at most `pitch` px, short enough that `rows` of them plus the two half-row
-// strips fill the band; 0 rows keeps the pitch (as many as fit).
-static void test_main_list_row_height(void) {
-	assert(UI_mainListRowHeight(630, 90, 0) == 90);		 // untuned: the pitch
-	assert(UI_mainListRowHeight(630, 90, 7) == 630 / 8); // 78: 7 rows + 1 row of strips
-	UIListBlock b = UI_listBlock(50, 680, UI_mainListRowHeight(630, 90, 7), 0);
-	assert(b.rows == 7);
-	assert(UI_mainListRowHeight(900, 90, 7) == 90); // room to spare: never taller than the pitch
-	assert(UI_mainListRowHeight(0, 90, 7) == 90);	// no band: the pitch
-}
-
 int main(void) {
-	test_main_list_row_height();
 	test_equal_strips_and_centring();
 	test_whole_rows_only();
 	test_rows_wanted_caps();
 	test_degenerate();
-	test_custom_strip();
 	test_pill_list_vectors();
 	test_settings_desc_height();
 	test_fit_row_height();

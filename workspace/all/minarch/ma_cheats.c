@@ -20,7 +20,7 @@ _Static_assert(CHEAT_PARSE_LOG_WARN == LOG_WARN && CHEAT_PARSE_LOG_ERROR == LOG_
 
 // return variations with/without extensions and other cruft
 void Cheat_getPaths(char paths[CHEAT_MAX_PATHS][MAX_PATH], int* count) {
-	// Generate possible paths, ordered by most likely to be used (pre v6.2.3 style first)
+	// most likely to be used first
 	snprintf(paths[(*count)++], MAX_PATH, "%s/%s.cht", core.cheats_dir, game.name); // /mnt/SDCARD/Cheats/GB/Super Example World.<ext>.cht
 	if (CFG_getUseExtractedFileName())
 		snprintf(paths[(*count)++], MAX_PATH, "%s/%s.cht", core.cheats_dir, game.alt_name); // /mnt/SDCARD/Cheats/GB/Super Example World (USA).<ext>.cht
@@ -37,18 +37,13 @@ void Cheat_getPaths(char paths[CHEAT_MAX_PATHS][MAX_PATH], int* count) {
 			strcpy(exts, core.extensions);
 			while ((ext = strtok(i ? NULL : exts, "|"))) {
 				// keep 3 slots for the sanitized, alias and wildcard paths below: a core
-				// with many extensions (PicoDrive has 16) used the wildcard's slot, so
-				// its games never reached the ranked match
+				// with many extensions (PicoDrive has 16) would take the wildcard's, and
+				// its games would never reach the ranked match
 				if (*count >= CHEAT_MAX_PATHS - 3) {
 					break;
 				}
 
 				char rom_name[MAX_PATH];
-				if (strlen(game.alt_name) >= MAX_PATH) {
-					i++;
-					continue;
-				}
-
 				strcpy(rom_name, game.alt_name);
 				char* tmp = strrchr(rom_name, '.');
 				if (tmp != NULL && strlen(tmp) > 2 && strlen(tmp) <= 5) {
@@ -76,9 +71,9 @@ void Cheat_getPaths(char paths[CHEAT_MAX_PATHS][MAX_PATH], int* count) {
 	// Respect map.txt: use alias if available
 	// eg. 1941.zip	-> 1941: Counter Attack
 	if (getAlias(game.path, rom_name) && *count < CHEAT_MAX_PATHS)
-		snprintf(paths[(*count)++], MAX_PATH, "%s/%s.cht", core.cheats_dir, rom_name); // /mnt/SDCARD/Cheats/GB/Super Example World.cht
+		snprintf(paths[(*count)++], MAX_PATH, "%s/%s.cht", core.cheats_dir, rom_name); // /mnt/SDCARD/Cheats/GB/1941: Counter Attack.cht
 
-	// Santitized alias, ignoring all extra cruft - including Cheat specifics like "(Game Breaker)" etc.
+	// Sanitized alias, ignoring all extra cruft - including Cheat specifics like "(Game Breaker)" etc.
 	// This is a wildcard that may match something unexpected, but also may find something when nothing else does.
 	getDisplayName(game.alt_name, rom_name);
 	getAlias(game.path, rom_name);
@@ -233,7 +228,7 @@ static bool load_from_cheats_dir(void) {
 	int success = 0;
 	size_t i;
 
-	// we get our paths frrom Cheat_getPaths, some might be wildcards
+	// we get our paths from Cheat_getPaths, some might be wildcards
 	char paths[CHEAT_MAX_PATHS][MAX_PATH];
 	int path_count = 0;
 	Cheat_getPaths(paths, &path_count);
@@ -265,8 +260,6 @@ static bool load_from_cheats_dir(void) {
 			}
 			for (int gi = 0; gi < max; gi++) {
 				if (!suffixMatch(".cht", g.gl_pathv[gi]))
-					continue;
-				if (!exists(g.gl_pathv[gi]))
 					continue;
 				snprintf(fulls[gc], MAX_PATH, "%s", g.gl_pathv[gi]);
 				char tmp[MAX_PATH];

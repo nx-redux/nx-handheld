@@ -12,8 +12,7 @@
 ListView* MusicMainMenu_view(void);
 
 // Render the main menu (first_item_mode: 0=none, 1=Resume, 2=Now Playing)
-void render_menu(SDL_Surface* screen, IndicatorType show_setting,
-				 char* toast_message, uint32_t toast_time, int first_item_mode);
+void render_menu(SDL_Surface* screen, int first_item_mode);
 
 // Render controls help dialog overlay
 void render_controls_help(SDL_Surface* screen, int app_state);

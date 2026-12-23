@@ -1,9 +1,4 @@
-/*
- * settings.c - NxRedux Settings application (C99 rewrite)
- *
- * Converted from settings.cpp to pure C.
- * Builds the full settings menu tree and runs the main loop.
- */
+// The Settings application: builds the menu tree and runs the main loop.
 
 #include "msettings.h"
 #include "emu_shortcuts.h"
@@ -99,13 +94,12 @@ static int has_stock_osd_restore(void) {
 }
 
 static void extract_busybox_version(const char* output, char* version_out, int max_len) {
-	/* Search for "BusyBox vX.Y.Z" pattern */
 	const char* p = strstr(output, "BusyBox v");
 	if (!p) {
 		version_out[0] = '\0';
 		return;
 	}
-	p += 9; /* skip "BusyBox v" to point at "X.Y.Z" */
+	p += strlen("BusyBox v");
 	int i = 0;
 	while (p[i] && p[i] != ' ' && p[i] != '\n' && p[i] != '\r' && i < max_len - 1) {
 		version_out[i] = p[i];
@@ -117,8 +111,6 @@ static void extract_busybox_version(const char* output, char* version_out, int m
 // ============================================
 // Color values and labels (110 entries)
 // ============================================
-
-#define COLOR_COUNT 110
 
 const int color_values[COLOR_COUNT] = {
 	0x000022, 0x000044, 0x000066, 0x000088, 0x0000AA, 0x0000CC, 0x1E2329, 0x3366FF, 0x4D7AFF, 0x6699FF, 0x80B3FF, 0x99CCFF, 0xB3D9FF,
@@ -161,43 +153,26 @@ static int sleep_timeout_values[] = {5, 10, 15, 30, 45, 60, 90, 120, 240, 360, 6
 static const char* sleep_timeout_labels[] = {"5s", "10s", "15s", "30s", "45s", "60s", "90s", "2m", "4m", "6m", "10m"};
 #define SLEEP_TIMEOUT_COUNT 11
 
-/* Volume labels (Muted, 5%, 10%, ... 100%) — the Volume item itself lives on
-   the Audio page (settings_audio.c); these are reused for the FN-switch page */
-static const char* volume_labels[] = {
-	"Muted", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%",
-	"55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"};
-
-/* Notification duration */
 static int notify_duration_values[] = {1, 2, 3, 4, 5};
 static const char* notify_duration_labels[] = {"1s", "2s", "3s", "4s", "5s"};
 #define NOTIFY_DURATION_COUNT 5
 
-/* Progress notification duration */
-static int progress_duration_values[] = {0, 1, 2, 3, 4, 5};
-static const char* progress_duration_labels[] = {"Off", "1s", "2s", "3s", "4s", "5s"};
-#define PROGRESS_DURATION_COUNT 6
-
-/* Default view */
 static int default_view_values[] = {SCREEN_GAMELIST, SCREEN_GAMESWITCHER};
 static const char* default_view_labels[] = {"Content list", "Game Switcher"};
 #define DEFAULT_VIEW_COUNT 2
 
-/* Game switcher games */
 static int switcher_games_values[] = {1, 0};
 static const char* switcher_games_labels[] = {"Resumable only", "All recent games"};
 #define SWITCHER_GAMES_COUNT 2
 
-/* Save format */
 static int save_format_values[] = {SAVE_FORMAT_SAV, SAVE_FORMAT_SRM, SAVE_FORMAT_SRM_UNCOMPRESSED, SAVE_FORMAT_GEN};
 static const char* save_format_labels[] = {"MinUI", "Retroarch (compressed)", "Retroarch (uncompressed)", "Generic"};
 #define SAVE_FORMAT_COUNT 4
 
-/* State format */
 static int state_format_values[] = {STATE_FORMAT_SAV, STATE_FORMAT_SRM_EXTRADOT, STATE_FORMAT_SRM_UNCOMPRESSED_EXTRADOT, STATE_FORMAT_SRM, STATE_FORMAT_SRM_UNCOMPRESSED};
 static const char* state_format_labels[] = {"MinUI", "Retroarch-ish (compressed)", "Retroarch-ish (uncompressed)", "Retroarch (compressed)", "Retroarch (uncompressed)"};
 #define STATE_FORMAT_COUNT 5
 
-/* Fan speed */
 static int fan_speed_values[] = {-3, -2, -1, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
 static const char* fan_speed_labels[] = {"Performance", "Normal", "Quiet", "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"};
 #define FAN_SPEED_COUNT 14
@@ -226,13 +201,11 @@ static const char* exposure_labels[] = {"-4", "-3", "-2", "-1", "0", "1", "2", "
 static int exposure_values[] = {-4, -3, -2, -1, 0, 1, 2, 3, 4, 5};
 #define EXPOSURE_LABEL_COUNT 10
 
-/* On/off as int values 0,1 */
 static int on_off_values[] = {0, 1};
 
 
 /* The Layouts pages' styles, orientations and art: layouts_words.h, shared with the in-menu Layout panel */
 static const char* hide_show_labels[] = {"Hide", "Show"};
-/* Game Switcher layout */
 static const char* switcher_layout_labels[] = {"Full screen", "List"};
 static int switcher_layout_values[] = {SWITCHER_LAYOUT_FULL, SWITCHER_LAYOUT_LIST};
 /* Appearance's Unselected art */
@@ -278,7 +251,6 @@ static int rumble_strength_values[] = {VIB_LEVEL_LIGHT, VIB_LEVEL_NORMAL, VIB_LE
 static const char* button_layout_labels[] = {"Nintendo", "Xbox"};
 static int button_layout_values[] = {BUTTON_LAYOUT_NINTENDO, BUTTON_LAYOUT_XBOX};
 static const char* hint_labels_labels[] = {"Layout letters", "Printed caps"};
-static int hint_labels_values[] = {0, 1};
 // The "Hint labels" row only matters under the Xbox layout; hidden otherwise.
 static SettingItem* hint_labels_item = NULL;
 
@@ -287,7 +259,7 @@ static SettingItem* hint_labels_item = NULL;
 // ============================================
 
 /* Volume when FN is on: Unchanged, Muted, 5%, 10%, ... 100% (22 entries) */
-#define FN_VOLUME_COUNT 22
+#define FN_VOLUME_COUNT (VOLUME_LABEL_COUNT + 1)
 static int fn_volume_values[FN_VOLUME_COUNT];
 static const char* fn_volume_labels[FN_VOLUME_COUNT];
 
@@ -328,7 +300,6 @@ static const char* fn_exposure_labels[FN_EXPOSURE_COUNT];
 static char timezones[MAX_TIMEZONES][MAX_TZ_LENGTH];
 static int tz_count = 0;
 static const char** tz_labels = NULL;
-static int* tz_values = NULL;
 
 // ============================================
 // Generate dynamic labels at init
@@ -349,18 +320,16 @@ static void build_fn_options(int* values, const char** labels, char (*label_buf)
 static void init_dynamic_labels(void) {
 	int i;
 
-	/* Color temperature labels 0-40 */
 	for (i = 0; i < COLORTEMP_LABEL_COUNT; i++) {
 		snprintf(colortemp_label_buf[i], sizeof(colortemp_label_buf[i]), "%d", i);
 		colortemp_labels[i] = colortemp_label_buf[i];
 	}
 
-	/* FN volume: Unchanged, Muted, 5%, 10%, ... 100% */
 	fn_volume_values[0] = (int)SETTINGS_DEFAULT_FN_NO_CHANGE;
 	fn_volume_labels[0] = "Unchanged";
-	for (i = 0; i < 21; i++) {
+	for (i = 0; i < VOLUME_LABEL_COUNT; i++) {
 		fn_volume_values[i + 1] = i;
-		fn_volume_labels[i + 1] = volume_labels[i]; /* reuse: Muted, 5%, 10%, ... 100% */
+		fn_volume_labels[i + 1] = volume_labels[i];
 	}
 
 	build_fn_options(fn_brightness_values, fn_brightness_labels, fn_brightness_label_buf, 0, 10);
@@ -369,38 +338,26 @@ static void init_dynamic_labels(void) {
 	build_fn_options(fn_saturation_values, fn_saturation_labels, fn_saturation_label_buf, -5, 5);
 	build_fn_options(fn_exposure_values, fn_exposure_labels, fn_exposure_label_buf, -4, 5);
 
-	/* Timezone labels */
 	TIME_getTimezones(timezones, &tz_count);
 	if (tz_count > 0) {
 		tz_labels = (const char**)calloc(tz_count, sizeof(const char*));
-		tz_values = (int*)calloc(tz_count, sizeof(int));
-		for (i = 0; i < tz_count; i++) {
+		for (i = 0; i < tz_count; i++)
 			tz_labels[i] = timezones[i];
-			tz_values[i] = i;
-		}
 	}
 }
 
 static void free_dynamic_labels(void) {
-	if (tz_labels) {
-		free(tz_labels);
-		tz_labels = NULL;
-	}
-	if (tz_values) {
-		free(tz_values);
-		tz_values = NULL;
-	}
+	free(tz_labels);
+	tz_labels = NULL;
 }
-
-// ============================================
-// Color index lookup helper
-// ============================================
 
 // ============================================
 // Appearance callbacks
 // ============================================
 
-/* Color 1 - Main Color (presets are 0xRRGGBB; opacity is kept separately) */
+// The colour presets are 0xRRGGBB: a colour's setter keeps the opacity stored with it, which has its own rows.
+
+/* Color 1 - Main Color */
 static int get_color1(void) {
 	return (int)RGBA_toRGB(CFG_getColor(1));
 }
@@ -411,7 +368,7 @@ static void reset_color1(void) {
 	CFG_setColor(1, CFG_DEFAULT_COLOR1);
 }
 
-/* Color 2 - Primary Accent (presets are 0xRRGGBB; opacity is kept separately) */
+/* Color 2 - Primary Accent */
 static int get_color2(void) {
 	return (int)RGBA_toRGB(CFG_getColor(2));
 }
@@ -422,7 +379,7 @@ static void reset_color2(void) {
 	CFG_setColor(2, CFG_DEFAULT_COLOR2);
 }
 
-/* Color 3 - Secondary Accent (presets are 0xRRGGBB; opacity is kept separately) */
+/* Color 3 - Secondary Accent */
 static int get_color3(void) {
 	return (int)RGBA_toRGB(CFG_getColor(3));
 }
@@ -433,7 +390,7 @@ static void reset_color3(void) {
 	CFG_setColor(3, CFG_DEFAULT_COLOR3);
 }
 
-/* Color 6 - Hint Info (presets are 0xRRGGBB; opacity is kept separately) */
+/* Color 6 - Hint Info */
 static int get_color6(void) {
 	return (int)RGBA_toRGB(CFG_getColor(6));
 }
@@ -444,7 +401,7 @@ static void reset_color6(void) {
 	CFG_setColor(6, CFG_DEFAULT_COLOR6);
 }
 
-/* Color 4 - List Text (presets are 0xRRGGBB; opacity is kept separately) */
+/* Color 4 - List Text */
 static int get_color4(void) {
 	return (int)RGBA_toRGB(CFG_getColor(4));
 }
@@ -455,7 +412,7 @@ static void reset_color4(void) {
 	CFG_setColor(4, CFG_DEFAULT_COLOR4);
 }
 
-/* Color 5 - List Text Selected (presets are 0xRRGGBB; opacity is kept separately) */
+/* Color 5 - List Text Selected */
 static int get_color5(void) {
 	return (int)RGBA_toRGB(CFG_getColor(5));
 }
@@ -509,7 +466,6 @@ static void reset_color3_opacity(void) {
 	color_opacity_set(3, 100);
 }
 
-/* Show battery percent */
 static int get_show_battery_percent(void) {
 	return CFG_getShowBatteryPercent() ? 1 : 0;
 }
@@ -520,7 +476,6 @@ static void reset_show_battery_percent(void) {
 	CFG_setShowBatteryPercent(CFG_DEFAULT_SHOWBATTERYPERCENT);
 }
 
-/* Show search hint */
 static int get_show_search_hint(void) {
 	return CFG_getShowSearchHint() ? 1 : 0;
 }
@@ -531,7 +486,6 @@ static void reset_show_search_hint(void) {
 	CFG_setShowSearchHint(CFG_DEFAULT_SHOWSEARCHHINT);
 }
 
-/* Show recent hint */
 static int get_show_recent_hint(void) {
 	return CFG_getShowRecentHint() ? 1 : 0;
 }
@@ -542,7 +496,6 @@ static void reset_show_recent_hint(void) {
 	CFG_setShowRecentHint(CFG_DEFAULT_SHOWRECENTHINT);
 }
 
-/* Show netplay hint */
 static int get_show_netplay_hint(void) {
 	return CFG_getShowNetplayHint() ? 1 : 0;
 }
@@ -553,7 +506,6 @@ static void reset_show_netplay_hint(void) {
 	CFG_setShowNetplayHint(CFG_DEFAULT_SHOWNETPLAYHINT);
 }
 
-/* Show menu animations */
 static int get_menu_animations(void) {
 	return CFG_getMenuAnimations() ? 1 : 0;
 }
@@ -564,7 +516,6 @@ static void reset_menu_animations(void) {
 	CFG_setMenuAnimations(CFG_DEFAULT_SHOWMENUANIMATIONS);
 }
 
-/* Show menu transitions */
 static int get_menu_transitions(void) {
 	return CFG_getMenuTransitions() ? 1 : 0;
 }
@@ -1389,11 +1340,16 @@ static const char* get_about_os_version(void) {
 	return about_os_version;
 }
 static const char* get_about_busybox(void) {
+	if (!about_busybox_version[0]) { // read here, not at start: it runs a command
+		char output[512];
+		if (run_cmd_capture("cat --help 2>&1", output, sizeof(output)) >= 0)
+			extract_busybox_version(output, about_busybox_version, sizeof(about_busybox_version));
+		if (!about_busybox_version[0])
+			snprintf(about_busybox_version, sizeof(about_busybox_version), "BusyBox version not found.");
+	}
 	return about_busybox_version;
 }
-// MiSans' license requires the software itself to say it uses MiSans
 static void init_about_info(void) {
-	/* NxRedux version: read from version.txt and format as "tag (name-hash)" */
 	char version_path[MAX_PATH];
 	snprintf(version_path, sizeof(version_path), "%s/version.txt", ROOT_SYSTEM_PATH);
 	FILE* vf = fopen(version_path, "r");
@@ -1419,7 +1375,6 @@ static void init_about_info(void) {
 				strncpy(commit_date, line_buf, sizeof(commit_date) - 1);
 		}
 		fclose(vf);
-		/* Version: use tag if available, otherwise release name */
 		if (build_tag[0] && strcmp(build_tag, "untagged") != 0)
 			strncpy(about_nxredux_version, build_tag, sizeof(about_nxredux_version) - 1);
 		else
@@ -1445,24 +1400,14 @@ static void init_about_info(void) {
 		}
 	}
 
-	/* Platform */
 	char* model = PLAT_getModel();
 	if (model) {
 		strncpy(about_platform, model, sizeof(about_platform) - 1);
 		about_platform[sizeof(about_platform) - 1] = '\0';
 	}
 
-	/* Stock OS version */
 	PLAT_getOsVersionInfo(about_os_version, sizeof(about_os_version));
-
-	/* BusyBox version */
-	char bb_output[512];
-	if (run_cmd_capture("cat --help 2>&1", bb_output, sizeof(bb_output)) >= 0) {
-		extract_busybox_version(bb_output, about_busybox_version, sizeof(about_busybox_version));
-	}
-	if (!about_busybox_version[0]) {
-		strncpy(about_busybox_version, "BusyBox version not found.", sizeof(about_busybox_version) - 1);
-	}
+	LOG_info("This is stock OS version %s\n", about_os_version);
 }
 
 // ============================================
@@ -1511,7 +1456,7 @@ static SettingsPage about_page;
 static SettingsPage simple_mode_page;
 static SettingsPage main_page;
 
-/* WiFi/BT/LED pages (created upfront in build_menu_tree) */
+/* Pages with their own file (created upfront in build_menu_tree) */
 static SettingsPage* wifi_page_ptr = NULL;
 static SettingsPage* bt_page_ptr = NULL;
 static SettingsPage* audio_page_ptr = NULL;
@@ -1923,7 +1868,7 @@ static void reset_fn_keys_page(void) {
 }
 
 // ============================================
-// Reset button callbacks (reference pages)
+// Reset button callbacks
 // ============================================
 
 // Reset Layouts: every row of the root page and of each page under it. Defaults can show or hide rows (a tab's rows,
@@ -2056,8 +2001,6 @@ static void launch_bootlogo(void) {
 		bootlogo_run(g_screen);
 }
 
-// ITEM_*_INIT macros are defined in settings_menu.h
-
 // ============================================
 // Build menu tree
 // ============================================
@@ -2067,15 +2010,14 @@ static void init_page(SettingsPage* page, const char* title, SettingItem* items,
 	page->title = title;
 	page->items = items;
 	page->item_count = count;
-	page->selected = 0;
-	page->scroll = 0;
 	page->is_list = is_list;
-	page->on_show = NULL;
-	page->on_hide = NULL;
-	page->on_tick = NULL;
 	page->dynamic_start = -1;
 	page->max_items = count;
-	page->needs_layout = 0;
+}
+
+static void sync_page_items(SettingsPage* page) {
+	for (int i = 0; i < page->item_count; i++)
+		settings_item_sync(&page->items[i]);
 }
 
 static void build_menu_tree(const DeviceInfo* dev) {
@@ -2492,7 +2434,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	hint_labels_item = &system_items[idx];
 	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Hint labels", "What the A/B/X/Y hints show when Xbox layout is on. Applies as soon as you leave Settings.",
-		hint_labels_labels, 2, hint_labels_values, get_hint_labels, set_hint_labels, reset_hint_labels);
+		hint_labels_labels, 2, NULL, get_hint_labels, set_hint_labels, reset_hint_labels);
 	system_items[idx - 1].desc_short = "What the button hints show with the Xbox layout.";
 	sync_hint_labels_visibility();
 
@@ -2506,7 +2448,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	if (tz_count > 0) {
 		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 			"Time zone", "",
-			tz_labels, tz_count, tz_values, get_timezone, set_timezone, reset_timezone);
+			tz_labels, tz_count, NULL, get_timezone, set_timezone, reset_timezone);
 	}
 
 	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Games");
@@ -2685,6 +2627,7 @@ static void build_menu_tree(const DeviceInfo* dev) {
 	about_items[idx++] = (SettingItem)ITEM_PARAGRAPH_INIT(
 		"NX Redux is free software under the GNU General Public License v3.0. It does not host or distribute "
 		"games: you play the ones you own.");
+	// MiSans' license requires the software itself to say it uses MiSans
 	about_items[idx++] = (SettingItem)ITEM_PARAGRAPH_INIT(
 		"Its text is set in MiSans by Xiaomi, embedded under Xiaomi's MiSans font terms, which let software embed "
 		"the font and ask it to say so. The font files are not distributed on their own.");
@@ -2782,21 +2725,12 @@ static void build_menu_tree(const DeviceInfo* dev) {
 
 	init_page(&main_page, "Settings", main_items, idx, 1);
 
-	// ============================
-	// Sync all CYCLE items
-	// ============================
-	{
-		SettingsPage* pages[] = {
-			&appearance_page, &layouts_page, &layouts_home_page, &layouts_games_page,
-			&layouts_tab_pages[MENU_CAT_CONSOLES], &layouts_tab_pages[MENU_CAT_COLLECTIONS],
-			&layouts_tab_pages[MENU_CAT_TOOLS], &layouts_toprow_page, &layouts_hints_page, &layouts_switcher_page,
-			&display_page, &system_page, &fn_switch_page, &fn_keys_page, &notify_page, &simple_mode_page, &shortcuts_page, NULL};
-		for (int p = 0; pages[p]; p++) {
-			for (int i = 0; i < pages[p]->item_count; i++) {
-				settings_item_sync(&pages[p]->items[i]);
-			}
-		}
-	}
+	SettingsPage* const other_pages[] = {&appearance_page, &display_page, &system_page, &fn_switch_page, &fn_keys_page,
+										 &notify_page, &simple_mode_page, &shortcuts_page};
+	for (size_t p = 0; p < sizeof(other_pages) / sizeof(other_pages[0]); p++)
+		sync_page_items(other_pages[p]);
+	for (int p = 0; p < LAYOUTS_PAGE_COUNT; p++)
+		sync_page_items(layouts_all_pages[p]);
 }
 
 // ============================================
@@ -2812,10 +2746,6 @@ int main(int argc, char* argv[]) {
 
 	DeviceInfo dev = device_detect();
 
-	char version[128];
-	PLAT_getOsVersionInfo(version, 128);
-	LOG_info("This is stock OS version %s\n", version);
-
 	InitSettings();
 	PWR_init();
 	VIB_init(); // strength preview + boot-logo error pulse need the motor thread
@@ -2824,16 +2754,13 @@ int main(int argc, char* argv[]) {
 
 	setup_signal_handlers();
 
-	/* Generate dynamic label arrays */
 	init_dynamic_labels();
 
-	/* Initialize about info */
 	init_about_info();
 
-	/* Build menu tree */
 	build_menu_tree(&dev);
 
-	/* Set screen pointer on WiFi/BT pages for overlay rendering */
+	/* the pages that draw overlays */
 	if (wifi_page_ptr)
 		wifi_page_ptr->screen = screen;
 	if (bt_page_ptr)
@@ -2863,8 +2790,7 @@ int main(int argc, char* argv[]) {
 			dirty = true;
 
 		if (dirty) {
-			GFX_clear(screen);
-			settings_menu_render(screen, show_setting);
+			settings_menu_render(screen);
 			GFX_flip(screen);
 			dirty = false;
 		} else {
@@ -2876,15 +2802,10 @@ int main(int argc, char* argv[]) {
 	GFX_clear(screen);
 	GFX_flip(screen);
 
-	/* Cleanup */
-	if (led_page_ptr)
-		led_page_destroy(led_page_ptr);
 	if (wifi_page_ptr)
 		wifi_page_destroy(wifi_page_ptr);
 	if (bt_page_ptr)
 		bt_page_destroy(bt_page_ptr);
-	if (audio_page_ptr)
-		audio_page_destroy(audio_page_ptr);
 	if (dev_page_ptr)
 		developer_page_destroy(dev_page_ptr);
 	free_dynamic_labels();

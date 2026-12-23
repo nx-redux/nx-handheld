@@ -186,7 +186,6 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 	// === STATION INFO SECTION ===
 	int info_y = SCALE1(PADDING + 45);
 
-	// Max widths for text (album art is now only shown as background)
 	int max_w_half = (hw - 2 * edge) / 2;
 	int max_w_full = hw - 2 * edge;
 
@@ -231,7 +230,7 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 			int text_len = strlen(src);
 			int char_count = text_len;
 
-			// Binary search for characters that fit
+			// Drop characters until the line fits
 			while (char_count > 0) {
 				char line_buf[256];
 				int copy_len = (char_count < 255) ? char_count : 255;
@@ -352,7 +351,7 @@ void render_radio_add(SDL_Surface* screen, IndicatorType show_setting,
 	v->get_row = radio_countries_get_row;
 	v->ctx = (void*)countries;
 	v->list_id = (const void*)countries;
-	v->empty_title = "No countries"; // now possible if a fetch fails
+	v->empty_title = "No countries"; // only when a fetch failed
 	v->empty_subtitle = "Press MENU to refresh";
 	v->hint_pairs = (char*[]){"B", "BACK", "A", "SELECT", NULL};
 	UI_listViewRender(v, screen);
@@ -415,7 +414,6 @@ void render_radio_add_stations(SDL_Surface* screen, IndicatorType show_setting,
 		int y = layout.list_y + i * layout.item_h;
 
 		// Calculate prefix width for added indicator
-		const char* prefix = added ? "[+] " : "";
 		int prefix_width = 0;
 		if (added) {
 			int pw, ph;
@@ -478,10 +476,8 @@ void render_radio_help(SDL_Surface* screen, IndicatorType show_setting, int* hel
 
 	UI_renderMenuBar(screen, "Music Player | Add Stations");
 
-	// Content padding: the side margin both sides, the left one under the page title
+	// the side margin, under the page title
 	int left_padding = UI_listTextX();
-	int right_padding = UI_listTextX();
-	int max_content_width = hw - left_padding - right_padding;
 
 	// Instructions text: a detail page (LIST-LAYOUT §10.2), so the text band sits 16 dp in from the title's letters
 	// and the hint icons; lines scroll inside the band (clipped), with scroll fades over its top and bottom.

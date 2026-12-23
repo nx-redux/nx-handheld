@@ -48,8 +48,6 @@ typedef enum { GRID_MOVE_STAY,
 GridMove GridLayout_move(const GridLayout* g, int* index, GridDir dir);
 // Past a row's end with no tab to switch to: the other end of the same row. 0 with no tiles.
 int GridLayout_wrap(const GridLayout* g, int index, GridMove edge);
-// The tile's outline width (dp), used as word-line edge clearance.
-#define GRID_SEL_OUTLINE_DP 1.5f
 // "N games" on the selected tile, in the accent: Consoles 13 sp, 6 dp under the logo as drawn; Collections 14 sp, 4 dp
 // under the name. Sizes × the tile scale (GridLayout_countSp); the gaps are unscaled (as the Carousel's).
 #define GRID_LOGO_COUNT_SP 13.0f
@@ -81,11 +79,9 @@ typedef struct {
 GridCollText GridLayout_collText(int tile_h, int lines, int line_h, int gap, int count_h);
 // The name lines that fit avail_h px over the reserved gap + count line: 1..GRID_COLL_LINES.
 int GridLayout_collMaxLines(int avail_h, int line_h, int gap, int count_h);
-// A console without a logo (px): its name, centred in the tile at line_h a line, takes the lines that fit inside the
-// pads (1..max_lines); with a count under it (count_h > 0) also only as many as leave room for gap + the count line
-// above the tile's bottom edge (edge: the selected outline's width), so the count never leaves the tile.
-int GridLayout_wordMaxLines(int tile_h, int pad, int line_h, int gap, int count_h, int edge, int max_lines);
-// The name's top in the tile for `lines` lines (px from the tile's top); the count's top is that + lines × line_h + gap.
+// A name as a tile's whole content (px), centred at line_h a line: the lines that fit inside the pads (1..max_lines).
+int GridLayout_wordMaxLines(int tile_h, int pad, int line_h, int max_lines);
+// The name's top in the tile for `lines` lines (px from the tile's top).
 int GridLayout_wordTop(int tile_h, int lines, int line_h);
 
 #endif

@@ -5,7 +5,7 @@
  * This module provides a transport layer for the libretro netpacket interface,
  * allowing gpSP to use its built-in Wireless Adapter (RFU) emulation over TCP.
  *
- * gpSP has complete RFU support (rfu.c - 937 lines) that handles the complex
+ * gpSP has complete RFU support (rfu.c) that handles the complex
  * wireless adapter protocol used by Pokemon games for trading and battles.
  *
  * Unlike netplay (input synchronization), GBA Link:
@@ -21,7 +21,7 @@
  * all/cores/sio_lockstep), over the USB Cable only.
  */
 
-#define _GNU_SOURCE // For strcasestr
+#define _GNU_SOURCE // For strcasecmp
 
 #include "gbalink.h"
 #include "gbalink_mode.h"
@@ -65,8 +65,7 @@ enum {
 };
 
 // Heartbeat interval - RFU protocol requires host to send data so clients can respond
-// 500ms interval keeps connection alive without excessive overhead
-// (100ms was too aggressive and could overwhelm slow receivers)
+// 500ms keeps the connection alive without overwhelming slow receivers
 #define HEARTBEAT_INTERVAL_MS 500
 
 // Connection timeout - disconnect if no packets received for this long
@@ -87,7 +86,7 @@ _Static_assert(sizeof(PacketHeader) == GBALINK_WIRE_HDR_SIZE, "gbalink_stream.h 
 
 // Receive buffer for incoming packets
 // GBA wireless packets vary in size: trades ~32 bytes, battles ~200 bytes max
-// 2048 bytes is sufficient headroom while reducing memory usage
+// 2048 bytes is sufficient headroom
 #define RECV_BUFFER_SIZE 2048
 typedef struct {
 	uint8_t data[RECV_BUFFER_SIZE];
@@ -95,9 +94,8 @@ typedef struct {
 	uint16_t client_id;
 } ReceivedPacket;
 
-
 // Pending packet queue - needs enough slots to handle burst traffic during
-// trade/battle setup. 32 slots with 2KB buffers = 64KB (reduced from 256KB)
+// trade/battle setup. 32 slots with 2KB buffers = 64KB
 #define MAX_PENDING_PACKETS 32
 
 // Main GBA Link state
@@ -110,21 +108,15 @@ static struct {
 	int listen_fd; // Server listen socket
 
 	// Connection info
-	char local_ip[16];
-	char remote_ip[16];
 	char allowed_ip[16]; // host: the one peer the wizard paired with ("" = anyone)
 	uint16_t port;
 
 	// Hotspot mode
-	GBALinkConnMethod conn_method;
-	bool using_hotspot;		   // True if hotspot was started for this session
-	bool connected_to_hotspot; // True if client connected to hotspot WiFi
+	bool using_hotspot; // True if hotspot was started for this session
 
 	// Netpacket interface (from core)
 	bool core_registered;
 	uint16_t local_client_id;
-	retro_netpacket_send_t core_send_fn; // Stored but we provide our own to core
-	retro_netpacket_poll_receive_t core_poll_fn;
 
 	// Receive buffer for delivering to core
 	ReceivedPacket pending_packets[MAX_PENDING_PACKETS];
@@ -136,12 +128,6 @@ static struct {
 	pthread_t listen_thread;
 	pthread_mutex_t mutex;
 	volatile bool running;
-
-	// Status
-	char status_msg[128];
-
-	// Core support flag
-	bool has_netpacket_support;
 
 	// Streaming receive buffer for handling partial TCP reads
 	// Uses read/write indices to avoid memmove on every packet
@@ -180,7 +166,6 @@ static struct {
 	// Pending reload state (when client's link mode differs from host's)
 	bool needs_reload;
 	char pending_link_mode[32]; // Host's mode (what to change to)
-	char client_link_mode[32];	// Client's current mode
 
 	// Performance optimization: reduce getsockopt frequency
 	int error_check_counter;
@@ -289,7 +274,6 @@ void GBALink_init(void) {
 	// (core registers callbacks in retro_init, before GBALink session starts)
 	struct retro_netpacket_callback saved_callbacks = gl.core_callbacks;
 	bool saved_has_callbacks = gl.has_core_callbacks;
-	bool saved_has_netpacket = gl.has_netpacket_support;
 	char saved_core_name[sizeof(gl.core_name)];
 	memcpy(saved_core_name, gl.core_name, sizeof(saved_core_name));
 
@@ -298,7 +282,6 @@ void GBALink_init(void) {
 	// Restore core callbacks
 	gl.core_callbacks = saved_callbacks;
 	gl.has_core_callbacks = saved_has_callbacks;
-	gl.has_netpacket_support = saved_has_netpacket;
 	memcpy(gl.core_name, saved_core_name, sizeof(gl.core_name));
 
 	gl.mode = GBALINK_OFF;
@@ -307,8 +290,6 @@ void GBALink_init(void) {
 	gl.listen_fd = -1;
 	gl.port = GBALINK_DEFAULT_PORT;
 	pthread_mutex_init(&gl.mutex, NULL);
-	NET_getLocalIP(gl.local_ip, sizeof(gl.local_ip));
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "GBA Link ready");
 	gl.initialized = true;
 }
 
@@ -339,7 +320,6 @@ bool GBALink_checkCoreSupport(const char* core_name) {
 	// (RFU), per-game fakes and the real cable; mGBA: the real cable over USB.
 	// core_name is derived from the .so filename (e.g., "gpsp" from "gpsp_libretro.so")
 	bool supported = strcasecmp(core_name, "gpsp") == 0 || strcasecmp(core_name, "mgba") == 0;
-	gl.has_netpacket_support = supported;
 	snprintf(gl.core_name, sizeof(gl.core_name), "%s", supported ? core_name : "");
 	return supported;
 }
@@ -355,11 +335,9 @@ void GBALink_setLinkMode(const char* mode) {
 	}
 }
 
-// Clear pending reload state (called when user cancels)
 void GBALink_clearPendingReload(void) {
 	gl.needs_reload = false;
 	gl.pending_link_mode[0] = '\0';
-	gl.client_link_mode[0] = '\0';
 }
 
 // Apply the host's pending link mode for this session only: the joiner's saved
@@ -406,16 +384,11 @@ int GBALink_startHost(const char* hotspot_ip, const char* link_mode, const char*
 	GBALink_setLinkMode(link_mode);
 	snprintf(gl.allowed_ip, sizeof(gl.allowed_ip), "%s", peer_ip ? peer_ip : "");
 
-	// Set up IP based on mode
-	if (hotspot_ip) {
+	if (hotspot_ip)
 		gl.using_hotspot = true;
-		gl.conn_method = GBALINK_CONN_HOTSPOT;
-		strncpy(gl.local_ip, hotspot_ip, sizeof(gl.local_ip) - 1);
-		gl.local_ip[sizeof(gl.local_ip) - 1] = '\0';
-	}
 
 	// Create TCP listen socket using shared utility
-	gl.listen_fd = NET_createListenSocket(gl.port, gl.status_msg, sizeof(gl.status_msg));
+	gl.listen_fd = NET_createListenSocket(gl.port, NULL, 0);
 	if (gl.listen_fd < 0) {
 		if (hotspot_ip) {
 			gl.using_hotspot = false;
@@ -431,8 +404,10 @@ int GBALink_startHost(const char* hotspot_ip, const char* link_mode, const char*
 	gl.state = GBALINK_STATE_WAITING;
 	gl.local_client_id = 0; // Host is always client 0
 
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "Hosting on %s:%d", gl.local_ip, gl.port);
-	LOG_info("GBALink: HOST listening on %s:%d has_callbacks=%d\n", gl.local_ip, gl.port, gl.has_core_callbacks);
+	char local_ip[16];
+	NET_getLocalIP(local_ip, sizeof(local_ip));
+	LOG_info("GBALink: HOST listening on %s:%d has_callbacks=%d\n", hotspot_ip ? hotspot_ip : local_ip, gl.port,
+			 gl.has_core_callbacks);
 	return 0;
 }
 
@@ -461,24 +436,16 @@ int GBALink_stopHostFast(void) {
 
 	GBALink_disconnect();
 
-	if (gl.using_hotspot) {
-		gl.using_hotspot = false;
-		// Clear local IP since hotspot is stopping
-		// Hotspot stop will restore previous WiFi connection,
-		// and the IP will be refreshed when needed
-		strncpy(gl.local_ip, "0.0.0.0", sizeof(gl.local_ip) - 1);
-	}
+	gl.using_hotspot = false;
 	gl.mode = GBALINK_OFF;
 	gl.state = GBALINK_STATE_IDLE;
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "GBA Link ready");
 	return 0;
 }
 
 // Called with gl.mutex held when the remote side is gone (explicit CMD_DISCONNECT,
-// orderly close, or fatal socket error). client_msg = status shown when we are the
-// client. sync_notify: pollReceive can drop the mutex and notify inline; recv_packet
-// must defer via pending_disconnect_notify.
-static void gbalink_handle_remote_gone(const char* client_msg, bool sync_notify) {
+// orderly close, or fatal socket error). sync_notify: pollReceive can drop the
+// mutex and notify inline; recv_packet must defer via pending_disconnect_notify.
+static void gbalink_handle_remote_gone(bool sync_notify) {
 	GBALinkMode prev_mode = gl.mode;
 	close(gl.tcp_fd);
 	gl.tcp_fd = -1;
@@ -487,9 +454,6 @@ static void gbalink_handle_remote_gone(const char* client_msg, bool sync_notify)
 	if (prev_mode == GBALINK_CLIENT) {
 		gl.mode = GBALINK_OFF;
 		gl.state = GBALINK_STATE_DISCONNECTED;
-		strncpy(gl.local_ip, "0.0.0.0", sizeof(gl.local_ip) - 1);
-		gl.connected_to_hotspot = false;
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "%s", client_msg);
 		if (sync_notify) {
 			pthread_mutex_unlock(&gl.mutex);
 			GBALink_notifyDisconnected();
@@ -508,9 +472,7 @@ static void gbalink_handle_remote_gone(const char* client_msg, bool sync_notify)
 			pthread_mutex_unlock(&gl.mutex);
 			GBALink_notifyDisconnected();
 			pthread_mutex_lock(&gl.mutex);
-			snprintf(gl.status_msg, sizeof(gl.status_msg), "Client left, waiting on %s:%d", gl.local_ip, gl.port);
 		} else {
-			snprintf(gl.status_msg, sizeof(gl.status_msg), "Client left, waiting on %s:%d", gl.local_ip, gl.port);
 			gl.pending_disconnect_notify = true;
 		}
 	}
@@ -583,7 +545,6 @@ static void* listen_thread_func(void* arg) {
 					}
 
 					gl.tcp_fd = fd;
-					inet_ntop(AF_INET, &client_addr.sin_addr, gl.remote_ip, sizeof(gl.remote_ip));
 
 					gl.state = GBALINK_STATE_CONNECTED;
 					gl.pending_count = 0;
@@ -597,8 +558,6 @@ static void* listen_thread_func(void* arg) {
 					gettimeofday(&now, NULL);
 					gl.last_packet_sent = now;
 					gl.last_packet_received = now;
-
-					snprintf(gl.status_msg, sizeof(gl.status_msg), "Client connected: %s", gl.remote_ip);
 
 					// Send READY back to client with link mode for synchronization
 					// Link mode is sent so client can match host's gpsp_serial setting
@@ -642,15 +601,13 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 		return -1;
 	}
 
-	// Refresh local IP - important when client just connected to hotspot WiFi
-	// This ensures we have the correct IP from the hotspot's DHCP server
-	NET_getLocalIP(gl.local_ip, sizeof(gl.local_ip));
-	LOG_info("GBALink: CLIENT local_ip=%s\n", gl.local_ip);
+	char local_ip[16];
+	NET_getLocalIP(local_ip, sizeof(local_ip));
+	LOG_info("GBALink: CLIENT local_ip=%s\n", local_ip);
 
 	gl.tcp_fd = socket(AF_INET, SOCK_STREAM, 0);
 	if (gl.tcp_fd < 0) {
 		LOG_info("GBALink: CLIENT socket() failed errno=%d\n", errno);
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Socket creation failed");
 		return -1;
 	}
 
@@ -661,12 +618,10 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 	if (inet_pton(AF_INET, ip, &addr.sin_addr) <= 0) {
 		close(gl.tcp_fd);
 		gl.tcp_fd = -1;
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Invalid IP address");
 		return -1;
 	}
 
 	gl.state = GBALINK_STATE_CONNECTING;
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "Connecting to %s:%d...", ip, port);
 
 	// Connect with timeout
 	struct timeval tv = {.tv_sec = 5, .tv_usec = 0};
@@ -677,7 +632,6 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 		close(gl.tcp_fd);
 		gl.tcp_fd = -1;
 		gl.state = GBALINK_STATE_ERROR;
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Connection failed");
 		return -1;
 	}
 
@@ -686,7 +640,6 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 	// Configure TCP socket using GBALink-specific settings
 	NET_configureTCPSocket(gl.tcp_fd, &GBALINK_TCP_CONFIG);
 
-	strncpy(gl.remote_ip, ip, sizeof(gl.remote_ip) - 1);
 	gl.port = port;
 	gl.mode = GBALINK_CLIENT;
 	gl.state = GBALINK_STATE_CONNECTED;
@@ -703,8 +656,6 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 	gettimeofday(&now, NULL);
 	gl.last_packet_sent = now;
 	gl.last_packet_received = now;
-
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "Connected to %s", ip);
 
 	// Send READY signal to host and wait for host's READY
 	pthread_mutex_lock(&gl.mutex);
@@ -737,12 +688,8 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 					// A different mode needs a reload (gpsp reads it only at load)
 					if (gbalink_adopt_host_mode(gl.core_name, host_link_mode, client_mode,
 												getenv("NETPLAY_CAPS"), getenv("NETPLAY_PEER_CAPS"))) {
-						// Store the modes for UI confirmation
 						strncpy(gl.pending_link_mode, host_link_mode, sizeof(gl.pending_link_mode) - 1);
 						gl.pending_link_mode[sizeof(gl.pending_link_mode) - 1] = '\0';
-						strncpy(gl.client_link_mode, client_mode ? client_mode : "auto",
-								sizeof(gl.client_link_mode) - 1);
-						gl.client_link_mode[sizeof(gl.client_link_mode) - 1] = '\0';
 						gl.needs_reload = true;
 						needs_reload = true;
 					}
@@ -756,7 +703,6 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 				gl.tcp_fd = -1;
 				gl.mode = GBALINK_OFF;
 				gl.state = GBALINK_STATE_ERROR;
-				snprintf(gl.status_msg, sizeof(gl.status_msg), "Host rejected connection");
 				return GBALINK_CONNECT_ERROR;
 			}
 		}
@@ -768,7 +714,6 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 		gl.tcp_fd = -1;
 		gl.mode = GBALINK_OFF;
 		gl.state = GBALINK_STATE_ERROR;
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Host not responding");
 		return GBALINK_CONNECT_ERROR;
 	}
 
@@ -776,8 +721,8 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 	struct timeval normal_timeout = {.tv_sec = 0, .tv_usec = GBALINK_TCP_CONFIG.recv_timeout_us};
 	setsockopt(gl.tcp_fd, SOL_SOCKET, SO_RCVTIMEO, &normal_timeout, sizeof(normal_timeout));
 
-	// If link modes differ, return special code so UI can confirm with user
-	// Don't start netpacket session yet - wait for user confirmation and reload
+	// Link modes differ: the caller applies the host's mode and reloads the game
+	// before the netpacket session starts
 	if (needs_reload) {
 		return GBALINK_CONNECT_NEEDS_RELOAD;
 	}
@@ -805,22 +750,11 @@ void GBALink_disconnect(void) {
 	// Always clear core_registered to prevent timeout checks
 	gl.core_registered = false;
 
-	if (prev_mode == GBALINK_CLIENT) {
-		gl.mode = GBALINK_OFF;
-		gl.state = GBALINK_STATE_DISCONNECTED;
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Disconnected");
-		// Clear local IP since client is disconnecting from hotspot network
-		// The actual WiFi disconnection happens separately, but we clear here
-		// so the UI shows no IP while disconnected
-		strncpy(gl.local_ip, "0.0.0.0", sizeof(gl.local_ip) - 1);
-		gl.connected_to_hotspot = false;
-	} else if (prev_mode == GBALINK_HOST) {
+	if (prev_mode == GBALINK_HOST) {
 		gl.state = GBALINK_STATE_WAITING;
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Client left, waiting on %s:%d", gl.local_ip, gl.port);
 	} else {
 		gl.mode = GBALINK_OFF;
 		gl.state = GBALINK_STATE_DISCONNECTED;
-		snprintf(gl.status_msg, sizeof(gl.status_msg), "Disconnected");
 	}
 
 	gl.pending_count = 0;
@@ -832,17 +766,13 @@ void GBALink_disconnect(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// Netpacket Interface (called by frontend when core registers)
+// Netpacket Session (arms the receive timeout)
 //////////////////////////////////////////////////////////////////////////////
 
-void GBALink_onNetpacketStart(uint16_t client_id,
-							  retro_netpacket_send_t send_fn,
-							  retro_netpacket_poll_receive_t poll_receive_fn) {
+void GBALink_onNetpacketStart(uint16_t client_id) {
 	pthread_mutex_lock(&gl.mutex);
 	gl.core_registered = true;
 	gl.local_client_id = client_id;
-	gl.core_send_fn = send_fn;
-	gl.core_poll_fn = poll_receive_fn;
 	// Reset packet timestamps to start fresh timeout window after handshake
 	struct timeval now;
 	gettimeofday(&now, NULL);
@@ -854,8 +784,6 @@ void GBALink_onNetpacketStart(uint16_t client_id,
 void GBALink_onNetpacketStop(void) {
 	pthread_mutex_lock(&gl.mutex);
 	gl.core_registered = false;
-	gl.core_send_fn = NULL;
-	gl.core_poll_fn = NULL;
 	pthread_mutex_unlock(&gl.mutex);
 }
 
@@ -991,7 +919,7 @@ void GBALink_pollReceive(void) {
 			note_peer_pause(data, hdr.size);
 		} else if (hdr.cmd == CMD_DISCONNECT) {
 			// Remote sent explicit disconnect command
-			gbalink_handle_remote_gone("Host disconnected", true);
+			gbalink_handle_remote_gone(true);
 			break;
 		}
 	}
@@ -1051,7 +979,7 @@ void GBALink_update(void) {
 	}
 
 	// Check for connection errors via socket error state
-	// Optimization: only check every 10 frames to reduce syscall overhead
+	// Only check every 10 frames to reduce syscall overhead
 	// TCP errors are still caught quickly by recv/send operations
 	if (gl.tcp_fd >= 0 && ++gl.error_check_counter >= 10) {
 		gl.error_check_counter = 0;
@@ -1117,10 +1045,10 @@ bool GBALink_popPendingPacket(void** buf, size_t* len, uint16_t* client_id) {
 static void drain_receive_buffer(void);
 
 // Send all bytes with retry logic for reliability
-// Retries up to 500ms total to handle WiFi latency and buffer pressure
+// Gives up after 2 seconds without progress (WiFi latency, buffer pressure)
 // Critical: RFU protocol breaks if packets are dropped - must deliver all packets
 // Returns false only on real errors or extended blocking
-// NOTE: This function does NOT hold the mutex - caller must NOT hold mutex either
+// Caller must NOT hold the mutex: drain_receive_buffer takes it
 static bool send_all(int fd, const void* buf, size_t len) {
 	const uint8_t* p = buf;
 	int total_wait_us = 0;
@@ -1141,7 +1069,6 @@ static bool send_all(int fd, const void* buf, size_t len) {
 
 				// CRITICAL: While waiting for send buffer to clear, drain our receive buffer
 				// This prevents deadlock where both sides are waiting to send but neither is receiving
-				// Safe to call without mutex since socket ops are thread-safe
 				drain_receive_buffer();
 
 				usleep(1000); // 1ms
@@ -1270,12 +1197,12 @@ static bool recv_packet(PacketHeader* hdr, void* data, uint16_t max_size, int ti
 			ssize_t ret = recv(gl.tcp_fd, gl.stream_buf + gl.stream_buf_write_idx, space_at_end, MSG_DONTWAIT);
 			if (ret == 0) {
 				// Connection closed by remote
-				gbalink_handle_remote_gone("Host disconnected", false);
+				gbalink_handle_remote_gone(false);
 				return false;
 			}
 			if (ret < 0) {
 				if (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN) {
-					gbalink_handle_remote_gone("Connection lost", false);
+					gbalink_handle_remote_gone(false);
 					return false;
 				}
 				// EAGAIN/EWOULDBLOCK is ok, just no data right now
@@ -1364,7 +1291,7 @@ static bool recv_packet(PacketHeader* hdr, void* data, uint16_t max_size, int ti
 // Core Netpacket Bridging
 //////////////////////////////////////////////////////////////////////////////
 
-// Maximum packets to deliver per frame - matches minarch's constant
+// Maximum packets to deliver per frame
 #define GBALINK_MAX_PACKETS_PER_FRAME 64
 
 // Set core netpacket callbacks (called by minarch when core registers)
@@ -1372,13 +1299,11 @@ void GBALink_setCoreCallbacks(const struct retro_netpacket_callback* callbacks) 
 	if (callbacks) {
 		gl.core_callbacks = *callbacks;
 		gl.has_core_callbacks = true;
-		gl.has_netpacket_support = true;
 		LOG_info("GBALink: Core registered netpacket callbacks (start=%p receive=%p)\n",
 				 (void*)callbacks->start, (void*)callbacks->receive);
 	} else {
 		memset(&gl.core_callbacks, 0, sizeof(gl.core_callbacks));
 		gl.has_core_callbacks = false;
-		gl.has_netpacket_support = false;
 		LOG_info("GBALink: Core unregistered netpacket callbacks\n");
 	}
 }
@@ -1403,7 +1328,6 @@ static uint64_t mono_ms(void) {
 	return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
-// A lockstep START handed to the core: the leader is driving the link now.
 // CMD_PAUSE from the peer (its menu opened or closed). Under gl.mutex.
 static void note_peer_pause(const uint8_t* data, uint16_t size) {
 	peer_paused = size >= 1 && data[0];
@@ -1417,7 +1341,7 @@ static void note_delivery(const void* buf, size_t len) {
 	ls_seen = true;
 	last_ls_ms = mono_ms();
 	if (((const uint8_t*)buf)[4] == SIOLS_START)
-		last_ls_start_ms = mono_ms();
+		last_ls_start_ms = mono_ms(); // the leader is driving the link now
 }
 
 static void deliver_to_core(const void* buf, size_t len, void* ctx) {
@@ -1469,10 +1393,10 @@ bool GBALink_lockstepFollowerBusy(void) {
 }
 
 // The core's mid-frame TCP read: never blocks. trylock, so a net thread that
-// holds gl.mutex (the listen thread's accept handshake waits in select under
-// it) costs one skipped poll, not a stall. No heartbeat send (send_all may
-// block for up to 2 s) and no disconnect callback (it would run the core's
-// stop() inside the core's own poll): both are left for the frame poll.
+// holds gl.mutex costs one skipped poll, not a stall. No heartbeat send
+// (send_all may block for up to 2 s) and no disconnect callback (it would run
+// the core's stop() inside the core's own poll): both are left for the frame
+// poll.
 static int take_lockstep_midframe(uint8_t out[LS_PENDING][SIOLS_MSG_SIZE]) {
 	if (pthread_mutex_trylock(&gl.mutex) != 0)
 		return 0;
@@ -1488,7 +1412,7 @@ static int take_lockstep_midframe(uint8_t out[LS_PENDING][SIOLS_MSG_SIZE]) {
 		else if (hdr.cmd == CMD_PAUSE)
 			note_peer_pause(data, hdr.size);
 		else if (hdr.cmd == CMD_DISCONNECT) {
-			gbalink_handle_remote_gone("Host disconnected", false); // notify deferred to the frame poll
+			gbalink_handle_remote_gone(false); // notify deferred to the frame poll
 			break;
 		}
 	}
@@ -1500,10 +1424,9 @@ static int take_lockstep_midframe(uint8_t out[LS_PENDING][SIOLS_MSG_SIZE]) {
 // libretro's poll_receive means "deliver what has arrived, now". gpSP's
 // lockstep link calls it from inside retro_run while it waits for the peer's
 // word, so lockstep packets from both channels are handed over immediately.
-// Every other packet (RFU, mul_poke/aw) keeps the once-per-frame delivery it
-// was tuned with (GBALink_pollAndDeliverPackets), so Wi-Fi and
-// wireless-adapter play is unchanged. Both channels are always read: the two
-// ends may disagree about siolink being up.
+// Every other packet (RFU, mul_poke/aw) is delivered once per frame
+// (GBALink_pollAndDeliverPackets), which that emulation is tuned for. Both
+// channels are always read: the two ends may disagree about siolink being up.
 static void gbalink_netpacket_poll_receive(void) {
 	if (!gl.netpacket_active)
 		return;
@@ -1534,7 +1457,7 @@ void GBALink_notifyConnected(int is_host) {
 		gl.netpacket_active = true;
 
 		// Register for timeout detection
-		GBALink_onNetpacketStart(client_id, NULL, NULL);
+		GBALink_onNetpacketStart(client_id);
 	}
 
 	// Notify core that remote player connected

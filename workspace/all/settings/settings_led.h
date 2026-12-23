@@ -3,10 +3,12 @@
 
 #include "settings_menu.h"
 
-// Create and return the LED Control settings page
-SettingsPage* led_page_create(void);
+// The colour presets (0xRRGGBB) and their labels, defined in settings.c
+#define COLOR_COUNT 110
+extern const int color_values[COLOR_COUNT];
+extern const char* color_labels[COLOR_COUNT];
 
-// Destroy the LED Control settings page
-void led_page_destroy(SettingsPage* page);
+// NULL on a device without LEDs
+SettingsPage* led_page_create(void);
 
 #endif // SETTINGS_LED_H

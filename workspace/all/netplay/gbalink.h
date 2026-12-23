@@ -26,11 +26,6 @@ typedef enum {
 } GBALinkMode;
 
 typedef enum {
-	GBALINK_CONN_WIFI = 0, // Use existing WiFi network
-	GBALINK_CONN_HOTSPOT   // Create/connect to hotspot
-} GBALinkConnMethod;
-
-typedef enum {
 	GBALINK_STATE_IDLE = 0,
 	GBALINK_STATE_WAITING,	  // Host waiting for client
 	GBALINK_STATE_CONNECTING, // Client connecting to host
@@ -48,9 +43,9 @@ typedef enum {
 void GBALink_init(void);
 void GBALink_quit(void);
 
-// Check if a core supports GBA Link (RFU/Wireless Adapter)
+// Check if a core supports GBA Link (netpacket interface: gpsp, mgba)
 // core_name is derived from the .so filename (e.g., "gpsp" from "gpsp_libretro.so")
-// Returns true if supported (gpsp), also sets internal support flag
+// Also remembers the core name, which picks the link-mode option
 bool GBALink_checkCoreSupport(const char* core_name);
 
 // Link mode synchronization - host captures mode, client receives and applies it
@@ -60,7 +55,7 @@ void GBALink_clearPendingReload(void);	 // Clear pending reload state
 void GBALink_applyPendingLinkMode(void); // Apply pending mode for the session
 
 // Connection management
-// If hotspot_ip is NULL, uses WiFi mode. Otherwise, uses hotspot mode with given IP.
+// hotspot_ip: NULL in WiFi mode; otherwise GBALink_quit also stops the hotspot.
 // link_mode is the gpsp_serial value to sync with client (can be NULL)
 // peer_ip (the wizard's NETPLAY_PEER_IP) is the only address accepted; NULL or "" accepts anyone.
 int GBALink_startHost(const char* hotspot_ip, const char* link_mode, const char* peer_ip);
@@ -92,15 +87,11 @@ void GBALink_holdLink(bool hold);
 void GBALink_setPaused(bool paused);
 bool GBALink_peerPaused(void);
 
-// Netpacket interface callbacks for core
-// These are called when the core registers its netpacket interface
-void GBALink_onNetpacketStart(uint16_t client_id,
-							  retro_netpacket_send_t send_fn,
-							  retro_netpacket_poll_receive_t poll_receive_fn);
+// Netpacket session started/stopped: arms and disarms the receive timeout
+void GBALink_onNetpacketStart(uint16_t client_id);
 void GBALink_onNetpacketStop(void);
 
-// Called by frontend to provide send/poll functions to core
-// These wrap the network transport layer
+// The network transport behind the send/poll functions given to the core
 void GBALink_sendPacket(int flags, const void* buf, size_t len, uint16_t client_id);
 void GBALink_pollReceive(void);
 

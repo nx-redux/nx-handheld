@@ -97,9 +97,8 @@ bool RA_isGameUnknown(void);
 uint32_t RA_getGameId(void);
 
 /**
- * Check if hardcore mode is currently active.
- * Use this to block save states, cheats, etc.
- * @return true if hardcore mode is active
+ * Whether a game is tracked in hardcore mode, where states and cheats are
+ * blocked. RA_init always selects softcore, so no session reports true.
  */
 bool RA_isHardcoreModeActive(void);
 

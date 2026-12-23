@@ -90,7 +90,6 @@ static bool do_download(const char* remote_date) {
 		return false;
 	}
 
-	// verify archive
 	char vcmd[700];
 	if (strstr(P.unzip, "7zzs"))
 		snprintf(vcmd, sizeof(vcmd), "'%s' t '%s' >/dev/null 2>&1", P.unzip, P.zip);
@@ -108,7 +107,6 @@ static bool do_download(const char* remote_date) {
 		render_progress("Removing old cheats...", -1, "", 0);
 	Cheatdb_removeAll(&P);
 
-	// extract each mapped system, per-system progress
 	for (int i = 0; i < CHEATDB_MAP_COUNT; i++) {
 		char dest[700];
 		snprintf(dest, sizeof(dest), "%s/%s", P.cheats_dir, CHEATDB_MAP[i].tag);
@@ -187,11 +185,12 @@ static bool empty_screen(void) {
 }
 
 // ---- status screen (installed) --------------------------------------------
-// A small action list; the status summary is drawn in the menu bar subtitle
-// area via the list title. Returns when the user backs out (B).
+// A small action list; the cheat count is in the menu bar title. Returns when
+// the user backs out (B).
 static void status_screen(void) {
 	const char* labels[] = {"Check for updates", "Remove cheat database"};
 	int count = 2, selected = 0, scroll = 0;
+	int total = Cheatdb_totalCount(&P);
 	bool dirty = true;
 	IndicatorType ind = INDICATOR_NONE;
 	while (1) {
@@ -211,12 +210,13 @@ static void status_screen(void) {
 				do_remove();
 			if (!Cheatdb_installed(&P))
 				return; // removed -> back to empty state
+			total = Cheatdb_totalCount(&P);
 			dirty = true;
 		}
 		if (dirty) {
 			GFX_clear(screen);
 			char title[128];
-			snprintf(title, sizeof(title), "%s  -  %d cheats", TITLE, Cheatdb_totalCount(&P));
+			snprintf(title, sizeof(title), "%s  -  %d cheats", TITLE, total);
 			UI_renderMenuBar(screen, title);
 			ListLayout layout = UI_calcListLayout(screen);
 			UI_adjustListScroll(selected, &scroll, layout.items_per_page);

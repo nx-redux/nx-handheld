@@ -8,13 +8,11 @@
 // --after then writes the frame shown after the keys. The shm is unlinked on exit.
 // Prints each frame's size and seq; exits 1 on a timeout or keys left in the ring.
 #include <errno.h>
-#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -98,30 +96,14 @@ int main(int argc, char** argv) {
 	shm_name = getenv("NXDESKTOP_SHM");
 	if (!shm_name || !*shm_name)
 		shm_name = NXDS_NAME;
-	// a leftover object from a killed run: start fresh (macOS refuses a second
-	// ftruncate on an existing shm object with EINVAL)
-	shm_unlink(shm_name);
-	int fd = shm_open(shm_name, O_RDWR | O_CREAT | O_EXCL, 0600);
-	if (fd < 0) {
-		fprintf(stderr, "shmprobe: shm_open %s: %s\n", shm_name, strerror(errno));
+	NXDSShared* s = NXDS_create(shm_name);
+	if (!s) {
+		fprintf(stderr, "shmprobe: create %s: %s\n", shm_name, strerror(errno));
 		return 1;
 	}
 	atexit(unlink_shm);
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
-	if (ftruncate(fd, sizeof(NXDSShared)) != 0) {
-		fprintf(stderr, "shmprobe: ftruncate: %s\n", strerror(errno));
-		return 1;
-	}
-	NXDSShared* s = mmap(NULL, sizeof(NXDSShared), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	close(fd);
-	if (s == MAP_FAILED) {
-		fprintf(stderr, "shmprobe: mmap: %s\n", strerror(errno));
-		return 1;
-	}
-	s->version = NXDS_VERSION;
-	atomic_thread_fence(memory_order_release);
-	s->magic = NXDS_MAGIC; // last: nextui checks it on attach
 	printf("shmprobe: created %s (%zu bytes), waiting for a frame\n", shm_name, sizeof(NXDSShared));
 	fflush(stdout);
 

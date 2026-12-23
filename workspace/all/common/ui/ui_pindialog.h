@@ -5,8 +5,8 @@
 
 // Full-screen 4-digit PIN picker: up/down changes the focused digit,
 // left/right moves focus, A confirms, B cancels. Unfocused slots render a
-// dot so an onlooker can't read the whole code. The caller owns the loop
-// (poll PAD, call handleInput, then render + flip), like ui_listdialog.
+// dot so an onlooker can't read the whole code. UI_pinModal
+// (ui_confirmdialog.h) runs the loop: poll PAD, handleInput, render + flip.
 
 #define PINDIALOG_PIN_LEN 4
 

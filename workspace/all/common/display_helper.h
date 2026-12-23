@@ -4,7 +4,7 @@
 // Forward declaration — full type comes from SDL via api.h in callers
 struct SDL_Surface;
 
-// TG5050: Release display before launching an external binary (keyboard, etc.)
+// TG5050: Release display before launching an external binary (a tool, a player)
 // to avoid DRM master conflicts. No-op on non-TG5050 platforms.
 void DisplayHelper_prepareForExternal(void);
 

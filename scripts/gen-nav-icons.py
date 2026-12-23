@@ -53,17 +53,17 @@ def main():
     masters = [p for p in sorted(glob.glob(os.path.join(RES_DIR, "*.png")))
                if is_master(p)]
     if not masters:
-        sys.exit(f"no masters matching {MASTER_GLOB} in {RES_DIR}")
+        sys.exit(f"no masters matching {MASTER_PREFIX}* in {RES_DIR}")
 
     written, stale = [], []
     for src in masters:
-        # Normalise output stem to lowercase (fixes the naV_button_l3 typo).
+        # Normalise output stem to lowercase (see is_master).
         stem = os.path.splitext(os.path.basename(src))[0].lower()
         img = Image.open(src).convert("RGBA")
         # Crop away the transparent padding baked into the 128x128 canvas so the
         # glyph fills its box, then scale so the *content* height == the disc
         # height (NX_DP(HINT_DISC_DP) at that scale). Width follows the content's aspect ratio,
-        # so disc glyphs come out ~square (matching the old drawn circle) while
+        # so disc glyphs come out ~square while
         # wider label glyphs (START/SELECT) keep their proportions instead of
         # shrinking into a square. The runtime blits each glyph at its own size.
         bbox = img.getbbox()

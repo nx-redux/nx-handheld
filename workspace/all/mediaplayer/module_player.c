@@ -16,8 +16,7 @@
 #include "positions.h"
 
 // Helper: load directory into browser context. Resets the browser ListView
-// so the new directory starts at row 0 (VideoBrowser_loadDirectory used to
-// zero the context's selection/scroll; the ListView owns them now).
+// so the new directory starts at row 0.
 static void load_video_directory(VideoBrowserContext* browser, const char* path) {
 	VideoBrowser_loadDirectory(browser, path, VIDEO_ROOT);
 	UI_listViewReset(VideoBrowser_view(), browser->entry_count, browser->entries);
@@ -58,10 +57,6 @@ static SDL_Surface* play_video_file(SDL_Surface* screen, VideoFileEntry* entry, 
 			strncpy(config.subtitle_paths[si], sub_list.entries[si].path, sizeof(config.subtitle_paths[0]) - 1);
 			config.subtitle_paths[si][sizeof(config.subtitle_paths[0]) - 1] = '\0';
 		}
-		// Also set legacy fields to the first subtitle for compatibility
-		strncpy(config.subtitle_path, sub_list.entries[0].path, sizeof(config.subtitle_path) - 1);
-		config.subtitle_path[sizeof(config.subtitle_path) - 1] = '\0';
-		config.subtitle_is_external = true;
 	} else if (!VideoBrowser_isHEVC(entry->path)) {
 		// Embedded subs: only for non-HEVC files under 500MB.
 		// HEVC decode already saturates the CPU — adding the subtitle
@@ -70,7 +65,6 @@ static SDL_Surface* play_video_file(SDL_Surface* screen, VideoFileEntry* entry, 
 		if (stat(entry->path, &vst) == 0 && vst.st_size < (off_t)500 * 1024 * 1024) {
 			strncpy(config.subtitle_path, entry->path, sizeof(config.subtitle_path) - 1);
 			config.subtitle_path[sizeof(config.subtitle_path) - 1] = '\0';
-			config.subtitle_is_external = false;
 		}
 	}
 

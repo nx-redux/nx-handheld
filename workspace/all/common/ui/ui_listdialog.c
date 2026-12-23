@@ -67,7 +67,7 @@ ListDialogResult ListDialog_handleInput(void) {
 	return result;
 }
 
-// Calculate total width of an icon array (-1 terminated)
+// Total width of an icon array (-1 terminated)
 static int calc_icons_width(const int* icons) {
 	int w = 0;
 	for (int i = 0; i < LISTDIALOG_MAX_ICONS && icons[i] >= 0; i++) {
@@ -99,11 +99,9 @@ static int render_icons(SDL_Surface* screen, const int* icons,
 // Layout: [prepend_icons] Title ... [append_icons or detail text]
 static void render_item(SDL_Surface* screen, ListLayout* layout,
 						ListDialogItem* item, int y, bool selected) {
-	// Measure prepend icons
 	int prepend_w = calc_icons_width(item->prepend_icons);
 	int prepend_gap = prepend_w > 0 ? SCALE1(BUTTON_MARGIN) : 0;
 
-	// Measure append icons or detail text
 	bool has_append = (item->append_icons[0] >= 0);
 	int suffix_w = 0;
 	if (has_append) {
@@ -113,13 +111,11 @@ static void render_item(SDL_Surface* screen, ListLayout* layout,
 	}
 	int suffix_gap = suffix_w > 0 ? SCALE1(BUTTON_MARGIN) : 0;
 
-	// Calculate pill width (extra space for prepend + suffix)
 	int extra = prepend_w + prepend_gap + suffix_w + suffix_gap;
 	char truncated[256];
 	int pill_width = UI_calcListPillWidth(font.small, item->text, truncated,
 										  layout->max_width, extra);
 
-	// Draw rounded rect background for selected item
 	if (selected) {
 		UI_fillRoundedRect(screen, UI_listPillX(), y, pill_width,
 						   layout->item_h, layout->item_h / 3, UI_accentMapped(GFX_getScreen()->format));
@@ -130,13 +126,11 @@ static void render_item(SDL_Surface* screen, ListLayout* layout,
 	int center_y_pos = y + layout->item_h / 2;
 	uint32_t icon_color = selected ? UI_onAccentMapped(GFX_getScreen()->format) : THEME_COLOR4;
 
-	// Prepend icons (left side, before title)
 	if (prepend_w > 0) {
 		render_icons(screen, item->prepend_icons, text_x, center_y_pos, icon_color);
 		text_x += prepend_w + prepend_gap;
 	}
 
-	// Title text
 	SDL_Color text_color = UI_getListTextColor(selected);
 	int max_text_w = pill_width - SCALE1(BUTTON_PADDING * 2) - extra;
 	SDL_Surface* text_surf = GFX_renderText(font.small, truncated, text_color);
@@ -147,7 +141,6 @@ static void render_item(SDL_Surface* screen, ListLayout* layout,
 		SDL_FreeSurface(text_surf);
 	}
 
-	// Append icons or detail text (right-aligned)
 	int right_x = UI_listPillX() + pill_width - SCALE1(BUTTON_PADDING) - suffix_w;
 
 	if (has_append) {
@@ -175,7 +168,6 @@ void ListDialog_render(SDL_Surface* screen) {
 		return;
 	}
 
-	// Calculate layout
 	// compact rows (3/4 pill) in the standard block (its half-row strips as margins), centred under the title
 	ListLayout layout = UI_calcListLayoutEx(screen, -1, -1, SCALE1(PILL_SIZE) * 3 / 4, 0);
 

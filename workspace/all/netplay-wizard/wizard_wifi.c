@@ -1,16 +1,5 @@
 /*
  * Wizard network set-up — WiFi picker and hotspot host/join.
- *
- * Ported from the in-game netplay menu that netplay_helper.c used to host
- * (its WiFi enable, network picker, hotspot host set-up and hotspot join
- * hygiene), removed when netplay moved to this pre-launch wizard (#61).
- * Behaviour is the same flow; every deliberate difference is marked "wizard:"
- * in a comment.
- *
- * The in-game menu's chrome is gone: no GFX_setMode toggling, no menu bitmap
- * drawn behind the text, no sleep hooks — the wizard owns the screen
- * (wiz_screen) and has no core to pause. The menu's blocking message box is
- * replaced by wiz_error().
  */
 
 #include <stdio.h>
@@ -30,14 +19,14 @@
 #include "wifi_direct.h"
 #include "wizard.h"
 
-// Rescan cadence for both pickers, as in minarch's WiFi list.
+// Rescan cadence for both pickers.
 #define WIZ_SCAN_INTERVAL_MS 4000
 // Upper bound on a picker with nothing to pick: the wizard sits between the
 // launcher and the game, so it must never wait forever.
 #define WIZ_PICKER_TIMEOUT_MS 120000
 // How long an error screen stays up when the user does not dismiss it.
 #define WIZ_ERROR_TIMEOUT_MS 5000
-// DHCP lease wait after associating (minarch's 20 x 500ms).
+// DHCP lease wait after associating.
 #define WIZ_DHCP_TIMEOUT_MS 10000
 
 #define WIZ_WIFI_MAX_NETWORKS 16
@@ -52,18 +41,15 @@ char wiz_hotspot_code[8] = {0};
 // Screens
 //////////////////////////////////
 
-// Transient progress text ("Connecting...", "Getting IP address..."). The
-// old in-game overlay message, without the menu backdrop.
+// Transient progress text ("Connecting...", "Getting IP address...").
 static void wiz_status(const char* message) {
 	GFX_clear(wiz_screen);
 	UI_renderCenteredMessage(wiz_screen, message);
 	GFX_flip(wiz_screen);
 }
 
-// Stands in for the in-game menu's message box. Difference: that box blocked on
-// A forever because it returned to a menu; every wizard caller returns -1 straight after
-// this, which aborts the wizard and launches the game, so the screen must clear
-// itself for a user who walked away.
+// Every caller returns -1 straight after this, which aborts the wizard and
+// launches the game, so the screen must clear itself for a user who walked away.
 static void wiz_error(const char* message) {
 	GFX_clear(wiz_screen);
 	UI_renderCenteredMessage(wiz_screen, message);
@@ -171,12 +157,12 @@ static bool wiz_wait_for_ip(int timeout_ms) {
 	return wiz_have_ip();
 }
 
-// Port of the old in-game menu's WiFi enable step. Returns false only if the WiFi
-// stack refuses to come up; the caller draws the error.
+// Returns false only if the WiFi stack refuses to come up; the caller draws the
+// error.
 //
 // Turning the radio on here is PERSISTENT and deliberate: WIFI_direct_ensureReady()
 // -> WIFI_enable(true) also does CFG_setWifi(true). Accepted by design — the user
-// chose a networked mode, and the old in-game flow did the same. --cleanup
+// chose a networked mode. --cleanup
 // (wiz_restore_prev_ssid) restores the previous SSID *association*, never the radio power state,
 // which is also why prev_ssid == "" means "nothing to reconnect" and not "radio was
 // off". Do not add radio-state restore on top of this.
@@ -204,10 +190,10 @@ static void wiz_record_prev_ssid(WizSession* s) {
 // the arm that did not connect (already-associated network) and for a lease that
 // has not landed yet.
 //
-// -n (exit when no lease) is mandatory, not a copy of the old in-game flow's line:
-// busybox udhcpc runs in the foreground and -t caps discovers per round, not
-// rounds, so without -n it retries forever and system() never returns — with the
-// wizard holding PWR_disablePowerOff, that is a hardware-power-hold hang. Same
+// -n (exit when no lease) is mandatory: busybox udhcpc runs in the foreground
+// and -t caps discovers per round, not rounds, so without -n it retries forever
+// and system() never returns — with the wizard holding PWR_disablePowerOff, that
+// is a hardware-power-hold hang. Same
 // reason wifi_direct.c's wifi_acquire_dhcp() passes it. This fallback only runs after
 // WIFI_direct_connect's three -n rounds already failed, i.e. almost exclusively
 // in the conditions that would hang.
@@ -240,8 +226,7 @@ static int wiz_picker_connect(const WIFI_direct_network_t* net, const char* conn
 							  bool* attempted) {
 	if (connected_ssid && strcmp(net->ssid, connected_ssid) == 0) {
 		wiz_status("Verifying connection...");
-		// wizard: minarch returns success here whatever the IP state, because a
-		// menu user can still fix it. The rendezvous cannot, so no IP is an error.
+		// The rendezvous cannot fix a missing IP, so it is an error here.
 		if (!wiz_ensure_ip()) {
 			wiz_error("Connected but no IP.\n\nPlease try again.");
 			return -1;
@@ -296,11 +281,9 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 	wiz_record_prev_ssid(s);
 	WIFI_direct_saveCurrentConnection();
 
-	// wizard: the old in-game flow always showed the picker so the user could
-	// confirm or switch networks. Here the user asked to launch a game, not to
-	// manage WiFi — a working connection is the answer and the picker is
-	// skipped. prev_ssid then names the network we are already on, which makes
-	// the --cleanup restore a no-op.
+	// The user asked to launch a game, not to manage WiFi — a working
+	// connection is the answer and the picker is skipped. prev_ssid then names
+	// the network we are already on, which makes the --cleanup restore a no-op.
 	if (WIFI_direct_isConnected() && wiz_have_ip())
 		return 0;
 
@@ -341,9 +324,8 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 			return -1;
 		}
 
-		// wizard: the old in-game flow triggered a scan and read the result 1.5s
-		// later. WIFI_direct_scanNetworks() triggers, waits and reads in one
-		// blocking call, so the read happens inline. The 4s cadence is kept.
+		// WIFI_direct_scanNetworks() triggers, waits and reads in one blocking
+		// call.
 		if (!scanned || now - last_scan >= WIZ_SCAN_INTERVAL_MS) {
 			if (!scanned)
 				wiz_render_empty("Netplay | Select WiFi Network", "Scanning for networks...");
@@ -360,9 +342,9 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 			dirty = true;
 
 			for (int i = 0; i < count; i++) {
-				// wizard: minarch renders "[C] ssid [####]". Marker and bars come
-				// first here because a long SSID is truncated from the right, and
-				// the markers are the part the user needs to see.
+				// Marker and bars come first because a long SSID is truncated
+				// from the right, and the markers are the part the user needs
+				// to see.
 				snprintf(label_text[i], WIZ_LABEL_MAX, "%s %s %s",
 						 wiz_status_marker(&networks[i], connected_ssid),
 						 wiz_signal_bars(networks[i].rssi), networks[i].ssid);
@@ -435,8 +417,7 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 
 			// Failed: back to the list with fresh results. The timeout budget
 			// restarts because it exists to catch an abandoned screen, and a
-			// connect attempt (keyboard entry included) is not that — minarch
-			// never restarts it, but there a timeout only closed a menu.
+			// connect attempt (keyboard entry included) is not that.
 			scanned = false;
 			dirty = true;
 			start_time = SDL_GetTicks();
@@ -463,11 +444,7 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 // Hotspot mode
 //////////////////////////////////
 
-int wiz_hotspot_start(WizSession* s, const char* game) {
-	// The game title belongs to the rendezvous payload (wizard_net.c), not to the AP:
-	// the SSID carries a random code so two nearby hosts never collide.
-	(void)game;
-
+int wiz_hotspot_start(WizSession* s) {
 	if (!wiz_wifi_ready()) {
 		wiz_error("Failed to enable WiFi.\nPlease try again.");
 		return -1;
@@ -482,8 +459,8 @@ int wiz_hotspot_start(WizSession* s, const char* game) {
 	char ssid[WIFI_DIRECT_SSID_MAX];
 	NET_HotspotConfig hotspot_cfg = {
 		.prefix = LINK_HOTSPOT_SSID_PREFIX,
-		// minarch seeds with the game CRC; the wizard has no CRC, and the pid
-		// keeps two launches in the same second apart.
+		// A random code, so two nearby hosts never collide; the pid keeps two
+		// launches in the same second apart.
 		.seed = (uint32_t)time(NULL) ^ (uint32_t)getpid()};
 	NET_generateHotspotSSID(ssid, sizeof(ssid), &hotspot_cfg);
 
@@ -541,9 +518,9 @@ int wiz_hotspot_join(WizSession* s) {
 		if (app_quit)
 			return -2;
 
-		// wizard: minarch scans once and gives up. This screen rescans, so the
-		// joiner can start first and wait for the host — but only for as long as
-		// there is nothing to pick. Once a code is listed the user decides.
+		// This screen rescans, so the joiner can start first and wait for the
+		// host — but only for as long as there is nothing to pick. Once a code
+		// is listed the user decides.
 		if (count == 0 && now - start_time > WIZ_PICKER_TIMEOUT_MS) {
 			wiz_error("No host found.\n\nMake sure the host has\nstarted hosting first.");
 			return -1;

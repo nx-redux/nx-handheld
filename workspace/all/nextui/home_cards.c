@@ -1,8 +1,8 @@
 // Home's cards, each composed at 0,0 into a surface of its own: Continue (or Pick a game), the Grid's games, This
 // month, Most played, the Carousel's All games and Pick a game, the title card of a game with no picture, a game
-// list's entries on its Grid (Home's game card) and the Tools tab's tools on its Grid (the tool's icon alone). The card cache (cachedCard) keeps each under a key of its kind, size,
-// look and a stamp of what it shows, and recomposes it only when that changes. The Grid's look (pictures, title cards,
-// the hairline and corners, their blits) is grid_draw's.
+// list's entries on its Grid (Home's game card) and the Tools tab's tools on its Grid (the tool's icon alone). The card
+// cache (cachedCard) keeps each under a key of its kind, size, look and a stamp of what it shows, and recomposes it
+// only when that changes. The Grid's look (pictures, title cards, the hairline and corners, their blits) is grid_draw's.
 
 #include "home_internal.h"
 
@@ -151,7 +151,7 @@ static void drawTitleCard(SDL_Surface* s, int w, int h, const char* name) {
 // abstract picture; none at all, the title card.
 static void composeContinue(SDL_Surface* s, int w, int h, int level) {
 	SDL_Surface* pic = NULL;
-	HomeArtState st = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, 0, &pic);
+	HomeArtState st = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, &pic);
 	GridDraw_picture(s, w, h, pic, level);
 	if (!pic && st == HOMEART_NONE)
 		drawTitleCard(s, w, h, View_displayName(cont));
@@ -207,7 +207,7 @@ static void cardBottomFade(SDL_Surface* s, int w, int h) {
 	cardGradient(s, w, h - n, n, t, a, 3);
 }
 
-// The stat cards' text at a size of theirs: on the Grid sp, in the regular face, as it always drew them; on the
+// The stat cards' text at a size of theirs: on the Grid sp, in the regular face; on the
 // Carousel the size read as dp, in the bold face, as its own cards beside them.
 static TTF_Font* cardSizeFont(float size) {
 	return carousel() ? UIFont_getPx(View_dpPx(size), true) : UIFont_get(size, false);
@@ -589,7 +589,7 @@ static Uint32 cardStamp(CardKind kind, int ref, int w, int h, int look) {
 	}
 	switch (kind) {
 	case CARD_CONTINUE: {
-		HomeArtState as = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, 0, &pic);
+		HomeArtState as = HomeArt_continue(cont->path, cont_preview[0] ? cont_preview : NULL, w, h, &pic);
 		hs = artStamp(hs, as, pic, HomeArt_lastGen()); // right after the lookup it describes
 		hs = fnvStr(hs, cont->path);
 		hs = fnvStr(hs, cont_preview);

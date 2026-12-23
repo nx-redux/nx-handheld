@@ -23,7 +23,7 @@
 # nothing here reduces what's recorded on disk vs. what's shown on screen.
 set -u
 
-# Latest-install model (2026-08-10 spec): the game and every bundled mod
+# Latest-install model: the game and every bundled mod
 # resolve to their repos' latest GitHub release at install time -
 # no pinned tags/URLs/shas. Integrity comes from the per-asset sha256 digest
 # the same API responses carry (settings_updater.c's posture: an integrity
@@ -31,9 +31,9 @@ set -u
 # resolved game tag (raw.githubusercontent, no digest available - TLS-only).
 GEN1_REPO="bryanthaboi/gen1recomp"
 GEN1_ASSET="*rg34xxsp-stockos64-mod.zip"
-# No voxel overworld mod is bundled any more (2026-09-16, user decision):
+# No voxel overworld mod is bundled:
 # Dramaless Shape / PotatoVoxel need far more memory than these 1GB devices
-# have (a cache build OOM-killed the game even with 2GB of eMMC swap), so
+# have (a cache build OOM-kills the game even with 2GB of eMMC swap), so
 # the bundle is the 2D mods only. The voxel mods stay available in the
 # in-game mod browser for anyone who wants to try regardless.
 # StadiumBattleFX: Stadium-style battle effects and trainer portraits
@@ -49,21 +49,18 @@ STADIUM_ASSET="STADIUM_BATTLE_FX-*.zip"
 SHOES_REPO="MadeinTaly/gen1recomp-running-shoes"
 SHOES_ASSET="running_shoes-*.zip"
 # Wilds of Kanto: visible/reactive overworld wild Pokemon (manifest id
-# "overworld_wild_spawns"). Upstream renamed its release asset from
-# "Wilds.of.Kanto.v*.zip" to "wilds-of-kanto-v*.zip" at v2.1.7, which made
-# the old exact-case glob fail the whole install with "no matching
-# download" (device-reproduced 2026-08-18) - the glob below tolerates both
-# spellings. The zip contents moved in the same release: at the root now,
-# previously under a "<repo>-<branch>/" source-archive wrapper - the
-# install step below finds the manifest.json-bearing dir instead of
-# assuming either layout. ~15 MB download, the largest of the mods.
+# "overworld_wild_spawns"). Upstream names its release asset
+# "Wilds.of.Kanto.v*.zip" or, from v2.1.7, "wilds-of-kanto-v*.zip": the glob
+# below tolerates both. The zip contents sit at the root or under a
+# "<repo>-<branch>/" source-archive wrapper: the install step below finds the
+# manifest.json-bearing dir instead of assuming either layout. ~15 MB download, the largest of the mods.
 WILDS_REPO="YoDrehDenSwagAuf/overworld-spawn-mod"
 WILDS_ASSET="[Ww]ilds[.-]of[.-][Kk]anto*.zip"
 
 # The SYSTEM-shipped 7zzs (same binary settings_updater.c extracts system
-# updates with), NOT PortMaster's vendored copy: since the runtime=native
-# conversion (2026-08-10) this entry has no PortMaster dependency at launch,
-# so the install must not depend on it either.
+# updates with), NOT PortMaster's vendored copy: this runtime=native entry has
+# no PortMaster dependency at launch, so the install must not depend on it
+# either.
 : "${NX_EXTRAS_UNZIP:=$SDCARD_PATH/.system/shared/bin/7zzs.aarch64}"
 
 # TLS: verify whenever a CA bundle exists on the card; only fall back to the
@@ -92,7 +89,7 @@ LOVE="$TARGET/lovegame"
 # environment.
 : "${XTRAS_STATE_DIR:=$SDCARD_PATH/.userdata/shared/xtras}"
 
-# Update vs fresh install (2026-08-18): a version record from a previous
+# Update vs fresh install: a version record from a previous
 # install marks this run an UPDATE, which refreshes the game payload (and
 # the Yellow manifest at the new tag) ONLY. The bundled mods are the
 # player's to manage once installed - the in-game mod manager updates,
@@ -286,7 +283,7 @@ echo "Adding Yellow support..."
 mkdir -p "$LOVE/tools"
 cp "$TMPDIR_NX/yellow.json" "$LOVE/tools/rom_manifest_yellow.json" || fail "yellow manifest copy failed"
 
-# D-pad cursor tuning (2026-08-18, user-reported): the launcher UI is a
+# D-pad cursor tuning: the launcher UI is a
 # virtual mouse pointer. A stick scales speed with deflection, but a d-pad
 # is on/off, so the stock flat 420 px/s makes every frame jump ~7px and a
 # short tap travel 15-40px - small buttons are nearly untargetable on a
@@ -331,22 +328,13 @@ EOF
 }
 patch_pad_cursor
 
-# No X/Y scroll patch any more (removed 2026-09-16): the launcher gained
-# native handheld controls upstream in v0.2.30 (2026-08-27) - L2/R2 scroll
-# lists, L1/R1 cycle tabs, Y toggles menu navigation vs the pointer cursor,
-# Start plays - which made the 2026-08-18 X/Y wheel-scroll splice obsolete
-# and, worse, conflicting (Y was claimed by the toggle first, and the splice
-# stole the R1 branch's return). The d-pad cursor ramp above still applies:
-# it only shapes pointer-cursor mode, which upstream kept.
-
 if [ "$IS_UPDATE" = "0" ]; then
     echo "Installing StadiumBattleFX..."
     mkdir -p "$LOVE/mods/STADIUM_BATTLE_FX"
     extract "$TMPDIR_NX/stadium.zip" "$LOVE/mods/STADIUM_BATTLE_FX" || fail "could not extract stadium battle fx mod"
 
-    # PokePC Followers was bundled briefly on 2026-08-10 and then dropped the
-    # same day (user-confirmed: Wilds of Kanto ships its own follower system
-    # and the two overlap) - remove it from any install that picked it up.
+    # PokePC Followers overlaps with the follower system of Wilds of Kanto:
+    # remove it from any install that has it.
     rm -rf "$LOVE/mods/pokepcfollowers"
 
     echo "Installing Running Shoes Mod..."
@@ -376,7 +364,7 @@ else
     echo "@80 Yellow support updated"
 fi
 
-# Default community mod index (2026-08-18): seed bryanthaboi's index into
+# Default community mod index: seed bryanthaboi's index into
 # options.modIndexes so the launcher's "Find mods" tab lists mods out of the
 # box (upstream deliberately ships with no index and asks). options.lua is
 # the game's own SaveSerializer output - deterministic "return {" first
@@ -420,11 +408,9 @@ elif [ "$(head -1 "$OPTS_LUA")" = "return {" ]; then
         && mv "$OPTS_LUA.nxtmp" "$OPTS_LUA" || fail "could not update options.lua"
 fi
 
-# Legacy swapfile cleanup (2026-09-16): earlier launchers created an eMMC
-# swapfile for the voxel overworld mods (/swapfile, later /mnt/UDISK/
-# swapfile[.new]). Those mods are no longer bundled and the base game needs
-# no swap (116MB peak RSS in play on the Brick), so reclaim the space -
-# the last version cost 2GB of UDISK plus eMMC wear. Non-fatal throughout.
+# Legacy swapfile cleanup: older launchers created an eMMC swapfile of up to
+# 2GB (/swapfile, later /mnt/UDISK/swapfile[.new]) that the game does not
+# need. Non-fatal throughout.
 # NX_SWAP_ROOT is a test seam (the host test can't touch the real /).
 for _sf in "${NX_SWAP_ROOT:-}/swapfile" "${NX_SWAP_ROOT:-}/mnt/UDISK/swapfile" "${NX_SWAP_ROOT:-}/mnt/UDISK/swapfile.new"; do
     [ -e "$_sf" ] || continue
@@ -440,10 +426,10 @@ echo "Looking for your Pokemon ROMs..."
 # on - every card that can run this install can run the scan. (The game's own
 # importer gates on SHA-1 internally; these are the same US dumps it accepts
 # - Red, Blue, Yellow, and since upstream's Gen 2 support Gold, Silver and
-# Crystal 1.1 (2026-09-16, hashed from dumps whose SHA-1 matched upstream's
+# Crystal 1.1 (hashed from dumps whose SHA-1 matched upstream's
 # GameVersion.lua) - just hashed with the tool the device actually ships.
 # sha1sum only exists inside PortMaster's vendored bin, which runtime=native
-# users don't have - a card without it used to skip this scan entirely.)
+# users don't have.)
 # Known gap: the Crystal 1.0 dump (SHA-1 f4cd194b...) has no verified SHA-256
 # on record, so it is not auto-copied - the game still imports it by hand.
 found=0

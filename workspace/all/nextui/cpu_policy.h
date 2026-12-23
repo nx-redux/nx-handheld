@@ -15,7 +15,7 @@
 //           CPU_POLICY_BOOT_FALLBACK_MS timer if a script hangs. The minimum
 //           exists because the marker lands ~5 s after launcher start while the
 //           stock init (procd) and SD I/O keep the system 30-40% busy for
-//           ~12-14 s (Brick, 2026-09-20). The phase is skipped when the marker
+//           ~12-14 s (Brick). The phase is skipped when the marker
 //           already exists — a relaunch after a game or a tool (the marker
 //           lives on tmpfs, so it is gone again on the next boot). Capped, the
 //           glide in that window took 27 ms median / 40 ms worst vs 20 / 31

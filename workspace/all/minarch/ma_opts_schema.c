@@ -156,9 +156,9 @@ static void add_item(cJSON* items_arr, const char* key, const char* label, const
 	// Labeled lists are emitted in FULL, however long — the editor's per-item
 	// value arrays are heap-sized (emu_overlay_cfg.c item_reserve_values), so
 	// there is no cap to truncate against. gambatte's 325-palette enum is the
-	// outlier that motivated this; a truncated list made effective values from
+	// outlier; a truncated list would make effective values from
 	// lower cfg tiers (e.g. GB.pak default.cfg's TWB64 palette) unrepresentable
-	// and a full per-game snapshot silently rewrote them to the schema default.
+	// and a full per-game snapshot would silently rewrite them to the schema default.
 	cJSON_AddStringToObject(item, "type", "enum");
 	cJSON* vals = cJSON_AddArrayToObject(item, "values");
 	cJSON* labs = cJSON_AddArrayToObject(item, "labels");

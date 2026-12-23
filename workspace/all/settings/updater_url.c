@@ -91,19 +91,11 @@ const char* updater_find_zip_asset_url(const char* json, const char* asset_suffi
 
 	const char* pos = assets;
 	while ((pos = strstr(pos, "\"browser_download_url\"")) != NULL) {
-		pos = strchr(pos + 21, '"');
-		if (!pos)
-			break;
-
-		if (*(pos - 1) == ':') {
-			// pos points to opening quote of value
-		} else {
+		pos += strlen("\"browser_download_url\"");
+		while (*pos == ' ' || *pos == ':')
 			pos++;
-			while (*pos == ' ' || *pos == ':')
-				pos++;
-			if (*pos != '"')
-				continue;
-		}
+		if (*pos != '"')
+			continue;
 
 		pos++;
 		const char* end = strchr(pos, '"');

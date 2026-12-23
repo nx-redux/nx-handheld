@@ -147,7 +147,7 @@ typedef struct {
 #define RA_RESPONSE_QUEUE_SIZE 16
 static RA_QueuedResponse ra_response_queue[RA_RESPONSE_QUEUE_SIZE];
 static bool ra_queue_shutdown = false;
-static volatile int ra_response_queue_count = 0;
+static int ra_response_queue_count = 0;
 static SDL_mutex* ra_queue_mutex = NULL;
 
 // Forward declarations for queue functions
@@ -172,21 +172,10 @@ static void ra_login_callback(int result, const char* error_message, rc_client_t
 static int ra_sync_thread_fn(void* data);
 static bool ra_try_sync(const char* reason);
 
-/*****************************************************************************
- * Helper: Reset login retry state
- *****************************************************************************/
 static void ra_reset_login_state(void) {
-	ra_login_retry.count = 0;
-	ra_login_retry.pending = false;
-	ra_login_retry.next_time = 0;
-	ra_login_retry.notified_connecting = false;
-	ra_login_retry.notified_failed = false;
-	ra_login_retry.gave_up = false;
+	memset(&ra_login_retry, 0, sizeof(ra_login_retry));
 }
 
-/*****************************************************************************
- * Helper: Start a login attempt
- *****************************************************************************/
 static void ra_start_login(void) {
 	RA_LOG_DEBUG("Attempting login (attempt %d/%d)...\n",
 				 ra_login_retry.count + 1, RA_LOGIN_MAX_RETRIES);
@@ -335,27 +324,15 @@ static void ra_process_queued_responses(void) {
 	}
 }
 
-/*****************************************************************************
- * Helper: Muted achievements file path
- *****************************************************************************/
 static void ra_get_mute_file_path(char* path, size_t path_size) {
 	snprintf(path, path_size, "%s/muted/%s.txt", RA_USER_DIR, ra_game_hash);
 }
 
-/*****************************************************************************
- * Helper: Ensure mute directory exists
- *****************************************************************************/
 static void ra_ensure_mute_dir(void) {
-	char dir_path[512];
-	snprintf(dir_path, sizeof(dir_path), "%s", RA_USER_DIR);
-	mkdir(dir_path, 0755);
-	snprintf(dir_path, sizeof(dir_path), "%s/muted", RA_USER_DIR);
-	mkdir(dir_path, 0755);
+	mkdir(RA_USER_DIR, 0755);
+	mkdir(RA_USER_DIR "/muted", 0755);
 }
 
-/*****************************************************************************
- * Helper: Load muted achievements from file
- *****************************************************************************/
 static void ra_load_muted_achievements(void) {
 	ra_clear_muted_achievements();
 
@@ -377,9 +354,6 @@ static void ra_load_muted_achievements(void) {
 	RA_LOG_DEBUG("Loaded %d muted achievements for game %s\n", ra_muted_count, ra_game_hash);
 }
 
-/*****************************************************************************
- * Helper: Save muted achievements to file
- *****************************************************************************/
 static void ra_save_muted_achievements(void) {
 	if (ra_game_hash[0] == '\0') {
 		return;
@@ -416,9 +390,6 @@ static void ra_save_muted_achievements(void) {
 	RA_LOG_DEBUG("Saved %d muted achievements for game %s\n", ra_muted_count, ra_game_hash);
 }
 
-/*****************************************************************************
- * Helper: Clear muted achievements list
- *****************************************************************************/
 static void ra_clear_muted_achievements(void) {
 	ra_muted_count = 0;
 	ra_muted_dirty = false;
@@ -456,8 +427,7 @@ static uint32_t ra_read_memory(uint32_t address, uint8_t* buffer, uint32_t num_b
 		return rc_libretro_memory_read(&ra_memory_regions, address, buffer, num_bytes);
 	}
 
-	// Fallback for cases where memory regions aren't initialized yet
-	// This shouldn't happen in normal operation, but provides backwards compatibility
+	// no regions for this console: read the core's own RAM
 	if (!ra_get_memory_data || !ra_get_memory_size) {
 		return 0;
 	}
@@ -507,7 +477,7 @@ typedef struct {
  * The game data response (r=achievementsets) is parsed by rcheevos into
  * runtime triggers before the game activates. For big sets that is seconds
  * of CPU on device (Pokemon FireRed's 1.7 MB set: ~4 s on a Brick), and on
- * the main thread it froze the game at launch (issue #132). rc_client builds
+ * the main thread it would freeze the game at launch. rc_client builds
  * the new game off to the side and only swaps it in under its own mutex, and
  * supports server callbacks on any thread, so this one response is handed to
  * rcheevos on a worker thread while the core keeps running. The start session
@@ -828,22 +798,6 @@ static void ra_event_handler(const rc_client_event_t* event, rc_client_t* client
 		break;
 
 	case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW:
-		// Skip progress indicators if disabled (duration=0)
-		if (CFG_getRAProgressNotificationDuration() == 0) {
-			break;
-		}
-		// Skip progress indicators for muted achievements
-		if (RA_isAchievementMuted(event->achievement->id)) {
-			break;
-		}
-		// Show progress indicator with badge icon
-		badge_icon = RA_Badges_getNotificationSize(RA_getGameId(), event->achievement->badge_name, false);
-		Notification_showProgressIndicator(
-			event->achievement->title,
-			event->achievement->measured_progress,
-			badge_icon);
-		break;
-
 	case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_UPDATE:
 		// Skip progress indicators if disabled (duration=0)
 		if (CFG_getRAProgressNotificationDuration() == 0) {
@@ -853,7 +807,6 @@ static void ra_event_handler(const rc_client_event_t* event, rc_client_t* client
 		if (RA_isAchievementMuted(event->achievement->id)) {
 			break;
 		}
-		// Update progress indicator with new value
 		badge_icon = RA_Badges_getNotificationSize(RA_getGameId(), event->achievement->badge_name, false);
 		Notification_showProgressIndicator(
 			event->achievement->title,
@@ -953,7 +906,6 @@ static bool ra_start_sync(void) {
 static void ra_fallback_to_offline(void) {
 	RA_LOG_WARN("Falling back to offline mode\n");
 	RA_Offline_setMode(RA_NET_OFFLINE);
-	rc_client_set_hardcore_enabled(ra_client, 0);
 	Notification_push(NOTIFICATION_ACHIEVEMENT,
 					  "RetroAchievements: offline (softcore)", NULL);
 	ra_reset_login_state();
@@ -999,8 +951,8 @@ static void ra_login_callback(int result, const char* error_message,
 			Notification_push(NOTIFICATION_ACHIEVEMENT, "RetroAchievements: Sign in again", NULL);
 
 		// WiFi never came up: don't burn the full retry ladder with the game
-		// waiting - after ~3s of retries (the old blocking wait's latency)
-		// serve the session from the offline cache instead.
+		// waiting - after ~3s of retries serve the session from the offline
+		// cache instead.
 		if (RA_Offline_getMode() == RA_NET_ONLINE && !PLAT_wifiConnected() &&
 			RA_Offline_hasLoginCache() && ra_login_retry.count >= 2) {
 			RA_LOG_WARN("WiFi not connected after %d attempts\n", ra_login_retry.count);
@@ -1047,9 +999,6 @@ static void ra_login_callback(int result, const char* error_message,
 	}
 }
 
-/*****************************************************************************
- * Helper: Prefetch all achievement badges for the loaded game
- *****************************************************************************/
 static void ra_prefetch_badges(rc_client_t* client, uint32_t game_id) {
 	// Get the achievement list
 	rc_client_achievement_list_t* list = rc_client_create_achievement_list(client,
@@ -1258,8 +1207,7 @@ void RA_init(void) {
 	RA_Offline_init(RA_USER_DIR, SDCARD_PATH);
 	RA_HashCache_init(ROMS_PATH);
 
-	// Determine connectivity. Unlike before, no WiFi no longer disables RA -
-	// if a login was ever cached we run in offline mode instead.
+	// Without WiFi, RA runs in offline mode if a login was ever cached.
 	bool online = false;
 	if (PLAT_wifiEnabled()) {
 		// WiFi enabled but not yet associated (e.g. wake-from-sleep): don't
@@ -1478,21 +1426,10 @@ static void RA_initMemoryRegions(uint32_t console_id) {
 	}
 }
 
-/*****************************************************************************
- * Helper: Clear pending game data
- *****************************************************************************/
 static void ra_clear_pending_game(void) {
-	ra_pending_load.rom_data = NULL;
-	ra_pending_load.rom_size = 0;
-	ra_pending_load.rom_path[0] = '\0';
-	ra_pending_load.emu_tag[0] = '\0';
-	ra_pending_load.core_name[0] = '\0';
-	ra_pending_load.active = false;
+	memset(&ra_pending_load, 0, sizeof(ra_pending_load));
 }
 
-/*****************************************************************************
- * Helper: Actually load the game (internal, assumes logged in)
- *****************************************************************************/
 static void ra_do_load_game(const char* rom_path, const uint8_t* rom_data, size_t rom_size, const char* emu_tag,
 							const char* core_name) {
 	strncpy(ra_current_rom_path, rom_path, sizeof(ra_current_rom_path) - 1);
@@ -1628,10 +1565,8 @@ void RA_unloadGame(void) {
 			ra_memory_regions_initialized = false;
 		}
 
-		// Clear the memory map (will be set fresh when next game loads)
-		// Note: We don't free here - the core may still be loaded and the map
-		// will be needed if the same core loads another game. The memory is
-		// freed in RA_quit() or overwritten in RA_setMemoryMap().
+		// The memory map stays: the core may still be loaded, and needs it if it
+		// loads another game. RA_quit() frees it, RA_setMemoryMap() replaces it.
 
 		rc_client_unload_game(ra_client);
 		ra_game_loaded = false;
@@ -1731,15 +1666,10 @@ void RA_doFrame(void) {
 }
 
 void RA_idle(void) {
-	// Process queued HTTP responses on main thread
-	// This must happen even if ra_client is NULL (e.g., during shutdown)
-	// to avoid memory leaks from pending responses
-	ra_process_queued_responses();
-
-	if (!ra_client) {
+	if (!ra_client)
 		return;
-	}
 
+	ra_process_queued_responses();
 	ra_service_main_thread();
 
 	rc_client_idle(ra_client);

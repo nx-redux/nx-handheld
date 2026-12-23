@@ -25,7 +25,7 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 void GameList_render(SDL_Surface* screen, int lastScreen,
 					 IndicatorType show_setting, SDL_Surface* blackBG);
 
-// Draw the info band (fade, scroll arrows, the selected row's info text) onto LAYER_OVERLAY (above the
+// Draw the info band (the selected row's info text) onto LAYER_OVERLAY (above the
 // thumbnail layer). GameList_render draws the band itself; the main loop calls this after a page slide, which clears
 // that layer. Draws nothing while the context menu is open.
 void GameList_renderInfoLayer(void);
@@ -77,8 +77,6 @@ int GameList_homeRows(void);
 // The Game Switcher's List: its own geometry.
 int GameList_switcherRows(void);
 int GameList_rowCount(void); // the shown List's (the switcher's, Home's, else the body's)
-// The list on top is Search's results (Search_open).
-bool GameList_isSearch(void);
 // What an empty list says: "No results" for Search's, else "Empty folder".
 const char* GameList_emptyText(void);
 // Scroll-text (marquee) state, driven by the main loop's idle path.
@@ -104,9 +102,6 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 // loop runs it in a dirty frame's leftover time and in the idle slot.
 bool GameList_prefetchIdle(Uint32 deadline);
 
-// Invalidate the folder-background cache so the next render reloads it.
-// Call when another screen clears the shared background surface.
-void GameList_invalidateBackground(void);
 // Bumped whenever a game's art changes on the card (a fetch landing, a delete, a rename, Refresh games), so a picture
 // remembered for a row (Home's List art) is looked up again even though the row and its list stayed.
 unsigned GameList_listArtEpoch(void);

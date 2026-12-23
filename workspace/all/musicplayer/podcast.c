@@ -75,7 +75,6 @@ static char download_dir[512] = "";
 
 // Module state
 static bool podcast_initialized = false;
-static PodcastState podcast_state = PODCAST_STATE_IDLE;
 static char error_message[256] = "";
 
 // Subscriptions
@@ -1438,7 +1437,6 @@ int Podcast_startSearch(const char* query) {
 	}
 
 	pthread_detach(search_thread);
-	podcast_state = PODCAST_STATE_SEARCHING;
 	return 0;
 }
 
@@ -1462,7 +1460,6 @@ static void* search_thread_func(void* arg) {
 	}
 
 	search_running = false;
-	podcast_state = PODCAST_STATE_IDLE;
 	return NULL;
 }
 
@@ -1535,7 +1532,6 @@ int Podcast_loadCharts(const char* country_code) {
 	}
 
 	pthread_detach(charts_thread);
-	podcast_state = PODCAST_STATE_LOADING_CHARTS;
 	return 0;
 }
 
@@ -1663,7 +1659,6 @@ static void* charts_thread_func(void* arg) {
 	charts_running = false;
 	charts_status.loading = false;
 	charts_status.completed = true;
-	podcast_state = PODCAST_STATE_IDLE;
 	return NULL;
 }
 
@@ -1678,7 +1673,7 @@ PodcastChartItem* Podcast_getTopShows(int* count) {
 }
 
 // ============================================================================
-// Playback (local files only - streaming removed)
+// Playback (local files only)
 // ============================================================================
 
 #ifndef MUSIC_UI_BUILD
@@ -1754,7 +1749,6 @@ void Podcast_stop(void) {
 	Player_stop();
 
 	current_episode_duration_sec = 0;
-	podcast_state = PODCAST_STATE_IDLE;
 	current_feed = NULL;
 	current_feed_index = -1;
 	current_episode_index = -1;
@@ -2018,7 +2012,6 @@ static int Podcast_startDownloads(void) {
 	}
 
 	pthread_detach(download_thread);
-	podcast_state = PODCAST_STATE_DOWNLOADING;
 	return 0;
 }
 
@@ -2220,7 +2213,6 @@ static void* download_thread_func(void* arg) {
 	ModuleCommon_setAutosleepDisabled(false);
 
 	download_running = false;
-	podcast_state = PODCAST_STATE_IDLE;
 	Podcast_saveDownloadQueue();
 
 	// A single-item cancel / unsubscribe interrupts the current download but

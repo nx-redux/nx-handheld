@@ -11,10 +11,7 @@
 #include "emulist_model.h"
 #include "utils.h"
 
-int EntryCache_forEachLine(const char* cache_path, const uint64_t* expect_fp, uint64_t* fp_out, EntryCache_lineFn cb,
-						   void* ctx) {
-	if (fp_out)
-		*fp_out = 0;
+int EntryCache_forEachLine(const char* cache_path, const uint64_t* expect_fp, EntryCache_lineFn cb, void* ctx) {
 	FILE* file = fopen(cache_path, "r");
 	if (!file)
 		return -1;
@@ -35,11 +32,8 @@ int EntryCache_forEachLine(const char* cache_path, const uint64_t* expect_fp, ui
 				fclose(file);
 				return -1; // sources changed since this cache was written
 			}
-			if (has_fp) {
-				if (fp_out)
-					*fp_out = fp;
+			if (has_fp)
 				continue;
-			}
 		}
 		if (strlen(line) == 0)
 			continue;
@@ -128,7 +122,7 @@ int EntryCache_rewrite(const char* cache_path, uint64_t new_fp, const char* drop
 	if (!rw.buf)
 		return -1;
 	rw.len = snprintf(rw.buf, rw.cap, ENTRY_CACHE_FP_PREFIX "%016" PRIx64 "\n", new_fp);
-	int rows = EntryCache_forEachLine(cache_path, NULL, NULL, rewriteCacheCb, &rw);
+	int rows = EntryCache_forEachLine(cache_path, NULL, rewriteCacheCb, &rw);
 	if (dropped)
 		*dropped = rw.dropped;
 	int kept = rw.kept;

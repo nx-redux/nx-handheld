@@ -5,7 +5,6 @@
 #include <errno.h>
 #include <lz4.h>
 
-// rewind implementation constants
 #define REWIND_ENTRY_SIZE_HINT 4096					   // assumed avg entry size for capacity calc
 #define REWIND_MIN_ENTRIES 8						   // minimum entry table size
 #define REWIND_POOL_SIZE_SMALL 3					   // capture pool size for small states
@@ -15,7 +14,6 @@
 #define REWIND_MAX_LZ4_ACCELERATION 64				   // max LZ4 acceleration value
 
 
-// rewind types live in ma_rewind.h
 RewindContext rewind_ctx = {0};
 
 // Snapshot of the config Rewind_init last applied. Config reads replay every
@@ -47,34 +45,21 @@ void Rewind_free(void) {
 	}
 
 	if (rewind_ctx.capture_pool) {
-		for (int i = 0; i < rewind_ctx.pool_size; i++) {
-			if (rewind_ctx.capture_pool[i])
-				free(rewind_ctx.capture_pool[i]);
-		}
+		for (int i = 0; i < rewind_ctx.pool_size; i++)
+			free(rewind_ctx.capture_pool[i]);
 		free(rewind_ctx.capture_pool);
 	}
-	if (rewind_ctx.capture_gen)
-		free(rewind_ctx.capture_gen);
-	if (rewind_ctx.capture_busy)
-		free(rewind_ctx.capture_busy);
-	if (rewind_ctx.free_stack)
-		free(rewind_ctx.free_stack);
-	if (rewind_ctx.queue)
-		free(rewind_ctx.queue);
-	if (rewind_ctx.buffer)
-		free(rewind_ctx.buffer);
-	if (rewind_ctx.entries)
-		free(rewind_ctx.entries);
-	if (rewind_ctx.state_buf)
-		free(rewind_ctx.state_buf);
-	if (rewind_ctx.scratch)
-		free(rewind_ctx.scratch);
-	if (rewind_ctx.prev_state_enc)
-		free(rewind_ctx.prev_state_enc);
-	if (rewind_ctx.prev_state_dec)
-		free(rewind_ctx.prev_state_dec);
-	if (rewind_ctx.delta_buf)
-		free(rewind_ctx.delta_buf);
+	free(rewind_ctx.capture_gen);
+	free(rewind_ctx.capture_busy);
+	free(rewind_ctx.free_stack);
+	free(rewind_ctx.queue);
+	free(rewind_ctx.buffer);
+	free(rewind_ctx.entries);
+	free(rewind_ctx.state_buf);
+	free(rewind_ctx.scratch);
+	free(rewind_ctx.prev_state_enc);
+	free(rewind_ctx.prev_state_dec);
+	free(rewind_ctx.delta_buf);
 	if (rewind_ctx.locks_ready) {
 		pthread_mutex_destroy(&rewind_ctx.lock);
 		pthread_mutex_destroy(&rewind_ctx.queue_mx);
@@ -148,12 +133,10 @@ static int Rewind_compress_state(const uint8_t* src, size_t* dest_len, int* is_k
 	if (!rewind_ctx.scratch || !dest_len)
 		return -1;
 	if (is_keyframe_out)
-		*is_keyframe_out = 1; // default to keyframe
+		*is_keyframe_out = 1; // unless delta-encoded below
 	if (!rewind_ctx.compress) {
 		*dest_len = rewind_ctx.state_size;
 		memcpy(rewind_ctx.scratch, src, rewind_ctx.state_size);
-		if (is_keyframe_out)
-			*is_keyframe_out = 1; // raw snapshots are always keyframes
 		return 0;
 	}
 
@@ -259,14 +242,17 @@ static int Rewind_init_apply(size_t state_size) {
 		return 0;
 	}
 
-	// Allocate delta compression buffers (separate for encode/decode to avoid race conditions)
-	rewind_ctx.prev_state_enc = calloc(1, state_size);
-	rewind_ctx.prev_state_dec = calloc(1, state_size);
-	rewind_ctx.delta_buf = calloc(1, state_size);
-	if (!rewind_ctx.prev_state_enc || !rewind_ctx.prev_state_dec || !rewind_ctx.delta_buf) {
-		LOG_error("Rewind: failed to allocate delta buffers\n");
-		Rewind_free();
-		return 0;
+	// Delta compression buffers (separate for encode/decode to avoid race
+	// conditions); raw snapshots never use them
+	if (rewind_ctx.compress) {
+		rewind_ctx.prev_state_enc = calloc(1, state_size);
+		rewind_ctx.prev_state_dec = calloc(1, state_size);
+		rewind_ctx.delta_buf = calloc(1, state_size);
+		if (!rewind_ctx.prev_state_enc || !rewind_ctx.prev_state_dec || !rewind_ctx.delta_buf) {
+			LOG_error("Rewind: failed to allocate delta buffers\n");
+			Rewind_free();
+			return 0;
+		}
 	}
 	rewind_ctx.has_prev_enc = 0;
 	rewind_ctx.has_prev_dec = 0;
@@ -291,11 +277,8 @@ static int Rewind_init_apply(size_t state_size) {
 	int capture_ms = rewind_ctx.interval_ms;
 	if (capture_ms < frame_ms)
 		capture_ms = frame_ms;
-	// Play back at the capture cadence (match recorded speed) but never faster than native frame time
-	int playback_ms = capture_ms;
-	if (playback_ms < frame_ms)
-		playback_ms = frame_ms;
-	rewind_ctx.playback_interval_ms = playback_ms;
+	// Play back at the capture cadence (match recorded speed)
+	rewind_ctx.playback_interval_ms = capture_ms;
 	rewind_ctx.audio = audio;
 	rewind_ctx.enabled = 1;
 	rewind_ctx.generation = 1;
@@ -539,7 +522,6 @@ void Rewind_push(int force) {
 }
 
 
-// REWIND_STEP_* live in ma_rewind.h
 int Rewind_step_back(void) {
 	if (!rewind_ctx.enabled)
 		return REWIND_STEP_EMPTY;
@@ -607,8 +589,7 @@ int Rewind_step_back(void) {
 			// Update prev_state_dec to the state we just recovered (for next rewind step)
 			memcpy(rewind_ctx.prev_state_dec, result, state_size);
 		} else {
-			// Delta frame but no previous state - this shouldn't happen with proper keyframe tracking
-			// Fall back to treating it as a full state (may produce incorrect results)
+			// a delta frame with no previous state to apply it to: use it as a full state
 			LOG_warn("Rewind: delta frame without previous state, results may be incorrect\n");
 			memcpy(rewind_ctx.state_buf, rewind_ctx.delta_buf, rewind_ctx.state_size);
 			if (rewind_ctx.prev_state_dec) {

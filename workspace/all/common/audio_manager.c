@@ -261,14 +261,6 @@ void AudioMgr_quit(void) {
 	initialized = false;
 }
 
-int AudioMgr_getSinkType(void) {
-	if (current_sink == AUDIO_SINK_BLUETOOTH)
-		return AUDIOMGR_SINK_BLUETOOTH;
-	if (current_sink == AUDIO_SINK_USBDAC)
-		return AUDIOMGR_SINK_USBDAC;
-	return AUDIOMGR_SINK_DEFAULT;
-}
-
 bool AudioMgr_isBluetoothActive(void) {
 	return current_sink == AUDIO_SINK_BLUETOOTH;
 }
@@ -395,7 +387,7 @@ bool AudioMgr_pollEvents(void) {
 
 	// Invoke callback
 	if (callback) {
-		callback(AudioMgr_getSinkType());
+		callback(current_sink);
 	}
 
 	return true;

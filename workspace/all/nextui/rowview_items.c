@@ -65,8 +65,7 @@ SDL_Surface* itemStore(const char* key, SDL_Surface* s) {
 		if (items[i].stamp < victim->stamp)
 			victim = &items[i];
 	}
-	if (victim->s)
-		GFX_freeSurfaceAndTexture(victim->s);
+	GFX_freeSurfaceAndTexture(victim->s);
 	snprintf(victim->key, sizeof(victim->key), "%s", key);
 	victim->hash = keyHash(victim->key); // of the stored (possibly truncated) key, as itemFind compares it
 	victim->s = s;

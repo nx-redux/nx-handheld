@@ -144,9 +144,8 @@ Component source lives in `workspace/all/<component>` (shared) and
   plugin's in `…/mupen64plus_next/rice/patches/`).
 - **Adding a device:** the device-marker cleanup
   `rm -f $SDCARD_PATH/tg5040-brick tg5040-brickpro tg5040-smartpro tg5050-smartpros`
-  is hardcoded in three places (`workspace/tg5040/install/boot.sh`,
-  `workspace/tg5050/install/boot.sh`, `workspace/all/show2/boot-integration-example.sh`)
-  and must match the Makefile `DEVICES` list.
+  is hardcoded in two places (`workspace/tg5040/install/boot.sh`,
+  `workspace/tg5050/install/boot.sh`) and must match the Makefile `DEVICES` list.
 
 ## IDE setup (clangd)
 
@@ -156,7 +155,7 @@ extension; the Microsoft C/C++ IntelliSense is disabled in
 (`compile_commands.json` is gitignored, per-clone).
 
 `make compile-commands` also assembles a two-part include shim so device
-translation units parse on macOS: `build/clangd/include/` (rcheevos symlinks +
+translation units parse on macOS: `.clangd-shim/` (rcheevos symlinks +
 docker-extracted sysroot headers, self-healing re-extract) plus the committed
 stubs in `scripts/clangd/include/` (glibc-only APIs via `#include_next`; the
 stubs show bogus errors if opened directly — expected). Known non-parsing

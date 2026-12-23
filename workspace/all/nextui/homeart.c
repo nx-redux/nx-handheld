@@ -209,10 +209,10 @@ static SDL_Surface* backdropArtFor(const char* rom, HomeArtRect* keep) {
 }
 
 // A game without a screenshot (the Carousel's and Grid's tiles) or box art (the Backdrop's placeholder case): its
-// abstract picture (placeholder_art.c, seeded by
-// the ROM's file name), generated once at PLACEHOLDER_W×H on this worker (~50 ms on the Smart Pro S) and kept as a
-// PNG under PLACEHOLDER_DIR, so a later view only loads it. Not in the game's .media: the Artwork Manager still sees
-// the game as missing art, and a real screenshot, once fetched, is found first.
+// abstract picture (placeholder_art.c, seeded by the ROM's file name), generated once at PLACEHOLDER_W×H on this
+// worker (~50 ms on the Smart Pro S) and kept as a PNG under PLACEHOLDER_DIR, so a later view only loads it. Not in
+// the game's .media: the Artwork Manager still sees the game as missing art, and a real screenshot, once fetched, is
+// found first.
 #define PLACEHOLDER_DIR SHARED_USERDATA_PATH "/.minui/placeholders"
 #define PLACEHOLDER_W 640 // a tile's (landscape)
 #define PLACEHOLDER_H 360
@@ -401,10 +401,10 @@ static void drawCase(SDL_Surface* art) {
 	}
 }
 
-// A cut-out Carousel item's picture fitted (contain) into w×h, down its Art type's chain (3D box: 2D box, wheel; 2D
-// box: 3D box, wheel; Wheel: 3D box, 2D box; Mix: 3D box, 2D box), *drawn the CAROUSEL_ART_* found. A 3D box with its
-// soft shadow; a 2D box in a case of its own shape over the same shadow; a wheel or a Mix whole, no shadow. *ox/*oy =
-// the picture's top-left in the result (the shadow's padding, the same on every side; 0 without one).
+// A cut-out Carousel item's picture fitted (contain) into w×h, down its Art type's chain (`chains`), *drawn the
+// CAROUSEL_ART_* found. A 3D box with its soft shadow; a 2D box in a case of its own shape over the same shadow; a
+// wheel or a Mix whole, no shadow. *ox/*oy = the picture's top-left in the result (the shadow's padding, the same on
+// every side; 0 without one).
 static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox, int* oy, int* drawn) {
 	static const int chains[][4] = {
 		{CAROUSEL_ART_BOX3D, CAROUSEL_ART_BOX2D, CAROUSEL_ART_PORTRAIT, CAROUSEL_ART_WHEEL},
@@ -451,14 +451,7 @@ static SDL_Surface* buildBoxart(int kind, const char* rom, int w, int h, int* ox
 	if (r < 1)
 		r = 1;
 	int pad = off + r * SHADOW_PASSES + 1;
-	Uint32 t0 = SDL_GetTicks();
 	SDL_Surface* out = addShadow(art, pad, off, r);
-	Uint32 ms = SDL_GetTicks() - t0;
-	static bool logged = false; // the worker is the only caller
-	if (out && !logged) {
-		logged = true;
-		LOG_debug("boxart shadow: %d ms (%dx%d)\n", (int)ms, out->w, out->h);
-	}
 	SDL_FreeSurface(art);
 	if (!out)
 		return NULL;
@@ -562,8 +555,6 @@ static SDL_Surface* buildPicture(int kind, const char* rom, const char* preview,
 								HomeArt_frameY(keep.w, keep.h, cont ? CONTINUE_FRAME_Y : 0.5f));
 	if (out && radius > 0 && (kind == KIND_CARD_SQUARE || kind == KIND_CARD_LANDSCAPE))
 		Tiles_roundCorners(out, radius); // a card's own corners, as its edge and the tiles' round them
-	else if (out && radius > 0)
-		GFX_ApplyRoundedCorners_8888(out, NULL, radius);
 	return out;
 }
 
@@ -713,9 +704,8 @@ static HomeArtState lookup(int kind, const char* rom, const char* preview, int w
 	return state;
 }
 
-HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, int w, int h, int radius_px,
-							  SDL_Surface** out) {
-	return lookup(KIND_CONTINUE, rom_path, preview_path, w, h, radius_px, out, NULL, NULL);
+HomeArtState HomeArt_continue(const char* rom_path, const char* preview_path, int w, int h, SDL_Surface** out) {
+	return lookup(KIND_CONTINUE, rom_path, preview_path, w, h, 0, out, NULL, NULL);
 }
 
 HomeArtState HomeArt_tile(const char* rom_path, HomeArtTile tile, int w, int h, SDL_Surface** out) {

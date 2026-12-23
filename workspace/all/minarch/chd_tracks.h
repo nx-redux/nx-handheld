@@ -8,14 +8,13 @@
 // libchdr's CD_TRACK_* constants), host-tested by tests/test_chd_tracks.c.
 
 typedef struct {
-	int type;			// CD_TRACK_* type
-	int frames;			// Total frames in track
-	int pregap_frames;	// Pregap frames
-	int postgap_frames; // Postgap frames
-	int start_frame;	// Starting frame (cumulative)
-	int is_gdrom;		// Track came from GD-ROM metadata
-	int lba_start;		// Absolute disc LBA of the track's first sector (see
-						// chd_first_track_sector)
+	int type;		   // CD_TRACK_* type
+	int frames;		   // Total frames in track
+	int pregap_frames; // Pregap frames
+	int start_frame;   // Starting frame (cumulative)
+	int is_gdrom;	   // Track came from GD-ROM metadata
+	int lba_start;	   // Absolute disc LBA of the track's first sector (see
+					   // chd_first_track_sector)
 } chd_track_info_t;
 
 // CD_TRACK_* for a metadata TYPE string ("MODE1_RAW", "MODE2/2352", "AUDIO", ...);

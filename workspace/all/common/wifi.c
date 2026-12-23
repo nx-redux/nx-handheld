@@ -31,7 +31,6 @@ static void render_wifi_message_screen(SDL_Surface* scr, IndicatorType show_sett
 	GFX_flip(scr);
 }
 
-// Check if WiFi is currently connected
 bool Wifi_isConnected(void) {
 	return PLAT_wifiEnabled() && PLAT_wifiConnected();
 }

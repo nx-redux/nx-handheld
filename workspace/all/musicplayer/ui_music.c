@@ -145,11 +145,7 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 	int hh = screen->h;
 
 	const MusicSnapshotWire* info = MusicClient_snapshot();
-	int state = MusicClient_snapshot()->state;
 	int format = MusicClient_snapshot()->format;
-	int duration = MusicClient_duration();
-	int position = MusicClient_position();
-	float progress = (duration > 0) ? (float)position / duration : 0.0f;
 
 	// === TOP BAR ===
 	int top_y = SCALE1(PADDING);
@@ -225,7 +221,6 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 	int info_y = SCALE1(PADDING + 45);
 	char truncated[256];
 
-	// Max width for text (album art is now only shown as background)
 	int max_w_text = hw - 2 * edge;
 
 	// Artist name (Medium font, gray)

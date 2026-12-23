@@ -19,9 +19,7 @@
 // frame in steady motion draws nothing into the screen's body, and the host uploads only the bars' rows (nextui.c).
 // Under a context menu (it draws over the body on the screen) a frame is drawn the software way.
 //
-// Its parts, shared through rowview_internal.h: the blit and sprite primitives and this frame's sprite flags
-// are rowview_draw.c's, the item cache and the placeholder case rowview_items.c's, the main-menu rows rowview_menu.c's,
-// a game list's card row and caption rowview_cards.c's, its cut-out row rowview_cuts.c's.
+// Its parts and what they share: rowview_internal.h.
 
 #include "ui_contextmenu.h"
 #include "rowview.h"
@@ -331,7 +329,7 @@ bool RowView_beginExit(void) {
 	if (!pictureRow() || !pic_on || pic_top != top->serial)
 		return false;
 	exit_top = top->serial;
-	return MenuTransition_exitBegin(&exit_fade, SDL_GetTicks(), true, animationsOn());
+	return MenuTransition_exitBegin(&exit_fade, SDL_GetTicks(), animationsOn());
 }
 
 bool RowView_exiting(void) {

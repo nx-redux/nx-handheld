@@ -25,7 +25,7 @@ OSD_DST="/usr/trimui/osd"
 # see workspace/tg5040/install/boot.sh); fall back to whatever `unzip` is on
 # PATH (e.g. busybox's applet) if that vendored copy isn't there or isn't
 # executable. The .tmp_update tree keeps its per-platform layout, so the
-# platform is spelled out here — $SYSTEM_PATH (now .system) no longer carries it.
+# platform is spelled out here — $SYSTEM_PATH (.system) does not carry it.
 SDCARD="$(cd "$SYSTEM_PATH/.." && pwd)"
 UNZIP_BIN="$SDCARD/.tmp_update/tg5040/unzip"
 [ -x "$UNZIP_BIN" ] || UNZIP_BIN="unzip"

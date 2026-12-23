@@ -8,14 +8,14 @@
 // Build with the device toolchain (must be dynamically linked: static glibc
 // aborts on the Brick's 4.9 kernel), e.g. inside the tg5040 container:
 //   aarch64-nextui-linux-gnu-gcc -O2 -o inject scripts/tests/turbo/inject.c
-// Brick recipe used for upstream #780 (gamepad node = /dev/input/event3,
+// Brick recipe (gamepad node = /dev/input/event3,
 // B = 304, SELECT = 314, START = 315, MENU = 316, d-pad = ABS_HAT0Y 17):
 //   touch /tmp/trimui_inputd/turbo_b            # what the FN switch / shortcut does
 //   launch 1942 (FBN) via /tmp/next, then
 //   inject /dev/input/event3 k314:150 w600 k315:150 w7000   # coin, start, wait for take-off
 //   inject /dev/input/event3 p304:8333:6000                  # the daemon's 8 ms pulses
 //   echo /tmp/shot.bmp > /sys/class/disp/disp/attr/capture_dump   # composite screenshot
-// Fixed minarch shows two bullet pairs in flight; v1.9.0 showed one or none.
+// Pass: two bullet pairs in flight; one or none means turbo presses are lost.
 #include <fcntl.h>
 #include <linux/input.h>
 #include <stdio.h>

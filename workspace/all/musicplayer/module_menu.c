@@ -4,17 +4,12 @@
 #include "defines.h"
 #include "api.h"
 #include "module_common.h"
-#include "ui_toast.h"
 #include "module_menu.h"
 #include "ui_listview.h"
 #include "ui_main.h"
 #include "resume.h"
 #include "background.h"
 #include "music_client.h"
-
-// Toast message state
-static char menu_toast_message[128] = "";
-static uint32_t menu_toast_time = 0;
 
 // Context-menu item ids
 #define MENU_CTX_CLEAR 1 // Stop Playback / Clear History
@@ -138,11 +133,8 @@ int MenuModule_run(SDL_Surface* screen) {
 		// Handle power management
 		ModuleCommon_PWR_update(&dirty, &show_setting);
 
-		UI_tickToast(menu_toast_message, menu_toast_time, &dirty);
-
 		if (dirty) {
-			render_menu(screen, show_setting, menu_toast_message,
-						menu_toast_time, first_item_mode);
+			render_menu(screen, first_item_mode);
 
 			GFX_flip(screen);
 			dirty = 0;
@@ -151,10 +143,4 @@ int MenuModule_run(SDL_Surface* screen) {
 			GFX_sync();
 		}
 	}
-}
-
-// Set toast message (called by modules that return to menu with a message)
-void MenuModule_setToast(const char* message) {
-	snprintf(menu_toast_message, sizeof(menu_toast_message), "%s", message);
-	menu_toast_time = SDL_GetTicks();
 }

@@ -135,12 +135,10 @@ void Game_open(char* path) {
 }
 void Game_close(void) {
 	RA_forgetGameData(); // a deferred RA load borrows game.data
-	if (game.data)
-		free(game.data);
-	// why delete tempfile? keep it for next time when loading the game its much faster from /tmp ram folder
-	// if (game.tmp_path[0]) remove(game.tmp_path);
+	free(game.data);
+	// the unpacked rom stays in /tmp: the next launch of this game loads faster from it
 	game.is_open = 0;
-	VIB_setStrength(0); // just in case
+	VIB_setStrength(0);
 }
 
 struct retro_disk_control_ext_callback disk_control_ext;

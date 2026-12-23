@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Installs git hooks for the NextUI-Redux project.
+# Installs git hooks for the NX Redux project.
 # Run once after cloning: ./scripts/install-hooks.sh
 
 set -euo pipefail

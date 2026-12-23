@@ -45,15 +45,9 @@
 // mkdtemp() templates: the peer's collections in, the peer's merged ones out.
 #define COLLECTIONS_TMP_TEMPLATE "/tmp/sync-collections-XXXXXX"
 
-// Paths to sync
-// "<SDCARD_PATH>/Saves", built with snprintf.
-static const char* saves_path(void) {
-	static char buf[MAX_PATH];
-	snprintf(buf, sizeof(buf), "%s/Saves", SDCARD_PATH);
-	return buf;
-}
+// Paths to sync (ROMS_PATH is in defines.h)
+#define SAVES_PATH SDCARD_PATH "/Saves"
 #define SHARED_DATA_PATH SHARED_USERDATA_PATH
-// ROMS_PATH already defined in defines.h
 // The card's BIOS folder (Bios/<TAG>/, as minarch's core.bios_dir).
 #define BIOS_PATH SDCARD_PATH "/Bios"
 
@@ -73,7 +67,6 @@ static int log_count = 0;
 static volatile unsigned log_changes = 0; // bumped by every log_add
 static pthread_mutex_t log_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-// States
 enum SyncState {
 	STATE_NO_WIFI,
 	STATE_READY,
@@ -125,7 +118,7 @@ static volatile bool peer_sync_roms = false;
 static volatile bool peer_client_only = false;
 // The peer filters .userdata/shared itself, so our daemon may filter too. Old
 // firmware doesn't: its pushes would fail (exit 23) on refused files, so for
-// it the daemon stays open, as before.
+// it the daemon stays open.
 static volatile bool peer_filters = false;
 
 // The link the user picked on the Ready screen; the cable is the default.
@@ -149,17 +142,14 @@ static void log_clear(void) {
 static void log_add(const char* line) {
 	pthread_mutex_lock(&log_mutex);
 
-	// Shift lines up if buffer is full
 	if (log_count >= LOG_MAX_LINES) {
 		memmove(log_lines[0], log_lines[1], (LOG_MAX_LINES - 1) * LOG_LINE_LEN);
 		log_count = LOG_MAX_LINES - 1;
 	}
 
-	// Copy line, truncate if needed
 	strncpy(log_lines[log_count], line, LOG_LINE_LEN - 1);
 	log_lines[log_count][LOG_LINE_LEN - 1] = '\0';
 
-	// Strip trailing newline
 	int len = strlen(log_lines[log_count]);
 	if (len > 0 && log_lines[log_count][len - 1] == '\n')
 		log_lines[log_count][len - 1] = '\0';
@@ -244,6 +234,13 @@ static void notify_peer_fail_fast(void) {
 	notify_peer_repeat(FAIL_MSG, 5, 20);
 }
 
+static void send_ack(int sock) {
+	char ack_buf[128];
+	int len = sync_format_payload(ack_buf, sizeof(ack_buf), ACK_MSG, own_ip, sync_roms);
+	if (len > 0)
+		send_udp_bytes(sock, ack_buf, len, peer_ip);
+}
+
 // Discovery answers a HELLO with one ACK and stops listening. If that ACK is
 // lost the peer keeps searching, sending HELLO and ignoring READY, so a HELLO
 // from the paired peer after discovery gets the ACK again.
@@ -254,10 +251,7 @@ static void reack_lost_hello(int sock, const char* msg, const struct sockaddr_in
 	inet_ntop(AF_INET, &from->sin_addr, src_ip, sizeof(src_ip));
 	if (strcmp(src_ip, peer_ip) != 0)
 		return;
-	char ack_buf[128];
-	int len = sync_format_payload(ack_buf, sizeof(ack_buf), ACK_MSG, own_ip, sync_roms);
-	if (len > 0)
-		send_udp_bytes(sock, ack_buf, len, peer_ip);
+	send_ack(sock);
 }
 
 // The cable link's addresses while usblink reports it up, else false.
@@ -508,13 +502,6 @@ static int wait_for_ready(void) {
 	return ret;
 }
 
-static void send_ack(int sock) {
-	char ack_buf[128];
-	int len = sync_format_payload(ack_buf, sizeof(ack_buf), ACK_MSG, own_ip, sync_roms);
-	if (len > 0)
-		send_udp_bytes(sock, ack_buf, len, peer_ip);
-}
-
 // While the confirm screen shows: the ACK every second keeps a waiting peer
 // client from timing out and pairs a peer whose first ACK was lost (old
 // firmware ignores an ACK outside discovery). A FAIL from the peer means its
@@ -591,7 +578,7 @@ static int write_rsync_config(void) {
 		fprintf(fp, "  filter = %s\n", rules);
 	fprintf(fp, "\n");
 	fprintf(fp, "[saves]\n");
-	fprintf(fp, "  path = %s\n", saves_path());
+	fprintf(fp, "  path = %s\n", SAVES_PATH);
 	fprintf(fp, "  read only = no\n");
 	if (peer_filters)
 		fprintf(fp, "  exclude = %s\n", SYNC_JUNK_DAEMON_EXCLUDE);
@@ -893,11 +880,11 @@ static int run_rsync_phase(int phase, const char* extra) {
 	case 1:
 		return run_rsync_copy(true, "shared", SHARED_DATA_PATH, rsync_opts, shared_filter);
 	case 2:
-		return run_rsync_copy(true, "saves", saves_path(), rsync_opts, extra);
+		return run_rsync_copy(true, "saves", SAVES_PATH, rsync_opts, extra);
 	case 3:
 		return run_rsync_copy(false, "shared", SHARED_DATA_PATH, rsync_opts, shared_filter);
 	case 4:
-		return run_rsync_copy(false, "saves", saves_path(), rsync_opts, extra);
+		return run_rsync_copy(false, "saves", SAVES_PATH, rsync_opts, extra);
 	case SYNC_PHASE_BIOS_PUSH:
 		return run_rsync_copy(true, "bios", BIOS_PATH, rsync_opts, extra);
 	case SYNC_PHASE_BIOS_PULL:
@@ -1282,7 +1269,7 @@ static void* sync_thread_func(void* arg) {
 	(void)arg;
 
 	mkdir_p(SHARED_DATA_PATH);
-	mkdir_p(saves_path());
+	mkdir_p(SAVES_PATH);
 	// Before the daemon starts too: a module whose folder is missing fails
 	// the peer's phase (rsync exit 5, "chdir failed").
 	mkdir_p(BIOS_PATH);
@@ -1358,7 +1345,6 @@ static void* sync_thread_func(void* arg) {
 			if (daemon_log) {
 				char logline[512];
 				while (sync_tail_line(logline, sizeof(logline), daemon_log) != NULL) {
-					// Strip trailing newline
 					int ll = strlen(logline);
 					if (ll > 0 && logline[ll - 1] == '\n')
 						logline[ll - 1] = '\0';
@@ -1675,14 +1661,12 @@ static void render_screen(void) {
 		int gap = SCALE1(PADDING * 2);
 		int pill_h = SCALE1(PILL_SIZE);
 
-		// Calculate total content height
 		int total_h = ll * 2	   // title (2 lines)
 					  + gap		   // gap
 					  + pill_h * 2 // the two link options
 					  + gap		   // gap
 					  + sl * 2;	   // instructions (2 lines)
 
-		// Center vertically on the full screen
 		int y = (screen->h - total_h) / 2;
 
 		GFX_blitText(font.large, roms_toggle ? "Sync saves, states and ROMs\nbetween two devices." : "Sync saves and states\nbetween two devices.",
@@ -1755,7 +1739,6 @@ static void render_screen(void) {
 		int top_y = menu_h + SCALE1(PADDING);
 		int bottom_y = screen->h - SCALE1(PILL_SIZE + PADDING);
 
-		// Show phase progress header at top
 		{
 			int total_phases = sync_phase_count(sync_roms);
 			const char* phase_labels[] = {
@@ -1807,7 +1790,6 @@ static void render_screen(void) {
 
 		render_log(top_y, bottom_y);
 
-		// Error message below log
 		GFX_blitText(font.large, sync_cancel ? "Sync cancelled. Press A to retry." : "Sync failed. Press A to retry.", 0, COLOR_WHITE, screen,
 					 &(SDL_Rect){UI_listTextX(), bottom_y + SCALE1(PADDING),
 								 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});

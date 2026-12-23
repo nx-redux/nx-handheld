@@ -387,9 +387,7 @@ void NET_sendDiscoveryBroadcast(int udp_fd, uint32_t magic, uint32_t protocol_ve
 	// limited broadcast 255.255.255.255 through the default route and fails
 	// the sendto with ENETUNREACH when there is none — which is exactly the
 	// hotspot host's state: WIFI_direct_startHotspot takes wlan0 down and
-	// re-adds 10.0.0.1/24, leaving only the connected route. Devices used to
-	// keep the limited broadcast, so a hotspot host never advertised at all
-	// and the joiner's title peek (wizard_net.c) heard silence. The directed
+	// re-adds 10.0.0.1/24, leaving only the connected route. The directed
 	// address rides the connected route and reaches the same peers over the
 	// right link. The limited broadcast stays as the fallback
 	// for an interface that has no address yet.
@@ -404,8 +402,8 @@ void NET_sendDiscoveryBroadcast(int udp_fd, uint32_t magic, uint32_t protocol_ve
 
 	if (sendto(udp_fd, &pkt, sizeof(pkt), 0,
 			   (struct sockaddr*)&bcast, sizeof(bcast)) < 0) {
-		// Once per process: a dead broadcast is otherwise invisible (the
-		// hotspot case above went unnoticed until a joiner missed its prompt).
+		// Once per process: a dead broadcast is otherwise invisible
+		// until a joiner misses its prompt.
 		static bool warned = false;
 		if (!warned) {
 			warned = true;

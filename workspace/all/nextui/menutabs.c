@@ -1,7 +1,5 @@
-// Main menu tabs: the current tab is the Directory at stack[0] (see
-// docs/superpowers/specs/2026-09-30-main-menu-tabs-design.md). The rules
-// live in menutabs_model.c; this file applies them to the stack and draws
-// the tab row.
+// Main menu tabs: the current tab is the Directory at stack[0]. The rules live
+// in menutabs_model.c; this file applies them to the stack and draws the tab row.
 
 #include "menutabs.h"
 
@@ -31,7 +29,7 @@ static int tab_count = 0;
 static MenuTabId current = MENU_TAB_HOME;
 static bool simple_mode = false;
 
-// Parked roots (T1-1, menutabs_model.h): L1/R1 parks the outgoing tab's stack[0] here and takes the incoming
+// Parked roots (menutabs_model.h): L1/R1 parks the outgoing tab's stack[0] here and takes the incoming
 // one's, so a tab switch costs no card I/O. Only tabs that are NOT current have a root here (the stack owns
 // stack[0]), so every existing free of stack[0] stays correct. A slot's hint keeps its selection after the root
 // is dropped. Dropped by MenuTabs_reload (the tabs in its plan's stale_tabs, and the tabs it hid) and
@@ -62,7 +60,7 @@ static bool settingsPakExists(void) {
 	return exists(path);
 }
 
-// What the visible tabs are computed from, kept between reloads (T2-11): a reload re-reads only the inputs its
+// What the visible tabs are computed from, kept between reloads: a reload re-reads only the inputs its
 // mask says may have changed (MenuTabs_reloadPlan), and recomputes the tabs from the rest as last read.
 static MenuTabInputs last_in;
 
@@ -74,8 +72,8 @@ static void refreshInputs(const MenuReloadPlan* plan) {
 		simple_mode = exists(SIMPLE_MODE_PATH);
 	if (plan->validate_pins && Shortcuts_getCount() > 0)
 		Shortcuts_validate();
-	// No tab lists recents any more, but this is what fills the Game
-	// Switcher's list (and applies a pending disc change).
+	// No tab lists recents: this fills the Game Switcher's list
+	// (and applies a pending disc change).
 	if (plan->load_recents)
 		Recents_load();
 	if (plan->check_all) {
@@ -584,8 +582,7 @@ static bool stripMatches(TTF_Font* f, int off, int cur, int w, int h) {
 }
 
 // The labels as one ARGB surface (band_w x bar_h), edge-faded on a side with more to scroll.
-static SDL_Surface* labelStrip(TTF_Font* f, const int* xs, int labels_w, int off, int cur, int band_w, int bar_h,
-							   int band_h) {
+static SDL_Surface* labelStrip(TTF_Font* f, const int* xs, int labels_w, int off, int cur, int band_w, int bar_h) {
 	if (stripMatches(f, off, cur, band_w, bar_h))
 		return strip.surf;
 	if (strip.surf)
@@ -602,7 +599,7 @@ static SDL_Surface* labelStrip(TTF_Font* f, const int* xs, int labels_w, int off
 		SDL_Surface* text = GFX_getCachedText(f, rowLabel(tabs[i]), i == cur ? UI_accent() : COLOR_WHITE);
 		if (!text)
 			continue;
-		SDL_Rect dst = {xs[i] - off, (band_h - text->h) / 2};
+		SDL_Rect dst = {xs[i] - off, (bar_h - text->h) / 2};
 		if (i == cur) {
 			// copied, not blended: blended onto the transparent white its anti-aliased edges would pale (labels never
 			// overlap, so the copy's clear pixels take nothing from a neighbour)
@@ -723,16 +720,15 @@ void MenuTabs_renderRow(SDL_Surface* screen, int ow) {
 	int cur_x = xs[cur], cur_w = ws[cur];
 
 	// The labels scroll inside the band, the current one kept 16 dp from its edges.
-	int band_x = left;
 	int off = MenuTabs_scrollOffset(labels_w, band_w, cur_x, cur_w, TAB_EDGE);
 
 	SDL_Rect prev_clip;
 	SDL_GetClipRect(screen, &prev_clip);
-	SDL_SetClipRect(screen, &(SDL_Rect){band_x, 0, band_w, bar_h});
+	SDL_SetClipRect(screen, &(SDL_Rect){left, 0, band_w, bar_h});
 
-	SDL_Surface* labels = labelStrip(f, xs, labels_w, off, cur, band_w, bar_h, bar_h);
+	SDL_Surface* labels = labelStrip(f, xs, labels_w, off, cur, band_w, bar_h);
 	if (labels)
-		SDL_BlitSurface(labels, NULL, screen, &(SDL_Rect){band_x, 0});
+		SDL_BlitSurface(labels, NULL, screen, &(SDL_Rect){left, 0});
 
 	SDL_SetClipRect(screen, &prev_clip);
 }

@@ -163,8 +163,8 @@ GameGridMove GameGrid_step(const GameGrid* g, int* index, HomeDir dir, GameGridE
 }
 
 bool GameGrid_nameShown(bool name, bool games_tab, bool place, bool console, bool time, bool ach) {
-	// the place and the console show only on the Games tab: elsewhere the top row names both
-	return name || (games_tab && (place || console)) || time || ach;
+	// the console shows only on the Games tab: elsewhere the top row names it
+	return name || place || (games_tab && console) || time || ach;
 }
 
 static const char* orNone(const char* s) {

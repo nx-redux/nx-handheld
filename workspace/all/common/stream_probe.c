@@ -27,7 +27,7 @@ bool Stream_probeReachable(const char* url) {
 	if (shellEscapeQuotes(esc, sizeof(esc), url) < 0)
 		return true;
 
-	// -k: firmware has no CA bundle; -L: follow redirects; -r 0-0: first byte only
+	// -k: only reachability matters here, not the certificate; -L: follow redirects; -r 0-0: first byte only
 	// (don't pull a whole live stream); -o /dev/null -w %{http_code}: print status.
 	char cmd[2400];
 	// `--` marks the end of options so a URL beginning with '-' can never be

@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// portability, deprecated
+// The theme colours as packed 0xRRGGBBAA, kept in step by CFG_setColor
 extern uint32_t THEME_COLOR1_255;
 extern uint32_t THEME_COLOR2_255;
 extern uint32_t THEME_COLOR3_255;
@@ -309,7 +309,7 @@ typedef struct
 #define CFG_DEFAULT_SHOWNETPLAYHINT true
 #define CFG_DEFAULT_SHOWMENUANIMATIONS true
 #define CFG_DEFAULT_SHOWMENUTRANSITIONS true
-#define CFG_DEFAULT_SHOWRECENTS false // unused since the tab set lost Recent; kept so the key round-trips
+#define CFG_DEFAULT_SHOWRECENTS false // unused; kept so the key round-trips
 #define CFG_DEFAULT_SHOWCOLLECTIONS true
 #define CFG_DEFAULT_SHOWEMULATORS true
 #define CFG_DEFAULT_SHOWFOLDERNAMESATROOT true
@@ -467,7 +467,7 @@ void CFG_setMenuAnimations(bool show);
 // Show/hide menu transitions between screens in main menu.
 bool CFG_getMenuTransitions(void);
 void CFG_setMenuTransitions(bool show);
-// Unused since the tab set lost Recent; kept so the key round-trips.
+// Unused; kept so the key round-trips.
 bool CFG_getShowRecents(void);
 void CFG_setShowRecents(bool show);
 // Show/hide tools folder in the main menu.
@@ -671,7 +671,7 @@ void CFG_setBluetoothDiagnostics(bool on);
 int CFG_getBluetoothSamplingrateLimit(void);
 void CFG_setBluetoothSamplingrateLimit(int value);
 // Sink sample-rate negotiation on/off (audiomon publishes /tmp/nx_audio_sink;
-// off = publish 48000 for every sink, i.e. pre-negotiation behavior)
+// off = publish 48000 for every sink)
 bool CFG_getAudioRateNegotiation(void);
 void CFG_setAudioRateNegotiation(bool on);
 // NTP on/off

@@ -195,7 +195,7 @@ void Core_applyCheats(struct Cheats* cheats) {
 	// Mirror RetroArch: hand the core only the enabled cheats, numbered with a
 	// running counter rather than their position in the .cht file. PCSX-ReARMed
 	// treats the index as a slot in its freshly cleared list and silently leaves
-	// a cheat disabled when the slots below it are empty (#116). Cores that ignore
+	// a cheat disabled when the slots below it are empty. Cores that ignore
 	// the enabled flag would activate anything they are given, so disabled
 	// cheats must not be sent at all. Entries without a code are skipped so a
 	// NULL is never passed to cores that dereference it unchecked.

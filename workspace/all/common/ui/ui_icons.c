@@ -6,7 +6,8 @@ static SDL_Surface* empty_icon = NULL;
 static SDL_Surface* empty_icon_inv = NULL;
 static bool empty_icon_loaded = false;
 
-SDL_Surface* UI_invertIconSurface(SDL_Surface* src) {
+// A color-inverted copy of an icon surface (black <-> white, alpha preserved)
+static SDL_Surface* invertIconSurface(SDL_Surface* src) {
 	if (!src)
 		return NULL;
 	SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(
@@ -51,7 +52,7 @@ void UI_loadIconPair(const char* path, SDL_Surface** original, SDL_Surface** inv
 			SDL_FreeSurface(*original);
 			*original = converted;
 		}
-		*inverted = UI_invertIconSurface(*original);
+		*inverted = invertIconSurface(*original);
 	} else {
 		*inverted = NULL;
 	}

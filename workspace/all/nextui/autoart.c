@@ -163,6 +163,7 @@ static bool ensureWorker(uint32_t now_ms) {
 		return true;
 	if (backoff_until && (int32_t)(now_ms - backoff_until) < 0)
 		return false;
+	backoff_until = now_ms + AUTOART_RETRY_BACKOFF_MS; // every failure below waits before the next try
 
 #ifndef NX_DESKTOP
 	char elf[MAX_PATH];
@@ -190,7 +191,6 @@ static bool ensureWorker(uint32_t now_ms) {
 		close(to_child[1]);
 		close(from_child[0]);
 		close(from_child[1]);
-		backoff_until = now_ms + AUTOART_RETRY_BACKOFF_MS;
 		return false;
 	}
 #else
@@ -231,6 +231,7 @@ static bool ensureWorker(uint32_t now_ms) {
 	worker_out_fd = from_child[0];
 	read_len = 0;
 	in_flight = false;
+	backoff_until = 0;
 	return true;
 }
 

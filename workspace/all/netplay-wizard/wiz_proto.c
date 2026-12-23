@@ -228,10 +228,10 @@ int wiz_parse_file(const char* line, char* name, size_t name_size) {
 //
 // It has to be this strict because these names are remote input on their way to
 // wiz_sync_pull() (wizard_sync.c), and this repo's idiom for driving an external tool
-// is system() — wizard_wifi.c does it eight times, and so does the hotspot ping
-// below. A name like `id`.bin or a;id.bin passes --fetch-files happily
-// (fnmatch("*.bin", "a;id.bin", 0) == 0 — the pattern list is NOT a defence),
-// and would be LAN-triggerable command execution the moment it reached a shell.
+// is system() (wizard_wifi.c, wizard_net.c's hotspot ping). A name like
+// `id`.bin or a;id.bin passes --fetch-files happily (fnmatch("*.bin",
+// "a;id.bin", 0) == 0 — the pattern list is NOT a defence), and would be
+// LAN-triggerable command execution the moment it reached a shell.
 //
 // THIS IS THE WIRE-LEVEL GUARANTEE, NOT THE ONLY ONE. wizard_sync.c must still
 // treat these names as data: posix_spawn/execv with no shell, or quoted. A whitelist
@@ -290,15 +290,6 @@ bool wiz_name_matches(const char* name, const char patterns[][64], int count) {
 		if (fnmatch(patterns[i], name, 0) == 0)
 			return true;
 	return false;
-}
-
-// Same-game test for the host list's ordering: the same normalized-name
-// equivalence the HELLO gate uses (escape-tolerant — normalization strips
-// \x1f). Only ordering rides on this: the broadcast field truncates titles
-// at 64 bytes while own_game is full-length, so an ultra-long title may sort
-// as "other game"; the HELLO gate compares full names and decides for real.
-bool wiz_game_matches_broadcast(const char* broadcast_game, const char* own_game) {
-	return wiz_names_equivalent(broadcast_game, own_game);
 }
 
 //////////////////////////////////

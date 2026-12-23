@@ -1,5 +1,5 @@
 // The info band on List screens (main-menu tabs and game lists): a fade that rises from the hint bar's top and one
-// right-aligned line of info segments ("Today - 1h 5m · 3 of 40 · Next: …"). No scroll arrows: the rows fade at an
+// left-aligned line of info segments ("Today - 1h 5m · 3 of 40 · Next: …"). No scroll arrows: the rows fade at an
 // edge with more past it (scroll_fade.h).
 // The band is fixed just above the hints on both (InfoBand_fixedLayout): it reaches into the bar's empty top, its fill
 // stopping at the bar.
@@ -165,9 +165,8 @@ int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* in, int n, int x, boo
 
 // Un-premultiply the block for its layer. The block is built on a black ground (clear (0,0,0,0), or the band's black
 // fill), so SDL's BLEND leaves every pixel's colour multiplied by its alpha (P = c × a); the layer then multiplies by
-// alpha again, and the text's soft edges came out near black (the fill rows included: a glyph edge on the fade's thin
-// top read 1/4 of its colour). Dividing the colour back out, on every row, gives the straight colour
-// the layer expects; the black fill and opaque pixels are unchanged.
+// alpha again, which would take the text's soft edges near black (on the fill rows too). Dividing the colour back out,
+// on every row, gives the straight colour the layer expects; the black fill and opaque pixels are unchanged.
 static void unpremultiply(SDL_Surface* s) {
 	if (!s || s->format->format != SDL_PIXELFORMAT_ARGB8888)
 		return;
@@ -341,7 +340,7 @@ void InfoBand_draw(int layer) {
 		// their textures made once per content
 		SDL_Texture* tex = PLAT_textureForSurface(parts[i]);
 		// the block copied onto the (cleared) layer, not blended: a blend leaves its colour times its alpha in the
-		// layer and the layer's own blend onto the screen multiplies it again (a 45% white showed as 20%). The
+		// layer and the layer's own blend onto the screen multiplies it again (a 45% white would show as 20%). The
 		// text strip blends over it (its glyphs' edges onto the block).
 		if (tex && i == 0)
 			SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);

@@ -12,7 +12,7 @@
 
 /**
  * Fetch URL content into memory buffer using wget.
- * Drop-in replacement for radio_net_fetch() for non-radio callers.
+ * The body is not NUL-terminated.
  *
  * @param url         The URL to fetch
  * @param buffer      Buffer to store response body
@@ -50,8 +50,7 @@ int wget_fetch_headers_noredirect(const char* url, char* buffer, int buffer_size
 
 /**
  * Download URL to file with progress reporting and cancellation.
- * Drop-in replacement for http_download_file() using wget.
- * Supports resume via -c flag. Partial files are kept on failure for resume.
+ * Every call downloads from the start; a partial file is left on failure, removed on cancel.
  *
  * @param url           The URL to download
  * @param filepath      Local path to save the file

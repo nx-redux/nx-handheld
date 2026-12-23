@@ -59,7 +59,7 @@ SDL_Surface* MenuArt_load(const char* file, int box_w, int box_h) {
 	if (!raw)
 		return NULL;
 	SDL_Surface* src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
-	GFX_freeSurfaceAndTexture(raw);
+	SDL_FreeSurface(raw);
 	if (!src)
 		return NULL;
 
@@ -78,7 +78,7 @@ SDL_Surface* MenuArt_load(const char* file, int box_w, int box_h) {
 	int w = (int)(src->w * scale);
 	int h = (int)(src->h * scale);
 	if (w < 1 || h < 1) {
-		GFX_freeSurfaceAndTexture(src);
+		SDL_FreeSurface(src);
 		return NULL;
 	}
 
@@ -91,7 +91,7 @@ SDL_Surface* MenuArt_load(const char* file, int box_w, int box_h) {
 		}
 		SDL_SetSurfaceBlendMode(out, SDL_BLENDMODE_BLEND);
 	}
-	GFX_freeSurfaceAndTexture(src);
+	SDL_FreeSurface(src);
 	return out;
 }
 

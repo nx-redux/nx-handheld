@@ -42,7 +42,6 @@ static uint32_t year_selected;
 static int32_t hour_selected;
 static int32_t minute_selected;
 static int32_t seconds_selected;
-static int32_t am_selected;
 
 // ============================================
 // Rendering helpers
@@ -137,7 +136,6 @@ static void clock_validate(bool wrap_day) {
 // ============================================
 
 void clock_adjustment_run(SDL_Surface* screen) {
-	// Build digit sprite sheet
 	clock_digits = SDL_CreateRGBSurfaceWithFormat(SDL_SWSURFACE, SCALE1(120), SCALE1(16), 32, screen->format->format);
 	SDL_FillRect(clock_digits, NULL, RGB_BLACK);
 
@@ -148,7 +146,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 	while ((c = chars[i])) {
 		digit = GFX_renderText(font.large, c, COLOR_WHITE);
 		if (digit) {
-			int y = i == CHAR_COLON ? (int)(-1.5f * FIXED_SCALE) : 0; // truncated toward zero, as the Brick has always drawn it
+			int y = i == CHAR_COLON ? (int)(-1.5f * FIXED_SCALE) : 0; // truncated toward zero
 			SDL_BlitSurface(digit, NULL, clock_digits, &(SDL_Rect){(i * SCALE1(DIGIT_WIDTH)) + (SCALE1(DIGIT_WIDTH) - digit->w) / 2, y + (SCALE1(DIGIT_HEIGHT) - digit->h) / 2});
 			SDL_FreeSurface(digit);
 		}
@@ -169,7 +167,6 @@ void clock_adjustment_run(SDL_Surface* screen) {
 	hour_selected = tm.tm_hour;
 	minute_selected = tm.tm_min;
 	seconds_selected = tm.tm_sec;
-	am_selected = tm.tm_hour < 12;
 
 	int option_count = (show_24hour ? CURSOR_SECOND : CURSOR_AMPM) + 1;
 
@@ -288,7 +285,6 @@ void clock_adjustment_run(SDL_Surface* screen) {
 			x = clock_blitNumber(screen, day_selected, x, y);
 			x += SCALE1(10); // space
 
-			am_selected = hour_selected < 12;
 			if (show_24hour) {
 				x = clock_blitNumber(screen, hour_selected, x, y);
 			} else {
@@ -307,7 +303,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 			int ampm_w = 0;
 			if (!show_24hour) {
 				x += SCALE1(10); // space
-				SDL_Surface* text = GFX_renderText(font.large, am_selected ? "AM" : "PM", COLOR_WHITE);
+				SDL_Surface* text = GFX_renderText(font.large, hour_selected < 12 ? "AM" : "PM", COLOR_WHITE);
 				if (text) {
 					ampm_w = text->w + SCALE1(2);
 					SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){x, y - SCALE1(3)});

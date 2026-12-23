@@ -51,7 +51,7 @@ static SettingsPage* bt_page_ref = NULL;
 
 typedef struct {
 	SettingsPage page;
-	SettingItem items[4];
+	SettingItem items[2]; // the most: Connect or Disconnect, then Unpair
 	BtDeviceInfo dev_info;
 } BtDeviceOptions;
 
@@ -66,11 +66,8 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 // BT toggle (blocking with overlay)
 // ============================================
 
-// File-scope context: the worker is detached and can outlive bt_set_toggle()
-// (the user may press B to stop waiting before BT_enable returns). Keeping the
-// context in static storage — never on the caller's stack — means the thread's
-// final writes land in valid memory, and the busy flag stops a second toggle
-// from racing the first over the same context.
+// Static, not on the caller's stack: the detached worker still writes done/busy
+// when B ended the wait. busy refuses a second toggle until then.
 static struct {
 	int val;
 	volatile int done;
@@ -101,9 +98,6 @@ static void bt_set_toggle(int val) {
 	const char* title = val ? "Enabling Bluetooth..." : "Disabling Bluetooth...";
 	settings_run_async(page->screen, title, bt_toggle_thread, NULL,
 					   &bt_toggle_ctx.done, &bt_toggle_ctx.busy);
-
-	// Re-sync with actual hardware state
-	settings_item_sync(&page->items[BT_IDX_TOGGLE]);
 }
 
 static int bt_get_diag(void) {
@@ -127,10 +121,7 @@ typedef struct {
 	volatile int busy;
 } BtActionCtx;
 
-// Static, not stack-allocated: bt_run_action may return (user presses B) while
-// the blocking BT op is still running in the detached worker, so the context it
-// writes on completion must remain valid. The busy flag rejects a second action
-// until the first worker has finished with the shared context.
+// Static for the same reason as bt_toggle_ctx
 static BtActionCtx bt_action_ctx;
 
 static void* bt_action_thread(void* arg) {
@@ -201,43 +192,13 @@ static void build_bt_device_options(BtDeviceOptions* opts, BtDeviceInfo* info) {
 	int idx = 0;
 
 	if (info->paired) {
-		if (info->connected) {
-			opts->items[idx] = (SettingItem){
-				.name = "Disconnect",
-				.desc = "",
-				.type = ITEM_BUTTON,
-				.visible = 1,
-				.on_press = bt_action_disconnect,
-			};
-			idx++;
-		} else {
-			opts->items[idx] = (SettingItem){
-				.name = "Connect",
-				.desc = "",
-				.type = ITEM_BUTTON,
-				.visible = 1,
-				.on_press = bt_action_connect,
-			};
-			idx++;
-		}
-
-		opts->items[idx] = (SettingItem){
-			.name = "Unpair",
-			.desc = "Forget this device; pair it again to use it.",
-			.type = ITEM_BUTTON,
-			.visible = 1,
-			.on_press = bt_action_unpair,
-		};
-		idx++;
+		opts->items[idx++] = info->connected
+								 ? (SettingItem)ITEM_BUTTON_INIT("Disconnect", "", bt_action_disconnect)
+								 : (SettingItem)ITEM_BUTTON_INIT("Connect", "", bt_action_connect);
+		opts->items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
+			"Unpair", "Forget this device; pair it again to use it.", bt_action_unpair);
 	} else {
-		opts->items[idx] = (SettingItem){
-			.name = "Pair",
-			.desc = "",
-			.type = ITEM_BUTTON,
-			.visible = 1,
-			.on_press = bt_action_pair,
-		};
-		idx++;
+		opts->items[idx++] = (SettingItem)ITEM_BUTTON_INIT("Pair", "", bt_action_pair);
 	}
 
 	opts->page.item_count = idx;
@@ -247,9 +208,7 @@ static void build_bt_device_options(BtDeviceOptions* opts, BtDeviceInfo* info) {
 // Device list item: open options on A press
 // ============================================
 
-#define MAX_BT_OPTIONS 32
-static BtDeviceOptions bt_options_pool[MAX_BT_OPTIONS];
-static int bt_options_used = 0;
+static BtDeviceOptions bt_options; // of the device opened last
 
 static void bt_device_press(void) {
 	SettingsPage* page = settings_menu_current();
@@ -271,13 +230,9 @@ static void bt_device_press(void) {
 	if (!have_info)
 		return;
 
-	if (bt_options_used >= MAX_BT_OPTIONS)
-		bt_options_used = 0;
-	BtDeviceOptions* opts = &bt_options_pool[bt_options_used++];
-	active_bt_options = opts;
-
-	build_bt_device_options(opts, &info);
-	settings_menu_push(&opts->page);
+	active_bt_options = &bt_options;
+	build_bt_device_options(&bt_options, &info);
+	settings_menu_push(&bt_options.page);
 }
 
 // ============================================
@@ -293,7 +248,6 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 	TTF_Font* f = font.small;
 	SDL_Color text_color = UI_getListTextColor(0); // the list text on the plate too
 
-	// Status label
 	const char* status = info->connected ? "Connected"
 						 : info->paired	 ? "Paired"
 										 : "Available";
@@ -305,9 +259,8 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 	int right_x = x + w - NX_DP(SETTINGS_ROW_INSET_DP);
 
 	// Status label (right-aligned, like cycle values)
-	SDL_Color status_color = UI_getListTextColor(0);
 	int val_text_y = y + (h - TTF_FontHeight(font.tiny)) / 2;
-	SDL_Surface* val_surf = GFX_renderText(font.tiny, status, status_color);
+	SDL_Surface* val_surf = GFX_renderText(font.tiny, status, text_color);
 	if (val_surf) {
 		right_x -= val_surf->w;
 		SDL_BlitSurface(val_surf, NULL, screen, &(SDL_Rect){right_x, val_text_y, 0, 0});
@@ -315,7 +268,6 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 		right_x -= SCALE1(4);
 	}
 
-	// Connected checkmark
 	if (info->connected) {
 		SDL_Rect icon_rect;
 		GFX_assetRect(ASSET_CHECKCIRCLE, &icon_rect);
@@ -336,7 +288,6 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 		right_x -= SCALE1(4);
 	}
 
-	// Device name text
 	int text_x = x + NX_DP(SETTINGS_ROW_INSET_DP);
 	int text_y = y + (h - TTF_FontHeight(f)) / 2;
 	char truncated[256];
@@ -360,7 +311,6 @@ static void bt_sleep(int seconds) {
 }
 
 static BtDeviceInfo device_info_pool[BT_MAX_ITEMS];
-static int device_info_count = 0;
 
 // Scans until the visit ends
 static void bt_scan_visit(SettingsPage* page, int visit) {
@@ -371,9 +321,7 @@ static void bt_scan_visit(SettingsPage* page, int visit) {
 		if (!BT_enabled()) {
 			// BT disabled - clear dynamic items
 			pthread_rwlock_wrlock(&page->lock);
-			if (page->dynamic_start >= 0)
-				page->item_count = page->dynamic_start;
-			device_info_count = 0;
+			page->item_count = page->dynamic_start;
 			page->needs_layout = 1;
 			pthread_rwlock_unlock(&page->lock);
 			discovery_started = 0;
@@ -401,27 +349,20 @@ static void bt_scan_visit(SettingsPage* page, int visit) {
 			continue;
 		}
 
-		// Save selected addr for restoration
+		// Rebuild dynamic items, the selection kept on its device
+		pthread_rwlock_wrlock(&page->lock);
+
 		char selected_addr[18] = "";
-		pthread_rwlock_rdlock(&page->lock);
-		if (page->selected >= page->dynamic_start && page->dynamic_start >= 0) {
+		if (page->selected >= page->dynamic_start) {
 			SettingItem* sel = settings_page_visible_item(page, page->selected);
 			if (sel && sel->user_data) {
 				BtDeviceInfo* info = (BtDeviceInfo*)sel->user_data;
 				strncpy(selected_addr, info->addr, sizeof(selected_addr) - 1);
 			}
 		}
-		pthread_rwlock_unlock(&page->lock);
 
-		// Rebuild dynamic items
-		pthread_rwlock_wrlock(&page->lock);
-
-		int dyn_start = page->dynamic_start;
-		if (dyn_start < 0)
-			dyn_start = BT_STATIC_COUNT;
-
-		device_info_count = 0;
-		int item_idx = dyn_start;
+		int device_info_count = 0;
+		int item_idx = page->dynamic_start;
 
 		// Paired devices first
 		for (int i = 0; i < paired_count && item_idx < page->max_items && device_info_count < BT_MAX_ITEMS; i++) {
@@ -479,9 +420,8 @@ static void bt_scan_visit(SettingsPage* page, int visit) {
 
 		page->item_count = item_idx;
 
-		// Restore selection by addr
 		if (selected_addr[0]) {
-			for (int i = dyn_start; i < item_idx; i++) {
+			for (int i = page->dynamic_start; i < item_idx; i++) {
 				BtDeviceInfo* dinfo = (BtDeviceInfo*)page->items[i].user_data;
 				if (dinfo && strcmp(dinfo->addr, selected_addr) == 0) {
 					page->selected = settings_page_actual_to_visible(page, i);
@@ -540,7 +480,6 @@ static void bt_close_visit(void) {
 static void bt_on_show(SettingsPage* page) {
 	BT_init();
 
-	// Sync static items
 	settings_item_sync(&page->items[BT_IDX_TOGGLE]);
 	settings_item_sync(&page->items[BT_IDX_DIAG]);
 
@@ -556,7 +495,6 @@ static void bt_on_hide(SettingsPage* page) {
 }
 
 static void bt_on_tick(SettingsPage* page) {
-	// Process pending layout changes from scanner thread
 	if (page->needs_layout) {
 		page->needs_layout = 0;
 		int vis = settings_page_visible_count(page);
@@ -565,7 +503,7 @@ static void bt_on_tick(SettingsPage* page) {
 	}
 
 	// Show scanning hint when BT is on but no devices listed yet
-	if (BT_enabled() && page->dynamic_start >= 0 && page->item_count <= page->dynamic_start) {
+	if (BT_enabled() && page->item_count <= page->dynamic_start) {
 		page->status_msg = "Scanning for devices...";
 	} else {
 		page->status_msg = NULL;
@@ -592,7 +530,6 @@ SettingsPage* bt_page_create(void) {
 
 	settings_page_init_lock(page);
 
-	// BT toggle
 	page->items[BT_IDX_TOGGLE] = (SettingItem){
 		.name = "Bluetooth",
 		.desc = "",
@@ -604,7 +541,6 @@ SettingsPage* bt_page_create(void) {
 		.set_value = bt_set_toggle,
 	};
 
-	// BT diagnostics
 	page->items[BT_IDX_DIAG] = (SettingItem){
 		.name = "Bluetooth diagnostics",
 		.desc = "Log Bluetooth activity for troubleshooting.",

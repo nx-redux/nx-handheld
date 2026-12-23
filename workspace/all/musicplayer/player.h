@@ -20,18 +20,7 @@ typedef struct {
 	char artist[256];
 	char album[256];
 	int duration_ms; // Total duration in milliseconds
-	int sample_rate;
-	int channels;
-	int bitrate;
 } TrackInfo;
-
-// Waveform overview data
-#define WAVEFORM_BARS 128 // Number of bars in waveform display
-typedef struct {
-	float bars[WAVEFORM_BARS]; // Amplitude values 0.0-1.0 for each bar
-	int bar_count;
-	bool valid;
-} WaveformData;
 
 // Coherent copied state for clients that may outlive the Music Player UI.
 // The snapshot contains no pointers into the decoder or SDL state.

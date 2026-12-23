@@ -4,8 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// Collection rename rules (docs/superpowers/specs/2026-10-01-menu-sp7-page-titles-design.md, "Collections"). Names are
-// the file stem: Collections/<name>.txt. Pure: no file system.
+// Collection rename rules. Names are the file stem: Collections/<name>.txt. Pure: no file system.
 typedef enum {
 	COLLNAME_OK = 0,
 	COLLNAME_SAME,		// exactly the current name: nothing to do

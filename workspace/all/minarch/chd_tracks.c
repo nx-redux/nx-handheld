@@ -155,21 +155,19 @@ int ChdTrack_find(const chd_track_info_t* tracks, int num_tracks, uint32_t track
  *****************************************************************************/
 
 int ChdTrack_parseMetadata(const char* metadata, int is_gdrom, chd_track_info_t* out, int* cumulative_frames) {
-	int track_num, frames, pad = 0, pregap = 0, postgap = 0;
+	int track_num, frames, pad = 0, pregap = 0;
 	char type_str[32] = {0};
 	char subtype_str[32] = {0};
-	char pgtype_str[32] = {0};
-	char pgsub_str[32] = {0};
 
 	int parsed;
 	if (is_gdrom) {
 		// "TRACK:%d TYPE:%s SUBTYPE:%s FRAMES:%d PAD:%d PREGAP:%d PGTYPE:%s PGSUB:%s POSTGAP:%d"
-		parsed = sscanf(metadata, "TRACK:%d TYPE:%31s SUBTYPE:%31s FRAMES:%d PAD:%d PREGAP:%d PGTYPE:%31s PGSUB:%31s POSTGAP:%d",
-						&track_num, type_str, subtype_str, &frames, &pad, &pregap, pgtype_str, pgsub_str, &postgap);
+		parsed = sscanf(metadata, "TRACK:%d TYPE:%31s SUBTYPE:%31s FRAMES:%d PAD:%d PREGAP:%d",
+						&track_num, type_str, subtype_str, &frames, &pad, &pregap);
 	} else {
 		// Full format 2: "TRACK:%d TYPE:%s SUBTYPE:%s FRAMES:%d PREGAP:%d PGTYPE:%s PGSUB:%s POSTGAP:%d"
-		parsed = sscanf(metadata, "TRACK:%d TYPE:%31s SUBTYPE:%31s FRAMES:%d PREGAP:%d PGTYPE:%31s PGSUB:%31s POSTGAP:%d",
-						&track_num, type_str, subtype_str, &frames, &pregap, pgtype_str, pgsub_str, &postgap);
+		parsed = sscanf(metadata, "TRACK:%d TYPE:%31s SUBTYPE:%31s FRAMES:%d PREGAP:%d",
+						&track_num, type_str, subtype_str, &frames, &pregap);
 	}
 
 	if (parsed < 4) {
@@ -185,7 +183,6 @@ int ChdTrack_parseMetadata(const char* metadata, int is_gdrom, chd_track_info_t*
 	out->type = ChdTrack_parseType(type_str);
 	out->frames = frames;
 	out->pregap_frames = pregap;
-	out->postgap_frames = postgap;
 	out->is_gdrom = is_gdrom;
 
 	// CHD format: 'frames' is the actual data frames, NOT including pregap.

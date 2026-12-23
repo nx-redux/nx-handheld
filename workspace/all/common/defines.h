@@ -62,10 +62,6 @@
 // Launch; the next nextui start consumes it (pendingLaunch) and launches that ROM as an A press would.
 #define PENDING_LAUNCH_PATH "/tmp/nextui_launch"
 #define NOUI_PATH "/tmp/noui"
-// Persisted (not /tmp) so a cold boot renders the menu without rescanning
-// Roms; content.c revalidates against source mtimes before trusting them.
-// Per-platform because the console list depends on which emu paks this
-// platform ships (hasRoms → hasEmu).
 // Owned by the OSD LED toggle (osd/widgets/toggle_led/set.sh): while this file
 // exists, LEDS_setProfile forces LIGHT_PROFILE_OFF so app startup and profile
 // changes (charging, sleep, ambient) don't relight LEDs the user switched off.
@@ -142,9 +138,9 @@ enum {
 #define STR_HELPER(x) #x
 #define STR(x) STR_HELPER(x)
 
-#define MAX(a, b) (a) > (b) ? (a) : (b)
-#define MIN(a, b) (a) < (b) ? (a) : (b)
-#define CEIL_DIV(a, b) ((a) + (b) - 1) / (b)
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define CEIL_DIV(a, b) (((a) + (b) - 1) / (b))
 
 // One UI scale per device (ui_scale.h), fractional on the Brick Pro and the 720p panels: each size rounds to whole
 // pixels on its own, so two summed SCALE1s can sit 1 px off one SCALE1 of the sum.
@@ -163,7 +159,7 @@ enum {
 #define NX_DPF(x) ((int)((x) * FIXED_SCALE * 30.0f / 42.0f + 0.5f))
 // mobile sp -> text pixels (14 sp body text is the 12-unit text size)
 #define NX_SP(x) ((int)((x) * FIXED_SCALE * 12.0f / 14.0f + 0.5f))
-#define NX_RICH_LIST_GAP_DP 14 // a rich list's thumbnail to its text (LIST-LAYOUT §10.2)
+#define NX_RICH_LIST_GAP_DP 14 // a rich list's thumbnail to its text
 // The main menu's side margin (nx_edge.h NX_EDGE_DP, 20 dp): the tab row, Home, the Grid, the Carousel captions,
 // Minimal's names, and game-list page titles (a List's rows, title, hints and tab labels start at UI_listTextX, the
 // same margin).
@@ -192,7 +188,6 @@ enum {
 #define HAS_POWEROFF_BUTTON (BUTTON_POWEROFF != BUTTON_NA)
 #define HAS_MENU_BUTTON (BUTTON_MENU != BUTTON_NA || CODE_MENU != CODE_NA || JOY_MENU != JOY_NA)
 #define HAS_HOME_BUTTON (BUTTON_HOME != BUTTON_NA || CODE_HOME != CODE_NA || JOY_HOME != JOY_NA)
-#define HAS_SKINNY_SCREEN (FIXED_WIDTH < 320)
 
 ///////////////////////////////
 
@@ -281,7 +276,6 @@ enum {
 #endif
 
 #ifndef BTN_A // prevent collisions with input.h in keymon
-// TODO: doesn't this belong in api.h? it's meaningless without PAD_*
 enum {
 	BTN_ID_NONE = -1,
 	BTN_ID_DPAD_UP,

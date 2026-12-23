@@ -14,12 +14,11 @@
 // rebuild; then that block drawn onto `layer`.
 unsigned InfoBand_prepare(const InfoBandLayout* layout, const InfoSeg* segs, int nsegs);
 void InfoBand_draw(int layer);
-// The segment painter (the band, the Game Switcher, Home): one line of segments in `font` (font.small on List
-// screens, 14 sp; Home's tiles use 11 sp) with the dark shadow, separators and the trophy (12 dp at font.small,
-// scaled with the line height otherwise), fitted to max_w (the last segment is cut, then dropped). Its right edge
-// at x (align_right) or its left edge at x; y is the top of a TTF_FontHeight(font) line. Returns the drawn width
-// (0 = nothing). shared: the texts come from the shared text cache, for a line drawn again every frame; off for one the
-// caller bakes into a surface of its own.
+// The segment painter (the band, the Game Switcher): one line of segments in `font` (font.small, 14 sp) with the dark
+// shadow, separators and the trophy (12 dp at font.small, scaled with the line height otherwise), fitted to max_w (the
+// last segment is cut, then dropped). Its right edge at x (align_right) or its left edge at x; y is the top of a
+// TTF_FontHeight(font) line. Returns the drawn width (0 = nothing). shared: the texts come from the shared text cache,
+// for a line drawn again every frame; off for one the caller bakes into a surface of its own.
 int InfoBand_drawSegments(SDL_Surface* dst, const InfoSeg* segs, int n, int x, bool align_right, int y, int max_w,
 						  TTF_Font* font, bool shared);
 // A rendered text surface with its dark shadow, the glyphs rendered once for both: s blitted black at shadow_a

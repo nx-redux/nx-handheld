@@ -5,6 +5,15 @@
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
+// the callers' buffers hold every table
+_Static_assert(COUNT(home_style_values) <= LP_MAX_CELLS && COUNT(game_list_style_values) <= LP_MAX_CELLS &&
+				   COUNT(menu_style_values) <= LP_MAX_CELLS,
+			   "LP_MAX_CELLS");
+_Static_assert(COUNT(orient3_values) <= LP_MAX_VALUES && COUNT(orient_values) <= LP_MAX_VALUES &&
+				   COUNT(list_art_values) <= LP_MAX_VALUES && COUNT(car_art_values) <= LP_MAX_VALUES &&
+				   COUNT(backdrop_values) <= LP_MAX_VALUES && COUNT(home_art_values) <= LP_MAX_VALUES,
+			   "LP_MAX_VALUES");
+
 static int copyOut(const int* v, const char* const* l, int n, int* values_out, const char** labels_out) {
 	for (int i = 0; i < n; i++) {
 		if (values_out)
@@ -29,6 +38,7 @@ int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** lab
 			return copyOut(orient3_values, orient3_labels, COUNT(orient3_values), values_out, labels_out);
 		return copyOut(orient_values, orient_labels, COUNT(orient_values), values_out, labels_out);
 	case LP_ROW_LIST_ART:
+	case LP_ROW_HOME_LIST_ART:
 		return copyOut(list_art_values, list_art_labels, COUNT(list_art_values), values_out, labels_out);
 	case LP_ROW_CAR_ART:
 	case LP_ROW_HOME_CAR_ART:
@@ -39,8 +49,6 @@ int LayoutPanel_values(LPPage page, LPRow row, int* values_out, const char** lab
 	case LP_ROW_HOME_ART:
 	case LP_ROW_GRID_ART:
 		return copyOut(home_art_values, home_art_labels, COUNT(home_art_values), values_out, labels_out);
-	case LP_ROW_HOME_LIST_ART:
-		return copyOut(list_art_values, list_art_labels, COUNT(list_art_values), values_out, labels_out);
 	}
 	return 0;
 }
@@ -109,6 +117,7 @@ const char* LayoutPanel_rowLabel(LPRow row) {
 	case LP_ROW_ORIENT:
 		return "Orientation";
 	case LP_ROW_LIST_ART:
+	case LP_ROW_HOME_LIST_ART:
 		return "List art";
 	case LP_ROW_CAR_ART:
 	case LP_ROW_HOME_CAR_ART:
@@ -118,8 +127,6 @@ const char* LayoutPanel_rowLabel(LPRow row) {
 	case LP_ROW_BACKDROP:
 	case LP_ROW_HOME_BACKDROP:
 		return "Backdrop";
-	case LP_ROW_HOME_LIST_ART:
-		return "List art";
 	}
 	return "";
 }

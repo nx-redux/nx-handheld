@@ -76,10 +76,10 @@ static enum AudiomonRoute current_route = ROUTED_DEFAULT;
 // the amp to settle -> DAC_RESTORE (write the saved volume back in one step). On
 // power-down the amp is forced off (node 1) and the DAC restored (both silent).
 // At user volume 0 the amp is left muted (kills the idle hiss). Every poll we
-// also re-assert the node against stray writers (old binaries calling
-// PLAT_overrideMute, kernel resume re-init), rewriting only on mismatch.
-// libmsettings SetRawVolume no longer touches the node (it drives "DAC Volume"
-// only) and PLAT_overrideMute is a no-op on this platform, so audiomon owns it.
+// also re-assert the node against stray writers (kernel resume re-init),
+// rewriting only on mismatch. libmsettings SetRawVolume leaves the node alone
+// (it drives "DAC Volume" only) and PLAT_overrideMute is a no-op on this
+// platform, so audiomon owns it.
 //
 // PM State lives in the codec's DAPM widget dump (cheap to read).
 static const char* SPK_PM_PATH =

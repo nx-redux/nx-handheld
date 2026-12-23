@@ -12,11 +12,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-// Logging macros using NextUI's LOG_* infrastructure
 #define BADGE_LOG_DEBUG(fmt, ...) LOG_debug("[RA_BADGES] " fmt, ##__VA_ARGS__)
-#define BADGE_LOG_INFO(fmt, ...) LOG_info("[RA_BADGES] " fmt, ##__VA_ARGS__)
 #define BADGE_LOG_WARN(fmt, ...) LOG_warn("[RA_BADGES] " fmt, ##__VA_ARGS__)
-#define BADGE_LOG_ERROR(fmt, ...) LOG_error("[RA_BADGES] " fmt, ##__VA_ARGS__)
 
 /*****************************************************************************
  * Constants
@@ -26,8 +23,8 @@
 #define MAX_BADGE_NAME 32
 // Each achievement caches two variants (colored + locked), so this must be
 // 2x the largest achievement set we want to fully support. 2048 covers sets
-// up to 1024 achievements (e.g. Pokemon Unbound's 844); at 256 anything past
-// 128 achievements was silently dropped (upstream NextUI PR #689).
+// up to 1024 achievements (e.g. Pokemon Unbound's 844); badges past the limit
+// are dropped.
 #define MAX_CACHED_BADGES 2048
 #define MAX_CONCURRENT_DOWNLOADS 8
 // RA_Badges_quit waits this long for downloads in flight to call back
@@ -40,6 +37,14 @@
 /*****************************************************************************
  * Badge cache entry
  *****************************************************************************/
+
+typedef enum {
+	RA_BADGE_STATE_UNKNOWN,		// Badge not yet requested
+	RA_BADGE_STATE_DOWNLOADING, // Download in progress
+	RA_BADGE_STATE_CACHED,		// Downloaded and cached locally
+	RA_BADGE_STATE_FAILED,		// Download failed
+	RA_BADGE_STATE_QUEUED,		// Waiting in the download queue
+} RA_BadgeState;
 
 typedef struct {
 	uint32_t game_id;
@@ -74,7 +79,6 @@ static uint32_t badge_last_used[MAX_CACHED_BADGES];
 static uint32_t badge_use_clock = 0;
 static int badge_loaded_count = 0;
 static SDL_mutex* badge_mutex = NULL;
-static int pending_downloads = 0;
 static bool initialized = false;
 static uint32_t notification_start_time = 0;
 // RA_Badges_setRomPath(): the loaded rom, which picks the badge folder. Set
@@ -120,9 +124,15 @@ static DownloadQueueState download_queue = {0};
  * Internal helpers
  *****************************************************************************/
 
-// Find or create cache entry for a badge
+// The badge's file: <badge folder of badge_rom_path>/<game_id>/<badge_name>[_lock].png.
+// False (buffer empty) for game id 0 or an unusable name.
+static bool badge_cache_path(uint32_t game_id, const char* badge_name, bool locked, char* buffer,
+							 size_t buffer_size) {
+	return RA_BadgePath_file(RA_BADGE_CACHE_DIR, badge_rom_path, game_id, badge_name, locked, buffer,
+							 buffer_size);
+}
+
 static BadgeCacheEntry* find_or_create_entry(uint32_t game_id, const char* badge_name, bool locked) {
-	// Search existing entries
 	for (int i = 0; i < badge_cache_count; i++) {
 		if (badge_cache[i].locked == locked && badge_cache[i].game_id == game_id &&
 			strcmp(badge_cache[i].badge_name, badge_name) == 0) {
@@ -130,7 +140,6 @@ static BadgeCacheEntry* find_or_create_entry(uint32_t game_id, const char* badge
 		}
 	}
 
-	// Create new entry if space available
 	if (badge_cache_count >= MAX_CACHED_BADGES) {
 		BADGE_LOG_WARN("Cache full, cannot add badge %s\n", badge_name);
 		return NULL;
@@ -145,14 +154,6 @@ static BadgeCacheEntry* find_or_create_entry(uint32_t game_id, const char* badge
 	entry->state = RA_BADGE_STATE_UNKNOWN;
 
 	return entry;
-}
-
-// Create the fallback badge dir if it doesn't exist (game folders are made
-// per game, see RA_BadgePath_ensureDir)
-static void ensure_cache_dir(void) {
-	mkdir(RA_USER_DIR, 0755);
-	mkdir(RA_USER_DIR "/cache", 0755);
-	mkdir(RA_BADGE_CACHE_DIR, 0755);
 }
 
 // Load badge image from cache
@@ -170,7 +171,6 @@ static SDL_Surface* scale_surface(SDL_Surface* src, int target_size) {
 	if (!src)
 		return NULL;
 
-	// Calculate scale factor to fit in target_size x target_size
 	float scale_x = (float)target_size / src->w;
 	float scale_y = (float)target_size / src->h;
 	float scale = (scale_x < scale_y) ? scale_x : scale_y;
@@ -178,17 +178,14 @@ static SDL_Surface* scale_surface(SDL_Surface* src, int target_size) {
 	int new_w = (int)(src->w * scale);
 	int new_h = (int)(src->h * scale);
 
-	// Create scaled surface with alpha support
 	SDL_Surface* scaled = SDL_CreateRGBSurfaceWithFormat(
 		0, new_w, new_h, 32, SDL_PIXELFORMAT_RGBA32);
 	if (!scaled) {
 		return NULL;
 	}
 
-	// Clear to transparent
 	SDL_FillRect(scaled, NULL, 0);
 
-	// Use SDL_BlitScaled which handles pixel format conversion properly
 	// src stays cached and is drawn in the achievement list too
 	SDL_BlendMode blend = SDL_BLENDMODE_NONE;
 	SDL_GetSurfaceBlendMode(src, &blend);
@@ -263,8 +260,8 @@ static bool dequeue_and_start_download(void) {
 	// callbacks where a disk lookup would stall.
 	char url[512];
 	char cache_path[MAX_PATH];
-	RA_Badges_getUrl(item->badge_name, item->locked, url, sizeof(url));
-	if (!RA_Badges_getCachePath(item->game_id, item->badge_name, item->locked, cache_path, sizeof(cache_path)))
+	snprintf(url, sizeof(url), "%s%s%s.png", RA_BADGE_BASE_URL, item->badge_name, item->locked ? "_lock" : "");
+	if (!badge_cache_path(item->game_id, item->badge_name, item->locked, cache_path, sizeof(cache_path)))
 		return false;
 
 	// Start download
@@ -281,7 +278,6 @@ static bool dequeue_and_start_download(void) {
 
 	entry->state = RA_BADGE_STATE_DOWNLOADING;
 	download_queue.active++;
-	pending_downloads++;
 
 	HTTP_getAsync(url, badge_download_callback, ctx);
 	return true;
@@ -290,10 +286,7 @@ static bool dequeue_and_start_download(void) {
 // Process queued downloads up to the concurrency limit (must hold mutex)
 static void process_download_queue(void) {
 	while (download_queue.active < MAX_CONCURRENT_DOWNLOADS && download_queue.count > 0) {
-		if (!dequeue_and_start_download()) {
-			// Item was skipped (already cached), try next
-			continue;
-		}
+		dequeue_and_start_download(); // false: that item was dropped, go on with the next
 	}
 }
 
@@ -323,10 +316,6 @@ static void badge_download_callback(HTTP_Response* response, void* userdata) {
 	download_queue.active--;
 	if (download_queue.active < 0)
 		download_queue.active = 0;
-
-	pending_downloads--;
-	if (pending_downloads < 0)
-		pending_downloads = 0;
 
 	BadgeCacheEntry* entry = find_or_create_entry(ctx->game_id, ctx->badge_name, ctx->locked);
 	if (entry) {
@@ -368,14 +357,13 @@ static void start_download(uint32_t game_id, const char* badge_name, bool locked
 
 	// Check if already cached on disk
 	char cache_path[MAX_PATH];
-	if (!RA_Badges_getCachePath(game_id, badge_name, locked, cache_path, sizeof(cache_path)))
+	if (!badge_cache_path(game_id, badge_name, locked, cache_path, sizeof(cache_path)))
 		return;
 	if (RA_BadgePath_exists(cache_path)) {
 		entry->state = RA_BADGE_STATE_CACHED;
 		return;
 	}
 
-	// Queue the download - state will be set when download actually starts
 	queue_download(game_id, badge_name, locked);
 }
 
@@ -390,14 +378,11 @@ void RA_Badges_init(void) {
 	badge_mutex = SDL_CreateMutex();
 	badge_cache_count = 0;
 	badge_loaded_count = 0;
-	pending_downloads = 0;
 	download_queue.head = 0;
 	download_queue.tail = 0;
 	download_queue.count = 0;
 	download_queue.active = 0;
 	memset(badge_cache, 0, sizeof(badge_cache));
-
-	ensure_cache_dir();
 
 	initialized = true;
 }
@@ -598,7 +583,7 @@ void RA_Badges_update(void) {
 		notification_start_time = SDL_GetTicks();
 		progress_state = PROGRESS_SHOWN;
 	} else if (progress_state == PROGRESS_SHOWN) {
-		bool done = !prefetch_running && pending_downloads == 0 && download_queue.count == 0;
+		bool done = !prefetch_running && download_queue.active == 0 && download_queue.count == 0;
 		// Force hide after the timeout, even if downloads aren't complete
 		if (done || SDL_GetTicks() - notification_start_time >= NOTIFICATION_TIMEOUT_MS) {
 			Notification_hideProgressIndicator();
@@ -638,8 +623,7 @@ static void load_entry_surface(BadgeCacheEntry* entry) {
 		}
 	}
 	char cache_path[MAX_PATH];
-	if (!RA_Badges_getCachePath(entry->game_id, entry->badge_name, entry->locked, cache_path,
-								sizeof(cache_path)))
+	if (!badge_cache_path(entry->game_id, entry->badge_name, entry->locked, cache_path, sizeof(cache_path)))
 		return;
 	entry->surface = load_from_cache(cache_path);
 	if (entry->surface)
@@ -700,18 +684,4 @@ SDL_Surface* RA_Badges_get(uint32_t game_id, const char* badge_name, bool locked
 
 SDL_Surface* RA_Badges_getNotificationSize(uint32_t game_id, const char* badge_name, bool locked) {
 	return badge_lookup(game_id, badge_name, locked, true);
-}
-
-bool RA_Badges_getCachePath(uint32_t game_id, const char* badge_name, bool locked, char* buffer,
-							size_t buffer_size) {
-	return RA_BadgePath_file(RA_BADGE_CACHE_DIR, badge_rom_path, game_id, badge_name, locked, buffer,
-							 buffer_size);
-}
-
-void RA_Badges_getUrl(const char* badge_name, bool locked, char* buffer, size_t buffer_size) {
-	if (locked) {
-		snprintf(buffer, buffer_size, "%s%s_lock.png", RA_BADGE_BASE_URL, badge_name);
-	} else {
-		snprintf(buffer, buffer_size, "%s%s.png", RA_BADGE_BASE_URL, badge_name);
-	}
 }

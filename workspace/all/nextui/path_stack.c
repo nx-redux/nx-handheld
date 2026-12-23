@@ -14,15 +14,12 @@ bool PathStack_isDirectChild(const char* parent_path, const char* child_path, co
 	size_t parent_len = strlen(parent_path);
 	size_t child_len = strlen(child_path);
 
-	// Child must be longer than parent to be a subdirectory
 	if (child_len <= parent_len || strncmp(child_path, parent_path, parent_len) != 0)
 		return false;
 
-	// Next char after parent path must be '/'
 	if (child_path[parent_len] != '/')
 		return false;
 
-	// Walk through the child path after parent, skipping PLATFORM segments
 	const char* cursor = child_path + parent_len + 1; // skip the slash
 
 	int levels = 0;
@@ -35,7 +32,6 @@ bool PathStack_isDirectChild(const char* parent_path, const char* child_path, co
 		if (segment_len >= PATH_MAX)
 			return false;
 
-		// Count level only if it's not PLATFORM
 		if (!segmentIs(cursor, segment_len, platform) && !segmentIs(cursor, segment_len, "Roms"))
 			levels++;
 
@@ -65,7 +61,6 @@ int PathStack_walk(const char* base, const char* path, const char* platform, Pat
 		if (segment_len == 0 || segment_len >= PATH_MAX)
 			break;
 
-		// Append '/' if needed
 		if (temp_path[current_len - 1] != '/') {
 			if (current_len + 1 >= PATH_MAX)
 				break;
@@ -73,7 +68,6 @@ int PathStack_walk(const char* base, const char* path, const char* platform, Pat
 			temp_path[current_len] = '\0';
 		}
 
-		// Append segment
 		if (current_len + segment_len >= PATH_MAX)
 			break;
 		memcpy(temp_path + current_len, cursor, segment_len);

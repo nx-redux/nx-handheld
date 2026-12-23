@@ -60,8 +60,7 @@ static Recent* Recent_new(char* path, char* alias) {
 }
 static void Recent_free(Recent* self) {
 	free(self->path);
-	if (self->alias)
-		free(self->alias);
+	free(self->alias);
 	free(self);
 }
 
@@ -188,9 +187,9 @@ int Recents_load(void) {
 				changed = true;
 				continue;
 			}
-			// this logic replaces an existing disc from a multi-disc game with the last used
+			// one row per multi-disc game: its last used disc, listed first
 			char m3u_path[MAX_PATH];
-			if (_hasM3u && _hasM3u(sd_path, m3u_path)) { // TODO: this might tank launch speed
+			if (_hasM3u && _hasM3u(sd_path, m3u_path)) {
 				char parent_path[MAX_PATH];
 				strcpy(parent_path, path);
 				char* tmp = strrchr(parent_path, '/');
@@ -287,7 +286,7 @@ Entry* Recents_entryFromRecent(Recent* recent) {
 
 	char sd_path[MAX_PATH];
 	snprintf(sd_path, sizeof(sd_path), "%s%s", SDCARD_PATH, recent->path);
-	int type = suffixMatch(".pak", sd_path) ? ENTRY_PAK : ENTRY_ROM; // ???
+	int type = suffixMatch(".pak", sd_path) ? ENTRY_PAK : ENTRY_ROM;
 	return recent->alias ? Entry_newNamed(sd_path, type, recent->alias) : Entry_new(sd_path, type);
 }
 

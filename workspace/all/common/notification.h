@@ -41,7 +41,7 @@ typedef enum {
 typedef struct {
 	NotificationType type;
 	char message[NOTIFICATION_MAX_MESSAGE];
-	SDL_Surface* icon;	  // Optional, NULL for text-only (future use)
+	SDL_Surface* icon;	  // Optional, NULL for text-only
 	uint32_t start_time;  // SDL_GetTicks() of the first frame it was shown
 	uint32_t duration_ms; // How long to stay visible
 	bool shown;			  // false until the first Notification_update()
@@ -70,16 +70,10 @@ void Notification_push(NotificationType type, const char* message, SDL_Surface* 
 void Notification_update(uint32_t now);
 
 /**
- * Render all active notifications to a specific layer.
- * Use this for OpenGL/layer-based rendering during gameplay.
- * @param layer The layer number (1-5, 5 being topmost)
+ * Render all active notifications into the overlay the GL swap draws on top of the game.
+ * @param layer Ignored
  */
 void Notification_renderToLayer(int layer);
-
-/**
- * Check if there are any active notifications.
- * @return true if notifications are being displayed
- */
 
 /**
  * Clear all notifications immediately.
@@ -104,17 +98,6 @@ void Notification_quit(void);
  * @param type The indicator type (SYSTEM_INDICATOR_BRIGHTNESS, VOLUME, or COLORTEMP)
  */
 void Notification_showSystemIndicator(SystemIndicatorType type);
-
-/**
- * Check if a system indicator is currently being displayed.
- * @return true if a system indicator is active
- */
-
-/**
- * Get the width of the system indicator pill.
- * Useful for calculating positions of other elements.
- * @return The width in pixels, or 0 if no indicator is active
- */
 
 ///////////////////////////////
 // Achievement Progress Indicator
@@ -146,10 +129,5 @@ void Notification_hideProgressIndicator(void);
  * @param persistent true to keep visible until explicitly hidden
  */
 void Notification_setProgressIndicatorPersistent(bool persistent);
-
-/**
- * Check if a progress indicator is currently being displayed.
- * @return true if a progress indicator is active
- */
 
 #endif // __NOTIFICATION_H__

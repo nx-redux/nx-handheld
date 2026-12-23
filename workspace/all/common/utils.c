@@ -17,6 +17,7 @@
 #include <sys/wait.h>
 #include "defines.h"
 #include "utils.h"
+#include "str_trim.h"
 
 ///////////////////////////////////////
 
@@ -44,11 +45,8 @@ int suffixMatch(char* suf, const char* str) {
 }
 int exactMatch(const char* str1, const char* str2) {
 	if (!str1 || !str2)
-		return 0; // NULL isn't safe here
-	size_t len1 = strlen(str1);
-	if (len1 != strlen(str2))
 		return 0;
-	return (strncmp(str1, str2, len1) == 0);
+	return strcmp(str1, str2) == 0;
 }
 int containsString(char* haystack, char* needle) {
 	return strcasestr(haystack, needle) != NULL;
@@ -207,16 +205,15 @@ char* escapeSingleQuotes(char* str, size_t buf_size) {
 	return str;
 }
 
-// This one does not modify the input, cause we arent savages
+// A new string (caller frees); orig is not modified
 char* replaceString2(const char* orig, char* rep, char* with) {
 	const char* ins; // the next insert point
-	char* tmp;		 // varies
-	int len_rep;	 // length of rep (the string to remove)
-	int len_with;	 // length of with (the string to replace rep with)
-	int len_front;	 // distance between rep and end of last rep
-	int count;		 // number of replacements
+	char* tmp;
+	int len_rep;
+	int len_with;
+	int len_front; // distance between rep and end of last rep
+	int count;	   // number of replacements
 
-	// sanity checks and initialization
 	if (!orig || !rep)
 		return NULL;
 	len_rep = strlen(rep);
@@ -226,7 +223,6 @@ char* replaceString2(const char* orig, char* rep, char* with) {
 		with = "";
 	len_with = strlen(with);
 
-	// count the number of replacements needed
 	ins = orig;
 	for (count = 0; (tmp = strstr(ins, rep)); ++count)
 		ins = tmp + len_rep;
@@ -238,8 +234,7 @@ char* replaceString2(const char* orig, char* rep, char* with) {
 	if (!result)
 		return NULL;
 
-	// first time through the loop, all the variable are set correctly
-	// from here on,
+	// In the loop,
 	//    tmp points to the end of the result string
 	//    ins points to the next occurrence of rep in orig
 	//    orig points to the remainder of orig after "end of rep"
@@ -316,7 +311,7 @@ void removeParentheses(char* str_out, const char* str_in) {
 	bool inside = false;
 	char end_char;
 
-	// STR_MAX - 1: a name of STR_MAX+ chars with no brackets kept every byte and wrote the NUL past temp
+	// STR_MAX - 1: room for the NUL when a long name has no brackets
 	for (int i = 0; i < len && i < STR_MAX - 1; i++) {
 		if (!inside && (str_in[i] == '(' || str_in[i] == '[')) {
 			end_char = str_in[i] == '(' ? ')' : ']';
@@ -357,7 +352,7 @@ void format_time(char* buf, int seconds) {
 		sprintf(buf, "%02d:%02d", mins, secs);
 	}
 }
-int countChar(const char* str, char ch) {
+static int countChar(const char* str, char ch) {
 	size_t i;
 	int count = 0;
 	for (i = 0; i <= strlen(str); i++) {
@@ -382,19 +377,6 @@ char* removeExtension(const char* myStr) {
 const char* baseName(const char* filename) {
 	char* p = strrchr(filename, '/');
 	return p ? p + 1 : (char*)filename;
-}
-void folderPath(const char* path, char* result) {
-	char pathCopy[MAX_PATH];
-	strncpy(pathCopy, path, sizeof(pathCopy) - 1);
-	pathCopy[sizeof(pathCopy) - 1] = '\0';
-
-	char* lastSlash = strrchr(pathCopy, '/'); // Find the last slash
-	if (lastSlash != NULL) {
-		*lastSlash = '\0';		  // Cut off the filename
-		strcpy(result, pathCopy); // Copy the remaining path
-	} else {
-		strcpy(result, ""); // No folder found
-	}
 }
 void urlEncode(const char* src, char* dst, size_t dst_size) {
 	const char* hex = "0123456789ABCDEF";
@@ -530,7 +512,6 @@ void getDisplayName(const char* in_name, char* out_name) { // NOTE: out_name nee
 		if (tmp == out_name)
 			break;
 		tmp[0] = '\0';
-		tmp = out_name;
 	}
 
 	// make sure we haven't nuked the entire name
@@ -590,14 +571,9 @@ void normalizeNewline(char* line) {
 	}
 }
 void trimTrailingNewlines(char* line) {
-	int len = strlen(line);
-	while (len > 0 && line[len - 1] == '\n') {
-		line[len - 1] = '\0'; // trim newline
-		len -= 1;
-	}
+	strTrimRight(line, "\n");
 }
 void trimSortingMeta(char** str) { // eg. `001) `
-	// TODO: this code is suss
 	char* safe = *str;
 	while (isdigit(**str))
 		*str += 1; // ignore leading numbers
@@ -682,11 +658,7 @@ char* allocFile(char* path) { // caller must free!
 bool SimpleMode_readPin(char pin_out[5]) {
 	char buf[16] = {0};
 	getFile((char*)SIMPLE_MODE_PATH, buf, sizeof(buf));
-	int len = strlen(buf);
-	while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r' ||
-					   buf[len - 1] == ' ' || buf[len - 1] == '\t'))
-		buf[--len] = '\0';
-	if (len != 4)
+	if (strTrimRight(buf, "\r\n\t ") != 4)
 		return false;
 	for (int i = 0; i < 4; i++)
 		if (buf[i] < '0' || buf[i] > '9')
@@ -754,22 +726,9 @@ uint64_t getMicroseconds(void) {
 	return ret;
 }
 
-#define max(a, b)               \
-	({                          \
-		__typeof__(a) _a = (a); \
-		__typeof__(b) _b = (b); \
-		_a > _b ? _a : _b;      \
-	})
-
-#define min(a, b)               \
-	({                          \
-		__typeof__(a) _a = (a); \
-		__typeof__(b) _b = (b); \
-		_a < _b ? _a : _b;      \
-	})
-
 int clamp(int x, int lower, int upper) {
-	return min(upper, max(x, lower));
+	int low = x > lower ? x : lower;
+	return low < upper ? low : upper;
 }
 
 const char* json_extract_string(const char* json, const char* key, char* out, size_t out_size) {
@@ -896,14 +855,9 @@ static const char* artVariantFolder(int art_type) {
 	}
 }
 
-// A disc of a folder game (/Roms/PS/Game/Game.m3u, or the .cue or a disc beside
-// it) as Home's recents and pins store it: the game's art beside the folder,
-// where the scraper and the game list put it (/Roms/PS/.media/<variant>/Game.png;
-// NULL variant = the root picture). false when the ROM's folder is not a folder
-// game (no folder-named .m3u or .cue in it) or that art is missing; out untouched.
-static bool folderGameArtPath(const char* rom_path, const char* variant, char* out, size_t out_size) {
-	char dir[MAX_PATH];
-	snprintf(dir, sizeof(dir), "%s", rom_path);
+// The folder of a folder game (one with a folder-named .m3u or .cue in it) that rom_path, one of its files, is in.
+static bool folderGameDir(const char* rom_path, char* dir, size_t dir_size) {
+	snprintf(dir, dir_size, "%s", rom_path);
 	char* slash = strrchr(dir, '/');
 	if (!slash || slash == dir)
 		return false;
@@ -914,10 +868,20 @@ static bool folderGameArtPath(const char* rom_path, const char* variant, char* o
 	char game[MAX_PATH];
 	if (snprintf(game, sizeof(game), "%s/%s.m3u", dir, name + 1) >= (int)sizeof(game))
 		return false;
-	if (!exists(game)) {
-		if (snprintf(game, sizeof(game), "%s/%s.cue", dir, name + 1) >= (int)sizeof(game) || !exists(game))
-			return false;
-	}
+	if (exists(game))
+		return true;
+	return snprintf(game, sizeof(game), "%s/%s.cue", dir, name + 1) < (int)sizeof(game) && exists(game);
+}
+
+// A disc of a folder game (/Roms/PS/Game/Game.m3u, or the .cue or a disc beside
+// it) as Home's recents and pins store it: the game's art beside the folder,
+// where the scraper and the game list put it (/Roms/PS/.media/<variant>/Game.png;
+// NULL variant = the root picture). false when the ROM's folder is not a folder
+// game (no folder-named .m3u or .cue in it) or that art is missing; out untouched.
+static bool folderGameArtPath(const char* rom_path, const char* variant, char* out, size_t out_size) {
+	char dir[MAX_PATH];
+	if (!folderGameDir(rom_path, dir, sizeof(dir)))
+		return false;
 	char path[MAX_PATH];
 	ROM_mediaArtVariantPath(dir, variant, path, sizeof(path));
 	if (!ROM_artExists(path, sizeof(path)))
@@ -1079,22 +1043,7 @@ bool ROM_findInfoJson(const char* rom_path, char* out, size_t out_size) {
 		return true;
 	// Folder game's disc (.m3u/.cue/chd inside folder): check beside the folder
 	char dir[MAX_PATH];
-	snprintf(dir, sizeof(dir), "%s", rom_path);
-	char* slash = strrchr(dir, '/');
-	if (!slash || slash == dir)
-		return false;
-	*slash = '\0';
-	const char* name = strrchr(dir, '/');
-	if (!name)
-		return false;
-	char game[MAX_PATH];
-	if (snprintf(game, sizeof(game), "%s/%s.m3u", dir, name + 1) >= (int)sizeof(game))
-		return false;
-	if (!exists(game)) {
-		if (snprintf(game, sizeof(game), "%s/%s.cue", dir, name + 1) >= (int)sizeof(game) || !exists(game))
-			return false;
-	}
-	return mediaInfoPathFor(dir, out, out_size);
+	return folderGameDir(rom_path, dir, sizeof(dir)) && mediaInfoPathFor(dir, out, out_size);
 }
 
 bool ROM_hasRealArt(const char* rom_path) {

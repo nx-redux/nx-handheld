@@ -19,12 +19,10 @@ start_hci_attach() {
 
 	# After a suspend with a Bluetooth device connected, the aic8800 radio wakes
 	# in a low-power state and only answers HCI once it sees a rising edge on
-	# the BT wake line while it is powered. The old sequence raised the wake
-	# line first and power-cycled the radio afterwards (stop_bt leaves rfkill0
-	# off), so the edge landed on an unpowered radio and hciattach timed out:
-	# hci0 never came back and Bluetooth could not be turned on until reboot.
-	# Assert the wake line only after the radio is powered, and retry the whole
-	# reset+attach a few times as insurance.
+	# the BT wake line while it is powered (stop_bt leaves rfkill0 off). An
+	# edge on an unpowered radio makes hciattach time out, and hci0 stays gone
+	# until reboot. So assert the wake line only after the radio is powered,
+	# and retry the whole reset+attach a few times as insurance.
 	attach_tries=3
 	attempt=1
 	while [ $attempt -le $attach_tries ]; do
@@ -72,8 +70,8 @@ start_bt() {
 		sleep 0.5
 	done
 
-	# Only skip the attach when a controller is actually registered. The old
-	# [ -d /sys/class/bluetooth/hci0 ] test is unreliable: when hciattach dies
+	# Only skip the attach when a controller is actually registered.
+	# [ -d /sys/class/bluetooth/hci0 ] is unreliable: when hciattach dies
 	# while hci0 is still up, that sysfs directory lingers ~2 s (until the
 	# kernel's HCI close times out) while the device is already gone, so
 	# start_bt would wrongly decide "already up" and never re-attach.
@@ -97,10 +95,8 @@ start_bt() {
 		sleep 1
     }
 
-	# Always (re)apply adapter state. This used to live inside the "bluealsa
-	# not running" block, so a re-attach while bluealsa was already alive (the
-	# usual case after sleep/wake) left the freshly attached adapter powered
-	# off with nothing to turn it back on.
+	# Always (re)apply adapter state, also with bluealsa already running: a
+	# re-attach after sleep/wake leaves the new adapter powered off.
 	bluetoothctl power on 2>/dev/null
 	bluetoothctl discoverable on 2>/dev/null
 	bluetoothctl pairable on 2>/dev/null

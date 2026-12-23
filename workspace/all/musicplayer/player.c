@@ -163,7 +163,6 @@ static inline int16_t speaker_hpf_process(int16_t sample, int channel) {
 // Global player context
 static PlayerContext player = {0};
 static int64_t audio_position_samples = 0; // Track position in samples for precision
-static WaveformData waveform = {0};		   // Waveform overview for progress display
 static int current_sample_rate = 48000;	   // Track current SDL audio device rate
 static int current_buffer_frames = 0;	   // Buffer size the device was opened with (0 = not open yet)
 static bool player_core_initialized = false;
@@ -1336,7 +1335,7 @@ static size_t resample_chunk(int16_t* input, size_t input_frames,
 }
 
 // Create the stream resampler at the configured quality. Returns NULL on
-// failure (callers treat that as "keep dropping chunks", same as before).
+// failure (callers then drop the chunk).
 static void* create_resampler(void) {
 	static const int src_quality_map[] = {SRC_SINC_FASTEST, SRC_SINC_MEDIUM_QUALITY, SRC_SINC_BEST_QUALITY};
 	int error;
@@ -1522,9 +1521,9 @@ static void prepare_stream_for_device_close(void) {
 
 // Take player.mutex from the audio callback. A failed lock makes the callback
 // emit a whole period of silence without consuming the stream, an audible
-// stutter (#126). Every other holder keeps the mutex for microseconds, but it
+// stutter. Every other holder keeps the mutex for microseconds, but it
 // is taken hundreds of times a second (decode thread, service snapshots), so a
-// bare trylock collided every 13-30 s on a Brick. Wait briefly instead. The
+// bare trylock collides every 13-30 s on a Brick. Wait briefly instead. The
 // wait must stay bounded: pause/stop/close hold player.mutex while calling
 // SDL_PauseAudioDevice/SDL_CloseAudioDevice, which wait for this callback to
 // return, so an unbounded lock here would deadlock them.
@@ -1659,9 +1658,9 @@ static void audio_callback(void* userdata, Uint8* stream, int len) {
 		}
 
 		// Update position. Accumulate speed-weighted (source-time) samples so a
-		// mid-track speed change only affects samples played AT that speed — the
-		// old `total_samples * current_speed` retroactively rescaled all elapsed
-		// time (e.g. 1.0x→2.0x at 3:00 jumped the display to 6:00).
+		// mid-track speed change only affects samples played AT that speed:
+		// scaling the total by the current speed would jump the display (3:00 to
+		// 6:00 on a 1.0x→2.0x change).
 		float spd = ctx->playback_speed > 0.0f ? ctx->playback_speed : 1.0f;
 		audio_position_samples += (int64_t)(samples_read * spd);
 		ctx->position_ms = (audio_position_samples * 1000) / callback_rate;
@@ -2041,9 +2040,7 @@ static void parse_id3v1(const char* filepath) {
 
 	// ID3v1 layout: TAG(3) + Title(30) + Artist(30) + Album(30) + Year(4) + Comment(30) + Genre(1)
 
-	// Title (bytes 3-32). Only fill when empty — the old `strstr(".")` guard
-	// (meant to catch filename-derived titles) also clobbered valid ID3v2
-	// titles that legitimately contain a dot, e.g. "S.O.S.".
+	// Title (bytes 3-32). Only fill when empty: an ID3v2 title wins.
 	if (player.track_info.title[0] == '\0')
 		id3v1_field(player.track_info.title, sizeof(player.track_info.title), &tag[3]);
 
@@ -2325,13 +2322,9 @@ static int load_streaming(const char* filepath, StreamDecoder* opened) {
 	// The output rate is selected when playback acquires the PCM. The decoder
 	// remains loaded while the device is closed, so the stream thread creates
 	// its resampler lazily against the rate actually opened for playback.
-	int src_rate = player.stream_decoder.source_sample_rate;
-	int dst_rate = get_target_sample_rate(src_rate);
 
 	// Set track info as one snapshot publication.
 	pthread_mutex_lock(&player.mutex);
-	player.track_info.sample_rate = dst_rate; // Output rate
-	player.track_info.channels = AUDIO_CHANNELS;
 	player.track_info.duration_ms = (int)((player.stream_decoder.total_frames * 1000) /
 										  player.stream_decoder.source_sample_rate);
 	pthread_mutex_unlock(&player.mutex);
@@ -2434,9 +2427,6 @@ int Player_loadOpened(const char* filepath, StreamDecoder* opened) {
 				apply_vorbis_comment(&ctx, tags.comment_list[i], strlen(tags.comment_list[i]));
 		}
 		pthread_mutex_unlock(&player.mutex);
-
-		// Album art fetch moved to module_player.c (after Player_play)
-		// to avoid blocking playback start
 	} else {
 		LOG_error("Unsupported format for streaming: %s\n", filepath);
 	}
@@ -2459,9 +2449,6 @@ int Player_loadOpened(const char* filepath, StreamDecoder* opened) {
 		audio_position_samples = 0;
 		player.state = PLAYER_STATE_STOPPED;
 		pthread_mutex_unlock(&player.mutex);
-
-		// Note: Waveform generation disabled for streaming mode
-		// (would require reading entire file which defeats the purpose)
 	}
 
 	return result;
@@ -2536,9 +2523,6 @@ void Player_stop(void) {
 
 	memset(&player.track_info, 0, sizeof(TrackInfo));
 	player.current_file[0] = '\0';
-
-	// Clear waveform
-	memset(&waveform, 0, sizeof(waveform));
 
 	// Free album art
 	if (player.album_art) {
@@ -2730,7 +2714,7 @@ void Player_pauseAudio(void) {
 		Player_closeAudioDevice();
 }
 
-// USB HID wrappers — AudioMgr now owns the HID fd
+// USB HID wrappers — AudioMgr owns the HID fd
 USBHIDEvent Player_pollUSBHID(void) {
 	AudioMgrHIDEvent e = AudioMgr_pollHID();
 	// Enum values are identical by design, just different type names

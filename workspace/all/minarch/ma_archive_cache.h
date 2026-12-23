@@ -5,8 +5,8 @@
 //
 // Each archive gets its own folder, named after a hash of its path, size and
 // mtime. A cached rom therefore always came from this exact archive: matching
-// cached files by name let "Double Dragon" pick up the extracted
-// "Double Dragon II" (issue #222).
+// cached files by name would let "Double Dragon" pick up the extracted
+// "Double Dragon II".
 #include <stddef.h>
 #include <stdio.h>
 

@@ -451,8 +451,7 @@ int radio_hls_demux_ts(const uint8_t* ts_data, int ts_len,
 
 			if (pid == TS_PAT_PID && payload_start && !(pid_detected && *pid_detected)) {
 				// Parse PAT to find PMT PID. Need pat[0..11] readable, so
-				// require 12 bytes past section_start (the old `+8` check let
-				// pat[10]/pat[11] read up to 3 bytes past the packet).
+				// require 12 bytes past section_start.
 				int section_start = payload[0] + 1;
 				if (section_start + 12 <= payload_len) {
 					const uint8_t* pat = payload + section_start;

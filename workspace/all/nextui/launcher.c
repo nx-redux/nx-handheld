@@ -24,6 +24,8 @@
 // one game on two consoles in a collection has two rows of that name. Transient, like LAST_PATH.
 #define LAST_ROM_PATH "/tmp/last_rom.txt"
 
+#define PAKS_TOOLS_PREFIX PAKS_PATH "/Tools/"
+
 ///////////////////////////////////////
 
 static void queueNext(char* cmd) {
@@ -54,7 +56,7 @@ static bool buildQuotedCommand(char* out, size_t size, const char* a, const char
 // popen()/pclose()/system() elsewhere return ECHILD and misreport failure
 // after the first async launch (e.g. PLAT_wifiConnected()'s wpa_cli call read
 // as "disconnected" for the rest of the session). execvp resolves a bare
-// program name (eg. "gametimectl.elf") via PATH, matching the old posix_spawnp.
+// program name (eg. "gametimectl.elf") via PATH.
 static void runCommandAsync(const char* path, char* const argv[]) {
 	pid_t pid = fork();
 	if (pid < 0)
@@ -95,7 +97,7 @@ static void readyResumePath(char* rom_path, int type, ResumeState* r) {
 
 	char auto_path[MAX_PATH];
 	if (type == ENTRY_DIR) {
-		if (!hasCue(path, auto_path) && !hasFolderM3u(path, auto_path))
+		if (!dirGameFile(path, auto_path))
 			return;				 // neither cue nor m3u
 		strcpy(path, auto_path); // cue or m3u if one exists
 	}
@@ -119,7 +121,7 @@ static void readyResumePath(char* rom_path, int type, ResumeState* r) {
 		return;
 	strcpy(rom_file, tmp + 1);
 
-	snprintf(r->slot_path, sizeof(r->slot_path), "%s/.minui/%s/%s.txt", SHARED_USERDATA_PATH, resume_tag, rom_file); // /.userdata/.minui/<EMU>/<romname>.ext.txt
+	snprintf(r->slot_path, sizeof(r->slot_path), "%s/.minui/%s/%s.txt", SHARED_USERDATA_PATH, resume_tag, rom_file);
 	r->can_resume = exists(r->slot_path);
 
 	// r->slot_path contains a single integer representing the last used slot
@@ -128,8 +130,8 @@ static void readyResumePath(char* rom_path, int type, ResumeState* r) {
 		getFile(r->slot_path, slot, 16);
 		int s = atoi(slot);
 		if (s < 0 || s > AUTO_RESUME_SLOT)
-			s = 0;																													 // corrupt slot file
-		snprintf(r->preview_path, sizeof(r->preview_path), "%s/.minui/%s/%s.%d.bmp", SHARED_USERDATA_PATH, resume_tag, rom_file, s); // /.userdata/.minui/<EMU>/<romname>.ext.<n>.bmp
+			s = 0; // corrupt slot file
+		snprintf(r->preview_path, sizeof(r->preview_path), "%s/.minui/%s/%s.%d.bmp", SHARED_USERDATA_PATH, resume_tag, rom_file, s);
 		r->has_preview = exists(r->preview_path);
 	}
 }
@@ -236,8 +238,7 @@ int pendingLaunch(void) {
 	for (int i = 0; top && i < top->entries->count && !row; i++) {
 		Entry* e = top->entries->items[i];
 		char game_file[MAX_PATH];
-		if (e->type == ENTRY_DIR && exactMatch(e->path, parent) &&
-			(hasCue(e->path, game_file) || hasFolderM3u(e->path, game_file)))
+		if (e->type == ENTRY_DIR && exactMatch(e->path, parent) && dirGameFile(e->path, game_file))
 			row = e;
 	}
 	Entry* tmp = row ? NULL : Entry_new(path, ENTRY_ROM);
@@ -279,9 +280,7 @@ void openPak(char* path) {
 	// loadLast reselects that row (the tab lists the pak under this path).
 	char* save_path = path;
 	char virt_path[MAX_PATH];
-	char paks_tools_path[MAX_PATH];
-	snprintf(paks_tools_path, sizeof(paks_tools_path), "%s/Tools/", PAKS_PATH);
-	if (!onHomeTab() && prefixMatch(paks_tools_path, save_path)) {
+	if (!onHomeTab() && prefixMatch(PAKS_TOOLS_PREFIX, save_path)) {
 		// system tool pak: save the SD-shaped path so loadLast lands in
 		// Tools (the merged view lists this pak there)
 		char* name = strrchr(save_path, '/');
@@ -373,7 +372,7 @@ void openRom(char* path, char* last) {
 			char resume_tag[MAX_PATH]; // the marker dir minarch wrote (native PICO-8 apart from fake08)
 			ROM_resumeTag(emu_name, resume_tag, sizeof(resume_tag));
 			char disc_path_path[MAX_PATH];
-			snprintf(disc_path_path, sizeof(disc_path_path), "%s/.minui/%s/%s.%s.txt", SHARED_USERDATA_PATH, resume_tag, rom_file, slot); // /.userdata/arm-480/.minui/<EMU>/<romname>.ext.0.txt
+			snprintf(disc_path_path, sizeof(disc_path_path), "%s/.minui/%s/%s.%s.txt", SHARED_USERDATA_PATH, resume_tag, rom_file, slot);
 
 			if (exists(disc_path_path)) {
 				// switch to disc path (written by minarch; a hand edit may end it with CR/LF)
@@ -405,8 +404,7 @@ void openRom(char* path, char* last) {
 	char emu_path[MAX_PATH];
 	getEmuPath(emu_name, emu_path);
 
-	// Queue the launch command FIRST to minimize delay — queueNext writes
-	// /tmp/next and sets quit=true so the main loop exits ASAP.
+	// Queued before the bookkeeping below: a command that doesn't fit must leave no recents entry or running session.
 	char cmd[MAX_PATH * 8]; // holds two worst-case escaped MAX_PATH strings + quotes
 	if (!buildQuotedCommand(cmd, sizeof(cmd), emu_path, sd_path)) {
 		LOG_error("openRom: launch command too long, aborting\n");
@@ -415,7 +413,6 @@ void openRom(char* path, char* last) {
 	}
 	queueNext(cmd);
 
-	// Non-critical bookkeeping — happens after quit is already set
 	Recents_add(recent_path, Recents_getAlias());
 
 	// For multi-disc games in a subfolder, save the game folder instead of
@@ -456,23 +453,13 @@ static void pushStackDir(void* ctx, const char* dir_path, bool merge) {
 	StackBuild* build = ctx;
 	Array* array = build->array;
 	if (merge) {
-		// Merge with previous directory
-		if (array->count > 0) {
-			// Remove the previous directory
-			Directory* last = (Directory*)array->items[array->count - 1];
-			Array_pop(array);
-			Directory_free(last); // assuming you have a Directory_free
-
-			// Replace with updated one using combined path
-			Directory* merged = Directory_new((char*)dir_path, 0);
-			ListWindow_fromTop(merged->entries->count, build->rows, &merged->start, &merged->end);
-			Array_push(array, merged);
-		}
-	} else {
-		Directory* dir = Directory_new((char*)dir_path, 0);
-		ListWindow_fromTop(dir->entries->count, build->rows, &dir->start, &dir->end);
-		Array_push(array, dir);
+		if (array->count == 0)
+			return;
+		DirectoryArray_pop(array);
 	}
+	Directory* dir = Directory_new((char*)dir_path, 0);
+	ListWindow_fromTop(dir->entries->count, build->rows, &dir->start, &dir->end);
+	Array_push(array, dir);
 }
 
 static Array* pathToStack(const char* path) {
@@ -488,7 +475,7 @@ static Array* pathToStack(const char* path) {
 	MenuTabId tab = MenuTabs_forPathVisible(path);
 	const char* base = MenuTabs_path(tab);
 	if (!MenuTabs_underPath(path, base))
-		base = SDCARD_PATH; // e.g. Roms/… while Consoles is hidden: walk from the card root as before
+		base = SDCARD_PATH; // e.g. Roms/… while Consoles is hidden: walk from the card root
 
 	// Always include the tab's root directory
 	Directory* root_dir = Directory_new((char*)MenuTabs_path(tab), 0);
@@ -508,20 +495,20 @@ static Array* pathToStack(const char* path) {
 
 void openDirectory(char* path, int auto_launch) {
 	char auto_path[MAX_PATH];
-	if (hasCue(path, auto_path) && auto_launch) {
+	if (auto_launch && hasCue(path, auto_path)) {
 		startgame = true;
 		openRom(auto_path, path);
 		return;
 	}
 	char m3u_path[MAX_PATH];
-	if (hasFolderM3u(path, m3u_path) && auto_launch) {
+	if (auto_launch && hasFolderM3u(path, m3u_path)) {
 		auto_path[0] = '\0';
 		if (getFirstDisc(m3u_path, auto_path)) {
 			startgame = true;
 			openRom(auto_path, path);
 			return;
 		}
-		// TODO: doesn't handle empty m3u files
+		// an m3u with no disc on the card: the folder opens as a list
 	}
 
 	// If this is the exact same directory for some reason, just return.
@@ -652,10 +639,9 @@ void saveLast(char* path) {
 	putFile(LAST_PATH, path);
 	MenuTabs_saveState();
 }
-// One copy for both callers (the root context menu's Consoles, Collections and Tools items, and loadLast re-pushing
-// the list after a launch from it), which had drifted apart for Tools. The window is clamped to the selection (the
-// boot copy, via MenuTabs_clampWindow): with select_path NULL the row is 0 and this is the plain top window the menu
-// copy built, and on boot the tool's row must be visible.
+// The root context menu's Consoles, Collections and Tools items, and loadLast re-pushing the list after a launch from
+// it. The window is clamped to the selection (MenuTabs_clampWindow): with select_path NULL that is the plain top
+// window, and on boot the tool's row must be visible.
 // The list is titled as its tab ("Consoles", not the Roms folder's name). The resume probe is the caller's: the
 // context menu re-probes whatever is selected after any action, so only loadLast probes here.
 void pushTabOverTab(MenuTabId id, const char* select_path) {
@@ -666,12 +652,10 @@ void pushTabOverTab(MenuTabId id, const char* select_path) {
 	int sel = 0;
 	if (select_path) { // a system tool pak is saved SD-shaped, TOOLS_PATH/<name>, so match on the name too
 		const char* name = strrchr(select_path, '/');
-		char paks_tools_path[MAX_PATH];
-		snprintf(paks_tools_path, sizeof(paks_tools_path), "%s/Tools/", PAKS_PATH);
 		for (int i = 0; i < count; i++) {
 			Entry* entry = list->entries->items[i];
 			if (exactMatch(entry->path, (char*)select_path) ||
-				(name && prefixMatch(paks_tools_path, entry->path) && suffixMatch((char*)name, entry->path))) {
+				(name && prefixMatch(PAKS_TOOLS_PREFIX, entry->path) && suffixMatch((char*)name, entry->path))) {
 				sel = i;
 				break;
 			}
@@ -800,9 +784,6 @@ void loadLast(void) { // call after loading root directory
 	char slash_name[MAX_PATH];
 	snprintf(slash_name, sizeof(slash_name), "/%s", filename);
 
-	char paks_tools_path[MAX_PATH];
-	snprintf(paks_tools_path, sizeof(paks_tools_path), "%s/Tools/", PAKS_PATH);
-
 	// a launch from a collection's list: the ROM behind the row (Entry_open)
 	bool from_collection = MenuTabs_underPath(full_path, COLLECTIONS_PATH);
 	char last_rom[MAX_PATH] = "";
@@ -835,19 +816,18 @@ void loadLast(void) { // call after loading root directory
 			for (int i = 0; i < top->entries->count; i++) {
 				Entry* entry = top->entries->items[i];
 
-				// NOTE: strlen() is required for collated_path, '\0' wasn't reading as NULL for some reason
-				if (exactMatch(entry->path, path) || (strlen(collated_path) && prefixMatch(collated_path, entry->path) && isConsoleDir(entry->path)) || i == coll_row || (prefixMatch(paks_tools_path, entry->path) && suffixMatch(slash_name, entry->path))) {
+				if (exactMatch(entry->path, path) || (collated_path[0] && prefixMatch(collated_path, entry->path) && isConsoleDir(entry->path)) || i == coll_row || (prefixMatch(PAKS_TOOLS_PREFIX, entry->path) && suffixMatch(slash_name, entry->path))) {
 					top->selected = i;
 					if (i >= top->end)
 						ListWindow_selectAtTop(top->entries->count, GameList_rowCount(), i, &top->start, &top->end);
-					if (last->count == 0 && !exactMatch(entry->path, FAUX_RECENT_PATH) && !(!exactMatch(entry->path, COLLECTIONS_PATH) && MenuTabs_underPath(entry->path, COLLECTIONS_PATH)))
+					if (last->count == 0 && !exactMatch(entry->path, FAUX_RECENT_PATH) && (exactMatch(entry->path, COLLECTIONS_PATH) || !MenuTabs_underPath(entry->path, COLLECTIONS_PATH)))
 						break; // don't show contents of auto-launch dirs
 
 					if (entry->type == ENTRY_DIR) {
 						// Don't navigate into auto-launch game folders
 						// (directories with a matching .cue or .m3u file)
 						char auto_path[MAX_PATH];
-						if (hasCue(entry->path, auto_path) || hasFolderM3u(entry->path, auto_path)) {
+						if (dirGameFile(entry->path, auto_path)) {
 							break; // just select the game folder
 						}
 						openDirectory(entry->path, 0);

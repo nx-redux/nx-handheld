@@ -18,7 +18,7 @@
 #include "ui_layout_profile.h"
 
 ///////////////////////////////////////
-// Internal task queue structures
+// The workers' tasks
 
 typedef struct {
 	char imagePath[MAX_PATH];
@@ -26,28 +26,18 @@ typedef struct {
 	unsigned bg_gen; // the folder background: bg_gen when it was asked for
 } LoadBackgroundTask;
 
-typedef struct TaskNode {
+// A worker's inbox: the one task waiting for it (NULL: none). A newer task replaces it.
+typedef struct {
 	LoadBackgroundTask* task;
-	struct TaskNode* next;
-} TaskNode;
-
-///////////////////////////////////////
-// Generic task queue
-
-typedef struct TaskQueue {
-	TaskNode* head;
-	TaskNode* tail;
-	int size;
 	SDL_mutex* mutex;
 	SDL_cond* cond;
-} TaskQueue;
+} TaskSlot;
 
 ///////////////////////////////////////
 // Internal state
 
-static TaskQueue bgQueue = {0};
-static TaskQueue thumbQueue = {0};
-
+static TaskSlot bgInbox = {0};
+static TaskSlot thumbInbox = {0};
 
 static SDL_atomic_t needDrawAtomic;
 
@@ -76,22 +66,21 @@ static char inflightThumbKey[THUMB_KEY_MAX] = {0};
 static bool inflightThumbStale = false;
 static char pendingThumbKey[THUMB_KEY_MAX] = {0};
 
-// The cache key for `path` composed as `compose`: the path itself for the background, "fit:" + path for the box.
 static void thumbKey(const char* path, int compose, char* out, size_t size) {
 	ThumbCache_key(path, compose == THUMB_COMPOSE_FIT, out, size);
 }
 
 ///////////////////////////////////////
-// Shared state (non-static, externed in imgloader.h)
+// What the layers show
 
-SDL_mutex* bgMutex = NULL;
-SDL_mutex* thumbMutex = NULL;
+static SDL_mutex* bgMutex = NULL;	 // protects: folderbgbmp
+static SDL_mutex* thumbMutex = NULL; // protects: thumbbmp
 
-SDL_Surface* folderbgbmp = NULL;
+static SDL_Surface* folderbgbmp = NULL;
 // Bumped (under bgMutex) by every folder background request and clear: a decode delivered after the List moved on
 // carries an older value and is dropped, or it would show behind an entry that has none.
 static unsigned bg_gen = 0;
-SDL_Surface* thumbbmp = NULL;
+static SDL_Surface* thumbbmp = NULL;
 // Bumped (under thumbMutex) whenever thumbbmp is replaced or dropped: the art on the GPU belongs to one generation.
 static unsigned thumb_gen = 0;
 // thumbbmp is a fitted box (THUMB_COMPOSE_FIT), placed at ArtBg_fitRect rather than ArtBg_originX (thumbMutex)
@@ -113,84 +102,36 @@ int getNeedDraw(void) {
 }
 
 ///////////////////////////////////////
-// Queue management
+// Inbox management
 
-#define MAX_QUEUE_SIZE 1
-
-// False when the task was dropped (out of memory; it is freed either way).
-static bool enqueueTask(TaskQueue* q, LoadBackgroundTask* task) {
+// Takes over `task` in place of one still waiting.
+static void postTask(TaskSlot* q, LoadBackgroundTask* task) {
 	SDL_LockMutex(q->mutex);
-	TaskNode* node = (TaskNode*)malloc(sizeof(TaskNode));
-	if (!node) {
-		free(task);
-		SDL_UnlockMutex(q->mutex);
-		return false;
-	}
-	node->task = task;
-	node->next = NULL;
-
-	// If queue is full, drop the oldest task (head)
-	if (q->size >= MAX_QUEUE_SIZE) {
-		TaskNode* oldNode = q->head;
-		if (oldNode) {
-			q->head = oldNode->next;
-			if (!q->head) {
-				q->tail = NULL;
-			}
-			if (oldNode->task) {
-				free(oldNode->task);
-			}
-			free(oldNode);
-			q->size--;
-		}
-	}
-
-	// Enqueue the new task
-	if (q->tail) {
-		q->tail->next = node;
-		q->tail = node;
-	} else {
-		q->head = q->tail = node;
-	}
-
-	q->size++;
+	free(q->task);
+	q->task = task;
 	SDL_CondSignal(q->cond);
 	SDL_UnlockMutex(q->mutex);
-	return true;
 }
 
-// Drop every task still waiting in q (not the one a worker already took).
-static void purgeQueue(TaskQueue* q) {
+// Drop the task still waiting in q (not the one a worker already took).
+static void dropTask(TaskSlot* q) {
 	SDL_LockMutex(q->mutex);
-	while (q->head) {
-		TaskNode* n = q->head;
-		q->head = n->next;
-		free(n->task);
-		free(n);
-	}
-	q->tail = NULL;
-	q->size = 0;
+	free(q->task);
+	q->task = NULL;
 	SDL_UnlockMutex(q->mutex);
 }
 
 ///////////////////////////////////////
-// Worker thread (shared by BG and Thumb loaders)
+// Worker threads
 
-// Block until a task is available and pop it; the caller owns the task.
-static LoadBackgroundTask* dequeueTask(TaskQueue* q) {
+// Block until a task is waiting and take it; the caller owns the task.
+static LoadBackgroundTask* takeTask(TaskSlot* q) {
 	SDL_LockMutex(q->mutex);
-	while (!q->head) {
+	while (!q->task)
 		SDL_CondWait(q->cond, q->mutex);
-	}
-	TaskNode* node = q->head;
-	q->head = node->next;
-	if (!q->head)
-		q->tail = NULL;
-	q->size--;
+	LoadBackgroundTask* task = q->task;
+	q->task = NULL;
 	SDL_UnlockMutex(q->mutex);
-
-	LoadBackgroundTask* task = node->task;
-	free(node);
 	return task;
 }
 
@@ -239,9 +180,9 @@ static SDL_Surface* fitBackground(SDL_Surface* bg) {
 static void setFolderBackground(SDL_Surface* surface);
 
 static int loadWorker(void* arg) {
-	TaskQueue* q = (TaskQueue*)arg;
+	TaskSlot* q = arg;
 	for (;;) {
-		LoadBackgroundTask* task = dequeueTask(q);
+		LoadBackgroundTask* task = takeTask(q);
 		SDL_Surface* result = decodeTask(task);
 		if (result)
 			result = fitBackground(result);
@@ -261,8 +202,7 @@ static int loadWorker(void* arg) {
 //
 // A cached surface is shared, not copied: thumbbmp holds the same surface with its own reference (refcount++), and
 // every holder lets go with SDL_FreeSurface. Nothing writes to these pixels (artStep only uploads them), and every
-// reference is taken or dropped under thumbMutex (SDL's refcount is not atomic); nextui.c's final free runs after
-// the worker is joined.
+// reference is taken or dropped under thumbMutex (SDL's refcount is not atomic).
 
 // Takes over the caller's reference to `surface` (NULL caches a miss).
 static void thumbCacheInsert(const char* path, SDL_Surface* surface) {
@@ -314,9 +254,9 @@ void thumbCacheForgetMisses(void) {
 // Dedicated thumbnail worker thread
 
 static int thumbLoadWorker(void* arg) {
-	TaskQueue* q = (TaskQueue*)arg;
+	TaskSlot* q = arg;
 	for (;;) {
-		LoadBackgroundTask* task = dequeueTask(q);
+		LoadBackgroundTask* task = takeTask(q);
 		char key[THUMB_KEY_MAX];
 		thumbKey(task->imagePath, task->compose, key, sizeof(key));
 		SDL_LockMutex(thumbMutex);
@@ -406,13 +346,13 @@ void startLoadFolderBackground(const char* imagePath) {
 	SDL_LockMutex(bgMutex);
 	task->bg_gen = ++bg_gen;
 	SDL_UnlockMutex(bgMutex);
-	enqueueTask(&bgQueue, task);
+	postTask(&bgInbox, task);
 }
 
 void clearFolderBackground(void) {
 	SDL_LockMutex(bgMutex);
 	bg_gen++;
-	purgeQueue(&bgQueue);
+	dropTask(&bgInbox);
 	setFolderBackground(NULL);
 	SDL_UnlockMutex(bgMutex);
 }
@@ -452,7 +392,7 @@ bool thumbPrefetch(const char* thumbpath, int compose) {
 		SDL_UnlockMutex(thumbMutex);
 		return false; // decoded already (or a remembered miss)
 	}
-	// the selection's own picture first: nothing queued or decoding (the queue holds one task, so queueing now
+	// the selection's own picture first: nothing waiting or decoding (the inbox holds one task, so posting now
 	// would displace or delay it)
 	if (inflightThumbKey[0] || pendingThumbKey[0]) {
 		SDL_UnlockMutex(thumbMutex);
@@ -462,8 +402,8 @@ bool thumbPrefetch(const char* thumbpath, int compose) {
 	if (task) {
 		snprintf(task->imagePath, sizeof(task->imagePath), "%s", thumbpath);
 		task->compose = compose;
-		if (enqueueTask(&thumbQueue, task)) // on failure it frees the task itself
-			snprintf(pendingThumbKey, sizeof(pendingThumbKey), "%s", key);
+		postTask(&thumbInbox, task);
+		snprintf(pendingThumbKey, sizeof(pendingThumbKey), "%s", key);
 	}
 	SDL_UnlockMutex(thumbMutex);
 	return true;
@@ -481,12 +421,12 @@ bool startLoadThumb(const char* thumbpath, int compose) {
 	}
 	if (!thumbpath[0]) {
 		// no art (a Grid, Carousel or Home screen, a tab or game without any): nothing to decode, it drops at once. Not
-		// queued: "" is also the idle worker's and the empty queue's key below, which read as "already loading" and
-		// left the last art up (Search's picture behind the Consoles carousel's bars)
+		// queued: "" is also the idle worker's and the empty inbox's key below, which would read as "already loading" and
+		// leave the last art up
 		SDL_LockMutex(thumbMutex);
 		desiredThumbPath[0] = '\0';
 		if (pendingThumbKey[0]) { // a queued decode nobody wants now
-			purgeQueue(&thumbQueue);
+			dropTask(&thumbInbox);
 			pendingThumbKey[0] = '\0';
 		}
 		dropThumb();
@@ -497,15 +437,14 @@ bool startLoadThumb(const char* thumbpath, int compose) {
 	thumbKey(thumbpath, compose, key, sizeof(key));
 	SDL_LockMutex(thumbMutex);
 
-	// Fast path: already showing the right thumb. Nothing changed: GameList_render asks every frame, and flagging a
-	// change here rebuilt and re-uploaded the whole background layer every List frame. A layer someone else drew on or
-	// cleared since its upload is rebuilt anyway (updateBackgroundLayer checks the layer's serial).
+	// Fast path: already showing the right thumb. Nothing changed, so nothing is flagged: GameList_render asks every
+	// frame. A layer someone else drew on or cleared since its upload is rebuilt anyway (updateBackgroundLayer checks
+	// the layer's serial).
 	if (thumbbmp && strcmp(desiredThumbPath, key) == 0) {
 		SDL_UnlockMutex(thumbMutex);
 		return true;
 	}
 
-	// Different item selected
 	snprintf(desiredThumbPath, sizeof(desiredThumbPath), "%s", key);
 
 	// Check cache - swap immediately if found (a remembered miss drops the art at once)
@@ -531,16 +470,14 @@ bool startLoadThumb(const char* thumbpath, int compose) {
 
 	// Cache miss - keep old thumb visible while loading
 	bool has_thumb = (thumbbmp != NULL);
-	if (has_thumb)
-		SDL_AtomicSet(&thumbchanged, 1); // redraw old thumb for this frame
 
 	// Already being decoded, or queued: don't ask again. Going back to the picture being decoded also drops the
 	// one queued since (A -> B -> A decodes A once, and not B).
 	if (strcmp(inflightThumbKey, key) == 0 && !inflightThumbStale) {
 		if (pendingThumbKey[0]) {
 			// the worker can't take the queued task meanwhile: it publishes the decode in flight under thumbMutex
-			// before it dequeues again (lock order thumbMutex -> queue mutex; the worker never nests them)
-			purgeQueue(&thumbQueue);
+			// before it takes another (lock order thumbMutex -> inbox mutex; the worker never nests them)
+			dropTask(&thumbInbox);
 			pendingThumbKey[0] = '\0';
 		}
 		SDL_UnlockMutex(thumbMutex);
@@ -551,7 +488,6 @@ bool startLoadThumb(const char* thumbpath, int compose) {
 		return has_thumb;
 	}
 
-	// Enqueue for async loading
 	LoadBackgroundTask* task = malloc(sizeof(LoadBackgroundTask));
 	if (!task) {
 		SDL_UnlockMutex(thumbMutex);
@@ -559,18 +495,13 @@ bool startLoadThumb(const char* thumbpath, int compose) {
 	}
 	snprintf(task->imagePath, sizeof(task->imagePath), "%s", thumbpath);
 	task->compose = compose;
-	// queued under thumbMutex, so pendingThumbKey always names what the queue holds (it holds one: a newer task
-	// replaces the older)
-	if (enqueueTask(&thumbQueue, task))
-		snprintf(pendingThumbKey, sizeof(pendingThumbKey), "%s", key);
-	else
-		pendingThumbKey[0] = '\0';
+	// posted under thumbMutex, so pendingThumbKey always names what the inbox holds
+	postTask(&thumbInbox, task);
+	snprintf(pendingThumbKey, sizeof(pendingThumbKey), "%s", key);
 	SDL_UnlockMutex(thumbMutex);
 	return has_thumb;
 }
 
-// Push the (black + folder background) surfaces to the background GPU layer
-// when the loader flagged a change. Safe to call every frame. (moved from nextui.c)
 void requestBackgroundReupload(void) {
 	SDL_AtomicSet(&folderbgchanged, 1);
 }
@@ -651,9 +582,9 @@ void updateBackgroundLayer(SDL_Surface* blackBG) {
 	SDL_LockMutex(bgMutex);
 	// The background layer holds black and the folder background; the game art is a GPU texture blended over it as
 	// part of the layer (PLAT_setLayerArt: it goes whenever anything else clears or draws on the layer). A changed
-	// art no longer recomposes and re-uploads the whole screen: it fills its own texture a band per call (artStep),
-	// thumbchanged staying set until it shows. Lock order bgMutex -> thumbMutex is only ever taken here; the worker
-	// holds thumbMutex alone, so this cannot deadlock.
+	// art fills its own texture a band per call (artStep), not the whole screen's, thumbchanged staying set until it
+	// shows. Lock order bgMutex -> thumbMutex is only ever taken here; the worker holds thumbMutex alone, so this
+	// cannot deadlock.
 	SDL_LockMutex(thumbMutex);
 	// taken (and cleared) up front: a request made while this rebuild runs is kept for the next one
 	bool rebuild = SDL_AtomicSet(&folderbgchanged, 0) || !bg_layer_known ||
@@ -698,14 +629,14 @@ void initImageLoaderPool(void) {
 	cachedFitShare = UILayout_profile(UIScale_deviceIndex(UI_DEVICE_NAME)).small_screen ? ARTBG_FIT_BOX_W_SHARE_SMALL
 																						: ARTBG_FIT_BOX_W_SHARE;
 
-	bgQueue.mutex = SDL_CreateMutex();
-	bgQueue.cond = SDL_CreateCond();
-	thumbQueue.mutex = SDL_CreateMutex();
-	thumbQueue.cond = SDL_CreateCond();
+	bgInbox.mutex = SDL_CreateMutex();
+	bgInbox.cond = SDL_CreateCond();
+	thumbInbox.mutex = SDL_CreateMutex();
+	thumbInbox.cond = SDL_CreateCond();
 	bgMutex = SDL_CreateMutex();
 	thumbMutex = SDL_CreateMutex();
 
-	if (!bgQueue.mutex || !bgQueue.cond || !thumbQueue.mutex || !thumbQueue.cond ||
+	if (!bgInbox.mutex || !bgInbox.cond || !thumbInbox.mutex || !thumbInbox.cond ||
 		!bgMutex || !thumbMutex) {
 		fprintf(stderr, "imgloader: failed to create SDL sync primitives\n");
 		return;
@@ -713,8 +644,8 @@ void initImageLoaderPool(void) {
 
 	SDL_AtomicSet(&thumbAsyncLoaded, 0);
 
-	if (!SDL_CreateThread(loadWorker, "BGLoadWorker", &bgQueue) ||
-		!SDL_CreateThread(thumbLoadWorker, "ThumbLoadWorker", &thumbQueue)) {
+	if (!SDL_CreateThread(loadWorker, "BGLoadWorker", &bgInbox) ||
+		!SDL_CreateThread(thumbLoadWorker, "ThumbLoadWorker", &thumbInbox)) {
 		fprintf(stderr, "imgloader: failed to create worker threads\n");
 	}
 }

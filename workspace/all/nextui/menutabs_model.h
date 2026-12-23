@@ -71,7 +71,7 @@ MenuTabId MenuTabs_pickInitial(const MenuTabId* tabs, int count, bool saved_vali
 // up 0/0/0.
 void MenuTabs_clampWindow(int count, int rows, int* selected, int* start, int* end);
 
-// Parked tab roots (T1-1): a tab switch parks the outgoing tab's root Directory and takes the incoming one's, so
+// Parked tab roots: a tab switch parks the outgoing tab's root Directory and takes the incoming one's, so
 // L1/R1 costs no card I/O. The stack owns stack[0]; a slot holds only a tab that is NOT current, so no root is
 // ever reachable from both. `root` is opaque here (a Directory* in menutabs.c). hint/selected/start/end outlive a
 // dropped root, so a rebuilt one reopens on the same row.
@@ -87,8 +87,7 @@ void* MenuTabs_slotPark(MenuTabSlot* slots, MenuTabId id, void* root, int select
 // Take slots[id]'s root out (NULL when none is parked); the hint stays.
 void* MenuTabs_slotTake(MenuTabSlot* slots, MenuTabId id);
 
-// What a reload re-reads (T2-11): callers pass a mask of MENU_RELOAD_* bits; MENU_RELOAD_ALL is every bit. Every
-// caller's mask includes PINS.
+// What a reload re-reads: callers pass a mask of MENU_RELOAD_* bits; MENU_RELOAD_ALL is every bit.
 enum {
 	MENU_RELOAD_PINS = 1,
 	MENU_RELOAD_RECENTS = 2,

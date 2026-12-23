@@ -95,7 +95,7 @@ extern char** environ;
 // inverts the ordering just as surely as raising TOTAL would, and the reap grace
 // joined the sum the moment wiz_reap() replaced a bare waitpid(). The 30 s on
 // the other side is wizard_net.c's, not this file's to move; the margin is
-// restored from here. The native test asserts this sum across both files.
+// kept from here.
 #define WIZ_SYNC_FILE_TIMEOUT_MS 15000
 #define WIZ_SYNC_TOTAL_TIMEOUT_MS 23000
 // rsync's own timeouts: the polite version of the two above, so a peer that
@@ -202,9 +202,8 @@ static void wiz_sync_render_progress(int index, int count, int percent) {
 
 // The host's rsyncd.conf, written to an already-open stream so the exact file
 // can be checked without starting a daemon. Diverges from sync.c's
-// write_rsync_config() in four ways, all of them the security posture: one
-// module instead of five, read only = true instead of no, a hosts allow naming
-// the single peer instead of no ACL at all, and list = false.
+// write_rsync_config() in three ways, all of them the security posture: one
+// module instead of five, read only = true instead of no, and list = false.
 //
 // list = false is not decoration. `hosts allow` is enforced when a MODULE is
 // opened, not when the daemon is asked to enumerate them, so without it a device
@@ -251,7 +250,7 @@ void wiz_sync_serve_stop(void) {
 	// while launch.sh has a game mid-launch — and the wizard's own pull is a
 	// client that has already finished by the time anything calls this.
 	sync_rsyncd_stop(WIZ_RSYNC_PID, WIZ_RSYNC_CONF);
-	// Not in sync.c: the log names the peer and every file it read, and /tmp
+	// The log names the peer and every file it read, and /tmp
 	// outlives this process. The session ends, the record goes with it.
 	unlink(WIZ_RSYNC_LOG);
 }
@@ -534,10 +533,9 @@ static int wiz_pull_one(const char* host_ip, const char* stage_dir, const char* 
 	close(fd);
 
 	// EOF is the ONLY exit that leaves rsync to finish on its own; a timeout, a
-	// read error and a select error all leave a child still running, and each of
-	// them used to fall into a blocking waitpid() that would never return. Every
-	// one of them now kills the process group first, and wiz_reap() bounds the
-	// wait even on the EOF path.
+	// read error and a select error all leave a child still running, which a
+	// blocking waitpid() would never return from: kill the process group first.
+	// wiz_reap() bounds the wait even on the EOF path.
 	if (!eof)
 		kill(-pid, SIGKILL);
 
