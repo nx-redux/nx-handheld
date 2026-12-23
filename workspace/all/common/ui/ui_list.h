@@ -84,7 +84,7 @@ SDL_Texture* UI_listItemMarqueeHoldSprite(const ScrollTextState* state, TTF_Font
 										  bool selected);
 
 #define UI_LIST_NAME_ALPHA 179 // the frame's List: an unselected name at 70%
-// The frame's List rows (gamelist.c), from Begin to End: every row's text sprite is clipped to `area` as well (a row
+// The frame's List rows (gamelist_list_render.c), from Begin to End: every row's text sprite is clipped to `area` as well (a row
 // partly past the body), and a row's text not under the pill (selected false) is drawn at unlit_alpha, as a sprite
 // (PLAT_spriteAdd's alpha) or blitted (the surface's alpha mod, put back to 255 after). area NULL: no extra clip.
 // Every other list keeps full ink.

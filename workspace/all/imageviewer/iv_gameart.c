@@ -28,7 +28,7 @@ static bool map_alias(const char* map, const char* name, char* out, size_t size)
 	return MapAlias_lookupBuffer(map, name, out, size);
 }
 
-// The console's arcade title table (dir's folder tag, as content.c arcadeTable), or NULL.
+// The console's arcade title table (dir's folder tag, as content_arcade.c arcadeTable), or NULL.
 static ArcadeNames* load_arcade_table(const char* dir) {
 	char tag[MAX_PATH], table[MAX_PATH];
 	getEmuName(dir, tag);

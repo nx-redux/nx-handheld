@@ -155,7 +155,7 @@ static void startCPUPolicy(bool boot_done) {
 SDL_Surface* screen = NULL;
 static SDL_Surface* blackBG = NULL;
 
-// Game list screen (input + render) lives in gamelist.c
+// Game list screen (input + render) lives in gamelist.c and gamelist_*.c
 
 // Crop a sub-rectangle of a captured surface: the fixed status strip on horizontal slides when the page owns the
 // top-left, and on vertical slides the top bar and the pages below it. Caller frees the returned surface.
@@ -441,7 +441,7 @@ int main(int argc, char* argv[]) {
 		}
 
 		// The screen drawn: the Game Switcher's List (Layouts > Game Switcher layout: List) is a game list's List
-		// (gamelist.c draws it, GameSwitcher_listDir), so it renders as SCREEN_GAMELIST; its input stays the switcher's.
+		// (gamelist_list_render.c draws it, GameSwitcher_listDir), so it renders as SCREEN_GAMELIST; its input stays the switcher's.
 		GameSwitcher_setShown(currentScreen == SCREEN_GAMESWITCHER);
 		bool sw_list = currentScreen == SCREEN_GAMESWITCHER && GameSwitcher_isList();
 		int drawScreen = sw_list ? SCREEN_GAMELIST : currentScreen;
@@ -841,7 +841,7 @@ int main(int argc, char* argv[]) {
 		} else if (backgroundLayerPending() ||
 				   (GameList_scrollBusy() && !ContextMenu_isOpen())) {
 			updateBackgroundLayer(blackBG);
-			// Same flash as the dirty pass (see gamelist.c's row loop): the idle
+			// Same flash as the dirty pass (see gamelist_list_render.c's row loop): the idle
 			// marquee tick presents the screen itself (ScrollText_animateOnly ->
 			// GFX_scrollTextTexture -> PLAT_GPU_Flip), which would blink the
 			// marquee band out from under the context menu's scrim. Gate the

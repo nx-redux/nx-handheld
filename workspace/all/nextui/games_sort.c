@@ -1,4 +1,4 @@
-// The Games tab's order, SDL-free (common/tests/test_games_sort.c). content.c's Content_allGames applies it.
+// The Games tab's order, SDL-free (common/tests/test_games_sort.c). content_cache.c's Content_allGames applies it.
 
 #include "games_sort.h"
 

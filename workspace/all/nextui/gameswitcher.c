@@ -47,7 +47,7 @@ static int switcher_selected = 0;
 static int gs_indices[MAX_RECENTS];
 static int gs_count = 0;
 
-// The List (Layouts > Game Switcher layout: List): the switcher's games as a Directory of its own for gamelist.c's
+// The List (Layouts > Game Switcher layout: List): the switcher's games as a Directory of its own for gamelist_list_render.c's
 // List, rebuilt with gs_indices; its serial apart from every Directory_new's (they count up from 1) and Home's List's
 // (0x80000000 up), so the pill snaps when it opens or a game is removed
 static Directory gs_dir;

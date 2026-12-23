@@ -1,6 +1,7 @@
-// Home's Minimal drawn (home.c builds its rows and moves its selection): the List's rows as big names on the body
-// every Minimal page shares, each with its reason tag, the selected name's marquee, A's open band and the held glide.
-// And the reason tags themselves, which gamelist.c's List draws on Home's rows too (Home_listTagWidth,
+// Home's Minimal drawn (home_data.c builds its rows, home_input.c moves its selection): the List's rows as big names
+// on the body every Minimal page shares, each with its reason tag, the selected name's marquee, A's open band and the
+// held glide.
+// And the reason tags themselves, which gamelist_list_render.c's List draws on Home's rows too (Home_listTagWidth,
 // Home_listDrawTag).
 
 #include "home_internal.h"

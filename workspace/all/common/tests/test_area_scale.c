@@ -71,7 +71,7 @@ static void growing_and_pitch(void) {
 	assert(AreaScale_argb(src, 2, 1, 3, dst, 0, 2, 6) == -1);
 }
 
-// The scalar bilinear homeart.c's cropFill used before AreaScale_bilinearCover: per pixel, per channel, horizontal
+// The scalar bilinear homeart_build.c's cropFill used before AreaScale_bilinearCover: per pixel, per channel, horizontal
 // blends then the vertical one.
 static uint32_t oldLerp(uint32_t a, uint32_t b, int t) {
 	uint32_t out = 0;

@@ -384,7 +384,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 			// Dimmed-suffix row (e.g. a search result's "(TAG)", or a duplicate
 			// game-list row): name in the list colour, the disambiguating suffix
 			// (e.g. " (TAG)") dimmed in COLOR_DARK_TEXT, exactly as the game
-			// list draws it (gamelist.c). The marquee branch above stays single
+			// list draws it (gamelist_list_render.c). The marquee branch above stays single
 			// colour: the scroll texture is one surface.
 			char name_part[256];
 			int nlen = row.dim_from < 255 ? row.dim_from : 255;

@@ -1,14 +1,12 @@
-// Home's Carousel drawn (home.c builds its items and moves its selection): the row across or stood on end, by Home's
-// Art type as cards or cut-outs, each game's picture, Home's own cards from the card cache, the caption under the row
-// or beside the selection, the edge fades and the rows' grounds; and what a step shows next built between frames
-// (Home_prefetchStep).
+// Home's Carousel drawn (home_data.c builds its items, home_input.c moves its selection): the row across or stood on
+// end, by Home's Art type as cards or cut-outs, each game's picture, Home's own cards from the card cache, the caption
+// under the row or beside the selection, the edge fades. home_carousel_stack.c draws the row stood on end, home_carousel_prefetch.c
+// builds what a step shows next between frames (Home_prefetchStep).
 
-#include "home_internal.h"
+#include "home_carousel_internal.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
 
 #include "api.h"
 #include "config.h"
@@ -28,13 +26,9 @@
 #include "home_grid.h"
 #include "home_layout.h"
 #include "homeart.h"
-#include "imgloader.h" // screen
 #include "menustyle_model.h"
 #include "stack_model.h"
-#include "stackview.h"
 #include "tiles.h"
-#include "ui_ease.h"
-#include "ui_fade.h"
 #include "ui_layout_profile.h"
 #include "ui_scale.h"
 #include "view_common.h"
@@ -50,21 +44,7 @@
 // sprites (car_frame.sprites), or blended into the screen under a context menu (it draws on the screen, which sprites
 // would cover).
 
-// The row's geometry this frame (dp unless named px).
-typedef struct {
-	// across: the row's place (carousel_row.h) by Layouts > Home > Art type, its over_h the console over the name;
-	// stood on end: its Art type, cut, box, aspect, text sizes and reach
-	CarRowGeo row;
-	float body_w;
-	int full_w, full_h;		   // px: the selected card, or the room a cut-out is fitted into
-	float extent[HOMECAR_MAX]; // cut-outs: each item's width at full size (stood on end: its height)
-	// Orientation Vertical left / right: the row stood on end at one side, the caption beside it (stack_model.h)
-	bool vert, right; // right: Vertical right, mirrored (the caption's text against the stack)
-	StackGeom sg;
-	StackSizes ss;
-	float body_top, body_h; // the stack's body: the box between the rows it is clipped to
-} CarGeo;
-static CarGeo cg;
+CarGeo cg = {0};
 static CarLit home_car_lit = {0};			// which item is lit, easing as the selection moves
 static CarGlide home_car_glide = {0};		// the caption height the row is placed by
 static float car_aspect[HOMECAR_MAX] = {0}; // a cut-out row's pictures' shapes once known (0: the Art type's usual)
@@ -74,17 +54,15 @@ static int car_aspect_art = -1;				// the Art type car_aspect holds shapes for
 // selection's whenever it needs them (selected while carLayer draws the selection's item or the caption), one other a
 // frame (CarFrame_allow); a look left without one is drawn a frame or two later (waiting keeps the redraws coming) or
 // made between frames first (Home_prefetchStep).
-static CarFrame car_frame = {0};
+CarFrame car_frame = {0};
 // The selection's caption: in a sprite frame an older one of it may stand in while its own is made between frames
 // (CarDraw_captionOrStandIn)
-static CarCaptionWait car_cap_wait = {0};
+CarCaptionWait car_cap_wait = {0};
 // Textures made ahead (Home_prefetchStep) that the GPU refused: skipped while the row stays the one they failed on
 // (carRender), so a freed surface's address never stays listed past its row.
-static CarWarm car_warm = {0};
-// The rows' grounds over the stack's ends (top, bottom), keyed on the ground's alpha (carStackGrounds)
-static CarStrip ground_strips[2];
+CarWarm car_warm = {0};
 
-// The row carBuild (home.c) just built for new data: at is the index the selection's item was kept at (-1: it was not
+// The row carBuild (home_data.c) just built for new data: at is the index the selection's item was kept at (-1: it was not
 // kept), old_sel the selection's index before; a kept item at another index takes its lit look along.
 void carRebuilt(int at, int old_sel) {
 	// the rebuilt row's surfaces may sit where a failed one was and its neighbours may be other games, though its size
@@ -107,31 +85,6 @@ bool carSprites(void) {
 int carBodyH(SDL_Surface* dst) {
 	int bar_h = barPx();
 	return dst->h - bar_h - (bottomRow() ? bar_h : NX_DP(NX_EMPTY_ROW_EDGE_DP - NX_BOTTOM_GAP_DP));
-}
-
-// Stood on end: the stack by Home's Art type (the cards, a Wheel's or a Mix's slot, or the box art's) at the left or,
-// Vertical right, mirrored, centred in the body it is clipped to.
-static void carStackGeo(SDL_Surface* dst) {
-	float pd = pxPerDp();
-	bool right = CFG_getHomeOrient3() == MENU_ORIENT3_VRIGHT;
-	cg.right = right;
-	cg.row.left = false;
-	cg.row.text = Car_stackText();
-	cg.body_top = barPx() / pd;
-	cg.body_h = carBodyH(dst) / pd;
-	if (cg.row.cut) {
-		cg.row.aspect = Cut_kindAspect(cg.row.art);
-		cg.sg = cg.row.art == CAROUSEL_ART_WHEEL
-					? Stack_wheelGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, right)
-					: Stack_boxGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.row.art == CAROUSEL_ART_MIX, right);
-	} else {
-		cg.row.aspect = Car_cardAspect(cg.row.art);
-		cg.sg = Stack_carouselGeom(cg.body_w, cg.body_h, STACK_GUTTER_DP, cg.row.aspect, right);
-	}
-	cg.ss = (StackSizes){cg.sg.w, cg.sg.h, cg.sg.scale, cg.sg.gap, 0};
-	cg.row.reach = STACK_HIDE_D;
-	cg.full_w = View_dpPx(cg.sg.w);
-	cg.full_h = View_dpPx(cg.sg.h);
 }
 
 static void carGeo(SDL_Surface* dst) {
@@ -196,7 +149,7 @@ float rowFocus(void) {
 
 // A surface scaled into r at alpha a, darkened toward black by dim (a colour mod: clear corners stay clear): a GPU
 // sprite, or blended into the screen.
-static void carLayer(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a, Uint8 dim) {
+void carLayer(SDL_Surface* dst, SDL_Surface* s, SDL_Rect r, int a, Uint8 dim) {
 	if (!s || r.w <= 0 || r.h <= 0 || a <= 0)
 		return;
 	if (a > 255)
@@ -322,7 +275,7 @@ static HomeArtState carCardPicture(int i, SDL_Surface** pic, SDL_Surface** grey)
 // Card row item i into r at alpha (the last step's fade), its black layer dim (Home's own cards only: a game's unlit
 // look is its own, grey or in colour). A game: its unlit picture (grey while its row greys, the bottom row's and the
 // row's focus crossfading), its colour one over it as it lights, the ink edge; no picture at all, its title card.
-static void carDrawCard(SDL_Surface* dst, int i, SDL_Rect r, float alpha, float dim) {
+void carDrawCard(SDL_Surface* dst, int i, SDL_Rect r, float alpha, float dim) {
 	CarLooks k = {0};
 	if (carIsCard(i)) {
 		carCardLooks(i, cg.full_w, cg.full_h, &k, NULL);
@@ -361,14 +314,14 @@ static float carCutAspect(int i) {
 
 // A stat card in a Wheel stack: a Landscape card as wide as the slot, not one fitted in the short logo slot, which
 // would leave its words too small to read; it reaches past the slot and is never greyed (a text card).
-static bool carStackWheelCard(int i) {
+bool carStackWheelCard(int i) {
 	return cg.vert && cg.row.art == CAROUSEL_ART_WHEEL && carIsCard(i);
 }
 
 // Item i's size at full size (dp): its picture fitted whole in the slot (the slot's height), Home's card its shape in
 // the slot; left-anchored, its place of its own shape; stood on end, fitted whole in the stack's slot (a Wheel
 // stack's card as wide as the slot).
-static void carCutSize(int i, float* w, float* h) {
+void carCutSize(int i, float* w, float* h) {
 	float a = carCutAspect(i);
 	if (cg.vert) {
 		*w = carStackWheelCard(i) ? cg.sg.w : Cut_drawnW(cg.sg.w, cg.sg.h, a);
@@ -389,19 +342,19 @@ static void carCutLayout(void) {
 }
 
 // Whether item i lies in view with the row at pos (any of its place inside the body's width).
-static bool carCutInView(int i, float pos) {
+bool carCutInView(int i, float pos) {
 	return CarRow_cutInView(&cg.row, cg.extent, car_n, i, pos, cg.body_w);
 }
 
 // The path of game i (NULL: Home's card or no game).
-static const char* carPath(int i) {
+const char* carPath(int i) {
 	Entry* e = carEntry(i);
 	return e ? e->path : NULL;
 }
 
 // Game i's box art (path: its carPath; pic->drawn the kind found) or NULL (the placeholder case; pic->loading: none
 // yet, nothing drawn). Its shape is noted as it becomes known.
-static SDL_Surface* carBoxart(int i, const char* path, CutPic* pic) {
+SDL_Surface* carBoxart(int i, const char* path, CutPic* pic) {
 	SDL_Surface* s = CarItems_cutPicture(path, cg.row.art, cg.full_w, cg.full_h, pic);
 	if (pic->aspect > 0)
 		car_aspect[i] = pic->aspect;
@@ -410,7 +363,7 @@ static SDL_Surface* carBoxart(int i, const char* path, CutPic* pic) {
 
 // How much of a cut-out item's colour shows d steps out: Cut_saturation's while its row greys, the bottom row's and the
 // row's focus crossfading.
-static float carCutColour(float d) {
+float carCutColour(float d) {
 	float rf = rowFocus(), sat = Cut_saturation(d);
 	return rf * (carGreys(false) ? sat : 1.0f) + (1.0f - rf) * (carGreys(true) ? 0.0f : 1.0f);
 }
@@ -427,8 +380,8 @@ static float carCaseRoomW(float w) {
 // selection while its row greys). floor_h: a wheel set on the floor of a slot that tall (0: centred). Its place is
 // sized before its picture is asked for here: the row and the stack ask for their pictures first, so a shape found
 // then places it this frame.
-static void carCutAt(SDL_Surface* dst, int i, float w, float h, float floor_h, float cx, float cy, float scale,
-					 float alpha, float colour) {
+void carCutAt(SDL_Surface* dst, int i, float w, float h, float floor_h, float cx, float cy, float scale,
+			  float alpha, float colour) {
 	float pd = pxPerDp();
 	if (carIsCard(i)) { // greying with the boxes: its colour looks over the whole card in greyscale
 		int fw = View_dpPx(w), fh = View_dpPx(h), dw = (int)(fw * scale + 0.5f), dh = (int)(fh * scale + 0.5f), base;
@@ -473,12 +426,6 @@ static void carDrawCut(SDL_Surface* dst, int i, float pos, float sel_top) {
 ///////////////////////////////////////
 // The Carousel's caption
 
-typedef struct {
-	CarCaptionSpec spec;
-	CarRows rows;
-	char name[256], over[128];
-} CarCaption;
-
 // Whether shelf game ref's reason already says its play time or when it was last played.
 static bool shelfReasonHasTime(int ref) {
 	int shelf = ref >= 0 && ref < nshelf ? shelf_items[ref].shelf : -1;
@@ -499,7 +446,7 @@ static bool carPictureFor(int i) {
 // the stack's caption edge, its text against the stack, shadowed over a cut-out stack's picture side as a game list's.
 // beside_left: where a caption beside a left-anchored item starts (dp). ahead: made ahead for a neighbour (its game
 // info asked behind the selection's). True when item i is a game whose info gave nothing (on its way, or hidden).
-static bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
+bool carCaption(int i, float beside_left, int screen_w, bool ahead, CarCaption* out) {
 	bool show_name = CFG_getTitlePageName(TITLE_PAGE_HOME);
 	if (bar_focus && !ahead) {
 		int t = HomeBar_tool(&bar, bar_place);
@@ -622,7 +569,7 @@ static void carDrawCaption(SDL_Surface* dst, CarCaption* cc, float top, float be
 
 // Item i's surfaces a slide may draw: a game's picture and its grey copy (or its title card's looks), Home's card's
 // looks.
-static int carItemLooks(int i, SDL_Surface* out[4]) {
+int carItemLooks(int i, SDL_Surface* out[4]) {
 	int n = 0;
 	if (carIsCard(i)) {
 		float w = cg.full_w / pxPerDp(), h = cg.full_h / pxPerDp();
@@ -672,7 +619,7 @@ static float carBesideLeft(int i) {
 
 // Item i's caption on the row (across) at pos, as the frame draws it and as it is made ahead: one spec, so both share
 // its key. *beside_bottom: where a caption beside item i ends (dp; 0: the row's own bottom).
-static bool carRowCaption(int i, float pos, int screen_w, bool ahead, CarCaption* out, float* beside_bottom) {
+bool carRowCaption(int i, float pos, int screen_w, bool ahead, CarCaption* out, float* beside_bottom) {
 	bool no_info = carCaption(i, carBesideLeft(i), screen_w, ahead, out);
 	*beside_bottom = cg.vert ? 0.0f : carCutBesideBottom(i, pos);
 	CarDraw_besideEndsAt(&out->spec, *beside_bottom);
@@ -734,168 +681,7 @@ static void carRowRender(SDL_Surface* dst, float pos, int* first, int* last) {
 }
 
 ///////////////////////////////////////
-// The Carousel stood on end (Orientation Vertical left / right)
-//
-// A game list's stack (stack_model.c, as stackview.c draws theirs) with Home's items: cards one size, placed as
-// Stack_item steps them; cut-outs each fitted whole in the slot and spaced by their drawn heights (the gap between the
-// edges the eye sees), Home's cards square (in a Wheel stack a Landscape card as wide as the slot). Clipped to the body
-// between the rows, fading at its ends into the picture or black; the rows' grounds fade over those ends while an item
-// lies past them.
-
-// Item i's centre from the selection's (dp), any index, with the stack at *(float*)at: a cut-out by the drawn heights,
-// else (and past either end) by the slot.
-static float carStackDy(int i, void* at) {
-	return Stack_cutDy(&cg.ss, cg.row.cut ? cg.extent : NULL, car_n, i, *(const float*)at);
-}
-
-// Item i's half height as drawn at scale (dp), either way.
-static void carStackExtent(int i, float scale, void* at, float* up, float* down) {
-	(void)at;
-	float h = cg.row.cut ? cg.extent[i] : cg.ss.item_h;
-	*up = *down = h * scale / 2;
-}
-
-// The reach at pos (Stack_steps over the body) and the items within it with any of them in the body (last < first:
-// none).
-static void carStackRange(float pos, int* first, int* last) {
-	float sel_y = Stack_selectionY(cg.body_h, 0);
-	cg.row.reach = Stack_steps(&cg.ss, car_n, pos, sel_y, 0, cg.body_h, carStackDy, &pos);
-	Stack_visibleRange(&cg.ss, car_n, pos, cg.row.reach, sel_y, 0, cg.body_h, carStackDy, carStackExtent, &pos, first,
-					   last);
-}
-
-// Every cut-out's height at full size, as its shape is known now.
-static void carStackHeights(void) {
-	for (int i = 0; i < car_n; i++) {
-		float w;
-		carCutSize(i, &w, &cg.extent[i]);
-	}
-}
-
-// The frame's places at pos: a cut-out stack's heights (the pictures in view asked for first, so a shape that became
-// known places them this frame), the reach and the items in view.
-static void carStackLayout(float pos, int* first, int* last) {
-	if (cg.row.cut)
-		carStackHeights();
-	carStackRange(pos, first, last);
-	if (!cg.row.cut)
-		return;
-	for (int i = *first; i <= *last; i++) {
-		CutPic pic;
-		if (!carIsCard(i))
-			carBoxart(i, carPath(i), &pic);
-	}
-	carStackHeights();
-	carStackRange(pos, first, last);
-}
-
-// The rows' grounds over the stack's ends, rows [top, bottom) px: from the rows' ground (CarPicture_rowAlpha) to
-// clear over STACK_EDGE_FADE_DP on a smoothstep under the top row while an item lies above the selection, and from
-// clear to it over the bottom row's top while one follows. GPU sprites (a 1-px-wide strip per end stretched across
-// the screen, made again as the ground eases) in sprite mode, else into the screen.
-static void carStackGrounds(SDL_Surface* dst, int top, int bottom) {
-	int band = View_dpPx(STACK_EDGE_FADE_DP);
-	if (band > (bottom - top) / 2)
-		band = (bottom - top) / 2;
-	if (band <= 0)
-		return;
-	Uint8 rows[2][256]; // each band row's alpha, the top band's dark at its top
-	if (band > 256)
-		band = 256;
-	Uint8 ground = CarPicture_rowAlpha();
-	float span = (float)(band > 1 ? band - 1 : 1);
-	for (int r = 0; r < band; r++) {
-		rows[0][r] = (Uint8)(UI_smoothFadeAlpha(ground / 255.0f, (band - 1 - r) / span) * 255.0f + 0.5f);
-		rows[1][r] = (Uint8)(UI_smoothFadeAlpha(ground / 255.0f, r / span) * 255.0f + 0.5f);
-	}
-	bool past[2] = {car_sel > 0, car_sel < car_n - 1};
-	int y[2] = {top, bottom - band};
-	SDL_Rect clip = {0, top, dst->w, bottom - top};
-	for (int k = 0; k < 2; k++) {
-		if (!past[k])
-			continue;
-		int strip_w = (k == 0 && top < barPx()) ? MenuTabs_topRowRight(dst->w) : dst->w;
-		if (strip_w <= 0)
-			continue;
-		if (!car_frame.sprites) {
-			for (int r = 0; r < band; r++)
-				if (rows[k][r])
-					UI_dimRect(dst, &(SDL_Rect){0, y[k] + r, strip_w, 1}, rows[k][r]);
-			continue;
-		}
-		SDL_Texture* t = CarStrip_texture(&ground_strips[k], band, true, rows[k], ground);
-		if (t)
-			PLAT_spriteAdd(t, NULL, &(SDL_Rect){0, y[k], strip_w, band}, 255, &clip);
-	}
-}
-
-// Stood on end: the items far to near (the selection lands on top) and the caption beside the selection, centred on
-// it in the body, fading at the body's ends, then the rows' grounds over them; first..last: the items within reach.
-static void carStackRender(SDL_Surface* dst, float pos, int* first, int* last) {
-	float pd = pxPerDp();
-	int top = barPx(), h = carBodyH(dst);
-	int vis_top = MenuTabs_topRowKept() ? top : 0;
-	int vis_h = top + h - vis_top;
-	carStackLayout(pos, first, last);
-	StackView_edgeFadeBegin(dst, vis_top, vis_h, pic_shown, car_frame.sprites);
-	int order[STACK_ORDER_MAX];
-	int count = Car_farToNear(pos, *first, *last, order, STACK_ORDER_MAX);
-	float sel_y = cg.body_top + Stack_selectionY(cg.body_h, 0); // dp from the screen's top
-	for (int j = 0; j < count; j++) {
-		int i = order[j];
-		float d = (float)i - pos, scale = Stack_item(&cg.ss, (float)i, pos).scale;
-		float cy = sel_y + carStackDy(i, &pos);
-		car_frame.selected = i == car_sel;
-		if (cg.row.cut) {
-			float a = Cut_alpha(d, cg.row.reach), w, ih;
-			carCutSize(i, &w, &ih);
-			if (a > 0)
-				carCutAt(dst, i, w, ih, 0, cg.sg.cx, cy, scale, a, carStackWheelCard(i) ? 1.0f : carCutColour(d));
-		} else {
-			float a = Stack_cardAlpha(d, cg.row.reach);
-			float w = cg.sg.w * scale * pd, ih = cg.sg.h * scale * pd;
-			SDL_Rect r = {Stack_round(cg.sg.cx * pd - w / 2), Stack_round(cy * pd - ih / 2), (int)(w + 0.5f),
-						  (int)(ih + 0.5f)};
-			if (a > 0) // no black layer: the unlit ones grey instead (Appearance > Unselected art)
-				carDrawCard(dst, i, r, a, 0.0f);
-		}
-		car_frame.selected = false;
-	}
-	CarCaption cap;
-	carCaption(car_sel, 0, dst->w, false, &cap);
-	int ch = 0;
-	SDL_Surface* s = CarDraw_captionOrStandIn(&cap.spec, &ch, car_frame.sprites, &car_cap_wait);
-	if (s) {
-		int y = Stack_captionY(Stack_round(sel_y * pd), ch, top, h);
-		car_frame.selected = true;
-		carLayer(dst, s, (SDL_Rect){Stack_round(cg.sg.cap_x * pd), y, s->w, s->h}, 255, 0);
-		car_frame.selected = false;
-	}
-	StackView_edgeFadeEnd(dst);
-	carStackGrounds(dst, vis_top, vis_top + vis_h);
-}
-
-///////////////////////////////////////
-// The Carousel's render, and the textures it builds ahead between frames (Home_prefetchStep)
-
-// Prefetch (Home_prefetchStep) works for the last sprite frame's row: its selection and the items it drew, armed by
-// each render (carRender), disarmed at each frame's start (carFrameBegin) and once everything ahead is built (or the
-// row it was for is gone).
-typedef struct {
-	bool armed;
-	int sel, n, screen_w;
-	int first, last; // the items the frame drew within reach
-	bool bar_focus;
-	int bar_place;
-} CarPrefetch;
-static CarPrefetch car_pf = {0};
-// The selection's neighbours (sel - 1, sel + 1) whose caption made ahead came without their game info, as of GameInfo's
-// generation gen: not made again on this row until GameInfo has another result, so a row at rest doesn't ask the
-// worker for the same info again on every frame.
-static struct {
-	bool lacks[2];
-	unsigned gen;
-} car_ahead_info;
+// The Carousel's render
 
 void carFrameBegin(bool sprites) {
 	CarFrame_begin(&car_frame, sprites);
@@ -934,105 +720,4 @@ void carRender(SDL_Surface* dst) {
 		CarWarm_reset(&car_warm, epoch);
 		car_ahead_info.lacks[0] = car_ahead_info.lacks[1] = false;
 	}
-}
-
-// Item i's caption made ahead (ahead: a neighbour's, its game info asked behind the selection's), then its texture
-// (armed in sprite frames only); false when it stopped at the deadline. *lacks (when done): carCaption's.
-static bool carPrefetchCaption(int i, bool ahead, Uint32 deadline, bool* lacks) {
-	CarCaption cc;
-	float beside_bottom;
-	bool no_info = carRowCaption(i, (float)i, car_pf.screen_w, ahead, &cc, &beside_bottom);
-	if (CarDraw_prefetchCaption(&cc.spec, true, deadline, &car_warm) != CAR_AHEAD_DONE)
-		return false;
-	*lacks = no_info;
-	return true;
-}
-
-// Item i's looks made ahead (carItemLooks: its pictures asked for, its grey copy and Home's cards composed), then their
-// textures; false when it stopped at the deadline.
-static bool carPrefetchItem(int i, Uint32 deadline) {
-	if (!CarJob_fits(deadline, CAR_JOB_ITEM))
-		return false;
-	Uint32 t0 = SDL_GetTicks();
-	SDL_Surface* looks[4];
-	int n = carItemLooks(i, looks);
-	CarJob_done(CAR_JOB_ITEM, t0);
-	for (int k = 0; k < n; k++)
-		if (!CarWarm_texture(&car_warm, looks[k], deadline))
-			return false;
-	return true;
-}
-
-// Whether a step either way can show item i: within the stack's drawn items or one past them; a cut-out in view with
-// the row at the selection or a step from it; a card within the selection's window (capped to the picture pool) or
-// one past it.
-static bool carPrefetchWanted(int i) {
-	if (i < 0 || i >= car_n)
-		return false;
-	if (cg.vert)
-		return i >= car_pf.first - 1 && i <= car_pf.last + 1;
-	int sel = car_pf.sel;
-	if (cg.row.cut) {
-		for (int at = sel - 1; at <= sel + 1; at++)
-			if (at >= 0 && at < car_n && carCutInView(i, (float)at))
-				return true;
-		return false;
-	}
-	int first, last;
-	Car_window((float)sel, car_n, cg.row.reach, &first, &last);
-	Car_windowCap((float)sel, HOMEART_CARD_ROW_MAX, &first, &last);
-	return i >= first - 1 && i <= last + 1;
-}
-
-bool Home_prefetchStep(Uint32 deadline) {
-	if (!car_pf.armed)
-		return false;
-	// the row it was armed for is gone (another tab or layout, a rebuild, a new size, a moved selection): nothing until
-	// the next render arms it again
-	if (!Home_active() || !carousel() || !screen || screen->w != car_pf.screen_w || car_n != car_pf.n ||
-		car_sel != car_pf.sel || bar_focus != car_pf.bar_focus || (bar_focus && bar_place != car_pf.bar_place)) {
-		car_pf.armed = false;
-		return false;
-	}
-	// not through the first part of a single step's slide (a held D-pad's retargets build the target's neighbours)
-	if (!CarSlide_gate(&home_slide, CAR_PREFETCH_SLIDE_SHARE))
-		return true;
-	int sel = car_pf.sel;
-	// the selection's own caption first when the frame showed an older one of it
-	bool lacks;
-	if (car_cap_wait.refresh) {
-		if (!carPrefetchCaption(sel, false, deadline, &lacks))
-			return true;
-		CarDraw_captionRefreshed(&car_cap_wait);
-	}
-	// read before the neighbours ask: a result landing after their miss moves it
-	unsigned gen = GameInfo_generation();
-	if (gen != car_ahead_info.gen) {
-		car_ahead_info.gen = gen;
-		car_ahead_info.lacks[0] = car_ahead_info.lacks[1] = false;
-	}
-	for (int di = 1; di >= -1; di -= 2) {
-		int k = di > 0;
-		if (sel + di < 0 || sel + di >= car_n || car_ahead_info.lacks[k])
-			continue;
-		if (!carPrefetchCaption(sel + di, true, deadline, &lacks))
-			return true;
-		car_ahead_info.lacks[k] = lacks;
-	}
-	// the items nearest first, out to those a step brings into view
-	for (int d = 0; d < car_n; d++) {
-		bool any = false;
-		for (int sign = 1; sign >= (d ? -1 : 1); sign -= 2) {
-			int i = sel + sign * d;
-			if (!carPrefetchWanted(i))
-				continue;
-			any = true;
-			if (!carPrefetchItem(i, deadline))
-				return true;
-		}
-		if (!any && d > 1)
-			break; // past both ends of what a step shows
-	}
-	car_pf.armed = false;
-	return false;
 }
