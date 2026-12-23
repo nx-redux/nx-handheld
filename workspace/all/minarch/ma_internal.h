@@ -193,7 +193,7 @@ struct Config {
 
 extern struct Config config;
 
-// Button mapping tables and label arrays (defined in ma_config.c / ma_input.c)
+// Button mapping tables and label arrays (defined in ma_config_defaults.c)
 extern ButtonMapping default_button_mapping[];
 extern ButtonMapping button_label_mapping[];
 extern ButtonMapping core_button_mapping[];

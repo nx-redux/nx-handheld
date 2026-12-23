@@ -42,7 +42,7 @@ static const int SSID_CHARSET_LEN = 32;
 // in NET_sendDiscoveryBroadcast. Skips loopback by FLAG, not name, plus
 // interfaces that are down and virtual links (VPN tunnels, VM/container
 // bridges, peer-to-peer). Advertising one of those addresses sends the peer's
-// connect somewhere unreachable; Device Sync's get_own_ip (sync.c) uses it
+// connect somewhere unreachable; Device Sync's get_own_ip (sync_net.c) uses it
 // too. wlan* still wins outright so a device with a
 // second link keeps advertising the radio; otherwise the FIRST real interface
 // is kept.

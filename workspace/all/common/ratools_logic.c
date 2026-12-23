@@ -95,7 +95,7 @@ int rat_merge_discs(RAT_Game* games, int count, bool (*is_m3u)(const char* hash)
 }
 
 /*****************************************************************************
- * Sorting - mirrors the in-game menu's comparators (ma_menu.c
+ * Sorting - mirrors the in-game menu's comparators (ma_menu_ach.c
  * ach_sort_achievements): pending-sync counts as unlocked, display order is
  * the server's list order (RAT_Achievement.order), "won by" is the rarity percentage.
  *****************************************************************************/

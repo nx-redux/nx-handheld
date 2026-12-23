@@ -38,7 +38,7 @@ bool wiz_conf_value_is_safe(const char* value) {
 
 // A dotted quad, by shape. `hosts allow` also accepts names, ranges and
 // patterns, so anything that is not digits and dots would WIDEN that ACL rather
-// than narrow it ("*" being the extreme). wizard_net.c fills peer_ip from
+// than narrow it ("*" being the extreme). wizard_net_host.c fills peer_ip from
 // inet_ntop() and the client dials an address read the same way, so [0-9.] is
 // the entire alphabet either side can produce. Shape only — this is not an
 // address parser, and rsync validates the value itself.
@@ -68,7 +68,7 @@ bool wiz_ip_is_plain(const char* ip) {
 //   - wiz_name_is_safe() belongs to the wire protocol (wiz_proto.c), not to this module,
 //     and
 //   - a caller added later (a bench harness, say) must not be
-//     able to skip the check by not being wizard_net.c.
+//     able to skip the check by not being wizard_net_client.c.
 // Deliberately identical to that one, down to the explicit ranges instead of
 // isalnum() (locale-dependent); if either moves, both move.
 bool wiz_sync_name_is_safe(const char* name) {
@@ -115,7 +115,7 @@ int wiz_find_duplicate(char names[][WIZ_SYNC_NAME_MAX], int count) {
 //
 // so the first '%' with digits in front of it is the transfer percentage; the
 // rate that follows carries no '%' of its own. Bytes, not files, because this bar
-// is per-file: sync.c's parse_progress2() counts files out of "to-chk=X/Y", which for a
+// is per-file: sync_engine.c's parse_progress2() counts files out of "to-chk=X/Y", which for a
 // single-file pull only ever reads 0% then 100%.
 int wiz_progress_percent(const char* line) {
 	for (const char* c = line; *c; c++) {

@@ -334,7 +334,7 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 			// selected network moved: the labels pointer is stable, so a
 			// quiet rescan keeps the view's identity, cursor, glide and
 			// marquee untouched instead of snapping them every 4s —
-			// wizard_net.c's host-picker model. On a change, reset, then put
+			// wizard_net_client.c's host-picker model. On a change, reset, then put
 			// the cursor back — the widget owns it now, but a rescan must not
 			// move it out from under the user.
 			if (count != last_count || (sel_now >= 0 && sel_now != sel)) {
@@ -527,7 +527,7 @@ int wiz_hotspot_join(WizSession* s) {
 			// Reset only when the count changed since the last scan (the
 			// initial scan — last_count == -1 — always resets) or the
 			// selected host moved: a quiet rescan keeps the view's identity,
-			// cursor, glide and marquee untouched — wizard_net.c's
+			// cursor, glide and marquee untouched — wizard_net_client.c's
 			// host-picker model. On a change, put the cursor back on the
 			// same host, else clamp it to the new count.
 			if (count != last_count || (sel_now >= 0 && sel_now != sel)) {
