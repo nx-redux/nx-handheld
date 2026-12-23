@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "config.h"
+#include "config_io.h"
 
 static int fails = 0;
 #define CHECK(cond, msg)               \
@@ -437,6 +438,34 @@ int main(void) {
 	merged = slurp();
 	CHECK(count_key(merged, "wifi=1") == 1 && count_key(merged, "bluetooth=1") == 1,
 		  "Batch: our radio toggle wins, one made outside meanwhile is kept");
+
+	// Table-driven CFG_get coverage (previously-omitted keys, JSON escaping, and disableSleep override)
+	write_settings("haptics=0\nemulators=1\nnotifyManualSave=0\nraUsername=a\"b\\c\nsuspendTimeout=120\ndisableSleep=1\n");
+	CFG_init(NULL, NULL);
+	char val[256];
+	CFG_get("haptics", val);
+	CHECK(strcmp(val, "0") == 0, "CFG_get exposes haptics");
+	CFG_get("emulators", val);
+	CHECK(strcmp(val, "1") == 0, "CFG_get exposes emulators");
+	CFG_get("notifyManualSave", val);
+	CHECK(strcmp(val, "0") == 0, "CFG_get exposes notifyManualSave");
+	CFG_get("raUsername", val);
+	CHECK(strcmp(val, "\"a\\\"b\\\\c\"") == 0, "CFG_get JSON-escapes string keys");
+	CFG_get("suspendTimeout", val);
+	CHECK(strcmp(val, "0") == 0, "CFG_get(suspendTimeout) returns 0 when disableSleep=1");
+	CFG_sync();
+	merged = slurp();
+	CHECK(count_key(merged, "suspendTimeout=120") == 1,
+		  "CFG_sync preserves stored suspendTimeout when disableSleep=1");
+
+	// Direct CFG_mergeSerialized check: preserves unknown keys, replaces known keys in place, appends new keys
+	const char* old_txt = "customKey=keep\nfoo=1\nfoo=2\n";
+	char merge_out[256];
+	size_t out_len = 0;
+	bool mok = CFG_mergeSerialized(old_txt, strlen(old_txt), "foo=9\nbar=3\n", merge_out, sizeof(merge_out), &out_len);
+	CHECK(mok && out_len == strlen("customKey=keep\nfoo=9\nbar=3\n") &&
+			  strcmp(merge_out, "customKey=keep\nfoo=9\nbar=3\n") == 0,
+		  "CFG_mergeSerialized keeps unknown keys, deduplicates known keys, and appends new keys");
 
 	free(canon);
 	unlink(path);

@@ -184,62 +184,264 @@ enum {
 
 ///////////////////////////////
 
-#define HAS_POWER_BUTTON (BUTTON_POWER != BUTTON_NA || CODE_POWER != CODE_NA || JOY_POWER != JOY_NA)
-#define HAS_POWEROFF_BUTTON (BUTTON_POWEROFF != BUTTON_NA)
-#define HAS_MENU_BUTTON (BUTTON_MENU != BUTTON_NA || CODE_MENU != CODE_NA || JOY_MENU != JOY_NA)
-#define HAS_HOME_BUTTON (BUTTON_HOME != BUTTON_NA || CODE_HOME != CODE_NA || JOY_HOME != JOY_NA)
-
-///////////////////////////////
-
 #define BUTTON_NA -1
 #define CODE_NA -1
 #define JOY_NA -1
 #define AXIS_NA -1
 
+#ifndef BUTTON_UP
+#define BUTTON_UP BUTTON_NA
+#endif
+#ifndef BUTTON_DOWN
+#define BUTTON_DOWN BUTTON_NA
+#endif
+#ifndef BUTTON_LEFT
+#define BUTTON_LEFT BUTTON_NA
+#endif
+#ifndef BUTTON_RIGHT
+#define BUTTON_RIGHT BUTTON_NA
+#endif
+#ifndef BUTTON_SELECT
+#define BUTTON_SELECT BUTTON_NA
+#endif
+#ifndef BUTTON_START
+#define BUTTON_START BUTTON_NA
+#endif
+#ifndef BUTTON_A
+#define BUTTON_A BUTTON_NA
+#endif
+#ifndef BUTTON_B
+#define BUTTON_B BUTTON_NA
+#endif
+#ifndef BUTTON_X
+#define BUTTON_X BUTTON_NA
+#endif
+#ifndef BUTTON_Y
+#define BUTTON_Y BUTTON_NA
+#endif
+#ifndef BUTTON_L1
+#define BUTTON_L1 BUTTON_NA
+#endif
+#ifndef BUTTON_R1
+#define BUTTON_R1 BUTTON_NA
+#endif
+#ifndef BUTTON_L2
+#define BUTTON_L2 BUTTON_NA
+#endif
+#ifndef BUTTON_R2
+#define BUTTON_R2 BUTTON_NA
+#endif
+#ifndef BUTTON_L3
+#define BUTTON_L3 BUTTON_NA
+#endif
+#ifndef BUTTON_R3
+#define BUTTON_R3 BUTTON_NA
+#endif
+#ifndef BUTTON_L4
+#define BUTTON_L4 BUTTON_NA
+#endif
+#ifndef BUTTON_R4
+#define BUTTON_R4 BUTTON_NA
+#endif
+#ifndef BUTTON_MENU
+#define BUTTON_MENU BUTTON_NA
+#endif
+#ifndef BUTTON_MENU_ALT
+#define BUTTON_MENU_ALT BUTTON_NA
+#endif
+#ifndef BUTTON_HOME
+#define BUTTON_HOME BUTTON_NA
+#endif
+#ifndef BUTTON_POWER
+#define BUTTON_POWER BUTTON_NA
+#endif
 #ifndef BUTTON_POWEROFF
 #define BUTTON_POWEROFF BUTTON_NA
 #endif
-#ifndef CODE_POWEROFF
-#define CODE_POWEROFF CODE_NA
+#ifndef BUTTON_PLUS
+#define BUTTON_PLUS BUTTON_NA
+#endif
+#ifndef BUTTON_MINUS
+#define BUTTON_MINUS BUTTON_NA
 #endif
 
-#ifndef BUTTON_MENU_ALT
-#define BUTTON_MENU_ALT BUTTON_NA
+#ifndef CODE_UP
+#define CODE_UP CODE_NA
+#endif
+#ifndef CODE_DOWN
+#define CODE_DOWN CODE_NA
+#endif
+#ifndef CODE_LEFT
+#define CODE_LEFT CODE_NA
+#endif
+#ifndef CODE_RIGHT
+#define CODE_RIGHT CODE_NA
+#endif
+#ifndef CODE_SELECT
+#define CODE_SELECT CODE_NA
+#endif
+#ifndef CODE_START
+#define CODE_START CODE_NA
+#endif
+#ifndef CODE_A
+#define CODE_A CODE_NA
+#endif
+#ifndef CODE_B
+#define CODE_B CODE_NA
+#endif
+#ifndef CODE_X
+#define CODE_X CODE_NA
+#endif
+#ifndef CODE_Y
+#define CODE_Y CODE_NA
+#endif
+#ifndef CODE_L1
+#define CODE_L1 CODE_NA
+#endif
+#ifndef CODE_R1
+#define CODE_R1 CODE_NA
+#endif
+#ifndef CODE_L2
+#define CODE_L2 CODE_NA
+#endif
+#ifndef CODE_R2
+#define CODE_R2 CODE_NA
+#endif
+#ifndef CODE_L3
+#define CODE_L3 CODE_NA
+#endif
+#ifndef CODE_R3
+#define CODE_R3 CODE_NA
+#endif
+#ifndef CODE_L4
+#define CODE_L4 CODE_NA
+#endif
+#ifndef CODE_R4
+#define CODE_R4 CODE_NA
+#endif
+#ifndef CODE_MENU
+#define CODE_MENU CODE_NA
 #endif
 #ifndef CODE_MENU_ALT
 #define CODE_MENU_ALT CODE_NA
 #endif
+#ifndef CODE_HOME
+#define CODE_HOME CODE_NA
+#endif
+#ifndef CODE_POWER
+#define CODE_POWER CODE_NA
+#endif
+#ifndef CODE_POWEROFF
+#define CODE_POWEROFF CODE_NA
+#endif
+#ifndef CODE_PLUS
+#define CODE_PLUS CODE_NA
+#endif
+#ifndef CODE_MINUS
+#define CODE_MINUS CODE_NA
+#endif
+
+#ifndef JOY_UP
+#define JOY_UP JOY_NA
+#endif
+#ifndef JOY_DOWN
+#define JOY_DOWN JOY_NA
+#endif
+#ifndef JOY_LEFT
+#define JOY_LEFT JOY_NA
+#endif
+#ifndef JOY_RIGHT
+#define JOY_RIGHT JOY_NA
+#endif
+#ifndef JOY_SELECT
+#define JOY_SELECT JOY_NA
+#endif
+#ifndef JOY_START
+#define JOY_START JOY_NA
+#endif
+#ifndef JOY_A
+#define JOY_A JOY_NA
+#endif
+#ifndef JOY_B
+#define JOY_B JOY_NA
+#endif
+#ifndef JOY_X
+#define JOY_X JOY_NA
+#endif
+#ifndef JOY_Y
+#define JOY_Y JOY_NA
+#endif
+#ifndef JOY_L1
+#define JOY_L1 JOY_NA
+#endif
+#ifndef JOY_R1
+#define JOY_R1 JOY_NA
+#endif
+#ifndef JOY_L2
+#define JOY_L2 JOY_NA
+#endif
+#ifndef JOY_R2
+#define JOY_R2 JOY_NA
+#endif
+#ifndef JOY_L3
+#define JOY_L3 JOY_NA
+#endif
+#ifndef JOY_R3
+#define JOY_R3 JOY_NA
+#endif
+#ifndef JOY_L4
+#define JOY_L4 JOY_NA
+#endif
+#ifndef JOY_R4
+#define JOY_R4 JOY_NA
+#endif
+#ifndef JOY_MENU
+#define JOY_MENU JOY_NA
+#endif
 #ifndef JOY_MENU_ALT
 #define JOY_MENU_ALT JOY_NA
 #endif
-
 #ifndef JOY_MENU_ALT2
 #define JOY_MENU_ALT2 JOY_NA
-#endif
-
-#ifndef BUTTON_HOME
-#define BUTTON_HOME BUTTON_NA
-#endif
-#ifndef CODE_HOME
-#define CODE_HOME CODE_NA
 #endif
 #ifndef JOY_HOME
 #define JOY_HOME JOY_NA
 #endif
+#ifndef JOY_POWER
+#define JOY_POWER JOY_NA
+#endif
+#ifndef JOY_PLUS
+#define JOY_PLUS JOY_NA
+#endif
+#ifndef JOY_MINUS
+#define JOY_MINUS JOY_NA
+#endif
 
-// L4/R4 are Brick Pro only (its FN1/FN2 keys); every other device leaves them unset
-#ifndef BUTTON_L4
-#define BUTTON_L4 BUTTON_NA
-#define BUTTON_R4 BUTTON_NA
+#ifndef AXIS_L2
+#define AXIS_L2 AXIS_NA
 #endif
-#ifndef CODE_L4
-#define CODE_L4 CODE_NA
-#define CODE_R4 CODE_NA
+#ifndef AXIS_R2
+#define AXIS_R2 AXIS_NA
 #endif
-#ifndef JOY_L4
-#define JOY_L4 JOY_NA
-#define JOY_R4 JOY_NA
+#ifndef AXIS_LX
+#define AXIS_LX AXIS_NA
 #endif
+#ifndef AXIS_LY
+#define AXIS_LY AXIS_NA
+#endif
+#ifndef AXIS_RX
+#define AXIS_RX AXIS_NA
+#endif
+#ifndef AXIS_RY
+#define AXIS_RY AXIS_NA
+#endif
+
+///////////////////////////////
+
+#define HAS_POWER_BUTTON (BUTTON_POWER != BUTTON_NA || CODE_POWER != CODE_NA || JOY_POWER != JOY_NA)
+#define HAS_POWEROFF_BUTTON (BUTTON_POWEROFF != BUTTON_NA)
+#define HAS_MENU_BUTTON (BUTTON_MENU != BUTTON_NA || CODE_MENU != CODE_NA || JOY_MENU != JOY_NA)
+#define HAS_HOME_BUTTON (BUTTON_HOME != BUTTON_NA || CODE_HOME != CODE_NA || JOY_HOME != JOY_NA)
 // F1/F2 "function" keys default to the L3/R3 joystick buttons — correct on every device
 // except the Brick Pro, whose platform header remaps them to L4/R4 (its sticks own L3/R3).
 #ifndef BTN_FN1

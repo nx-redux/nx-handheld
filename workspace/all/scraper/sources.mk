@@ -7,9 +7,9 @@ SOURCE = scraper.c scrape_queue.c scraper_api.c scraper_parse.c scraper_names.c 
          scraper_optimize.c scraper_prefs.c $(COMMON_PATH)/png_palette.c $(COMMON_PATH)/png_write.c $(COMMON_PATH)/image_probe.c ../nextui/area_scale.c \
          scraper_fetch.c scraper_scan.c \
          ../settings/settings_menu.c ../settings/settings_page.c ../settings/settings_rows_model.c ../settings/settings_rows.c \
-         $(COMMON_PATH)/utils.c $(COMMON_PATH)/file_ops.c $(COMMON_PATH)/map_alias.c $(COMMON_PATH)/proc_spawn.c $(COMMON_PATH)/api.c $(COMMON_PATH)/text_shape.c $(COMMON_PATH)/audio_manager.c \
-         $(COMMON_PATH)/config.c \
+         $(COMMON_PATH)/utils.c $(COMMON_PATH)/file_ops.c $(COMMON_PATH)/map_alias.c $(COMMON_PATH)/proc_spawn.c $(API_SRCS) $(COMMON_PATH)/text_shape.c $(COMMON_PATH)/audio_manager.c \
+         $(CONFIG_SRCS) \
          $(COMMON_PATH)/http.c $(COMMON_PATH)/wifi.c \
          $(UI_COMPONENT_SRCS) \
          $(COMMON_PATH)/cjson/cJSON.c \
-         $(PLATFORM_PATH)/platform/platform.c
+         $(PLATFORM_SRCS)

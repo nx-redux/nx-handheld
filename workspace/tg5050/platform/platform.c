@@ -23,17 +23,12 @@
 #include "config.h"
 #include "utils.h"
 #include "gpu_governor_hold.h"
+#include "platform_internal.h"
 
 #include <time.h>
 #include <pthread.h>
 
 #include <dirent.h>
-
-#include "generic_platform.c"
-
-void PLAT_initInput(void) {
-	initJoysticks();
-}
 
 ///////////////////////////////
 
@@ -105,7 +100,7 @@ void PLAT_pinToCores(int core_type) {
 }
 
 // tg5050: FAST = online big cores (cpu4-7), SLOW = cpu0-1.
-static void coreSetMask(int set, cpu_set_t* mask) {
+void PLAT_coreSetMask(int set, cpu_set_t* mask) {
 	CPU_ZERO(mask);
 	if (set == CPU_SET_SLOW) {
 		CPU_SET(0, mask);
@@ -173,7 +168,7 @@ static void setAllOnlinePoliciesRange(const char* governor, int min_khz, int max
 }
 
 void PLAT_setCPUSpeed(int speed) {
-	setGovernor("schedutil");
+	PLAT_setGovernor("schedutil");
 	switch (speed) {
 	case CPU_SPEED_MENU:
 		// CPU_FREQ_BASE is the BIG-core policy (cpu4-7) on this device. The
@@ -183,13 +178,13 @@ void PLAT_setCPUSpeed(int speed) {
 		// 408 to 2160, but climbs to 36 ms if the little cluster is capped at
 		// 408 — so the menu keeps the big core cheap (672, the second step)
 		// and never touches the little cluster.
-		setFreqRange(CPU_FREQ_MIN, 672000);
+		PLAT_setFreqRange(CPU_FREQ_MIN, 672000);
 		gpuEnterMenu();
 		break;
 	case CPU_SPEED_MENU_IDLE:
 		// No input for a few seconds (nextui/cpu_policy.h): park the big core
 		// at its floor, the same state launch.sh boots it in.
-		setFreqRange(CPU_FREQ_MIN, CPU_FREQ_MIN);
+		PLAT_setFreqRange(CPU_FREQ_MIN, CPU_FREQ_MIN);
 		gpuEnterMenu();
 		break;
 	case CPU_SPEED_POWERSAVE:
@@ -214,8 +209,8 @@ void PLAT_setCPUSpeed(int speed) {
 
 void PLAT_setCPUSpeedAuto(void) {
 	gpuLeaveMenu();
-	setGovernor("schedutil");
-	setFreqRange(CPU_FREQ_MIN, CPU_FREQ_MAX);
+	PLAT_setGovernor("schedutil");
+	PLAT_setFreqRange(CPU_FREQ_MIN, CPU_FREQ_MAX);
 }
 
 // minarch's Auto. The little cluster scales over the range; the big core, when
@@ -291,53 +286,14 @@ char* PLAT_getModel(void) {
 	return "Trimui Smart Pro S";
 }
 
-int PLAT_getLedCount(void) {
-	return 3; // joystick L, joystick R, logo
+const LedZone* PLAT_getLedZones(int* count) {
+	*count = sizeof(plat_led_zones_smartpro) / sizeof(plat_led_zones_smartpro[0]);
+	return plat_led_zones_smartpro;
 }
-void PLAT_initDefaultLeds() {
-	lightsDefault[0] = (LightSettings){
-		"Joystick L",
-		"l",
-		4,
-		1000,
-		5,
-		0xFFFFFF,
-		0xFFFFFF,
-		0,
-		{},
-		1,
-		0,
-		0};
-	lightsDefault[1] = (LightSettings){
-		"Joystick R",
-		"r",
-		4,
-		1000,
-		5,
-		0xFFFFFF,
-		0xFFFFFF,
-		0,
-		{},
-		1,
-		0,
-		0};
-	lightsDefault[2] = (LightSettings){
-		"Logo",
-		"m",
-		4,
-		1000,
-		5,
-		0xFFFFFF,
-		0xFFFFFF,
-		0,
-		{},
-		1,
-		0,
-		0};
-}
+
 void PLAT_initLeds(LightSettings* lights) {
 	PLAT_initDefaultLeds();
-	loadLedSettings(lights, "ledsettings.txt");
+	PLAT_loadLedSettings(lights, "ledsettings.txt");
 }
 
 // Every zone shares one brightness node.
@@ -358,25 +314,11 @@ void PLAT_setLedBrightness(LightSettings* led) {
 
 //////////////////////////////////////////////
 
-void PLAT_initTimezones() {
-	load_timezones();
-}
-
-void PLAT_getTimezones(char timezones[MAX_TIMEZONES][MAX_TZ_LENGTH], int* tz_count) {
-	if (cached_tz_count == -1) {
-		LOG_warn("Error: Timezones not initialized. Call PLAT_initTimezones first.\n");
-		*tz_count = 0;
-		return;
-	}
-
-	memcpy(timezones, cached_timezones, sizeof(cached_timezones));
-	*tz_count = cached_tz_count;
-}
-
 char* PLAT_getCurrentTimezone() {
+	PLAT_loadTimezones();
 	// easy enough, get current index from config and return the string
 	int tz_index = CFG_getCurrentTimezone();
-	if (tz_index < 0 || tz_index >= cached_tz_count) {
+	if (tz_index < 0 || tz_index >= plat_cached_tz_count) {
 		LOG_warn("Error: Current timezone index %d out of bounds.\n", tz_index);
 		return NULL;
 	}
@@ -385,15 +327,16 @@ char* PLAT_getCurrentTimezone() {
 	if (!output)
 		return NULL;
 
-	strncpy(output, cached_timezones[tz_index], 256 - 1);
+	strncpy(output, plat_cached_timezones[tz_index], 256 - 1);
 	output[256 - 1] = '\0'; // Ensure null-termination
 
 	return output;
 }
 
 void PLAT_setCurrentTimezone(const char* tz) {
-	if (cached_tz_count == -1) {
-		LOG_warn("Error: Timezones not initialized. Call PLAT_initTimezones first.\n");
+	PLAT_loadTimezones();
+	if (plat_cached_tz_count == -1) {
+		LOG_warn("Error: Timezones not initialized.\n");
 		return;
 	}
 
@@ -404,8 +347,8 @@ void PLAT_setCurrentTimezone(const char* tz) {
 
 	// get index of timezone
 	int tz_index = -1;
-	for (int i = 0; i < cached_tz_count; i++) {
-		if (strcmp(cached_timezones[i], tz) == 0) {
+	for (int i = 0; i < plat_cached_tz_count; i++) {
+		if (strcmp(plat_cached_timezones[i], tz) == 0) {
 			tz_index = i;
 			break;
 		}
@@ -467,16 +410,3 @@ void PLAT_setNetworkTimeSync(bool on) {
 		system("/etc/init.d/S49ntp stop &");
 	}
 }
-
-/////////////////////////
-
-#include "generic_video.c"
-
-/////////////////////////
-
-#define WIFI_SOCK_DIR "/etc/wifi/sockets"
-#include "generic_wifi.c"
-
-/////////////////////////
-
-#include "generic_bt.c"

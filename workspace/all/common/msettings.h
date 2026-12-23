@@ -8,7 +8,7 @@
 #define SETTINGS_DEFAULT_EXPOSURE 0
 #define SETTINGS_DEFAULT_VOLUME 8
 #define SETTINGS_DEFAULT_HEADPHONE_VOLUME 4
-#define SETTINGS_DEFAULT_FAN_SPEED 0
+#define SETTINGS_DEFAULT_FAN_SPEED -2 // Default fan curve (tg5050; no-op on fanless devices)
 #define SETTINGS_DEFAULT_SOFTWARE_VOLUME 20
 
 #define SETTINGS_DEFAULT_FN_NO_CHANGE -69
@@ -27,6 +27,7 @@ int GetExposure(void);
 int GetVolume(void);
 int GetGameVolume(void);
 int GetMusicVolume(void);
+int GetFanSpeed(void);
 
 void SetRawBrightness(int value); // 0-255
 void SetRawColortemp(int value);  // -200-200
@@ -34,6 +35,7 @@ void SetRawContrast(int value);	  // 0-100
 void SetRawSaturation(int value); // 0-100
 void SetRawExposure(int value);	  // 0-100
 void SetRawVolume(int value);	  // 0-100
+void SetRawFanSpeed(int value);	  // 0-100 %, -1/-2/-3 auto quiet/normal/performance (no-op on fanless devices)
 
 void SetBrightness(int value);	// 0-10
 int scaleBrightness(int value); // 0-10 to the panel's raw level, per device
@@ -44,6 +46,7 @@ void SetExposure(int value);	// -4-5
 void SetVolume(int value);		// 0-20
 void SetGameVolume(int value);
 void SetMusicVolume(int value);
+void SetFanSpeed(int value); // 0-100, -1..-3 for auto (no-op on fanless devices)
 
 int GetJack(void);
 void SetJack(int value); // 0-1
@@ -63,14 +66,6 @@ int GetRumble(void); // master motor switch, 1 = vibration allowed (default)
 void SetRumble(int on);
 int GetRumbleStrength(void); // 0 Normal (default), 1 Light, 2 Strong — see all/common/vib_levels.h
 void SetRumbleStrength(int level);
-
-// unused
-inline int GetFanSpeed(void) {
-	return 0;
-}
-inline void SetFanSpeed(int value) {
-	// do nothing
-}
 
 // custom FN mode persistence layer
 

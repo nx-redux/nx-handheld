@@ -11,10 +11,6 @@ static SDL_Surface* reinit_screen = NULL;
 // Whether display has been released for an external binary
 static bool display_released = false;
 
-// Defined in generic_video.c — only the video pipeline, no fonts/config/assets.
-extern void PLAT_quitVideo(void);
-extern SDL_Surface* PLAT_initVideo(void);
-
 void DisplayHelper_prepareForExternal(void) {
 	if (strcmp(PLATFORM, "tg5050") != 0)
 		return;

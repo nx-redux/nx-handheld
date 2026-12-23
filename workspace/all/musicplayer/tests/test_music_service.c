@@ -14,11 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(PLATFORM_TG5040) || defined(PLATFORM_TG5050)
-#if defined(PLATFORM_TG5050)
-#include "../../tg5050/libmsettings/msettings.h"
-#else
-#include "../../tg5040/libmsettings/msettings.h"
-#endif
+#include <msettings.h>
 #include <sys/inotify.h>
 #endif
 #include <sys/socket.h>

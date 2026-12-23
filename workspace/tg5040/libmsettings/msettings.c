@@ -212,83 +212,6 @@ typedef struct SettingsV11 {
 	int audiosink;
 } SettingsV11;
 
-typedef struct SettingsV12 {
-	int version; // future proofing
-	int brightness;
-	int colortemperature;
-	int headphones;
-	int speaker;
-	int fn_mode;
-	int contrast;
-	int saturation;
-	int exposure;
-	int fn_brightness;
-	int fn_colortemperature;
-	int fn_contrast;
-	int fn_saturation;
-	int fn_exposure;
-	int fn_volume;
-	// Unused since the FN switch no longer drives input; kept for the file layout.
-	int fn_dpad_disabled;
-	int fn_dpad_joystick;
-	int turbo_a;
-	int turbo_b;
-	int turbo_x;
-	int turbo_y;
-	int turbo_l1;
-	int turbo_l2;
-	int turbo_r1;
-	int turbo_r2;
-	int rumble_off;		 // OSD motor switch, stored inverted so pre-existing files read as ON
-	int rumble_strength; // Settings "Vibration strength": 0 Normal (default), 1 Light, 2 Strong
-	// Software mixer levels are stored as one-based values so old settings
-	// files (where these slots were zeroed unused fields) migrate to defaults.
-	int game_volume;
-	int music_volume;
-	int speaker_mute; // OSD output mute, silences output only, independent of the FN switch
-	// NOTE: doesn't really need to be persisted but still needs to be shared
-	int jack;
-	int audiosink;
-} SettingsV12;
-
-// When incrementing SETTINGS_VERSION, update the Settings typedef and add
-// backwards compatibility to migrateSettings! Keep all/common/msettings_shm.h
-// (the linkless mirror used by osdctl and poweroff_next) in sync too.
-#define SETTINGS_VERSION 12
-typedef SettingsV12 Settings;
-static Settings DefaultSettings = {
-	.version = SETTINGS_VERSION,
-	.brightness = SETTINGS_DEFAULT_BRIGHTNESS,
-	.colortemperature = SETTINGS_DEFAULT_COLORTEMP,
-	.headphones = SETTINGS_DEFAULT_HEADPHONE_VOLUME,
-	.speaker = SETTINGS_DEFAULT_VOLUME,
-	.fn_mode = 0,
-	.contrast = SETTINGS_DEFAULT_CONTRAST,
-	.saturation = SETTINGS_DEFAULT_SATURATION,
-	.exposure = SETTINGS_DEFAULT_EXPOSURE,
-	.fn_brightness = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_colortemperature = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_contrast = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_saturation = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_exposure = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_volume = 0, // silent by default
-	.fn_dpad_disabled = 0,
-	.fn_dpad_joystick = 0,
-	.turbo_a = 0,
-	.turbo_b = 0,
-	.turbo_x = 0,
-	.turbo_y = 0,
-	.turbo_l1 = 0,
-	.turbo_l2 = 0,
-	.turbo_r1 = 0,
-	.turbo_r2 = 0,
-	.game_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1,
-	.music_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1,
-	.speaker_mute = 0,
-	.jack = 0,
-	.audiosink = AUDIO_SINK_DEFAULT,
-};
-
 #define DISP_ATTR_DIR "/sys/class/disp/disp/attr"
 // InitSettings runs this in every new process, which must start with the codec at the right level.
 #define FN_MODE_REAPPLIES_VOLUME 1
@@ -584,23 +507,6 @@ static void setCodecVolume(int val) {
 
 	// Really, actually, finally turn the speaker off - including the hissing
 	putInt("/sys/class/speaker/mute", val == 0 ? 1 : 0);
-}
-
-// Not in msettings.h: the FN switch drives neither turbo nor the D-pad. Kept only
-// as targets of the compatibility aliases at the bottom of generic_msettings.c.
-int GetFnDpadDisabled(void) {
-	return settings->fn_dpad_disabled;
-}
-int GetFnDpadJoystick(void) {
-	return settings->fn_dpad_joystick;
-}
-void SetFnDpadDisabled(int value) {
-	settings->fn_dpad_disabled = value;
-	SaveSettings();
-}
-void SetFnDpadJoystick(int value) {
-	settings->fn_dpad_joystick = value;
-	SaveSettings();
 }
 
 ///////// Platform specific scaling

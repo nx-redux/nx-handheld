@@ -39,18 +39,33 @@ DESKTOP_LIBS += -Wl,-U,_snd_config_update_free_global
 OPT ?= -O2 -g
 BASE_CFLAGS := $(OPT) -Wall -std=gnu99 -MMD -MP -DUSE_SDL2 -DGL_GLEXT_PROTOTYPES -DNX_DESKTOP
 
+# Device-only platform TUs dropped in desktop builds (replaced by desktop_platform.c).
+DESKTOP_PLATFORM_DROP := \
+	__desktop__/platform/platform.c \
+	all/common/platform_common.c \
+	all/common/wifi_wpa.c \
+	all/common/bt_linux.c \
+	all/common/alsa_config_watcher.c
+
+# Video pipeline TUs: linked into nextui and desktop tools, dropped from musicplayerd.o
+# so the background playback owner binds to the UI thread's single video context.
+DESKTOP_VIDEO_SRCS := \
+	all/common/video/vid_core.c \
+	all/common/video/vid_compositor.c \
+	all/common/video/vid_shaders.c \
+	all/common/video/vid_hwr.c \
+	all/common/video/vid_capture.c
+
 # nextui's SOURCE list (paths relative to workspace/all/nextui), as workspace-relative paths
 TARGET := nextui
 UI_DIR := ../common/ui
 PLATFORM := __desktop__
 include $(NEXTUI_DIR)/../common/ui/ui.mk
 include $(NEXTUI_DIR)/sources.mk
-NEXTUI_SRCS := $(filter-out ../../$(PLATFORM)/platform/platform.c,$(SOURCE))
-NEXTUI_SRCS := $(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(NEXTUI_DIR)/,$(NEXTUI_SRCS))))
+NEXTUI_SRCS := $(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(NEXTUI_DIR)/,$(SOURCE))))
+NEXTUI_SRCS := $(filter-out $(DESKTOP_PLATFORM_DROP),$(NEXTUI_SRCS))
 # straight into the binary instead of the device's libgametimedb.so
 NEXTUI_SRCS += all/libgametimedb/gametimedb.c
-# the device platform.c #includes this; here it is its own translation unit
-NEXTUI_SRCS += all/common/generic_video.c
 
 # what nx_desktop.h redirects to, and the stand-ins for the device platform.c/libmsettings
 DESKTOP_SRCS := desktop/platform/desktop_platform.c desktop/platform/desktop_msettings.c \
@@ -151,9 +166,11 @@ clean:
 # #included .c). Shell tests are tests/<name>.sh, listed in SHELL_TESTS (run with bash;
 # what they need built goes in SHELL_TEST_DEPS).
 ###########################################################
-TESTS := test_desktop_shell test_bridge test_paths test_exec_wrap test_media_probe test_ffplay_stub
+TESTS := test_desktop_shell test_bridge test_paths test_exec_wrap test_media_probe test_ffplay_stub test_desktop_msettings
 SHELL_TESTS := test_sdcard test_paths_inject
 SHELL_TEST_DEPS := $(BUILD)/libnxdesktop_paths.dylib
+test_desktop_msettings_SRCS := desktop/platform/desktop_msettings.c
+test_desktop_msettings_CFLAGS := -DPLATFORM_TG5050 -I$(WORKSPACE)/all/common
 test_desktop_shell_SRCS := desktop/platform/desktop_shell.c
 # desktop_shell.c #includes the pure path mapper
 test_desktop_shell_DEPS := desktop/platform/nxdesktop_paths.c
@@ -174,7 +191,7 @@ test_ffplay_stub_SRCS := desktop/platform/stubs/desktop_ffplay.c desktop/platfor
 test_ffplay_stub_DEPS := all/mediaplayer/ffplay_engine.h
 test_ffplay_stub_CFLAGS := -DUSE_SDL2 -DPLATFORM=\"tg5040\" -I$(DESKTOP)/platform/tg5040 -I$(WORKSPACE)/all/mediaplayer \
 	-I$(WORKSPACE)/all/common -I$(WORKSPACE)/tg5040/platform -I$(WORKSPACE)/all/common/ui \
-	-I$(WORKSPACE)/all/minarch/libretro-common/include -I$(WORKSPACE)/tg5040/libmsettings \
+	-I$(WORKSPACE)/all/minarch/libretro-common/include \
 	-I$(DESKTOP)/platform/stubs $(DESKTOP_CFLAGS) $(DESKTOP_LIBS)
 
 TEST_BIN := $(BUILD)/tests
@@ -275,7 +292,7 @@ $(1)_OBJ := $(BUILD)/$(1)/obj
 $(1)_INC := -I$(DESKTOP)/platform/$(1) -I$(NEXTUI_DIR) -I$(WORKSPACE)/all/common \
 	-I$(WORKSPACE)/$(1)/platform -I$(WORKSPACE)/all/libgametimedb \
 	-I$(WORKSPACE)/all/minarch/libretro-common/include -I$(WORKSPACE)/all/common/ui \
-	-I$(WORKSPACE)/$(1)/libmsettings -I$(BUILD)/$(1)/include
+	-I$(BUILD)/$(1)/include
 # (ahead of the pkg-config dirs: on a case-insensitive disk "sdl.h" would match SDL2/SDL.h)
 $(1)_CFLAGS := $(BASE_CFLAGS) -DPLATFORM=\"$(1)\" $$($(1)_INC) $(DESKTOP_CFLAGS)
 
@@ -351,8 +368,7 @@ UI_DIR := ../common/ui
 SOURCE :=
 include $(WORKSPACE)/$(2)/sources.mk
 $(1)_ALL_SRCS := $$(patsubst $(WORKSPACE)/%,%,$$(abspath $$(addprefix $(WORKSPACE)/$(2)/,$$(SOURCE))))
-$(1)_TOOL_SRCS := $$(filter-out __desktop__/platform/platform.c $$($(1)_DROP),$$($(1)_ALL_SRCS)) \
-	all/common/generic_video.c $$($(1)_SRCS)
+$(1)_TOOL_SRCS := $$(filter-out $(DESKTOP_PLATFORM_DROP) $$($(1)_DROP),$$($(1)_ALL_SRCS)) $$($(1)_SRCS)
 $(1)_DIR := $(2)
 $(1)_LIBS := $(3)
 $(1)_INCS := $(addprefix -I$(WORKSPACE)/$(2)/,$(4))
@@ -366,7 +382,7 @@ $(1)_$(2)_OBJ := $(BUILD)/$(2)/tools-obj/$(1)
 $(1)_$(2)_CFLAGS := $(BASE_CFLAGS) -DPLATFORM=\"$(2)\" -I$(DESKTOP)/platform/$(2) -I$(WORKSPACE)/$$($(1)_DIR) \
 	-I$(WORKSPACE)/all/common -I$(WORKSPACE)/$(2)/platform $$($(1)_INCS) \
 	-I$(WORKSPACE)/all/minarch/libretro-common/include -I$(WORKSPACE)/all/common/ui \
-	-I$(WORKSPACE)/$(2)/libmsettings -I$(BUILD)/$(2)/include $$($(1)_CFLAGS) $$($(1)_CFLAGS_$(2)) $(DESKTOP_CFLAGS)
+	-I$(BUILD)/$(2)/include $$($(1)_CFLAGS) $$($(1)_CFLAGS_$(2)) $(DESKTOP_CFLAGS)
 $(1)_$(2)_OBJS := $$(patsubst %.c,$$($(1)_$(2)_OBJ)/%.o,$$($(1)_TOOL_SRCS))
 $(1)_$(2)_RCLIB := $$(if $$($(1)_RC),$(BUILD)/$(2)/librcheevos.a)
 
@@ -453,7 +469,7 @@ musicplayer_LINK_tg5050 := $(BUILD)/tg5050/tools-obj/musicplayerd.o
 # player/decoder paths (Player_*, drmp3dec_* live only in the owner)
 $(eval $(call DESKTOP_TOOL,musicplayer,all/musicplayer,-Wl$(comma)-dead_strip,../settings audio ../include ../include/mbedtls_lib include/yxml include/libogg include/libopus/include include/opusfile/include include/fdk_aac))
 # DAEMON_SOURCE, read by the call above from the same sources.mk
-MUSICD_SRCS := $(filter-out __desktop__/platform/platform.c,$(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(MUSIC_DIR)/,$(DAEMON_SOURCE)))))
+MUSICD_SRCS := $(filter-out $(DESKTOP_PLATFORM_DROP) $(DESKTOP_VIDEO_SRCS),$(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(MUSIC_DIR)/,$(DAEMON_SOURCE)))))
 # OPUS_ALL_SRC, also from sources.mk (absolute through NXD_OPUS_ROOT)
 MUSIC_OPUS_SRCS := $(patsubst $(MUSIC_DIR)/%,%,$(OPUS_ALL_SRC))
 ifeq (,$(filter include/libopus/src/%,$(MUSIC_OPUS_SRCS)))

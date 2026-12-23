@@ -26,71 +26,16 @@ extern float ui_scale;
 #define UI_DEVICE_NAME (is_brick ? "brick" : (is_brickpro ? "brickpro" : "smartpro"))
 
 ///////////////////////////////
+// Unspecified BUTTON_*, CODE_*, JOY_*, and AXIS_* macros default to *_NA in defines.h.
 
-#define BUTTON_UP BUTTON_NA
-#define BUTTON_DOWN BUTTON_NA
-#define BUTTON_LEFT BUTTON_NA
-#define BUTTON_RIGHT BUTTON_NA
-
-#define BUTTON_SELECT BUTTON_NA
-#define BUTTON_START BUTTON_NA
-
-#define BUTTON_A BUTTON_NA
-#define BUTTON_B BUTTON_NA
-#define BUTTON_X BUTTON_NA
-#define BUTTON_Y BUTTON_NA
-
-#define BUTTON_L1 BUTTON_NA
-#define BUTTON_R1 BUTTON_NA
-#define BUTTON_L2 BUTTON_NA
-#define BUTTON_R2 BUTTON_NA
-#define BUTTON_L3 BUTTON_NA
-#define BUTTON_R3 BUTTON_NA
-#define BUTTON_L4 BUTTON_NA
-#define BUTTON_R4 BUTTON_NA
-
-#define BUTTON_MENU BUTTON_NA
-#define BUTTON_MENU_ALT BUTTON_NA
 #define BUTTON_POWER 116
-#define BUTTON_PLUS BUTTON_NA
-#define BUTTON_MINUS BUTTON_NA
 
-///////////////////////////////
-
-#define CODE_UP CODE_NA
-#define CODE_DOWN CODE_NA
-#define CODE_LEFT CODE_NA
-#define CODE_RIGHT CODE_NA
-
-#define CODE_SELECT CODE_NA
-#define CODE_START CODE_NA
-
-#define CODE_A CODE_NA
-#define CODE_B CODE_NA
-#define CODE_X CODE_NA
-#define CODE_Y CODE_NA
-
-#define CODE_L1 CODE_NA
-#define CODE_R1 CODE_NA
-#define CODE_L2 CODE_NA
-#define CODE_R2 CODE_NA
-#define CODE_L3 CODE_NA
-#define CODE_R3 CODE_NA
-#define CODE_L4 CODE_NA
-#define CODE_R4 CODE_NA
-
-#define CODE_MENU CODE_NA
 #define CODE_POWER 102
-
 #define CODE_PLUS 128
 #define CODE_MINUS 129
 
 ///////////////////////////////
-// HATS
-#define JOY_UP JOY_NA
-#define JOY_DOWN JOY_NA
-#define JOY_LEFT JOY_NA
-#define JOY_RIGHT JOY_NA
+// HATS (JOY_UP..JOY_RIGHT default to JOY_NA)
 
 #define JOY_SELECT 6
 #define JOY_START 7
@@ -103,8 +48,6 @@ extern float ui_scale;
 
 #define JOY_L1 4
 #define JOY_R1 5
-#define JOY_L2 JOY_NA
-#define JOY_R2 JOY_NA
 // Brick: 9/10 are the FN1/FN2 keys. Brick Pro: 9/10 are the stick clicks and the
 // FN keys move up to 11/12 (L4/R4).
 #define JOY_L3 (is_brick || is_brickpro ? 9 : JOY_NA)

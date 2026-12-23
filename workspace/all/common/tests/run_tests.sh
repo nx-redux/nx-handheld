@@ -13,7 +13,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DCART_LABEL_NO_SDL -o /tmp/nx
 /tmp/nx_test_cart_label
 cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_pico8_runtime ../utils.c test_pico8_runtime.c
 /tmp/nx_test_pico8_runtime
-cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_cfg_sync ../config.c ../utils.c test_cfg_sync.c
+cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_cfg_sync ../config.c ../config_io.c ../utils.c test_cfg_sync.c
 /tmp/nx_test_cfg_sync
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_text_wrap test_text_wrap.c
 /tmp/nx_test_text_wrap
@@ -212,7 +212,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_nav test_
 /tmp/nx_test_list_nav
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_confirm_wrap test_confirm_wrap.c
 /tmp/nx_test_confirm_wrap
-cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -o /tmp/nx_test_emu_ovl_write_ini ../emu_overlay_cfg.c ../cjson/cJSON.c test_emu_ovl_write_ini.c
+cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -o /tmp/nx_test_emu_ovl_write_ini ../emu_overlay_schema.c ../emu_overlay_ini.c ../cjson/cJSON.c test_emu_ovl_write_ini.c
 /tmp/nx_test_emu_ovl_write_ini
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_path_stack ../../nextui/path_stack.c test_path_stack.c
 /tmp/nx_test_path_stack

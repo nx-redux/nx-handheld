@@ -1,8 +1,28 @@
-// The part of the platform layer every device shares: included by workspace/<platform>/platform/platform.c, which
-// adds what differs (CPU and GPU control, rumble, LED zones, time zone and network time storage).
+#ifndef NX_DESKTOP
+#define _GNU_SOURCE
 
-// The CPUs of one of api.h's CPU_SET_*; the platform's own, defined after the include.
-static void coreSetMask(int set, cpu_set_t* mask);
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <msettings.h>
+
+#include "defines.h"
+#include "platform.h"
+#include "api.h"
+#include "config.h"
+#include "utils.h"
+#include "platform_internal.h"
+
 
 float ui_scale = 0;
 
@@ -21,6 +41,15 @@ static void initJoysticks(void) {
 			LOG_info("Opening joystick %d: %s\n", i, SDL_JoystickName(joysticks[i]));
 		}
 	}
+}
+
+void PLAT_initInput(void) {
+	PLAT_initPlatform();
+	// SDL's udev enumeration took ~100 ms of every app launch; its fallback
+	// scans /dev/input itself (~30 ms) and watches it with inotify for
+	// hotplugged controllers. Env only: SDL reads no hint for it.
+	setenv("SDL_JOYSTICK_DISABLE_UDEV", "1", 0);
+	initJoysticks();
 }
 
 void PLAT_quitInput(void) {
@@ -269,10 +298,10 @@ void* PLAT_cpu_monitor(void* arg) {
 #define MIN_FREQ_PATH CPU_FREQ_BASE "/scaling_min_freq"
 #define MAX_FREQ_PATH CPU_FREQ_BASE "/scaling_max_freq"
 
-static void setGovernor(const char* governor) {
+void PLAT_setGovernor(const char* governor) {
 	putFile(GOVERNOR_PATH, (char*)governor);
 }
-static void setFreqRange(int min_khz, int max_khz) {
+void PLAT_setFreqRange(int min_khz, int max_khz) {
 	// Write min, then max, then min again. Lowering (e.g. from a fixed 2000/2000
 	// preset to 408-1008) needs min first, or the kernel rejects a max below the
 	// current min; raising past the current max needs max first (the first min
@@ -289,7 +318,7 @@ static void pinTid(pid_t tid, const cpu_set_t* mask, const char* what) {
 }
 void PLAT_pinToCoreSet(int set) {
 	cpu_set_t mask;
-	coreSetMask(set, &mask);
+	PLAT_coreSetMask(set, &mask);
 	if (CPU_COUNT(&mask) == 0) {
 		LOG_error("pin self: core set %d has no online CPU\n", set);
 		return;
@@ -314,7 +343,7 @@ static bool readComm(pid_t tid, char* out, size_t out_size) {
 // Walk /proc/self/task; `only_prefix` NULL = every thread except the caller.
 static void pinTasks(const char* only_prefix, int set) {
 	cpu_set_t mask;
-	coreSetMask(set, &mask);
+	PLAT_coreSetMask(set, &mask);
 	if (CPU_COUNT(&mask) == 0)
 		return;
 	pid_t self = (pid_t)syscall(SYS_gettid);
@@ -353,7 +382,46 @@ void PLAT_pinThreadsByCommToCoreSet(const char* comm_prefix, int set) {
 
 ///////////////////////////////
 
-static void loadLedSettings(LightSettings* lights, const char* settings_file) {
+const LedZone plat_led_zones_smartpro[3] = {
+	{"Joystick L", "l"},
+	{"Joystick R", "r"},
+	{"Logo", "m"},
+};
+
+int PLAT_getLedCount(void) {
+	// callable before GFX_init (which is what normally sets the model flags)
+	PLAT_initPlatform();
+
+	int count = 0;
+	PLAT_getLedZones(&count);
+	return count;
+}
+
+void PLAT_initDefaultLeds(void) {
+	PLAT_initPlatform();
+
+	int count = 0;
+	const LedZone* zones = PLAT_getLedZones(&count);
+	for (int i = 0; i < count; i++) {
+		lightsDefault[i] = (LightSettings){
+			"",
+			"",
+			4,
+			1000,
+			5,
+			0xFFFFFF,
+			0xFFFFFF,
+			0,
+			{},
+			1,
+			0,
+			0};
+		strncpy(lightsDefault[i].name, zones[i].name, sizeof(lightsDefault[i].name) - 1);
+		strncpy(lightsDefault[i].filename, zones[i].filename, sizeof(lightsDefault[i].filename) - 1);
+	}
+}
+
+void PLAT_loadLedSettings(LightSettings* lights, const char* settings_file) {
 	FILE* file = PLAT_OpenSettings(settings_file);
 
 	if (file == NULL) {
@@ -561,18 +629,17 @@ int PLAT_setDateTime(int y, int m, int d, int h, int i, int s) {
 }
 
 #define MAX_LINE_LENGTH 200
-#define ZONE_PATH "/usr/share/zoneinfo"
 #define ZONE_TAB_PATH ZONE_PATH "/zone.tab"
 
-static char cached_timezones[MAX_TIMEZONES][MAX_TZ_LENGTH];
-static int cached_tz_count = -1;
+char plat_cached_timezones[MAX_TIMEZONES][MAX_TZ_LENGTH] = {{0}};
+int plat_cached_tz_count = -1;
 
 int compare_timezones(const void* a, const void* b) {
 	return strcmp((const char*)a, (const char*)b);
 }
 
-static void load_timezones(void) {
-	if (cached_tz_count != -1) { // Already initialized
+void PLAT_loadTimezones(void) {
+	if (plat_cached_tz_count != -1) { // Already initialized
 		return;
 	}
 
@@ -583,7 +650,7 @@ static void load_timezones(void) {
 	}
 
 	char line[MAX_LINE_LENGTH];
-	cached_tz_count = 0;
+	plat_cached_tz_count = 0;
 
 	while (fgets(line, sizeof(line), file)) {
 		// Skip comment lines
@@ -603,26 +670,42 @@ static void load_timezones(void) {
 		if (!token)
 			continue;
 
-		if (cached_tz_count < MAX_TIMEZONES) {
-			strncpy(cached_timezones[cached_tz_count], token, MAX_TZ_LENGTH - 1);
-			cached_timezones[cached_tz_count][MAX_TZ_LENGTH - 1] = '\0'; // Ensure null-termination
-			cached_tz_count++;
+		if (plat_cached_tz_count < MAX_TIMEZONES) {
+			strncpy(plat_cached_timezones[plat_cached_tz_count], token, MAX_TZ_LENGTH - 1);
+			plat_cached_timezones[plat_cached_tz_count][MAX_TZ_LENGTH - 1] = '\0'; // Ensure null-termination
+			plat_cached_tz_count++;
 		}
 	}
 
 	fclose(file);
 
 	// Sort the list alphabetically
-	qsort(cached_timezones, cached_tz_count, MAX_TZ_LENGTH, compare_timezones);
+	qsort(plat_cached_timezones, plat_cached_tz_count, MAX_TZ_LENGTH, compare_timezones);
 
 	// Duplicates stand next to each other now
 	int unique = 0;
-	for (int i = 0; i < cached_tz_count; i++) {
-		if (unique > 0 && strcmp(cached_timezones[unique - 1], cached_timezones[i]) == 0)
+	for (int i = 0; i < plat_cached_tz_count; i++) {
+		if (unique > 0 && strcmp(plat_cached_timezones[unique - 1], plat_cached_timezones[i]) == 0)
 			continue;
 		if (unique != i)
-			memcpy(cached_timezones[unique], cached_timezones[i], MAX_TZ_LENGTH);
+			memcpy(plat_cached_timezones[unique], plat_cached_timezones[i], MAX_TZ_LENGTH);
 		unique++;
 	}
-	cached_tz_count = unique;
+	plat_cached_tz_count = unique;
 }
+
+// Every app calls this at launch, but only choosing or changing a zone needs the list: those load it themselves.
+void PLAT_initTimezones(void) {}
+
+void PLAT_getTimezones(char timezones[MAX_TIMEZONES][MAX_TZ_LENGTH], int* tz_count) {
+	PLAT_loadTimezones();
+	if (plat_cached_tz_count == -1) {
+		*tz_count = 0;
+		return;
+	}
+
+	memcpy(timezones, plat_cached_timezones, sizeof(plat_cached_timezones));
+	*tz_count = plat_cached_tz_count;
+}
+
+#endif // !NX_DESKTOP

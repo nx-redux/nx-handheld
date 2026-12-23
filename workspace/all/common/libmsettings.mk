@@ -15,11 +15,11 @@ CFLAGS ?=
 LDFLAGS = -Wl,--as-needed -ltinyalsa -ldl -lrt -s
 
 build:
-	$(CC) -c -Werror -fpic "$(TARGET).c" $(CFLAGS)
+	$(CC) -c -Werror -fpic -I../../all/common "$(TARGET).c" $(CFLAGS)
 	$(CC) -shared -o "lib$(TARGET).so" "$(TARGET).o" $(LDFLAGS)
 	mkdir -p "$(PREFIX_LOCAL)/include"
 	mkdir -p "$(PREFIX_LOCAL)/lib"
-	cp "$(TARGET).h" "$(PREFIX_LOCAL)/include"
+	cp "../../all/common/$(TARGET).h" "$(PREFIX_LOCAL)/include"
 	cp "lib$(TARGET).so" "$(PREFIX_LOCAL)/lib"
 
 clean:

@@ -1,4 +1,5 @@
 #include "audio_manager.h"
+#include "alsa_config_watcher.h"
 #include <msettings.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,8 +12,6 @@
 #include <stdint.h>
 #include <SDL2/SDL.h>
 
-void PLAT_audioDeviceWatchRegister(void (*cb)(void));
-void PLAT_audioDeviceWatchUnregister(void);
 int GetAudioSink(void);
 extern uint32_t SDL_GetTicks(void);
 #ifndef AUDIO_SINK_DEFAULT

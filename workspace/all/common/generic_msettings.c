@@ -1,10 +1,52 @@
-// The part of libmsettings every device shares: included by workspace/<platform>/libmsettings/msettings.c after its
-// Settings, SETTINGS_VERSION and DefaultSettings, and these:
+// The part of libmsettings every device shares: included by workspace/<platform>/libmsettings/msettings.c after:
+//   HAS_FAN                   (optional) defined on platforms with fan control (tg5050)
 //   DISP_ATTR_DIR             the display engine's sysfs folder (contrast, saturation, exposure, color temperature)
 //   FN_MODE_REAPPLIES_VOLUME  1: entering FN mode sets the volume even when the FN volume is "Unchanged"
 // The functions declared here without a body are the platform's own, defined after the include.
 
 #include "file_util.h"
+#include "msettings_shm.h"
+
+#define SETTINGS_VERSION MSETTINGS_SHM_VERSION
+typedef SettingsShm Settings;
+
+static Settings DefaultSettings = {
+	.version = SETTINGS_VERSION,
+	.brightness = SETTINGS_DEFAULT_BRIGHTNESS,
+	.colortemperature = SETTINGS_DEFAULT_COLORTEMP,
+	.headphones = SETTINGS_DEFAULT_HEADPHONE_VOLUME,
+	.speaker = SETTINGS_DEFAULT_VOLUME,
+	.fn_mode = 0,
+	.contrast = SETTINGS_DEFAULT_CONTRAST,
+	.saturation = SETTINGS_DEFAULT_SATURATION,
+	.exposure = SETTINGS_DEFAULT_EXPOSURE,
+	.fn_brightness = SETTINGS_DEFAULT_FN_NO_CHANGE,
+	.fn_colortemperature = SETTINGS_DEFAULT_FN_NO_CHANGE,
+	.fn_contrast = SETTINGS_DEFAULT_FN_NO_CHANGE,
+	.fn_saturation = SETTINGS_DEFAULT_FN_NO_CHANGE,
+	.fn_exposure = SETTINGS_DEFAULT_FN_NO_CHANGE,
+	.fn_volume = 0, // silent by default
+#ifndef HAS_FAN
+	.fn_dpad_disabled = 0,
+	.fn_dpad_joystick = 0,
+#endif
+	.turbo_a = 0,
+	.turbo_b = 0,
+	.turbo_x = 0,
+	.turbo_y = 0,
+	.turbo_l1 = 0,
+	.turbo_l2 = 0,
+	.turbo_r1 = 0,
+	.turbo_r2 = 0,
+	.game_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1,
+	.music_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1,
+	.speaker_mute = 0,
+	.jack = 0,
+	.audiosink = AUDIO_SINK_DEFAULT,
+#ifdef HAS_FAN
+	.fanSpeed = SETTINGS_DEFAULT_FAN_SPEED,
+#endif
+};
 
 static void setMixerDefaults(void);	 // codec routing, asserted on every app start
 static void setCodecVolume(int val); // 0-100 on the internal codec
@@ -14,7 +56,7 @@ static void applyPlatformSettings(void); // the end of InitSettings, for what on
 
 static Settings* settings;
 
-#define SHM_KEY "/SharedSettings"
+#define SHM_KEY MSETTINGS_SHM_KEY
 static char SettingsPath[256];
 static int shm_fd = -1;
 static int is_host = 0;
@@ -737,6 +779,51 @@ void SetRawColortemp(int val) { // -200 - 200
 	printf("SetRawColortemp(%i)\n", val);
 	fflush(stdout);
 	sysfs_write_int(DISP_ATTR_DIR "/color_temperature", val);
+}
+
+#ifndef HAS_FAN
+int GetFanSpeed(void) {
+	return 0;
+}
+void SetRawFanSpeed(int value) {
+	(void)value;
+}
+void SetFanSpeed(int value) {
+	(void)value;
+}
+#endif
+
+// Not in msettings.h: the FN switch drives neither turbo nor the D-pad. Kept only
+// as targets of the compatibility aliases below.
+int GetFnDpadDisabled(void) {
+#ifdef HAS_FAN
+	return 0;
+#else
+	return settings->fn_dpad_disabled;
+#endif
+}
+int GetFnDpadJoystick(void) {
+#ifdef HAS_FAN
+	return 0;
+#else
+	return settings->fn_dpad_joystick;
+#endif
+}
+void SetFnDpadDisabled(int value) {
+#ifdef HAS_FAN
+	(void)value;
+#else
+	settings->fn_dpad_disabled = value;
+	SaveSettings();
+#endif
+}
+void SetFnDpadJoystick(int value) {
+#ifdef HAS_FAN
+	(void)value;
+#else
+	settings->fn_dpad_joystick = value;
+	SaveSettings();
+#endif
 }
 
 // Compatibility: NextUI's "mute" names of the FN-mode API. Third-party paks built against NextUI's

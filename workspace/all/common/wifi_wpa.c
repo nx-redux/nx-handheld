@@ -1,6 +1,9 @@
+#ifndef NX_DESKTOP
+#define _GNU_SOURCE
+
 /////////////////////////////////////////////////////////////////////////////////////////
 
-// File: common/generic_wifi.c
+// File: common/wifi_wpa.c
 // Generic implementations of wifi functions, to be used by platforms that don't
 // provide their own implementations.
 // Used by: tg5040, tg5050
@@ -21,6 +24,9 @@
 #include "wifi_scan_line.h"
 #include "wifi_escape.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 _Static_assert(SSID_MAX == WIFI_SCAN_SSID_SIZE, "wifi_scan_line.h ssid width must match SSID_MAX");
@@ -714,3 +720,4 @@ void PLAT_wifiDiagnosticsEnable(bool on) {
 		system(WPA_CLI_CMD " log_level WARNING 2>/dev/null");
 	}
 }
+#endif // !NX_DESKTOP

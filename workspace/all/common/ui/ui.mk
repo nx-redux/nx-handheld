@@ -45,3 +45,38 @@ IMAGE_LOAD_SRCS = \
 	$(COMMON_PATH)/image_load.c \
 	$(UI_LRC_DIR)/formats/webp/rwebp.c \
 	$(UI_LRC_DIR)/formats/vp8/rvp8.c
+
+# Recursive '=' (not ':='): desktop/Makefile overrides PLATFORM and COMMON_PATH
+# per DESKTOP_TOOL after including ui.mk once.
+CONFIG_SRCS = \
+	$(COMMON_PATH)/config.c \
+	$(COMMON_PATH)/config_io.c
+
+API_SRCS = \
+	$(COMMON_PATH)/gfx_core.c \
+	$(COMMON_PATH)/gfx_text.c \
+	$(COMMON_PATH)/gfx_assets.c \
+	$(COMMON_PATH)/gfx_hud.c \
+	$(COMMON_PATH)/snd.c \
+	$(COMMON_PATH)/pad.c \
+	$(COMMON_PATH)/pwr_vib.c \
+	$(COMMON_PATH)/leds.c \
+	$(COMMON_PATH)/plat_fallbacks.c
+
+VIDEO_SRCS = \
+	$(COMMON_PATH)/video/vid_core.c \
+	$(COMMON_PATH)/video/vid_compositor.c \
+	$(COMMON_PATH)/video/vid_shaders.c \
+	$(COMMON_PATH)/video/vid_hwr.c \
+	$(COMMON_PATH)/video/vid_capture.c
+
+PLATFORM_LINUX_SRCS = \
+	$(COMMON_PATH)/platform_common.c \
+	$(COMMON_PATH)/wifi_wpa.c \
+	$(COMMON_PATH)/bt_linux.c \
+	$(COMMON_PATH)/alsa_config_watcher.c
+
+PLATFORM_SRCS = \
+	../../$(PLATFORM)/platform/platform.c \
+	$(PLATFORM_LINUX_SRCS) \
+	$(VIDEO_SRCS)

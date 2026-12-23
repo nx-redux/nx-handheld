@@ -58,8 +58,10 @@ typedef struct {
 
 #ifdef HAS_FAN
 #define MSETTINGS_SHM_VERSION 3
+typedef char settings_shm_size_guard[(sizeof(SettingsShm) == 31 * sizeof(int)) ? 1 : -1];
 #else
 #define MSETTINGS_SHM_VERSION 12
+typedef char settings_shm_size_guard[(sizeof(SettingsShm) == 32 * sizeof(int)) ? 1 : -1];
 #endif
 
 #define MSETTINGS_SHM_KEY "/SharedSettings"

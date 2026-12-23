@@ -1,10 +1,6 @@
 #include "music_balance.h"
 #include "music_client.h"
-#if defined(PLATFORM_TG5050)
-#include "../../tg5050/libmsettings/msettings.h"
-#else
-#include "../../tg5040/libmsettings/msettings.h"
-#endif
+#include <msettings.h>
 #include <stdio.h>
 
 #define MUSIC_BALANCE_MAX 10
