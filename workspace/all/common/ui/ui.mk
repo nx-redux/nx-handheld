@@ -45,6 +45,7 @@ UI_COMPONENT_SRCS = \
 	$(UI_DIR)/ui_settings_page.c \
 	$(UI_DIR)/ui_settings_rows_model.c \
 	$(UI_DIR)/ui_settings_rows.c \
+	$(UI_DIR)/ui_settings_rows_modals.c \
 	$(UI_DIR)/ui_settings_menu.c \
 	$(UI_DIR)/ui_notice.c \
 	$(UI_DIR)/ui_waiting.c \

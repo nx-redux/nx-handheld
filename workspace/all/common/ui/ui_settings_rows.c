@@ -5,15 +5,13 @@
 #include <string.h>
 
 #include "ui_settings_rows.h"
+#include "ui_settings_rows_internal.h"
 #include "defines.h"
 #include "api.h"
 #include "ui_accent.h"
-#include "ui_buttonhintbar.h"
-#include "ui_draw.h"
 #include "ui_font.h"
 #include "ui_list.h"
 #include "ui_list_layout.h"
-#include "ui_menubar.h"
 #include "ui_title_fit.h" // UI_TITLE_ELLIPSIS
 
 // ============================================
@@ -22,7 +20,6 @@
 
 #define SR_GAP_DP 12				// between the label column and the control
 #define SR_INDENT_DP 16				// an indented row starts this far right
-#define SR_PLATE_RADIUS_DP 14		// the selected row's plate
 #define SR_PLATE_ALPHA 41			// the plate: the accent at 16 %
 #define SR_EDIT_RING_DP 1.5f		// the ring round an edited row's plate
 #define SR_ARROW_GAP_DP 6			// between an edited control and its "<" ">"
@@ -47,44 +44,6 @@
 #define SR_PARA_LINES 8			   // a paragraph row (ITEM_PARAGRAPH)
 #define SR_ROW_LINES SR_PARA_LINES // the most lines a row keeps (>= SR_DESC_LINES)
 #define SR_PAGE_DESC_GAP_DP 12	   // between a page's description and its first row
-
-// The picker
-#define SR_PICK_MAX_W_DP 420
-#define SR_PICK_MARGIN_DP 24
-#define SR_PICK_PANEL_RADIUS_DP 24
-#define SR_PICK_PANEL_PAD_DP 8
-#define SR_PICK_CARD_RADIUS_DP 16
-#define SR_PICK_CARD_PAD_Y_DP 12
-#define SR_PICK_TITLE_PAD_X_DP 16
-#define SR_PICK_TITLE_GAP_DP 8
-#define SR_PICK_ROW_DP 44
-#define SR_PICK_ROWS 7
-#define SR_PICK_CURSOR_INSET_X_DP 8
-#define SR_PICK_CURSOR_INSET_Y_DP 2
-#define SR_PICK_TEXT_PAD_DP 12
-#define SR_PICK_DOT_DP 8
-#define SR_PICK_SCRIM_ALPHA 179 // 70 %
-#define SR_PICK_PANEL_RGB 0x12, 0x12, 0x12
-#define SR_PICK_CARD_RGB 0x1E, 0x1E, 0x1E
-
-// The help card
-#define SR_HELP_SCRIM_ALPHA 204 // 80 %
-#define SR_HELP_MIN_W_DP 280
-#define SR_HELP_MAX_W_DP 480
-#define SR_HELP_MARGIN_DP 16
-#define SR_HELP_GAP_DP 12
-#define SR_HELP_SHEET_RADIUS_DP 20
-#define SR_HELP_SHEET_PAD_DP 8
-#define SR_HELP_SHEET_PCT 14 // the sheet: the accent at 14 % over black
-#define SR_HELP_CARD_RADIUS_DP 14
-#define SR_HELP_CARD_PAD_DP 20
-#define SR_HELP_EDGE_ALPHA 26 // the card's edge: white at 10 %
-#define SR_HELP_TITLE_GREY 97 // the name: white at 38 % on the black card
-#define SR_HELP_TITLE_GAP_DP 8
-#define SR_HELP_SCROLL_DP 72
-
-// dp as a float (NX_DP rounds): ring widths of 1.5 dp
-#define SR_DPF(x) ((float)(x) * FIXED_SCALE * 30.0f / 42.0f)
 
 #define SR_CHEVRON "\xE2\x80\xBA" // U+203A ›
 
@@ -139,7 +98,7 @@ static SRShape* sr_shape_slot(size_t need) {
 }
 
 // The signed distance from pixel (x, y)'s centre to the edge of a w x h box with corners of radius r (< 0 inside)
-static float sr_box_d(int x, int y, int w, int h, float r) {
+float sr_box_d(int x, int y, int w, int h, float r) {
 	float hw = w / 2.0f, hh = h / 2.0f;
 	if (r > hw)
 		r = hw;
@@ -154,7 +113,7 @@ static float sr_box_d(int x, int y, int w, int h, float r) {
 	return sqrtf(mx * mx + my * my) - r;
 }
 
-static float sr_clamp01(float v) {
+float sr_clamp01(float v) {
 	return v < 0 ? 0 : v > 1 ? 1
 							 : v;
 }
@@ -217,7 +176,7 @@ static SDL_Surface* sr_shape_surface(int w, int h, float radius, float ring, SDL
 	return s;
 }
 
-static void sr_shape(SDL_Surface* dst, int x, int y, int w, int h, float radius, float ring, SDL_Color c) {
+void sr_shape(SDL_Surface* dst, int x, int y, int w, int h, float radius, float ring, SDL_Color c) {
 	if (!dst || w <= 0 || h <= 0 || c.a == 0)
 		return;
 	SDL_Surface* s = sr_shape_surface(w, h, radius, ring, c);
@@ -255,7 +214,7 @@ static int sr_text_w(TTF_Font* f, const char* text) {
 }
 
 // text at (x, y) (its box's top); returns its width
-static int sr_text(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int y) {
+int sr_text(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int y) {
 	if (!f || !text || !text[0])
 		return 0;
 	// from the text cache (the cache's own surface): a page redrawn every frame of a glide or an edit rasterizes
@@ -311,7 +270,6 @@ static TTF_Font* sr_desc_font(void) {
 // The description's lines at width w (sr_desc_font): its own line breaks kept (blank lines dropped), each paragraph
 // word-wrapped; at most SR_DESC_LINES, the last ending in "…" when more follows. *cut: more than SR_DESC_LINES lines,
 // or a word wider than the line (cut with "…" on its own line). Returns the line count.
-#define SR_LINE_MAX 256
 static int sr_desc_lines(const char* desc, int w, char lines[SR_DESC_LINES][SR_LINE_MAX], bool* cut) {
 	*cut = false;
 	if (!desc || !desc[0] || w <= 0)
@@ -361,6 +319,91 @@ done:
 	}
 	for (int i = 0; i < n; i++)
 		memcpy(lines[i], all[i], SR_LINE_MAX);
+	return n;
+}
+
+// The bytes of s's longest start (whole UTF-8 characters, at most SR_LINE_MAX - 1 bytes) that fits w in f; at least one
+// character, so a break always moves on.
+static size_t sr_fit_prefix(TTF_Font* f, const char* s, int w) {
+	char buf[SR_LINE_MAX];
+	size_t best = 0, i = 0;
+	while (s[i]) {
+		size_t next = i + 1;
+		while (s[next] && ((unsigned char)s[next] & 0xC0) == 0x80)
+			next++;
+		if (next >= sizeof(buf))
+			break;
+		memcpy(buf, s, next);
+		buf[next] = '\0';
+		if (best > 0 && sr_text_w(f, buf) > w)
+			break;
+		best = next;
+		i = next;
+	}
+	return best > 0 ? best : 1;
+}
+
+// text wrapped to w in f into lines (at most max): its own line breaks kept, a blank line kept blank, a word wider than
+// the line broken across lines (sr_fit_prefix). Returns the count; *more: text was left over (the last line is then cut
+// with "…").
+int sr_wrap(TTF_Font* f, const char* text, int w, char (*lines)[SR_LINE_MAX], int max, bool* more) {
+	*more = false;
+	int n = 0;
+	if (!text || max <= 0 || w <= 0)
+		return 0;
+	const char* p = text;
+	while (*p) {
+		const char* nl = strchr(p, '\n');
+		size_t len = nl ? (size_t)(nl - p) : strlen(p);
+		char para[1024];
+		if (len >= sizeof(para))
+			len = sizeof(para) - 1;
+		memcpy(para, p, len);
+		para[len] = '\0';
+		char line[SR_LINE_MAX] = "";
+		bool words = false;
+		char* save = NULL;
+		for (char* word = strtok_r(para, " \t", &save); word; word = strtok_r(NULL, " \t", &save)) {
+			words = true;
+			char cand[SR_LINE_MAX];
+			snprintf(cand, sizeof(cand), "%s%s%s", line, line[0] ? " " : "", word);
+			if (sr_text_w(f, cand) <= w) {
+				snprintf(line, sizeof(line), "%s", cand);
+				continue;
+			}
+			if (line[0]) {
+				if (n == max) {
+					*more = true;
+					goto done;
+				}
+				snprintf(lines[n++], SR_LINE_MAX, "%s", line);
+			}
+			// a word wider than the card (a path, a URL): broken at the card's width, the rest kept
+			const char* rest = word;
+			while (sr_text_w(f, rest) > w) {
+				size_t cut = sr_fit_prefix(f, rest, w);
+				if (n == max) {
+					*more = true;
+					goto done;
+				}
+				memcpy(lines[n], rest, cut);
+				lines[n++][cut] = '\0';
+				rest += cut;
+			}
+			snprintf(line, sizeof(line), "%s", rest);
+		}
+		if (n == max) {
+			*more = true;
+			goto done;
+		}
+		snprintf(lines[n++], SR_LINE_MAX, "%s", words ? line : ""); // a blank line stays one
+		if (!nl)
+			break;
+		p = nl + 1;
+	}
+done:
+	if (*more && n > 0)
+		sr_ellipsize(f, lines[n - 1], SR_LINE_MAX, w);
 	return n;
 }
 
@@ -503,8 +546,6 @@ static Uint32 sr_desc_key(const SettingItem* it, bool has_card, int col_w) {
 	h = (h ^ (Uint32)(uintptr_t)sr_desc_font()) * 16777619u; // the UI font stands in when MiSans is missing
 	return h ? h : 1;
 }
-
-static int sr_wrap(TTF_Font* f, const char* text, int w, char (*lines)[SR_LINE_MAX], int max, bool* more);
 
 // The description under the row when it fits there whole. Else the full one is the X card's ("?" by the name) and the
 // row shows its short description when that fits, or none. A row whose X does something else (a capture row, a
@@ -891,415 +932,4 @@ void SettingsRows_render(SDL_Surface* screen, SettingsPage* page, int top, int b
 		sr_text(screen, font.small, page->status_msg, COLOR_GRAY, (screen->w - w) / 2,
 				area_y + (area_h - TTF_FontHeight(font.small)) / 2);
 	}
-}
-
-// ============================================
-// Modals (the picker, the help card)
-// ============================================
-
-// The page under a modal: drawn by draw_under (the caller's page without its hint bar; NULL: what the screen holds),
-// kept as an opaque snapshot (blend mode none: each redraw replaces the last frame, never blends into it). Replaces
-// old: freed once the new copy is made; when it can't be made, old is returned and kept (NULL only when there was
-// none).
-static SDL_Surface* sr_snapshot(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, SDL_Surface* old) {
-	if (draw_under)
-		draw_under(screen, ctx);
-	SDL_Surface* s = SDL_ConvertSurface(screen, screen->format, 0);
-	if (!s)
-		return old;
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
-	if (old)
-		SDL_FreeSurface(old);
-	return s;
-}
-
-static void (*sr_before_sleep)(void);
-static void (*sr_after_sleep)(void);
-
-void SettingsRows_setSleepHooks(void (*before_sleep)(void), void (*after_sleep)(void)) {
-	sr_before_sleep = before_sleep;
-	sr_after_sleep = after_sleep;
-}
-
-// A modal frame's housekeeping, as the caller's own loop does it: sleep / power off / battery (PWR_update with the
-// caller's sleep hooks), the status bar. True when the page under the modal should be drawn again (the clock, the
-// battery, a wake).
-static bool sr_modal_tick(void) {
-	bool dirty = false;
-	IndicatorType show_setting = INDICATOR_NONE;
-	PWR_update(&dirty, &show_setting, sr_before_sleep, sr_after_sleep);
-	if (UI_statusBarChanged())
-		dirty = true;
-	return dirty;
-}
-
-// ============================================
-// The picker
-// ============================================
-
-int SettingsRows_pick(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, const char* title,
-					  const char* const* labels, int count, int current) {
-	if (!screen || !labels || count <= 0)
-		return -1;
-	SDL_Surface* under = sr_snapshot(screen, draw_under, ctx, NULL);
-	if (!under)
-		return -1;
-
-	int cursor = current >= 0 && current < count ? current : 0;
-	int row_h = NX_DP(SR_PICK_ROW_DP);
-	int margin = NX_DP(SR_PICK_MARGIN_DP);
-	int pad = NX_DP(SR_PICK_PANEL_PAD_DP);
-	int card_pad_y = NX_DP(SR_PICK_CARD_PAD_Y_DP);
-	int title_h = TTF_FontHeight(font.tiny);
-	int title_gap = NX_DP(SR_PICK_TITLE_GAP_DP);
-	int hint_top = UI_buttonHintBarTop(screen->h);
-
-	int panel_w = NX_DP(SR_PICK_MAX_W_DP);
-	if (panel_w > screen->w - 2 * margin)
-		panel_w = screen->w - 2 * margin;
-	int card_w = panel_w - 2 * pad;
-	int fixed_h = 2 * pad + 2 * card_pad_y + title_h + title_gap;
-	int rows = count < SR_PICK_ROWS ? count : SR_PICK_ROWS;
-	int fit = (hint_top - margin - fixed_h) / row_h; // the panel over the hint bar, margin clear of the top
-	if (rows > fit)
-		rows = fit;
-	if (rows < 1)
-		rows = 1;
-	int panel_h = fixed_h + rows * row_h;
-	int panel_x = (screen->w - panel_w) / 2;
-	int panel_y = (screen->h - panel_h) / 2;
-	if (panel_y + panel_h > hint_top)
-		panel_y = hint_top - panel_h;
-	if (panel_y < margin)
-		panel_y = margin;
-	int card_x = panel_x + pad, card_y = panel_y + pad, card_h = panel_h - 2 * pad;
-	int list_y = card_y + card_pad_y + title_h + title_gap;
-	int list_h = rows * row_h;
-
-	SDL_Surface* scrim = NULL; // the 70 % scrim (a full screen): freed on close
-	int scroll = UI_scrollKeepClear(cursor, cursor - rows / 2, rows, count);
-	int result = -1;
-	bool dirty = true;
-	PAD_reset();
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_B))
-			break;
-		if (PAD_justPressed(BTN_A)) {
-			result = cursor;
-			break;
-		}
-		if (PAD_justRepeated(BTN_UP)) {
-			cursor = (cursor - 1 + count) % count;
-			dirty = true;
-		} else if (PAD_justRepeated(BTN_DOWN)) {
-			cursor = (cursor + 1) % count;
-			dirty = true;
-		} else if (PAD_justRepeated(BTN_L1)) {
-			cursor = cursor - rows < 0 ? 0 : cursor - rows;
-			dirty = true;
-		} else if (PAD_justRepeated(BTN_R1)) {
-			cursor = cursor + rows >= count ? count - 1 : cursor + rows;
-			dirty = true;
-		}
-		if (sr_modal_tick()) {
-			under = sr_snapshot(screen, draw_under, ctx, under); // the clock / battery as they are now
-			dirty = true;
-		}
-		if (!dirty) {
-			GFX_sync();
-			continue;
-		}
-		dirty = false;
-		scroll = UI_scrollKeepClear(cursor, scroll, rows, count);
-
-		SDL_BlitSurface(under, NULL, screen, NULL);
-		SDL_Surface* s = UI_getScrimAlpha(&scrim, screen->w, screen->h, SR_PICK_SCRIM_ALPHA);
-		if (s)
-			SDL_BlitSurface(s, NULL, screen, NULL);
-		UI_fillRoundedRect(screen, panel_x, panel_y, panel_w, panel_h, NX_DP(SR_PICK_PANEL_RADIUS_DP),
-						   SDL_MapRGB(screen->format, SR_PICK_PANEL_RGB));
-		UI_fillRoundedRect(screen, card_x, card_y, card_w, card_h, NX_DP(SR_PICK_CARD_RADIUS_DP),
-						   SDL_MapRGB(screen->format, SR_PICK_CARD_RGB));
-
-		int tpad = NX_DP(SR_PICK_TITLE_PAD_X_DP);
-		char fitted[256];
-		GFX_truncateText(font.tiny, title ? title : "", fitted, sizeof(fitted), card_w - 2 * tpad, 0);
-		sr_text(screen, font.tiny, fitted, COLOR_GRAY, card_x + tpad, card_y + card_pad_y);
-
-		SDL_Rect old_clip;
-		SDL_GetClipRect(screen, &old_clip);
-		SDL_SetClipRect(screen, &(SDL_Rect){card_x, list_y, card_w, list_h});
-		int cin_x = NX_DP(SR_PICK_CURSOR_INSET_X_DP), cin_y = NX_DP(SR_PICK_CURSOR_INSET_Y_DP);
-		int text_pad = NX_DP(SR_PICK_TEXT_PAD_DP), dot = NX_DP(SR_PICK_DOT_DP);
-		for (int i = scroll; i < count && i < scroll + rows; i++) {
-			int ry = list_y + (i - scroll) * row_h;
-			bool on = i == cursor;
-			if (on)
-				sr_shape(screen, card_x + cin_x, ry + cin_y, card_w - 2 * cin_x, row_h - 2 * cin_y,
-						 (row_h - 2 * cin_y) / 2.0f, 0, UI_accent());
-			SDL_Color c = on ? UI_onAccent() : UI_getListTextColor(0);
-			int tx = card_x + cin_x + text_pad;
-			int tmax = card_w - 2 * (cin_x + text_pad) - (dot + text_pad);
-			GFX_truncateText(font.small, labels[i] ? labels[i] : "", fitted, sizeof(fitted), tmax > 0 ? tmax : 0, 0);
-			sr_text(screen, font.small, fitted, c, tx, ry + (row_h - TTF_FontHeight(font.small)) / 2);
-			if (i == current) // the value in force: a dot at the row's end
-				sr_shape(screen, card_x + card_w - cin_x - text_pad - dot, ry + (row_h - dot) / 2, dot, dot, dot / 2.0f,
-						 0, c);
-		}
-		SDL_SetClipRect(screen, &old_clip);
-		UI_renderScrollFades(screen, card_x, list_y, card_w, list_h, scroll > 0, scroll + rows < count);
-
-		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "SELECT", NULL});
-		GFX_flip(screen);
-	}
-	PAD_poll();
-	PAD_reset(); // the closing press stays here
-	SDL_FreeSurface(under);
-	if (scrim)
-		SDL_FreeSurface(scrim);
-	return result;
-}
-
-// ============================================
-// The help card
-// ============================================
-
-// The bytes of s's longest start (whole UTF-8 characters, at most SR_LINE_MAX - 1 bytes) that fits w in f; at least one
-// character, so a break always moves on.
-static size_t sr_fit_prefix(TTF_Font* f, const char* s, int w) {
-	char buf[SR_LINE_MAX];
-	size_t best = 0, i = 0;
-	while (s[i]) {
-		size_t next = i + 1;
-		while (s[next] && ((unsigned char)s[next] & 0xC0) == 0x80)
-			next++;
-		if (next >= sizeof(buf))
-			break;
-		memcpy(buf, s, next);
-		buf[next] = '\0';
-		if (best > 0 && sr_text_w(f, buf) > w)
-			break;
-		best = next;
-		i = next;
-	}
-	return best > 0 ? best : 1;
-}
-
-// text wrapped to w in f into lines (at most max): its own line breaks kept, a blank line kept blank, a word wider than
-// the line broken across lines (sr_fit_prefix). Returns the count; *more: text was left over (the last line is then cut
-// with "…").
-static int sr_wrap(TTF_Font* f, const char* text, int w, char (*lines)[SR_LINE_MAX], int max, bool* more) {
-	*more = false;
-	int n = 0;
-	if (!text || max <= 0 || w <= 0)
-		return 0;
-	const char* p = text;
-	while (*p) {
-		const char* nl = strchr(p, '\n');
-		size_t len = nl ? (size_t)(nl - p) : strlen(p);
-		char para[1024];
-		if (len >= sizeof(para))
-			len = sizeof(para) - 1;
-		memcpy(para, p, len);
-		para[len] = '\0';
-		char line[SR_LINE_MAX] = "";
-		bool words = false;
-		char* save = NULL;
-		for (char* word = strtok_r(para, " \t", &save); word; word = strtok_r(NULL, " \t", &save)) {
-			words = true;
-			char cand[SR_LINE_MAX];
-			snprintf(cand, sizeof(cand), "%s%s%s", line, line[0] ? " " : "", word);
-			if (sr_text_w(f, cand) <= w) {
-				snprintf(line, sizeof(line), "%s", cand);
-				continue;
-			}
-			if (line[0]) {
-				if (n == max) {
-					*more = true;
-					goto done;
-				}
-				snprintf(lines[n++], SR_LINE_MAX, "%s", line);
-			}
-			// a word wider than the card (a path, a URL): broken at the card's width, the rest kept
-			const char* rest = word;
-			while (sr_text_w(f, rest) > w) {
-				size_t cut = sr_fit_prefix(f, rest, w);
-				if (n == max) {
-					*more = true;
-					goto done;
-				}
-				memcpy(lines[n], rest, cut);
-				lines[n++][cut] = '\0';
-				rest += cut;
-			}
-			snprintf(line, sizeof(line), "%s", rest);
-		}
-		if (n == max) {
-			*more = true;
-			goto done;
-		}
-		snprintf(lines[n++], SR_LINE_MAX, "%s", words ? line : ""); // a blank line stays one
-		if (!nl)
-			break;
-		p = nl + 1;
-	}
-done:
-	if (*more && n > 0)
-		sr_ellipsize(f, lines[n - 1], SR_LINE_MAX, w);
-	return n;
-}
-
-// The 80 % scrim with the row's plate left lit: alpha 0 inside the rounded rect, SR_HELP_SCRIM_ALPHA outside (the
-// edge anti-aliased). *cache / *last: the card's own (freed when it closes), rebuilt when the size or rect changes.
-static SDL_Surface* sr_scrim_hole(SDL_Surface** cache, SDL_Rect* last, int w, int h, SDL_Rect hole, float radius) {
-	SDL_Surface* s = *cache;
-	if (s && s->w == w && s->h == h && last->x == hole.x && last->y == hole.y && last->w == hole.w &&
-		last->h == hole.h)
-		return s;
-	if (s)
-		SDL_FreeSurface(s);
-	*cache = s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-	if (!s)
-		return NULL;
-	SDL_FillRect(s, NULL, (Uint32)SR_HELP_SCRIM_ALPHA << 24);
-	if (SDL_MUSTLOCK(s))
-		SDL_LockSurface(s);
-	for (int y = 0; y < hole.h; y++) {
-		int sy = hole.y + y;
-		if (sy < 0 || sy >= h)
-			continue;
-		Uint32* px = (Uint32*)((Uint8*)s->pixels + sy * s->pitch);
-		for (int x = 0; x < hole.w; x++) {
-			int sx = hole.x + x;
-			if (sx < 0 || sx >= w)
-				continue;
-			float cov = sr_clamp01(0.5f - sr_box_d(x, y, hole.w, hole.h, radius));
-			px[sx] = (Uint32)lroundf((1.0f - cov) * SR_HELP_SCRIM_ALPHA) << 24;
-		}
-	}
-	if (SDL_MUSTLOCK(s))
-		SDL_UnlockSurface(s);
-	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
-	*last = hole;
-	return s;
-}
-
-#define SR_HELP_LINES 96
-
-void SettingsRows_help(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, const SDL_Rect* row, const char* title,
-					   const char* text) {
-	if (!screen || !row || !text || !text[0])
-		return;
-	SDL_Surface* under = sr_snapshot(screen, draw_under, ctx, NULL);
-	if (!under)
-		return;
-
-	int margin = NX_DP(SR_HELP_MARGIN_DP), gap = NX_DP(SR_HELP_GAP_DP);
-	int pad = NX_DP(SR_HELP_SHEET_PAD_DP), card_pad = NX_DP(SR_HELP_CARD_PAD_DP);
-	int title_gap = NX_DP(SR_HELP_TITLE_GAP_DP);
-	int hint_h = SCALE1(BUTTON_SIZE) + pad; // the DOWN SCROLL hint under the card (pad over it; the sheet's pad under)
-	int tiny_h = TTF_FontHeight(font.tiny), small_h = TTF_FontHeight(font.small);
-
-	// the note's width from the row's, its text wrapped to the card
-	int note_w = SR_helpWidth(screen->w, row->w, NX_DP(SR_HELP_MIN_W_DP), NX_DP(SR_HELP_MAX_W_DP), margin);
-	int text_w = note_w - 2 * pad - 2 * card_pad;
-	static char title_lines[2][SR_LINE_MAX];
-	static char body[SR_HELP_LINES][SR_LINE_MAX];
-	bool more = false;
-	int nt = sr_wrap(font.tiny, title ? title : "", text_w, title_lines, 2, &more);
-	int nb = sr_wrap(font.small, text, text_w, body, SR_HELP_LINES, &more);
-	int content_h = nt * tiny_h + (nt > 0 ? title_gap : 0) + nb * small_h;
-	int note_h = 2 * pad + 2 * card_pad + content_h;
-
-	int scroll = 0;
-	bool dirty = true;
-	SDL_Surface* scrim_cache = NULL; // the scrim with the plate's hole (a full screen): freed on close
-	SDL_Rect scrim_rect = {0, 0, 0, 0};
-	PAD_reset();
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || PAD_justPressed(BTN_X) || PAD_justPressed(BTN_MENU))
-			break;
-		if (sr_modal_tick()) {
-			under = sr_snapshot(screen, draw_under, ctx, under); // the clock / battery as they are now
-			dirty = true;
-		}
-
-		// where the note goes (the row may move when the page under it is drawn again)
-		SRHelpPlace place = SR_helpPlace(screen->w, screen->h, row->x, row->y, row->h, note_w, note_h, gap, margin);
-		place = SR_helpClamp(place, screen->h, note_h, 2 * pad + 2 * card_pad + 2 * small_h + hint_h, margin);
-		bool scrolls = note_h > place.max_h;
-		int sheet_h = scrolls ? place.max_h : note_h;
-		int card_h = sheet_h - 2 * pad - (scrolls ? hint_h : 0);
-		int view_h = card_h - 2 * card_pad;
-		int max_scroll = content_h - view_h > 0 ? content_h - view_h : 0;
-
-		int step = NX_DP(SR_HELP_SCROLL_DP);
-		if (PAD_justRepeated(BTN_DOWN) && scroll < max_scroll) {
-			scroll = scroll + step < max_scroll ? scroll + step : max_scroll;
-			dirty = true;
-		} else if (PAD_justRepeated(BTN_UP) && scroll > 0) {
-			scroll = scroll - step > 0 ? scroll - step : 0;
-			dirty = true;
-		}
-		if (scroll > max_scroll)
-			scroll = max_scroll;
-		if (!dirty) {
-			GFX_sync();
-			continue;
-		}
-		dirty = false;
-
-		// the page under the scrim, the row's plate left lit
-		SDL_BlitSurface(under, NULL, screen, NULL);
-		SDL_Surface* scrim = sr_scrim_hole(&scrim_cache, &scrim_rect, screen->w, screen->h, *row, NX_DP(SR_PLATE_RADIUS_DP));
-		if (scrim)
-			SDL_BlitSurface(scrim, NULL, screen, NULL);
-
-		// the sheet (the accent at 14 % over black), the black card with its 1 dp white-10 % edge
-		SDL_Color a = UI_accent();
-		int sx = place.x, sy = place.y;
-		UI_fillRoundedRect(screen, sx, sy, note_w, sheet_h, NX_DP(SR_HELP_SHEET_RADIUS_DP),
-						   SDL_MapRGB(screen->format, a.r * SR_HELP_SHEET_PCT / 100, a.g * SR_HELP_SHEET_PCT / 100,
-									  a.b * SR_HELP_SHEET_PCT / 100));
-		int cx = sx + pad, cy = sy + pad, cw = note_w - 2 * pad;
-		UI_fillRoundedRect(screen, cx, cy, cw, card_h, NX_DP(SR_HELP_CARD_RADIUS_DP), SDL_MapRGB(screen->format, 0, 0, 0));
-		sr_shape(screen, cx, cy, cw, card_h, NX_DP(SR_HELP_CARD_RADIUS_DP), SR_DPF(1),
-				 (SDL_Color){255, 255, 255, SR_HELP_EDGE_ALPHA});
-
-		// the name (white 38 % on the black card) and the text, scrolled, clipped to the card's padding
-		SDL_Rect view = {cx + card_pad, cy + card_pad, text_w, view_h};
-		SDL_Rect old_clip;
-		SDL_GetClipRect(screen, &old_clip);
-		SDL_SetClipRect(screen, &view);
-		int ty = view.y - scroll;
-		SDL_Color dim = {SR_HELP_TITLE_GREY, SR_HELP_TITLE_GREY, SR_HELP_TITLE_GREY, 255};
-		for (int i = 0; i < nt; i++, ty += tiny_h)
-			sr_text(screen, font.tiny, title_lines[i], dim, view.x, ty);
-		if (nt > 0)
-			ty += title_gap;
-		for (int i = 0; i < nb; i++, ty += small_h) {
-			if (ty + small_h <= view.y || ty >= view.y + view.h)
-				continue;
-			sr_text(screen, font.small, body[i], COLOR_WHITE, view.x, ty);
-		}
-		SDL_SetClipRect(screen, &old_clip);
-		if (scrolls) {
-			UI_renderScrollFades(screen, cx + 1, view.y, cw - 2, view_h, scroll > 0, scroll < max_scroll);
-			if (scroll < max_scroll) { // DOWN SCROLL under the card, inside the sheet
-				int bw = GFX_getButtonWidth("SCROLL", "DOWN");
-				GFX_blitButton("SCROLL", "DOWN", screen,
-							   &(SDL_Rect){sx + (note_w - bw) / 2, cy + card_h + pad, 0, 0});
-			}
-		}
-		GFX_flip(screen);
-	}
-	PAD_poll();
-	PAD_reset(); // the closing press stays here
-	SDL_FreeSurface(under);
-	if (scrim_cache)
-		SDL_FreeSurface(scrim_cache);
 }
