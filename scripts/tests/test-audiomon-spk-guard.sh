@@ -30,7 +30,8 @@ from pathlib import Path
 msettings = Path("workspace/tg5050/libmsettings/msettings.c").read_text()
 assert '{"SPK Switch", 1}' in msettings, \
     'setMixerDefaults must keep forcing "SPK Switch" on (mute node overrides it)'
-assert 'class/speaker/mute' not in msettings, \
+shared = Path("workspace/all/common/generic_msettings.c").read_text()
+assert 'class/speaker/mute' not in msettings + shared, \
     'SetRawVolume must not write the speaker mute node — audiomon owns it'
 
 platform = Path("workspace/tg5050/platform/platform.c").read_text()

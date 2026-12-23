@@ -14,7 +14,7 @@
 #define SETTINGS_DEFAULT_FN_NO_CHANGE -69
 
 void InitSettings(void);
-// InitSettings without applying anything to the hardware (see msettings.c)
+// InitSettings without applying anything to the hardware (see generic_msettings.c)
 void InitSettingsNoApply(void);
 void QuitSettings(void);
 int InitializedSettings(void);
