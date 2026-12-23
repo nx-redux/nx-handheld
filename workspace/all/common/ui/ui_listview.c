@@ -169,6 +169,19 @@ void UI_listViewTickIdle(ListView* v) {
 		ScrollText_animateOnly(&v->marquee);
 }
 
+// The widest a row's pill may be: the list's, less the room its annotation takes on the right margin, so a long label
+// ends before it. A very long annotation still leaves the label a third of the list.
+static int lv_row_max_width(SDL_Surface* screen, const ListViewRow* row, int max_width) {
+	if (!row->annotation || !row->annotation[0])
+		return max_width;
+	int ann_w = 0;
+	GFX_measureText(font.tiny, row->annotation, &ann_w, NULL);
+	int limit = screen->w - UI_listTextX() - ann_w - SCALE1(BUTTON_PADDING) - UI_listPillX();
+	if (limit < max_width / 3)
+		limit = max_width / 3;
+	return limit < max_width ? limit : max_width;
+}
+
 // A header's or an annotation's text from the text cache (*owned false: the cache's, not to free), else rendered
 // (*owned true): a list redrawn every frame of a glide rasterizes none of them again.
 static SDL_Surface* lv_text(TTF_Font* f, const char* text, SDL_Color c, bool* owned) {
@@ -297,7 +310,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 			sel_prefix += btw + SCALE1(PADDING);
 		}
 		sel_pill_w = UI_calcListPillWidth(row_font(v), sel_row.label, sel_trunc,
-										  layout.max_width, sel_prefix);
+										  lv_row_max_width(screen, &sel_row, layout.max_width), sel_prefix);
 	}
 
 	// Adjacent-step-across-header pre-target: an
@@ -353,7 +366,9 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 			prefix += b_tw + SCALE1(PADDING);
 		}
 
-		ListItemPos pos = UI_renderListItemPill(screen, &layout, row_font(v),
+		ListLayout row_layout = layout;
+		row_layout.max_width = lv_row_max_width(screen, &row, layout.max_width);
+		ListItemPos pos = UI_renderListItemPill(screen, &row_layout, row_font(v),
 												row.label, truncated, y,
 												false, prefix);
 
@@ -367,14 +382,6 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 
 		int text_x = pos.text_x + icon_offset;
 		int text_w = pos.pill_width - SCALE1(BUTTON_PADDING * 2) - prefix;
-		// Keep the selected row's marquee band clear of the annotation.
-		if (row.annotation && row.annotation[0] && row_sel) {
-			int ann_w = 0;
-			GFX_measureText(font.tiny, row.annotation, &ann_w, NULL);
-			int ann_x = screen->w - UI_listTextX() - ann_w; // on the side margin
-			if (text_x + text_w > ann_x - SCALE1(BUTTON_PADDING))
-				text_w = ann_x - SCALE1(BUTTON_PADDING) - text_x;
-		}
 		// Marquee only on the settled selected row; one state per widget.
 		// Static rows draw the ellipsis-truncated label.
 		if (row_sel && !gf.animating) {

@@ -157,8 +157,6 @@ void render_iptv_curated_channels(SDL_Surface* screen, IndicatorType show_settin
 
 	v->title = NULL; // menu bar drawn above (caller-owned chrome)
 	v->font = font.medium;
-	// the names stop short of the right edge, where each row's category is
-	v->max_width_override = UI_calcListLayout(screen).max_width - SCALE1(60);
 	v->hint_pairs = (char*[]){"B", "BACK", "A", selected_exists ? "REMOVE" : "ADD", NULL};
 	UI_listViewRender(v, screen);
 

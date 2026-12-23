@@ -21,9 +21,6 @@ typedef struct {
 	uint32_t timeout_ms;			// 0 = none; expiry returns -1
 	bool clear_layers;				// GFX_clearLayers(LAYER_ALL) on entry + exit (GPU sprites are dropped either way)
 	bool reset_pad;					// trailing PAD_poll(); PAD_reset();
-	// Optional PWR_update sleep hooks (a game pauses its audio and core around the sleep); NULL for none.
-	void (*before_sleep)(void);
-	void (*after_sleep)(void);
 } UI_ModalOpts;
 int UI_modalLoop(const UI_ModalOpts* o);
 

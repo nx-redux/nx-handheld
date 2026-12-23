@@ -256,6 +256,7 @@ static void led_sync_coupled_inbrightness(int source_zone) {
 	static void led_set_speed_##Z(int val) {                                                                     \
 		lightsDefault[Z].speed = val;                                                                            \
 		led_apply_and_save();                                                                                    \
+		led_flush_settings();                                                                                    \
 	}                                                                                                            \
 	static int led_get_brightness_##Z(void) {                                                                    \
 		return lightsDefault[Z].brightness;                                                                      \

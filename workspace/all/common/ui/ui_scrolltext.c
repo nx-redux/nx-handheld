@@ -240,7 +240,7 @@ void ScrollText_renderGPU_NoBg(ScrollTextState* state, TTF_Font* font,
 	int height = strip->h;
 
 	// The strip's texture is uploaded once and kept with it; each frame copies a window of it onto the layer. Blend
-	// mode NONE: the window replaces the (cleared) layer's pixels, alpha included, as a per-frame upload did.
+	// mode NONE: the window replaces the (cleared) layer's pixels, alpha included.
 	if (strip->userdata && state->strip_video_gen != PLAT_videoGeneration())
 		strip->userdata = NULL;
 	SDL_Texture* tex = PLAT_textureForSurface(strip);
@@ -251,6 +251,16 @@ void ScrollText_renderGPU_NoBg(ScrollTextState* state, TTF_Font* font,
 		SDL_Rect src = {state->scroll_offset, 0, state->max_width, height};
 		SDL_Rect dst = {x, y, state->max_width, height};
 		PLAT_drawTextureRegionOnLayer(tex, &src, &dst, LAYER_SCROLLTEXT);
+	} else {
+		// no texture: a strip wider than the GPU's largest texture (a very long title). Upload the window alone.
+		SDL_Surface* window = SDL_CreateRGBSurfaceWithFormat(0, state->max_width, height, 32, SDL_PIXELFORMAT_ARGB8888);
+		if (window) {
+			SDL_FillRect(window, NULL, 0);
+			SDL_SetSurfaceBlendMode(strip, SDL_BLENDMODE_NONE);
+			SDL_BlitSurface(strip, &(SDL_Rect){state->scroll_offset, 0, state->max_width, height}, window, NULL);
+			PLAT_drawOnLayer(window, x, y, state->max_width, height, 1.0f, false, LAYER_SCROLLTEXT);
+			SDL_FreeSurface(window);
+		}
 	}
 
 	if (state->rtl) {

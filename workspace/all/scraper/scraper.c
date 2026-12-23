@@ -250,6 +250,7 @@ static void renderProgress(void) {
 		pthread_mutex_unlock(&queue_mutex);
 		progress_rows_n = 0;
 		UI_listViewReset(&progress_view, 0, &scrape_queue);
+		progress_view.input_pending = false; // the list isn't drawn, so nothing else clears it: the page would never idle
 		UI_renderMenuBar(screen, "Artwork Manager | Progress");
 		char sub[64];
 		if (done > 0)

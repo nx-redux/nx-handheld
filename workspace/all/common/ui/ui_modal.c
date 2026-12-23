@@ -4,6 +4,9 @@
 int UI_modalLoop(const UI_ModalOpts* o) {
 	int result = -1;
 	bool dirty = true;
+	bool drawn = false;
+	// kept across frames: a page whose menu bar shows the volume / brightness indicator keeps it up for its full time
+	IndicatorType show_setting = INDICATOR_NONE;
 	uint32_t start = SDL_GetTicks();
 	if (o->clear_layers) {
 		GFX_clearLayers(LAYER_ALL);
@@ -15,7 +18,8 @@ int UI_modalLoop(const UI_ModalOpts* o) {
 	while (1) {
 		if (o->quit_flag && *o->quit_flag)
 			break;
-		if (o->timeout_ms && SDL_GetTicks() - start >= o->timeout_ms)
+		// never before the first frame: a 1 ms message still shows
+		if (o->timeout_ms && drawn && SDL_GetTicks() - start >= o->timeout_ms)
 			break;
 		GFX_startFrame();
 		PAD_poll();
@@ -27,11 +31,12 @@ int UI_modalLoop(const UI_ModalOpts* o) {
 		if (r == UI_MODAL_DIRTY)
 			dirty = true;
 		// keep auto-sleep and the power button alive while the modal blocks
-		PWR_update(&dirty, NULL, o->before_sleep, o->after_sleep);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
 		if (dirty) {
 			o->render(o->screen, o->ctx);
 			GFX_flip(o->screen);
 			dirty = false;
+			drawn = true;
 		} else {
 			GFX_delay();
 		}
