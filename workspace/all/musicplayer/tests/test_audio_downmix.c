@@ -27,7 +27,7 @@ static void test_51_no_overflow_or_clip(void) {
 	int16_t* in = malloc(FRAMES * CH * sizeof(int16_t));
 	for (int i = 0; i < FRAMES * CH; i++)
 		in[i] = 32767;
-	int16_t* out = malloc(FRAMES * 2 * sizeof(int16_t)); // stereo-sized, as in player.c
+	int16_t* out = malloc(FRAMES * 2 * sizeof(int16_t)); // stereo-sized, as in player_decoders.c
 	AudioDownmix_toStereo(in, CH, FRAMES, out);
 	for (int i = 0; i < FRAMES * 2; i++)
 		assert(out[i] > 30000 && out[i] <= 32767);

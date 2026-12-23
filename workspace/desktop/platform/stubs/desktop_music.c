@@ -128,7 +128,7 @@ void DesktopMusic_stopOwner(void) {
 }
 
 // musicplayer_compat.h: macOS has no pthread_mutex_timedlock. Poll trylock until the
-// absolute CLOCK_REALTIME deadline (player.c waits at most 2 ms this way).
+// absolute CLOCK_REALTIME deadline (player_device.c waits at most 2 ms this way).
 int desktop_pthread_mutex_timedlock(pthread_mutex_t* mutex, const struct timespec* deadline) {
 	for (;;) {
 		int rc = pthread_mutex_trylock(mutex);

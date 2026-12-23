@@ -19,7 +19,7 @@ void Podcast_clearThumbnailCache(void);
 // True once after the playing page's artwork finished downloading: redraw to show it
 bool UIPodcast_artworkLanded(void);
 bool Podcast_loadPendingThumbnails(void);
-// The Manage Podcasts menu: ui_podcast.c renders it, module_podcast.c drives its input
+// The Manage Podcasts menu: ui_podcast_lists.c renders it, module_podcast.c drives its input
 ListView* PodcastManage_view(void);
 void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
 						   int subscription_count,

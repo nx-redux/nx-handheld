@@ -1,37 +1,22 @@
-#include "music_service_protocol.h"
 #include "music_request_validation.h"
 #include "music_service_server.h"
-#include "player.h"
-#include "playlist.h"
-#include "playlist_m3u.h"
+#include "daemon_internal.h"
 #include "podcast.h"
 #include "radio.h"
 #include "settings.h"
-#include "resume.h"
 #include "api.h"
 #include <SDL2/SDL.h>
-#include <SDL2/SDL_surface.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 
 void InitSettings(void);
 void QuitSettings(void);
 int GetMusicVolume(void);
 void SetMusicVolume(int volume);
-
-#define WAKE_ROUTE_DEADLINE_MS 5000
-
-/* Idle self-exit: the owner is the only thing keeping music state alive,
- * so it releases the core when nothing plays and no client is attached. A
- * stopped or empty owner exits sooner than a paused session a user resumes. */
-#define MUSIC_IDLE_EXIT_STOPPED_MS 180000
-#define MUSIC_IDLE_EXIT_PAUSED_MS 300000
 
 /* Main-loop poll cadence. poll() still returns at once on socket activity, so
  * this only bounds the poll_hid()/service_tick() cadence: 100 Hz while playing,
@@ -39,50 +24,20 @@ void SetMusicVolume(int volume);
 #define MUSIC_POLL_ACTIVE_MS 10
 #define MUSIC_POLL_IDLE_MS 100
 
-typedef enum {
-	IDLE_PLAYING,
-	IDLE_PAUSED,
-	IDLE_STOPPED
-} IdleClass;
-
-static volatile sig_atomic_t quit;
-static PlaylistContext queue;
-static bool eof_advanced;
-static bool shuffle_enabled;
-#define SHUFFLE_HISTORY_MAX 32
-static int shuffle_history[SHUFFLE_HISTORY_MAX];
-static int shuffle_history_count;
-static MusicSource active_source;
-static bool has_active_source(void);
-static int queue_kind;
-static char queue_path[MUSIC_SERVICE_MAX_PATH];
-static int podcast_feed_index = -1;
-static int podcast_episode_index = -1;
+volatile sig_atomic_t quit = 0;
+bool eof_advanced = false;
+MusicSource active_source = MUSIC_SOURCE_NONE;
+int podcast_feed_index = -1;
+int podcast_episode_index = -1;
 static char podcast_feed_url[MUSIC_SERVICE_MAX_PATH];
 static char podcast_episode_guid[128];
-static bool podcast_waiting_for_seek;
+bool podcast_waiting_for_seek = false;
 static int64_t podcast_last_progress_ms;
-static int64_t local_last_resume_ms;
-static char artwork_source[MUSIC_SERVICE_MAX_PATH];
-static char artwork_path[MUSIC_SERVICE_MAX_PATH];
-static char retired_artwork_path[MUSIC_SERVICE_MAX_PATH];
-static unsigned int artwork_generation;
-static bool sleeping;
-static bool wake_pending;
-static bool sleep_resume_intent;
-static bool sleep_audio_open;
-static MusicSource sleep_source;
-static char sleep_radio_url[MUSIC_SERVICE_MAX_PATH];
-static int64_t wake_deadline_ms;
-static bool wake_failed;
-static bool radio_paused;
-static ResumeTransportState podcast_resume_transport = RESUME_TRANSPORT_PLAYING;
-static char service_error[MUSIC_SERVICE_MAX_ERROR];
+int64_t local_last_resume_ms = 0;
+bool radio_paused = false;
+ResumeTransportState podcast_resume_transport = RESUME_TRANSPORT_PLAYING;
+char service_error[MUSIC_SERVICE_MAX_ERROR] = {0};
 static int applied_music_volume = -1;
-static int64_t idle_since_ms;
-static int last_idle_class = -1;
-
-static void save_resume_state(void);
 
 /* Podcast downloads use this hook to keep the foreground app's autosleep
  * policy unchanged. The service has no UI or autosleep state to manage. */
@@ -93,7 +48,7 @@ void ModuleCommon_setAutosleepDisabled(bool disabled) {
 void Podcast_clearThumbnailCache(void) {
 }
 
-static int64_t now_ms(void) {
+int64_t now_ms(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
@@ -114,66 +69,6 @@ static void sync_music_volume(void) {
 static void on_signal(int sig) {
 	if (sig == SIGINT || sig == SIGTERM)
 		quit = 1;
-}
-
-#define OWNED_ARTWORK_DIR "/tmp/trimui_music"
-
-static void cleanup_owned_artwork(void) {
-	if (artwork_path[0])
-		unlink(artwork_path);
-	if (retired_artwork_path[0] && strcmp(retired_artwork_path, artwork_path) != 0)
-		unlink(retired_artwork_path);
-}
-
-static void retire_artwork(void) {
-	if (!artwork_path[0])
-		return;
-	if (retired_artwork_path[0])
-		unlink(retired_artwork_path);
-	snprintf(retired_artwork_path, sizeof(retired_artwork_path), "%s", artwork_path);
-	artwork_path[0] = '\0';
-}
-
-static void update_artwork(const PlayerSnapshot* snapshot) {
-	char source[sizeof(artwork_source)];
-	SDL_Surface* art;
-	if (active_source == MUSIC_SOURCE_RADIO) {
-		const RadioMetadata* metadata = Radio_getMetadata();
-		unsigned int revision = 0;
-		art = Radio_getArtwork(metadata, &revision);
-		snprintf(source, sizeof(source), "%s\x1f%s\x1f%s\x1f%u", Radio_getCurrentUrl(),
-				 metadata->artist, metadata->title, revision);
-	} else {
-		if (!snapshot->current_file[0]) {
-			retire_artwork();
-			artwork_source[0] = '\0';
-			return;
-		}
-		snprintf(source, sizeof(source), "%s", snapshot->current_file);
-		art = Player_getAlbumArt();
-	}
-	if (strcmp(artwork_source, source) == 0)
-		return;
-	if (!art) {
-		retire_artwork();
-		return;
-	}
-
-	mkdir(OWNED_ARTWORK_DIR, 493);
-	unsigned int generation = ++artwork_generation;
-	char temporary[MUSIC_SERVICE_MAX_PATH];
-	char final_path[MUSIC_SERVICE_MAX_PATH];
-	snprintf(temporary, sizeof(temporary), "%s/owner-art-%ld-%u.tmp", OWNED_ARTWORK_DIR,
-			 (long)getpid(), generation);
-	snprintf(final_path, sizeof(final_path), "%s/owner-art-%ld-%u.bmp", OWNED_ARTWORK_DIR,
-			 (long)getpid(), generation);
-	if (SDL_SaveBMP(art, temporary) == 0 && rename(temporary, final_path) == 0) {
-		retire_artwork();
-		snprintf(artwork_path, sizeof(artwork_path), "%s", final_path);
-		snprintf(artwork_source, sizeof(artwork_source), "%s", source);
-	} else {
-		unlink(temporary);
-	}
 }
 
 static void fill_snapshot(MusicResponseWire* response) {
@@ -291,12 +186,7 @@ static void response_error(MusicResponseWire* response, int status, const char* 
 	fill_snapshot(response);
 }
 
-static void clear_queue_identity(void) {
-	queue_kind = MUSIC_QUEUE_NONE;
-	queue_path[0] = '\0';
-}
-
-static int save_podcast_progress(void) {
+int save_podcast_progress(void) {
 	if (active_source != MUSIC_SOURCE_PODCAST || !podcast_feed_url[0] || !podcast_episode_guid[0])
 		return 0;
 	PlayerSnapshot snapshot;
@@ -327,7 +217,7 @@ static void complete_active_podcast(void) {
 	Resume_clear();
 }
 
-static void stop_active_source(void) {
+void stop_active_source(void) {
 	/* Taken while the source still knows its position; a command writes it at its end. */
 	save_resume_state();
 	if (active_source == MUSIC_SOURCE_PODCAST)
@@ -346,83 +236,6 @@ static void stop_active_source(void) {
 		Player_stop();
 	}
 	active_source = MUSIC_SOURCE_NONE;
-}
-
-static void clear_sleep_resume_intent(void) {
-	wake_pending = false;
-	sleep_resume_intent = false;
-	sleep_audio_open = false;
-	sleep_source = MUSIC_SOURCE_NONE;
-	sleep_radio_url[0] = '\0';
-	wake_deadline_ms = 0;
-	wake_failed = false;
-}
-
-static int enter_sleep(void) {
-	if (sleeping)
-		return MUSIC_STATUS_OK;
-	PlayerSnapshot snapshot;
-	sleep_source = active_source;
-	sleep_resume_intent = false;
-	sleep_audio_open = false;
-	sleep_radio_url[0] = '\0';
-	if (Player_getSnapshot(&snapshot) == 0) {
-		sleep_resume_intent = snapshot.state == PLAYER_STATE_PLAYING;
-		sleep_audio_open = snapshot.audio_open;
-	}
-	if (active_source == MUSIC_SOURCE_RADIO) {
-		RadioState radio_state = Radio_getState();
-		sleep_resume_intent = radio_state == RADIO_STATE_CONNECTING ||
-							  radio_state == RADIO_STATE_BUFFERING || radio_state == RADIO_STATE_PLAYING;
-	}
-	save_resume_state();
-	/* On the card before the audio close below, which can outlast the caller's
-	 * wait and leave the device suspended with the save still held. */
-	Resume_flush();
-	if (active_source == MUSIC_SOURCE_PODCAST) {
-		save_podcast_progress();
-		if (podcast_waiting_for_seek)
-			podcast_resume_transport = RESUME_TRANSPORT_STOPPED;
-	} else if (active_source == MUSIC_SOURCE_RADIO)
-		strncpy(sleep_radio_url, Radio_getCurrentUrl(), sizeof(sleep_radio_url) - 1);
-	if (active_source == MUSIC_SOURCE_RADIO)
-		Radio_stop();
-	Player_closeAudioDevice();
-	sleeping = true;
-	wake_pending = false;
-	wake_deadline_ms = 0;
-	wake_failed = false;
-	return MUSIC_STATUS_OK;
-}
-
-static int wake_from_sleep(void) {
-	if (!sleeping)
-		return MUSIC_STATUS_OK;
-	bool needs_audio = sleep_audio_open || sleep_resume_intent;
-	if (!needs_audio) {
-		sleeping = false;
-		wake_pending = false;
-		wake_deadline_ms = 0;
-		wake_failed = false;
-		return MUSIC_STATUS_OK;
-	}
-	if (wake_deadline_ms == 0)
-		wake_deadline_ms = now_ms() + WAKE_ROUTE_DEADLINE_MS;
-	if (now_ms() >= wake_deadline_ms)
-		return MUSIC_STATUS_UNAVAILABLE;
-	if (access("/tmp/nx_audio_sink", R_OK) != 0)
-		return MUSIC_STATUS_UNAVAILABLE;
-	if (Player_openAudioDevice() != 0)
-		return MUSIC_STATUS_UNAVAILABLE;
-	if (sleep_source == MUSIC_SOURCE_RADIO && sleep_resume_intent && sleep_radio_url[0]) {
-		if (Radio_play(sleep_radio_url) != 0)
-			return MUSIC_STATUS_UNAVAILABLE;
-	}
-	sleeping = false;
-	wake_pending = false;
-	wake_deadline_ms = 0;
-	wake_failed = false;
-	return MUSIC_STATUS_OK;
 }
 
 static int load_radio(const char* url) {
@@ -467,7 +280,7 @@ static void resolve_active_podcast(void) {
 	}
 }
 
-static int load_podcast(const MusicPodcastLoadRequest* request, bool autoplay) {
+int load_podcast(const MusicPodcastLoadRequest* request, bool autoplay) {
 	if (!request || !request->feed_url[0] || !request->episode_guid[0] ||
 		strlen(request->feed_url) >= MUSIC_SERVICE_MAX_PATH || strlen(request->episode_guid) >= sizeof(request->episode_guid))
 		return MUSIC_STATUS_BAD_REQUEST;
@@ -512,325 +325,8 @@ static int load_podcast(const MusicPodcastLoadRequest* request, bool autoplay) {
 	return MUSIC_STATUS_OK;
 }
 
-static ResumeTransportState resume_transport(PlayerState state) {
-	if (state == PLAYER_STATE_PLAYING)
-		return RESUME_TRANSPORT_PLAYING;
-	if (state == PLAYER_STATE_PAUSED)
-		return RESUME_TRANSPORT_PAUSED;
-	return RESUME_TRANSPORT_STOPPED;
-}
-
-static void save_resume_state(void) {
-	PlayerSnapshot snapshot;
-	if (active_source == MUSIC_SOURCE_LOCAL) {
-		if (Player_getSnapshot(&snapshot) != 0 || !snapshot.current_file[0])
-			return;
-		char folder[sizeof(snapshot.current_file)];
-		strncpy(folder, snapshot.current_file, sizeof(folder) - 1);
-		folder[sizeof(folder) - 1] = '\0';
-		char* slash = strrchr(folder, '/');
-		if (slash)
-			*slash = '\0';
-		ResumeTransportState transport = resume_transport(snapshot.state);
-		const char* name = snapshot.track_info.title[0] ? snapshot.track_info.title : snapshot.current_file;
-		if (queue_kind == MUSIC_QUEUE_M3U)
-			Resume_savePlaylist(queue_path, snapshot.current_file, name,
-								Playlist_getCurrentIndex(&queue), snapshot.position_ms, transport,
-								snapshot.repeat, shuffle_enabled);
-		else if (queue_kind == MUSIC_QUEUE_FOLDER)
-			Resume_saveFiles(queue_path, snapshot.current_file, name,
-							 Playlist_getCurrentIndex(&queue), snapshot.position_ms, transport,
-							 snapshot.repeat, shuffle_enabled);
-		else
-			Resume_saveFiles(folder, snapshot.current_file, name,
-							 Playlist_getCurrentIndex(&queue), snapshot.position_ms, transport,
-							 snapshot.repeat, shuffle_enabled);
-	} else if (active_source == MUSIC_SOURCE_RADIO) {
-		const char* url = Radio_getCurrentUrl();
-		if (!url[0])
-			return;
-		RadioState radio_state = Radio_getState();
-		ResumeTransportState transport = radio_paused ? RESUME_TRANSPORT_PAUSED
-										 : (radio_state == RADIO_STATE_PLAYING ||
-											radio_state == RADIO_STATE_CONNECTING ||
-											radio_state == RADIO_STATE_BUFFERING)
-											 ? RESUME_TRANSPORT_PLAYING
-											 : RESUME_TRANSPORT_STOPPED;
-		Resume_saveRadio(url, Radio_getMetadata()->station_name, transport,
-						 false, shuffle_enabled);
-	} else if (active_source == MUSIC_SOURCE_PODCAST && Player_getSnapshot(&snapshot) == 0) {
-		PodcastFeed* feed = Podcast_getSubscription(podcast_feed_index);
-		PodcastEpisode episode;
-		if (!feed || !Podcast_getEpisode(podcast_feed_index, podcast_episode_index, &episode))
-			return;
-		ResumeTransportState transport = podcast_waiting_for_seek
-											 ? podcast_resume_transport
-											 : resume_transport(snapshot.state);
-		Resume_savePodcast(feed->feed_url, episode.guid,
-						   snapshot.track_info.title[0] ? snapshot.track_info.title : episode.title,
-						   snapshot.position_ms, transport, snapshot.repeat, shuffle_enabled);
-	}
-}
-
-static void restore_failed(const char* message) {
-	active_source = MUSIC_SOURCE_NONE;
-	Playlist_free(&queue);
-	Playlist_init(&queue);
-	clear_queue_identity();
-	Resume_clear();
-	snprintf(service_error, sizeof(service_error), "%s", message);
-}
-
-static int restore_local(const ResumeState* saved, ResumeTransportState transport) {
-	shuffle_history_count = 0;
-	if (saved->type == RESUME_TYPE_FILES) {
-		if (!saved->folder_path[0] || access(saved->folder_path, R_OK) != 0)
-			return MUSIC_STATUS_NOT_FOUND;
-		Playlist_free(&queue);
-		Playlist_init(&queue);
-		if (Playlist_buildFromDirectory(&queue, saved->folder_path, NULL) <= 0)
-			return MUSIC_STATUS_NOT_FOUND;
-		queue_kind = MUSIC_QUEUE_FOLDER;
-		strncpy(queue_path, saved->folder_path, sizeof(queue_path) - 1);
-		queue_path[sizeof(queue_path) - 1] = '\0';
-	} else if (saved->type == RESUME_TYPE_PLAYLIST) {
-		if (!saved->playlist_path[0] || access(saved->playlist_path, R_OK) != 0)
-			return MUSIC_STATUS_NOT_FOUND;
-		Playlist_free(&queue);
-		Playlist_init(&queue);
-		int count = 0;
-		if (!queue.tracks || M3U_loadTracks(saved->playlist_path, queue.tracks, PLAYLIST_MAX_TRACKS, &count) != 0 || count <= 0)
-			return MUSIC_STATUS_NOT_FOUND;
-		queue.track_count = count;
-		queue_kind = MUSIC_QUEUE_M3U;
-		strncpy(queue_path, saved->playlist_path, sizeof(queue_path) - 1);
-		queue_path[sizeof(queue_path) - 1] = '\0';
-	} else {
-		return MUSIC_STATUS_NOT_FOUND;
-	}
-
-	int index = -1;
-	for (int i = 0; i < queue.track_count; i++) {
-		if (strcmp(queue.tracks[i].path, saved->track_path) == 0) {
-			index = i;
-			break;
-		}
-	}
-	if (index < 0 || Player_load(saved->track_path) != 0)
-		return MUSIC_STATUS_NOT_FOUND;
-	queue.current_index = index;
-	active_source = MUSIC_SOURCE_LOCAL;
-	shuffle_enabled = saved->shuffle;
-	Player_setRepeat(saved->repeat);
-	if (saved->position_ms > 0)
-		Player_seek(saved->position_ms);
-	if (transport == RESUME_TRANSPORT_PAUSED) {
-		/* Player_pause preserves the loaded decoder and position without
-		 * opening the PCM just to establish paused transport state. */
-		Player_pause();
-	}
-	return MUSIC_STATUS_OK;
-}
-
-static int restore_saved_playback(void) {
-	const ResumeState* saved = Resume_getState();
-	if (!saved)
-		return MUSIC_STATUS_NOT_FOUND;
-	/* A fresh boot never starts playback by itself: a record written while
-	 * playing (including after a crash or power cut) lands paused, position
-	 * kept, so the first sound is one the user asked for. Wake from sleep
-	 * uses enter_sleep/wake_from_sleep, not this path. */
-	const ResumeTransportState transport = saved->transport == RESUME_TRANSPORT_PLAYING
-											   ? RESUME_TRANSPORT_PAUSED
-											   : saved->transport;
-	if (saved->source == RESUME_SOURCE_LOCAL)
-		return restore_local(saved, transport);
-	if (saved->source == RESUME_SOURCE_RADIO) {
-		if (!saved->radio_url[0])
-			return MUSIC_STATUS_NOT_FOUND;
-		radio_paused = transport == RESUME_TRANSPORT_PAUSED;
-		if (Radio_prepare(saved->radio_url) != 0)
-			return MUSIC_STATUS_NOT_FOUND;
-		active_source = MUSIC_SOURCE_RADIO;
-		return MUSIC_STATUS_OK;
-	}
-	if (saved->source == RESUME_SOURCE_PODCAST) {
-		MusicPodcastLoadRequest request = {0};
-		strncpy(request.feed_url, saved->podcast_feed_url, sizeof(request.feed_url) - 1);
-		strncpy(request.episode_guid, saved->podcast_episode_guid, sizeof(request.episode_guid) - 1);
-		podcast_resume_transport = transport;
-		int status = load_podcast(&request, false);
-		if (status == MUSIC_STATUS_OK) {
-			shuffle_enabled = saved->shuffle;
-			Player_setRepeat(saved->repeat);
-			/* Podcast_loadAndSeek uses catalog progress, which may lag a seek
-			 * persisted by the owner. Queue the authoritative resume position
-			 * before the decoder is allowed to advance or start playback. */
-			Player_seek(saved->position_ms);
-			/* Loading is deliberately stopped until the authoritative persisted
-			 * position has been applied and the requested transport is known. */
-			podcast_waiting_for_seek = true;
-		}
-		return status;
-	}
-	return MUSIC_STATUS_NOT_FOUND;
-}
-
-static void attempt_restore(void) {
-	if (restore_saved_playback() == MUSIC_STATUS_OK)
-		service_error[0] = '\0';
-	else
-		restore_failed("Saved playback source is unavailable");
-}
-
-static int load_path(const MusicLoadRequest* request) {
-	if (!request || !request->path[0] || strlen(request->path) >= MUSIC_SERVICE_MAX_PATH ||
-		strlen(request->selected_path) >= MUSIC_SERVICE_MAX_PATH)
-		return MUSIC_STATUS_BAD_REQUEST;
-	const char* path = request->path;
-	struct stat st;
-	if (stat(path, &st) != 0)
-		return MUSIC_STATUS_NOT_FOUND;
-	PlaylistContext loaded = {0};
-	Playlist_init(&loaded);
-	if (!loaded.tracks)
-		return MUSIC_STATUS_INTERNAL;
-	char file_path[MUSIC_SERVICE_MAX_PATH];
-	if (S_ISDIR(st.st_mode)) {
-		if (Playlist_buildFromDirectory(&loaded, path, request->selected_path[0] ? request->selected_path : NULL) <= 0) {
-			Playlist_free(&loaded);
-			return MUSIC_STATUS_NOT_FOUND;
-		}
-		const PlaylistTrack* first = Playlist_getCurrentTrack(&loaded);
-		if (!first || (request->selected_path[0] && strcmp(first->path, request->selected_path) != 0)) {
-			Playlist_free(&loaded);
-			return MUSIC_STATUS_NOT_FOUND;
-		}
-		strncpy(file_path, first->path, sizeof(file_path) - 1);
-	} else {
-		strncpy(file_path, path, sizeof(file_path) - 1);
-		char directory[MUSIC_SERVICE_MAX_PATH];
-		strncpy(directory, path, sizeof(directory) - 1);
-		directory[sizeof(directory) - 1] = '\0';
-		char* slash = strrchr(directory, '/');
-		if (slash)
-			*slash = '\0';
-		else
-			strcpy(directory, ".");
-		(void)Playlist_buildFromDirectory(&loaded, directory, path);
-	}
-	file_path[sizeof(file_path) - 1] = '\0';
-	StreamDecoder opened;
-	if (Player_open(file_path, &opened) != 0) {
-		Playlist_free(&loaded);
-		return MUSIC_STATUS_INTERNAL;
-	}
-	stop_active_source();
-	if (Player_loadOpened(file_path, &opened) != 0) {
-		Playlist_free(&loaded);
-		return MUSIC_STATUS_INTERNAL;
-	}
-	Playlist_free(&queue);
-	queue = loaded;
-	clear_queue_identity();
-	if (S_ISDIR(st.st_mode)) {
-		queue_kind = MUSIC_QUEUE_FOLDER;
-		strncpy(queue_path, path, sizeof(queue_path) - 1);
-		queue_path[sizeof(queue_path) - 1] = '\0';
-	}
-	shuffle_history_count = 0;
-	active_source = MUSIC_SOURCE_LOCAL;
-	eof_advanced = false;
-	return MUSIC_STATUS_OK;
-}
-
-static int select_index(int index);
-
-static int load_playlist(const MusicPlaylistLoadRequest* request) {
-	if (!request || !request->path[0] || request->index < 0 ||
-		strlen(request->path) >= MUSIC_SERVICE_MAX_PATH)
-		return MUSIC_STATUS_BAD_REQUEST;
-	PlaylistContext loaded = {0};
-	Playlist_init(&loaded);
-	int count = 0;
-	if (loaded.tracks && M3U_loadTracks(request->path, loaded.tracks, PLAYLIST_MAX_TRACKS, &count) != 0)
-		count = 0;
-	if (count <= 0 || request->index >= count) {
-		Playlist_free(&loaded);
-		return MUSIC_STATUS_NOT_FOUND;
-	}
-	loaded.track_count = count;
-	loaded.current_index = request->index;
-	StreamDecoder opened;
-	if (Player_open(loaded.tracks[request->index].path, &opened) != 0) {
-		Playlist_free(&loaded);
-		return MUSIC_STATUS_INTERNAL;
-	}
-	stop_active_source();
-	if (Player_loadOpened(loaded.tracks[request->index].path, &opened) != 0) {
-		Playlist_free(&loaded);
-		return MUSIC_STATUS_INTERNAL;
-	}
-	Playlist_free(&queue);
-	queue = loaded;
-	queue_kind = MUSIC_QUEUE_M3U;
-	strncpy(queue_path, request->path, sizeof(queue_path) - 1);
-	queue_path[sizeof(queue_path) - 1] = '\0';
-	shuffle_history_count = 0;
-	active_source = MUSIC_SOURCE_LOCAL;
-	eof_advanced = false;
-	local_last_resume_ms = now_ms();
-	save_resume_state();
-	return MUSIC_STATUS_OK;
-}
-
-static int select_index(int index) {
-	const PlaylistTrack* track = Playlist_getTrack(&queue, index);
-	if (!track)
-		return MUSIC_STATUS_NOT_FOUND;
-	queue.current_index = index;
-	stop_active_source();
-	if (Player_load(track->path) != 0)
-		return MUSIC_STATUS_INTERNAL;
-	active_source = MUSIC_SOURCE_LOCAL;
-	eof_advanced = false;
-	local_last_resume_ms = now_ms();
-	save_resume_state();
-	return MUSIC_STATUS_OK;
-}
-
 static bool has_active_source(void) {
 	return active_source != MUSIC_SOURCE_NONE;
-}
-
-
-static int advance(int direction) {
-	PlayerSnapshot snapshot;
-	Player_getSnapshot(&snapshot);
-	int index;
-	if (shuffle_enabled && direction > 0) {
-		int previous = queue.current_index;
-		index = Playlist_shuffle(&queue);
-		if (index >= 0 && index != previous) {
-			if (shuffle_history_count == SHUFFLE_HISTORY_MAX) {
-				memmove(shuffle_history, shuffle_history + 1,
-						sizeof(shuffle_history[0]) * (SHUFFLE_HISTORY_MAX - 1));
-				shuffle_history_count--;
-			}
-			shuffle_history[shuffle_history_count++] = previous;
-		}
-	} else if (shuffle_enabled && direction < 0 && shuffle_history_count) {
-		index = shuffle_history[--shuffle_history_count];
-		queue.current_index = index;
-	} else {
-		index = direction > 0 ? Playlist_next(&queue) : Playlist_prev(&queue);
-	}
-	if (index < 0)
-		return MUSIC_STATUS_NOT_FOUND;
-	int status = select_index(index);
-	if (status == MUSIC_STATUS_OK && snapshot.state == PLAYER_STATE_PLAYING && Player_play() != 0)
-		return MUSIC_STATUS_UNAVAILABLE;
-	return status;
 }
 
 static int toggle_active_source(void) {
@@ -1079,61 +575,6 @@ static void handle_command(uint16_t command, const unsigned char* payload, size_
 	}
 	Resume_flush();
 	response_error(response, status, status == MUSIC_STATUS_OK ? NULL : "command failed");
-}
-
-static IdleClass idle_class(void) {
-	if (active_source == MUSIC_SOURCE_NONE)
-		return IDLE_STOPPED;
-	if (active_source == MUSIC_SOURCE_RADIO) {
-		if (radio_paused)
-			return IDLE_PAUSED;
-		RadioState radio_state = Radio_getState();
-		if (radio_state == RADIO_STATE_CONNECTING || radio_state == RADIO_STATE_BUFFERING ||
-			radio_state == RADIO_STATE_PLAYING)
-			return IDLE_PLAYING;
-		return IDLE_STOPPED;
-	}
-	if (active_source == MUSIC_SOURCE_PODCAST && podcast_waiting_for_seek) {
-		/* The seek has not landed yet; classify by the intent it will resume to. */
-		if (podcast_resume_transport == RESUME_TRANSPORT_PLAYING)
-			return IDLE_PLAYING;
-		if (podcast_resume_transport == RESUME_TRANSPORT_PAUSED)
-			return IDLE_PAUSED;
-		return IDLE_STOPPED;
-	}
-	PlayerState state = Player_getState();
-	if (state == PLAYER_STATE_PLAYING)
-		return IDLE_PLAYING;
-	if (state == PLAYER_STATE_PAUSED)
-		return IDLE_PAUSED;
-	return IDLE_STOPPED;
-}
-
-static void check_idle_exit(void) {
-#ifdef NX_DESKTOP
-	/* The in-process owner lives exactly as long as the UI process. */
-	return;
-#endif
-	int64_t now = now_ms();
-	IdleClass klass = idle_class();
-	if ((int)klass != last_idle_class) {
-		last_idle_class = (int)klass;
-		idle_since_ms = now;
-	}
-	/* A sleep/wake pair must find the owner alive, and an attached client
-	 * (the open app) is an owner still in use. */
-	if (sleeping || wake_pending)
-		return;
-	if (MusicServiceServer_clientCount() > 0)
-		return;
-	if (klass == IDLE_PLAYING)
-		return;
-	int64_t limit = klass == IDLE_PAUSED ? MUSIC_IDLE_EXIT_PAUSED_MS : MUSIC_IDLE_EXIT_STOPPED_MS;
-	if (now - idle_since_ms >= limit) {
-		LOG_info("idle for %llds while %s, exiting\n", (long long)((now - idle_since_ms) / 1000),
-				 klass == IDLE_PAUSED ? "paused" : "stopped");
-		quit = 1;
-	}
 }
 
 static void service_tick(void) {
