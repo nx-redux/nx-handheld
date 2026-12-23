@@ -1,7 +1,7 @@
 #ifndef SETTINGS_LED_H
 #define SETTINGS_LED_H
 
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 
 // The colour presets (0xRRGGBB) and their labels, defined in settings.c
 #define COLOR_COUNT 110

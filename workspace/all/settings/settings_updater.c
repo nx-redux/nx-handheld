@@ -18,7 +18,7 @@
 
 #include "settings_updater.h"
 #include "proc_spawn.h"
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 #include "defines.h"
 #include "api.h"
 #include "wifi.h"

@@ -1,7 +1,7 @@
 #ifndef SETTINGS_DEVELOPER_H
 #define SETTINGS_DEVELOPER_H
 
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 
 // Create and return the Developer settings page; ssh_no_password: root logs in without one (ssh_desc.h)
 SettingsPage* developer_page_create(int ssh_no_password);

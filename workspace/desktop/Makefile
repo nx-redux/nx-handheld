@@ -411,7 +411,7 @@ $(eval $(call DESKTOP_TOOL,gametime,all/gametime,,../libgametimedb))
 # Emulator Settings.pak (options.elf); the EMU_OVL_* limits are the device Makefile's
 emu-options_TARGET := options
 emu-options_CFLAGS := -DEMU_OVL_MAX_SECTIONS=32 -DEMU_OVL_MAX_ITEMS=64 -DEMU_OVL_MAX_DESC=512
-$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,../settings))
+$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,))
 
 # RetroAchievements.pak (ratools.elf): the device Makefile's defines and -I dirs;
 # librcheevos as nextui's, libchdr built from the fetched checkout, Homebrew libzip
@@ -419,7 +419,7 @@ ratools_RC := 1
 ratools_CFLAGS := -DRC_CLIENT_SUPPORTS_HASH -DHAS_CHDR -I$(LIBCHDR_DIR)/include $(LIBZIP_CFLAGS) $(VERSION_CFLAGS)
 ratools_ORDER := $(LIBCHDR_STAMP) libzip-check
 ratools_LINK := $(LIBCHDR_LIB)
-$(eval $(call DESKTOP_TOOL,ratools,all/ratools,$(LIBZIP_LIBS),../settings))
+$(eval $(call DESKTOP_TOOL,ratools,all/ratools,$(LIBZIP_LIBS),))
 
 # (the recipe, and so the $(error), is only expanded when ratools is built)
 .PHONY: libzip-check
@@ -433,7 +433,7 @@ $(eval $(call DESKTOP_TOOL,extras,all/extras,,))
 # Artwork Manager.pak (scraper.elf); the ScreenScraper dev credentials only when the
 # git-ignored ss_credentials.h is there, as the device Makefile does
 scraper_CFLAGS := $(VERSION_CFLAGS) $(if $(wildcard $(WORKSPACE)/all/scraper/ss_credentials.h),-DHAVE_SS_CREDENTIALS)
-$(eval $(call DESKTOP_TOOL,scraper,all/scraper,,../settings))
+$(eval $(call DESKTOP_TOOL,scraper,all/scraper,,))
 
 # Device Sync.pak (sync.elf)
 $(eval $(call DESKTOP_TOOL,sync,all/sync,,../usblink ../netplay))
@@ -467,7 +467,7 @@ musicplayer_LINK_tg5040 := $(BUILD)/tg5040/tools-obj/musicplayerd.o
 musicplayer_LINK_tg5050 := $(BUILD)/tg5050/tools-obj/musicplayerd.o
 # -dead_strip: the device links the UI with --gc-sections, which drops radio.c's unused
 # player/decoder paths (Player_*, drmp3dec_* live only in the owner)
-$(eval $(call DESKTOP_TOOL,musicplayer,all/musicplayer,-Wl$(comma)-dead_strip,../settings audio ../include ../include/mbedtls_lib include/yxml include/libogg include/libopus/include include/opusfile/include include/fdk_aac))
+$(eval $(call DESKTOP_TOOL,musicplayer,all/musicplayer,-Wl$(comma)-dead_strip,audio ../include ../include/mbedtls_lib include/yxml include/libogg include/libopus/include include/opusfile/include include/fdk_aac))
 # DAEMON_SOURCE, read by the call above from the same sources.mk
 MUSICD_SRCS := $(filter-out $(DESKTOP_PLATFORM_DROP) $(DESKTOP_VIDEO_SRCS),$(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(MUSIC_DIR)/,$(DAEMON_SOURCE)))))
 # OPUS_ALL_SRC, also from sources.mk (absolute through NXD_OPUS_ROOT)

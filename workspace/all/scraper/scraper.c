@@ -39,7 +39,7 @@
 #include "scraper_optimize.h"
 #include "scraper_prefs.h"
 #include "scrape_queue.h"
-#include "settings_menu.h" // the Settings page: the Settings app's rows (../settings)
+#include "ui_settings_menu.h" // the Settings page: the Settings app's rows (../settings)
 
 // ============================================
 // Constants
@@ -128,11 +128,9 @@ static char systems_label_buf[340]; // "<name> (<tag>)" for the current row
 static ROMEntry* roms = NULL;
 static int roms_cap = 0;
 static int rom_count = 0;
-static int rom_selected = 0;
-static int rom_scroll = 0;
+static ListView roms_view;
 
-static int progress_selected = 0;
-static int progress_scroll = 0;
+static ListView progress_view;
 
 
 // Settings screen user info cache
@@ -362,9 +360,9 @@ static void refreshRomArt(ROMEntry* rom) {
 
 static void scanROMs(SystemEntry* sys) {
 	rom_count = 0;
-	rom_selected = 0;
-	rom_scroll = 0;
+	UI_listViewReset(&roms_view, 0, sys);
 	Scan_walk(sys->path, scan_rom_cb, NULL);
+	roms_view.count = rom_count;
 	mapCacheFree(); // release the last directory's map.txt
 	qsort(roms, rom_count, sizeof(ROMEntry), romCompare);
 }
@@ -455,8 +453,8 @@ static int queueAddAllSystems(void) {
 	int added = 0;
 	// Save/restore current ROM list since scanROMs overwrites globals
 	int saved_rom_count = rom_count;
-	int saved_rom_selected = rom_selected;
-	int saved_rom_scroll = rom_scroll;
+	int saved_rom_selected = roms_view.selected;
+	int saved_rom_scroll = roms_view.scroll;
 
 	for (int s = 0; s < system_count; s++) {
 		if (!systems[s].supported)
@@ -471,12 +469,12 @@ static int queueAddAllSystems(void) {
 	// Restore ROM list for current system if we were viewing one
 	if (current_screen == SCREEN_ROMS) {
 		scanROMs(&systems[systems_view.selected]);
-		rom_selected = saved_rom_selected;
-		rom_scroll = saved_rom_scroll;
+		roms_view.selected = saved_rom_selected;
+		roms_view.scroll = saved_rom_scroll;
 	} else {
 		rom_count = saved_rom_count;
-		rom_selected = saved_rom_selected;
-		rom_scroll = saved_rom_scroll;
+		roms_view.selected = saved_rom_selected;
+		roms_view.scroll = saved_rom_scroll;
 	}
 
 	return added;
@@ -710,8 +708,16 @@ static void renderSystemList(void) {
 }
 
 // ============================================
-// SCREEN_ROMS (settings-style rows)
+// SCREEN_ROMS
 // ============================================
+
+// A row's status is a walk through the queue; the list asks only for the rows it draws.
+static void roms_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
+	(void)ctx;
+	(void)selected;
+	out->label = roms[i].label;
+	out->annotation = romStatusLabel(&roms[i]);
+}
 
 static void renderROMList(void) {
 	GFX_clear(screen);
@@ -719,46 +725,19 @@ static void renderROMList(void) {
 	SystemEntry* sys = &systems[systems_view.selected];
 	UI_renderMenuBarPage(screen, "Artwork Manager", sys->name);
 
-	if (rom_count == 0) {
-		UI_renderEmptyStateButtons(screen, "No ROMs found", NULL, (char*[]){"B", "BACK", NULL});
-		GFX_flip(screen);
-		return;
-	}
-
-	ListLayout layout = UI_calcListLayout(screen);
-
-	// Kept between frames and grown with the list (no VLA: big lists would
-	// overflow the stack)
-	static UISettingsItem* items = NULL;
-	static int items_cap = 0;
-	if (rom_count > items_cap) {
-		UISettingsItem* grown = realloc(items, (size_t)rom_count * sizeof(UISettingsItem));
-		if (!grown) {
-			GFX_flip(screen);
-			return;
-		}
-		items = grown;
-		items_cap = rom_count;
-	}
-
-	// A status costs a walk through the queue and only shown rows need theirs:
-	// those are at most a screenful either side of the selected one
-	int reach = screen->h / UI_optionsRowHeight(SCALE1(PILL_SIZE)) + 1;
-	for (int i = 0; i < rom_count; i++) {
-		ROMEntry* rom = &roms[i];
-		items[i] = (UISettingsItem){
-			.label = rom->label,
-			.value = abs(i - rom_selected) <= reach ? romStatusLabel(rom) : NULL,
-			.swatch = -1,
-			.cycleable = 0,
-			.desc = NULL,
-		};
-	}
-
-	// ROM rows carry no description, so reserve only one row below the list
-	// and show one more game (8 instead of 7 on the Brick).
-	UI_renderSettingsPageEx(screen, &layout, items, rom_count, rom_selected, &rom_scroll, NULL, 1);
-	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "Y", "QUEUE ALL", "A", "QUEUE", NULL});
+	// Function-scope arrays: hint_pairs must outlive the UI_listViewRender call (see ui_listview.h).
+	char* hints_full[] = {"B", "BACK", "Y", "QUEUE ALL", "A", "QUEUE", NULL};
+	char* hints_empty[] = {"B", "BACK", NULL};
+	ListView* v = &roms_view;
+	v->title = NULL; // the bar above names the system
+	v->font = font.large;
+	v->count = rom_count;
+	v->get_row = roms_get_row;
+	v->ctx = NULL;
+	v->list_id = (const void*)sys;
+	v->empty_title = "No ROMs found";
+	v->hint_pairs = rom_count > 0 ? hints_full : hints_empty;
+	UI_listViewRender(v, screen);
 	GFX_flip(screen);
 }
 
@@ -766,10 +745,36 @@ static void renderROMList(void) {
 // SCREEN_PROGRESS
 // ============================================
 
+// The queue's rows as they stood when the frame was drawn (copied under the queue's lock)
+typedef struct {
+	char filename[256];
+	char sys_name[128];
+	const char* status;
+} ProgressRow;
+static ProgressRow* progress_rows = NULL;
+static int progress_rows_cap = 0;
+static int progress_rows_n = 0;
+static char progress_annotation_buf[192];
+
+// The selected row names its system before its status; the others show the status alone.
+static void progress_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
+	(void)ctx;
+	if (i < 0 || i >= progress_rows_n) {
+		out->label = "";
+		return;
+	}
+	const ProgressRow* r = &progress_rows[i];
+	out->label = r->filename;
+	if (selected && r->sys_name[0]) {
+		snprintf(progress_annotation_buf, sizeof(progress_annotation_buf), "%s - %s", r->sys_name, r->status);
+		out->annotation = progress_annotation_buf;
+	} else {
+		out->annotation = r->status;
+	}
+}
+
 static void renderProgress(void) {
 	GFX_clear(screen);
-
-	UI_renderMenuBar(screen, "Artwork Manager | Progress");
 
 	// Done rows leave the queue on their own (only the done count stays), so
 	// the list holds what is waiting, in progress or failed
@@ -780,8 +785,9 @@ static void renderProgress(void) {
 
 	if (count == 0) {
 		pthread_mutex_unlock(&queue_mutex);
-		progress_selected = 0;
-		progress_scroll = 0;
+		progress_rows_n = 0;
+		UI_listViewReset(&progress_view, 0, &scrape_queue);
+		UI_renderMenuBar(screen, "Artwork Manager | Progress");
 		char sub[64];
 		if (done > 0)
 			snprintf(sub, sizeof(sub), "%d scraped", done);
@@ -790,66 +796,53 @@ static void renderProgress(void) {
 		GFX_flip(screen);
 		return;
 	}
-	// rows vanish as they finish: keep the cursor on the list
-	if (progress_selected >= count)
-		progress_selected = count - 1;
-	if (progress_scroll >= count)
-		progress_scroll = count - 1;
 
-	ListLayout layout = UI_calcListLayout(screen);
-
-	// Kept between frames and grown with the queue (no VLA: a big queue
-	// would overflow the stack)
-	typedef struct {
-		char filename[256];
-		char sys_name[128];
-	} ProgressRow;
-	static UISettingsItem* items = NULL;
-	static ProgressRow* rows = NULL;
-	static int rows_cap = 0;
-	if (count > rows_cap) {
-		UISettingsItem* grown_items = realloc(items, (size_t)count * sizeof(UISettingsItem));
-		if (grown_items)
-			items = grown_items;
-		ProgressRow* grown_rows = realloc(rows, (size_t)count * sizeof(ProgressRow));
-		if (grown_rows)
-			rows = grown_rows;
-		if (!grown_items || !grown_rows) {
+	// Kept between frames and grown with the queue
+	if (count > progress_rows_cap) {
+		ProgressRow* grown = realloc(progress_rows, (size_t)count * sizeof(ProgressRow));
+		if (!grown) {
 			pthread_mutex_unlock(&queue_mutex);
 			GFX_flip(screen);
 			return;
 		}
-		rows_cap = count;
+		progress_rows = grown;
+		progress_rows_cap = count;
 	}
-
 	for (int i = 0; i < count; i++) {
 		const ScrapeQueueItem* q = &scrape_queue.items[i];
 		char* base = removeExtension(q->filename);
-		snprintf(rows[i].filename, sizeof(rows[i].filename), "%s", base ? base : q->filename);
+		snprintf(progress_rows[i].filename, sizeof(progress_rows[i].filename), "%s", base ? base : q->filename);
 		if (base)
 			free(base);
-
-		snprintf(rows[i].sys_name, sizeof(rows[i].sys_name), "%s", q->system_name);
-
-		items[i] = (UISettingsItem){
-			.label = rows[i].filename,
-			.value = scrapeStatusText(q->status),
-			.swatch = -1,
-			.cycleable = 0,
-			.desc = rows[i].sys_name,
-		};
+		snprintf(progress_rows[i].sys_name, sizeof(progress_rows[i].sys_name), "%s", q->system_name);
+		progress_rows[i].status = scrapeStatusText(q->status);
 	}
+	progress_rows_n = count;
 	pthread_mutex_unlock(&queue_mutex);
 
-	char status_msg[128];
+	// the counts ride in the page's name: "Artwork Manager | Progress 3 / 10"
+	char page[96];
 	if (failed > 0)
-		snprintf(status_msg, sizeof(status_msg), "%d / %d complete, %d failed", done, total, failed);
+		snprintf(page, sizeof(page), "Progress %d / %d, %d failed", done, total, failed);
 	else
-		snprintf(status_msg, sizeof(status_msg), "%d / %d complete", done, total);
+		snprintf(page, sizeof(page), "Progress %d / %d", done, total);
+	UI_renderMenuBarPage(screen, "Artwork Manager", page);
 
-	UI_renderSettingsPage(screen, &layout, items, count,
-						  progress_selected, &progress_scroll, status_msg);
-	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
+	char* hints[] = {"B", "BACK", NULL};
+	ListView* v = &progress_view;
+	v->title = NULL;
+	v->font = font.large;
+	v->count = count;
+	v->get_row = progress_get_row;
+	v->ctx = NULL;
+	v->list_id = (const void*)&scrape_queue;
+	v->hint_pairs = hints;
+	// rows vanish as they finish: keep the cursor on the list
+	if (v->selected >= count)
+		v->selected = count - 1;
+	if (v->scroll >= count)
+		v->scroll = count - 1;
+	UI_listViewRender(v, screen);
 	GFX_flip(screen);
 }
 
@@ -1439,24 +1432,7 @@ static void runSettingsPage(void) {
 	am_settings_page.selected = 0;
 	am_settings_page.scroll = 0;
 	am_sync_rows();
-	settings_menu_push(&am_settings_page);
-
-	bool done = false, dirty = true;
-	IndicatorType show_setting = INDICATOR_NONE;
-	while (!done && !app_quit) {
-		GFX_startFrame();
-		PAD_poll();
-		settings_menu_handle_input(&done, &dirty); // B at the page pops it: done
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-		if (UI_statusBarChanged())
-			dirty = true;
-		if (dirty) {
-			settings_menu_render(screen);
-			GFX_flip(screen);
-			dirty = false;
-		} else
-			GFX_sync();
-	}
+	UI_settingsMenuRunModal(screen, &am_settings_page, &app_quit);
 
 	if (scraper_prefs.mix != mix_on_entry || am_has_sgdb_key() != sgdb_on_entry) {
 		scanSystems();
@@ -1530,8 +1506,7 @@ int main(int argc, char* argv[]) {
 					break;
 				case 1: // Progress
 					current_screen = SCREEN_PROGRESS;
-					progress_selected = 0;
-					progress_scroll = 0;
+					UI_listViewReset(&progress_view, 0, &scrape_queue);
 					dirty = true;
 					break;
 				case 2: // Optimize images
@@ -1590,7 +1565,15 @@ int main(int argc, char* argv[]) {
 			break;
 		}
 		case SCREEN_ROMS: {
-			if (PAD_justPressed(BTN_B)) {
+			roms_view.count = rom_count;
+			// L1 / R1: to the previous / next first letter
+			if (PAD_justPressed(BTN_L1) && UI_listViewJumpInitial(&roms_view, -1))
+				dirty = true;
+			if (PAD_justPressed(BTN_R1) && UI_listViewJumpInitial(&roms_view, +1))
+				dirty = true;
+			ListViewAction act = UI_listViewHandleInput(&roms_view);
+			if (act.type == LISTVIEW_BACK) {
+				GFX_clearLayers(LAYER_SCROLLTEXT); // a long name's marquee
 				// The Library's count for this system, from the rows on show
 				refreshFinishedRoms();
 				int scraped = 0;
@@ -1603,16 +1586,14 @@ int main(int argc, char* argv[]) {
 				break;
 			}
 
-			if (PAD_navigateMenu(&rom_selected, rom_count))
-				dirty = true;
-
-			if (PAD_justPressed(BTN_A) && rom_count > 0) {
+			if (act.type == LISTVIEW_ACTIVATED && rom_count > 0 && act.index >= 0) {
+				GFX_clearLayers(LAYER_SCROLLTEXT);
 				if (!ScraperAPI_isOnline()) {
 					showNoNetworkOverlay();
 					dirty = true;
 					break;
 				}
-				ROMEntry* rom = &roms[rom_selected];
+				ROMEntry* rom = &roms[act.index];
 				// a finished or failed item is queued again
 				if (queueAddROM(rom, &systems[systems_view.selected], true)) {
 					UI_renderLoadingOverlay(screen, "Queued",
@@ -1629,7 +1610,8 @@ int main(int argc, char* argv[]) {
 				break;
 			}
 
-			if (PAD_justPressed(BTN_Y) && rom_count > 0) {
+			if (act.type == LISTVIEW_BUTTON && act.btn == BTN_Y && rom_count > 0) {
+				GFX_clearLayers(LAYER_SCROLLTEXT);
 				if (!ScraperAPI_isOnline()) {
 					showNoNetworkOverlay();
 					dirty = true;
@@ -1643,18 +1625,15 @@ int main(int argc, char* argv[]) {
 			break;
 		}
 		case SCREEN_PROGRESS: {
-			if (PAD_justPressed(BTN_B)) {
+			pthread_mutex_lock(&queue_mutex);
+			progress_view.count = scrape_queue.count;
+			pthread_mutex_unlock(&queue_mutex);
+			ListViewAction act = UI_listViewHandleInput(&progress_view);
+			if (act.type == LISTVIEW_BACK) {
+				GFX_clearLayers(LAYER_SCROLLTEXT);
 				current_screen = SCREEN_MAIN_MENU;
 				dirty = true;
-				break;
 			}
-
-			pthread_mutex_lock(&queue_mutex);
-			int count = scrape_queue.count;
-			pthread_mutex_unlock(&queue_mutex);
-			if (count > 0 && PAD_navigateMenu(&progress_selected, count))
-				dirty = true;
-
 			break;
 		}
 		}
@@ -1667,7 +1646,9 @@ int main(int argc, char* argv[]) {
 		if ((current_screen == SCREEN_MAIN_MENU &&
 			 UI_listViewBusy(&main_menu_view)) ||
 			(current_screen == SCREEN_SYSTEMS &&
-			 UI_listViewBusy(&systems_view)))
+			 UI_listViewBusy(&systems_view)) ||
+			(current_screen == SCREEN_ROMS && UI_listViewBusy(&roms_view)) ||
+			(current_screen == SCREEN_PROGRESS && UI_listViewBusy(&progress_view)))
 			dirty = true;
 
 		if (dirty) {
@@ -1691,6 +1672,10 @@ int main(int argc, char* argv[]) {
 				UI_listViewTickIdle(&main_menu_view);
 			else if (current_screen == SCREEN_SYSTEMS)
 				UI_listViewTickIdle(&systems_view);
+			else if (current_screen == SCREEN_ROMS)
+				UI_listViewTickIdle(&roms_view);
+			else if (current_screen == SCREEN_PROGRESS)
+				UI_listViewTickIdle(&progress_view);
 			GFX_sync();
 		}
 	}

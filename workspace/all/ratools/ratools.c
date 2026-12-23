@@ -8,7 +8,7 @@
 #include "defines.h"
 #include "api.h"
 #include "config.h"
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 #include "ui_list.h"
 #include "ui_listview.h"
 #include "ui_splash.h"
@@ -442,38 +442,9 @@ static void render_main_screen(SDL_Surface* screen) {
 	UI_listViewRender(&main_view, screen);
 }
 
-// Run the settings_menu framework for ra_settings_page only, then return to
-// the custom main screen (does NOT exit the app). settings_menu_handle_input
-// pops the page and reports *quit=true once stack depth reaches 0 — since
-// ra_settings_page has no submenu items, a single B press at depth 1 always
-// triggers exactly that. We feed it a *local* quit flag so that report only
-// breaks this sub-loop instead of the whole app.
+// The settings page until B, then back to the custom main screen (does not exit the app).
 static void run_settings_menu(SDL_Surface* screen) {
-	settings_menu_push(&ra_settings_page);
-
-	bool sub_quit = false;
-	bool dirty = true;
-	IndicatorType show_setting = INDICATOR_NONE;
-
-	while (!sub_quit) {
-		GFX_startFrame();
-		PAD_poll();
-
-		settings_menu_handle_input(&sub_quit, &dirty);
-
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-
-		if (UI_statusBarChanged())
-			dirty = true;
-
-		if (dirty) {
-			settings_menu_render(screen);
-			GFX_flip(screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
+	UI_settingsMenuRunModal(screen, &ra_settings_page, NULL);
 }
 
 // ============================================

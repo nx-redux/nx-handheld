@@ -240,9 +240,9 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_proc_spaw
 /tmp/nx_test_proc_spawn
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_settings_kv test_settings_kv.c
 /tmp/nx_test_settings_kv
-cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../../settings -o /tmp/nx_test_settings_nav ../../settings/settings_page.c ../../settings/tests/test_settings_nav.c
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../ui -o /tmp/nx_test_settings_nav ../ui/ui_settings_page.c test_settings_nav.c
 /tmp/nx_test_settings_nav
-cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../../settings -o /tmp/nx_test_settings_rows ../../settings/settings_rows_model.c ../../settings/tests/test_settings_rows.c
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../ui -o /tmp/nx_test_settings_rows ../ui/ui_settings_rows_model.c test_settings_rows.c
 /tmp/nx_test_settings_rows
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_proc_util test_proc_util.c
 /tmp/nx_test_proc_util

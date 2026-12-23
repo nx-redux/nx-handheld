@@ -3,7 +3,7 @@
 #include <string.h>
 #include <strings.h>
 
-#include "settings_rows_model.h"
+#include "ui_settings_rows_model.h"
 
 // ============================================
 // Controls

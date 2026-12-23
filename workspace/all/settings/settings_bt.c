@@ -8,7 +8,7 @@
 #include "defines.h"
 #include "api.h"
 #include "ui_list.h"
-#include "settings_rows.h"
+#include "ui_settings_rows.h"
 
 // ============================================
 // BT Device Info (attached to user_data)
@@ -248,7 +248,7 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 						 : info->paired	 ? "Paired"
 										 : "Available";
 
-	// No pill: the Settings rows draw the selected row's plate behind this (settings_rows.c)
+	// No pill: the Settings rows draw the selected row's plate behind this (ui_settings_rows.c)
 	(void)selected;
 
 	// Right side first (status label + icons), so the name is fitted to what is left

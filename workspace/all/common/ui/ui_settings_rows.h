@@ -1,17 +1,17 @@
-#ifndef SETTINGS_ROWS_H
-#define SETTINGS_ROWS_H
+#ifndef UI_SETTINGS_ROWS_H
+#define UI_SETTINGS_ROWS_H
 
 // The Settings rows: every Settings page (the category list included) and the tools' settings pages (RetroAchievements,
 // Artwork Manager, Emulator Settings, Music Player, minarch's options) draw these. A row spans the list's width with
 // its description under its label; the selected one sits on a soft accent plate; the control on the right comes from
-// settings_rows_model.h (SR_controlFor). The page scrolls by pixels (page->scroll is a pixel offset here) with the 20
+// ui_settings_rows_model.h (SR_controlFor). The page scrolls by pixels (page->scroll is a pixel offset here) with the 20
 // dp scroll fades. The picker is the modal list a picker row's A opens.
 
 #include <stdbool.h>
 
 #include "sdl.h"
-#include "settings_page.h"
-#include "settings_rows_model.h"
+#include "ui_settings_page.h"
+#include "ui_settings_rows_model.h"
 
 // A row's label starts this far in from the row's start and its control ends this far in from its end: the plate's
 // room round the text (a list pill's padding), so the labels and controls sit on the screen's side margin (nx_edge.h)
@@ -58,4 +58,4 @@ int SettingsRows_pick(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, co
 void SettingsRows_help(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, const SDL_Rect* row, const char* title,
 					   const char* text);
 
-#endif // SETTINGS_ROWS_H
+#endif // UI_SETTINGS_ROWS_H

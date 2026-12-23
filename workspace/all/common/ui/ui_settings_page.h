@@ -1,8 +1,8 @@
-#ifndef SETTINGS_PAGE_H
-#define SETTINGS_PAGE_H
+#ifndef UI_SETTINGS_PAGE_H
+#define UI_SETTINGS_PAGE_H
 
 // The settings pages' model (items, pages) and the visible-row cursor helpers. No SDL here, so the host tests
-// build settings_page.c alone; settings_menu.h adds the menu stack, input and rendering.
+// build ui_settings_page.c alone; ui_settings_menu.h adds the menu stack, input and rendering.
 
 #include <pthread.h>
 
@@ -171,4 +171,4 @@ int settings_item_step_clamped(SettingItem* item, int delta);
 #define ITEM_TEXT_INPUT_INIT(_name, _desc, _get_text, _on_text_set) \
 	{.name = (_name), .desc = (_desc), .type = ITEM_TEXT_INPUT, .visible = 1, .on_text_set = (_on_text_set), .get_text = (_get_text)}
 
-#endif // SETTINGS_PAGE_H
+#endif // UI_SETTINGS_PAGE_H

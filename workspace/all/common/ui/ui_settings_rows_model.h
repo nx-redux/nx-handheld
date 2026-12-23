@@ -1,13 +1,13 @@
-#ifndef SETTINGS_ROWS_MODEL_H
-#define SETTINGS_ROWS_MODEL_H
+#ifndef UI_SETTINGS_ROWS_MODEL_H
+#define UI_SETTINGS_ROWS_MODEL_H
 
 // The Settings rows' pure rules: which control a row draws, what A does, the hint bar, the pixel scroll and the help
-// card's place and text. No SDL here, so the host tests build settings_rows_model.c alone; settings_rows.c draws with
+// card's place and text. No SDL here, so the host tests build ui_settings_rows_model.c alone; ui_settings_rows.c draws with
 // them.
 
 #include <stdbool.h>
 
-#include "settings_page.h"
+#include "ui_settings_page.h"
 
 // The control on a row's right
 typedef enum {
@@ -131,4 +131,4 @@ bool SR_descRedundant(const char* label, const char* desc);
 // follows it: a row's short description, the whole one in the X card. False (out empty) for one sentence.
 bool SR_descFirstSentence(const char* desc, char* out, int out_size);
 
-#endif // SETTINGS_ROWS_MODEL_H
+#endif // UI_SETTINGS_ROWS_MODEL_H

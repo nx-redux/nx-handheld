@@ -1,7 +1,7 @@
 #include <stddef.h>
 
-#include "settings_page.h"
-#include "../common/ui/list_nav.h" // by path: the host tests build this file without the ui include dir
+#include "ui_settings_page.h"
+#include "list_nav.h"
 
 // ============================================
 // Visible Item Helpers

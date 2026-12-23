@@ -1,7 +1,7 @@
 #ifndef SETTINGS_UPDATER_H
 #define SETTINGS_UPDATER_H
 
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 
 // About page on_show callback - starts background update check
 void updater_about_on_show(SettingsPage* page);

@@ -21,8 +21,6 @@ typedef struct {
 	int avail_top;		// band the block is centred in (kept so a caller can re-block, see
 	int avail_bottom;	//   UI_listLayoutSetRowHeight)
 	int strip;			// height of each margin strip (0: none, an options page)
-	bool titled;		// the page has a title (true from UI_calcListLayout*); an untitled options page
-						//   (UI_renderSettingsPage) keeps the pill list's top gutter instead of centring
 } ListLayout;
 
 // The standard pill list: SCALE1(PILL_SIZE) rows, as many as fit, under a page title and over a hint bar.
@@ -116,38 +114,7 @@ void UI_renderListItemTextDimSuffix(SDL_Surface* screen,
 									TTF_Font* font, int text_x, int text_y,
 									int max_text_width, bool selected);
 
-// ---- Settings Page Component ----
-
-typedef struct {
-	const char* label; // Left-side text
-	const char* value; // Right-side text (NULL for none)
-	int swatch;		   // Color swatch (-1 for none)
-	int cycleable;	   // Show "< >" arrows when selected
-	const char* desc;  // Description shown when item is selected
-	void (*custom_draw)(SDL_Surface* screen, void* ctx,
-						int x, int y, int w, int h, int selected);
-	void* custom_draw_ctx;
-} UISettingsItem;
-
-// Render a compact settings (options) page. Handles layout calculation, scrolling, item
-// rendering, scroll fades, status message, and description text.
-// Options pages: rows at 0.75 x the pill list pitch (UI_optionsRowHeight); a titled page is
-// top-anchored, its first row UI_optionsTitleGap under the title's letters whether it fits or scrolls, the rows down
-// to the hint icons with no strips (a page that scrolls shows scroll fades, its selection a row clear of them); an
-// untitled page (layout->titled = false) keeps the pill list's first-row y. Reserves 1.5 rows below the list for the selected
-// item's description (two lines). selected -1 draws no selection.
-void UI_renderSettingsPage(SDL_Surface* screen, ListLayout* layout,
-						   UISettingsItem* items, int count,
-						   int selected, int* scroll,
-						   const char* status_msg);
-
-// As above, but `desc_rows` sets how many rows are reserved for the
-// description area (clamped to at least 1). A page with no per-item
-// descriptions passes 1 to fit one more item.
-void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
-							 UISettingsItem* items, int count,
-							 int selected, int* scroll,
-							 const char* status_msg, int desc_rows);
+// ---- Group Label ----
 
 // A group label (an options menu's header): the label upper case in font.tiny, the
 // list text colour at 50% (white by default), drawn at x, centred in the row_h row at y, cut to max_w; no pill.

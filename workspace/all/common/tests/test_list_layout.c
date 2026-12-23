@@ -80,17 +80,8 @@ static void test_pill_list_vectors(void) {
 	check_invariants(b, SPS_TOP, SPS_BOTTOM, 60);
 }
 
-// The description area under a settings page: desc_rows - 0.5 rows (none without descriptions).
-static void test_settings_desc_height(void) {
-	assert(UI_settingsDescHeight(67, 2) == 100);
-	assert(UI_settingsDescHeight(45, 2) == 67);
-	assert(UI_settingsDescHeight(67, 1) == 0);
-	assert(UI_settingsDescHeight(0, 2) == 0);
-}
-
-// Options pages: rows 0.75 x the pill list pitch; titled -> the first row a title gap (SCALE1(6) + 2 x 2 dp) under the
-// band's top, fits or scrolls; no strips (scroll fades instead), so the rows run to the band's bottom; untitled -> the
-// first row on the pill list's first row (its top gutter).
+// Options pages: rows 0.75 x the pill list pitch; a titled page's first row sits a title gap (SCALE1(6) + 2 x 2 dp)
+// under the band's top.
 static void test_options_row_and_gap(void) {
 	assert(UI_optionsRowHeight(90) == 67);	 // Brick 3x
 	assert(UI_optionsRowHeight(60) == 45);	 // SPS 2x
@@ -99,54 +90,6 @@ static void test_options_row_and_gap(void) {
 }
 
 // A titled options block: the first row the gap under the band's top, the rows inside the band, no strips.
-static void check_options_top(UIListBlock b, int avail_top, int avail_bottom, int row_h, int gap) {
-	assert(b.top == avail_top + gap);
-	assert(b.strip == 0);
-	assert(b.top + b.rows * row_h <= avail_bottom);
-}
-
-static void test_options_titled_fits(void) {
-	// Brick 3x, no description: 645 - 26 = 619 px holds 9 rows of 67; a 5-row page sits at the top, its first row
-	// the gap (26) under the band's top, where a scrolling page's first row is
-	UIListBlock b = UI_optionsBlock(BRICK_TOP, BRICK_BOTTOM, 67, 5, 26, -1);
-	assert(b.rows == 5);
-	check_options_top(b, BRICK_TOP, BRICK_BOTTOM, 67, 26);
-	// exactly as many as fit
-	b = UI_optionsBlock(BRICK_TOP, BRICK_BOTTOM, 67, 9, 26, -1);
-	assert(b.rows == 9);
-	check_options_top(b, BRICK_TOP, BRICK_BOTTOM, 67, 26);
-}
-
-static void test_options_titled_scrolls(void) {
-	// Brick 3x, no description, 20 items: 645 - 26 = 619 -> 9 rows
-	UIListBlock b = UI_optionsBlock(BRICK_TOP, BRICK_BOTTOM, 67, 20, 26, -1);
-	assert(b.rows == 9);
-	check_options_top(b, BRICK_TOP, BRICK_BOTTOM, 67, 26);
-	// Brick with descriptions (1.5 rows = 100 px): 545 - 26 = 519 -> 7
-	b = UI_optionsBlock(BRICK_TOP, BRICK_BOTTOM - 100, 67, 20, 26, -1);
-	assert(b.rows == 7);
-	check_options_top(b, BRICK_TOP, BRICK_BOTTOM - 100, 67, 26);
-	// SPS 2x, no description: 637 - 18 = 619 -> 13 rows of 45
-	b = UI_optionsBlock(SPS_TOP, SPS_BOTTOM, 45, 30, 18, -1);
-	assert(b.rows == 13);
-	check_options_top(b, SPS_TOP, SPS_BOTTOM, 45, 18);
-	// SPS with descriptions (67 px): 570 - 18 = 552 -> 12
-	b = UI_optionsBlock(SPS_TOP, SPS_BOTTOM - 67, 45, 30, 18, -1);
-	assert(b.rows == 12);
-	check_options_top(b, SPS_TOP, SPS_BOTTOM - 67, 45, 18);
-}
-
-static void test_options_untitled(void) {
-	// the first row on the pill list's first row (Brick 109), top-anchored; the title gap doesn't apply
-	UIListBlock b = UI_optionsBlock(BRICK_TOP, BRICK_BOTTOM, 67, 4, 26, 109);
-	assert(b.top == 109 && b.rows == 4 && b.strip == 0);
-	b = UI_optionsBlock(BRICK_TOP, BRICK_BOTTOM, 67, 20, 26, 109);
-	assert(b.top == 109 && b.strip == 0);
-	assert(b.rows == 8); // (702 - 109) / 67
-}
-
-// The scroll that keeps the selection in view and, from 3 rows a page, one row clear of an edge with rows beyond it
-// (where a scroll fade shows); at the list's ends the row may sit on the edge.
 static void test_scroll_keep_clear(void) {
 	// 20 rows, 7 a page
 	assert(UI_scrollKeepClear(0, 0, 7, 20) == 0);	// top: no fade above, row may sit at the edge
@@ -225,12 +168,8 @@ int main(void) {
 	test_rows_wanted_caps();
 	test_degenerate();
 	test_pill_list_vectors();
-	test_settings_desc_height();
 	test_fit_row_height();
 	test_options_row_and_gap();
-	test_options_titled_fits();
-	test_options_titled_scrolls();
-	test_options_untitled();
 	test_scroll_keep_clear();
 	test_rich_row_text();
 	test_detail_badge();

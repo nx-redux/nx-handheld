@@ -30,7 +30,7 @@ TARGET = musicplayer
 SERVICE_TARGET = musicplayerd
 CTL_TARGET = musicplayerctl
 include ../common/ui/ui.mk
-INCDIR = -I. -I./audio -I../common/ -I../../$(PLATFORM)/platform/ -I../minarch/libretro-common/include -I../settings/
+INCDIR = -I. -I./audio -I../common/ -I../../$(PLATFORM)/platform/ -I../minarch/libretro-common/include
 INCDIR += $(UI_INCDIR)
 INCDIR += -I../include -I../include/mbedtls_lib -I./include/yxml
 INCDIR += -I./include/libogg -I./include/libopus/include -I./include/opusfile/include

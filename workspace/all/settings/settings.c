@@ -10,7 +10,7 @@
 #include "layouts_words.h"
 #include "rgba.h"
 #include "utils.h"
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 #include "settings_wifi.h"
 #include "settings_bt.h"
 #include "settings_audio.h"

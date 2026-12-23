@@ -1,6 +1,5 @@
 TARGET = scraper
 USE_UI = 1
-INCDIR = -I../settings/
 # the release tag, for http.c's User-Agent
 BUILD_VERSION := $(shell cat ../../version.txt 2>/dev/null)
 ifneq (,$(BUILD_VERSION))

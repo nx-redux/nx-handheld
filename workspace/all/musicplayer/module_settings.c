@@ -8,7 +8,7 @@
 #include "ui_confirmdialog.h"
 #include "album_art.h"
 #include "lyrics.h"
-#include "settings_menu.h" // the Settings app's rows and page engine (../settings)
+#include "ui_settings_menu.h" // the Settings app's rows and page engine (../settings)
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>

@@ -46,8 +46,7 @@ static inline int UI_listFitRowHeight(int avail_h, int row_h) {
 	return avail_h / pitches;
 }
 
-// Options pages ("Label: Value" rows, UI_renderSettingsPageEx): rows at 0.75 x the pill list
-// pitch.
+// Options pages (the Settings rows, ui_settings_rows.c): rows at 0.75 x the pill list pitch.
 static inline int UI_optionsRowHeight(int list_pitch) {
 	return list_pitch * 3 / 4;
 }
@@ -56,28 +55,6 @@ static inline int UI_optionsRowHeight(int list_pitch) {
 // it.
 static inline int UI_optionsTitleGap(int unit, int air) {
 	return unit + 2 * air;
-}
-
-// An options page's block for `count` rows, aligned to the top. Titled (untitled_top < 0): the first row title_gap
-// under avail_top, whether the page fits or scrolls. Untitled: the first row stays on untitled_top (the pill list's
-// first row, its top gutter). The rows run down to avail_bottom: no strips (a page that scrolls shows scroll fades
-// over its first and last rows), so strip is 0.
-static inline UIListBlock UI_optionsBlock(int avail_top, int avail_bottom, int row_h, int count, int title_gap,
-										  int untitled_top) {
-	UIListBlock b = {avail_top, 0, 0};
-	if (row_h <= 0 || count < 0)
-		return b;
-	if (title_gap < 0)
-		title_gap = 0;
-	int top = untitled_top >= 0 ? untitled_top : avail_top + title_gap;
-	int space = avail_bottom - top;
-	if (space < 0)
-		space = 0;
-	b.rows = space / row_h;
-	if (b.rows > count)
-		b.rows = count;
-	b.top = top;
-	return b;
 }
 
 // The scroll (first row shown) for a list of `count` rows, per_page a page, that keeps `selected` in view and, from 3
@@ -106,13 +83,6 @@ static inline int UI_scrollKeepClear(int selected, int scroll, int per_page, int
 	if (scroll < 0)
 		scroll = 0;
 	return scroll;
-}
-
-// The description area under a settings page's rows: desc_rows - 0.5 rows (none for desc_rows <= 1).
-static inline int UI_settingsDescHeight(int row_h, int desc_rows) {
-	if (desc_rows <= 1 || row_h <= 0)
-		return 0;
-	return row_h * (2 * desc_rows - 1) / 2;
 }
 
 // Rich rows (thumbnail rows): the title is the secondary role (0.8 x the list label) capped at

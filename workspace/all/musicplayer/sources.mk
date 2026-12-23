@@ -10,7 +10,6 @@ SOURCE = $(TARGET).c music_client.c music_balance.c ../common/ipc_unix.c ../comm
          podcast.c podcast_path.c podcast_rss.c podcast_search.c settings.c resume.c add_to_playlist.c background.c \
          module_common.c module_menu.c module_library.c module_player.c module_playlist.c module_radio.c module_podcast.c module_settings.c \
          ui_icons.c ui_utils.c browser.c ../common/dir_list.c ui_album_art.c ui_main.c ui_music.c ui_radio.c ui_podcast.c ui_playlist.c \
-         ../settings/settings_menu.c ../settings/settings_page.c ../settings/settings_rows_model.c ../settings/settings_rows.c \
          spectrum.c audio/kiss_fft.c audio/kiss_fftr.c \
          include/yxml/yxml.c \
          ../include/parson/parson.c \

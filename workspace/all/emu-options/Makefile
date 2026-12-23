@@ -1,6 +1,5 @@
 TARGET = options
 USE_UI = 1
-INCDIR = -I../settings/
 # Raised emu_overlay_cfg limits so a minarch options.json always fits.
 # MUST stay in lockstep with OPTS_SCHEMA_MAX_SECTIONS/_ITEMS_PER_SECTION in
 # ../minarch/ma_opts_schema.h (and with the -D line in

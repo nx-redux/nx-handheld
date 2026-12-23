@@ -1,9 +1,9 @@
-// Host-compiled unit test for settings_page.c: the cursor never lands on a group label row (ITEM_SECTION), and a value
+// Host-compiled unit test for ui_settings_page.c: the cursor never lands on a group label row (ITEM_SECTION), and a value
 // row changes through settings_item_set_index / settings_item_step.
-// Built by workspace/all/common/tests/run_tests.sh (and settings/tests/run_tests.sh).
+// Built by workspace/all/common/tests/run_tests.sh.
 #include <assert.h>
 #include <stdio.h>
-#include "../settings_page.h"
+#include "../ui/ui_settings_page.h"
 
 static SettingsPage make_page(SettingItem* items, int count) {
 	SettingsPage p = {0};

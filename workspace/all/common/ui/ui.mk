@@ -41,7 +41,11 @@ UI_COMPONENT_SRCS = \
 	$(UI_DIR)/ui_listdialog.c \
 	$(UI_DIR)/ui_keyboard.c \
 	$(UI_DIR)/ui_contextmenu.c \
-	$(UI_DIR)/ui_toast.c
+	$(UI_DIR)/ui_toast.c \
+	$(UI_DIR)/ui_settings_page.c \
+	$(UI_DIR)/ui_settings_rows_model.c \
+	$(UI_DIR)/ui_settings_rows.c \
+	$(UI_DIR)/ui_settings_menu.c
 
 COMMON_PATH ?= ../common
 UI_LRC_DIR ?= ../minarch/libretro-common

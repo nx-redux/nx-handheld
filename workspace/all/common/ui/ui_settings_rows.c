@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "settings_rows.h"
+#include "ui_settings_rows.h"
 #include "defines.h"
 #include "api.h"
 #include "ui_accent.h"
@@ -258,12 +258,20 @@ static int sr_text_w(TTF_Font* f, const char* text) {
 static int sr_text(SDL_Surface* dst, TTF_Font* f, const char* text, SDL_Color c, int x, int y) {
 	if (!f || !text || !text[0])
 		return 0;
-	SDL_Surface* s = GFX_renderText(f, text, c);
+	// from the text cache (the cache's own surface): a page redrawn every frame of a glide or an edit rasterizes
+	// nothing; a text the cache won't hold is rendered and freed
+	SDL_Surface* s = GFX_getCachedText(f, text, c);
+	bool owned = false;
+	if (!s) {
+		s = GFX_renderText(f, text, c);
+		owned = true;
+	}
 	if (!s)
 		return 0;
 	int w = s->w;
 	SDL_BlitSurface(s, NULL, dst, &(SDL_Rect){x, y, 0, 0});
-	SDL_FreeSurface(s);
+	if (owned)
+		SDL_FreeSurface(s);
 	return w;
 }
 

@@ -51,8 +51,8 @@
 #include "opts_minarch.h"
 #include "opts_override.h"
 #include "opts_rows.h"
-#include "settings_menu.h"		 // the Settings app's rows and page engine (../settings)
-#include "settings_rows_model.h" // the description rules (SR_descRedundant, SR_descFirstSentence)
+#include "ui_settings_menu.h"		// the Settings app's rows and page engine (../settings)
+#include "ui_settings_rows_model.h" // the description rules (SR_descRedundant, SR_descFirstSentence)
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"

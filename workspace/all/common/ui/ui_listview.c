@@ -169,6 +169,18 @@ void UI_listViewTickIdle(ListView* v) {
 		ScrollText_animateOnly(&v->marquee);
 }
 
+// A header's or an annotation's text from the text cache (*owned false: the cache's, not to free), else rendered
+// (*owned true): a list redrawn every frame of a glide rasterizes none of them again.
+static SDL_Surface* lv_text(TTF_Font* f, const char* text, SDL_Color c, bool* owned) {
+	SDL_Surface* s = GFX_getCachedText(f, text, c);
+	*owned = false;
+	if (!s) {
+		s = GFX_renderText(f, text, c);
+		*owned = true;
+	}
+	return s;
+}
+
 void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 	// 1. Guards. Defensive twin of UI_listViewReset: clears the marquee and
 	// lets the id change snap the glide, but preserves selected/scroll -
@@ -319,13 +331,14 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 		if (row.is_header) {
 			int label_y = y + ListNav_headerTopGap(i, layout.item_h);
 			int h = layout.item_h / 2;
-			SDL_Surface* surf =
-				GFX_renderText(font.small, row.label, COLOR_GRAY);
+			bool owned;
+			SDL_Surface* surf = lv_text(font.small, row.label, COLOR_GRAY, &owned);
 			if (surf) {
 				int x = UI_listTextX();
 				SDL_BlitSurface(surf, NULL, screen,
 								&(SDL_Rect){x, label_y + (h - surf->h) / 2, 0, 0});
-				SDL_FreeSurface(surf);
+				if (owned)
+					SDL_FreeSurface(surf);
 			}
 			continue;
 		}
@@ -386,14 +399,15 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 
 		if (row.annotation && row.annotation[0]) {
 			SDL_Color ann_color = row_sel ? COLOR_GRAY : COLOR_DARK_TEXT;
-			SDL_Surface* ann =
-				GFX_renderText(font.tiny, row.annotation, ann_color);
+			bool owned;
+			SDL_Surface* ann = lv_text(font.tiny, row.annotation, ann_color, &owned);
 			if (ann) {
 				SDL_BlitSurface(
 					ann, NULL, screen,
 					&(SDL_Rect){screen->w - UI_listTextX() - ann->w,
 								y + (layout.item_h - ann->h) / 2, 0, 0});
-				SDL_FreeSurface(ann);
+				if (owned)
+					SDL_FreeSurface(ann);
 			}
 		}
 

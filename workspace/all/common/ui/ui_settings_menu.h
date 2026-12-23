@@ -1,11 +1,11 @@
-#ifndef SETTINGS_MENU_H
-#define SETTINGS_MENU_H
+#ifndef UI_SETTINGS_MENU_H
+#define UI_SETTINGS_MENU_H
 
 #include <pthread.h>
 #include <stdbool.h>
 #include "sdl.h"
 #include "api.h"
-#include "settings_page.h"
+#include "ui_settings_page.h"
 
 // ============================================
 // Menu System API
@@ -24,6 +24,11 @@ void settings_menu_set_root_back(const char* label);
 
 // Clears the screen and draws the current page
 void settings_menu_render(SDL_Surface* screen);
+
+// A tool's settings page as a blocking modal: pushes page and runs the menu's own loop (input, power and sleep, the
+// status bar's changes, redraw when dirty) until B pops it, or *quit_flag (NULL: none) is set, which pops whatever is
+// still open above the caller's pages. The caller has called settings_menu_init (and settings_menu_set_root_back) once.
+void UI_settingsMenuRunModal(SDL_Surface* screen, SettingsPage* page, const volatile bool* quit_flag);
 
 void settings_page_reset_all(SettingsPage* page);
 
@@ -63,4 +68,4 @@ typedef struct {
 void page_scanner_open(PageScanner* s, SettingsPage* page);
 void page_scanner_close(PageScanner* s);
 
-#endif // SETTINGS_MENU_H
+#endif // UI_SETTINGS_MENU_H

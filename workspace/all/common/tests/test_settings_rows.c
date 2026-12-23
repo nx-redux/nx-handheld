@@ -1,10 +1,10 @@
-// Host-compiled unit test for settings_rows_model.c: the Settings rows' pure rules: which control a row draws, what A
+// Host-compiled unit test for ui_settings_rows_model.c: the Settings rows' pure rules: which control a row draws, what A
 // does, the hint bar, the pixel scroll and the help card's place and text. Built by
-// workspace/all/common/tests/run_tests.sh (and settings/tests/run_tests.sh).
+// workspace/all/common/tests/run_tests.sh.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "../settings_rows_model.h"
+#include "../ui/ui_settings_rows_model.h"
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 

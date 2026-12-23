@@ -12,7 +12,7 @@
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "ui_list_layout.h"
-#include "settings_rows.h" // the Settings app's rows (../settings)
+#include "ui_settings_rows.h" // the Settings app's rows (../settings)
 #include "ma_menu.h"
 #include "png_write.h"
 #include "ma_present.h"
@@ -997,7 +997,7 @@ static void getArcadeTitle(const char* path, char* name) {
 }
 
 
-// ---- Options pages: the Settings app's rows (../settings/settings_rows) ----
+// ---- Options pages: the Settings app's rows (common/ui/ui_settings_rows) ----
 //
 // Every options page (Options, Frontend, Core Options, Shaders, Cheats, Controls, Shortcuts, Save Changes) draws its
 // MenuItems as Settings rows and takes their input: a value row changes through A (a switch flips, segments or a

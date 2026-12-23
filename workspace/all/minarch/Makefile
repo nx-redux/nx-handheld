@@ -22,12 +22,11 @@ SDL?=SDL
 
 TARGET = minarch
 PRODUCT= build/$(PLATFORM)/$(TARGET).elf
-INCDIR = -I. -I./libretro-common/include/ -I../common/ -I../settings/ -I../../$(PLATFORM)/platform/ -I../netplay/ -I../usblink/ -I../cores/sio_lockstep/ -I../cores/gba_wifi_link/ -I../netplay-wizard/
+INCDIR = -I. -I./libretro-common/include/ -I../common/ -I../../$(PLATFORM)/platform/ -I../netplay/ -I../usblink/ -I../cores/sio_lockstep/ -I../cores/gba_wifi_link/ -I../netplay-wizard/
 include ../common/ui/ui.mk
 SOURCE = $(TARGET).c ma_hwrender.c ma_avinfo.c ma_emutime.c ma_game.c ma_cheats.c ma_cheat_parse.c ma_cheat_match.c ma_cheat_mem.c ma_saves.c ma_save_paths.c ma_state_read.c ma_archive_cache.c ma_rewind.c ma_rewind_ring.c ma_rewind_budget.c ma_config.c ma_config_binds.c ../common/minarch_cfg.c ../common/game_preset.c ma_file_list.c ma_shaders.c ma_options.c ma_option_list.c \
          ../common/png_write.c ma_input.c ma_turbo.c ma_bench.c ma_cpu_profile.c ma_cpu_affinity.c ma_environment.c ma_video.c ma_audio.c ma_core.c ma_menu.c ../common/map_alias.c ma_frontend_opts.c ma_runframe.c ma_present.c ma_core_progress.c \
          ma_opts_schema.c ma_opts_dump.c ../common/cjson/cJSON.c \
-         ../settings/settings_rows.c ../settings/settings_rows_model.c ../settings/settings_page.c \
          ../common/utils.c ../common/file_ops.c ../common/proc_spawn.c ../common/archive_util.c $(CONFIG_SRCS) $(API_SRCS) ../common/text_shape.c ../common/audio_manager.c ../common/notification.c ../common/emu_shortcuts.c ../common/arcade_names.c ../common/shot_link.c $(UI_COMPONENT_SRCS) $(PLATFORM_SRCS) ../netplay/netplay.c ../netplay/gbalink.c ../netplay/gblink.c ../netplay/network_common.c ../netplay/netplay_helper.c ../netplay/core_netplay.c ../netplay/netplay_boot.c ../netplay/siolink.c ../netplay/siolink_proto.c ../netplay/gbalink_mode.c ../netplay/netplay_core_rules.c ../cores/gba_wifi_link/gwl_mode.c ../netplay-wizard/wiz_caps.c ../usblink/usblink_state.c
 
 # RA support

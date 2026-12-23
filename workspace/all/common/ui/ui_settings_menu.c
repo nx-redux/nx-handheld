@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 #include "defines.h"
 #include "api.h"
 #include "config.h"
@@ -13,7 +13,7 @@
 #include "ui_list_layout.h"
 #include "ui_keyboard.h"
 #include "ui_loadingoverlay.h"
-#include "settings_rows.h"
+#include "ui_settings_rows.h"
 
 // ============================================
 // Page Stack
@@ -532,4 +532,35 @@ void settings_menu_render(SDL_Surface* screen) {
 	}
 	menu_screen = screen;
 	render_page(screen, page, true);
+}
+
+void UI_settingsMenuRunModal(SDL_Surface* screen, SettingsPage* page, const volatile bool* quit_flag) {
+	int base = stack_depth;
+	settings_menu_push(page);
+	if (stack_depth == base) // the stack is full
+		return;
+
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
+	while (stack_depth > base && !(quit_flag && *quit_flag)) {
+		GFX_startFrame();
+		PAD_poll();
+
+		bool emptied = false; // B on the first page of the stack; the depth says the same
+		settings_menu_handle_input(&emptied, &dirty);
+
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+
+		if (dirty && stack_depth > base) {
+			settings_menu_render(screen);
+			GFX_flip(screen);
+			dirty = false;
+		} else {
+			GFX_sync();
+		}
+	}
+	while (stack_depth > base) // a quit with pages still open
+		settings_menu_pop();
 }
