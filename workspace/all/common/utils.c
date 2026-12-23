@@ -804,7 +804,8 @@ const char* json_extract_string(const char* json, const char* key, char* out, si
 	return out;
 }
 
-void ROM_mediaArtPath(const char* rom_path, char* out, size_t out_size) {
+// `folder`: rom_path is a folder, so a dot in its name ("Mr. Driller") starts no extension.
+static void mediaArtPath(const char* rom_path, bool folder, char* out, size_t out_size) {
 	char dir[MAX_PATH];
 	char base[MAX_PATH];
 	strncpy(dir, rom_path, sizeof(dir) - 1);
@@ -818,11 +819,20 @@ void ROM_mediaArtPath(const char* rom_path, char* out, size_t out_size) {
 	bn = bn ? bn + 1 : rom_path;
 	strncpy(base, bn, sizeof(base) - 1);
 	base[sizeof(base) - 1] = '\0';
-	char* dot = strrchr(base, '.');
+	char* dot = folder ? NULL : strrchr(base, '.');
 	if (dot)
 		*dot = '\0';
 	if (snprintf(out, out_size, "%s/.media/%s.png", dir, base) >= (int)out_size)
 		out[0] = '\0'; // too long: no path rather than a cut one
+}
+
+static bool isFolder(const char* path) {
+	struct stat st;
+	return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+void ROM_mediaArtPath(const char* rom_path, char* out, size_t out_size) {
+	mediaArtPath(rom_path, isFolder(rom_path), out, out_size);
 }
 
 // ROM_mediaArtPath with the variant subfolder spliced in:
@@ -830,7 +840,12 @@ void ROM_mediaArtPath(const char* rom_path, char* out, size_t out_size) {
 // A NULL or empty variant yields the root mix path.
 void ROM_mediaArtVariantPath(const char* rom_path, const char* variant,
 							 char* out, size_t out_size) {
-	ROM_mediaArtPath(rom_path, out, out_size);
+	ROM_mediaArtVariantPathAs(rom_path, isFolder(rom_path), variant, out, out_size);
+}
+
+void ROM_mediaArtVariantPathAs(const char* rom_path, bool folder, const char* variant,
+							   char* out, size_t out_size) {
+	mediaArtPath(rom_path, folder, out, out_size);
 	if (!variant || !variant[0])
 		return;
 

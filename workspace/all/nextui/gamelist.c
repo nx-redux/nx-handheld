@@ -1199,10 +1199,10 @@ static void artFetchLanded(const char* rom, const char* out_png) {
 
 // Delete: remove the deleted game's art, every picture the scraper writes and the lists read
 // (<dir>/.media/<variant>/<stem>.png and the root <dir>/.media/<stem>.png, and a .jpg/.jpeg of each). art_rom is the ROM file, or a folder game's
-// folder (its art is named after the folder, beside it). Exact paths only: another game whose name starts the same keeps
+// folder (`folder`; its art is named after the folder, beside it), already gone from disk. Exact paths only: another game whose name starts the same keeps
 // its art, and the console's own background and logo (.media/bg.png, logo.png) are never a game's. Saves and states
 // are the player's: kept.
-static void deleteGameArt(const char* art_rom) {
+static void deleteGameArt(const char* art_rom, bool folder) {
 	static const char* variants[] = {
 		NULL,
 		"screenshot",
@@ -1215,12 +1215,17 @@ static void deleteGameArt(const char* art_rom) {
 		"portrait",
 		"hero",
 	};
-	char info_json[MAX_PATH];
-	if (ROM_findInfoJson(art_rom, info_json, sizeof(info_json)))
+	char info[MAX_PATH];
+	ROM_mediaArtVariantPathAs(art_rom, folder, "info", info, sizeof(info));
+	char* info_ext = strrchr(info, '.');
+	if (info_ext && strcmp(info_ext, ".png") == 0) {
+		char info_json[MAX_PATH + 8];
+		snprintf(info_json, sizeof(info_json), "%.*s.json", (int)(info_ext - info), info);
 		unlink(info_json);
+	}
 	for (int i = 0; i < (int)(sizeof(variants) / sizeof(variants[0])); i++) {
 		char png[MAX_PATH];
-		ROM_mediaArtVariantPath(art_rom, variants[i], png, sizeof(png));
+		ROM_mediaArtVariantPathAs(art_rom, folder, variants[i], png, sizeof(png));
 		if (RomKey_artReserved(png))
 			continue;
 		unlink(png);
@@ -1551,7 +1556,7 @@ static void ctxDeleteRom(Entry* entry, int root_sel, int sel) {
 					dropMapKey(amap, coll_key);
 				}
 				// its art (kept by the folder game's name for a folder game) and its cached and generated pictures
-				deleteGameArt(removed);
+				deleteGameArt(removed, folder_game || removed == parent_dir);
 				HomeArt_forget(entry->path);
 				HomeArt_forget(del_line);
 				HomeArt_dropPlaceholders(del_line);

@@ -48,12 +48,13 @@ static void strip_ext(char* label) {
 }
 
 // <dir>/<base>.<ext> -> <dir>/.media/<base>.png; a folder game passes its
-// folder path here, so its art lands beside the folder in the parent's .media.
-static void art_path(const char* entry_path, char* out, size_t out_size) {
+// folder path here, so its art lands beside the folder in the parent's .media
+// under the whole folder name (a dot in it starts no extension).
+static void art_path(const char* entry_path, bool folder_game, char* out, size_t out_size) {
 	char base[SCAN_NAME_MAX];
 	const char* slash = strrchr(entry_path, '/');
 	snprintf(base, sizeof(base), "%s", slash ? slash + 1 : entry_path);
-	char* dot = strrchr(base, '.');
+	char* dot = folder_game ? NULL : strrchr(base, '.');
 	if (dot && dot != base)
 		*dot = '\0';
 	int dir_len = slash ? (int)(slash - entry_path) : 1;
@@ -85,7 +86,7 @@ static void emit(Walk* w, const char* entry_path, const char* game_file, bool fo
 	snprintf(g.label, sizeof(g.label), "%s", rel);
 	if (!folder_game)
 		strip_ext(g.label);
-	art_path(entry_path, g.art_png, sizeof(g.art_png));
+	art_path(entry_path, folder_game, g.art_png, sizeof(g.art_png));
 	g.folder_game = folder_game;
 	w->count++;
 	if (!w->cb(&g, w->userdata))
