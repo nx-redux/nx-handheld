@@ -6,7 +6,7 @@ SOURCE = $(TARGET).c ffplay_engine.c video_browser.c ../common/dir_list.c positi
          iptv.c iptv_curated.c iptv_curated_sort.c \
          m3u.c ../common/m3u_ext.c \
          module_common.c module_menu.c module_player.c module_iptv.c \
-         ui_icons.c ui_main.c ui_player.c ui_iptv.c \
+         vp_icons.c ui_main.c ui_player.c ui_iptv.c \
          ../include/parson/parson.c \
          ../common/utils.c ../common/proc_spawn.c $(API_SRCS) ../common/text_shape.c ../common/audio_manager.c $(CONFIG_SRCS) ../common/display_helper.c ../common/wifi.c ../common/wget_fetch.c ../common/net_cache.c ../common/tz_country.c ../common/stream_probe.c ../common/indicator_autohide.c $(UI_COMPONENT_SRCS) \
          $(PLATFORM_SRCS)

@@ -13,6 +13,7 @@
 // their input through these accessors.
 ListView* RadioList_view(void);
 ListView* RadioCountries_view(void);
+ListView* RadioAddStations_view(void);
 
 // Render the radio station list
 void render_radio_list(SDL_Surface* screen, IndicatorType show_setting,
@@ -28,7 +29,6 @@ void render_radio_add(SDL_Surface* screen, IndicatorType show_setting,
 // Render add stations - station selection screen
 void render_radio_add_stations(SDL_Surface* screen, IndicatorType show_setting,
 							   const char* country_code,
-							   int add_station_selected, int* add_station_scroll,
 							   const int* sorted_indices, int sorted_count,
 							   const char* toast_message, uint32_t toast_time);
 

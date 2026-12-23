@@ -45,7 +45,14 @@ UI_COMPONENT_SRCS = \
 	$(UI_DIR)/ui_settings_page.c \
 	$(UI_DIR)/ui_settings_rows_model.c \
 	$(UI_DIR)/ui_settings_rows.c \
-	$(UI_DIR)/ui_settings_menu.c
+	$(UI_DIR)/ui_settings_menu.c \
+	$(UI_DIR)/ui_notice.c \
+	$(UI_DIR)/ui_waiting.c \
+	$(UI_DIR)/ui_tabbar.c \
+	$(UI_DIR)/ui_progressmodal.c \
+	$(UI_DIR)/ui_nowplaying.c \
+	$(UI_DIR)/ui_richlistview.c \
+	$(UI_DIR)/ui_detailcard.c
 
 COMMON_PATH ?= ../common
 UI_LRC_DIR ?= ../minarch/libretro-common

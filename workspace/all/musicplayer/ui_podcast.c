@@ -12,14 +12,16 @@
 #include "ui_list_layout.h"
 #include "../common/ui/ui_buttonhintbar.h"
 #include "../common/ui/ui_emptystate.h"
+#include "../common/ui/ui_loadingoverlay.h"
+#include "../common/ui/ui_listview.h"
 #include "../common/ui/ui_menubar.h"
 #include "podcast.h"
 #include "music_client.h"
 #include "ui_podcast.h"
 #include "../common/ui/ui_list.h"
 #include "../common/ui/ui_toast.h"
-#include "ui_icons.h"
-#include "ui_album_art.h"
+#include "mp_icons.h"
+#include "ui_nowplaying.h"
 #include "../common/ui/ui_image.h"
 #include "../common/wget_fetch.h"
 
@@ -183,7 +185,7 @@ static void podcast_fetch_artwork(const char* artwork_url, const char* feed_id) 
 	if (podcast_artwork) {
 		SDL_FreeSurface(podcast_artwork);
 		podcast_artwork = NULL;
-		cleanup_album_art_background();
+		UI_clearArtworkBackdrop();
 	}
 	podcast_artwork_url[0] = '\0'; // set only once artwork is actually loaded
 
@@ -778,33 +780,36 @@ void render_podcast_main_page(SDL_Surface* screen, MusicIndicatorType show_setti
 	UI_renderToast(screen, toast_message, toast_time);
 }
 
+static ListView podcast_manage_view;
+
+ListView* PodcastManage_view(void) {
+	return &podcast_manage_view;
+}
+
+static void podcast_manage_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
+	(void)ctx;
+	(void)selected;
+	out->label = podcast_manage_items[i];
+}
+
 // Render the podcast management menu (opened from the context menu)
 void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
-						   int menu_selected, int subscription_count,
+						   int subscription_count,
 						   const char* toast_message, uint32_t toast_time) {
+	(void)show_setting;
+	(void)subscription_count;
 	GFX_clear(screen);
-
-	char truncated[256];
 
 	UI_renderMenuBar(screen, "Music Player | Manage Podcasts");
 
-	// Use common list layout
-	ListLayout layout = UI_calcListLayout(screen);
-
-	for (int i = 0; i < PODCAST_MANAGE_COUNT; i++) {
-		bool selected = (i == menu_selected);
-		const char* item_label = podcast_manage_items[i];
-
-		// Render menu item pill
-		MenuItemPos pos = UI_renderMenuItemPill(screen, &layout, item_label, truncated, i, selected, 0);
-
-		// Render text using standard list item text (consistent colors and font)
-		UI_renderListItemText(screen, NULL, truncated, font.large,
-							  pos.text_x, pos.text_y, layout.max_width, selected);
-	}
-
-	// Button hints
-	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "SELECT", NULL});
+	ListView* v = &podcast_manage_view;
+	v->title = NULL; // menu bar drawn above (caller-owned chrome)
+	v->font = font.large;
+	v->count = PODCAST_MANAGE_COUNT;
+	v->get_row = podcast_manage_get_row;
+	v->list_id = v;
+	v->hint_pairs = (char*[]){"B", "BACK", "A", "SELECT", NULL};
+	UI_listViewRender(v, screen);
 
 	UI_renderToast(screen, toast_message, toast_time);
 }
@@ -815,21 +820,13 @@ void render_podcast_top_shows(SDL_Surface* screen, MusicIndicatorType show_setti
 							  const char* toast_message, uint32_t toast_time) {
 	GFX_clear(screen);
 
-	int hw = screen->w;
-
 	UI_renderMenuBar(screen, "Music Player | Top Shows");
 
 	const PodcastChartsStatus* status = Podcast_getChartsStatus();
 
 	// Loading state
 	if (status->loading) {
-		int center_y = screen->h / 2;
-		const char* msg = "Loading...";
-		SDL_Surface* text = GFX_renderText(font.medium, msg, COLOR_WHITE);
-		if (text) {
-			SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){(hw - text->w) / 2, center_y});
-			SDL_FreeSurface(text);
-		}
+		UI_renderLoadingOverlay(screen, "Loading...", NULL);
 		return;
 	}
 
@@ -838,14 +835,8 @@ void render_podcast_top_shows(SDL_Surface* screen, MusicIndicatorType show_setti
 
 	// Empty state
 	if (count == 0) {
-		int center_y = screen->h / 2 - SCALE1(15);
 		const char* msg = status->error_message[0] ? status->error_message : "No shows available";
-		SDL_Surface* text = GFX_renderText(font.medium, msg, COLOR_WHITE);
-		if (text) {
-			SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){(hw - text->w) / 2, center_y});
-			SDL_FreeSurface(text);
-		}
-		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
+		UI_renderEmptyState(screen, msg, NULL, NULL);
 		return;
 	}
 
@@ -893,21 +884,13 @@ void render_podcast_search_results(SDL_Surface* screen, MusicIndicatorType show_
 								   const char* toast_message, uint32_t toast_time) {
 	GFX_clear(screen);
 
-	int hw = screen->w;
-
 	UI_renderMenuBar(screen, "Music Player | Search Results");
 
 	const PodcastSearchStatus* status = Podcast_getSearchStatus();
 
 	// Searching state
 	if (status->searching) {
-		int center_y = screen->h / 2;
-		const char* msg = "Searching...";
-		SDL_Surface* text = GFX_renderText(font.medium, msg, COLOR_WHITE);
-		if (text) {
-			SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){(hw - text->w) / 2, center_y});
-			SDL_FreeSurface(text);
-		}
+		UI_renderLoadingOverlay(screen, "Searching...", NULL);
 		return;
 	}
 
@@ -916,14 +899,8 @@ void render_podcast_search_results(SDL_Surface* screen, MusicIndicatorType show_
 
 	// Empty/error state
 	if (count == 0) {
-		int center_y = screen->h / 2 - SCALE1(15);
 		const char* msg = status->error_message[0] ? status->error_message : "No results found";
-		SDL_Surface* text = GFX_renderText(font.medium, msg, COLOR_WHITE);
-		if (text) {
-			SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){(hw - text->w) / 2, center_y});
-			SDL_FreeSurface(text);
-		}
-		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
+		UI_renderEmptyState(screen, msg, NULL, NULL);
 		return;
 	}
 
@@ -1407,7 +1384,6 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 								   const char* toast_message, uint32_t toast_time) {
 	GFX_clear(screen);
 
-	int hw = screen->w;
 	char truncated[256];
 
 	// Snapshot the queue under the lock (don't iterate the live array while the
@@ -1425,14 +1401,7 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 
 	// Empty state
 	if (queue_count == 0) {
-		int center_y = screen->h / 2;
-		const char* msg = "No downloads";
-		SDL_Surface* text = GFX_renderText(font.medium, msg, COLOR_WHITE);
-		if (text) {
-			SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){(hw - text->w) / 2, center_y - text->h / 2});
-			SDL_FreeSurface(text);
-		}
-		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
+		UI_renderEmptyState(screen, "No downloads", NULL, NULL);
 		UI_renderToast(screen, toast_message, toast_time);
 		return;
 	}
@@ -1590,7 +1559,7 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 	if (feed->artwork_url[0] && feed->feed_id[0]) {
 		podcast_fetch_artwork(feed->artwork_url, feed->feed_id);
 		if (podcast_artwork && podcast_artwork->w > 0 && podcast_artwork->h > 0) {
-			render_album_art_background(screen, podcast_artwork);
+			UI_renderArtworkBackdrop(screen, podcast_artwork);
 		}
 	}
 
@@ -1599,43 +1568,18 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 	int edge = UI_listTextX(); // the side margin: where the text starts and ends, both sides
 
 	// Badge
-	const char* badge_text = "PODCAST";
-	SDL_Surface* badge_surf = GFX_renderText(font.tiny, badge_text, COLOR_GRAY);
-	int badge_h = badge_surf ? badge_surf->h + SCALE1(4) : SCALE1(16);
-	int badge_x = edge;
-	int badge_w = 0;
-
-	if (badge_surf) {
-		badge_w = badge_surf->w + SCALE1(10);
-		// Draw border (gray)
-		SDL_Rect border = {badge_x, top_y, badge_w, badge_h};
-		SDL_FillRect(screen, &border, RGB_GRAY);
-		SDL_Rect inner = {badge_x + 1, top_y + 1, badge_w - 2, badge_h - 2};
-		SDL_FillRect(screen, &inner, RGB_BLACK);
-		SDL_BlitSurface(badge_surf, NULL, screen, &(SDL_Rect){badge_x + SCALE1(5), top_y + SCALE1(2)});
-		SDL_FreeSurface(badge_surf);
-	}
-
-	int next_badge_x = badge_x + badge_w;
+	int badge_h = 0;
+	int next_badge_x = edge + UI_renderMediaBadge(screen, "PODCAST", edge, top_y, 0, &badge_h);
 
 	// Playback speed badge (show when not 1x, right after PODCAST badge)
 	float pspeed = MusicClient_speed();
 	if (pspeed != 1.0f) {
 		char speed_label[16];
 		snprintf(speed_label, sizeof(speed_label), "%gx", pspeed);
-		SDL_Surface* speed_surf = GFX_renderText(font.tiny, speed_label, COLOR_GRAY);
-		if (speed_surf) {
-			int sx = next_badge_x + SCALE1(4);
-			int speed_badge_w = speed_surf->w + SCALE1(10);
-			int speed_badge_h = speed_surf->h + SCALE1(4);
-			SDL_Rect sborder = {sx, top_y, speed_badge_w, speed_badge_h};
-			SDL_FillRect(screen, &sborder, RGB_GRAY);
-			SDL_Rect sinner = {sx + 1, top_y + 1, speed_badge_w - 2, speed_badge_h - 2};
-			SDL_FillRect(screen, &sinner, RGB_BLACK);
-			SDL_BlitSurface(speed_surf, NULL, screen, &(SDL_Rect){sx + SCALE1(5), top_y + SCALE1(2)});
-			next_badge_x = sx + speed_badge_w;
-			SDL_FreeSurface(speed_surf);
-		}
+		int speed_x = next_badge_x + SCALE1(4);
+		int speed_w = UI_renderMediaBadge(screen, speed_label, speed_x, top_y, 0, NULL);
+		if (speed_w > 0)
+			next_badge_x = speed_x + speed_w;
 	}
 
 	// Episode counter "01 / 67" (like track counter in music player)
@@ -1649,13 +1593,7 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 		// Fallback if episode is not downloaded (shouldn't happen in playing state)
 		snprintf(ep_counter, sizeof(ep_counter), "%02d / %02d", episode_index + 1, feed->episode_count);
 	}
-	SDL_Surface* counter_surf = GFX_renderText(font.tiny, ep_counter, COLOR_GRAY);
-	if (counter_surf) {
-		int counter_x = next_badge_x + SCALE1(8);
-		int counter_y = top_y + (badge_h - counter_surf->h) / 2;
-		SDL_BlitSurface(counter_surf, NULL, screen, &(SDL_Rect){counter_x, counter_y});
-		SDL_FreeSurface(counter_surf);
-	}
+	UI_renderMediaCounter(screen, ep_counter, next_badge_x + SCALE1(8), top_y, badge_h);
 
 	// Hardware status (clock, battery) on right
 	GFX_blitHardwareGroup(screen, show_setting);
@@ -1827,21 +1765,6 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 	PodcastProgress_setPosition(bar_margin, bar_y, bar_w, bar_h, time_y, hw, duration);
 }
 
-// Render loading screen
-void render_podcast_loading(SDL_Surface* screen, const char* message) {
-	GFX_clear(screen);
-
-	int hw = screen->w;
-	int hh = screen->h;
-
-	const char* msg = message ? message : "Loading...";
-	SDL_Surface* text = GFX_renderText(font.medium, msg, COLOR_WHITE);
-	if (text) {
-		SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){(hw - text->w) / 2, hh / 2});
-		SDL_FreeSurface(text);
-	}
-}
-
 // Check if podcast title is currently scrolling (list or playing screen)
 bool Podcast_isTitleScrolling(void) {
 	if (ScrollText_isScrolling(&podcast_title_scroll))
@@ -1957,15 +1880,7 @@ void PodcastProgress_renderGPU(void) {
 
 	SDL_FillRect(combined, NULL, 0); // Transparent background
 
-	// Draw progress bar background
-	SDL_Rect bar_bg = {bar_margin, 0, progress_bar_w, progress_bar_h};
-	SDL_FillRect(combined, &bar_bg, SDL_MapRGBA(combined->format, 60, 60, 60, 255));
-
-	// Draw progress bar fill
-	if (fill_w > 0) {
-		SDL_Rect bar_fill = {bar_margin, 0, fill_w, progress_bar_h};
-		SDL_FillRect(combined, &bar_fill, SDL_MapRGBA(combined->format, 255, 255, 255, 255));
-	}
+	UI_drawMediaBar(combined, bar_margin, 0, progress_bar_w, progress_bar_h, fill_w);
 
 	// Render time texts
 	char time_cur[16], time_dur[16];
@@ -1984,10 +1899,5 @@ void PodcastProgress_renderGPU(void) {
 		SDL_FreeSurface(dur_surf);
 	}
 
-	// Clear previous and draw new
-	PLAT_clearLayers(LAYER_PODCAST_PROGRESS);
-	PLAT_drawOnLayer(combined, 0, progress_bar_y, progress_screen_w, total_h, 1.0f, false, LAYER_PODCAST_PROGRESS);
-	SDL_FreeSurface(combined);
-
-	PLAT_GPU_Flip();
+	UI_presentMediaLayer(combined, 0, progress_bar_y, LAYER_PODCAST_PROGRESS);
 }

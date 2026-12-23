@@ -22,6 +22,7 @@
 #include "settings_bootlogo.h"
 #include "ui_menubar.h"
 #include "ui_confirmdialog.h"
+#include "ui_modal.h"
 #include "ui_quitrequest.h"
 #include "ui_splash.h"
 #include "ui_pindialog.h"
@@ -1067,11 +1068,8 @@ static bool confirm_reset_page(void) {
 	return run_confirm_dialog("Reset to defaults?", "Every option in this menu goes back to its default value.");
 }
 
-// Blocking full-screen help for Simple Mode. B closes.
-static void show_simple_mode_help(void) {
-	if (!g_screen)
-		return;
-
+static void simple_mode_help_render(SDL_Surface* screen, void* ctx) {
+	(void)ctx;
 	char* help_text =
 		"Simple Mode hides Tools and the game\n"
 		"menu's Delete, Rename, Pin and options,\n"
@@ -1084,32 +1082,32 @@ static void show_simple_mode_help(void) {
 		"Forgot the PIN? On the SD card, delete:\n"
 		".userdata/shared/enable-simple-mode";
 
-	bool dirty = true;
-	IndicatorType show_setting = INDICATOR_NONE;
-	while (!app_quit) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_B))
-			break;
+	GFX_clear(screen);
+	UI_renderMenuBar(screen, "Settings | Simple Mode");
+	GFX_blitMessage(font.small, help_text, screen,
+					&(SDL_Rect){UI_listTextX(), 0, screen->w - 2 * UI_listTextX(), screen->h});
+	UI_renderButtonHintBar(screen, (char*[]){"B", "CLOSE", NULL});
+}
 
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-		if (UI_statusBarChanged())
-			dirty = true;
+static int simple_mode_help_handle(void* ctx) {
+	(void)ctx;
+	if (PAD_justPressed(BTN_B))
+		return 0;
+	return UI_statusBarChanged() ? UI_MODAL_DIRTY : UI_MODAL_CONTINUE;
+}
 
-		if (dirty) {
-			GFX_clear(g_screen);
-			UI_renderMenuBar(g_screen, "Settings | Simple Mode");
-			GFX_blitMessage(font.small, help_text, g_screen,
-							&(SDL_Rect){UI_listTextX(), 0, g_screen->w - 2 * UI_listTextX(), g_screen->h});
-			UI_renderButtonHintBar(g_screen, (char*[]){"B", "CLOSE", NULL});
-			GFX_flip(g_screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
-	PAD_poll();
-	PAD_reset(); // don't leak the close press to the menu underneath
+// Blocking full-screen help for Simple Mode. B closes.
+static void show_simple_mode_help(void) {
+	if (!g_screen)
+		return;
+	UI_ModalOpts opts = {
+		.screen = g_screen,
+		.render = simple_mode_help_render,
+		.handle = simple_mode_help_handle,
+		.quit_flag = &app_quit,
+		.reset_pad = true,
+	};
+	UI_modalLoop(&opts);
 }
 
 // ============================================

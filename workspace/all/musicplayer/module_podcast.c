@@ -14,6 +14,8 @@
 #include "../common/ui/ui_keyboard.h"
 #include "../common/ui/ui_confirmdialog.h"
 #include "../common/ui/ui_contextmenu.h"
+#include "../common/ui/ui_listview.h"
+#include "../common/ui/ui_loadingoverlay.h"
 #include "ui_podcast.h"
 #include "ui_radio.h"
 #include "ui_main.h"
@@ -36,7 +38,6 @@ typedef enum {
 // Module state
 static int podcast_menu_selected = 0;
 static int podcast_menu_scroll = 0;
-static int podcast_manage_selected = 0;
 static int podcast_top_shows_selected = 0;
 static int podcast_top_shows_scroll = 0;
 static int podcast_search_selected = 0;
@@ -50,12 +51,6 @@ static int podcast_queue_selected = 0;
 static int podcast_queue_scroll = 0;
 static char podcast_toast_message[128] = "";
 static uint32_t podcast_toast_time = 0;
-
-// Confirmation dialog state
-static bool show_confirm = false;
-static int confirm_target_index = -1;
-static char confirm_podcast_name[256] = "";
-static int confirm_return_state = 0; // 0 = menu, 1 = top_shows, 2 = search_results
 
 // Screen off state
 static bool screen_off = false;
@@ -128,6 +123,20 @@ static void return_to_episodes(PodcastInternalState* state, bool* dirty) {
 	*dirty = 1;
 }
 
+// Ask, then unsubscribe from the feed. Returns whether the user confirmed.
+static bool confirm_unsubscribe(SDL_Surface* screen, int feed_index, const char* title) {
+	char name[256];
+	snprintf(name, sizeof(name), "%s", title);
+	bool confirmed = UI_confirmModal(screen, "Unsubscribe?", name, NULL, false, true);
+	if (confirmed) {
+		Podcast_unsubscribe(feed_index);
+		snprintf(podcast_toast_message, sizeof(podcast_toast_message), "Unsubscribed");
+		podcast_toast_time = SDL_GetTicks();
+	}
+	Podcast_clearTitleScroll(); // the dialog took the list's marquee off its layer
+	return confirmed;
+}
+
 // Whether the downloads look different from the last call. Entering a page
 // always draws it, so the pages can share the one signature.
 static bool download_view_changed(void) {
@@ -157,7 +166,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 	ModuleCommon_resetScreenOffHint();
 	ModuleCommon_recordInputTime();
 	podcast_toast_message[0] = '\0';
-	show_confirm = false;
 	podcast_menu_selected = 0;
 	podcast_menu_scroll = 0;
 
@@ -173,44 +181,6 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 	while (1) {
 		GFX_startFrame();
 		PAD_poll();
-
-		// Handle confirmation dialog
-		if (show_confirm) {
-			if (PAD_justPressed(BTN_A)) {
-				// Confirm unsubscribe
-				Podcast_unsubscribe(confirm_target_index);
-				if (confirm_return_state == 0) {
-					// From main menu — clamp selection to new total
-					int cl_count_raw2 = Podcast_getContinueListeningCount();
-					int cl_count2 = (cl_count_raw2 > PODCAST_CONTINUE_LISTENING_DISPLAY) ? PODCAST_CONTINUE_LISTENING_DISPLAY : cl_count_raw2;
-					int total = cl_count2 + Podcast_getSubscriptionCount();
-					if (podcast_menu_selected >= total && total > 0) {
-						podcast_menu_selected = total - 1;
-					} else if (total == 0) {
-						podcast_menu_selected = 0;
-					}
-				}
-				snprintf(podcast_toast_message, sizeof(podcast_toast_message), "Unsubscribed");
-				podcast_toast_time = SDL_GetTicks();
-				show_confirm = false;
-				Podcast_clearTitleScroll();
-				dirty = 1;
-				GFX_sync();
-				continue;
-			} else if (PAD_justPressed(BTN_B)) {
-				show_confirm = false;
-				Podcast_clearTitleScroll();
-				dirty = 1;
-				GFX_sync();
-				continue;
-			}
-			ModuleCommon_PWR_update(&dirty, &show_setting);
-			// Render confirmation dialog (covers entire screen)
-			UI_renderConfirmDialog(screen, "Unsubscribe?", confirm_podcast_name);
-			GFX_flip(screen);
-			GFX_sync();
-			continue;
-		}
 
 		// Handle global input (skip if screen off or hint active)
 		if (!screen_off && !ModuleCommon_isScreenOffHintActive()) {
@@ -300,19 +270,21 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					if (podcast_menu_selected >= cl && podcast_menu_selected < cl + subs) {
 						int sub_idx = podcast_menu_selected - cl;
 						PodcastFeed* feed = Podcast_getSubscription(sub_idx);
-						if (feed) {
-							strncpy(confirm_podcast_name, feed->title, sizeof(confirm_podcast_name) - 1);
-							confirm_podcast_name[sizeof(confirm_podcast_name) - 1] = '\0';
-							confirm_target_index = sub_idx;
-							confirm_return_state = 0;
-							Podcast_clearTitleScroll();
-							show_confirm = true;
+						if (feed && confirm_unsubscribe(screen, sub_idx, feed->title)) {
+							// Clamp the selection to the new total
+							cl_raw = Podcast_getContinueListeningCount();
+							cl = (cl_raw > PODCAST_CONTINUE_LISTENING_DISPLAY) ? PODCAST_CONTINUE_LISTENING_DISPLAY : cl_raw;
+							int total = cl + Podcast_getSubscriptionCount();
+							if (total == 0)
+								podcast_menu_selected = 0;
+							else if (podcast_menu_selected >= total)
+								podcast_menu_selected = total - 1;
 						}
 					}
 					break;
 				}
 				case PODCAST_CTX_MANAGE:
-					podcast_manage_selected = 0;
+					UI_listViewReset(PodcastManage_view(), PODCAST_MANAGE_COUNT, PodcastManage_view());
 					podcast_toast_message[0] = '\0';
 					Podcast_clearTitleScroll();
 					UI_clearToast();
@@ -517,7 +489,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 			} else if (PAD_justPressed(BTN_A) && total == 0) {
 				// Empty state advertises A/MANAGE. Manage/unsubscribe otherwise
 				// live in the context menu (MENU tap).
-				podcast_manage_selected = 0;
+				UI_listViewReset(PodcastManage_view(), PODCAST_MANAGE_COUNT, PodcastManage_view());
 				podcast_toast_message[0] = '\0';
 				Podcast_clearTitleScroll();
 				UI_clearToast();
@@ -541,14 +513,11 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		else if (state == PODCAST_INTERNAL_MANAGE) {
 			Podcast_update();
 
-			if (PAD_justRepeated(BTN_UP)) {
-				podcast_manage_selected = (podcast_manage_selected > 0) ? podcast_manage_selected - 1 : PODCAST_MANAGE_COUNT - 1;
-				dirty = 1;
-			} else if (PAD_justRepeated(BTN_DOWN)) {
-				podcast_manage_selected = (podcast_manage_selected < PODCAST_MANAGE_COUNT - 1) ? podcast_manage_selected + 1 : 0;
-				dirty = 1;
-			} else if (PAD_justPressed(BTN_A)) {
-				switch (podcast_manage_selected) {
+			// The ListView owns navigation; the module switches on actions.
+			ListView* v = PodcastManage_view();
+			ListViewAction act = UI_listViewHandleInput(v);
+			if (act.type == LISTVIEW_ACTIVATED) {
+				switch (act.index) {
 				case PODCAST_MANAGE_SEARCH: {
 					if (!Wifi_ensureConnected(screen, show_setting)) {
 						strncpy(podcast_toast_message, "Internet connection required", sizeof(podcast_toast_message) - 1);
@@ -590,12 +559,14 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					dirty = 1;
 					break;
 				}
-			} else if (PAD_justPressed(BTN_B)) {
+			} else if (act.type == LISTVIEW_BACK) {
 				podcast_toast_message[0] = '\0';
 				UI_clearToast();
 				state = PODCAST_INTERNAL_MENU;
 				dirty = 1;
 			}
+			if (UI_listViewBusy(v))
+				dirty = 1;
 		}
 		// =========================================
 		// TOP SHOWS STATE
@@ -634,22 +605,18 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 					if (podcast_top_shows_selected < count) {
 						bool already_subscribed = Podcast_isSubscribedByItunesId(items[podcast_top_shows_selected].itunes_id);
 						if (already_subscribed) {
-							// Find subscription index and show confirm dialog
+							// Find subscription index and ask
 							int sub_count = 0;
 							PodcastFeed* feeds = Podcast_getSubscriptions(&sub_count);
 							for (int si = 0; si < sub_count; si++) {
 								if (feeds[si].itunes_id[0] && strcmp(feeds[si].itunes_id, items[podcast_top_shows_selected].itunes_id) == 0) {
-									strncpy(confirm_podcast_name, items[podcast_top_shows_selected].title, sizeof(confirm_podcast_name) - 1);
-									confirm_podcast_name[sizeof(confirm_podcast_name) - 1] = '\0';
-									confirm_target_index = si;
-									confirm_return_state = 1;
-									show_confirm = true;
+									confirm_unsubscribe(screen, si, items[podcast_top_shows_selected].title);
 									break;
 								}
 							}
 						} else {
 							Podcast_clearTitleScroll();
-							render_podcast_loading(screen, "Subscribing...");
+							UI_renderLoadingOverlay(screen, "Subscribing...", NULL);
 							GFX_flip(screen);
 							int sub_result = Podcast_subscribeFromItunes(items[podcast_top_shows_selected].itunes_id);
 							if (sub_result == 0) {
@@ -711,22 +678,18 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 						bool already_subscribed = results[podcast_search_selected].feed_url[0] &&
 												  Podcast_isSubscribed(results[podcast_search_selected].feed_url);
 						if (already_subscribed) {
-							// Find subscription index and show confirm dialog
+							// Find subscription index and ask
 							int sub_count = 0;
 							PodcastFeed* feeds = Podcast_getSubscriptions(&sub_count);
 							for (int si = 0; si < sub_count; si++) {
 								if (strcmp(feeds[si].feed_url, results[podcast_search_selected].feed_url) == 0) {
-									strncpy(confirm_podcast_name, results[podcast_search_selected].title, sizeof(confirm_podcast_name) - 1);
-									confirm_podcast_name[sizeof(confirm_podcast_name) - 1] = '\0';
-									confirm_target_index = si;
-									confirm_return_state = 2;
-									show_confirm = true;
+									confirm_unsubscribe(screen, si, results[podcast_search_selected].title);
 									break;
 								}
 							}
 						} else {
 							Podcast_clearTitleScroll();
-							render_podcast_loading(screen, "Subscribing...");
+							UI_renderLoadingOverlay(screen, "Subscribing...", NULL);
 							GFX_flip(screen);
 							int sub_result;
 							if (results[podcast_search_selected].feed_url[0]) {
@@ -1048,7 +1011,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		UI_tickToast(podcast_toast_message, podcast_toast_time, &dirty);
 
 		// Render
-		if (dirty && !screen_off) {
+		if ((dirty || (state == PODCAST_INTERNAL_MANAGE && UI_listViewBusy(PodcastManage_view()))) && !screen_off) {
 			if (ModuleCommon_isScreenOffHintActive()) {
 				GFX_clear(screen);
 				render_screen_off_hint(screen);
@@ -1059,7 +1022,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 											 podcast_toast_message, podcast_toast_time);
 					break;
 				case PODCAST_INTERNAL_MANAGE:
-					render_podcast_manage(screen, show_setting, podcast_manage_selected, Podcast_getSubscriptionCount(),
+					render_podcast_manage(screen, show_setting, Podcast_getSubscriptionCount(),
 										  podcast_toast_message, podcast_toast_time);
 					break;
 				case PODCAST_INTERNAL_TOP_SHOWS:
@@ -1104,6 +1067,8 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 			GFX_flip(screen);
 			dirty = 0;
 		} else if (!screen_off) {
+			if (state == PODCAST_INTERNAL_MANAGE)
+				UI_listViewTickIdle(PodcastManage_view());
 			GFX_sync();
 		}
 	}

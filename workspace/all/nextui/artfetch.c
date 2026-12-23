@@ -3,9 +3,10 @@
 #include "api.h"
 #include "defines.h"
 #include "utils.h"
-#include "ui_confirmdialog.h"
 #include "ui_list.h"
 #include "ui_loadingoverlay.h"
+#include "ui_modal.h"
+#include "ui_notice.h"
 #include "wifi.h"
 #include "autoart.h"
 #include "gameentry.h"
@@ -186,40 +187,12 @@ static void artFetchTitle(const char* name, char* out, size_t out_size) {
 	GameListText_fitTitle(name, out, out_size, screen->w - 2 * UI_listTextX(), artFetchMeasure, NULL); // margin to margin
 }
 
-typedef struct {
-	const char* title;
-	const char* subtitle;
-} ArtFetchNoticeCtx;
-
-static void artFetchNotice_render(SDL_Surface* screen, void* vctx) {
-	ArtFetchNoticeCtx* ctx = vctx;
-	GFX_clear(screen);
-	UI_renderLoadingOverlay(screen, ctx->title, ctx->subtitle);
-}
-
-static int artFetchNotice_handle(void* vctx) {
-	(void)vctx;
-	return PAD_justPressed(BTN_B) ? 0 : UI_MODAL_CONTINUE;
-}
-
-// Blocking notice shown on the same modal for up to ARTFETCH_RESULT_MS (B
-// dismisses early). Used for the pre-flight "no WiFi" message.
+// Blocking notice shown for up to ARTFETCH_RESULT_MS (A or B dismisses early).
+// Used for the pre-flight "no WiFi" message.
 static void artFetchNotice(const char* game_name, const char* subtitle) {
 	char title[256];
 	artFetchTitle(game_name, title, sizeof(title));
-	ArtFetchNoticeCtx ctx = {title, subtitle};
-	UI_ModalOpts opts = {
-		.screen = screen,
-		.render = artFetchNotice_render,
-		.handle = artFetchNotice_handle,
-		.ctx = &ctx,
-		.quit_flag = NULL,
-		.timeout_ms = ARTFETCH_RESULT_MS,
-		.clear_layers = false,
-		.reset_pad = true,
-	};
-	UI_modalLoop(&opts);
-	GFX_clearLayers(LAYER_ALL);
+	UI_noticeModal(screen, title, subtitle, NULL, ARTFETCH_RESULT_MS, NULL);
 }
 
 typedef struct {

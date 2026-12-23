@@ -4,7 +4,7 @@
 #include "api.h"
 #include "ui_menubar.h"
 #include "ui_playlist.h"
-#include "ui_icons.h"
+#include "mp_icons.h"
 #include "ui_listview.h"
 
 // Full-mode ListViews (the widget owns selection, scroll, glide and marquee;

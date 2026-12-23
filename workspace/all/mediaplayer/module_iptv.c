@@ -14,8 +14,7 @@
 #include "ffplay_engine.h"
 #include "ui_confirmdialog.h"
 #include "ui_iptv.h"
-#include "ui_icons.h"
-#include "initial_jump.h"
+#include "vp_icons.h"
 #include "ui_listview.h"
 #include "ui_loadingoverlay.h"
 #include "ui_toast.h"
@@ -35,11 +34,9 @@ typedef enum {
 // One-time note that channels come from the public iptv-org index.
 static bool disclaimer_shown = false;
 
-// Curated browse state (user-channel + country selection/scroll live in the
-// ListViews owned by ui_iptv.c - see IPTVUserChannels_view() and
-// IPTVCuratedCountries_view())
-static int curated_channel_selected = 0;
-static int curated_channel_scroll = 0;
+// Curated browse state (each list's selection and scroll live in the ListViews
+// owned by ui_iptv.c - see IPTVUserChannels_view(), IPTVCuratedCountries_view()
+// and IPTVCuratedChannels_view())
 static const char* curated_selected_country_code = NULL;
 static char curated_toast_message[128] = "";
 static uint32_t curated_toast_time = 0;
@@ -47,13 +44,6 @@ static uint32_t curated_toast_time = 0;
 // Toast for the user-channels (My Channels) screen — e.g. a playback failure.
 static char user_toast_message[128] = "";
 static uint32_t user_toast_time = 0;
-
-// Confirmation dialog state
-static bool show_confirm = false;
-static int confirm_action_type = 0; // 0 = delete from main list, 1 = remove from browse
-static int confirm_target_index = -1;
-static char confirm_channel_name[IPTV_MAX_NAME] = "";
-static char confirm_channel_url[IPTV_MAX_URL] = "";
 
 // Sorted channel index mapping for alphabetical display. Allocated per
 // country by build_sorted_channel_indices (some countries carry well over
@@ -75,7 +65,7 @@ static int compare_channel_index_by_name(const void* a, const void* b) {
 	return ia - ib; // stable: equal names keep playlist order
 }
 
-static void build_sorted_channel_indices(const char* country_code) {
+static void sort_channel_indices(const char* country_code) {
 	free(sorted_channel_indices);
 	sorted_channel_indices = NULL;
 	sorted_channel_count = 0;
@@ -97,15 +87,13 @@ static void build_sorted_channel_indices(const char* country_code) {
 	sort_channels_base = NULL;
 }
 
-// Keep the browse cursor valid after the index array is rebuilt: a refresh
-// can shrink the list (iptv-org drops channels), and a stale selection past
-// the new count would index beyond the exactly-sized allocation.
-static void clamp_channel_selection(void) {
-	if (curated_channel_selected >= sorted_channel_count)
-		curated_channel_selected = sorted_channel_count > 0 ? sorted_channel_count - 1 : 0;
-	if (curated_channel_selected < 0)
-		curated_channel_selected = 0;
-	curated_channel_scroll = 0; // render's UI_scrollKeepClear re-derives it from the selection
+// Point the channels list at a country's channels, sorted by name, with the
+// cursor on the first one.
+static void load_channel_rows(const char* country_code) {
+	sort_channel_indices(country_code);
+	int n = 0;
+	const CuratedTVChannel* channels = IPTV_curated_get_channels(country_code, &n);
+	IPTVCuratedChannels_setRows(channels, sorted_channel_indices, sorted_channel_count);
 }
 
 void IPTVModule_cleanup(void) {
@@ -114,22 +102,8 @@ void IPTVModule_cleanup(void) {
 	sorted_channel_count = 0;
 }
 
-// L1/R1: jump the channel-browse selection to the next/previous first-letter
-// group, same walk as UI_listViewJumpInitial (used for the country list) via
-// the shared initial_jump.h helper -- this list isn't a ListView, so it
-// resolves rows through sorted_channel_indices itself.
-static char channel_initial(void* ctx, int i) {
-	const CuratedTVChannel* channels = ctx;
-	return InitialJump_labelInitial(channels[sorted_channel_indices[i]].name);
-}
-
-static bool jump_channel_initial(const CuratedTVChannel* channels, int dir) {
-	int target = InitialJump_target(sorted_channel_count, curated_channel_selected, dir,
-									channel_initial, (void*)channels);
-	if (target < 0 || target == curated_channel_selected)
-		return false;
-	curated_channel_selected = target;
-	return true;
+static bool confirm_remove(SDL_Surface* screen, const char* channel_name) {
+	return UI_confirmModal(screen, "Remove Channel?", channel_name, ModuleCommon_quitFlag(), true, true);
 }
 
 // Fetch (with a blocking "Loading…" overlay) the iptv-org country list.
@@ -176,56 +150,13 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 	IndicatorType show_setting = INDICATOR_NONE;
 	IPTVModuleState state = IPTV_STATE_USER_CHANNELS;
 
-	show_confirm = false;
-
 	while (1) {
 		GFX_startFrame();
 		PAD_poll();
 
-		// SIGTERM/SIGINT (also caught in ModuleCommon_handleGlobalInput, but
-		// the confirm dialog below runs without it)
+		// SIGTERM/SIGINT (also what ends the confirm dialog early)
 		if (ModuleCommon_quitRequested())
 			return MODULE_EXIT_QUIT;
-
-		// Handle confirmation dialog
-		if (show_confirm) {
-			if (PAD_justPressed(BTN_A)) {
-				if (confirm_action_type == 0) {
-					// Delete from main list. Content changed: reset the view to
-					// the rebuilt array (glide snap + marquee clear), then
-					// restore the cursor, clamped to the new count.
-					IPTV_removeUserChannel(confirm_target_index);
-					const IPTVChannel* channels = IPTV_getUserChannels();
-					int user_count = IPTV_getUserChannelCount();
-					ListView* lv = IPTVUserChannels_view();
-					int prev_selected = lv->selected;
-					UI_listViewReset(lv, user_count, channels);
-					if (user_count > 0)
-						lv->selected = (prev_selected < user_count)
-										   ? prev_selected
-										   : user_count - 1;
-				} else if (confirm_action_type == 1) {
-					// Remove from curated browse
-					IPTV_removeUserChannelByUrl(confirm_channel_url);
-					snprintf(curated_toast_message, sizeof(curated_toast_message), "Removed: %s", confirm_channel_name);
-					curated_toast_time = SDL_GetTicks();
-				}
-				show_confirm = false;
-				dirty = 1;
-				GFX_sync();
-				continue;
-			} else if (PAD_justPressed(BTN_B)) {
-				show_confirm = false;
-				dirty = 1;
-				GFX_sync();
-				continue;
-			}
-			// Render confirmation dialog (covers entire screen)
-			UI_renderConfirmDialog(screen, "Remove Channel?", confirm_channel_name);
-			GFX_flip(screen);
-			GFX_sync();
-			continue;
-		}
 
 		// Handle curated countries browsing
 		if (state == IPTV_STATE_CURATED_COUNTRIES) {
@@ -256,9 +187,7 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				const char* code = countries[act.index].code;
 				int n = browse_load_channels(screen, show_setting, code, false);
 				curated_selected_country_code = code;
-				curated_channel_selected = 0;
-				curated_channel_scroll = 0;
-				build_sorted_channel_indices(curated_selected_country_code);
+				load_channel_rows(curated_selected_country_code);
 				if (n <= 0) {
 					snprintf(curated_toast_message, sizeof(curated_toast_message),
 							 n < 0 ? "Couldn't load channels" : "No channels for this country");
@@ -320,8 +249,12 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				// On failure the previously loaded list stays in place (see
 				// IPTV_curated_loadCountryChannels), so only the toast changes.
 				int n = browse_load_channels(screen, show_setting, curated_selected_country_code, true);
-				build_sorted_channel_indices(curated_selected_country_code);
-				clamp_channel_selection();
+				ListView* lv = IPTVCuratedChannels_view();
+				int prev_selected = lv->selected;
+				load_channel_rows(curated_selected_country_code);
+				// a refresh can shrink the list (iptv-org drops channels)
+				if (lv->count > 0)
+					lv->selected = (prev_selected < lv->count) ? prev_selected : lv->count - 1;
 				if (n < 0) {
 					snprintf(curated_toast_message, sizeof(curated_toast_message), "Couldn't refresh - check Wi-Fi");
 					curated_toast_time = SDL_GetTicks();
@@ -340,50 +273,20 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				continue;
 			}
 
-			int channel_count = 0;
-			const CuratedTVChannel* channels = IPTV_curated_get_channels(curated_selected_country_code, &channel_count);
-
-			if (PAD_justRepeated(BTN_UP) && sorted_channel_count > 0) {
-				curated_channel_selected = (curated_channel_selected > 0) ? curated_channel_selected - 1 : sorted_channel_count - 1;
-				dirty = 1;
-			} else if (PAD_justRepeated(BTN_DOWN) && sorted_channel_count > 0) {
-				curated_channel_selected = (curated_channel_selected < sorted_channel_count - 1) ? curated_channel_selected + 1 : 0;
-				dirty = 1;
-			} else if (PAD_justRepeated(BTN_R1) && sorted_channel_count > 0) {
-				// L1/R1: jump by first letter (same convention as the country list).
-				if (jump_channel_initial(channels, +1))
-					dirty = 1;
-			} else if (PAD_justRepeated(BTN_L1) && sorted_channel_count > 0) {
-				if (jump_channel_initial(channels, -1))
-					dirty = 1;
-			} else if (PAD_justRepeated(BTN_RIGHT) && sorted_channel_count > 0) {
-				// LEFT/RIGHT: page jump, same convention as the country list
-				// (ListView's own LEFT/RIGHT paging) and the main ROM browser.
-				// Clamps at the ends rather than wrapping, matching ListView's
-				// nearest_selectable() -- unlike UP/DOWN above, which wrap.
-				ListLayout layout = UI_calcListLayout(screen);
-				int page = layout.items_per_page > 0 ? layout.items_per_page : 1;
-				int target = curated_channel_selected + page;
-				curated_channel_selected = (target < sorted_channel_count) ? target : sorted_channel_count - 1;
-				dirty = 1;
-			} else if (PAD_justRepeated(BTN_LEFT) && sorted_channel_count > 0) {
-				ListLayout layout = UI_calcListLayout(screen);
-				int page = layout.items_per_page > 0 ? layout.items_per_page : 1;
-				int target = curated_channel_selected - page;
-				curated_channel_selected = (target > 0) ? target : 0;
-				dirty = 1;
-			} else if (PAD_justPressed(BTN_A) && sorted_channel_count > 0) {
-				int actual_idx = sorted_channel_indices[curated_channel_selected];
-				const CuratedTVChannel* channel = &channels[actual_idx];
+			ListView* v = IPTVCuratedChannels_view();
+			ListViewAction act = UI_listViewHandleInput(v);
+			switch (act.type) {
+			case LISTVIEW_ACTIVATED: {
+				int channel_count = 0;
+				const CuratedTVChannel* channels = IPTV_curated_get_channels(curated_selected_country_code, &channel_count);
+				const CuratedTVChannel* channel = &channels[sorted_channel_indices[act.index]];
 				if (IPTV_userChannelExists(channel->url)) {
 					// Already added - confirm removal
-					strncpy(confirm_channel_name, channel->name, IPTV_MAX_NAME - 1);
-					confirm_channel_name[IPTV_MAX_NAME - 1] = '\0';
-					strncpy(confirm_channel_url, channel->url, IPTV_MAX_URL - 1);
-					confirm_channel_url[IPTV_MAX_URL - 1] = '\0';
-					confirm_action_type = 1;
-					show_confirm = true;
-					dirty = 1;
+					if (confirm_remove(screen, channel->name)) {
+						IPTV_removeUserChannelByUrl(channel->url);
+						snprintf(curated_toast_message, sizeof(curated_toast_message), "Removed: %s", channel->name);
+						curated_toast_time = SDL_GetTicks();
+					}
 				} else {
 					// Save without the browser's status tags (e.g. "[Geo-blocked]").
 					char clean_name[IPTV_MAX_NAME];
@@ -398,24 +301,38 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 					}
 				}
 				dirty = 1;
-			} else if (PAD_justPressed(BTN_B)) {
+				break;
+			}
+			case LISTVIEW_BACK:
+				GFX_clearLayers(LAYER_SCROLLTEXT);
 				curated_toast_message[0] = '\0';
 				UI_clearToast();
 				state = IPTV_STATE_CURATED_COUNTRIES;
 				dirty = 1;
 				continue;
+			default:
+				break;
 			}
+			// L1/R1: jump by first letter (same convention as the country list).
+			if (PAD_justRepeated(BTN_R1)) {
+				if (UI_listViewJumpInitial(v, +1))
+					dirty = 1;
+			} else if (PAD_justRepeated(BTN_L1)) {
+				if (UI_listViewJumpInitial(v, -1))
+					dirty = 1;
+			}
+			if (UI_listViewBusy(v))
+				dirty = 1;
 
 			ModuleCommon_PWR_update(&dirty, &show_setting);
 			UI_tickToast(curated_toast_message, curated_toast_time, &dirty);
 			if (dirty) {
 				render_iptv_curated_channels(screen, show_setting, curated_selected_country_code,
-											 curated_channel_selected, &curated_channel_scroll,
-											 sorted_channel_indices, sorted_channel_count,
 											 curated_toast_message, curated_toast_time);
 				GFX_flip(screen);
 				dirty = 0;
 			} else {
+				UI_listViewTickIdle(v);
 				GFX_sync();
 			}
 			continue;
@@ -445,12 +362,17 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				break;
 			case IPTV_CTX_REMOVE:
 				if (v->selected >= 0 && v->selected < user_count) {
-					GFX_clearLayers(LAYER_SCROLLTEXT);
-					strncpy(confirm_channel_name, channels[v->selected].name, IPTV_MAX_NAME - 1);
-					confirm_channel_name[IPTV_MAX_NAME - 1] = '\0';
-					confirm_target_index = v->selected;
-					confirm_action_type = 0;
-					show_confirm = true;
+					int target = v->selected;
+					if (confirm_remove(screen, channels[target].name)) {
+						// Content changed: reset the view to the rebuilt array
+						// (glide snap + marquee clear), then restore the cursor,
+						// clamped to the new count.
+						IPTV_removeUserChannel(target);
+						int left = IPTV_getUserChannelCount();
+						UI_listViewReset(v, left, IPTV_getUserChannels());
+						if (left > 0)
+							v->selected = (target < left) ? target : left - 1;
+					}
 				}
 				break;
 			}

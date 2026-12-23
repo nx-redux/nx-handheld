@@ -69,6 +69,22 @@ void UI_freeIconPair(SDL_Surface** original, SDL_Surface** inverted) {
 	}
 }
 
+void UI_iconPairLoad(UIIconPair* pair, const char* path) {
+	UI_loadIconPair(path, &pair->icon, &pair->inv);
+}
+
+void UI_iconPairFree(UIIconPair* pair) {
+	UI_freeIconPair(&pair->icon, &pair->inv);
+}
+
+SDL_Surface* UI_iconPairGet(const UIIconPair* pair, const UIIconPair* fallback, bool selected) {
+	if ((!pair || !pair->icon) && fallback)
+		pair = fallback;
+	if (!pair)
+		return NULL;
+	return selected ? pair->icon : pair->inv;
+}
+
 void UI_initEmptyIcon(void) {
 	if (empty_icon_loaded)
 		return;

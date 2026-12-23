@@ -549,19 +549,9 @@ int OptionCheats_optionChanged(MenuList* list, int i) {
 	return MENU_CALLBACK_NOP;
 }
 
-int OptionCheats_optionDetail(MenuList* list, int i) {
-	MenuItem* item = &list->items[i];
-	struct Cheat* cheat = &cheatcodes.cheats[i];
-	if (cheat->info)
-		return Menu_message((char*)cheat->info, (char*[]){"B", "BACK", NULL});
-	else
-		return MENU_CALLBACK_NOP;
-}
-
 static MenuList OptionCheats_menu = {
 	.type = MENU_FIXED,
 	.title = "Cheats",
-	.on_confirm = OptionCheats_optionDetail,
 	.on_change = OptionCheats_optionChanged,
 	.items = NULL,
 };

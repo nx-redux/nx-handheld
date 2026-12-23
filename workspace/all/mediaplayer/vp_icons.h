@@ -1,5 +1,5 @@
-#ifndef __UI_ICONS_H__
-#define __UI_ICONS_H__
+#ifndef VP_ICONS_H
+#define VP_ICONS_H
 
 #include <SDL2/SDL.h>
 #include <stdbool.h>

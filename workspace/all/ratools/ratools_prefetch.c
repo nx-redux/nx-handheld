@@ -32,9 +32,9 @@
 #include "ra_badge_path.h"
 #include "ra_hash_cache.h"
 #include "ra_paths.h"
-#include "ui_buttonhintbar.h"
 #include "utils.h"
-#include "ui_downloadprogress.h"
+#include "ui_notice.h"
+#include "ui_progressmodal.h"
 #include "ui_menubar.h"
 #include "ui_listview.h"
 #include "ui_loadingoverlay.h"
@@ -387,56 +387,23 @@ static bool rat_download_badge(const char* game_dir, const char* url, const char
 
 static void rat_pf_render(SDL_Surface* screen, const char* line1, const char* line2,
 						  int done, int total) {
-	GFX_clear(screen);
-	UI_renderMenuBar(screen, "RetroAchievements | Game Data");
-
 	char detail[192];
 	snprintf(detail, sizeof(detail), "%s (%d/%d)", line2 ? line2 : "", done, total);
 
-	UIDownloadProgress info = {
-		.status = line1,
-		.detail = detail,
-		.progress = total > 0 ? (done * 100) / total : 0,
-		.show_bar = true,
-	};
-	UI_renderDownloadProgress(screen, &info);
-
-	UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", NULL});
+	UI_renderProgressFrame(screen, &(UIProgressFrame){
+									   .tool = "RetroAchievements",
+									   .page = "Game Data",
+									   .status = line1,
+									   .detail = detail,
+									   .progress = total > 0 ? (done * 100) / total : 0,
+									   .cancellable = true,
+								   });
 	GFX_flip(screen);
 }
 
 static void rat_pf_message(SDL_Surface* screen, const char* line1, const char* line2) {
-	bool quit = false, dirty = true;
-	while (!quit) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
-			quit = true;
-		PWR_update(&dirty, NULL, NULL, NULL);
-		if (dirty) {
-			GFX_clear(screen);
-			SDL_Color white = {255, 255, 255, 255};
-			SDL_Surface* s = GFX_renderText(font.medium, line1, white);
-			if (s) {
-				SDL_BlitSurface(s, NULL, screen,
-								&(SDL_Rect){(screen->w - s->w) / 2, screen->h / 2 - SCALE1(30), s->w, s->h});
-				SDL_FreeSurface(s);
-			}
-			if (line2) {
-				s = GFX_renderText(font.small, line2, (SDL_Color){180, 180, 180, 255});
-				if (s) {
-					SDL_BlitSurface(s, NULL, screen,
-									&(SDL_Rect){(screen->w - s->w) / 2, screen->h / 2, s->w, s->h});
-					SDL_FreeSurface(s);
-				}
-			}
-			UI_renderButtonHintBar(screen, (char*[]){"A", "OK", NULL});
-			GFX_flip(screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
+	char* hints[] = {"A", "OK", NULL};
+	UI_noticeModal(screen, line1, line2, hints, 0, NULL);
 }
 
 // Download any badge files still missing for a parsed sets response into
@@ -892,7 +859,6 @@ void RATPrefetch_runLibrary(SDL_Surface* screen) {
 			free(consoles);
 			count = rat_collect_consoles(&consoles);
 			view.selected = keep < count ? keep : (count > 0 ? count - 1 : 0);
-			PAD_reset(); // the A/B that closed the summary is still latched
 			dirty = true;
 		}
 		if (UI_listViewBusy(&view))

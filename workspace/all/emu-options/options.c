@@ -53,6 +53,7 @@
 #include "opts_rows.h"
 #include "ui_settings_menu.h"		// the Settings app's rows and page engine (../settings)
 #include "ui_settings_rows_model.h" // the description rules (SR_descRedundant, SR_descFirstSentence)
+#include "ui_listview.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"
@@ -176,13 +177,10 @@ static void stdout_restore(int saved) {
 	close(saved);
 }
 
-// The picker's page and its answer, for picker_choose (an on_press takes no arguments)
-static SettingsPage* picker_page;
-static int* picker_chosen;
-static bool* picker_picked;
-static void picker_choose(void) {
-	*picker_chosen = picker_page->selected; // every row shows: the visible index is the entry's
-	*picker_picked = true;
+static void picker_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
+	(void)selected;
+	const char** names = ctx;
+	out->label = names[i];
 }
 
 // Returns 0 with *out_path pointing into argv when an entry was chosen,
@@ -205,8 +203,8 @@ static int run_picker(int argc, char** argv, const char** out_path) {
 		i += 2;
 	}
 
-	// main rejects this before GFX_init; kept so the loop below can never run
-	// with an empty list (PAD_navigateMenu would divide the cursor by nothing).
+	// main rejects this before GFX_init; kept so the loop below never runs
+	// with an empty list.
 	if (count == 0)
 		return 2;
 
@@ -227,32 +225,49 @@ static int run_picker(int argc, char** argv, const char** out_path) {
 		paths[j + 1] = p;
 	}
 
-	// a page of the emulators, A opens one (the tool's first level: B exits)
-	static SettingsPage page;
-	static SettingItem items[MAX_PICK_ENTRIES];
-	static int chosen;
-	static bool picked;
-	chosen = -1;
-	picked = false;
-	for (int i = 0; i < count; i++) {
-		items[i] = (SettingItem)ITEM_BUTTON_INIT(names[i], NULL, NULL);
-		items[i].on_press = picker_choose;
+	// the emulators, A opens one (the tool's first level: B exits)
+	char* hints[] = {"B", "EXIT", "A", "OPEN", NULL};
+	static ListView view;
+	UI_listViewReset(&view, count, paths);
+	view.title = "Emulator Settings";
+	view.get_row = picker_get_row;
+	view.ctx = names;
+	view.hint_pairs = hints;
+
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
+	while (1) {
+		GFX_startFrame();
+		PAD_poll();
+		bool req_quit = false;
+		UI_handleQuitRequest(screen, &req_quit, &dirty, "Exit Emulator Settings?", NULL); // MENU + SELECT
+		if (req_quit)
+			return 1;
+		// L1 / R1: to the previous / next first letter
+		if (PAD_justPressed(BTN_L1))
+			UI_listViewJumpInitial(&view, -1);
+		else if (PAD_justPressed(BTN_R1))
+			UI_listViewJumpInitial(&view, +1);
+		ListViewAction act = UI_listViewHandleInput(&view);
+		if (act.type == LISTVIEW_BACK)
+			return 1;
+		if (act.type == LISTVIEW_ACTIVATED) {
+			*out_path = paths[act.index];
+			return 0;
+		}
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged() || UI_listViewBusy(&view))
+			dirty = true;
+		if (dirty) {
+			GFX_clear(screen);
+			UI_listViewRender(&view, screen);
+			GFX_flip(screen);
+			dirty = false;
+		} else {
+			UI_listViewTickIdle(&view);
+			GFX_sync();
+		}
 	}
-	memset(&page, 0, sizeof(page));
-	page.title = "Emulator Settings";
-	page.items = items;
-	page.item_count = count;
-	page.max_items = count;
-	page.dynamic_start = -1;
-	page.is_list = 1;
-	picker_page = &page;
-	picker_chosen = &chosen;
-	picker_picked = &picked;
-	run_pages(&page, "EXIT", "Exit Emulator Settings?", NULL, &picked);
-	if (!picked || chosen < 0 || chosen >= count)
-		return 1;
-	*out_path = paths[chosen];
-	return 0;
 }
 
 //////////////////////////////////
@@ -341,6 +356,15 @@ static void unbind_all(void) {
 	for (int s = 0; s < cfg.section_count; s++)
 		for (int i = 0; i < cfg.sections[s].item_count; i++)
 			bind[s][i].row = NULL;
+}
+
+// Every option's choices. Their labels point into cfg's items: call before emu_ovl_cfg_free, once no page is drawn.
+static void free_choices(void) {
+	for (int s = 0; s < cfg.section_count; s++)
+		for (int i = 0; i < cfg.sections[s].item_count; i++) {
+			opts_choices_free(&bind[s][i].ch);
+			bind[s][i].ch_built = false;
+		}
 }
 
 // A row the user changed since the last sync: its value staged. True when any moved.
@@ -705,6 +729,7 @@ int main(int argc, char* argv[]) {
 				UI_showMessage(screen, "Failed to save - check SD card", OPTS_MESSAGE_MS);
 			}
 			opts_minarch_free(&mst);
+			free_choices();
 			emu_ovl_cfg_free(&cfg);
 		}
 	} else if (emu_ovl_cfg_load(&cfg, json_path) != 0) {
@@ -737,6 +762,7 @@ int main(int argc, char* argv[]) {
 			run_editor(game_name ? game_name : "Emulator Settings", per_game);
 			save_edits(per_game, ini_path, override_path);
 		}
+		free_choices();
 		emu_ovl_cfg_free(&cfg);
 	}
 

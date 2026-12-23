@@ -13,6 +13,7 @@
 #include "config.h"
 #include "ui_loadingoverlay.h"
 #include "ui_menubar.h"
+#include "ui_modal.h"
 #include "ssh_desc.h"
 
 // ============================================
@@ -227,6 +228,19 @@ static void* dotclean_thread(void* arg) {
 	return NULL;
 }
 
+// The result over the page: ctx is the message. A or B closes it early.
+static void dotclean_result_render(SDL_Surface* screen, void* ctx) {
+	settings_menu_render(screen);
+	UI_renderLoadingOverlay(screen, (const char*)ctx, NULL);
+}
+
+static int dotclean_result_handle(void* ctx) {
+	(void)ctx;
+	if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
+		return 0;
+	return UI_statusBarChanged() ? UI_MODAL_DIRTY : UI_MODAL_CONTINUE;
+}
+
 static void dev_clean_dotfiles(void) {
 	SettingsPage* page = settings_menu_current();
 	if (!page || !page->screen)
@@ -268,29 +282,15 @@ static void dev_clean_dotfiles(void) {
 				 dotclean_count, dotclean_count == 1 ? "" : "s");
 	}
 
-	// Show result for ~2 seconds
-	dirty = true;
-	unsigned long start = SDL_GetTicks();
-	while (SDL_GetTicks() - start < 2000) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
-			break;
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-		if (UI_statusBarChanged())
-			dirty = true;
-
-		if (dirty) {
-			settings_menu_render(page->screen);
-			UI_renderLoadingOverlay(page->screen, msg, NULL);
-			GFX_flip(page->screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
-	PAD_poll();
-	PAD_reset();
+	UI_ModalOpts opts = {
+		.screen = page->screen,
+		.render = dotclean_result_render,
+		.handle = dotclean_result_handle,
+		.ctx = msg,
+		.timeout_ms = 2000,
+		.reset_pad = true,
+	};
+	UI_modalLoop(&opts);
 }
 
 // ============================================

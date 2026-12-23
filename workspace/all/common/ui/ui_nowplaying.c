@@ -1,8 +1,49 @@
-#include <stdint.h>
+#include "ui_nowplaying.h"
+#include "api.h"
+#include "defines.h"
 #include <stdbool.h>
-#include "ui_album_art.h"
+#include <stdint.h>
 
-// Cache for album art background rendering
+int UI_renderMediaBadge(SDL_Surface* dst, const char* text, int x, int y, int box_h, int* out_h) {
+	SDL_Surface* surf = GFX_renderText(font.tiny, text, COLOR_GRAY);
+	int h = box_h > 0 ? box_h : surf ? surf->h + SCALE1(4)
+									 : SCALE1(16);
+	if (out_h)
+		*out_h = h;
+	if (!surf)
+		return 0;
+
+	int w = surf->w + SCALE1(10);
+	int text_y = box_h > 0 ? y + (h - surf->h) / 2 : y + SCALE1(2);
+	SDL_FillRect(dst, &(SDL_Rect){x, y, w, h}, RGB_GRAY);
+	SDL_FillRect(dst, &(SDL_Rect){x + 1, y + 1, w - 2, h - 2}, RGB_BLACK);
+	SDL_BlitSurface(surf, NULL, dst, &(SDL_Rect){x + SCALE1(5), text_y});
+	SDL_FreeSurface(surf);
+	return w;
+}
+
+void UI_renderMediaCounter(SDL_Surface* dst, const char* text, int x, int y, int box_h) {
+	SDL_Surface* surf = GFX_renderText(font.tiny, text, COLOR_GRAY);
+	if (!surf)
+		return;
+	SDL_BlitSurface(surf, NULL, dst, &(SDL_Rect){x, y + (box_h - surf->h) / 2});
+	SDL_FreeSurface(surf);
+}
+
+void UI_drawMediaBar(SDL_Surface* dst, int x, int y, int w, int h, int fill_w) {
+	SDL_FillRect(dst, &(SDL_Rect){x, y, w, h}, SDL_MapRGBA(dst->format, 60, 60, 60, 255));
+	if (fill_w > 0)
+		SDL_FillRect(dst, &(SDL_Rect){x, y, fill_w, h}, SDL_MapRGBA(dst->format, 255, 255, 255, 255));
+}
+
+void UI_presentMediaLayer(SDL_Surface* surface, int x, int y, int layer) {
+	PLAT_clearLayers(layer);
+	PLAT_drawOnLayer(surface, x, y, surface->w, surface->h, 1.0f, false, layer);
+	SDL_FreeSurface(surface);
+	PLAT_GPU_Flip();
+}
+
+// The faded backdrop, and what it was made from
 static SDL_Surface* cached_bg_surface = NULL;
 static SDL_Surface* cached_bg_art_ptr = NULL; // Track pointer for cache invalidation
 static int cached_bg_art_w = 0;				  // Track source dimensions for cache invalidation
@@ -10,11 +51,10 @@ static int cached_bg_art_h = 0;
 static int cached_screen_w = 0; // Track screen dimensions
 static int cached_screen_h = 0;
 
-// Render album art as a triangular background with fade effect
-void render_album_art_background(SDL_Surface* screen, SDL_Surface* album_art) {
-	if (!album_art || !screen)
+void UI_renderArtworkBackdrop(SDL_Surface* screen, SDL_Surface* artwork) {
+	if (!artwork || !screen)
 		return;
-	if (album_art->w <= 0 || album_art->h <= 0)
+	if (artwork->w <= 0 || artwork->h <= 0)
 		return;
 
 	int hw = screen->w;
@@ -22,11 +62,10 @@ void render_album_art_background(SDL_Surface* screen, SDL_Surface* album_art) {
 
 	// Check if we need to regenerate the cached surface
 	// Track both pointer and dimensions to detect changes
-	// Pointer is safe to compare here because caller verified !is_fetching
 	bool needs_regen = (cached_bg_surface == NULL) ||
-					   (cached_bg_art_ptr != album_art) ||
-					   (cached_bg_art_w != album_art->w) ||
-					   (cached_bg_art_h != album_art->h) ||
+					   (cached_bg_art_ptr != artwork) ||
+					   (cached_bg_art_w != artwork->w) ||
+					   (cached_bg_art_h != artwork->h) ||
 					   (cached_screen_w != hw) ||
 					   (cached_screen_h != hh);
 
@@ -63,8 +102,8 @@ void render_album_art_background(SDL_Surface* screen, SDL_Surface* album_art) {
 		}
 
 		// Scale the album art to fill the region (crop if needed)
-		int src_w = album_art->w;
-		int src_h = album_art->h;
+		int src_w = artwork->w;
+		int src_h = artwork->h;
 
 		// Calculate scale to fill (crop excess)
 		float scale_w = (float)bg_width / src_w;
@@ -87,7 +126,7 @@ void render_album_art_background(SDL_Surface* screen, SDL_Surface* album_art) {
 
 		SDL_Rect src_rect = {crop_x, crop_y, crop_w, crop_h};
 		SDL_Rect dst_rect = {0, 0, bg_width, bg_height};
-		SDL_BlitScaled(album_art, &src_rect, scaled_art, &dst_rect);
+		SDL_BlitScaled(artwork, &src_rect, scaled_art, &dst_rect);
 
 		// Apply triangular alpha mask with gradient
 		// Lock surfaces for pixel access
@@ -170,9 +209,9 @@ void render_album_art_background(SDL_Surface* screen, SDL_Surface* album_art) {
 		SDL_FreeSurface(scaled_art);
 
 		// Remember source info for cache validation
-		cached_bg_art_ptr = album_art;
-		cached_bg_art_w = album_art->w;
-		cached_bg_art_h = album_art->h;
+		cached_bg_art_ptr = artwork;
+		cached_bg_art_w = artwork->w;
+		cached_bg_art_h = artwork->h;
 		cached_screen_w = hw;
 		cached_screen_h = hh;
 	}
@@ -184,8 +223,7 @@ void render_album_art_background(SDL_Surface* screen, SDL_Surface* album_art) {
 	}
 }
 
-// Cleanup cached background surface (call on exit or when album art changes)
-void cleanup_album_art_background(void) {
+void UI_clearArtworkBackdrop(void) {
 	if (cached_bg_surface) {
 		SDL_FreeSurface(cached_bg_surface);
 		cached_bg_surface = NULL;

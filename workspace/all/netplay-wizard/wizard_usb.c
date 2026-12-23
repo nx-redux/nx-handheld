@@ -36,13 +36,13 @@ void wiz_usb_link_stop(void) {
 }
 
 // GFX_blitText centres inside dst_rect, so a full-width rect at y is a centred
-// line at y. Same as wizard_net.c's wiz_net_blit (static there).
+// line at y.
 static void wiz_usb_blit(TTF_Font* f, const char* text, int y) {
 	GFX_blitText(f, text, 0, COLOR_WHITE, wiz_screen,
 				 &(SDL_Rect){0, y, wiz_screen->w, SCALE1(FONT_LARGE)});
 }
 
-// The three-tier layout of wizard_net.c's wiz_net_render_waiting(), with the
+// The three-tier layout of UI_renderWaitingScreen(), with the
 // instruction split over two medium lines; the status line moves down by the
 // same one medium line so nothing overlaps.
 static void wiz_usb_render(const char* status, bool cancelable) {

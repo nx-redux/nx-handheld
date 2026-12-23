@@ -1,5 +1,5 @@
-#ifndef __UI_ICONS_H__
-#define __UI_ICONS_H__
+#ifndef MP_ICONS_H
+#define MP_ICONS_H
 
 #include <SDL2/SDL.h>
 #include <stdbool.h>
@@ -25,4 +25,4 @@ SDL_Surface* Icons_getDownload(bool selected);
 // Check if icons are loaded
 bool Icons_isLoaded(void);
 
-#endif // __UI_ICONS_H__
+#endif // MP_ICONS_H

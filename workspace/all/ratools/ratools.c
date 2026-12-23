@@ -15,8 +15,7 @@
 #include "ui_quitrequest.h"
 #include "ui_confirmdialog.h"
 #include "ui_menubar.h"
-#include "ui_buttonhintbar.h"
-#include "ui_font.h"
+#include "ui_detailcard.h"
 #include "ra_auth.h"
 #include "ra_offline.h"
 #include "ra_offline_net.h"
@@ -339,27 +338,11 @@ static void main_list_get_row(void* ctx, int i, bool selected, ListViewRow* out)
 	out->label = main_item_labels[i];
 }
 
-static const SDL_Color col_header_title = {255, 255, 255, 255};
 static const SDL_Color col_header_gray = {180, 180, 180, 255};
 static const SDL_Color col_header_pending = {255, 200, 80, 255};
 
 static bool ra_is_authenticated(void) {
 	return CFG_getRAAuthenticated() && *CFG_getRAToken();
-}
-
-// One header line at x, y in the font just fetched (UIFont pointers are only valid until the next
-// UIFont_get). Returns the line's height.
-static int header_line(SDL_Surface* screen, TTF_Font* f, const char* text, SDL_Color color, int x, int y) {
-	if (!f)
-		return 0;
-	if (text && text[0]) {
-		SDL_Surface* s = GFX_renderText(f, text, color);
-		if (s) {
-			SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){x, y});
-			SDL_FreeSurface(s);
-		}
-	}
-	return TTF_FontHeight(f);
 }
 
 static bool hdr_cache_valid = false;
@@ -391,37 +374,20 @@ static void refresh_main_header_cache(void) {
 	hdr_cache_valid = true;
 }
 
-// Non-selectable status header below the menu bar (LIST-LAYOUT §10.3): the headline (username) bold at
-// 1.15 x the list label, then the grey detail lines at 0.8 x (secondary), 2 dp apart, starting 8 dp under the
-// title strip. Values are cached on startup and refreshed after returning from sub-screens so scrolling the
+// Non-selectable status header below the menu bar (LIST-LAYOUT §10.3): the username and the grey status lines.
+// Values are cached on startup and refreshed after returning from sub-screens so scrolling the
 // main list does not re-read score/pending/sync files from the SD card on every frame. Returns the y
 // (screen px) where the list's area starts; the list's block (rows + margin strips) centres itself below it.
 static int render_main_header(SDL_Surface* screen) {
 	if (!hdr_cache_valid)
 		refresh_main_header_cache();
 
-	int x = UI_listTextX(); // under the page title and the rows' text (the side margin, nx_edge.h NX_EDGE_DP)
-	int y = UI_menuBarHeight() + NX_DP(8);
-	int gap = NX_DP(2);
-
-	// Line 1: username, or "Not authenticated"
-	y += header_line(screen, UI_textRole(UI_TEXT_HEADLINE, true), hdr_line1, col_header_title, x, y);
-
-	// Line 2: cached score, prompt to authenticate, or omitted (no cached
-	// login yet). Slot height is reserved either way so line 3 never shifts.
-	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), hdr_line2[0] ? hdr_line2 : NULL, col_header_gray, x, y);
-
-	// Line 3: pending unlocks, highlighted yellow when unlocks are waiting.
-	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), hdr_line3,
-					 hdr_pending_count > 0 ? col_header_pending : col_header_gray, x, y);
-
-	// Line 4: last sync time.
-	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), hdr_line4, col_header_gray, x, y);
-
-	return y;
+	const UIHeaderLine lines[] = {
+		{hdr_line2, col_header_gray}, // points, or the prompt to authenticate; empty without a cached login
+		{hdr_line3, hdr_pending_count > 0 ? col_header_pending : col_header_gray},
+		{hdr_line4, col_header_gray},
+	};
+	return UI_renderStatusHeader(screen, hdr_line1, lines, 3);
 }
 
 // Selectable list of the 4 main actions, drawn by the shared ListView widget

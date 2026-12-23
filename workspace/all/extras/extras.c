@@ -27,16 +27,15 @@
 #include "defines.h"
 #include "api.h"
 #include "wget_fetch.h" // latest-release API queries (settings_updater's helper)
-#include "ui_accent.h"
 #include "ui_buttonhintbar.h"
 #include "ui_confirmdialog.h"
 #include "ui_downloadprogress.h"
-#include "ui_draw.h" // UI_renderCenteredButtons (draw_result_dialog)
 #include "ui_list.h"
 #include "ui_listview.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"
+#include "ui_tabbar.h"
 #include "utils.h" // escapeSingleQuotes
 #include "xtras_compat.h"
 #include "xtras_meta.h"
@@ -267,7 +266,7 @@ static void catalog_load(void) {
 // --- list screen --------------------------------------------------------
 
 // GAMES/TOOLS tabs (D-pad LEFT/RIGHT). TAB_CATEGORY ties each tab back to AddonEntry.category,
-// TAB_LABEL is what gets drawn on the tab pill itself.
+// TAB_LABEL is what gets drawn on the tab strip (UI_renderTabBar).
 typedef enum { TAB_GAMES,
 			   TAB_TOOLS,
 			   TAB_COUNT } AddonTab;
@@ -302,66 +301,6 @@ static void build_tab_rows(AddonTab tab, TabRows* rows) {
 	for (int i = 0; i < entry_count; i++)
 		if (!strcmp(entries[i].category, TAB_CATEGORY[tab]) && entries[i].installed[0] && !entry_update_available(&entries[i]))
 			rows->indices[rows->count++] = i;
-}
-
-// Segmented-control GAMES/TOOLS switcher, drawn directly under the menu bar.
-// One rounded THEME_COLOR2 strip holds both segments, left-aligned and only as
-// wide as they are; the active segment is a smaller accent pill inset within
-// it, the inactive one plain dim text.
-//
-// Both are drawn with UI_renderRoundedRectBg rather than the bitmap pill an
-// entry row uses: the inset pill is well under a full item_h, and a stretched
-// bitmap inside a vector-drawn strip risks mismatched corner curvature.
-//
-// Returns the strip's bottom.
-static int render_tab_bar(SDL_Surface* screen, ListLayout* layout, AddonTab active_tab) {
-	// just under the page title (6 dp below its text), not at the list's own top, which leaves a wide gap at any UI
-	// scale; the list's rows then start right under it (list_anchor_top)
-	int y = UI_pageTitleBandTop() + NX_DP(6);
-	if (y > layout->list_y)
-		y = layout->list_y;
-	int strip_h = (layout->item_h * 3) / 4;
-	int inset = SCALE1(3);
-	int x = UI_listPillX(); // a pill's edge: the first tab's word sits on the side margin
-
-	// Pass 1: measure every segment's cell width up front, so the
-	// container strip (drawn before any segment) can be sized to their sum
-	// - "hugs the tabs", not full list width. UI_calcListPillWidth's own
-	// truncated-text buffer must be 256 bytes however short the label: its
-	// internal strncpy(...,255) always writes the full 255+NUL.
-	int cell_w[TAB_COUNT];
-	char cell_text[TAB_COUNT][256];
-	int total_w = 0;
-	for (int t = 0; t < (int)TAB_COUNT; t++) {
-		cell_w[t] = UI_calcListPillWidth(font.small, TAB_LABEL[t], cell_text[t], layout->max_width, 0);
-		total_w += cell_w[t];
-	}
-
-	UI_renderRoundedRectBg(screen, x, y, total_w, strip_h, THEME_COLOR2);
-
-	int cx = x;
-	for (int t = 0; t < (int)TAB_COUNT; t++) {
-		bool selected = (t == (int)active_tab);
-		if (selected) {
-			UI_renderRoundedRectBg(screen, cx + inset, y + inset,
-								   cell_w[t] - inset * 2, strip_h - inset * 2,
-								   UI_accentMapped(screen->format));
-		}
-
-		// The inactive label is COLOR_GRAY, not UI_getListTextColor(false):
-		// the ordinary list-row color reads as bright as the active one.
-		SDL_Color color = selected ? UI_getListTextColor(true) : COLOR_GRAY;
-		SDL_Surface* surf = GFX_renderText(font.small, cell_text[t], color);
-		if (surf) {
-			int tx = cx + (cell_w[t] - surf->w) / 2;
-			int ty = y + (strip_h - surf->h) / 2;
-			SDL_BlitSurface(surf, NULL, screen, &(SDL_Rect){tx, ty, 0, 0});
-			SDL_FreeSurface(surf);
-		}
-		cx += cell_w[t];
-	}
-
-	return y + strip_h;
 }
 
 // Shared-ListView row model: the widget's rows are the TabRows
@@ -460,7 +399,7 @@ static void render_extras_list(SDL_Surface* screen, AddonTab active_tab, const T
 	extras_view.ctx = &extras_ctx;
 	extras_view.list_id = TAB_LABEL[active_tab];
 	extras_view.empty_title = "Nothing here yet";
-	extras_view.list_y_override = render_tab_bar(screen, &layout, active_tab);
+	extras_view.list_y_override = UI_renderTabBar(screen, &layout, TAB_LABEL, TAB_COUNT, active_tab);
 	extras_view.list_anchor_top = true; // the rows right under the tabs (their top margin strip between)
 	// On an empty tab the centered empty-state buttons carry the hints and the
 	// bottom hint bar is dropped.
@@ -613,76 +552,9 @@ static const char* preflight(AddonEntry* e) {
 // real explanation is always its own line starting with exactly this prefix.
 #define ERROR_LINE_PREFIX "ERROR: "
 
-static int wrap_text(TTF_Font* f, const char* text, int max_width,
-					 char lines[DESC_MAX_LINES][DESC_LINE_MAX], int max_lines);
-
-#define RESULT_SUB_MAX_LINES 3
-
-// Terminal result dialog: the look of UI_renderConfirmDialog, which has no
-// single-button mode. `subtitle` is centered and word-wrapped; `detail`
-// (optional - NULL/empty to omit) is a dimmer, smaller single line below it.
-static void draw_result_dialog(const char* title, const char* subtitle, const char* detail) {
-	GFX_clear(screen);
-	GFX_clearLayers(LAYER_SCROLLTEXT);
-
-	int padding_x = SCALE1(PADDING * 4);
-	int content_w = screen->w - padding_x * 2;
-
-	char sub_lines[RESULT_SUB_MAX_LINES][DESC_LINE_MAX];
-	int sub_line_count = 0;
-	int sub_line_h = TTF_FontHeight(font.small);
-	if (subtitle && subtitle[0])
-		sub_line_count = wrap_text(font.small, subtitle, content_w, sub_lines, RESULT_SUB_MAX_LINES);
-
-	int detail_h = (detail && detail[0]) ? TTF_FontHeight(font.tiny) : 0;
-	char detail_truncated[256];
-	if (detail_h) {
-		GFX_truncateText(font.tiny, detail, detail_truncated, sizeof(detail_truncated), content_w, 0);
-		detail = detail_truncated;
-	}
-
-	int title_h = TTF_FontHeight(font.large);
-	int btn_sz = SCALE1(BUTTON_SIZE); // the centred button row (UI_renderCenteredButtons)
-
-	int total_h = title_h;
-	if (sub_line_count)
-		total_h += SCALE1(BUTTON_MARGIN) + sub_line_count * sub_line_h;
-	if (detail_h)
-		total_h += SCALE1(BUTTON_MARGIN) + detail_h;
-	total_h += SCALE1(BUTTON_MARGIN) + btn_sz;
-
-	int y = (screen->h - total_h) / 2;
-
-	SDL_Rect title_rect = {padding_x, y, content_w, title_h};
-	GFX_blitMessage(font.large, (char*)title, screen, &title_rect);
-	y += title_h;
-
-	if (sub_line_count) {
-		y += SCALE1(BUTTON_MARGIN);
-		for (int i = 0; i < sub_line_count; i++) {
-			SDL_Surface* s = GFX_renderText(font.small, sub_lines[i], COLOR_WHITE);
-			if (s) {
-				SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){(screen->w - s->w) / 2, y});
-				SDL_FreeSurface(s);
-			}
-			y += sub_line_h;
-		}
-	}
-
-	if (detail_h) {
-		y += SCALE1(BUTTON_MARGIN);
-		SDL_Surface* s = GFX_renderText(font.tiny, detail, COLOR_GRAY);
-		if (s) {
-			SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){(screen->w - s->w) / 2, y});
-			SDL_FreeSurface(s);
-		}
-		y += detail_h;
-	}
-
-	y += SCALE1(BUTTON_MARGIN);
-	UI_renderCenteredButtons(screen, y, (char*[]){"B", "OK", NULL});
-
-	GFX_flip(screen);
+// Terminal result dialog: why it ended in `subtitle`, where the log is in `detail` (NULL to omit).
+static void show_result(const char* title, const char* subtitle, const char* detail) {
+	UI_confirmModalDetail(screen, title, subtitle, detail, (char*[]){"B", "OK", NULL}, NULL, false, true);
 }
 
 // show_bar is always true: install.sh/uninstall.sh emit at least one @NN hint before this is
@@ -848,7 +720,7 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 					 !strcmp(e->category, "TOOL") ? "Tools" : "Xtra Games");
 		else
 			snprintf(subtitle, sizeof(subtitle), "Saves and ROMs kept.");
-		draw_result_dialog(ok_title, subtitle, NULL);
+		show_result(ok_title, subtitle, NULL);
 	} else {
 		char fail_title[24];
 		snprintf(fail_title, sizeof(fail_title), "%s failed", title); // "Install failed"/"Uninstall failed"
@@ -866,16 +738,8 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 			reason = "The installer stopped unexpectedly.";
 		else
 			reason = "The uninstaller stopped unexpectedly.";
-		draw_result_dialog(fail_title, reason, log_detail);
+		show_result(fail_title, reason, log_detail);
 	}
-	while (1) {
-		PAD_poll();
-		if (PAD_justPressed(BTN_B))
-			break;
-		GFX_sync();
-	}
-	PAD_poll();
-	PAD_reset(); // swallow the B before the caller's back-check
 	return code;
 }
 

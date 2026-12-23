@@ -11,12 +11,12 @@
 
 #include "defines.h"
 #include "api.h"
-#include "ui_buttonhintbar.h"
 #include "ui_confirmdialog.h"
-#include "ui_downloadprogress.h"
 #include "ui_emptystate.h"
 #include "ui_loadingoverlay.h"
 #include "ui_menubar.h"
+#include "ui_modal.h"
+#include "ui_progressmodal.h"
 #include "ui_splash.h"
 #include "ui_quitrequest.h"
 #include "ui_list.h"
@@ -860,11 +860,48 @@ static void fetchUserInfoIfOnline(void) {
 	}
 }
 
+typedef struct {
+	const char* title;
+	const char* subtitle;
+	SDL_Surface* page; // the page under the overlay (NULL if it could not be copied)
+} NoticeCtx;
+
+static void notice_render(SDL_Surface* dst, void* vctx) {
+	NoticeCtx* ctx = vctx;
+	// the overlay is translucent: from the clean page each time, or a redraw (a wake) would darken it again
+	if (ctx->page)
+		SDL_BlitSurface(ctx->page, NULL, dst, NULL);
+	UI_renderLoadingOverlay(dst, ctx->title, ctx->subtitle);
+}
+
+static int notice_handle(void* vctx) {
+	(void)vctx;
+	return UI_MODAL_CONTINUE; // held for its time: no button closes it
+}
+
+// An overlay over the page on screen for hold_ms, with the power button and sleep alive.
+static void showNotice(const char* title, const char* subtitle, uint32_t hold_ms) {
+	NoticeCtx ctx = {title, subtitle, SDL_ConvertSurface(screen, screen->format, 0)};
+	if (ctx.page)
+		SDL_SetSurfaceBlendMode(ctx.page, SDL_BLENDMODE_NONE);
+	UI_ModalOpts opts = {
+		.screen = screen,
+		.render = notice_render,
+		.handle = notice_handle,
+		.ctx = &ctx,
+		.quit_flag = &app_quit,
+		.timeout_ms = hold_ms,
+		.clear_layers = false,
+		.reset_pad = true,
+	};
+	UI_modalLoop(&opts);
+	if (ctx.page)
+		SDL_FreeSurface(ctx.page);
+}
+
 // Show the "no network" overlay for a fixed dwell.
 static void showNoNetworkOverlay(void) {
-	UI_renderLoadingOverlay(screen, "No Network", "Connect to WiFi first");
-	GFX_flip(screen);
-	SDL_Delay(1500);
+	showNotice("No Network", "Connect to WiFi first", 1500);
 }
 
 // Report how many ROMs were queued (or that nothing needed queuing).
@@ -872,13 +909,10 @@ static void reportQueued(int added) {
 	if (added > 0) {
 		char msg[64];
 		snprintf(msg, sizeof(msg), "Queued %d ROMs", added);
-		UI_renderLoadingOverlay(screen, "Queued", msg);
+		showNotice("Queued", msg, 1000);
 	} else {
-		UI_renderLoadingOverlay(screen, "Nothing to queue",
-								"All ROMs already queued or scraped");
+		showNotice("Nothing to queue", "All ROMs already queued or scraped", 1000);
 	}
-	GFX_flip(screen);
-	SDL_Delay(1000);
 }
 
 // Confirm-and-delete all downloaded artwork. Refuses while the scrape queue is
@@ -887,10 +921,7 @@ static void reportQueued(int added) {
 // and refreshes the cached system/ROM counts so the UI reflects the reset.
 static void resetArtworkFlow(void) {
 	if (queueIsBusy()) {
-		UI_renderLoadingOverlay(screen, "Scrape in progress",
-								"Wait for the queue to finish");
-		GFX_flip(screen);
-		SDL_Delay(1500);
+		showNotice("Scrape in progress", "Wait for the queue to finish", 1500);
 		return;
 	}
 
@@ -908,16 +939,14 @@ static void resetArtworkFlow(void) {
 
 	char msg[64];
 	snprintf(msg, sizeof(msg), "Deleted %d files", deleted);
-	UI_renderLoadingOverlay(screen, "Reset complete", msg);
-	GFX_flip(screen);
-	SDL_Delay(1000);
+	showNotice("Reset complete", msg, 1000);
 }
 
 // ---- Optimize images ------------------------------------------------------
 // Rewrites the downloaded screenshots, box art and 2D box art already on the card as
 // 256-colour PNGs (scraper_optimize.c; the root .media pictures are left alone)
-// on a worker thread, one file at a time, while this loop draws the progress
-// page; B asks the worker to stop after the file in hand (each file is
+// on a worker thread, one file at a time, while UI_runProgressLoop draws the
+// progress page; B asks the worker to stop after the file in hand (each file is
 // replaced by a tmp + rename, so a stop never leaves one half-written).
 
 typedef struct {
@@ -969,14 +998,19 @@ static void optimizeSystemName(const char* path, char* out, int out_size) {
 	Scraper_extractDisplayName(dirname, out, out_size);
 }
 
-static void renderOptimizeProgress(void) {
-	OptimizeJob* job = &optimize_job;
+static bool optimize_poll(void* ctx, UIProgressFrame* f) {
+	OptimizeJob* job = ctx;
+	static char status[300], detail[64]; // read after the return
+	if (job->done)
+		return true;
+	if (app_quit)
+		job->cancel = true;
+
 	int total = job->list.count;
 	int i = job->index;
 	char system[256] = "";
 	if (i >= 0 && i < total)
 		optimizeSystemName(job->list.paths[i], system, sizeof(system));
-	char status[300], detail[64];
 	if (job->cancel)
 		snprintf(status, sizeof(status), "Stopping...");
 	else if (system[0])
@@ -985,27 +1019,23 @@ static void renderOptimizeProgress(void) {
 		snprintf(status, sizeof(status), "Optimizing images");
 	snprintf(detail, sizeof(detail), "%d of %d", i + 1, total);
 
-	GFX_clear(screen);
-	UI_renderMenuBar(screen, "Artwork Manager | Optimize images");
-	UI_renderDownloadProgress(screen, &(UIDownloadProgress){
-										  .status = status,
-										  .detail = detail,
-										  .progress = total > 0 ? i * 100 / total : 0,
-										  .show_bar = true,
-									  });
-	if (!job->cancel)
-		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", NULL});
-	GFX_flip(screen);
+	f->tool = "Artwork Manager | Optimize images";
+	f->status = status;
+	f->detail = detail;
+	f->progress = total > 0 ? i * 100 / total : 0;
+	f->cancellable = !job->cancel;
+	return false;
+}
+
+static void optimize_cancel(void* ctx) {
+	((OptimizeJob*)ctx)->cancel = true;
 }
 
 // Confirm, then convert every art PNG under Roms. Refuses while the scrape
 // queue is working (the scraper thread writes art into the same folders).
 static void optimizeImagesFlow(void) {
 	if (queueIsBusy()) {
-		UI_renderLoadingOverlay(screen, "Scrape in progress",
-								"Wait for the queue to finish");
-		GFX_flip(screen);
-		SDL_Delay(1500);
+		showNotice("Scrape in progress", "Wait for the queue to finish", 1500);
 		return;
 	}
 
@@ -1021,45 +1051,28 @@ static void optimizeImagesFlow(void) {
 	OptimizeJob* job = &optimize_job;
 	memset(job, 0, sizeof(*job));
 	if (!Optimize_collect(ROMS_PATH, &job->list)) {
-		UI_renderLoadingOverlay(screen, "Optimize images", "Out of memory");
-		GFX_flip(screen);
-		SDL_Delay(1500);
+		showNotice("Optimize images", "Out of memory", 1500);
 		return;
 	}
 	if (job->list.count == 0) {
-		UI_renderLoadingOverlay(screen, "Nothing to optimize", "No art files found");
-		GFX_flip(screen);
-		SDL_Delay(1500);
+		showNotice("Nothing to optimize", "No art files found", 1500);
 		return;
 	}
 
 	pthread_t thread;
 	if (pthread_create(&thread, NULL, optimize_thread_func, job) != 0) {
 		Optimize_freeList(&job->list);
-		UI_renderLoadingOverlay(screen, "Optimize images", "Could not start");
-		GFX_flip(screen);
-		SDL_Delay(1500);
+		showNotice("Optimize images", "Could not start", 1500);
 		return;
 	}
 
 	// a long job: don't let the device doze off while it runs
 	PWR_disableAutosleep();
-	bool dirty = true;
-	IndicatorType show_setting = INDICATOR_NONE;
-	while (!job->done) {
-		GFX_startFrame();
-		PAD_poll();
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-		if (PAD_justPressed(BTN_B) || app_quit)
-			job->cancel = true;
-		renderOptimizeProgress();
-	}
+	UI_runProgressLoop(screen, optimize_poll, optimize_cancel, job, NULL);
 	pthread_join(thread, NULL);
 	PWR_enableAutosleep();
 	bool cancelled = job->cancel;
 	Optimize_freeList(&job->list);
-	PAD_poll();
-	PAD_reset();
 	if (app_quit)
 		return;
 
@@ -1285,24 +1298,19 @@ static void am_sgdb_key_set(const char* text) {
 		GFX_flip(screen);
 		SgdbKeyResult r = ScraperSources_checkSgdbKey(clean);
 		if (r == SGDB_KEY_BAD) {
-			UI_renderLoadingOverlay(screen, "Invalid key", "SteamGridDB refused this API key");
-			GFX_flip(screen);
-			SDL_Delay(1500);
+			showNotice("Invalid key", "SteamGridDB refused this API key", 1500);
 			return;
 		}
 		snprintf(creds.sgdb_key, sizeof(creds.sgdb_key), "%s", clean);
 		saveCredentials();
-		UI_renderLoadingOverlay(screen, "SteamGridDB",
-								r == SGDB_KEY_OK ? "API key verified and saved"
-												 : "API key saved (could not verify now)");
-		GFX_flip(screen);
-		SDL_Delay(1000);
+		showNotice("SteamGridDB",
+				   r == SGDB_KEY_OK ? "API key verified and saved"
+									: "API key saved (could not verify now)",
+				   1000);
 	} else {
 		snprintf(creds.sgdb_key, sizeof(creds.sgdb_key), "%s", clean);
 		saveCredentials();
-		UI_renderLoadingOverlay(screen, "SteamGridDB", "API key saved");
-		GFX_flip(screen);
-		SDL_Delay(800);
+		showNotice("SteamGridDB", "API key saved", 800);
 	}
 	am_sync_rows();
 }
@@ -1539,9 +1547,7 @@ int main(int argc, char* argv[]) {
 				if (!sys->supported) {
 					char msg[128];
 					snprintf(msg, sizeof(msg), "No artwork source maps the (%s) tag", sys->tag);
-					UI_renderLoadingOverlay(screen, "Unsupported system", msg);
-					GFX_flip(screen);
-					SDL_Delay(1500);
+					showNotice("Unsupported system", msg, 1500);
 					dirty = true;
 					break;
 				}
@@ -1596,15 +1602,9 @@ int main(int argc, char* argv[]) {
 				ROMEntry* rom = &roms[act.index];
 				// a finished or failed item is queued again
 				if (queueAddROM(rom, &systems[systems_view.selected], true)) {
-					UI_renderLoadingOverlay(screen, "Queued",
-											rom->filename);
-					GFX_flip(screen);
-					SDL_Delay(500);
+					showNotice("Queued", rom->filename, 500);
 				} else if (isROMQueued(rom->path)) {
-					UI_renderLoadingOverlay(screen, "Already queued",
-											"ROM is already in the queue");
-					GFX_flip(screen);
-					SDL_Delay(800);
+					showNotice("Already queued", "ROM is already in the queue", 800);
 				}
 				dirty = true;
 				break;

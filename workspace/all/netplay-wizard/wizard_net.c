@@ -60,8 +60,11 @@
 #include "defines.h"
 #include "network_common.h"
 #include "ui_buttonhintbar.h"
+#include "ui_confirmdialog.h"
 #include "ui_listview.h"
 #include "ui_message.h"
+#include "ui_notice.h"
+#include "ui_waiting.h"
 #include "utils.h"
 #include "wifi_direct.h"
 #include "wiz_modes.h"
@@ -111,10 +114,7 @@ static const NET_TCPConfig WIZ_NET_TCP_CONFIG = {
 // Screens
 //////////////////////////////////
 
-// wiz_net_status/wiz_net_error are deliberate twins of wizard_wifi.c's
-// wiz_status/wiz_error: same frames, same dismissal, file-local to each stage
-// of the wizard. Shared UI belongs in ../common/ui, which has no owner for
-// "full-screen wizard message" yet; keep the two in step until it does.
+// Same frame as wizard_wifi.c's wiz_status; file-local to each stage of the wizard.
 static void wiz_net_status(const char* message) {
 	GFX_clear(wiz_screen);
 	UI_renderCenteredMessage(wiz_screen, message);
@@ -125,19 +125,7 @@ static void wiz_net_status(const char* message) {
 // at it — every caller either returns -1 (the wizard exits and the game starts)
 // or drops back to the host list.
 static void wiz_net_error(const char* message) {
-	GFX_clear(wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"A", "OKAY", NULL});
-	GFX_flip(wiz_screen);
-
-	uint32_t start = SDL_GetTicks();
-	while (SDL_GetTicks() - start < WIZ_NET_ERROR_TIMEOUT_MS) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || app_quit)
-			break;
-		GFX_sync();
-	}
+	UI_noticeModal(wiz_screen, "Netplay", message, (char*[]){"A", "OKAY", NULL}, WIZ_NET_ERROR_TIMEOUT_MS, &app_quit);
 }
 
 // Defined with the other wait loops below; the notice screen borrows it rather
@@ -152,39 +140,14 @@ static void wiz_net_notice(const char* message) {
 	wiz_wait_ms(WIZ_NET_NOTICE_MS, false, message);
 }
 
-// GFX_blitText centres inside dst_rect, so a full-width rect at y is a centred
-// line at y.
-static void wiz_net_blit(TTF_Font* f, const char* text, int y) {
-	GFX_blitText(f, text, 0, COLOR_WHITE, wiz_screen,
-				 &(SDL_Rect){0, y, wiz_screen->w, SCALE1(FONT_LARGE)});
-}
-
 // The host's waiting screen: what the other player needs to type or know
 // (hotspot code / local IP) above the instruction and the status line.
-static void wiz_net_render_waiting(const char* big, const char* instruction, const char* status) {
-	int center_y = wiz_screen->h / 2;
-
-	GFX_clear(wiz_screen);
-	wiz_net_blit(font.large, big, center_y - SCALE1(FONT_LARGE + PADDING));
-	wiz_net_blit(font.medium, instruction, center_y + SCALE1(5));
-	wiz_net_blit(font.small, status, center_y + SCALE1(28));
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"B", "CANCEL", NULL});
-	GFX_flip(wiz_screen);
-}
-
-// The lobby variant of the waiting screen. Same three tiers, but the hint bar
-// also offers A=START — the multi-join host (max_players > 2) starts the session
-// on its own A press once at least one joiner is in. Kept a separate function so
-// wiz_net_render_waiting's other callers (and the 2-player flow) keep the plain
-// B-only hint unchanged.
-static void wiz_net_render_lobby(const char* big, const char* instruction, const char* status) {
-	int center_y = wiz_screen->h / 2;
-
-	GFX_clear(wiz_screen);
-	wiz_net_blit(font.large, big, center_y - SCALE1(FONT_LARGE + PADDING));
-	wiz_net_blit(font.medium, instruction, center_y + SCALE1(5));
-	wiz_net_blit(font.small, status, center_y + SCALE1(28));
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"B", "CANCEL", "A", "START", NULL});
+// can_start adds A=START, for the multi-join host (max_players > 2): it starts
+// the session on its own A press once at least one joiner is in.
+static void wiz_net_render_waiting(const char* big, const char* instruction, const char* status, bool can_start) {
+	static char* wait_hints[] = {"B", "CANCEL", NULL};
+	static char* start_hints[] = {"B", "CANCEL", "A", "START", NULL};
+	UI_renderWaitingScreen(wiz_screen, NULL, big, instruction, status, can_start ? start_hints : wait_hints);
 	GFX_flip(wiz_screen);
 }
 
@@ -229,26 +192,13 @@ static int wiz_client_confirm_other_game(const char* host_game, const char* own_
 
 	wiz_net_short_title(host_game, host_short, sizeof(host_short));
 	wiz_net_short_title(own_game, own_short, sizeof(own_short));
-	snprintf(message, sizeof(message),
-			 "The host is running\n%s\n\nYou are running\n%s\n\nJoin anyway?",
-			 host_short, own_short);
+	snprintf(message, sizeof(message), "The host is running\n%s\n\nYou are running\n%s", host_short, own_short);
 
-	GFX_clear(wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"B", "BACK", "A", "JOIN", NULL});
-	GFX_flip(wiz_screen);
-
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		if (app_quit)
-			return -2;
-		if (PAD_justPressed(BTN_A))
-			return 1;
-		if (PAD_justPressed(BTN_B))
-			return 0;
-		GFX_sync();
-	}
+	bool join = UI_confirmModalHints(wiz_screen, "Join anyway?", message, (char*[]){"B", "BACK", "A", "JOIN", NULL},
+									 &app_quit, true, true);
+	if (app_quit)
+		return -2;
+	return join ? 1 : 0;
 }
 
 // Host list, same shape as wizard_wifi.c's pickers: the ListView owns scroll
@@ -262,7 +212,8 @@ static void wiz_net_pick_get_row(void* ctx, int i, bool selected, ListViewRow* o
 	(void)selected;
 }
 
-static void wiz_net_render_list(const char** labels, int count) {
+// With no hosts yet (count 0) the page shows empty_title and B BACK instead.
+static void wiz_net_render_list(const char** labels, int count, const char* empty_title) {
 	GFX_clear(wiz_screen);
 	ListView* v = &net_pick_view;
 	v->title = "Netplay | Select Host";
@@ -271,26 +222,9 @@ static void wiz_net_render_list(const char** labels, int count) {
 	v->get_row = wiz_net_pick_get_row;
 	v->ctx = (void*)labels;
 	v->list_id = (const void*)labels;
+	v->empty_title = empty_title;
 	v->hint_pairs = (char*[]){"B", "BACK", "A", "SELECT", NULL};
 	UI_listViewRender(v, wiz_screen);
-	GFX_flip(wiz_screen);
-}
-
-// empty_title stays NULL — the widget draws no empty-state visual and the
-// centered message below is the copy.
-static void wiz_net_render_empty(const char* message) {
-	GFX_clear(wiz_screen);
-	ListView* v = &net_pick_view;
-	v->title = "Netplay | Select Host";
-	v->font = font.large;
-	v->count = 0;
-	v->get_row = wiz_net_pick_get_row;
-	v->ctx = NULL;
-	v->list_id = NULL;
-	v->empty_title = NULL;
-	v->hint_pairs = (char*[]){"B", "BACK", NULL};
-	UI_listViewRender(v, wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
 	GFX_flip(wiz_screen);
 }
 
@@ -864,10 +798,7 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 
 			// The A=START affordance is a multi-join concept: only the >2 lobby
 			// shows it. The 2-player screen keeps the plain B-only hint.
-			if (max_players > 2 && njoin >= 1)
-				wiz_net_render_lobby(big, instruction, status);
-			else
-				wiz_net_render_waiting(big, instruction, status);
+			wiz_net_render_waiting(big, instruction, status, max_players > 2 && njoin >= 1);
 			dirty = false;
 		} else {
 			GFX_sync();
@@ -1051,10 +982,7 @@ static int wiz_client_pick_host(const WizArgs* a, char* ip_out, size_t ip_size, 
 		PWR_update(&dirty, NULL, NULL, NULL);
 
 		if (dirty) {
-			if (match_count > 0)
-				wiz_net_render_list(labels, match_count);
-			else
-				wiz_net_render_empty("Searching for hosts...");
+			wiz_net_render_list(labels, match_count, "Searching for hosts...");
 			dirty = false;
 		} else {
 			UI_listViewTickIdle(&net_pick_view);

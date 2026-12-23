@@ -6,12 +6,12 @@
 #include "ui_emptystate.h"
 #include "ui_menubar.h"
 #include "ui_music.h"
-#include "ui_icons.h"
+#include "mp_icons.h"
 #include "ui_utils.h"
 #include "utils.h"
 #include "ui_list.h"
 #include "ui_listview.h"
-#include "ui_album_art.h"
+#include "ui_nowplaying.h"
 #include "spectrum.h"
 #include "music_client.h"
 #include "album_art.h"
@@ -138,7 +138,7 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 	// Render album art as triangular background (if available)
 	SDL_Surface* album_art = album_art_get();
 	if (album_art && album_art->w > 0 && album_art->h > 0) {
-		render_album_art_background(screen, album_art);
+		UI_renderArtworkBackdrop(screen, album_art);
 	}
 
 	int hw = screen->w;
@@ -153,22 +153,9 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 
 	// Format badge "FLAC" with border (smaller, gray) - render first on the left
 	const char* fmt_name = get_format_name(format);
-	SDL_Surface* fmt_surf = GFX_renderText(font.tiny, fmt_name, COLOR_GRAY);
-	int badge_h = fmt_surf ? fmt_surf->h + SCALE1(4) : SCALE1(16);
+	int badge_h = 0;
 	int badge_x = edge;
-	int badge_w = 0;
-
-	// Draw format badge on the left
-	if (fmt_surf) {
-		badge_w = fmt_surf->w + SCALE1(10);
-		// Draw border (gray)
-		SDL_Rect border = {badge_x, top_y, badge_w, badge_h};
-		SDL_FillRect(screen, &border, RGB_GRAY);
-		SDL_Rect inner = {badge_x + 1, top_y + 1, badge_w - 2, badge_h - 2};
-		SDL_FillRect(screen, &inner, RGB_BLACK);
-		SDL_BlitSurface(fmt_surf, NULL, screen, &(SDL_Rect){badge_x + SCALE1(5), top_y + SCALE1(2)});
-		SDL_FreeSurface(fmt_surf);
-	}
+	int badge_w = UI_renderMediaBadge(screen, fmt_name, badge_x, top_y, 0, &badge_h);
 
 	// Sample-rate badge next to the format badge: "96kHz" when the device
 	// plays the file natively, "44.1→48kHz" when resampling to the sink rate
@@ -184,19 +171,9 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 				format_khz(out_rate, out_str, sizeof(out_str));
 				snprintf(rate_str, sizeof(rate_str), "%s→%skHz", src_str, out_str);
 			}
-			SDL_Surface* rate_surf = GFX_renderText(font.tiny, rate_str, COLOR_GRAY);
-			if (rate_surf) {
-				int rate_x = badge_x + badge_w + SCALE1(4);
-				int rate_w = rate_surf->w + SCALE1(10);
-				SDL_Rect rate_border = {rate_x, top_y, rate_w, badge_h};
-				SDL_FillRect(screen, &rate_border, RGB_GRAY);
-				SDL_Rect rate_inner = {rate_x + 1, top_y + 1, rate_w - 2, badge_h - 2};
-				SDL_FillRect(screen, &rate_inner, RGB_BLACK);
-				SDL_BlitSurface(rate_surf, NULL, screen,
-								&(SDL_Rect){rate_x + SCALE1(5), top_y + (badge_h - rate_surf->h) / 2});
-				SDL_FreeSurface(rate_surf);
+			int rate_w = UI_renderMediaBadge(screen, rate_str, badge_x + badge_w + SCALE1(4), top_y, badge_h, NULL);
+			if (rate_w > 0)
 				badge_w += SCALE1(4) + rate_w; // track counter shifts right with us
-			}
 		}
 	}
 
@@ -206,13 +183,7 @@ void render_playing(SDL_Surface* screen, IndicatorType show_setting, BrowserCont
 	int total_tracks = (playlist_total > 0) ? playlist_total : Browser_countAudioFiles(browser);
 	char track_str[32];
 	snprintf(track_str, sizeof(track_str), "%02d - %02d", track_num, total_tracks);
-	SDL_Surface* track_surf = GFX_renderText(font.tiny, track_str, COLOR_GRAY);
-	if (track_surf) {
-		int track_x = badge_x + badge_w + SCALE1(8);
-		int track_y = top_y + (badge_h - track_surf->h) / 2;
-		SDL_BlitSurface(track_surf, NULL, screen, &(SDL_Rect){track_x, track_y});
-		SDL_FreeSurface(track_surf);
-	}
+	UI_renderMediaCounter(screen, track_str, badge_x + badge_w + SCALE1(8), top_y, badge_h);
 
 	// Hardware status (clock, battery) on right
 	GFX_blitHardwareGroup(screen, show_setting);
@@ -440,12 +411,7 @@ void PlayTime_renderGPU(void) {
 			SDL_BlitSurface(dur_surf, NULL, combined, &(SDL_Rect){pos_surf->w + SCALE1(6), dur_y, 0, 0});
 		}
 
-		// Clear previous and draw new
-		PLAT_clearLayers(LAYER_PLAYTIME);
-		PLAT_drawOnLayer(combined, playtime_x, playtime_y, total_w, total_h, 1.0f, false, LAYER_PLAYTIME);
-		SDL_FreeSurface(combined);
-
-		PLAT_GPU_Flip();
+		UI_presentMediaLayer(combined, playtime_x, playtime_y, LAYER_PLAYTIME);
 	}
 
 	SDL_FreeSurface(pos_surf);
@@ -627,11 +593,7 @@ void Lyrics_renderGPU(void) {
 			SDL_BlitSurface(next_surf, NULL, combined, &(SDL_Rect){0, y_offset, 0, 0});
 		}
 
-		PLAT_clearLayers(LAYER_LYRICS);
-		PLAT_drawOnLayer(combined, lyrics_gpu_x, lyrics_gpu_y, lyrics_gpu_max_w, total_h, 1.0f, false, LAYER_LYRICS);
-		SDL_FreeSurface(combined);
-
-		PLAT_GPU_Flip();
+		UI_presentMediaLayer(combined, lyrics_gpu_x, lyrics_gpu_y, LAYER_LYRICS);
 	}
 
 	if (cur_surf)

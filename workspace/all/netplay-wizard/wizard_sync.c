@@ -62,10 +62,8 @@
 #include "api.h"
 #include "utils.h"
 #include "defines.h"
-#include "ui_buttonhintbar.h"
-#include "ui_font.h"
-#include "ui_list.h"
-#include "ui_message.h"
+#include "ui_notice.h"
+#include "ui_progressmodal.h"
 #include "wizard.h"
 #include "wiz_sync_util.h"
 #include "sync_rsyncd.h"
@@ -134,19 +132,7 @@ extern char** environ;
 // a hang. This one names what broke; the caller's names what it means for the
 // game.
 static void wiz_sync_error(const char* message) {
-	GFX_clear(wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"A", "OKAY", NULL});
-	GFX_flip(wiz_screen);
-
-	uint32_t start = SDL_GetTicks();
-	while (SDL_GetTicks() - start < WIZ_SYNC_ERROR_TIMEOUT_MS) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || app_quit)
-			break;
-		GFX_sync();
-	}
+	UI_noticeModal(wiz_screen, "Netplay", message, (char*[]){"A", "OKAY", NULL}, WIZ_SYNC_ERROR_TIMEOUT_MS, &app_quit);
 }
 
 // Caption counts files, bar counts bytes of the file in flight. Drawn straight
@@ -155,40 +141,8 @@ static void wiz_sync_error(const char* message) {
 // the host spends inside wiz_wait_line() with B disabled.
 static void wiz_sync_render_progress(int index, int count, int percent) {
 	char message[64];
-	int bar_w = wiz_screen->w - SCALE1(PADDING * 8);
-	int bar_h = SCALE1(12);
-	int bar_x = SCALE1(PADDING * 4);
-	int fill_w;
-	// a progress page (LIST-LAYOUT §10.6): the status line at the secondary size, bold for the semi-bold
-	// weight, then the bar 1.0 x the status size under it; the pair is centred on the screen (no title or hints)
-	int status_px = UI_textRolePx(UI_TEXT_SECONDARY);
-	TTF_Font* status_font = UI_textRole(UI_TEXT_SECONDARY, true);
-	if (!status_font)
-		status_font = font.medium; // never drop the status line
-	int status_h = TTF_FontHeight(status_font);
-	int status_y = (wiz_screen->h - (status_h + status_px + bar_h)) / 2;
-	int bar_y = status_y + status_h + status_px;
-
-	if (percent < 0)
-		percent = 0;
-	if (percent > 100)
-		percent = 100;
-	fill_w = (bar_w * percent) / 100;
-
 	snprintf(message, sizeof(message), "Copying saves... (%d/%d)", index + 1, count);
-
-	GFX_clear(wiz_screen);
-	// GFX_blitText centres inside dst_rect, so a full-width rect is a centred
-	// line (wizard_net.c's wiz_net_blit() does the same).
-	GFX_blitText(status_font, message, 0, COLOR_WHITE, wiz_screen,
-				 &(SDL_Rect){0, status_y, wiz_screen->w, status_h});
-
-	UI_renderRoundedRectBg(wiz_screen, bar_x, bar_y, bar_w, bar_h, RGB_DARK_GRAY);
-	// UI_fillRoundedRect clamps its radius to w/2, so a fill narrower than the
-	// corner radius still draws; no minimum width needed.
-	if (fill_w > 0)
-		UI_renderRoundedRectBg(wiz_screen, bar_x, bar_y, fill_w, bar_h, THEME_COLOR1);
-
+	UI_renderProgressFrame(wiz_screen, &(UIProgressFrame){.status = message, .progress = percent < 0 ? 0 : percent});
 	GFX_flip(wiz_screen);
 }
 

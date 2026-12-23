@@ -499,13 +499,7 @@ void GameSwitcher_render(int lastScreen, SDL_Surface* blackBG, int gsanimdir, in
 		if (Recents_count() > 0) {
 			UI_renderEmptyState(screen, "No Resumable Games", "Suspend a game to see it here", NULL);
 		} else {
-			// nothing played yet: centred grey text, B BACK only
-			SDL_Surface* text = font.large ? GFX_getCachedText(font.large, "Nothing played yet", COLOR_GRAY) : NULL;
-			if (text)
-				SDL_BlitSurface(text, NULL, screen,
-								&(SDL_Rect){(screen->w - text->w) / 2, (screen->h - text->h) / 2});
-			if (CFG_getButtonHints())
-				UI_renderButtonHintBarEx(screen, (char*[]){"B", "BACK", NULL}, GS_SCRIM_ALPHA);
+			UI_renderEmptyState(screen, "Nothing played yet", NULL, NULL);
 		}
 		GFX_flipHidden();
 		return;

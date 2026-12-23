@@ -2,6 +2,7 @@
 #define MUSIC_UI_PODCAST_H
 
 #include "../common/sdl.h"
+#include "ui_listview.h"
 #include <stdbool.h>
 
 typedef int MusicIndicatorType;
@@ -18,8 +19,10 @@ void Podcast_clearThumbnailCache(void);
 // True once after the playing page's artwork finished downloading: redraw to show it
 bool UIPodcast_artworkLanded(void);
 bool Podcast_loadPendingThumbnails(void);
+// The Manage Podcasts menu: ui_podcast.c renders it, module_podcast.c drives its input
+ListView* PodcastManage_view(void);
 void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
-						   int menu_selected, int subscription_count,
+						   int subscription_count,
 						   const char* toast_message, uint32_t toast_time);
 void render_podcast_top_shows(SDL_Surface* screen, MusicIndicatorType show_setting,
 							  int selected, int* scroll,
@@ -35,7 +38,6 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 								   const char* toast_message, uint32_t toast_time);
 void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting,
 							int feed_index, int episode_index);
-void render_podcast_loading(SDL_Surface* screen, const char* message);
 bool Podcast_isTitleScrolling(void);
 bool Podcast_titleScrollNeedsRender(void);
 void Podcast_animateTitleScroll(void);

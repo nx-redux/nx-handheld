@@ -2,7 +2,6 @@
 #include <string.h>
 
 #include "ui_list.h"
-#include "ui_list_layout.h"
 #include "api.h"
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
@@ -16,12 +15,16 @@
 // module_iptv drives input through the accessors below).
 static ListView iptv_user_channels_view;
 static ListView iptv_curated_countries_view;
+static ListView iptv_curated_channels_view;
 
 ListView* IPTVUserChannels_view(void) {
 	return &iptv_user_channels_view;
 }
 ListView* IPTVCuratedCountries_view(void) {
 	return &iptv_curated_countries_view;
+}
+ListView* IPTVCuratedChannels_view(void) {
+	return &iptv_curated_channels_view;
 }
 
 static void iptv_user_get_row(void* ctx, int i, bool selected,
@@ -38,6 +41,30 @@ static void iptv_countries_get_row(void* ctx, int i, bool selected,
 	const CuratedTVCountry* countries = ctx;
 	out->label = countries[i].name;
 	(void)selected;
+}
+
+// The curated-channels list's rows, in display order.
+static struct {
+	const CuratedTVChannel* channels;
+	const int* sorted_indices;
+} iptv_channel_rows;
+
+static void iptv_channels_get_row(void* ctx, int i, bool selected,
+								  ListViewRow* out) {
+	(void)ctx;
+	(void)selected;
+	const CuratedTVChannel* channel = &iptv_channel_rows.channels[iptv_channel_rows.sorted_indices[i]];
+	out->label = channel->name;
+	out->annotation = channel->category;
+	out->badge = IPTV_userChannelExists(channel->url) ? "[+]" : NULL; // already saved
+}
+
+void IPTVCuratedChannels_setRows(const CuratedTVChannel* channels, const int* sorted_indices, int count) {
+	iptv_channel_rows.channels = channels;
+	iptv_channel_rows.sorted_indices = sorted_indices;
+	// wired here, not at render: input asks for rows before the first draw
+	iptv_curated_channels_view.get_row = iptv_channels_get_row;
+	UI_listViewReset(&iptv_curated_channels_view, count, sorted_indices);
 }
 
 // Render user's channel list (main screen). The widget absorbs the empty
@@ -104,13 +131,9 @@ void render_iptv_curated_countries(SDL_Surface* screen, IndicatorType show_setti
 // Render curated channels for a country
 void render_iptv_curated_channels(SDL_Surface* screen, IndicatorType show_setting,
 								  const char* country_code,
-								  int selected, int* scroll_offset,
-								  const int* sorted_indices, int sorted_count,
 								  const char* toast_message, uint32_t toast_time) {
+	(void)show_setting;
 	GFX_clear(screen);
-
-	int hw = screen->w;
-	char truncated[256];
 
 	// Get country name for title
 	const char* country_name = "Channels";
@@ -125,84 +148,20 @@ void render_iptv_curated_channels(SDL_Surface* screen, IndicatorType show_settin
 
 	UI_renderMenuBarPage(screen, "Media Player", country_name);
 
-	int channel_count = 0;
-	const CuratedTVChannel* channels = IPTV_curated_get_channels(country_code, &channel_count);
-
-	ListLayout layout = UI_calcListLayout(screen);
-	// in view, a row clear of the scroll fades
-	*scroll_offset = UI_scrollKeepClear(selected, *scroll_offset, layout.items_per_page, sorted_count);
-
-	// Determine if the currently selected channel is already added
+	ListView* v = &iptv_curated_channels_view;
 	bool selected_exists = false;
-	if (sorted_count > 0 && selected < sorted_count) {
-		int sel_actual = sorted_indices[selected];
-		if (sel_actual < channel_count) {
-			selected_exists = IPTV_userChannelExists(channels[sel_actual].url);
-		}
+	if (v->selected >= 0 && v->selected < v->count) {
+		int idx = iptv_channel_rows.sorted_indices[v->selected];
+		selected_exists = IPTV_userChannelExists(iptv_channel_rows.channels[idx].url);
 	}
 
-	for (int i = 0; i < layout.items_per_page && *scroll_offset + i < sorted_count; i++) {
-		int idx = *scroll_offset + i;
-		int actual_idx = sorted_indices[idx];
-		const CuratedTVChannel* channel = &channels[actual_idx];
-		bool is_selected = (idx == selected);
-		bool added = IPTV_userChannelExists(channel->url);
+	v->title = NULL; // menu bar drawn above (caller-owned chrome)
+	v->font = font.medium;
+	// the names stop short of the right edge, where each row's category is
+	v->max_width_override = UI_calcListLayout(screen).max_width - SCALE1(60);
+	v->hint_pairs = (char*[]){"B", "BACK", "A", selected_exists ? "REMOVE" : "ADD", NULL};
+	UI_listViewRender(v, screen);
 
-		int y = layout.list_y + i * layout.item_h;
-
-		// Calculate prefix width for added indicator
-		int prefix_width = 0;
-		if (added) {
-			int pw, ph;
-			GFX_measureText(font.small, "[+]", &pw, &ph);
-			prefix_width = pw + SCALE1(6);
-		}
-
-		// Render pill background and get text position
-		int name_max_width = layout.max_width - prefix_width - SCALE1(60);
-		int text_width = GFX_truncateText(font.medium, channel->name, truncated, sizeof(truncated), name_max_width, SCALE1(BUTTON_PADDING * 2));
-		int pill_width = MIN(layout.max_width, prefix_width + text_width + SCALE1(BUTTON_PADDING));
-
-		SDL_Rect pill_rect = {UI_listPillX(), y, pill_width, layout.item_h};
-		UI_drawListItemBg(screen, &pill_rect, is_selected);
-
-		int text_x = UI_listTextX();
-		int text_y = y + (layout.item_h - TTF_FontHeight(font.medium)) / 2;
-
-		// Added indicator prefix
-		if (added) {
-			SDL_Color prefix_color = UI_getListTextColor(is_selected);
-			SDL_Surface* prefix_text = GFX_renderText(font.small, "[+]", prefix_color);
-			if (prefix_text) {
-				SDL_BlitSurface(prefix_text, NULL, screen, &(SDL_Rect){text_x, y + (layout.item_h - prefix_text->h) / 2});
-				SDL_FreeSurface(prefix_text);
-			}
-		}
-
-		// Channel name
-		UI_renderListItemText(screen, NULL, channel->name, font.medium,
-							  text_x + prefix_width, text_y, name_max_width, is_selected);
-
-		// Category on right
-		if (channel->category[0]) {
-			SDL_Color cat_color = is_selected ? COLOR_GRAY : COLOR_DARK_TEXT;
-			SDL_Surface* cat_text = GFX_renderText(font.tiny, channel->category, cat_color);
-			if (cat_text) {
-				SDL_BlitSurface(cat_text, NULL, screen, &(SDL_Rect){hw - UI_listTextX() - cat_text->w, y + (layout.item_h - cat_text->h) / 2});
-				SDL_FreeSurface(cat_text);
-			}
-		}
-	}
-
-	UI_renderScrollIndicatorsAt(screen, &layout, *scroll_offset, layout.items_per_page, sorted_count);
-
-	// Toast notification
+	// Load / add / remove feedback set by module_iptv.
 	UI_renderToast(screen, toast_message, toast_time);
-
-	// Button hints - dynamic based on whether selected channel is already added
-	if (selected_exists) {
-		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "REMOVE", NULL});
-	} else {
-		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "ADD", NULL});
-	}
 }

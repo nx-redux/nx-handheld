@@ -10,7 +10,7 @@
 #include "ui_list_layout.h"
 #include "ui_listview.h"
 #include "ui_toast.h"
-#include "ui_album_art.h"
+#include "ui_nowplaying.h"
 #include "album_art.h"
 #include "radio.h"
 #include "music_client.h"
@@ -30,12 +30,16 @@ static const RadioMetadata* service_radio_metadata(void) {
 	return &metadata;
 }
 static ListView radio_countries_view;
+static ListView radio_add_stations_view;
 
 ListView* RadioList_view(void) {
 	return &radio_list_view;
 }
 ListView* RadioCountries_view(void) {
 	return &radio_countries_view;
+}
+ListView* RadioAddStations_view(void) {
+	return &radio_add_stations_view;
 }
 
 static void radio_list_get_row(void* ctx, int i, bool selected,
@@ -52,6 +56,32 @@ static void radio_countries_get_row(void* ctx, int i, bool selected,
 	const CuratedCountry* countries = ctx;
 	out->label = countries[i].name;
 	out->annotation = NULL; // country name only (station counts vary from playable)
+	(void)selected;
+}
+
+// One country's stations in name order (sorted: indices into stations)
+typedef struct {
+	const CuratedStation* stations;
+	int station_count;
+	const int* sorted;
+} AddStationsCtx;
+
+static void radio_add_stations_get_row(void* ctx, int i, bool selected,
+									   ListViewRow* out) {
+	const AddStationsCtx* c = ctx;
+	if (!c || c->sorted[i] >= c->station_count)
+		return;
+	const CuratedStation* station = &c->stations[c->sorted[i]];
+	// "[+]" marks a station already in the user's list
+	static char label[RADIO_MAX_NAME + 8];
+	if (Radio_stationExists(station->url)) {
+		snprintf(label, sizeof(label), "[+] %s", station->name);
+		out->label = label;
+	} else {
+		out->label = station->name;
+	}
+	if (station->genre[0])
+		out->annotation = station->genre;
 	(void)selected;
 }
 
@@ -129,7 +159,7 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 	if (!album_art_is_fetching()) {
 		SDL_Surface* album_art = album_art_get();
 		if (album_art && album_art->w > 0 && album_art->h > 0) {
-			render_album_art_background(screen, album_art);
+			UI_renderArtworkBackdrop(screen, album_art);
 		}
 	}
 
@@ -148,22 +178,9 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 	int edge = UI_listTextX(); // the side margin: where the text starts and ends, both sides
 
 	// "RADIO" badge with border (like format badge in local player)
-	const char* badge_text = "RADIO";
-	SDL_Surface* badge_surf = GFX_renderText(font.tiny, badge_text, COLOR_GRAY);
-	int badge_h = badge_surf ? badge_surf->h + SCALE1(4) : SCALE1(16);
+	int badge_h = 0;
 	int badge_x = edge;
-	int badge_w = 0;
-
-	if (badge_surf) {
-		badge_w = badge_surf->w + SCALE1(10);
-		// Draw border (gray)
-		SDL_Rect border = {badge_x, top_y, badge_w, badge_h};
-		SDL_FillRect(screen, &border, RGB_GRAY);
-		SDL_Rect inner = {badge_x + 1, top_y + 1, badge_w - 2, badge_h - 2};
-		SDL_FillRect(screen, &inner, RGB_BLACK);
-		SDL_BlitSurface(badge_surf, NULL, screen, &(SDL_Rect){badge_x + SCALE1(5), top_y + SCALE1(2)});
-		SDL_FreeSurface(badge_surf);
-	}
+	int badge_w = UI_renderMediaBadge(screen, "RADIO", badge_x, top_y, 0, &badge_h);
 
 	// Station counter "01 - 12" (like track counter in local player)
 	char station_str[32];
@@ -171,13 +188,7 @@ void render_radio_playing(SDL_Surface* screen, IndicatorType show_setting, int r
 		snprintf(station_str, sizeof(station_str), "%02d - %02d", radio_selected + 1, station_count);
 	else
 		snprintf(station_str, sizeof(station_str), "-- - %02d", station_count);
-	SDL_Surface* station_surf = GFX_renderText(font.tiny, station_str, COLOR_GRAY);
-	if (station_surf) {
-		int station_x = badge_x + badge_w + SCALE1(8);
-		int station_y = top_y + (badge_h - station_surf->h) / 2;
-		SDL_BlitSurface(station_surf, NULL, screen, &(SDL_Rect){station_x, station_y});
-		SDL_FreeSurface(station_surf);
-	}
+	UI_renderMediaCounter(screen, station_str, badge_x + badge_w + SCALE1(8), top_y, badge_h);
 
 	// Hardware status (clock, battery) on right
 	GFX_blitHardwareGroup(screen, show_setting);
@@ -361,13 +372,10 @@ void render_radio_add(SDL_Surface* screen, IndicatorType show_setting,
 // Render add stations - station selection screen
 void render_radio_add_stations(SDL_Surface* screen, IndicatorType show_setting,
 							   const char* country_code,
-							   int add_station_selected, int* add_station_scroll,
 							   const int* sorted_indices, int sorted_count,
 							   const char* toast_message, uint32_t toast_time) {
+	(void)show_setting;
 	GFX_clear(screen);
-
-	int hw = screen->w;
-	char truncated[256];
 
 	// Get country name for title
 	const char* country_name = "Stations";
@@ -386,84 +394,28 @@ void render_radio_add_stations(SDL_Surface* screen, IndicatorType show_setting,
 	int station_count = 0;
 	const CuratedStation* stations = Radio_getCuratedStations(country_code, &station_count);
 
-	// Use common list layout calculation
-	ListLayout layout = UI_calcListLayout(screen);
-	// in view, a row clear of the scroll fades
-	*add_station_scroll = UI_scrollKeepClear(add_station_selected, *add_station_scroll, layout.items_per_page,
-											 sorted_count);
+	static AddStationsCtx ctx;
+	ctx.stations = stations;
+	ctx.station_count = station_count;
+	ctx.sorted = sorted_indices;
 
-	// Determine if the currently selected station is already added
-	bool selected_exists = false;
-	if (sorted_count > 0 && add_station_selected < sorted_count) {
-		int sel_actual = sorted_indices[add_station_selected];
-		if (sel_actual < station_count) {
-			selected_exists = Radio_stationExists(stations[sel_actual].url);
-		}
-	}
+	ListView* v = &radio_add_stations_view;
+	v->title = NULL; // menu bar drawn above (caller-owned chrome)
+	v->font = font.medium;
+	v->count = sorted_count;
+	v->get_row = radio_add_stations_get_row;
+	v->ctx = &ctx;
+	v->list_id = (const void*)country_code;
 
-	for (int i = 0; i < layout.items_per_page && *add_station_scroll + i < sorted_count; i++) {
-		int idx = *add_station_scroll + i;
-		int actual_idx = sorted_indices[idx];
-		if (actual_idx >= station_count)
-			continue;
-		const CuratedStation* station = &stations[actual_idx];
-		bool selected = (idx == add_station_selected);
-		bool added = Radio_stationExists(station->url);
-
-		int y = layout.list_y + i * layout.item_h;
-
-		// Calculate prefix width for added indicator
-		int prefix_width = 0;
-		if (added) {
-			int pw, ph;
-			GFX_measureText(font.small, "[+]", &pw, &ph);
-			prefix_width = pw + SCALE1(6);
-		}
-
-		// Render pill background and get text position
-		int name_max_width = layout.max_width - prefix_width - SCALE1(60);
-		int text_width = GFX_truncateText(font.medium, station->name, truncated, sizeof(truncated), name_max_width, SCALE1(BUTTON_PADDING * 2));
-		int pill_width = MIN(layout.max_width, prefix_width + text_width + SCALE1(BUTTON_PADDING));
-
-		// Background pill
-		SDL_Rect pill_rect = {UI_listPillX(), y, pill_width, layout.item_h};
-		UI_drawListItemBg(screen, &pill_rect, selected);
-
-		int text_x = UI_listTextX();
-		int text_y = y + (layout.item_h - TTF_FontHeight(font.medium)) / 2;
-
-		// Added indicator prefix
-		if (added) {
-			SDL_Color prefix_color = UI_getListTextColor(selected);
-			SDL_Surface* prefix_text = GFX_renderText(font.small, "[+]", prefix_color);
-			if (prefix_text) {
-				SDL_BlitSurface(prefix_text, NULL, screen, &(SDL_Rect){text_x, y + (layout.item_h - prefix_text->h) / 2});
-				SDL_FreeSurface(prefix_text);
-			}
-		}
-
-		// Station name
-		UI_renderListItemText(screen, NULL, station->name, font.medium,
-							  text_x + prefix_width, text_y, name_max_width, selected);
-
-		// Genre on right
-		if (station->genre[0]) {
-			SDL_Color genre_color = selected ? COLOR_GRAY : COLOR_DARK_TEXT;
-			SDL_Surface* genre_text = GFX_renderText(font.tiny, station->genre, genre_color);
-			if (genre_text) {
-				SDL_BlitSurface(genre_text, NULL, screen, &(SDL_Rect){hw - UI_listTextX() - genre_text->w, y + (layout.item_h - genre_text->h) / 2});
-				SDL_FreeSurface(genre_text);
-			}
-		}
-	}
-
-	UI_renderScrollIndicatorsAt(screen, &layout, *add_station_scroll, layout.items_per_page, sorted_count);
+	// A removes a station that is already added
+	bool selected_exists = v->selected >= 0 && v->selected < sorted_count &&
+						   sorted_indices[v->selected] < station_count &&
+						   Radio_stationExists(stations[sorted_indices[v->selected]].url);
+	v->hint_pairs = (char*[]){"B", "BACK", "A", selected_exists ? "REMOVE" : "ADD", NULL};
+	UI_listViewRender(v, screen);
 
 	// Toast notification
 	UI_renderToast(screen, toast_message, toast_time);
-
-	// Button hints - dynamic based on whether selected station is already added
-	UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", selected_exists ? "REMOVE" : "ADD", NULL});
 }
 
 // Render help/instructions screen
@@ -761,21 +713,8 @@ void RadioStatus_renderGPU(void) {
 	int bar_x_in_surface = surface_w - status_bar_w;
 	int bar_y_pos = (line_h - status_bar_h) / 2;
 
-	// Buffer bar background (dark gray)
-	SDL_Rect bar_bg = {bar_x_in_surface, bar_y_pos, status_bar_w, status_bar_h};
-	SDL_FillRect(surface, &bar_bg, SDL_MapRGBA(surface->format, 60, 60, 60, 255));
-
-	// Buffer fill (white)
 	int fill_w = (int)(status_bar_w * buffer_level);
-	if (fill_w > 0) {
-		SDL_Rect bar_fill = {bar_x_in_surface, bar_y_pos, fill_w, status_bar_h};
-		SDL_FillRect(surface, &bar_fill, SDL_MapRGBA(surface->format, 255, 255, 255, 255));
-	}
+	UI_drawMediaBar(surface, bar_x_in_surface, bar_y_pos, status_bar_w, status_bar_h, fill_w);
 
-	// Render to GPU layer
-	PLAT_clearLayers(LAYER_BUFFER);
-	PLAT_drawOnLayer(surface, left_x, base_y, surface_w, surface_h, 1.0f, false, LAYER_BUFFER);
-	SDL_FreeSurface(surface);
-
-	PLAT_GPU_Flip();
+	UI_presentMediaLayer(surface, left_x, base_y, LAYER_BUFFER);
 }

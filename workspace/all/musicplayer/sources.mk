@@ -9,7 +9,7 @@
 SOURCE = $(TARGET).c music_client.c music_balance.c ../common/ipc_unix.c ../common/music_service_client.c music_format.c playlist.c playlist_m3u.c ../common/m3u_ext.c radio.c radio_catalog_parse.c radio_catalog.c radio_net.c album_art.c ../common/disk_cache.c lyrics.c lrc_parse.c embedded_lyrics.c tag_meta.c \
          podcast.c podcast_path.c podcast_rss.c podcast_search.c settings.c resume.c add_to_playlist.c background.c \
          module_common.c module_menu.c module_library.c module_player.c module_playlist.c module_radio.c module_podcast.c module_settings.c \
-         ui_icons.c ui_utils.c browser.c ../common/dir_list.c ui_album_art.c ui_main.c ui_music.c ui_radio.c ui_podcast.c ui_playlist.c \
+         mp_icons.c ui_utils.c browser.c ../common/dir_list.c ui_main.c ui_music.c ui_radio.c ui_podcast.c ui_playlist.c \
          spectrum.c audio/kiss_fft.c audio/kiss_fftr.c \
          include/yxml/yxml.c \
          ../include/parson/parson.c \
