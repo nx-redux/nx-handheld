@@ -38,6 +38,11 @@ void Browser_freeEntries(BrowserContext* ctx) {
 void Browser_loadDirectory(BrowserContext* ctx, const char* path, const char* music_root) {
 	Browser_freeEntries(ctx);
 
+	// A reload passes ctx->current_path itself: take a copy first (snprintf from a buffer onto itself is undefined,
+	// and empties it on the device's libc).
+	char dir_path[sizeof(ctx->current_path)];
+	snprintf(dir_path, sizeof(dir_path), "%s", path);
+	path = dir_path;
 	snprintf(ctx->current_path, sizeof(ctx->current_path), "%s", path);
 
 	// Create music folder if it doesn't exist
