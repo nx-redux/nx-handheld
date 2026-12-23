@@ -110,7 +110,14 @@ static bool fbShowClearImage(void) {
 }
 #endif
 
+static unsigned video_generation = 0;
+
+unsigned PLAT_videoGeneration(void) {
+	return video_generation;
+}
+
 SDL_Surface* PLAT_initVideo(void) {
+	video_generation++;
 #if NEXTUI_TSAN
 	/*
 	 * Mesa's llvmpipe spawns worker threads that race during teardown under TSAN.

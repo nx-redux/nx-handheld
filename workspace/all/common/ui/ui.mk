@@ -34,6 +34,9 @@ UI_COMPONENT_SRCS = \
 	$(UI_DIR)/ui_accent.c \
 	$(UI_DIR)/ui_fade.c \
 	$(UI_DIR)/ui_list.c \
+	$(UI_DIR)/ui_scrolltext.c \
+	$(UI_DIR)/ui_list_glide.c \
+	$(UI_DIR)/ui_list_rich.c \
 	$(UI_DIR)/ui_listview.c \
 	$(UI_DIR)/ui_listdialog.c \
 	$(UI_DIR)/ui_keyboard.c \

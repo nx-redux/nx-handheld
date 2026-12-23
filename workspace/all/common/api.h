@@ -685,6 +685,11 @@ void PLAT_setLayerArt(SDL_Texture* tex, const SDL_Rect* dst);
 // A texture drawn (blended) onto a layer at dst: PLAT_drawOnLayer without making and uploading a texture each call,
 // for a surface drawn again unchanged (keep its texture with PLAT_textureForSurface).
 void PLAT_drawTextureOnLayer(SDL_Texture* tex, const SDL_Rect* dst, int layer);
+// The same with a part of the texture (src in its px; NULL: all of it), drawn with the texture's own blend mode.
+void PLAT_drawTextureRegionOnLayer(SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect* dst, int layer);
+// Counts PLAT_initVideo calls: a texture kept across frames belongs to the renderer of the generation it was made in
+// and is gone (not to be drawn or freed) once the number changes.
+unsigned PLAT_videoGeneration(void);
 SDL_Surface* PLAT_captureRendererToSurface();
 
 // Notification overlay for GL rendering (rendered on top of game during PLAT_GL_Swap)

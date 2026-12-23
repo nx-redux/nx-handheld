@@ -668,15 +668,19 @@ void PLAT_clearLayers(int layer) {
 	SDL_SetRenderTarget(vid.renderer, NULL);
 }
 
-void PLAT_drawTextureOnLayer(SDL_Texture* tex, const SDL_Rect* dst, int layer) {
+void PLAT_drawTextureRegionOnLayer(SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect* dst, int layer) {
 	if (!tex || !dst || !vid.renderer)
 		return;
 	int l = drawnLayer(layer);
 	if (!layerTexture(l))
 		return;
 	layerBegin(l);
-	SDL_RenderCopy(vid.renderer, tex, NULL, dst);
+	SDL_RenderCopy(vid.renderer, tex, src, dst);
 	SDL_SetRenderTarget(vid.renderer, NULL);
+}
+
+void PLAT_drawTextureOnLayer(SDL_Texture* tex, const SDL_Rect* dst, int layer) {
+	PLAT_drawTextureRegionOnLayer(tex, NULL, dst, layer);
 }
 
 void PLAT_drawOnLayer(SDL_Surface* inputSurface, int x, int y, int w, int h, float brightness, bool maintainAspectRatio, int layer) {
