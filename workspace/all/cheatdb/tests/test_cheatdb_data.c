@@ -130,6 +130,30 @@ int main(void) {
 	CHECK(access(sentinel, F_OK) == 0, "tail of an over-long manifest line is not removed as a path");
 	remove(sentinel);
 
+	// Damaged lines: a non-cheat inside the cheats folder, and cheat-named files outside a console folder.
+	char dir[600], other[700], outside[700];
+	snprintf(dir, sizeof(dir), "%s/GBA", p.cheats_dir);
+	mkdir(dir, 0755);
+	snprintf(other, sizeof(other), "%s/GBA/notes.txt", p.cheats_dir);
+	snprintf(outside, sizeof(outside), "%s/outside.cht", p.state_dir);
+	const char* kept[] = {other, outside};
+	man = fopen(p.manifest, "w");
+	for (int i = 0; i < 2; i++) {
+		f = fopen(kept[i], "w");
+		if (f)
+			fclose(f);
+		if (man)
+			fprintf(man, "%s\n", kept[i]);
+	}
+	if (man) {
+		fprintf(man, "%s/GBA/../../.userdata/shared/xtras/outside.cht\n", p.cheats_dir);
+		fclose(man);
+	}
+	Cheatdb_removeAll(&p);
+	CHECK(access(other, F_OK) == 0 && access(outside, F_OK) == 0, "removeAll removes nothing but cheat files");
+	remove(other);
+	remove(outside);
+
 	// mapping sanity
 	CHECK(CHEATDB_MAP_COUNT == 33, "33 tag mappings");
 	// one folder per console: a second core's tag has no copy of its own

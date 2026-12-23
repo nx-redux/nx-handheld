@@ -11,20 +11,20 @@ RUMBLE_GPIO="/sys/class/gpio/gpio227/value"
 
 mkdir -p /tmp/trimui_osd/toggle_rumble/
 
+value=$($OSDCTL get rumble)
+# Unreadable state: change nothing rather than guess
+case "$value" in 0 | 1) ;; *) exit 0 ;; esac
+
 if [ $# -eq 0 ] ; then
-    value=$($OSDCTL get rumble)
     echo $value > /tmp/trimui_osd/toggle_rumble/status
+elif [ "$value" -eq 1 ] ; then
+    $OSDCTL set rumble 0
+    echo 0 > /tmp/trimui_osd/toggle_rumble/status
 else
-    value=$($OSDCTL get rumble)
-    if [ "$value" -eq 1 ] ; then
-        $OSDCTL set rumble 0
-        echo 0 > /tmp/trimui_osd/toggle_rumble/status
-    else
-        $OSDCTL set rumble 1
-        # brief buzz so the user feels the motor come back
-        echo 1 > $RUMBLE_GPIO 2>/dev/null
-        sleep 0.1
-        echo 0 > $RUMBLE_GPIO 2>/dev/null
-        echo 1 > /tmp/trimui_osd/toggle_rumble/status
-    fi
+    $OSDCTL set rumble 1
+    # brief buzz so the user feels the motor come back
+    echo 1 > $RUMBLE_GPIO 2>/dev/null
+    sleep 0.1
+    echo 0 > $RUMBLE_GPIO 2>/dev/null
+    echo 1 > /tmp/trimui_osd/toggle_rumble/status
 fi

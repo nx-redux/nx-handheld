@@ -235,8 +235,10 @@ static void dev_clean_dotfiles(void) {
 	dotclean_count = 0;
 
 	pthread_t t;
-	pthread_create(&t, NULL, dotclean_thread, NULL);
-	pthread_detach(t);
+	if (pthread_create(&t, NULL, dotclean_thread, NULL) == 0)
+		pthread_detach(t);
+	else
+		dotclean_thread(NULL);
 
 	while (!dotclean_done) {
 		GFX_startFrame();
@@ -329,8 +331,7 @@ static void dev_on_show(SettingsPage* page) {
 	dev_ssh_check_running();
 	if (!ssh_ip_started) {
 		ssh_ip_running = 1;
-		ssh_ip_started = 1;
-		pthread_create(&ssh_ip_thread, NULL, ssh_ip_poller, NULL);
+		ssh_ip_started = pthread_create(&ssh_ip_thread, NULL, ssh_ip_poller, NULL) == 0;
 	}
 	page->items[DEV_IDX_SSH_TOGGLE].desc = dev_get_ssh_desc();
 	for (int i = 0; i < page->item_count; i++) {

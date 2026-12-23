@@ -8,6 +8,7 @@ set -u
 
 : "${XTRAS_STATE_DIR:=$SDCARD_PATH/.userdata/shared/xtras}"
 MANIFEST="$XTRAS_STATE_DIR/cheatdb.manifest"
+CHEATS_DIR="${CHEATS_PATH:-$SDCARD_PATH/Cheats}"
 TOOLS_PAK="$SDCARD_PATH/Tools/Cheat Database.pak"
 USERDATA_DIR="$SDCARD_PATH/.userdata/$PLATFORM"
 
@@ -15,7 +16,12 @@ echo "@10 Removing cheat data..."
 if [ -f "$MANIFEST" ]; then
     dirs=""
     while IFS= read -r p; do
-        [ -n "$p" ] || continue
+        # A damaged list must never remove anything but a cheat file
+        case "$p" in
+            */../*) continue ;;
+            "$CHEATS_DIR"/*/*.cht) ;;
+            *) continue ;;
+        esac
         rm -f "$p"
         d="$(dirname "$p")"
         case "$dirs" in *"|$d|"*) : ;; *) dirs="$dirs|$d|" ;; esac
