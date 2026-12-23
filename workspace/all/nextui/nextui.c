@@ -21,6 +21,7 @@
 #include "home_shelves.h"
 #include "home_stats.h"
 #include "gamelist.h"
+#include "optionsmenu.h"
 #include "layoutpanel.h"
 #include "gridview.h"
 #include "minview.h"
@@ -354,11 +355,11 @@ int main(int argc, char* argv[]) {
 
 			ContextMenuResult cmr = ContextMenu_handleInput();
 			if (cmr.action == CONTEXTMENU_SELECTED) {
-				GameList_runContextAction(cmr.id); // may run a blocking modal
+				OptionsMenu_run(cmr.id); // may run a blocking modal
 				dirty = true;
 			} else if (cmr.action != CONTEXTMENU_NONE) {
-				GameList_contextMenuClosed(); // drop Home's entry copy
-				dirty = true;				  // redraw underlying screen after close
+				OptionsMenu_closed(); // drop Home's entry copy
+				dirty = true;		  // redraw underlying screen after close
 			} else if (PAD_anyJustPressed() || PAD_justRepeated(BTN_UP) || PAD_justRepeated(BTN_DOWN) ||
 					   PAD_justRepeated(BTN_LEFT) || PAD_justRepeated(BTN_RIGHT)) {
 				// Redraw the overlay only when navigating (the selection changed). ContextMenu_handleInput moves its

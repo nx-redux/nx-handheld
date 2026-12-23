@@ -1,6 +1,6 @@
 #ifndef LINE_REWRITE_H
 #define LINE_REWRITE_H
-// Pure line filter behind the map.txt and collection edits in gamelist.c, kept
+// Pure line filter behind the map.txt and collection edits in mapfile.c, kept
 // free of SDL and file I/O so tests/test_line_rewrite.c can cover it.
 #include <stdbool.h>
 #include <stddef.h>

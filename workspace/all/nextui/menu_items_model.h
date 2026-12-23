@@ -7,7 +7,7 @@
 
 #include <stdbool.h>
 
-// Action ids (GameList_runContextAction). Menu-only, never stored.
+// Action ids (OptionsMenu_run). Menu-only, never stored.
 enum {
 	MENU_ID_REFRESH = 1,
 	MENU_ID_TOOLS = 2,	   // a hidden tab's list

@@ -56,6 +56,7 @@
 #include "content.h"
 #include "gameinfo.h"
 #include "gamelist.h"
+#include "optionsmenu.h"
 #include "home_bar.h"
 #include "home_carousel_layout.h"
 #include "home_grid.h"
@@ -1606,7 +1607,7 @@ bool Home_handleInput(unsigned long now, bool* dirty) {
 	if (PAD_tappedMenu(now)) {
 		// the focused item's menu; nothing focused ("Pick a game", a fresh card): THIS PAGE alone (Layout, the hidden
 		// tabs), so Tools > Settings stays reachable from Home
-		GameList_openContextMenuFor(tileEntry(focusedTile()));
+		OptionsMenu_openForHome(tileEntry(focusedTile()));
 		*dirty = true;
 		return true;
 	}

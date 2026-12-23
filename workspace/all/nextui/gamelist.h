@@ -14,6 +14,7 @@ typedef struct {
 } GameListResult;
 
 void GameList_init(bool simple_mode);
+bool GameList_simpleMode(void);
 
 // Handle one frame of input for the game list screen.
 // `dirty` is the caller's redraw flag; it may already be set by other systems
@@ -53,8 +54,6 @@ int GameList_currentStyle(void);
 // orientation row while that tab is Carousel, the game lists' row while they are Carousel, otherwise
 // (List, Grid, Home) Horizontal. Vertical draws the stack (stackview.h), on the main menu and in game lists.
 int GameList_currentOrientation(void);
-// A folder game: an ENTRY_DIR under Roms holding its folder-named .cue/.m3u (stats the disk: cache the answer).
-bool GameList_entryIsFolderGame(Entry* entry);
 // The selected entry is a game (a ROM or a folder game), so it has a console and info. The folder-game check stats the
 // disk, so it is remembered for the selected path of the current list (a reload or another list starts over) instead
 // of rerun every frame.
@@ -105,6 +104,9 @@ bool GameList_prefetchIdle(Uint32 deadline);
 // Bumped whenever a game's art changes on the card (a fetch landing, a delete, a rename, Refresh games), so a picture
 // remembered for a row (Home's List art) is looked up again even though the row and its list stayed.
 unsigned GameList_listArtEpoch(void);
+void GameList_forgetListArt(void); // bumps it
+// The next frame resolves and loads the background again.
+void GameList_forgetBackground(void);
 
 // The frame's overlay fades over a page's body (the List's and every Minimal page's): `fade` px at its top while
 // something lies above it, at its bottom while something lies below, over the body's content (GPU sprites when
@@ -112,19 +114,6 @@ unsigned GameList_listArtEpoch(void);
 // screen under it.
 void GameList_bodyFades(SDL_Surface* screen, int top, int bottom, int fade, bool above, bool below, bool sprites);
 
-// Run an options-menu action selected in the overlay (a MENU_ID_* of menu_items_model.h). Called by nextui.c when
-// ContextMenu returns SELECTED.
-void GameList_runContextAction(int id);
-
-// Netplay-capable = the entry's owning emu pak ships a "netplay" marker file.
-bool GameList_entryNetplayCapable(Entry* entry);
-
-// Home's options menu: the rows `entry` gets in a list (a game's PLAY / ORGANISE / SET UP, a tool's Pin to Home /
-// Unpin from Home) plus the page's THIS PAGE. The menu then acts on a copy of `entry`, not on the pins list's row.
-// NULL (nothing focused, "Pick a game"): THIS PAGE only.
-void GameList_openContextMenuFor(Entry* entry);
-// The context menu closed without an action (nextui.c); drops Home's entry copy.
-void GameList_contextMenuClosed(void);
 // The root's tab switch (L1/R1 and LEFT/RIGHT), for Home's edge moves; GameList_handleInput raises
 // folderbgchanged when the tab generation changed.
 void GameList_switchTab(int delta, bool* dirty);
@@ -138,6 +127,7 @@ bool GameList_settingsPinAllows(Entry* entry);
 // A layout setting of the current page changed while it is shown (the Layout panel): the page is laid out again as
 // after a Settings change (every view's state reset, the lists re-windowed), the selection kept.
 void GameList_layoutChanged(void);
+void GameList_openLayoutPanel(void); // the Layout panel, for the page shown
 
 // Background "Fetch while browsing" lifecycle & per-frame tick (autoart.h).
 void GameList_autoArtInit(void);

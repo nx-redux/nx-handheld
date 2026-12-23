@@ -571,6 +571,38 @@ void openDirectory(char* path, int auto_launch) {
 	}
 }
 
+// Rebuild the directory at stack index `idx` from its path, clamping selection
+// and the visible window. Used to refresh the list after a mutating action.
+void reloadDirectoryAt(int idx, int keep_selected) {
+	if (idx < 0 || idx >= stack->count)
+		return;
+	Directory* old = stack->items[idx];
+	char path[MAX_PATH];
+	strncpy(path, old->path, sizeof(path) - 1);
+	path[sizeof(path) - 1] = '\0';
+
+	Directory* fresh = Directory_new(path, 0);
+	int n = fresh->entries->count, rows = GameList_bodyRows();
+	fresh->selected = ListWindow_reload(n, rows, keep_selected, &fresh->start, &fresh->end);
+	// the old window, and with it its px scroll, while it still fits the list and holds the selection: the List stays
+	// where it was instead of jumping to the reload's window
+	int win = MIN(n, rows);
+	if (old->start + win <= n && fresh->selected >= old->start && fresh->selected < old->start + win) {
+		fresh->start = old->start;
+		fresh->end = old->start + win;
+		fresh->scroll = old->scroll;
+	}
+	// the same path keeps its name: a hidden tab's list pushed over a tab is named for the tab (pushTabOverTab)
+	char* name = fresh->name;
+	fresh->name = old->name;
+	old->name = name;
+
+	Directory_free(old);
+	stack->items[idx] = fresh;
+	if (idx == stack->count - 1)
+		top = fresh;
+}
+
 void closeDirectory(void) {
 	if (!top || stack->count <= 1)
 		return; // never pop root

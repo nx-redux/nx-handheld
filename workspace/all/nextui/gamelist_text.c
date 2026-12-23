@@ -1,4 +1,5 @@
-// gamelist.c's string rules, SDL-free so they can be host-tested (common/tests/test_gamelist_text.c).
+// The string rules of the game list, its options menu and what that runs, SDL-free so they can be host-tested
+// (common/tests/test_gamelist_text.c).
 
 #include "gamelist_text.h"
 

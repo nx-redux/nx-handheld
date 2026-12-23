@@ -1315,7 +1315,7 @@ int Content_hasConsoles(void) {
 	return Content_consoleCount() > 0;
 }
 
-// A case-only collection rename goes old -> <new>.txt.part -> <new>.txt (gamelist.c). A "<name>.txt.part" left by a
+// A case-only collection rename goes old -> <new>.txt.part -> <new>.txt (collections.c). A "<name>.txt.part" left by a
 // cut-short rename is finished here, when its "<name>.txt" doesn't exist; otherwise it stays (and is never listed).
 static void recoverCollectionParts(void) {
 	DIR* dh = opendir(COLLECTIONS_PATH);

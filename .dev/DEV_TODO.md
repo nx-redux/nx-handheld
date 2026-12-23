@@ -11,7 +11,7 @@ Delete an entry when it lands — this file is a to-do list, not a changelog.
 ## DC pre-launch options: no launch transition into the editor (cosmetic)
 
 Opening "Emulator Options" from the game-list context menu doesn't play the
-usual into-game transition. `gamelist.c`'s case 36 (`ctxEmuOptions` →
+usual into-game transition. `gameactions.c`'s `GameActions_emuOptions` (→
 `openScript`, the pre-launch editor launch) doesn't set nextui's `startgame` flag,
 so the screen-blank-out at `nextui.c:577-580` is skipped and the game list stays visible until the editor
 draws over it. Cosmetic only — decide on-device how it actually looks before
@@ -19,7 +19,7 @@ choosing whether it's worth setting the flag (which would blank the screen on
 the way in, matching a normal launch).
 
 - [ ] On device, watch the transition into the editor from the context menu and
-      decide whether to set `startgame` in `gamelist.c` case 36.
+      decide whether to set `startgame` in `GameActions_emuOptions`.
 
 ---
 
