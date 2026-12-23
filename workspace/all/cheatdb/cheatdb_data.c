@@ -176,6 +176,15 @@ int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char
 	return 0;
 }
 
+// A damaged manifest must never remove anything but a cheat file.
+static bool is_cheat_file(const CheatdbPaths* p, const char* path) {
+	size_t dir_len = strlen(p->cheats_dir);
+	size_t len = strlen(path);
+	return strncmp(path, p->cheats_dir, dir_len) == 0 && path[dir_len] == '/' &&
+		   strchr(path + dir_len + 1, '/') && !strstr(path, "/../") &&
+		   strcmp(path + len - 4, ".cht") == 0;
+}
+
 void Cheatdb_removeAll(const CheatdbPaths* p) {
 	// First: if this is cut short, the update check offers the download again.
 	remove(p->dbver);
@@ -194,7 +203,7 @@ void Cheatdb_removeAll(const CheatdbPaths* p) {
 			bool skip = in_long_line || !whole;
 			in_long_line = !whole;
 			line[strcspn(line, "\r\n")] = '\0';
-			if (skip || !line[0])
+			if (skip || !is_cheat_file(p, line))
 				continue;
 			remove(line);
 			char d[sizeof(line)];

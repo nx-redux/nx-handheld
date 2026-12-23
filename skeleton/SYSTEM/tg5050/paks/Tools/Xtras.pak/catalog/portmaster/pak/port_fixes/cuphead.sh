@@ -26,8 +26,10 @@ pcm.nx_cup_game { type softvol; slave.pcm "nx_cup_dmix"; control { name "Game Vo
 pcm.!default { type asym; playback.pcm "nx_cup_game"; capture.pcm "Capture"; }
 CONF
     } > "$NX_ASOUND.cup" || { rm -f "$NX_ASOUND.cup"; return 0; }
+    # Moved before the umount, so a failed mv leaves the bound session copy in use.
+    mv -f "$NX_ASOUND.cup" "$NX_ASOUND" || { rm -f "$NX_ASOUND.cup"; return 0; }
     umount "$NX_ASOUND_DEST" 2>/dev/null
-    mv -f "$NX_ASOUND.cup" "$NX_ASOUND" && mount --bind "$NX_ASOUND" "$NX_ASOUND_DEST" || return 0
+    mount --bind "$NX_ASOUND" "$NX_ASOUND_DEST" || return 0
     # ALSA reads ~/.asoundrc after /etc/asound.conf, and the launcher's
     # session copy there (Cuphead keeps HOME) sets pcm.!default back to the
     # shared dmix: repeat the default in it. It's re-copied at every launch

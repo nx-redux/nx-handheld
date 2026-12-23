@@ -418,6 +418,24 @@ for plat in tg5040 tg5050; do
     && fail "ports_launch $plat: ICU disabled for every port (PortMaster ships ICU in lib/)" || pass "ports_launch $plat: .NET ports keep PortMaster's ICU"
 done
 
+# ---- 10b. cuphead.sh / mina.sh: a failed mv keeps the bound audio config ----
+for plat in tg5040 tg5050; do
+  for fix in cuphead mina; do
+    A="$TMP/audio-$plat-$fix"; mkdir -p "$A/pcm0p/sub0"
+    echo closed > "$A/pcm0p/sub0/status"; echo base > "$A/dest"
+    printf 'GAMEDIR="/x/ports/cuphead"\n# MinaTheHollower\n' > "$A/rom.sh"
+    FN="$(sed "s|/proc/asound/audiocodec|$A|g" "$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/port_fixes/$fix.sh")"
+    audio_run() { # $1 = mv's result; prints the mount calls made
+      HOME="$A" ROM_PATH="$A/rom.sh" NX_ASOUND="$A/conf" NX_ASOUND_DEST="$A/dest" bash -c \
+        "$FN"$'\n'"mv() { [ $1 = 0 ] && command mv \"\$@\"; }; umount() { printf 'umount '; }; mount() { printf 'mount '; }; ${fix}_pre"
+    }
+    [ -z "$(audio_run 1)" ] && [ -z "$(ls "$A" | grep '^conf')" ] \
+      && pass "$fix $plat: a failed mv leaves the bound config alone" || fail "$fix $plat: unbound the config, or left its copy, after a failed mv"
+    [ "$(audio_run 0)" = "umount mount " ] && grep -q 'period_size 512' "$A/conf" \
+      && pass "$fix $plat: 512-frame config bound" || fail "$fix $plat: 512-frame config not bound"
+  done
+done
+
 # ---- 11. port_fixes/nextos_sor4.sh pre hook: only NextOS Streets of Rage 4 --
 # loses ICU, and gets the firmware SDL2 in its host_pkg/libs where the firmware
 # keeps it out of /usr/lib. The fix runs sourced, firmware dirs pointed at fixtures.

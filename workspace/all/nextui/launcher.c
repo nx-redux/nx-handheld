@@ -182,14 +182,15 @@ int autoResume(void) {
 	if (!exists(emu_path))
 		return 0;
 
-	char* gametimectl_argv[] = {"gametimectl.elf", "start", sd_path, NULL};
-	runCommandAsync("gametimectl.elf", gametimectl_argv);
-
 	char cmd[MAX_PATH * 8]; // holds two worst-case escaped MAX_PATH strings + quotes
 	if (!buildQuotedCommand(cmd, sizeof(cmd), emu_path, sd_path)) {
 		LOG_error("autoResume: launch command too long, aborting\n");
 		return 0;
 	}
+
+	char* gametimectl_argv[] = {"gametimectl.elf", "start", sd_path, NULL};
+	runCommandAsync("gametimectl.elf", gametimectl_argv);
+
 	putInt(RESUME_SLOT_PATH, AUTO_RESUME_SLOT);
 	queueNext(cmd);
 	return 1;

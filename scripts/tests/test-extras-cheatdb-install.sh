@@ -29,6 +29,11 @@ echo 'stale' > "$SD/.userdata/tg5050/romindex_cache.txt"
 mkdir -p "$SD/.userdata/shared/xtras"
 echo 'pack cheat' > "$SD/Cheats/GBA/Advance Wars (USA, Europe) (Code Breaker).cht"
 printf '%s\n' "$SD/Cheats/GBA/Advance Wars (USA, Europe) (Code Breaker).cht" > "$SD/.userdata/shared/xtras/cheatdb.manifest"
+# damaged lines: a save, a cheat-named file outside Cheats/, a path leaving it, a non-cheat inside it
+mkdir -p "$SD/Saves/GBA"
+touch "$SD/Saves/GBA/Game.sav" "$SD/Saves/GBA/Game.cht" "$SD/Cheats/GBA/notes.txt"
+printf '%s\n' "$SD/Saves/GBA/Game.sav" "$SD/Saves/GBA/Game.cht" "$SD/Cheats/GBA/../../Saves/GBA/Game.cht" \
+  "$SD/Cheats/GBA/notes.txt" >> "$SD/.userdata/shared/xtras/cheatdb.manifest"
 echo '2026-09-14' > "$SD/.userdata/shared/xtras/cheatdb.db_lastmod"
 
 run_install() {
@@ -63,6 +68,8 @@ else fail "uninstall exited non-zero: $(tail -3 "$TMP/log2.txt")"; fi
 [ ! -d "$PAK" ] && pass "uninstall removed the pak" || fail "pak still present"
 [ ! -e "$SD/Cheats/GBA/Advance Wars (USA, Europe) (Code Breaker).cht" ] && pass "uninstall removed pack data" || fail "pack data left"
 [ "$(cat "$SD/Cheats/GBA/MyHomebrew.cht" 2>/dev/null)" = 'user cheat' ] && pass "uninstall kept hand-made cheat (content intact)" || fail "hand-made cheat removed or altered"
+[ -e "$SD/Saves/GBA/Game.sav" ] && [ -e "$SD/Saves/GBA/Game.cht" ] && [ -e "$SD/Cheats/GBA/notes.txt" ] \
+  && pass "uninstall ignores damaged manifest lines" || fail "uninstall removed a file that is not a cheat"
 [ ! -e "$SD/.userdata/shared/xtras/cheatdb.manifest" ] && pass "uninstall removed manifest" || fail "manifest left"
 [ ! -e "$SD/.userdata/shared/xtras/cheatdb.db_lastmod" ] && pass "uninstall removed db_lastmod" || fail "db_lastmod left"
 [ ! -e "$SD/.userdata/shared/xtras/cheatdb.version" ] && pass "uninstall removed the pak-code marker (cheatdb.version)" || fail "cheatdb.version marker left"
