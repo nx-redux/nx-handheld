@@ -1,6 +1,6 @@
 #ifndef CONTROLLER_ART_H
 #define CONTROLLER_ART_H
-// The Consoles tab's controller art (docs/controller-art.md; ids, boxes and opacity in controller_art_model.h). The
+// The Consoles tab's controller art (ids, boxes and opacity in controller_art_model.h). The
 // images are big, so they keep their own small caches rather than MenuArt's slots (which hold every logo).
 #include "sdl.h"
 

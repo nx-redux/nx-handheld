@@ -3,7 +3,7 @@
 typedef struct ButtonMapping {
 	char* name;
 	int retro;
-	int local; // TODO: dislike this name...
+	int local; // BTN_ID_*, -1 when unbound
 	int mod;
 	int default_;
 	int ignore;

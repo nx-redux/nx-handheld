@@ -58,7 +58,7 @@ static long ms_since(struct timeval* t0) {
 }
 
 static void test_wait_cmd(void) {
-	enum { HEARTBEAT = 0x04,
+	enum { HEARTBEAT = 0x06,
 		   READY = 0x05,
 		   SIO = 0x01 };
 	volatile bool running = true;

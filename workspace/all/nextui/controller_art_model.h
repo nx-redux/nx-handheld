@@ -1,4 +1,4 @@
-// The Consoles tab's controller art (docs/controller-art.md): which console has a pad, and where and how strongly it
+// The Consoles tab's controller art: which console has a pad, and where and how strongly it
 // draws. SDL-free, host-tested by common/tests/test_controller_art_model.c. The looks (colour, the List's rotation and
 // placement) are baked into res/menu/menu_pad_*.png by tools/controller-art/make_pads.py, which also writes the
 // table of PadTableRow (controller_art_table.h).

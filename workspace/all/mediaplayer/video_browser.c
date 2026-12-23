@@ -154,8 +154,6 @@ void VideoBrowser_findSubtitles(const char* video_path, SubtitleList* list) {
 		if (access(sub_path, F_OK) == 0) {
 			strncpy(list->entries[list->count].path, sub_path, sizeof(list->entries[0].path) - 1);
 			list->entries[list->count].path[sizeof(list->entries[0].path) - 1] = '\0';
-			strncpy(list->entries[list->count].label, sub_exts[i], sizeof(list->entries[0].label) - 1);
-			list->entries[list->count].label[sizeof(list->entries[0].label) - 1] = '\0';
 			list->count++;
 		}
 	}
@@ -207,43 +205,8 @@ void VideoBrowser_findSubtitles(const char* video_path, SubtitleList* list) {
 		if (dup)
 			continue;
 
-		// Extract label from the part between base name and subtitle extension
-		// e.g. "movie.en.srt" -> "en", "movie(Malay).srt" -> "Malay", "movie.bm.srt" -> "bm"
-		const char* middle_start = ent->d_name + base_len;
-		int middle_len = sub_dot - middle_start;
-		char label[32];
-
-		if (middle_len > 0) {
-			// Strip leading separators (.  _  -  ( ) from label
-			const char* lbl_start = middle_start;
-			const char* lbl_end = sub_dot;
-
-			// Skip leading punctuation/separators
-			while (lbl_start < lbl_end && !isalnum((unsigned char)*lbl_start))
-				lbl_start++;
-			// Skip trailing punctuation/separators
-			while (lbl_end > lbl_start && !isalnum((unsigned char)*(lbl_end - 1)))
-				lbl_end--;
-
-			int lbl_len = lbl_end - lbl_start;
-			if (lbl_len <= 0) {
-				// No meaningful label, use the subtitle extension
-				strncpy(label, sub_dot + 1, sizeof(label) - 1);
-				label[sizeof(label) - 1] = '\0';
-			} else {
-				int copy_len = lbl_len < (int)(sizeof(label) - 1) ? lbl_len : (int)(sizeof(label) - 1);
-				strncpy(label, lbl_start, copy_len);
-				label[copy_len] = '\0';
-			}
-		} else {
-			strncpy(label, sub_dot + 1, sizeof(label) - 1);
-			label[sizeof(label) - 1] = '\0';
-		}
-
 		strncpy(list->entries[list->count].path, sub_path, sizeof(list->entries[0].path) - 1);
 		list->entries[list->count].path[sizeof(list->entries[0].path) - 1] = '\0';
-		strncpy(list->entries[list->count].label, label, sizeof(list->entries[0].label) - 1);
-		list->entries[list->count].label[sizeof(list->entries[0].label) - 1] = '\0';
 		list->count++;
 	}
 

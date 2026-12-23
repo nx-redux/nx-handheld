@@ -71,8 +71,8 @@ ContextMenuResult ContextMenu_handleInput(void) {
 
 	// MENU closes on the RELEASE edge: the release is what re-triggers
 	// PAD_tappedMenu in the game list, so it must land inside the close-guard
-	// window — closing on the press meant the release arrived frames after
-	// the guard expired and instantly reopened the menu (broken toggle).
+	// window. Closing on the press would let the release arrive after the guard
+	// expired and reopen the menu at once.
 	if (PAD_justPressed(BTN_B) || PAD_justReleased(BTN_MENU)) {
 		result.action = CONTEXTMENU_CANCEL;
 		closeMenu();

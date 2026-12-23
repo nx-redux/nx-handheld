@@ -13,12 +13,11 @@
  * - Other link cable games
  */
 
-#define _GNU_SOURCE // For strcasestr
+#define _GNU_SOURCE // For strcasecmp, PTHREAD_MUTEX_RECURSIVE
 
 #include "gblink.h"
 #include "minarch.h"
 #include "netplay_helper.h"
-#include "network_common.h"
 #include "api.h"
 
 #include <stdio.h>
@@ -32,21 +31,12 @@ static struct {
 	GBLinkMode mode;
 	GBLinkState state;
 
-	// Connection info
-	char local_ip[16];
-	char remote_ip[16];
 	uint16_t port;
 
 	// Hotspot mode
 	bool using_hotspot;
 
 	pthread_mutex_t mutex;
-
-	// Status message
-	char status_msg[128];
-
-	// Core support flag (true when gambatte is loaded)
-	bool has_gambatte_support;
 
 	// Initialization flag (to prevent use-after-quit crashes)
 	bool initialized;
@@ -79,9 +69,6 @@ void GBLink_init(void) {
 	pthread_mutex_init(&gl.mutex, &attr);
 	pthread_mutexattr_destroy(&attr);
 
-	NET_getLocalIP(gl.local_ip, sizeof(gl.local_ip));
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "GB Link ready");
-
 	gl.initialized = true;
 }
 
@@ -113,9 +100,7 @@ void GBLink_quit(void) {
 bool GBLink_checkCoreSupport(const char* core_name) {
 	// Gambatte supports GB Link via core options (HAVE_NETWORK=1)
 	// core_name is derived from the .so filename (e.g., "gambatte" from "gambatte_libretro.so")
-	bool supported = strcasecmp(core_name, "gambatte") == 0;
-	gl.has_gambatte_support = supported;
-	return supported;
+	return strcasecmp(core_name, "gambatte") == 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -222,15 +207,8 @@ int GBLink_startHost(const char* hotspot_ip) {
 		return -1;
 	}
 
-	// Set up IP based on mode
-	if (hotspot_ip) {
+	if (hotspot_ip)
 		gl.using_hotspot = true;
-		strncpy(gl.local_ip, hotspot_ip, sizeof(gl.local_ip) - 1);
-		gl.local_ip[sizeof(gl.local_ip) - 1] = '\0';
-	} else {
-		// WiFi mode - refresh local IP in case it changed since init
-		NET_getLocalIP(gl.local_ip, sizeof(gl.local_ip));
-	}
 
 	gl.mode = GBLINK_HOST;
 	gl.state = GBLINK_STATE_WAITING;
@@ -238,7 +216,6 @@ int GBLink_startHost(const char* hotspot_ip) {
 	// Set gambatte core options to start TCP server
 	GBLink_setCoreOptionsForHost();
 
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "Hosting on %s:%d", gl.local_ip, gl.port);
 	return 0;
 }
 
@@ -263,10 +240,6 @@ int GBLink_connectToHost(const char* ip, uint16_t port) {
 		return -1;
 	}
 
-	// Refresh local IP - important when client just connected to hotspot WiFi
-	NET_getLocalIP(gl.local_ip, sizeof(gl.local_ip));
-
-	strncpy(gl.remote_ip, ip, sizeof(gl.remote_ip) - 1);
 	gl.port = port;
 
 	// Set mode BEFORE setCoreOptionsForClient so log messages during
@@ -283,7 +256,6 @@ int GBLink_connectToHost(const char* ip, uint16_t port) {
 		gl.state = GBLINK_STATE_CONNECTED; // Assume success - gambatte handles TCP
 	}
 
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "Connected to %s", ip);
 	return 0;
 }
 
@@ -315,9 +287,6 @@ static void GBLink_disconnect(void) {
 	// Reset state
 	gl.mode = GBLINK_OFF;
 	gl.state = GBLINK_STATE_DISCONNECTED;
-	strncpy(gl.local_ip, "0.0.0.0", sizeof(gl.local_ip) - 1);
-	gl.local_ip[sizeof(gl.local_ip) - 1] = '\0';
-	snprintf(gl.status_msg, sizeof(gl.status_msg), "Disconnected");
 
 	pthread_mutex_unlock(&gl.mutex);
 }
@@ -357,10 +326,8 @@ void GBLink_notifyConnectionFromCore(bool connected) {
 		// Only update if we're in a mode that expects connection
 		if (gl.mode == GBLINK_HOST && gl.state == GBLINK_STATE_WAITING) {
 			gl.state = GBLINK_STATE_CONNECTED;
-			snprintf(gl.status_msg, sizeof(gl.status_msg), "Client connected");
 		} else if (gl.mode == GBLINK_CLIENT && gl.state != GBLINK_STATE_CONNECTED) {
 			gl.state = GBLINK_STATE_CONNECTED;
-			snprintf(gl.status_msg, sizeof(gl.status_msg), "Connected to host");
 		}
 	} else {
 		// Connection lost
@@ -368,11 +335,9 @@ void GBLink_notifyConnectionFromCore(bool connected) {
 			if (gl.mode == GBLINK_HOST) {
 				// Host goes back to waiting
 				gl.state = GBLINK_STATE_WAITING;
-				snprintf(gl.status_msg, sizeof(gl.status_msg), "Client left, waiting on %s:%d", gl.local_ip, gl.port);
 			} else {
 				// Client fully disconnects
 				gl.state = GBLINK_STATE_DISCONNECTED;
-				snprintf(gl.status_msg, sizeof(gl.status_msg), "Connection lost");
 			}
 		}
 	}
@@ -386,7 +351,7 @@ void GBLink_notifyConnectionFromCore(bool connected) {
 
 // gambatte owns the GB Link TCP socket (we only set its mode/port via core
 // options), so we observe the connection by inspecting the kernel socket table
-// for an ESTABLISHED connection on `port` instead of scraping core log output.
+// for an ESTABLISHED connection on `port`.
 static bool gblink_tcp_established_on_port(uint16_t port) {
 	const char* files[] = {"/proc/net/tcp", "/proc/net/tcp6"};
 	for (int f = 0; f < 2; f++) {
@@ -415,8 +380,7 @@ static bool gblink_tcp_established_on_port(uint16_t port) {
 }
 
 // Poll gambatte's link socket and feed the state machine. Throttled (~0.5s) so
-// it is cheap to call every frame and from the menu/wait loops. Drives the same
-// GBLink_notifyConnectionFromCore() transitions the old log scraper did.
+// it is cheap to call every frame and from the menu/wait loops.
 void GBLink_pollConnectionState(void) {
 	if (!gl.initialized || gl.mode == GBLINK_OFF)
 		return;

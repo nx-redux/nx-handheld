@@ -57,11 +57,10 @@ static SDL_Surface* convert_to_argb8888(SDL_Surface* src) {
 }
 
 // --- Async artwork downloader ---------------------------------------------
-// Podcast artwork/thumbnails used to be fetched with a blocking wget() directly
-// inside the render functions, freezing the UI for the download timeout (and,
-// on failure, re-fetching every single frame). This worker downloads one image
-// at a time to its disk-cache path; the render side keeps its fast memory/disk
-// cache lookups and just requests a download when the file isn't there yet.
+// A blocking fetch in the render functions would freeze the UI for the download
+// timeout. This worker downloads one image at a time to its
+// disk-cache path; the render side keeps its fast memory/disk cache lookups and
+// just requests a download when the file isn't there yet.
 #define ARTWORK_FAILED_MAX 64
 static pthread_t artwork_thread;
 static volatile bool artwork_thread_active = false;
@@ -777,7 +776,6 @@ void render_podcast_manage(SDL_Surface* screen, MusicIndicatorType show_setting,
 	GFX_clear(screen);
 
 	char truncated[256];
-	char label_buf[128];
 
 	UI_renderMenuBar(screen, "Music Player | Manage Podcasts");
 
@@ -1690,7 +1688,6 @@ void render_podcast_playing(SDL_Surface* screen, MusicIndicatorType show_setting
 	// Episode description (word-wrapped, up to 4 lines)
 	if (ep.description[0]) {
 		TTF_Font* desc_font = font.small;
-		int desc_line_h = TTF_FontHeight(desc_font);
 		int max_lines = 4;
 
 		// Strip HTML tags and newlines from description

@@ -95,7 +95,7 @@ GlobalInputResult ModuleCommon_handleGlobalInput(SDL_Surface* screen, IndicatorT
 	// detect the volume button press and set show_setting to display the UI.
 
 	// Quitting is done via the context menu's "Quit App" item (every page has
-	// one) or B from the main menu — the old MENU+SELECT chord was removed.
+	// one) or B from the main menu.
 
 	// Context menu (opened on a MENU tap below): consumes all input while open.
 	if (ContextMenu_isOpen()) {
@@ -174,7 +174,7 @@ GlobalInputResult ModuleCommon_handleGlobalInput(SDL_Surface* screen, IndicatorT
 	}
 
 	// Non-overlay path: the caller runs ModuleCommon_PWR_update this frame, so
-	// don't pump power again here (that double-processed the power button and
+	// don't pump power again here (it would double-process the power button and
 	// indicator timers). Only the overlay early-returns above pump, because the
 	// module skips its own PWR_update on a consumed frame.
 	return result;

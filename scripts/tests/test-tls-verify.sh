@@ -76,4 +76,4 @@ others="$(grep -rlnI -- '--no-check-certificate' "$ROOT/workspace" "$ROOT/skelet
 [ -z "$others" ] && pass "no other source skips TLS verification" || fail "unreviewed --no-check-certificate in: $others"
 
 [ "$FAILS" = 0 ] && say "ALL PASS" || say "$FAILS FAILURE(S)"
-exit "$FAILS"
+[ "$FAILS" = 0 ]

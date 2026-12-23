@@ -77,9 +77,9 @@ int main(void) {
 	at = (KbPos){3, 4}; // c down -> space
 	to = KbKeys_move(KB_PAGE_LETTERS, at, KB_DIR_DOWN);
 	assert(to.row == 4 && to.col == 2);
-	at = (KbPos){4, 2}; // space up -> a middle key of the z row (v or b)
+	at = (KbPos){4, 2}; // space up -> v (b is as near: a tie goes left)
 	to = KbKeys_move(KB_PAGE_LETTERS, at, KB_DIR_UP);
-	assert(to.row == 3 && (to.col == 4 || to.col == 5));
+	assert(to.row == 3 && to.col == 4);
 	at = (KbPos){4, 4}; // Done up -> _ (its centre is nearer than backspace's)
 	to = KbKeys_move(KB_PAGE_LETTERS, at, KB_DIR_UP);
 	assert(to.row == 3 && to.col == 8);

@@ -7,7 +7,7 @@ PLATFORM=$(UNION_PLATFORM)
 endif
 
 ifeq (,$(PLATFORM))
-$(error please specify PLATFORM, eg. PLATFORM=trimui make)
+$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
 endif
 
 ###########################################################
@@ -39,9 +39,7 @@ endif
 	cd ./all/nxglibc/ && make
 	cd ./all/nextval/ && make
 	cd ./all/settings/ && make
-ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 	cd ./all/ratools/ && make
-endif
 	cd ./all/audiomon && make all
 	cd ./all/show2/ && make
 	cd ./all/screenshot/ && make
@@ -52,7 +50,6 @@ endif
 	# native PICO-8: bridge core + LD_PRELOAD shim + the child's SDL2 (after minarch: needs its libretro-common)
 	cd ./all/pico8native/ && make
 	cd ./all/sync/ && make
-ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 	cd ./all/netplay-wizard/ && make
 	cd ./all/usblink/ && make
 	cd ./all/emu-options/ && make
@@ -61,7 +58,6 @@ ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 	cd ./all/osdctl/ && make
 	cd ./all/osdmusic/ && make
 	cd ./all/osdwait/ && make
-endif
 	cd ./all/scraper/ && make
 ifdef COMPILE_CORES
 	make cores

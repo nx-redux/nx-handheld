@@ -561,7 +561,6 @@ ListItemBadgedPos UI_renderListItemPillBadged(
 	int title_max_width = layout->max_width - badge_area_w;
 	pos.pill_width = UI_calcListPillWidth(title_font, text, truncated, title_max_width, 0);
 
-	// Expand pill if subtitle is wider than title
 	if (subtitle && subtitle[0]) {
 		int sub_w;
 		GFX_measureText(subtitle_font, subtitle, &sub_w, NULL);
@@ -584,7 +583,6 @@ ListItemBadgedPos UI_renderListItemPillBadged(
 		UI_fillRoundedRect(screen, px, y, pos.pill_width, item_h, item_h / 3, accentPill());
 	}
 
-	// Text positions: two rows vertically centered
 	int text_start_x = UI_listPillX() + SCALE1(BUTTON_PADDING);
 	int title_h = TTF_FontHeight(title_font);
 	int sub_h = TTF_FontHeight(subtitle_font);
@@ -597,7 +595,6 @@ ListItemBadgedPos UI_renderListItemPillBadged(
 	pos.subtitle_x = text_start_x;
 	pos.subtitle_y = y + top_gap + title_h;
 
-	// Badge position (centered vertically in capsule)
 	pos.badge_x = UI_listPillX() + pos.pill_width + SCALE1(BUTTON_PADDING);
 	pos.badge_y = y + (item_h - TTF_FontHeight(badge_font)) / 2;
 
@@ -754,7 +751,7 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 		desc_rows = 1;
 	if (desc_rows > 3)
 		desc_rows = 3;
-	// Options pages (LIST-LAYOUT §10.2): rows at 0.75 x the pill list pitch.
+	// Options pages: rows at 0.75 x the pill list pitch.
 	// Titled: the first row a title gap (UI_optionsTitleGap) under
 	// the title's letters, fits or scrolls; the rows run down to the hint
 	// icons. No bottom strip: a page that scrolls shows scroll fades over its
@@ -902,7 +899,6 @@ void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
 	}
 }
 
-// Default: reserve two rows for the (up to two-line) description area.
 void UI_renderSettingsPage(SDL_Surface* screen, ListLayout* layout,
 						   UISettingsItem* items, int count,
 						   int selected, int* scroll,
@@ -1000,10 +996,6 @@ TTF_Font* UI_mainListFont(void) {
 	return f ? f : font.large;
 }
 
-int UI_mainListRows(void) {
-	return (int)TextPx_for(MENU_LIST_ROWS, UIScale_deviceIndex(UI_DEVICE_NAME));
-}
-
 // The arrow art is dark grey (0x26, drawn for light grounds): its coverage kept, in white, at UI_SCROLL_ARROW_ALPHA.
 // Baked into the pixels (not an alpha mod), so a blend onto a cleared layer and the layer's own blend can't apply it
 // twice. Built once (the scale is fixed for the process).
@@ -1072,12 +1064,10 @@ void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, 
 
 // Duration of the selection pill's glide to a new row, in milliseconds. The
 // glide is time-based (elapsed vs SDL_GetTicks) so it lasts the same wall-clock
-// time no matter how fast the caller redraws — lower = snappier. Kept at 150ms:
-// the number of interpolation frames is duration / frame time, and a nextui
-// list frame measures ~30ms on device (vsync-locked, ~2 refresh periods of
-// CPU+GPU work — see 2026-08-10 frame profiling). 80ms yielded ~3 frames and
-// read as a snap; 150ms gives ~5 evenly-paced frames, which with the
-// smoothstep easing below reads as a glide while staying responsive.
+// time no matter how fast the caller redraws — lower = snappier. The number of
+// interpolation frames is duration / frame time, and a nextui list frame takes
+// ~30ms on device: 80ms would give ~3 frames, a snap; 150ms gives ~5
+// evenly-paced ones, which with the smoothstep easing below read as a glide.
 #define PILL_ANIM_MS 150
 
 
@@ -1119,8 +1109,8 @@ int UI_pillAnimTick(PillAnimState* state) {
 
 	float t = (float)elapsed / PILL_ANIM_MS;
 	// smoothstep (ease-in-out): peak velocity mid-glide so the travel itself is
-	// visible. The previous ease-out quad front-loaded ~75% of the distance into
-	// the first frames, which read as a snap rather than a glide.
+	// visible (an ease-out quad puts ~75% of the distance into the first frames,
+	// which reads as a snap).
 	t = t * t * (3.0f - 2.0f * t);
 	state->current_y = state->start_y + (int)((state->target_y - state->start_y) * t);
 	state->current_w = state->start_w + (int)((state->target_w - state->start_w) * t);
@@ -1275,7 +1265,7 @@ ListItemRichPos UI_renderListItemPillRich(SDL_Surface* screen, ListLayout* layou
 }
 
 // ============================================
-// Rich Row (LIST-LAYOUT §10.2 / §10.6)
+// Rich Row
 // ============================================
 
 int UI_richRowImageSize(int row_h) {

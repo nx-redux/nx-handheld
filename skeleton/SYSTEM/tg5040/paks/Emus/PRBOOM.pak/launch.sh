@@ -1,8 +1,5 @@
 #!/bin/sh
 set -x
-PAK_DIR="$(dirname "$0")"
-PAK_NAME="$(basename "$PAK_DIR")"
-PAK_NAME="${PAK_NAME%.*}"
 
 EMU_EXE=prboom
 CORES_PATH=$(dirname "$0")

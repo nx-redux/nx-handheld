@@ -42,12 +42,6 @@ static bool position_set = false;
 static SpectrumStyle current_style = SPECTRUM_STYLE_VERTICAL;
 static bool spectrum_visible = true;
 
-static const char* style_names[] = {
-	"Vertical",
-	"White",
-	"Rainbow",
-	"Magnitude"};
-
 // Save spectrum settings to file
 static void save_settings(void) {
 	FILE* f = fopen(SPECTRUM_SETTINGS_FILE, "w");
@@ -231,8 +225,8 @@ void Spectrum_update(void) {
 		return;
 	}
 
-	// The 250 ms status poll held one sample window for ~15 frames, so the
-	// bars stepped at 4 Hz. Fetch each new window the owner produces instead.
+	// Fetch each new window the owner produces: at the 250 ms status poll alone
+	// the bars would step at 4 Hz.
 	MusicClient_updateWithin(SPECTRUM_SAMPLE_MAX_AGE_MS);
 
 	int samples = 0;

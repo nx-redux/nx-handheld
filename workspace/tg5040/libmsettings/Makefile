@@ -15,8 +15,6 @@ CC = $(CROSS_COMPILE)gcc
 CFLAGS = 
 LDFLAGS = -ltinyalsa -ldl -lrt -s
 
-OPTM=-Ofast
-
 build: 
 	$(CC) -c -Werror -fpic "$(TARGET).c" $(CFLAGS) -Wl,--no-as-needed $(LDFLAGS)
 	$(CC) -shared -o "lib$(TARGET).so" "$(TARGET).o" $(LDFLAGS)

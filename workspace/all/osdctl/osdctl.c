@@ -78,7 +78,7 @@ int main(int argc, char* argv[]) {
 			setenv("USERDATA_PATH", "/mnt/SDCARD/.userdata/" PLATFORM, 0);
 		// Not InitSettings: its re-apply runs the codec at full scale for a
 		// moment (a speaker pop) and resets the backlight (a flash) on every
-		// OSD press (issue #164). Only the one setting below is applied.
+		// OSD press. Only the one setting below is applied.
 		InitSettingsNoApply();
 		settings_initialized = 1;
 	}

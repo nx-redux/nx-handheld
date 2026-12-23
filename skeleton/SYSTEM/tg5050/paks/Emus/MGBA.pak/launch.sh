@@ -10,12 +10,12 @@ ROM="$1"
 HOME="$USERDATA_PATH"
 cd "$HOME"
 . "$SHARED_SYSTEM_PATH/bin/netplay-prelaunch.sh"
-# All four little cores, uncapped, with the big cluster gated (scripts/bench
-# 2026-10-11, FireRed mid-game): on cpu4 alone, schedutil left 49% of frames
+# All four little cores, uncapped, with the big cluster gated (scripts/bench,
+# FireRed mid-game): on cpu4 alone, schedutil left 49% of frames
 # late (55.7 fps); on cpu0-3 the emulator, audio and frame threads spread out,
 # 0.5% late. The launcher takes cpu2/3 offline and cpu4 back up on exit. minarch's
 # startup pin to cpu4-7 then fails (logged, harmless).
-# A USB Cable link runs there too (mGBA Sapphire<->Ruby, 2026-10-12: walking
+# A USB Cable link runs there too (mGBA Sapphire<->Ruby: walking
 # 0.5% of frames late against 3.2% with the big core, a trade 1.3% against 0.7%,
 # no audio breakup); minarch runs at Performance while link traffic flows.
 echo 1 > /sys/devices/system/cpu/cpu2/online 2>/dev/null

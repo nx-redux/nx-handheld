@@ -38,7 +38,7 @@ static void test_middle_cut_keeps_prefix_and_suffix(void) {
 
 static void test_middle_cut_trims_trailing_space(void) {
 	char out[128];
-	// 11 + middle + 1 <= 19 -> middle = 7 "Pokemon" ... with 8 it would be "Pokemon " -> trimmed.
+	// 11 + middle + 1 <= 20 -> middle = 8 "Pokemon ", its space trimmed before the ellipsis
 	UI_titleFit("Consoles | Pokemon Fire Red", NULL, 200, measure_cp, NULL, out, sizeof(out));
 	assert(strcmp(out, "Consoles | Pokemon" ELL) == 0);
 }
@@ -161,13 +161,6 @@ static void test_title_longer_than_buffer(void) {
 	ends_with(out, "ポ" ELL " (1/2)");
 }
 
-static void test_ascii_ellipsis_option(void) {
-	char out[128];
-	UI_titleFitEx("The Legend of Zelda", NULL, 100, measure_cp, NULL, "...", out, sizeof(out));
-	assert(strcmp(out, "The Leg...") == 0);
-	assert(measure_cp(out, NULL) <= 100);
-}
-
 static void test_empty_and_null(void) {
 	char out[32] = "x";
 	int w = UI_titleFit("", NULL, 100, measure_cp, NULL, out, sizeof(out));
@@ -206,7 +199,6 @@ int main(void) {
 	test_small_buffer_is_safe();
 	test_prefix_cut_drops_dangling_separator();
 	test_title_longer_than_buffer();
-	test_ascii_ellipsis_option();
 	test_empty_and_null();
 	test_key_covers_whole_input();
 	printf("test_title_fit: all passed\n");

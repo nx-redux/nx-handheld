@@ -30,7 +30,7 @@ int GetMusicVolume(void);
 int GetFanSpeed(void);
 
 void SetRawBrightness(int value); // 0-255
-void SetRawColortemp(int value);  // 0-255
+void SetRawColortemp(int value);  // -200-200
 void SetRawContrast(int value);	  // 0-100
 void SetRawSaturation(int value); // 0-100
 void SetRawExposure(int value);	  // 0-100
@@ -53,7 +53,7 @@ void SetJack(int value); // 0-1
 
 #define AUDIO_SINK_DEFAULT 0   // use system default, usually speaker (or jack if plugged in)
 #define AUDIO_SINK_BLUETOOTH 1 // software control via bluealsa, not a separate card
-#define AUDIO_SINK_USBDAC 2	   // assumes being exposed as card 1 to alsa
+#define AUDIO_SINK_USBDAC 2	   // a separate card, found by name
 int GetAudioSink(void);
 void SetAudioSink(int value);
 

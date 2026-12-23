@@ -16,7 +16,7 @@
 // games) as big names with their tags (minimal_body.h). Home owns the screen whenever the root is on Home; stack[0]
 // stays the pins Directory. Every layout has the pinned tools on the bottom row, left of the hints (home_bar.h).
 
-bool Home_active(void); // stack->count == 1 && MenuTabs_current() == MENU_TAB_HOME
+bool Home_active(void); // the root is on Home and the Game Switcher's List isn't over it
 // Body + hints. The tab row is drawn by nextui.c first; the Grid draws its own grounds and fades over and under it.
 void Home_render(SDL_Surface* screen, int lastScreen);
 // Returns true when it handled input (the D-pad, A, MENU); sets *dirty. Edge moves switch tab through

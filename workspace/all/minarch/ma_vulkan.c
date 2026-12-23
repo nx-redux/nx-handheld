@@ -857,10 +857,6 @@ void VKBridge_waitSlot(int slot) {
 		wait_slot((uint32_t)slot);
 }
 
-bool VKBridge_active(void) {
-	return vkb.active;
-}
-
 void VKBridge_setNegotiation(const void* iface) {
 	const struct lr_vk_negotiation* n = (const struct lr_vk_negotiation*)iface;
 	if (!n || n->interface_type != LR_VK_NEG_TYPE)

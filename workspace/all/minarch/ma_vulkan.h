@@ -7,7 +7,6 @@
 
 bool VKBridge_enabled(void);
 bool VKBridge_threadEnabled(void);
-bool VKBridge_active(void);
 void VKBridge_setNegotiation(const void* iface);
 const void* VKBridge_getInterface(void);
 bool VKBridge_init(void);

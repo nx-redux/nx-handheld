@@ -27,7 +27,6 @@ static void unchanged(const char* in) {
 }
 
 int main(void) {
-	// the brief's cases
 	maps("/tmp/next", ROOT "/tmp/next");
 	maps("/tmp/nxdesktop/SDCARD/Roms/a", ROOT "/SDCARD/Roms/a");
 	maps("/tmp/nxdesktop/SDCARD", ROOT "/SDCARD");

@@ -168,11 +168,6 @@ TTF_Font* GFX_fallbackFontFor(TTF_Font* primary) {
 	return fallback_resolver ? fallback_resolver(primary) : NULL;
 }
 
-// Render UTF-8 to a NEW surface (caller frees). Non-Arabic text takes the exact
-// legacy path. Arabic text is shaped + BiDi-reordered (TextShape_toVisual) and
-// drawn with the Arabic font, which also covers Latin/digits — so a mixed
-// Arabic+Latin string needs no per-run compositing. Falls back to `primary`
-// (tofu, as before) if the Arabic font is unavailable.
 static SDL_Surface* apply_text_alpha(SDL_Surface* surf, Uint8 a) {
 	if (surf && a < 255) {
 		SDL_SetSurfaceBlendMode(surf, SDL_BLENDMODE_BLEND);
@@ -181,7 +176,9 @@ static SDL_Surface* apply_text_alpha(SDL_Surface* surf, Uint8 a) {
 	return surf;
 }
 
-// The font to draw `*text` with. Arabic text is replaced by its visual form in `visual` and takes the Arabic font.
+// The font to draw `*text` with. Arabic text is replaced by its visual form in `visual` and takes the Arabic font, which
+// also covers Latin and digits, so a mixed string needs no per-run compositing. Without that font it stays on `primary`
+// (tofu).
 static TTF_Font* shapeText(TTF_Font* primary, const char** text, char* visual, int visual_size) {
 	if (!TextShape_hasArabic(*text) || TextShape_toVisual(*text, visual, visual_size) <= 0)
 		return primary;
@@ -236,8 +233,6 @@ uint32_t THEME_COLOR5;
 uint32_t THEME_COLOR6;
 uint32_t THEME_COLOR7;
 SDL_Color ALT_BUTTON_TEXT_COLOR;
-
-// move to utils?
 
 static inline uint32_t mapUint(uint32_t rgba) {
 	return SDL_MapRGBA(gfx.screen->format, RGBA_r(rgba), RGBA_g(rgba), RGBA_b(rgba), RGBA_a(rgba));
@@ -449,10 +444,8 @@ bool GFX_fitTextCached(TTF_Font* font, const char* text, char* out, size_t out_s
 
 static void GFX_clearTextCache(void) {
 	for (int i = 0; i < TEXT_CACHE_SIZE; i++) {
-		if (text_cache[i].surf) {
-			PLAT_freeSurfaceTexture(text_cache[i].surf); // a List row drew it as a GPU sprite
-			SDL_FreeSurface(text_cache[i].surf);
-		}
+		if (text_cache[i].surf)
+			GFX_freeSurfaceAndTexture(text_cache[i].surf); // a List row drew it as a GPU sprite
 		text_cache[i] = (TextCacheEntry){0};
 	}
 	text_cache_lru = 0;
@@ -467,8 +460,7 @@ void GFX_forgetFontText(TTF_Font* font) {
 	PLAT_forgetScrollText(font);
 	for (int i = 0; i < TEXT_CACHE_SIZE; i++) {
 		if (text_cache[i].surf && text_cache[i].font == font) {
-			PLAT_freeSurfaceTexture(text_cache[i].surf); // a List row drew it as a GPU sprite
-			SDL_FreeSurface(text_cache[i].surf);
+			GFX_freeSurfaceAndTexture(text_cache[i].surf); // a List row drew it as a GPU sprite
 			text_cache[i] = (TextCacheEntry){0};
 		}
 	}
@@ -504,10 +496,8 @@ SDL_Surface* GFX_getCachedText(TTF_Font* font, const char* text, SDL_Color color
 		return NULL;
 
 	int slot = (free_slot >= 0) ? free_slot : lru_slot;
-	if (text_cache[slot].surf) {
-		PLAT_freeSurfaceTexture(text_cache[slot].surf); // a List row drew it as a GPU sprite
-		SDL_FreeSurface(text_cache[slot].surf);
-	}
+	if (text_cache[slot].surf)
+		GFX_freeSurfaceAndTexture(text_cache[slot].surf); // a List row drew it as a GPU sprite
 	text_cache[slot].font = font;
 	text_cache[slot].color = color;
 	strncpy(text_cache[slot].text, text, sizeof(text_cache[slot].text) - 1);
@@ -585,8 +575,6 @@ int GFX_loadSystemFont(const char* fontPath) {
 }
 
 int GFX_updateColors(void) {
-	// We are currently micro managing all of these screen-mapped colors,
-	// should just move this to the caller.
 	THEME_COLOR1 = mapUint(CFG_getColor(1));
 	THEME_COLOR2 = mapUint(CFG_getColor(2));
 	THEME_COLOR3 = mapUint(CFG_getColor(3));
@@ -764,7 +752,6 @@ static void GFX_initAssetRectsInto(SDL_Rect* rects, float scale) {
 	rects[ASSET_DARK_GRAY_RECT] = (SDL_Rect){AR4(65 + 14, 1, 2, 30)};
 	rects[ASSET_OPTION_RECT] = (SDL_Rect){AR4(97 + 9, 1, 2, 20)};
 	rects[ASSET_BUTTON_RECT] = (SDL_Rect){AR4(1 + 9, 33, 2, 20)};
-	rects[ASSET_PAGE_BG] = (SDL_Rect){AR4(64, 33, 15, 15)};
 	rects[ASSET_STATE_BG] = (SDL_Rect){AR4(23, 54, 8, 8)};
 	rects[ASSET_PAGE] = (SDL_Rect){AR4(39, 54, 6, 6)};
 	rects[ASSET_BAR] = (SDL_Rect){AR4(33, 58, 4, 4)};
@@ -792,11 +779,6 @@ static void GFX_initAssetRectsInto(SDL_Rect* rects, float scale) {
 	rects[ASSET_LOCK] = (SDL_Rect){AR4(12, 116, 8, 11)};
 	rects[ASSET_HOLE] = (SDL_Rect){AR4(1, 63, 20, 20)};
 	rects[ASSET_GAMEPAD] = (SDL_Rect){AR4(91, 51, 17, 10)};
-	rects[ASSET_SETTINGS] = (SDL_Rect){AR4(21, 117, 10, 10)};
-	rects[ASSET_STORE] = (SDL_Rect){AR4(66, 117, 10, 10)};
-	rects[ASSET_POWEROFF] = (SDL_Rect){AR4(43, 117, 10, 10)};
-	rects[ASSET_SUSPEND] = (SDL_Rect){AR4(32, 117, 10, 10)};
-	rects[ASSET_RESTART] = (SDL_Rect){AR4(54, 119, 11, 8)};
 	rects[ASSET_SCREENSHOT] = (SDL_Rect){AR4(105, 104, 12, 12)};
 	rects[ASSET_RECORD] = (SDL_Rect){AR4(78, 117, 10, 10)};
 	rects[ASSET_BLUETOOTH] = (SDL_Rect){AR4(53, 104, 12, 12)};
@@ -818,9 +800,6 @@ SDL_Surface* GFX_init(int mode) {
 	gfx.screen = PLAT_initVideo();
 	gfx.vsync = VSYNC_STRICT;
 	gfx.mode = mode;
-
-	// TODO: all this doesn't really belong here...
-	// tried adding to PWR_init() but that was no good (not sure why)
 
 	// The device's UI scale (ui_scale.h), resolved before CFG_init loads fonts: the font callback sizes every font
 	// by FIXED_SCALE. Here, not in CFG_init, because config.c is also linked into tools without platform.c
@@ -861,7 +840,6 @@ SDL_Surface* GFX_init(int mode) {
 	asset_rgbs[ASSET_DARK_GRAY_RECT] = RGB_DARK_GRAY;
 	asset_rgbs[ASSET_OPTION_RECT] = RGB_DARK_GRAY;
 	asset_rgbs[ASSET_BUTTON_RECT] = RGB_WHITE;
-	asset_rgbs[ASSET_PAGE_BG] = RGB_WHITE;
 	asset_rgbs[ASSET_STATE_BG] = RGB_WHITE;
 	asset_rgbs[ASSET_PAGE] = RGB_BLACK;
 	asset_rgbs[ASSET_BAR] = RGB_WHITE;
@@ -875,7 +853,7 @@ SDL_Surface* GFX_init(int mode) {
 
 	gfx.assets = GFX_loadScaledSheet("assets", FIXED_SCALE);
 	if (!gfx.assets)
-		LOG_info("missing assets@%gx.png, you're about to segfault dummy!\n", FIXED_SCALE);
+		LOG_info("missing assets@%gx.png\n", FIXED_SCALE);
 
 	PLAT_clearAll();
 
@@ -927,8 +905,7 @@ static uint32_t frame_start = 0;
 
 static uint64_t per_frame_start = 0;
 #define FPS_BUFFER_SIZE 50
-// filling with  60.1 cause i'd rather underrun than overflow in start phase
-static double fps_buffer[FPS_BUFFER_SIZE] = {60.1};
+static double fps_buffer[FPS_BUFFER_SIZE] = {0};
 static double frame_time_buffer[FPS_BUFFER_SIZE] = {0};
 static int fps_buffer_index = 0;
 
@@ -1110,7 +1087,6 @@ void GFX_GL_noteFrame(void) {
 
 	per_frame_start = SDL_GetPerformanceCounter();
 }
-// eventually this function should be removed as its only here because of all the audio buffer based delay stuff
 void GFX_sync(void) {
 	uint32_t frame_duration = SDL_GetTicks() - frame_start;
 	if (gfx.vsync != VSYNC_OFF) {
@@ -1181,7 +1157,6 @@ void GFX_flip_fixed_rate(SDL_Surface* screen, double target_fps) {
 	GFX_flip_scheduled(screen, 1.0 / target_fps, target_fps);
 }
 
-// if a fake vsycn delay is really needed
 void GFX_delay(void) {
 	uint32_t frame_duration = SDL_GetTicks() - frame_start;
 	if (frame_duration < ((1 / SCREEN_FPS) * 1000))
@@ -1456,8 +1431,7 @@ static uint32_t asset_color_to_rgba(uint32_t asset_color) {
 	// Anything else is either a screen-mapped constant (RGB_BLACK, RGB_DARK_GRAY,
 	// ... = 0xAARRGGBB on the ARGB8888 screen) or a literal 0xRRGGBB tint such as
 	// the 0xFF453A REC dot in GFX_blitHardwareGroup. Both decode with the
-	// screen format; a literal has no alpha byte (reads as 0), so treat 0 as opaque
-	// exactly like the pre-RGBA code did.
+	// screen format; a literal has no alpha byte (reads as 0), so treat 0 as opaque.
 	Uint8 r, g, b, a;
 	SDL_GetRGBA(asset_color, gfx.screen->format, &r, &g, &b, &a);
 	if (a == 0)
@@ -1683,10 +1657,8 @@ static SDL_Surface* pillAtlas(int asset, int h, uint32_t color, int* r_out) {
 	SDL_BlitSurface(strip, NULL, atlas, &(SDL_Rect){r, 0});
 	SDL_SetSurfaceBlendMode(strip, SDL_BLENDMODE_BLEND);
 	SDL_SetSurfaceBlendMode(atlas, SDL_BLENDMODE_BLEND);
-	if (pill_atlases[victim].atlas) {
-		PLAT_freeSurfaceTexture(pill_atlases[victim].atlas);
-		SDL_FreeSurface(pill_atlases[victim].atlas);
-	}
+	if (pill_atlases[victim].atlas)
+		GFX_freeSurfaceAndTexture(pill_atlases[victim].atlas);
 	pill_atlases[victim].src = src;
 	pill_atlases[victim].asset = asset;
 	pill_atlases[victim].h = h;
@@ -1716,12 +1688,9 @@ bool GFX_pillSprites(int asset, const SDL_Rect* rect, uint32_t asset_color, cons
 }
 
 static void pillCachesFree(void) {
-	for (int i = 0; i < PILL_ATLASES; i++) {
-		if (pill_atlases[i].atlas) {
-			PLAT_freeSurfaceTexture(pill_atlases[i].atlas);
-			SDL_FreeSurface(pill_atlases[i].atlas);
-		}
-	}
+	for (int i = 0; i < PILL_ATLASES; i++)
+		if (pill_atlases[i].atlas)
+			GFX_freeSurfaceAndTexture(pill_atlases[i].atlas);
 	memset(pill_atlases, 0, sizeof(pill_atlases));
 	for (int i = 0; i < PILL_STRIPS; i++)
 		if (pill_strips[i].strip)
@@ -2059,6 +2028,16 @@ static SDL_Rect batteryRect(void) {
 																					: ASSET_BATTERY];
 }
 
+// The battery percentage in `room`: centred across it, one pixel above the middle.
+static void blitBatteryPercent(SDL_Surface* dst, SDL_Rect room) {
+	char percentage[16];
+	snprintf(percentage, sizeof(percentage), "%i", SDL_AtomicGet(&pwr.charge));
+	SDL_Surface* text = GFX_getCachedText(font.micro, percentage, uintToColour(THEME_COLOR6_255));
+	if (text)
+		SDL_BlitSurface(text, NULL, dst,
+						&(SDL_Rect){room.x + (room.w - text->w) / 2, room.y + (room.h - text->h) / 2 - 1});
+}
+
 static void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y) {
 	SDL_Rect battery_rect = asset_rects[ASSET_BATTERY];
 	int is_charging = SDL_AtomicGet(&pwr.is_charging);
@@ -2067,16 +2046,9 @@ static void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y) {
 		SDL_Rect charging_rect = asset_rects[ASSET_BATTERY_CHARGING];
 		GFX_blitAssetColor(ASSET_BATTERY_CHARGING, NULL, dst, &(SDL_Rect){x, y}, THEME_COLOR6);
 
-		char percentage[16];
-		sprintf(percentage, "%i", SDL_AtomicGet(&pwr.charge));
-		SDL_Surface* text = GFX_renderText(font.micro, percentage, uintToColour(THEME_COLOR6_255));
-		// centred in the space right of the bolt (the glyph's units 7 to 23)
+		// the space right of the bolt (the glyph's units 7 to 23)
 		int left = HW1(7);
-		SDL_Rect target = {
-			x + left + (charging_rect.w - left - HW1(1) - text->w) / 2,
-			y + (charging_rect.h - text->h) / 2 - 1};
-		SDL_BlitSurface(text, NULL, dst, &target);
-		SDL_FreeSurface(text);
+		blitBatteryPercent(dst, (SDL_Rect){x + left, y, charging_rect.w - left - HW1(1), charging_rect.h});
 	} else if (is_charging) {
 		GFX_blitAssetColor(ASSET_BATTERY, NULL, dst, &(SDL_Rect){x, y}, THEME_COLOR6);
 		GFX_blitAssetColor(ASSET_BATTERY_BOLT, NULL, dst, &(SDL_Rect){x + HW1(3), y + HW1(2)}, THEME_COLOR6);
@@ -2085,14 +2057,7 @@ static void GFX_blitBatteryAtPosition(SDL_Surface* dst, int x, int y) {
 		GFX_blitAssetColor(percent <= 10 ? ASSET_BATTERY_LOW : ASSET_BATTERY, NULL, dst, &(SDL_Rect){x, y}, THEME_COLOR6);
 
 		if (CFG_getShowBatteryPercent()) {
-			char percentage[16];
-			sprintf(percentage, "%i", SDL_AtomicGet(&pwr.charge));
-			SDL_Surface* text = GFX_renderText(font.micro, percentage, uintToColour(THEME_COLOR6_255));
-			SDL_Rect target = {
-				x + (battery_rect.w - text->w) / 2 + 1,
-				y + (battery_rect.h - text->h) / 2 - 1};
-			SDL_BlitSurface(text, NULL, dst, &target);
-			SDL_FreeSurface(text);
+			blitBatteryPercent(dst, (SDL_Rect){x + 1, y, battery_rect.w, battery_rect.h});
 		} else {
 			SDL_Rect fill_rect = asset_rects[ASSET_BATTERY_FILL];
 			SDL_Rect clip = fill_rect;
@@ -2176,8 +2141,9 @@ SDL_Surface* GFX_createScreenFormatSurface(int width, int height) {
 		gfx.screen->format->format);
 }
 
-// The status group drawn at the current scale (HW1), its icons centred in a bar_h band whose top is y0.
-static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y0) {
+// The status group (indicator, or recording, capture, audio, controller, Wi-Fi, battery and clock), centred in the top
+// bar. Returns its width in px.
+int GFX_blitHardwareGroup(SDL_Surface* dst, IndicatorType show_setting) {
 	int ox;
 	int ow = 0;
 
@@ -2195,8 +2161,6 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 	} else {
 		ConnectionStrength strength = PLAT_connectionStrength();
 		int show_wifi = strength > SIGNAL_STRENGTH_OFF;
-		// no need to handle in PLAT_updateNetworkStatus,
-		// this one is async anyway
 		// External audio sink (Bluetooth or USB DAC) — same headphone glyph for both
 		int show_ext_audio = GetAudioSink() != AUDIO_SINK_DEFAULT;
 		int show_bt_controller = access("/dev/input/js1", F_OK) == 0;
@@ -2211,7 +2175,7 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 			ox = dst->w - pad - ow;
 
 			int battery_x = ox + (ow - battery_rect.w) / 2;
-			int battery_y = y0 + (bar_h - battery_rect.h) / 2;
+			int battery_y = (bar_h - battery_rect.h) / 2;
 
 			GFX_blitBatteryAtPosition(dst, battery_x, battery_y);
 		} else {
@@ -2268,7 +2232,7 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 			if (show_rec) {
 				// classic "recording" red dot
 				SDL_Rect rec_rect = asset_rects[ASSET_RECORD];
-				int y = y0 + (bar_h - rec_rect.h) / 2;
+				int y = (bar_h - rec_rect.h) / 2;
 
 				GFX_blitAssetColor(ASSET_RECORD, NULL, dst, &(SDL_Rect){ox, y}, 0xFF453A);
 				ox += rec_rect.w + HW1(BUTTON_MARGIN);
@@ -2277,7 +2241,7 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 			if (show_cap) {
 				// camera: screenshot daemon armed (L2+R2 captures)
 				SDL_Rect cap_rect = asset_rects[ASSET_SCREENSHOT];
-				int y = y0 + (bar_h - cap_rect.h) / 2;
+				int y = (bar_h - cap_rect.h) / 2;
 
 				GFX_blitAssetColor(ASSET_SCREENSHOT, NULL, dst, &(SDL_Rect){ox, y}, THEME_COLOR6);
 				ox += cap_rect.w + HW1(BUTTON_MARGIN);
@@ -2286,7 +2250,7 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 			if (show_ext_audio) {
 				SDL_Rect audio_rect = asset_rects[ASSET_AUDIO];
 				int x = ox;
-				int y = y0 + (bar_h - audio_rect.h) / 2;
+				int y = (bar_h - audio_rect.h) / 2;
 
 				GFX_blitAssetColor(ASSET_AUDIO, NULL, dst, &(SDL_Rect){x, y}, THEME_COLOR6);
 				ox += audio_rect.w + HW1(BUTTON_MARGIN);
@@ -2295,7 +2259,7 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 			if (show_bt_controller) {
 				SDL_Rect ctrl_rect = asset_rects[ASSET_CONTROLLER];
 				int x = ox;
-				int y = y0 + (bar_h - ctrl_rect.h) / 2;
+				int y = (bar_h - ctrl_rect.h) / 2;
 
 				GFX_blitAssetColor(ASSET_CONTROLLER, NULL, dst, &(SDL_Rect){x, y}, THEME_COLOR6);
 				ox += ctrl_rect.w + HW1(BUTTON_MARGIN);
@@ -2305,24 +2269,24 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 				int asset =
 					strength == SIGNAL_STRENGTH_HIGH ? ASSET_WIFI : strength == SIGNAL_STRENGTH_MED ? ASSET_WIFI_MED
 																: strength == SIGNAL_STRENGTH_LOW	? ASSET_WIFI_LOW
-																									: ASSET_WIFI_OFF; // this should use ASSET_WIFI and be greyed out
+																									: ASSET_WIFI_OFF;
 				SDL_Rect wifi_rect = asset_rects[asset];
 				int x = ox;
-				int y = y0 + (bar_h - wifi_rect.h) / 2;
+				int y = (bar_h - wifi_rect.h) / 2;
 
 				GFX_blitAssetColor(asset, NULL, dst, &(SDL_Rect){x, y}, THEME_COLOR6);
 				ox += wifi_rect.w + HW1(BUTTON_MARGIN);
 			}
 
 			int battery_x = ox;
-			int battery_y = y0 + (bar_h - battery_rect.h) / 2;
+			int battery_y = (bar_h - battery_rect.h) / 2;
 
 			GFX_blitBatteryAtPosition(dst, battery_x, battery_y);
 			ox += battery_rect.w + HW1(BUTTON_MARGIN);
 
 			if (show_clock && clock) {
 				int x = ox;
-				int y = y0 + (bar_h - clock->h) / 2;
+				int y = (bar_h - clock->h) / 2;
 				SDL_BlitSurface(clock, NULL, dst, &(SDL_Rect){x, y});
 				// no free — surface is owned by the text cache
 			}
@@ -2332,11 +2296,6 @@ static int hardwareGroupDraw(SDL_Surface* dst, IndicatorType show_setting, int y
 	return ow;
 }
 
-// The status group (indicator, or recording, capture, audio, controller, Wi-Fi, battery and clock), centred in the top
-// bar. Returns its width in px.
-int GFX_blitHardwareGroup(SDL_Surface* dst, IndicatorType show_setting) {
-	return hardwareGroupDraw(dst, show_setting, 0);
-}
 // The volume / brightness / colour-temperature indicator draws at INDICATOR_SCALE (defines.h), two thirds of the UI
 // scale, with that scale's baked asset sheet (assets@2x / @1.625x / @1.5x) swapped in for the call, so its PILL_SIZE
 // pill fits inside the top bar (BAR_HEIGHT).
@@ -2413,7 +2372,7 @@ void GFX_blitText(TTF_Font* font, const char* str, int leading, SDL_Color color,
 	lines[count++] = str;
 	while ((tmp = strchr(lines[count - 1], '\n')) != NULL) {
 		if (count + 1 > MAX_TEXT_LINES)
-			break; // TODO: bail?
+			break;
 		lines[count++] = tmp + 1;
 	}
 	int x = dst_rect->x;
@@ -2456,8 +2415,6 @@ void GFX_blitText(TTF_Font* font, const char* str, int leading, SDL_Color color,
 #ifndef SAMPLES
 #define SAMPLES 512 // default
 #endif
-
-#define ms SDL_GetTicks
 
 pthread_mutex_t audio_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -2642,8 +2599,8 @@ static int adjustment_index = 0;
 static float remaining_space_history[ROLLING_AVERAGE_WINDOW_SIZE] = {0.0f};
 static int remaining_space_index = 0;
 
-float calculateBufferAdjustment(float remaining_space, float targetbuffer_over, float targetbuffer_under, int batchsize) {
-	// this is just to show average remaining space in debug window could be removed later
+static float calculateBufferAdjustment(float remaining_space, float targetbuffer_over, float targetbuffer_under) {
+	// for the debug window only
 	remaining_space_history[remaining_space_index] = remaining_space;
 	remaining_space_index = (remaining_space_index + 1) % ROLLING_AVERAGE_WINDOW_SIZE;
 	float avgspace = 0.0f;
@@ -2652,7 +2609,6 @@ float calculateBufferAdjustment(float remaining_space, float targetbuffer_over, 
 	}
 	avgspace /= ROLLING_AVERAGE_WINDOW_SIZE;
 	perf.avg_buffer_free = avgspace;
-	// end debug part
 
 	float midpoint = (targetbuffer_over + targetbuffer_under) / 2.0f;
 	perf.buffer_target = midpoint;
@@ -2663,11 +2619,8 @@ float calculateBufferAdjustment(float remaining_space, float targetbuffer_over, 
 	} else {
 		normalizedDistance = (remaining_space - midpoint) / (targetbuffer_under - midpoint);
 	}
-	// I make crazy small adjustments, mooore tiny is mooore stable :D But don't come neir the limits cuz imma hit ya with that 0.005 ratio adjustment, pow pow!
-	// I wonder if staying in the middle of 0 to 4000 with 512 samples per batch playing at tiny different speeds each iteration is like the smallest I can get
-	// lets say hovering around 2000 means 2000 samples queue, about 4 frames, so at 17ms(60fps) thats  68ms delay right?
-	// Should have payed attention when my math teacher was talking dammit
-	// Also I chose 3 for pow, but idk if that really the best nr, anyone good in maths looking at my code?
+	// tiny near the middle of the buffer (0.1%), so the pitch stays steady; the cube makes it grow to 1% only close to
+	// the limits
 	float adjustment = 0.001f + (0.01f - 0.001f) * pow(normalizedDistance, 3);
 
 	if (remaining_space < midpoint) {
@@ -2685,10 +2638,6 @@ float calculateBufferAdjustment(float remaining_space, float targetbuffer_over, 
 	rolling_average /= ROLLING_AVERAGE_WINDOW_SIZE;
 	return rolling_average;
 }
-
-static SND_Frame tmpbuffer[BATCH_SIZE];
-static SND_Frame* unwritten_frames = NULL;
-static int unwritten_frame_count = 0;
 
 // Free frames in the output ring. Call with audio_mutex held.
 static int ringFreeLocked(void) {
@@ -2716,24 +2665,17 @@ static int pushResampled(const SND_Frame* frames, int framecount, double ratio) 
 	while (framecount > 0) {
 		int amount = MIN(BATCH_SIZE, framecount);
 
-		// Copy frames to tmpbuffer for resampling
-		for (int i = 0; i < amount; i++) {
-			tmpbuffer[i] = frames[consumed + i];
-		}
+		ResampledFrames resampled = resample_audio(
+			frames + consumed, amount, snd.sample_rate_in, snd.sample_rate_out, ratio);
 		consumed += amount;
 		framecount -= amount;
-
-		ResampledFrames resampled = resample_audio(
-			tmpbuffer, amount, snd.sample_rate_in, snd.sample_rate_out, ratio);
 
 		int written_frames = 0;
 		pthread_mutex_lock(&audio_mutex);
 		for (int i = 0; snd.buffer && snd.frame_count > 0 && i < resampled.frame_count; i++) {
-			// Check if buffer full (leave one slot free)
-			if ((snd.frame_in + 1) % snd.frame_count == snd.frame_out) {
-				// Buffer full, break early
+			// full (one slot stays free)
+			if ((snd.frame_in + 1) % snd.frame_count == snd.frame_out)
 				break;
-			}
 			snd.buffer[snd.frame_in] = resampled.frames[i];
 			snd.frame_in = (snd.frame_in + 1) % snd.frame_count;
 			written_frames++;
@@ -2750,7 +2692,7 @@ size_t SND_batchSamples(const SND_Frame* frames, size_t frame_count) {
 	double ratio = 1.0;
 
 	if (snd.frame_count <= 0) {
-		snd.frame_count = 4096; // idk some random samples nr this should never hit tho, just to be safe
+		snd.frame_count = 4096; // audio not set up yet
 	}
 
 	pthread_mutex_lock(&audio_mutex);
@@ -2774,7 +2716,7 @@ size_t SND_batchSamples(const SND_Frame* frames, size_t frame_count) {
 		snd.frame_rate = 60.0f;
 	}
 
-	float bufferadjustment = calculateBufferAdjustment(remaining_space, snd.frame_count * 0.2, snd.frame_count * 0.8, frame_count);
+	float bufferadjustment = calculateBufferAdjustment(remaining_space, snd.frame_count * 0.2, snd.frame_count * 0.8);
 
 	if (!isfinite(bufferadjustment)) {
 		bufferadjustment = 0.0f;
@@ -2797,7 +2739,7 @@ size_t SND_batchSamples(const SND_Frame* frames, size_t frame_count) {
 	else if (ratio < 0.5)
 		ratio = 0.5;
 
-	perf.ratio = (ratio > 0.0) ? ratio : current_fps;
+	perf.ratio = ratio;
 
 	return pushResampled(frames, (int)frame_count, ratio);
 }
@@ -2930,7 +2872,7 @@ void SND_init(double sample_rate, double frame_rate) {
 
 	LOG_info("We now have audio device #%d\n", snd.device_id);
 
-	snd.frame_count = ((float)spec_out.freq / SCREEN_FPS) * 8; // buffer size based on sample rate out (times 12 samples headroom)
+	snd.frame_count = ((float)spec_out.freq / SCREEN_FPS) * 8; // eight screen frames of output
 	perf.buffer_size = snd.frame_count;
 	snd.sample_rate_in = sample_rate;
 	snd.sample_rate_out = spec_out.freq;
@@ -3019,47 +2961,40 @@ FALLBACK_IMPLEMENTATION int PLAT_lidChanged(int* state) {
 
 PAD_Context pad;
 
+static void padPress(int btn, int id, uint32_t repeat_at) {
+	pad.is_pressed |= btn;
+	pad.just_pressed |= btn;
+	pad.just_repeated |= btn;
+	pad.repeat_at[id] = repeat_at;
+}
+
+static void padRelease(int btn) {
+	pad.is_pressed &= ~btn;
+	pad.just_repeated &= ~btn;
+	pad.just_released |= btn;
+}
+
 #define AXIS_DEADZONE 0x4000
 void PAD_setAnalog(int neg_id, int pos_id, int value, int repeat_at) {
 	int neg = 1 << neg_id;
 	int pos = 1 << pos_id;
-	if (value > AXIS_DEADZONE) {	   // pressing
-		if (!(pad.is_pressed & pos)) { // not pressing
-			pad.is_pressed |= pos;	   // set
-			pad.just_pressed |= pos;   // set
-			pad.just_repeated |= pos;  // set
-			pad.repeat_at[pos_id] = repeat_at;
-
-			if (pad.is_pressed & neg) {	   // was pressing opposite
-				pad.is_pressed &= ~neg;	   // unset
-				pad.just_repeated &= ~neg; // unset
-				pad.just_released |= neg;  // set
-			}
+	if (value > AXIS_DEADZONE) {
+		if (!(pad.is_pressed & pos)) {
+			padPress(pos, pos_id, repeat_at);
+			if (pad.is_pressed & neg)
+				padRelease(neg);
 		}
-	} else if (value < -AXIS_DEADZONE) { // pressing
-		if (!(pad.is_pressed & neg)) {	 // not pressing
-			pad.is_pressed |= neg;		 // set
-			pad.just_pressed |= neg;	 // set
-			pad.just_repeated |= neg;	 // set
-			pad.repeat_at[neg_id] = repeat_at;
-
-			if (pad.is_pressed & pos) {	   // was pressing opposite
-				pad.is_pressed &= ~pos;	   // unset
-				pad.just_repeated &= ~pos; // unset
-				pad.just_released |= pos;  // set
-			}
+	} else if (value < -AXIS_DEADZONE) {
+		if (!(pad.is_pressed & neg)) {
+			padPress(neg, neg_id, repeat_at);
+			if (pad.is_pressed & pos)
+				padRelease(pos);
 		}
-	} else {						   // not pressing
-		if (pad.is_pressed & neg) {	   // was pressing
-			pad.is_pressed &= ~neg;	   // unset
-			pad.just_repeated &= ~neg; // unset
-			pad.just_released |= neg;  // set
-		}
-		if (pad.is_pressed & pos) {	   // was pressing
-			pad.is_pressed &= ~pos;	   // unset
-			pad.just_repeated &= ~pos; // unset
-			pad.just_released |= pos;  // set
-		}
+	} else {
+		if (pad.is_pressed & neg)
+			padRelease(neg);
+		if (pad.is_pressed & pos)
+			padRelease(pos);
 	}
 }
 
@@ -3194,12 +3129,10 @@ FALLBACK_IMPLEMENTATION void PLAT_pollInput(void) {
 	pad.just_repeated = BTN_NONE;
 
 	// While the OSD is up it owns the pad: it reads the same evdev node we do and is
-	// meant to grab it exclusively, but on devices where its hard-coded grab target
-	// misses the real pad (Brick Pro: the pad is /dev/input/event3 while the OSD grabs
-	// event4, which doesn't exist here) the grab no-ops and input leaks through to the
-	// foreground app. Gate every redux UI here so nothing navigates behind the OSD:
-	// neutralize the pad, drain queued SDL events, and skip repeat generation. Harmless
-	// on devices whose grab already works (SDL simply sees no events there anyway).
+	// meant to grab it exclusively, but wherever the grab misses, input would leak
+	// through to the foreground app. Gate every redux UI here so nothing navigates
+	// behind the OSD: neutralize the pad, drain queued SDL events, and skip repeat
+	// generation.
 	if (PLAT_isOSDShown()) {
 		pad.is_pressed = BTN_NONE;
 		SDL_Event drain;
@@ -3394,16 +3327,10 @@ FALLBACK_IMPLEMENTATION void PLAT_pollInput(void) {
 			for (id = 0; id < 4; id++) {
 				btn = 1 << id;
 				if (!(hat & hat_bits[id])) {
-					if (pad.is_pressed & btn) {
-						pad.is_pressed &= ~btn;
-						pad.just_repeated &= ~btn;
-						pad.just_released |= btn;
-					}
+					if (pad.is_pressed & btn)
+						padRelease(btn);
 				} else if ((pad.is_pressed & btn) == BTN_NONE) {
-					pad.just_pressed |= btn;
-					pad.just_repeated |= btn;
-					pad.is_pressed |= btn;
-					pad.repeat_at[id] = tick + PAD_REPEAT_DELAY;
+					padPress(btn, id, tick + PAD_REPEAT_DELAY);
 				}
 			}
 			btn = BTN_NONE; // already handled, force continue
@@ -3455,16 +3382,10 @@ FALLBACK_IMPLEMENTATION void PLAT_pollInput(void) {
 		// btn = BTN_NONE — can't be resurrected into a phantom face press.
 		PAD_applyLayout(&btn, &id);
 
-		if (!pressed) {
-			pad.is_pressed &= ~btn;	   // unset
-			pad.just_repeated &= ~btn; // unset
-			pad.just_released |= btn;  // set
-		} else if ((pad.is_pressed & btn) == BTN_NONE) {
-			pad.just_pressed |= btn;  // set
-			pad.just_repeated |= btn; // set
-			pad.is_pressed |= btn;	  // set
-			pad.repeat_at[id] = tick + PAD_REPEAT_DELAY;
-		}
+		if (!pressed)
+			padRelease(btn);
+		else if ((pad.is_pressed & btn) == BTN_NONE)
+			padPress(btn, id, tick + PAD_REPEAT_DELAY);
 	}
 
 	if (lid.has_lid && PLAT_lidChanged(NULL))
@@ -3637,7 +3558,7 @@ int PAD_longPressedMenu(uint32_t now) {
 // PLAT_setRumble(). The thread only ticks while there is work: idle (motor off,
 // nothing queued) it blocks on a condition variable and costs no wakeups at
 // all; while a burst is in flight it polls every 17 ms (one 60 fps frame) so
-// the 3-tick defer and the OSD "Motor" master switch keep working as before.
+// the 3-tick defer and the OSD "Motor" master switch work.
 // The switch lives in libmsettings shared memory and is flipped by another
 // process, so there is no in-process event to wait on for it; polling only
 // while the motor is on is enough, because flipping it while idle needs no
@@ -3656,8 +3577,8 @@ static struct VIB_Context {
 #define MAX_STRENGTH 0xFFFF
 #endif
 // Below roughly 60% drive the motors on these devices spin but cannot be
-// felt (Smart Pro S: a third-power 80 ms burst is invisible, 60% registers;
-// calibrated 2026-09-12). Cores emulate cartridge rumble as short, partial
+// felt (Smart Pro S: a third-power 80 ms burst is invisible, 60% registers).
+// Cores emulate cartridge rumble as short, partial
 // bursts — gambatte reports the in-frame duty of the cart's rumble bit, so
 // Pokémon Pinball asks for ~33% — which would all be lost. Map every
 // non-zero request into the range of the user's "Vibration strength" level
@@ -3680,8 +3601,7 @@ static void* VIB_thread(void* arg) {
 	while (1) {
 		pthread_mutex_lock(&vib.lock);
 		// Idle: sleep until VIB_setStrength() or VIB_quit() signals. The first
-		// tick after a wakeup applies the request immediately, so a burst
-		// starts faster than under the old fixed 17 ms poll.
+		// tick after a wakeup applies the request immediately.
 		while (!vib.quit && vib.queued_strength == 0 && vib.strength == 0) {
 			defer = 0;
 			pthread_cond_wait(&vib.wake, &vib.lock);
@@ -3755,13 +3675,12 @@ int VIB_getStrength(void) {
 #define MIN_STRENGTH 0x0000
 #define NUM_INCREMENTS 10
 
-int VIB_scaleStrength(int strength) { // scale through 0-10 (NUM_INCREMENTS)
+static int VIB_scaleStrength(int strength) { // scale through 0-10 (NUM_INCREMENTS)
 	int scaled_strength = MIN_STRENGTH + (int)(strength * ((long long)(MAX_STRENGTH - MIN_STRENGTH) / NUM_INCREMENTS));
 	return scaled_strength; // between 0x0000 and 0xFFFF
 }
 
 void VIB_singlePulse(int strength, int duration_ms) {
-	VIB_setStrength(0);
 	VIB_setStrength(VIB_scaleStrength(strength));
 	usleep(duration_ms * 1000);
 	VIB_setStrength(0);
@@ -3783,25 +3702,18 @@ void VIB_startPulse(int strength, int duration_ms) {
 // Feedback for the "Vibration strength" setting: one pulse at the level's
 // floor, i.e. what the weakest game rumble will feel like on that level.
 void VIB_previewStrength(void) {
-	VIB_setStrength(0);
 	VIB_setStrength(1); // any non-zero request maps to the floor
 	usleep(150 * 1000);
 	VIB_setStrength(0);
 }
 
 void VIB_triplePulse(int strength, int duration_ms, int gap_ms) {
-	VIB_setStrength(0);
-	VIB_singlePulse(strength, duration_ms);
-	usleep(gap_ms * 1000);
-	VIB_setStrength(0);
-	usleep(gap_ms * 1000);
-	VIB_singlePulse(strength, duration_ms);
-	usleep(gap_ms * 1000);
-	VIB_setStrength(0);
-	usleep(gap_ms * 1000);
-	VIB_singlePulse(strength, duration_ms);
-	usleep(gap_ms * 1000);
-	VIB_setStrength(0);
+	for (int i = 0; i < 3; i++) {
+		if (i > 0)
+			usleep(gap_ms * 1000);
+		VIB_singlePulse(strength, duration_ms);
+		usleep(gap_ms * 1000);
+	}
 }
 
 ///////////////////////////////
@@ -3866,9 +3778,8 @@ static void* PWR_monitorBattery(void* arg) {
 	while (1) {
 		// Poll BEFORE the first sleep: the network status feeds the menu-bar
 		// wifi icon and PWR_isOnline(), which every process starts with a
-		// stale "offline" — sleeping first left each freshly launched app
-		// claiming no wifi for a full interval (reported as "wifi turns off
-		// when entering/exiting apps").
+		// stale "offline": sleeping first would have each freshly launched app
+		// claim no wifi for a full interval.
 		PWR_updateBatteryStatus();
 		PWR_updateNetworkStatus();
 		struct PWR_Context* pwr_ctx = (struct PWR_Context*)arg;
@@ -3979,7 +3890,7 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 	static uint32_t power_pressed_at = 0;	  // timestamp when power button was just pressed
 	static uint32_t mod_unpressed_at = 0;	  // timestamp of last time brightness modifier was NOT held
 	static uint32_t colortemp_pressed_at = 0; // timestamp of the color-temperature modifier's press edge
-	static uint32_t was_fn_on = -1;
+	static int was_fn_on = -1;
 	static int was_speaker_muted = -1;
 	if (was_fn_on == -1 && InitializedSettings()) {
 		was_fn_on = GetFnMode();
@@ -4078,7 +3989,6 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 	if (PAD_justReleased(BTN_POWER))
 		power_pressed_at = 0;
 
-	bool was_dirty = dirty; // dirty list (not including settings/battery)
 
 	// Track when brightness modifier is not held (for delayed overlay show)
 	if (!BTN_MOD_BRIGHTNESS || !PAD_isPressed(BTN_MOD_BRIGHTNESS)) {
@@ -4158,7 +4068,7 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 		*_show_setting = show_setting;
 }
 
-// TODO: this isn't whether it can sleep but more if it should sleep in response to the sleep button
+// Whether the sleep button puts the device to sleep
 void PWR_disableSleep(void) {
 	pwr.can_sleep = 0;
 }
@@ -4194,7 +4104,7 @@ void PWR_powerOff(int reboot) {
 
 		PLAT_clearLayers(0);
 		PLAT_clearAll();
-		GFX_blitMessage(font.large, msg, gfx.screen, &(SDL_Rect){0, 0, gfx.screen->w, gfx.screen->h}); //, NULL);
+		GFX_blitMessage(font.large, msg, gfx.screen, &(SDL_Rect){0, 0, gfx.screen->w, gfx.screen->h});
 		GFX_flip(gfx.screen);
 
 		/* The music owner is independent of the foreground app; only an actual
@@ -4283,7 +4193,6 @@ static void PWR_waitForWake(void) {
 				PWR_powerOff(0);
 		}
 	}
-	return;
 }
 
 void PWR_sleep(void) {
@@ -4309,19 +4218,10 @@ int PWR_deepSleep(void) {
 	//
 	// We assume the suspend executable exits after a full
 	// suspend/resume cycle.
-	char suspend_path[MAX_PATH];
-	snprintf(suspend_path, sizeof(suspend_path), "%s/suspend", BIN_PATH);
-	if (exists(suspend_path)) {
+	if (exists(BIN_PATH "/suspend")) {
 		LOG_info("suspending using platform suspend executable\n");
 
-		// Quote the path for the shell.
-		char suspend_q[MAX_PATH * 4];
-		strncpy(suspend_q, suspend_path, sizeof(suspend_q) - 1);
-		suspend_q[sizeof(suspend_q) - 1] = '\0';
-		escapeSingleQuotes(suspend_q, sizeof(suspend_q));
-		char suspend_cmd[MAX_PATH * 4 + 4];
-		snprintf(suspend_cmd, sizeof(suspend_cmd), "'%s'", suspend_q);
-		int ret = system(suspend_cmd);
+		int ret = system("'" BIN_PATH "/suspend'");
 		if (ret < 0) {
 			LOG_error("failed to launch suspend executable: %d\n", errno);
 			return -1;
@@ -4348,24 +4248,22 @@ int PWR_preventAutosleep(void) {
 		   (CFG_getKeepAwakeUSB() && SDL_AtomicGet(&pwr.is_usb_connected));
 }
 
-// updated by PWR_updateBatteryStatus()
-
+// updated by PWR_updateNetworkStatus()
 int PWR_isOnline(void) {
 	return SDL_AtomicGet(&pwr.is_online);
 }
 
 ///////////////////////////////
 
-// TODO: tmp? move to individual platforms or allow overriding like PAD_poll/PAD_wake?
 FALLBACK_IMPLEMENTATION int PLAT_setDateTime(int y, int m, int d, int h, int i, int s) {
 	char cmd[512];
 	sprintf(cmd, "date -s '%d-%d-%d %d:%d:%d'; hwclock --utc -w", y, m, d, h, i, s);
 	system(cmd);
-	return 0; // why does this return an int?
+	return 0;
 }
 
 ///////////////////////////////
-// RGB LED cruft
+// RGB LEDs
 
 FALLBACK_IMPLEMENTATION int PLAT_getLedCount(void) {
 	return 0;
@@ -4609,7 +4507,6 @@ int LEDS_getProfileOverride() {
 	int cancel_state = leds_lock();
 	int profile = profile_override_top == -1 ? LIGHT_PROFILE_DEFAULT : (int)profile_override[profile_override_top];
 	leds_unlock(cancel_state);
-	LOG_debug("LEDS_getProfileOverride: %i\n", profile);
 	return profile;
 }
 
@@ -4643,16 +4540,6 @@ FALLBACK_IMPLEMENTATION FILE* PLAT_OpenSettings(const char* filename) {
 	return file;
 }
 
-FALLBACK_IMPLEMENTATION FILE* PLAT_WriteSettings(const char* filename) {
-	char diskfilename[256];
-	snprintf(diskfilename, sizeof(diskfilename), "%s/%s", SHARED_USERDATA_PATH, filename);
-
-	FILE* file = fopen(diskfilename, "w");
-	if (file == NULL) {
-		return NULL;
-	}
-	return file;
-}
 /////////////////////////////////////////////////////////////////////////////////////////
 
 FALLBACK_IMPLEMENTATION void PLAT_initPlatform(void) {}
@@ -4724,9 +4611,6 @@ FALLBACK_IMPLEMENTATION bool PLAT_bluetoothDiagnosticsEnabled() {
 }
 FALLBACK_IMPLEMENTATION void PLAT_bluetoothDiagnosticsEnable(bool on) {}
 FALLBACK_IMPLEMENTATION void PLAT_bluetoothDiscovery(int on) {}
-FALLBACK_IMPLEMENTATION bool PLAT_bluetoothDiscovering() {
-	return false;
-}
 FALLBACK_IMPLEMENTATION int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 	return 0;
 }
@@ -4743,11 +4627,3 @@ FALLBACK_IMPLEMENTATION bool PLAT_bluetoothConnected() {
 FALLBACK_IMPLEMENTATION bool PLAT_btIsConnected(void) {
 	return PLAT_bluetoothConnected();
 }
-FALLBACK_IMPLEMENTATION void PLAT_bluetoothStreamInit(int ch, int samplerate) {}
-FALLBACK_IMPLEMENTATION void PLAT_bluetoothStreamBegin(int buffersize) {}
-FALLBACK_IMPLEMENTATION void PLAT_bluetoothStreamEnd() {}
-FALLBACK_IMPLEMENTATION void PLAT_bluetoothStreamQuit() {}
-FALLBACK_IMPLEMENTATION int PLAT_bluetoothVolume() {
-	return 100;
-}
-FALLBACK_IMPLEMENTATION void PLAT_bluetoothSetVolume(int vol) {}

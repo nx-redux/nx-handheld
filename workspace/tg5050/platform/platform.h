@@ -41,7 +41,7 @@ extern float ui_scale;
 
 #define BUTTON_MENU BUTTON_NA
 #define BUTTON_MENU_ALT BUTTON_NA
-#define BUTTON_POWER 116 // BUTTON_NA
+#define BUTTON_POWER 116
 #define BUTTON_PLUS BUTTON_NA
 #define BUTTON_MINUS BUTTON_NA
 
@@ -85,7 +85,7 @@ extern float ui_scale;
 #define JOY_SELECT 6
 #define JOY_START 7
 
-// TODO: these ended up swapped in the first public release of stock :sob:
+// A/B and X/Y are swapped in the stock firmware's joystick numbering
 #define JOY_A 1
 #define JOY_B 0
 #define JOY_X 3

@@ -1,8 +1,8 @@
 #!/bin/bash
 # On-device deep-sleep (suspend-to-RAM) probe for tg5040 devices over adb.
 #
-# Written for issue #90 (Brick Pro never wakes from deep sleep). The tg5040
-# `suspend` script now performs the stock-firmware handshake: it raises
+# Without the stock-firmware handshake the Brick Pro may never wake from deep
+# sleep. The tg5040 `suspend` script performs it: it raises
 # /tmp/system_suspend so the stock trimui_inputd pauses its input threads
 # (on the Brick Pro: the thread reading the I2C hall sticks every 16 ms)
 # across the suspend/resume cycle, and drops the flag right after resume.
@@ -10,7 +10,7 @@
 # Phases:
 #   A  flag handshake. With /tmp/system_suspend present, inputd's I2C stick
 #      polling must stop: on the Brick Pro the stick bus's interrupt count in
-#      /proc/interrupts goes flat (measured 2026-09-10: ~1030 twi3 irqs/s
+#      /proc/interrupts goes flat (measured: ~1030 twi3 irqs/s
 #      without the flag, exactly 0 with it). Other models have no I2C stick
 #      traffic, so only inputd's poll-thread CPU time is sampled there
 #      (informational: the GPIO loop keeps waking to re-check the flag, so
@@ -38,9 +38,8 @@
 #     ~2 s, and the suspend script removes it right after resume anyway, so
 #     an idle device with the screen on is a valid stand-in for the round
 #     trip (the kernel path is identical; only the flag's lifetime differs).
-#   - Phase B over USB cannot reproduce issue #90's report on its own: the
-#     Brick Pro tested 2026-09-10 slept and woke with the pre-patch script
-#     too, over USB (RTC wake) and on battery (POWER wake, menu and in-game).
+#   - a Phase B pass does not prove the handshake is needed: a Brick Pro slept
+#     and woke without it too, over USB (RTC wake) and on battery (POWER wake).
 #
 # Usage: scripts/tests/test-deep-sleep-e2e.sh [options] [out_dir]
 #   --installed       run the suspend script already on the card (A/B baseline)
@@ -61,7 +60,7 @@ while [ $# -gt 0 ]; do
 		--skip-a) DO_A=0 ;;
 		--skip-b) DO_B=0 ;;
 		--collect) COLLECT=1 ;;
-		-h|--help) sed -n '2,45p' "$0"; exit 0 ;;
+		-h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"; exit 0 ;;
 		*) OUT=$1 ;;
 	esac
 	shift

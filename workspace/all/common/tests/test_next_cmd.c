@@ -9,21 +9,6 @@
 
 #define STR_MAX 256
 
-// The reader libgametimedb shipped before 2026-09-22: text between the last
-// two quote characters. Kept here to pin down the regression it fixes.
-static int old_lastQuoted(const char* in, char* out) {
-	char cmd[STR_MAX];
-	strcpy(cmd, in);
-	char* ptr = strrchr(cmd, '\'');
-	if (ptr)
-		*ptr = '\0';
-	ptr = strrchr(cmd, '\'');
-	if (!ptr)
-		return 0;
-	strcpy(out, ptr + 1);
-	return 1;
-}
-
 static void check(const char* cmd, const char* want) {
 	char got[STR_MAX];
 	int ok = NextCmd_lastWord(cmd, got, sizeof(got));
@@ -34,12 +19,9 @@ static void check(const char* cmd, const char* want) {
 }
 
 int main(void) {
-	// Regression: apostrophe in the title. escapeSingleQuotes turns ' into '\''.
-	const char* links = "'/mnt/SDCARD/Emus/GB.pak/launch.sh' '/mnt/SDCARD/Roms/Game Boy (GB)/Link'\\''s Awakening.gb'";
-	char old[STR_MAX];
-	assert(old_lastQuoted(links, old));
-	assert(strcmp(old, "s Awakening.gb") == 0); // what the tracker used to look up
-	check(links, "/mnt/SDCARD/Roms/Game Boy (GB)/Link's Awakening.gb");
+	// An apostrophe in the title: escapeSingleQuotes turns ' into '\''.
+	check("'/mnt/SDCARD/Emus/GB.pak/launch.sh' '/mnt/SDCARD/Roms/Game Boy (GB)/Link'\\''s Awakening.gb'",
+		  "/mnt/SDCARD/Roms/Game Boy (GB)/Link's Awakening.gb");
 
 	// Plain path, and the doubled-space folder from the GBC report.
 	check("'/x/GBC.pak/launch.sh' '/mnt/SDCARD/Roms/Game Boy Color (GBC)/Pokemon - Crystal.gbc'",
@@ -51,7 +33,7 @@ int main(void) {
 	check("'/x/l.sh' '/r/Tom'\\''s and Jerry'\\''s.gb'", "/r/Tom's and Jerry's.gb");
 	check("'/x/l.sh' '/r/Rock'\\'''", "/r/Rock'");
 
-	// A pak launch has a single word: the old reader returned it too.
+	// A pak launch has a single word.
 	check("'/mnt/SDCARD/Tools/tg5040/Files.pak/launch.sh'", "/mnt/SDCARD/Tools/tg5040/Files.pak/launch.sh");
 	check("'/mnt/SDCARD/Tools/tg5040/Emulator Settings.pak/launch.sh'",
 		  "/mnt/SDCARD/Tools/tg5040/Emulator Settings.pak/launch.sh");
@@ -74,8 +56,7 @@ int main(void) {
 	assert(strlen(tiny) == 7);
 
 	// /tmp/next longer than STR_MAX: a deep folder plus apostrophes (each one
-	// grows by 3 bytes in the command). The tracker used to read 255 bytes
-	// and look up a cut path after every wake.
+	// grows by 3 bytes in the command).
 	{
 		char rom[512];
 		snprintf(rom, sizeof(rom), "/mnt/SDCARD/Roms/Game Boy Advance (GBA)/Collections/Nintendo/Spin-offs and Side Stories/%s/%s",

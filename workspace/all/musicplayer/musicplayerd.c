@@ -269,7 +269,7 @@ static void fill_snapshot(MusicResponseWire* response) {
 	} else if (active_source == MUSIC_SOURCE_PODCAST) {
 		PodcastFeed* feed = Podcast_getSubscription(podcast_feed_index);
 		PodcastEpisode episode;
-		response->snapshot.source_state = Podcast_isActive() ? snapshot.state : PODCAST_STATE_IDLE;
+		response->snapshot.source_state = Podcast_isActive() ? snapshot.state : PLAYER_STATE_STOPPED;
 		response->snapshot.podcast_progress_sec = snapshot.position_ms / 1000;
 		if (feed) {
 			strncpy(response->snapshot.podcast_feed_url, feed->feed_url,

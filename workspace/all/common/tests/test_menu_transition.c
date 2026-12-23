@@ -8,20 +8,19 @@ static int near(float a, float b, float e) {
 	return fabsf(a - b) <= e;
 }
 
-// No picture on screen, or animations off: nothing starts and the caller closes the list at once.
+// Animations off: nothing starts and the caller closes the list at once.
 static void exit_begin(void) {
 	MenuTransitionExit x = {0};
-	assert(!MenuTransition_exitBegin(&x, 1000, false, true) && !x.active);
-	assert(!MenuTransition_exitBegin(&x, 1000, true, false) && !x.active);
+	assert(!MenuTransition_exitBegin(&x, 1000, false) && !x.active);
 	assert(!MenuTransition_exitStep(&x, 1000, true)); // idle: never asks for a close
 	assert(near(MenuTransition_exitDarkness(&x, 1000), 0, 1e-6f));
-	assert(MenuTransition_exitBegin(&x, 1000, true, true) && x.active);
+	assert(MenuTransition_exitBegin(&x, 1000, true) && x.active);
 }
 
 // The fade darkens with UI_easeStandard over 350 ms, then the list closes, once.
 static void exit_runs_out(void) {
 	MenuTransitionExit x = {0};
-	MenuTransition_exitBegin(&x, 5000, true, true);
+	MenuTransition_exitBegin(&x, 5000, true);
 	assert(near(MenuTransition_exitDarkness(&x, 5000), 0, 1e-4f));
 	assert(near(MenuTransition_exitDarkness(&x, 5175), UI_easeStandard(0.5f), 1e-4f));
 	float prev = 0;
@@ -43,7 +42,7 @@ static void exit_runs_out(void) {
 // A key pressed mid-fade finishes it at once (the caller closes the list, then handles the key): one close, no more.
 static void exit_key_finishes(void) {
 	MenuTransitionExit x = {0};
-	MenuTransition_exitBegin(&x, 100, true, true);
+	MenuTransition_exitBegin(&x, 100, true);
 	assert(!MenuTransition_exitStep(&x, 150, false));
 	assert(MenuTransition_exitStep(&x, 160, true));
 	assert(!x.active);
@@ -53,7 +52,7 @@ static void exit_key_finishes(void) {
 // SDL_GetTicks wraps after ~49 days: the elapsed time still counts forward.
 static void exit_tick_wrap(void) {
 	MenuTransitionExit x = {0};
-	MenuTransition_exitBegin(&x, 0xFFFFFF00u, true, true);
+	MenuTransition_exitBegin(&x, 0xFFFFFF00u, true);
 	assert(!MenuTransition_exitStep(&x, 0x00000010u, false)); // 272 ms in
 	assert(MenuTransition_exitDarkness(&x, 0x00000010u) > 0.9f);
 	assert(MenuTransition_exitStep(&x, 0x00000060u, false)); // 352 ms in
@@ -61,7 +60,7 @@ static void exit_tick_wrap(void) {
 
 static void cancel(void) {
 	MenuTransitionExit x = {0};
-	MenuTransition_exitBegin(&x, 0, true, true);
+	MenuTransition_exitBegin(&x, 0, true);
 	MenuTransition_exitCancel(&x);
 	assert(!x.active && !MenuTransition_exitStep(&x, 1000, false));
 }

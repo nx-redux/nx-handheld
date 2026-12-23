@@ -1,4 +1,4 @@
-// List block geometry (LIST-LAYOUT §10.2 / §10.6): header-only, SDL-free, host-tested by
+// List block geometry: header-only, SDL-free, host-tested by
 // tests/test_list_layout.c.
 //
 // A list is a block of whole rows with a margin strip of equal height directly above the first row and below the
@@ -12,14 +12,13 @@
 typedef struct {
 	int top;   // y of the first row
 	int rows;  // whole rows in the block (>= 0)
-	int strip; // height of each margin strip (0: none)
+	int strip; // height of each margin strip
 } UIListBlock;
 
-// The block for rows of row_h with strips of `strip` px, centred in [avail_top, avail_bottom). rows_wanted > 0
+// The block for rows of row_h with half-row strips, centred in [avail_top, avail_bottom). rows_wanted > 0
 // caps the row count (a page that reserves space for something else); <= 0 means as many as fit.
-static inline UIListBlock UI_listBlockStrip(int avail_top, int avail_bottom, int row_h, int rows_wanted,
-											int strip) {
-	UIListBlock b = {avail_top, 0, strip > 0 ? strip : 0};
+static inline UIListBlock UI_listBlock(int avail_top, int avail_bottom, int row_h, int rows_wanted) {
+	UIListBlock b = {avail_top, 0, row_h > 0 ? row_h / 2 : 0};
 	int avail = avail_bottom - avail_top;
 	if (row_h <= 0 || avail <= 0)
 		return b;
@@ -35,21 +34,7 @@ static inline UIListBlock UI_listBlockStrip(int avail_top, int avail_bottom, int
 	return b;
 }
 
-// The standard block: half-row strips.
-static inline UIListBlock UI_listBlock(int avail_top, int avail_bottom, int row_h, int rows_wanted) {
-	return UI_listBlockStrip(avail_top, avail_bottom, row_h, rows_wanted, row_h > 0 ? row_h / 2 : 0);
-}
-
-// A main list tuned to show `rows` rows (ui_text_sizes.h MENU_LIST_ROWS): rows no taller than `pitch`, short enough that
-// `rows` of them plus the two half-row strips (one row) fill avail_h; rows <= 0 (untuned) keeps the pitch.
-static inline int UI_mainListRowHeight(int avail_h, int pitch, int rows) {
-	if (rows <= 0 || avail_h <= 0)
-		return pitch;
-	int h = avail_h / (rows + 1);
-	return h < pitch ? h : pitch;
-}
-
-// Rich lists (§10.6: the pitch is rounded to whole rows): the row height nearest to row_h at which a whole number
+// Rich lists (the pitch is rounded to whole rows): the row height nearest to row_h at which a whole number
 // of rows plus the two half-row strips (one row) fill avail_h exactly; at least one row. Rows drawn with fixed
 // assets (the pill) keep their nominal height instead.
 static inline int UI_listFitRowHeight(int avail_h, int row_h) {
@@ -61,7 +46,7 @@ static inline int UI_listFitRowHeight(int avail_h, int row_h) {
 	return avail_h / pitches;
 }
 
-// Options pages ("Label: Value" rows, UI_renderSettingsPageEx; LIST-LAYOUT §10.2): rows at 0.75 x the pill list
+// Options pages ("Label: Value" rows, UI_renderSettingsPageEx): rows at 0.75 x the pill list
 // pitch.
 static inline int UI_optionsRowHeight(int list_pitch) {
 	return list_pitch * 3 / 4;
@@ -130,7 +115,7 @@ static inline int UI_settingsDescHeight(int row_h, int desc_rows) {
 	return row_h * (2 * desc_rows - 1) / 2;
 }
 
-// Rich rows (thumbnail rows, §10.2 / §10.6): the title is the secondary role (0.8 x the list label) capped at
+// Rich rows (thumbnail rows): the title is the secondary role (0.8 x the list label) capped at
 // row / 2.16 so both lines fit, the second line is 0.8 x the title (the caption role, 0.64 x the label when
 // uncapped). Each line's box is 1.2 x its size; the two boxes are stacked and centred in the row. Offsets are
 // relative to the row's top; glyphs are centred in their box by the caller.
@@ -158,7 +143,7 @@ static inline UIRichRowText UI_richRowText(int row_h, int label_px) {
 	return t;
 }
 
-// Achievement detail page (§10.6): the text keeps its size and the badge takes the height left (avail_h minus
+// Achievement detail page: the text keeps its size and the badge takes the height left (avail_h minus
 // the text column's text_h), clamped to [min_px, max_px] (40..96 dp). At min_px the page may not fit, and
 // scrolls.
 static inline int UI_detailBadgeSize(int avail_h, int text_h, int min_px, int max_px) {

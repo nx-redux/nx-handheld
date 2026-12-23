@@ -209,7 +209,7 @@ typedef struct SettingsV11 {
 	int music_volume;
 	// NOTE: doesn't really need to be persisted but still needs to be shared
 	int jack;
-	int audiosink; // was bluetooth true/false before
+	int audiosink;
 } SettingsV11;
 
 typedef struct SettingsV12 {
@@ -248,7 +248,7 @@ typedef struct SettingsV12 {
 	int speaker_mute; // OSD output mute, silences output only, independent of the FN switch
 	// NOTE: doesn't really need to be persisted but still needs to be shared
 	int jack;
-	int audiosink; // was bluetooth true/false before
+	int audiosink;
 } SettingsV12;
 
 // When incrementing SETTINGS_VERSION, update the Settings typedef and add
@@ -315,10 +315,8 @@ static int codecCardNumber(void) {
 	return codec_card < 0 ? 0 : codec_card;
 }
 
-// Routing defaults asserted on every app start. This used to be a
-// system("amixer ...; amixer ...") chain: three process spawns via a shell, ~0.1s
-// per InitSettings, most of its wall time on the app-switch path. Same controls
-// and values as before -- amixer's simple names resolved to these raw controls.
+// Routing defaults asserted on every app start. Raw controls through tinyalsa: the same
+// through amixer is three process spawns, ~0.1s of every app switch.
 static void setMixerDefaults(void) {
 	struct mixer* mixer = mixer_open(codecCardNumber());
 	if (!mixer)
@@ -749,7 +747,7 @@ void InitSettings(void) {
 // client and applies nothing (no mixer defaults, no FN-mode re-apply). For a
 // short-lived tool that changes one setting while audio and video are live,
 // e.g. osdctl from the OSD; InitSettings' re-apply briefly runs the codec at
-// full scale (a speaker pop) and resets the backlight (a flash) (issue #164).
+// full scale (a speaker pop) and resets the backlight (a flash).
 // Falls back to InitSettings when there is no host yet.
 void InitSettingsNoApply(void) {
 	char* device = getenv("DEVICE");
@@ -806,7 +804,7 @@ int GetBrightness(void) { // 0-10
 		return GetFnBrightness();
 	return settings->brightness;
 }
-int GetColortemp(void) { // 0-10
+int GetColortemp(void) { // 0-40
 	if (settings->fn_mode && GetFnColortemp() != SETTINGS_DEFAULT_FN_NO_CHANGE)
 		return GetFnColortemp();
 	return settings->colortemperature;
@@ -915,9 +913,8 @@ int GetFnExposure(void) {
 int GetFnVolume(void) {
 	return settings->fn_volume;
 }
-// Not in msettings.h any more: the FN switch no longer drives turbo or the D-pad
-// (turbo is an emulator shortcut now). Kept only as targets of the pre-#103
-// compatibility aliases at the bottom of this file.
+// Not in msettings.h: the FN switch drives neither turbo nor the D-pad. Kept only
+// as targets of the compatibility aliases at the bottom of this file.
 int GetFnDpadDisabled(void) {
 	return settings->fn_dpad_disabled;
 }
@@ -998,7 +995,7 @@ void SetFnMode(int value) {
 	settings->fn_mode = value;
 	if (settings->fn_mode) {
 		// Re-apply even when the FN volume is "Unchanged" so every process
-		// starts with the codec at the right level (issue #160).
+		// starts with the codec at the right level.
 		SetRawVolume(scaleVolume(GetVolume()));
 		// FN (night mode) display settings
 		if (GetFnBrightness() != SETTINGS_DEFAULT_FN_NO_CHANGE)
@@ -1178,7 +1175,7 @@ void SetRawBrightness(int val) { // 0 - 255
 		close(fd);
 	}
 }
-void SetRawColortemp(int val) { // 0 - 255
+void SetRawColortemp(int val) { // -200 - 200
 	printf("SetRawColortemp(%i)\n", val);
 	fflush(stdout);
 
@@ -1304,13 +1301,13 @@ void SetRawVolume(int val) { // in: 0-100
 		}
 
 		// 'digital volume' counts attenuation at 1.16dB per raw step (opposite
-		// of its TLV metadata — hence the historical reversed mapping), so a
+		// of its TLV metadata), so a
 		// linear percent mapping parks 50% at ~-37dB — inaudible on the speaker.
 		// Taper: dB = 36.4*log10(val/100) - 4.6, i.e. 50% ≈ -15dB; the top is
 		// held 4.6dB under full scale — the speaker amp audibly distorts when
 		// the DAC runs at 0dB. Below 40% it bends down a further
-		// 13.8*((40-val)/35)^2 dB so the first step (5%) lands at ~-66dB,
-		// near the old linear mapping's -68dB, instead of a loud -52dB.
+		// 13.8*((40-val)/35)^2 dB so the first step (5%) lands at ~-66dB
+		// instead of a loud -52dB.
 		static const unsigned char DIGITAL_ATT_TAPER[101] = {
 			63, 63, 63, 63, 60, 57, 54, 51, 48, 46, 44, 42, 40, 39, 37, 36,
 			35, 33, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 23, 22, 21, 21,
@@ -1371,9 +1368,9 @@ void SetRawExposure(int val) {
 	}
 }
 
-// Compatibility: the pre-#103 "mute" names of the FN-mode API. Third-party paks built against NextUI's
+// Compatibility: NextUI's "mute" names of the FN-mode API. Third-party paks built against NextUI's
 // libmsettings (e.g. josegonzalez's minui-presenter, which imports GetMute and GetMuted*) fail to start with
-// "undefined symbol" without them. Same functions under the old names; not declared in msettings.h.
+// "undefined symbol" without them. Same functions under those names; not declared in msettings.h.
 int GetMute(void) __attribute__((alias("GetFnMode")));
 void SetMute(int) __attribute__((alias("SetFnMode")));
 int GetMutedBrightness(void) __attribute__((alias("GetFnBrightness")));

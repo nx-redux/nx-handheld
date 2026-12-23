@@ -531,7 +531,7 @@ static void rat_prefetch(SDL_Surface* screen, const char* folder) {
 	const char* token = CFG_getRAToken();
 
 	// The offline session in minarch needs cache/login.json; users who
-	// logged in before the pak wrote it (issue #105) get repaired here, and
+	// logged in before the pak wrote it get repaired here, and
 	// everyone else gets refreshed point totals. One request, so do it every
 	// run; a failure only matters when nothing is cached yet.
 	rat_pf_render(screen, "Caching login", username, 0, total);

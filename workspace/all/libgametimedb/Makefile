@@ -5,7 +5,7 @@ PLATFORM=$(UNION_PLATFORM)
 endif
 
 ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=trimui make)
+	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
 endif
 
 ifeq (,$(CROSS_COMPILE))
@@ -44,8 +44,7 @@ PRODUCT= build/$(PLATFORM)/lib$(TARGET).so
 OBJDIR = build/$(PLATFORM)
 
 # Objects go under $(OBJDIR), not the source dir. Only the objects the .so
-# actually links are compiled (the other SOURCE entries were
-# compiled-and-ignored before; the link list is unchanged).
+# actually links are compiled.
 build:
 	mkdir -p $(OBJDIR)
 	$(CC) -c -Werror -fpic $(TARGET).c -o $(OBJDIR)/$(TARGET).o -Wl,--no-as-needed $(LDFLAGS) $(CFLAGS)

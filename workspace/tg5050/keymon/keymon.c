@@ -28,7 +28,6 @@
 #define CODE_HOME 172 // KEY_HOMEPAGE — physical Home button
 #define CODE_PLUS 115
 #define CODE_MINUS 114
-#define CODE_MUTE 1
 #define CODE_JACK 2
 
 #define LONG_PRESS_MS 1000
@@ -51,8 +50,7 @@
 #define REPEAT_RATE_MS 100
 // A wake this far past the requested epoll timeout means the device slept.
 // Must be relative to the timeout: an idle wait is itself 1000 ms, so a fixed
-// 1000 ms threshold tripped on every idle wake and dropped a held Select/Start
-// (Select+volume brightness then only worked within ~1 s of pressing Select).
+// 1000 ms threshold would trip on every idle wake and drop a held Select/Start.
 #define STALE_INPUT_SLACK_MS 1000
 
 // epoll data tags — use high bits to distinguish input fds from inotify fd
@@ -71,12 +69,10 @@ static void on_term(int sig) {
 static void toggle_osd(void) {
 	struct stat st;
 	if (stat(OSD_STATE_PATH, &st) == 0) {
-		// OSD is visible — hide it
 		FILE* f = fopen(OSD_HIDE_PATH, "w");
 		if (f)
 			fclose(f);
 	} else {
-		// OSD is hidden — show it
 		FILE* f = fopen(OSD_SHOW_PATH, "w");
 		if (f)
 			fclose(f);
@@ -108,11 +104,11 @@ static void* watchFnSwitch(void* arg) {
 			fn_was_on = fn_on;
 			SetFnMode(fn_on);
 			if (GetFnMode()) {
-				system("echo 45875 > /sys/class/motor/level"); // 70% of 16-bit level (50% was imperceptible, tuned 2026-08-02)
+				system("echo 45875 > /sys/class/motor/level"); // 70% of the 16-bit level: 50% is imperceptible
 				usleep(100000);
 				system("echo 0 > /sys/class/motor/level");
 				usleep(100000);
-				system("echo 45875 > /sys/class/motor/level"); // 70% of 16-bit level (50% was imperceptible, tuned 2026-08-02)
+				system("echo 45875 > /sys/class/motor/level"); // 70% of the 16-bit level: 50% is imperceptible
 				usleep(100000);
 				system("echo 0 > /sys/class/motor/level");
 			}
@@ -122,7 +118,6 @@ static void* watchFnSwitch(void* arg) {
 	return NULL;
 }
 
-// Open an input device and add it to epoll. Returns fd or -1.
 static int open_input_device(const char* path, int index) {
 	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0)
@@ -138,7 +133,6 @@ static int open_input_device(const char* path, int index) {
 	return fd;
 }
 
-// Close an input device and remove from epoll.
 static void close_input_device(int index) {
 	if (input_fds[index] < 0)
 		return;
@@ -147,16 +141,13 @@ static void close_input_device(int index) {
 	input_fds[index] = -1;
 }
 
-// Scan /dev/input/ and open all event devices.
 static void scan_input_devices(void) {
 	char path[64];
 
-	// Close all existing
 	for (int i = 0; i < input_count; i++)
 		close_input_device(i);
 	input_count = 0;
 
-	// Open all event devices that exist
 	for (int i = 0; i < MAX_INPUT_DEVICES; i++) {
 		snprintf(path, sizeof(path), INPUT_DIR "/event%d", i);
 		int fd = open_input_device(path, i);
@@ -180,7 +171,6 @@ int main(int argc, char* argv[]) {
 	InitSettings();
 	pthread_create(&fn_pt, NULL, &watchFnSwitch, NULL);
 
-	// Create epoll instance
 	epoll_fd = epoll_create1(EPOLL_CLOEXEC);
 	if (epoll_fd < 0) {
 		perror("epoll_create1");
@@ -200,11 +190,9 @@ int main(int argc, char* argv[]) {
 	ev.data.u32 = EPOLL_TAG_INOTIFY;
 	epoll_ctl(epoll_fd, EPOLL_CTL_ADD, inotify_fd, &ev);
 
-	// Initial device scan
 	memset(input_fds, -1, sizeof(input_fds));
 	scan_input_devices();
 
-	// Input state
 	uint32_t val;
 	uint32_t select_pressed = 0;
 
@@ -231,7 +219,6 @@ int main(int argc, char* argv[]) {
 		int timeout_ms;
 		uint32_t now = now_ms();
 		if (menu_pressed && !menu_long_fired) {
-			// Polling for menu long-press detection
 			uint32_t remaining_lp = (menu_press_start + LONG_PRESS_MS > now) ? (menu_press_start + LONG_PRESS_MS - now) : 1;
 			// Poll at most every 500 ms until the long-press threshold
 			timeout_ms = (int)(remaining_lp < 500 ? remaining_lp : 500);
@@ -262,7 +249,6 @@ int main(int argc, char* argv[]) {
 			down_pressed = down_just_pressed = 0;
 			up_repeat_at = 0;
 			down_repeat_at = 0;
-			// Drain all input fds
 			for (int i = 0; i < input_count; i++) {
 				if (input_fds[i] < 0)
 					continue;
@@ -286,7 +272,6 @@ int main(int argc, char* argv[]) {
 				continue;
 			}
 
-			// Input event from an event device
 			int idx = tag & 0x00FFFFFF;
 			if (idx >= MAX_INPUT_DEVICES || input_fds[idx] < 0)
 				continue;
@@ -386,7 +371,6 @@ int main(int argc, char* argv[]) {
 		}
 	}
 
-	// Cleanup
 	for (int i = 0; i < input_count; i++)
 		close_input_device(i);
 	close(inotify_fd);

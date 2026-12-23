@@ -26,7 +26,7 @@ int UI_pageTitleBaseline(void) {
 	TTF_Font* f = UI_pageTitleFont();
 	if (!f)
 		return UI_menuBarHeight();
-	// the title surface is TTF_FontHeight tall, centred in the strip (UI_renderPageTitleEx)
+	// the title surface is TTF_FontHeight tall, centred in the strip (renderPageTitle)
 	return (UI_menuBarHeight() - TTF_FontHeight(f)) / 2 + TTF_FontAscent(f);
 }
 
@@ -46,7 +46,7 @@ int UI_pageTitleBandTop(void) {
 }
 
 int UI_pageTitleX(void) {
-	// the shared list rows' text start (LIST-LAYOUT §10.1)
+	// the shared list rows' text start
 	return UI_listTextX();
 }
 
@@ -101,8 +101,11 @@ static void blitTitlePiece(SDL_Surface* dst, SDL_Surface* text, int x, int y, bo
 	SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){x, y});
 }
 
-int UI_renderPageTitleEx(SDL_Surface* dst, TTF_Font* font, int x, const char* title, const char* suffix, int max_w,
-						 bool shadow) {
+// Draw a page title in font (NULL: UI_pageTitleFont) at x in the top strip, fitted into max_w px (<= 0: no limit
+// beyond the screen). suffix may be NULL; shadow draws the dark shadow (black 60%, SCALE1(1) offset) under it, for a
+// title over a picture. Returns the drawn width.
+static int renderPageTitle(SDL_Surface* dst, TTF_Font* font, int x, const char* title, const char* suffix, int max_w,
+						   bool shadow) {
 	if (!dst || !title || !title[0])
 		return 0;
 	TTF_Font* f = font ? font : UI_pageTitleFont();
@@ -189,7 +192,7 @@ int UI_renderMenuBarAt(SDL_Surface* screen, const char* title, const char* suffi
 		if (room < max_w)
 			max_w = room;
 		if (max_w > 0)
-			UI_renderPageTitleEx(screen, title_font, x, title, suffix, max_w, title_shadow);
+			renderPageTitle(screen, title_font, x, title, suffix, max_w, title_shadow);
 	}
 
 	return ow;

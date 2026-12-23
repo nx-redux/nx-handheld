@@ -74,7 +74,7 @@ bool HWR_vulkanThreadEnabled(void) {
 
 bool HWR_vulkanNeedsResize(unsigned w, unsigned h) {
 #ifdef NX_VULKAN_BRIDGE
-	return hwr.active && hwr_is_vulkan() && VKBridge_needsResize(w, h);
+	return HWR_isVulkan() && VKBridge_needsResize(w, h);
 #else
 	(void)w;
 	(void)h;
@@ -187,7 +187,7 @@ void HWR_contextReset(unsigned max_w, unsigned max_h) {
 	hwr.active = true;
 	hwr.has_frame = false;
 	hwr.stat_start_ms = now_ms();
-	// the 5 s [HWR] stats line is a measuring aid (spike runs, benchmarks)
+	// the 5 s [HWR] stats line is a measuring aid
 	const char* stats = getenv("NX_HWR_STATS");
 	hwr.stats_on = stats != NULL && strcmp(stats, "1") == 0;
 	hwr.stat_audio_base = EmuTime_totalFrames();

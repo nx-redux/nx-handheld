@@ -4,11 +4,10 @@ SDCARD_PATH=/mnt/SDCARD
 
 # --------------------------------------
 # Firmware validation - same single system-level gate as tg5040's update.sh
-# (see the comment there; field case was a Brick on 1.0.6 missing rootfs
-# libs the Xtras gen1recomp native runtime hard-links). The Smart Pro S
+# (see the comment there). The Smart Pro S
 # firmware line is versioned separately from the tg5040 family: 1.0.1
-# (v1.0.1-20251218) is the latest official release per
-# github.com/trimui/firmware_smartpro_s as of 2026-08-10.
+# (v1.0.1-20251218) is the oldest one supported (releases:
+# github.com/trimui/firmware_smartpro_s).
 MIN_FW="1.0.1"
 FW="$(cat /etc/version 2>/dev/null)"
 if [ -n "$MIN_FW" ] && [ -n "$FW" ] && [ "$FW" != "$MIN_FW" ]; then
@@ -24,8 +23,8 @@ if [ -n "$MIN_FW" ] && [ -n "$FW" ] && [ "$FW" != "$MIN_FW" ]; then
 fi
 
 # --------------------------------------
-# A failed or interrupted in-app update download used to leave a truncated
-# .tmp_update.zip in the card root (the updater kept the partial file).
+# A failed or interrupted in-app update download of an older release left a
+# truncated .tmp_update.zip in the card root.
 # Windows Explorer opens the root when the card is plugged in and asks for
 # "the last disk of the multi-volume set" on that broken zip. A successful
 # OTA deletes it before rebooting, so anything left here is stale.
@@ -97,13 +96,12 @@ true
 # --- psp-standalone-cleanup-end
 
 # --------------------------------------
-# Releases up to 2026-09 had the bluez upgrade (nextui.upgrade_bluez.pakz)
-# tar the stock Bluetooth stack into the card root as btmgr_<date>.tar
-# before replacing it. Nothing ever restored from it and the upgrade no
-# longer writes it, so clear any leftover on the next update.
+# The bluez upgrade (nextui.upgrade_bluez.pakz) of older releases tarred the
+# stock Bluetooth stack into the card root as btmgr_<date>.tar. Nothing
+# restores from it, so clear any leftover.
 rm -f "${SDCARD_PATH}"/btmgr_*.tar
 # The pakz (in every release) also unpacks .update_bluez/ (~26 MB) into the
-# card root, and its post_install.sh used to leave it there on an
+# card root, and an older post_install.sh left it there on an
 # already-upgraded device. The pakz has already run by now (boot installs
 # pakz before MinUI.zip), so anything left is stale.
 rm -rf "${SDCARD_PATH}/.update_bluez"
@@ -117,13 +115,10 @@ rm -rf "$SDCARD_PATH/.shadercache" 2>/dev/null
 # --- portmaster-refresh-begin
 # PortMaster (an Xtras entry) installs its GUI pak and the Ports console
 # runner as user-level copies (Tools/PortMaster.pak, Emus/PORTS.pak/launch.sh)
-# that an update never touched, so they went stale: field case 2026-09-16, a
-# Brick still ran the Aug-20 portmaster.elf (pre-RGBA colours — garbled the
-# theme on exit) and the old ports runner (retired xbox_layout marker path,
-# so ports ignored the button-layout setting). Re-sync them from the freshly
-# unpacked catalog whenever PortMaster is installed. Since 2026-09-16 the pak
-# is launch.sh only (the elf is gone, and the ports_launch.sh copy the elf
-# built PORTS.pak from is unused): both are deleted, and a pak still at the pre-flat Tools/tg5050/ location
+# outside .system, so unpacking the zip leaves them stale. Re-sync them from
+# the freshly unpacked catalog whenever PortMaster is installed. The pak is
+# launch.sh only: an older install's portmaster.elf and ports_launch.sh copy
+# are deleted, and a pak still at the pre-flat Tools/tg5050/ location
 # is moved up. One-shot per update; must never fail the update. The platform
 # tag is hard-coded on purpose: $PLATFORM is not set here, and an empty
 # value would make the old path equal the flat pak.
@@ -157,9 +152,9 @@ if [ -d "$PM_CATALOG" ] && [ -f "$SDCARD_PATH/Emus/shared/PortMaster/version" ];
 	# gl4es's EGL shim in PortMaster/lib broke Xwayland for Weston ports (the
 	# catalog install.sh no longer keeps it); remove it from existing installs.
 	rm -f "$SDCARD_PATH/Emus/shared/PortMaster/lib/libEGL.so.1" 2>/dev/null
-	# The Weston runtime NX Redux used to bundle (files/libs.zip) was a CrossMix
-	# preview (Westonwrap 0.2.8) whose bare `udevadm trigger` unmounted the SD
-	# card. No runtime ships any more: drop the zip and, only when it is still
+	# The Weston runtime older releases bundled (files/libs.zip) is a CrossMix
+	# preview (Westonwrap 0.2.8) whose bare `udevadm trigger` unmounts the SD
+	# card. Drop the zip and, only when it is still
 	# that exact preview build, the extracted squashfs, so PortMaster downloads
 	# the official one the next time a port needs it.
 	rm -f "$SDCARD_PATH/Emus/shared/PortMaster/files/libs.zip" 2>/dev/null
@@ -167,7 +162,7 @@ if [ -d "$PM_CATALOG" ] && [ -f "$SDCARD_PATH/Emus/shared/PortMaster/version" ];
 	if [ -f "$PM_WESTON" ] && [ "$(md5sum "$PM_WESTON" 2>/dev/null | cut -d' ' -f1)" = 91dc57a0c0a49c8a3af55fc64711e587 ]; then
 		rm -f "$PM_WESTON" && echo "removed the bundled preview Weston runtime"
 	fi
-	# PortMaster is now version_source=internal; refresh the pak-code marker to
+	# PortMaster is version_source=internal: refresh the pak-code marker to
 	# the catalog version so Xtras does not show a phantom "update available"
 	# against an old upstream tag left by a pre-migration install (PM_CATALOG is
 	# the .../portmaster/pak dir, so meta.txt is one level up).
@@ -181,8 +176,8 @@ fi
 # --------------------------------------
 # --- cheatdb-refresh-begin
 # Cheat Database (an internal Xtras entry) installs its launchable pak as a
-# user-level copy (Tools/Cheat Database.pak) that an update never touched, so
-# it would go stale. Re-copy it from the freshly unpacked catalog whenever the
+# user-level copy (Tools/Cheat Database.pak) outside .system, so unpacking the zip
+# leaves it stale. Re-copy it from the freshly unpacked catalog whenever the
 # Cheat Database is installed (the $XTRAS_STATE_DIR/cheatdb.version marker
 # exists), and refresh the pak-code marker to the catalog version so Xtras does
 # not show a phantom "update available" after the OTA already refreshed the
@@ -237,7 +232,7 @@ true
 # --------------------------------------
 # --- folder-game-art-begin
 # A folder game's art (Roms/<Console>/.media/) is named by its whole folder
-# name; it used to be cut at the last dot ("Mr. Driller" -> Mr.png), so games
+# name; older releases cut it at the last dot ("Mr. Driller" -> Mr.png), so games
 # sharing a start shared one picture. Rename each old file to its game's full
 # name. When another game has the same cut name, whose picture it is cannot be
 # told: it stays, and the games are fetched again. Never overwrites; must never
@@ -274,7 +269,7 @@ true
 
 # --------------------------------------
 # --- ra-shared-cache-begin
-# RetroAchievements badges are now kept per game
+# RetroAchievements badges are kept per game
 # (.userdata/shared/.ra/cache/badges/<game id>/). The old flat folder (tens of
 # thousands of files) and its per-game "all cached" markers are deleted
 # rather than regrouped: badges download again per game on an online launch

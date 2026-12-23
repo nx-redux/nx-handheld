@@ -3,7 +3,6 @@
 #include <string.h>
 
 uint32_t RA_retryDelayMs(int attempt) {
-	// Delays: 1s, 2s, 4s, 8s, 8s
 	static const uint32_t delays[] = {1000, 2000, 4000, 8000, 8000};
 	int idx = (attempt < 5) ? attempt : 4;
 	if (idx < 0)

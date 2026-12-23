@@ -7,19 +7,16 @@
 # network command must carry a timeout (the caller streams our stdout via a
 # blocking popen()/fgets() read loop with no watchdog of its own).
 #
-# This script replaces the install flow the old Tools/PortMaster.pak elf
-# carried (the pak used to ship in SYSTEM and download PortMaster itself on
-# first open). What lands where:
+# What lands where:
 #   - PortMaster.zip (pugwash GUI)  -> Emus/shared/PortMaster/ (upstream's
 #     own PortMaster/ zip root, extracted into Emus/shared/)
 #   - runtime deps (bin/lib/pylibs zips, cert, patch helper) already
 #     ship on every card in Emus/shared/PortMaster/files/ (skeleton BASE) -
-#     extracted/copied into the runtime tree here, exactly as the old elf's
-#     extract_deps() did (compat-lib quarantine, unversioned .so copies,
-#     busybox wrappers included)
+#     extracted/copied into the runtime tree here (compat-lib quarantine,
+#     unversioned .so copies, busybox wrappers included)
 #   - Emus/PORTS.pak/launch.sh (the Ports console runner) <- pak/ports_launch.sh
-#   - Tools/PortMaster.pak (the GUI tool pak: just launch.sh, which is the
-#     whole launcher since 2026-09-16) <- $CATALOG_DIR/pak/ - the FLAT location: getTools()
+#   - Tools/PortMaster.pak (the GUI tool pak: just launch.sh, the whole
+#     launcher) <- $CATALOG_DIR/pak/ - the FLAT location: getTools()
 #     (nextui/content.c) lists flat SD paks first. The platform subfolder is the community-pak
 #     convention for paks that hardcode it internally; this one is
 #     location-independent, and one card serves one platform anyway.
@@ -37,7 +34,7 @@
 # paths this overwrites (-aoa extraction only refreshes runtime files).
 set -u
 
-# Latest-install model (2026-08-10 spec): the release to install is resolved
+# Latest-install model: the release to install is resolved
 # from the GitHub latest-release API at install time - no pinned tag/URL/sha
 # constants. Integrity comes from the per-asset sha256 digest the same API
 # response carries, which verified TLS (below) makes trustworthy - trust
@@ -311,7 +308,7 @@ echo "@95 Installing launchers..."
 echo "Installing launchers..."
 
 # The Ports console runner: Emus/PORTS.pak/launch.sh is a copy of
-# ports_launch.sh (what the old elf's create_ports_pak() did).
+# ports_launch.sh.
 mkdir -p "$PORTS_PAK" || fail "cannot create PORTS.pak"
 cp -f "$CATALOG_DIR/pak/ports_launch.sh" "$PORTS_PAK/launch.sh" || fail "could not create the Ports console launcher"
 chmod +x "$PORTS_PAK/launch.sh" 2>/dev/null || true
@@ -322,9 +319,8 @@ cp -f "$CATALOG_DIR/pak/launch_options.sh" "$CATALOG_DIR/pak/launch_options.json
 chmod +x "$PORTS_PAK/launch_options.sh" 2>/dev/null || true
 
 # The GUI tool pak, at the flat Tools location (see header). launch.sh IS
-# the launcher (no elf since 2026-09-16). Earlier generations also left a
-# portmaster.elf and an unused copy of ports_launch.sh here (the elf built
-# PORTS.pak from it); both must go so nothing stale sits next to the script.
+# the launcher. Older installs left a portmaster.elf and an unused copy of
+# ports_launch.sh here; both must go so nothing stale sits next to the script.
 mkdir -p "$TOOLS_PAK" || fail "cannot create the PortMaster tool pak"
 cp -f "$CATALOG_DIR/pak/launch.sh" "$TOOLS_PAK/" \
     || fail "could not install the PortMaster tool pak"

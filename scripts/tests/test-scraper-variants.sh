@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host unit test for the Artwork Manager art variants: the variant-path helper
-# Scraper_variantPath (workspace/all/scraper/scraper_core.c), the
+# Scraper_variantPath (workspace/all/scraper/scraper_paths.c), the
 # single-image compositors and the mix (Compositor_createSingle/UpTo/create,
 # their 256-colour and full-colour saves, scraper_compositor.c + the shared
 # nextui/area_scale.c), the "Optimize images" pass (scraper_optimize.c), and

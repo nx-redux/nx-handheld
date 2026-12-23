@@ -113,24 +113,16 @@ static void taggedLabel(char* out, size_t n, const char* label, const char* tag)
 	(void)len; // cut short is fine for a label
 }
 
-// "<name> (<tag>)": a per-core copy of one rom
-static void uniqueName(Entry* entry, char* out_name) {
-	char* slash = strrchr(entry->path, '/');
-	if (!slash)
-		return;
-	char emu_tag[MAX_PATH];
-	getEmuName(entry->path, emu_tag);
-	taggedLabel(out_name, MAX_PATH, entry->name, emu_tag);
-}
-
 void EntryNames_labelRun(Array* entries, int i, int j, EntryNamesRun run) {
 	for (int k = i; k < j; k++) {
 		Entry* e = entries->items[k];
 		free(e->unique);
 		e->unique = NULL;
 		char buf[MAX_PATH] = {0};
-		if (run.same_file) {
-			uniqueName(e, buf);
+		if (run.same_file) { // per-core copies of one rom
+			char tag[MAX_PATH];
+			getEmuName(e->path, tag);
+			taggedLabel(buf, sizeof(buf), e->name, tag);
 		} else {
 			char stem[MAX_PATH];
 			EntryNames_fileStem(e->path, stem);

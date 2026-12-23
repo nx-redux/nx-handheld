@@ -26,9 +26,6 @@ static inline float TextPx_for(TextPx t, UIDevice d) {
 #define TEXT_LIST_NAME ((TextPx){52, 43, 39})
 // The List's reason tag, 14.5 sp (the name's 0.8 x 0.9) through NX_SP
 #define TEXT_LIST_TAG ((TextPx){37, 31, 28})
-// App main lists (Settings categories, tool menus): row cap at TEXT_MENU_LIST; 0 fits as many SCALE1(PILL_SIZE) rows
-// as the body holds.
-#define MENU_LIST_ROWS ((TextPx){0, 0, 0})
 // Game Switcher List info line (play time and achievements, shown in the hint bar's row while button hints are hidden).
 #define TEXT_LIST_INFO ((TextPx){33, 28, 26})
 // Consoles and Collections Grid columns across (0: as many as the tile shape fits, shrunk by GRID_ROOT_SHRINK): on

@@ -54,8 +54,8 @@ fi
 
 # PortMaster's install (Xtras) and its self-update put back the stock control.txt, whose paths point at
 # /roms/ports/PortMaster: a port then can't load device_info.txt and dies ("Game files are not installed
-# correctly"), and the stock device_info.txt, which no longer recognises TrimUI. The PortMaster tool re-applies the
-# NxRedux patches each time it opens, so a port launched before the tool's next run used the stock files; apply
+# correctly"), and the stock device_info.txt, which does not recognise TrimUI. The PortMaster tool re-applies the
+# NxRedux patches each time it opens, so a port launched before the tool's next run would get the stock files; apply
 # them here too (the tool's launch.sh keeps the one copy of every patch). Checked by each file's newest NX Redux
 # marker, so a card patched by an older build is refreshed too; device_info.txt only when it has the
 # 2026.09.19+ probe's capability line the patches anchor on. Only a tool with --patch-only is called: an older
@@ -179,8 +179,8 @@ add_input_udev_rule() {
 }
 
 # The CrossMix preview of PortMaster's Weston runtime (weston_pkg_0.2 with
-# "Westonwrap 0.2.8 (Preview 1)", which NX Redux bundled in libs.zip until
-# it stopped shipping a runtime; update.sh removes it from cards) runs a
+# "Westonwrap 0.2.8 (Preview 1)", which older releases bundled in libs.zip;
+# update.sh removes it from cards) runs a
 # bare `udevadm trigger` on CFW_NAME TrimUI: a change event for every device,
 # the SD card included. The stock /etc/mdev.conf handles any mmcblk1 event but
 # "add" as a removal (sdcard_remove: umount -l, rm /mnt/SDCARD), so the card
@@ -205,7 +205,7 @@ SHIM
     chmod +x "$NX_PORT_SHIMS/udevadm" && export PATH="$NX_PORT_SHIMS:$PATH"
 }
 
-# Ports built against glibc 2.34 or later (port.json min_glibc; #300: LTris,
+# Ports built against glibc 2.34 or later (port.json min_glibc: LTris,
 # FNAF 1-4, GTA2 and others) can't start on this firmware's glibc 2.33. They
 # run on the glibc 2.36 runtime in .system/shared/glibc (prebuilts/glibc.sh):
 # nxglibc.elf points their executables' ELF interpreter at its loader through
@@ -321,7 +321,6 @@ main() {
     nx_glibc_runtime
 
     # Apply the global button layout (Settings > System > Button layout).
-    # Replaces the old per-runtime xbox_layout marker; the marker is ignored.
     . "$SYSTEM_PATH/bin/nx_button_layout.sh"
     set_controller_layout "$NX_BUTTON_LAYOUT"
 
@@ -336,8 +335,8 @@ main() {
     cd "$ROM_DIR"
 
     # Re-apply the saved audio sink, volume and brightness once the emulator has
-    # finished its own SDL/ALSA init, which clobbers the mixer. The old pre-launch
-    # codec mute stays out: it would silence background music.
+    # finished its own SDL/ALSA init, which clobbers the mixer. No codec mute before
+    # launch: it would silence background music.
     (sleep 5; syncsettings.elf) &
     SYNC_PID=$!
 

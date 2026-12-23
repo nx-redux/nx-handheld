@@ -1,9 +1,9 @@
 #ifndef WIZ_PROTO_H
 #define WIZ_PROTO_H
 
-// The wizard's control-channel line protocol (HELLO / REJECT / SYNC-READY / FILE), split out of
-// wizard_net.c: pure text in, text out, plus the socket line reader. No SDL, no wizard state, so it
-// runs on a development host (tests/run_tests.sh). Each function is documented in wiz_proto.c.
+// The wizard's control-channel line protocol (HELLO / REJECT / SYNC-READY / FILE): pure
+// text in, text out, plus the socket line reader. No SDL, no wizard state, so it runs on a development host
+// (tests/run_tests.sh). Each function is documented in wiz_proto.c.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -11,7 +11,7 @@
 #define WIZ_PROTO_VERSION 2 // 2: the lockstep input packet carries sticks (netplay.c InputPacket)
 
 // Longest control line accepted, terminator included. The longest line the
-// protocol can produce is "HELLO 1 <game> client" with a 255-char game token.
+// protocol can produce is a client HELLO with a 255-char game token, "any" and a caps token.
 #define WIZ_NET_LINE_MAX 512
 // Widest single token. The sscanf widths below are written out as literals
 // (a format string cannot interpolate a macro), so this and they must agree:
@@ -57,7 +57,6 @@ int wiz_parse_sync_ready(const char* line, int* n);
 int wiz_parse_file(const char* line, char* name, size_t name_size);
 bool wiz_name_is_safe(const char* name);
 bool wiz_name_matches(const char* name, const char patterns[][64], int count);
-bool wiz_game_matches_broadcast(const char* broadcast_game, const char* own_game);
 // true when fd has something to read within timeout_ms (0 = just poll); false for fd < 0.
 bool wiz_fd_readable(int fd, int timeout_ms);
 void wiz_reader_init(WizLineReader* r, int fd);

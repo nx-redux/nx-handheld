@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Host unit tests for the "Game art style" (Thumbnail / Background) feature.
+# Host unit tests for the List's game art.
 #
-#  1. Config round-trip in workspace/all/common/config.c (defaults Thumbnail /
-#     Mix so installs predating the artStyle and artType keys are unchanged;
-#     parse; clamp; persist; the background style forcing Screenshot), and the
-#     art-path resolution in utils.c (variant subfolder, fallback to the mix
-#     composite). Compiles those TUs like test-search-hint.sh; needs no SDL and
-#     always runs.
+#  1. The art-path resolution in workspace/all/common/utils.c (variant
+#     subfolder, fallback to the mix composite). Needs no SDL and always runs.
 #  2. The Background compositor workspace/all/nextui/artbg.c (geometry, right-
 #     alignment, diagonal fade, monotonic opacity, straight alpha). Needs host
 #     SDL2; SKIPs (exit 0) when SDL2 cannot be found.
@@ -26,8 +22,6 @@ CFLAGS=(-std=gnu99 -O1 -DUSE_SDL2 -DPLATFORM=\"tg5040\" -DHOSTTEST_SDCARD=\"$TMP
 # ---------------------------------------------------------------------------
 # 1. Art paths (no SDL needed)
 # ---------------------------------------------------------------------------
-# (the "Game art style" setting is retired: the List always draws the background style, so there is no config
-# round-trip to check any more)
 cc "${CFLAGS[@]}" -w -c -o "$TMP/utils.o" "workspace/all/common/utils.c"
 
 echo "== art path resolution =="
@@ -52,7 +46,7 @@ elif [ -f "$PREFIX/include/SDL2/SDL.h" ] && ls "$PREFIX"/lib/libSDL2* >/dev/null
     SDL_CFLAGS="-I$PREFIX/include -I$PREFIX/include/SDL2"
     SDL_LIBS="-L$PREFIX/lib -lSDL2"
 else
-    echo "SKIP: test-art-style (host SDL2 not found; config round-trip passed)"
+    echo "SKIP: test-art-style (host SDL2 not found; the art path tests passed)"
     exit 0
 fi
 

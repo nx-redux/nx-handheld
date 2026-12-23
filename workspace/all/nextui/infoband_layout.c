@@ -11,7 +11,6 @@ InfoBandLayout InfoBand_fixedLayout(int screen_h, int bar_h, int list_top, int p
 									int overlap) {
 	InfoBandLayout l = {0};
 	l.list_top = list_top;
-	l.text_x = 0;
 	l.text_h = line_h;
 	l.fill_bottom = screen_h - bar_h;
 	l.band_bottom = l.fill_bottom + overlap;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Taken from allwinner/btmanager/config/xradio_bt_init.sh for NXRedux
+# Taken from allwinner/btmanager/config/xradio_bt_init.sh for NX Redux
 bt_hciattach="hciattach"
 # launch.sh exports it, but not every caller descends from launch.sh
 [ -n "$TRIMUI_MODEL" ] || TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
@@ -86,33 +86,6 @@ start_bt() {
 		bluetoothctl system-alias "$DEVICE_NAME" 2>/dev/null
     }
 
-}
-
-ble_start() {
-	rfkill.elf unblock bluetooth
-
-	if [ -d "/sys/class/bluetooth/hci0" ];then
-		echo "Bluetooth init has been completed!!"
-	else
-		start_hci_attach
-	fi
-
-	hci_is_up=`hciconfig hci0 | grep RUNNING`
-	[ -z "$hci_is_up" ] && {
-		hciconfig hci0 up
-	}
-
-	MAC_STR=`hciconfig | grep "BD Address" | awk '{print $3}'`
-	LE_MAC=${MAC_STR/2/C}
-	OLD_LE_MAC_T=`cat /sys/kernel/debug/bluetooth/hci0/random_address`
-	OLD_LE_MAC=$(echo $OLD_LE_MAC_T | tr [a-z] [A-Z])
-	if [ -n "$LE_MAC" ];then
-		if [ "$LE_MAC" != "$OLD_LE_MAC" ];then
-			hciconfig hci0 lerandaddr $LE_MAC
-		else
-			echo "the ble random_address has been set."
-		fi
-	fi
 }
 
 stop_bt() {

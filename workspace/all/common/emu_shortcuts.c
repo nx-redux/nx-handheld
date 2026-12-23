@@ -76,7 +76,6 @@ int EmuShortcuts_getPath(char* out, size_t size, const char* dir, const char* de
 	return len > 0 && (size_t)len < size;
 }
 
-// trims trailing spaces/CR in place
 void EmuShortcuts_parse(const char* text, int labels[SHORTCUT_COUNT]) {
 	if (!text)
 		return;

@@ -61,7 +61,7 @@ typedef enum { GAMEGRID_STAY,
 // spot is empty; one row: STAY. *index changes only on MOVED.
 GameGridMove GameGrid_step(const GameGrid* g, int* index, HomeDir dir, GameGridEnds ends, bool fresh);
 
-// The name line has something to show: the name, or on the Games tab its place or console, or a fact (play time,
+// The name line has something to show: the name, its place, on the Games tab its console, or a fact (play time,
 // achievements). False: the frame drops the line (HomeGridFrame.no_name).
 bool GameGrid_nameShown(bool name, bool games_tab, bool place, bool console, bool time, bool ach);
 typedef struct {

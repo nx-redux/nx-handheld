@@ -51,7 +51,7 @@ static void init_page(SettingsPage* page, const char* title, SettingItem* items,
 }
 
 // ============================================
-// Value labels (copied from settings.c)
+// Value labels
 // ============================================
 static const char* on_off_labels[] = {"Off", "On"};
 static int on_off_values[] = {0, 1};
@@ -145,7 +145,7 @@ static void on_reset_all(void) {
 }
 
 // ============================================
-// RA settings callbacks (moved from settings.c)
+// RA settings callbacks
 // ============================================
 static int get_ra_enable(void) {
 	return CFG_getRAEnable() ? 1 : 0;
@@ -201,7 +201,7 @@ static void on_ra_authenticate(void) {
 		// minarch only starts an offline session from a cached "login2"
 		// response, which it otherwise writes on its own first online login.
 		// Write it here too so "log in, prefetch, go offline" works without
-		// ever playing a game online (issue #105).
+		// ever playing a game online.
 		if (RA_OfflineNet_cacheLogin(username, response.token) != 0)
 			LOG_warn("ratools: authenticated but could not write offline login cache\n");
 		snprintf(ra_auth_status_msg, sizeof(ra_auth_status_msg),
@@ -451,8 +451,7 @@ static void run_settings_menu(SDL_Surface* screen) {
 			dirty = true;
 
 		if (dirty) {
-			GFX_clear(screen);
-			settings_menu_render(screen, show_setting);
+			settings_menu_render(screen);
 			GFX_flip(screen);
 			dirty = false;
 		} else {

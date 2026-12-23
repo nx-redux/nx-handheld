@@ -55,9 +55,9 @@ static void test_detect_format(void) {
 	assert(strcmp(name, "A very ") == 0);
 }
 
-static int find_label(const SubtitleList* list, const char* label) {
+static int find_path(const SubtitleList* list, const char* path) {
 	for (int i = 0; i < list->count; i++)
-		if (strcmp(list->entries[i].label, label) == 0)
+		if (strcmp(list->entries[i].path, path) == 0)
 			return i;
 	return -1;
 }
@@ -67,23 +67,22 @@ static void test_subtitles(void) {
 	touch(DIR_ "/movie.mkv");
 	touch(DIR_ "/movie.srt");		 // exact match
 	touch(DIR_ "/movie.en.srt");	 // language tag
-	touch(DIR_ "/movie(Malay).srt"); // bracketed label
+	touch(DIR_ "/movie(Malay).srt"); // bracketed tag
 	touch(DIR_ "/movie_english.ass");
 	touch(DIR_ "/movieExtra.srt"); // a different title: not matched
 	touch(DIR_ "/movie.en.txt");   // not a subtitle extension
 	touch(DIR_ "/other.srt");	   // other video's
 	touch(DIR_ "/.movie.fr.srt");  // hidden
-	touch(DIR_ "/movie.-.ssa");	   // separators only: label = extension
+	touch(DIR_ "/movie.-.ssa");	   // separators only
 
 	SubtitleList list;
 	VideoBrowser_findSubtitles(DIR_ "/movie.mkv", &list);
 	assert(list.count == 5);
-	assert(strcmp(list.entries[0].label, "srt") == 0); // exact matches come first
-	assert(strcmp(list.entries[0].path, DIR_ "/movie.srt") == 0);
-	assert(find_label(&list, "en") >= 0);
-	assert(find_label(&list, "Malay") >= 0);
-	assert(find_label(&list, "english") >= 0);
-	assert(find_label(&list, "ssa") >= 0);
+	assert(strcmp(list.entries[0].path, DIR_ "/movie.srt") == 0); // exact matches come first
+	assert(find_path(&list, DIR_ "/movie.en.srt") >= 0);
+	assert(find_path(&list, DIR_ "/movie(Malay).srt") >= 0);
+	assert(find_path(&list, DIR_ "/movie_english.ass") >= 0);
+	assert(find_path(&list, DIR_ "/movie.-.ssa") >= 0);
 	int srt_count = 0;
 	for (int i = 0; i < list.count; i++) {
 		assert(strstr(list.entries[i].path, "Extra") == NULL);
@@ -101,13 +100,6 @@ static void test_subtitles(void) {
 	}
 	VideoBrowser_findSubtitles(DIR_ "/movie.mkv", &list);
 	assert(list.count == MAX_SUBTITLE_FILES);
-
-	// Long labels are cut to the label field
-	system("rm -rf " DIR_ " && mkdir -p " DIR_);
-	touch(DIR_ "/m.mp4");
-	touch(DIR_ "/m.averyveryveryverylonglanguagenamethatgoeson.srt");
-	VideoBrowser_findSubtitles(DIR_ "/m.mp4", &list);
-	assert(list.count == 1 && strlen(list.entries[0].label) == sizeof(list.entries[0].label) - 1);
 
 	VideoBrowser_findSubtitles("no-slash.mkv", &list);
 	assert(list.count == 0);

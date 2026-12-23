@@ -7,8 +7,6 @@
 #include "chd_reader.h"
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
-#include <ctype.h>
 
 #include <libchdr/chd.h>
 #include <libchdr/cdrom.h>
@@ -20,7 +18,6 @@
 
 typedef struct {
 	chd_file* chd;
-	uint32_t track_num;
 
 	// Track info
 	chd_track_info_t tracks[CD_MAX_TRACKS];
@@ -29,12 +26,11 @@ typedef struct {
 	// Current track info
 	int track_start_frame;	  // First frame of this track in CHD
 	uint32_t track_lba_start; // Absolute LBA rcheevos addresses this track by
-	int track_frames;		  // Number of frames in track
 	int track_type;			  // CD_TRACK_* type
 	int track_pregap;		  // Pregap frames for this track
 
 	// Sector format info (determined from track type)
-	int sector_header_size; // Bytes to skip to reach raw data (0, 16, or 24)
+	int sector_header_size; // Bytes to skip to reach raw data (0, 8, 16, or 24)
 	int raw_data_size;		// Size of raw data (2048 or 2352 for audio)
 
 	// Hunk info
@@ -127,7 +123,6 @@ void* chd_open_track_iterator(const char* path, uint32_t track, const void* iter
 	}
 
 	handle->chd = chd;
-	handle->track_num = track;
 	handle->cached_hunk = (uint32_t)-1;
 
 	// Get hunk info
@@ -171,10 +166,8 @@ void* chd_open_track_iterator(const char* path, uint32_t track, const void* iter
 		return NULL;
 	}
 
-	handle->track_num = track_idx + 1; // Convert to 1-based
 	handle->track_start_frame = handle->tracks[track_idx].start_frame;
 	handle->track_lba_start = (uint32_t)handle->tracks[track_idx].lba_start;
-	handle->track_frames = handle->tracks[track_idx].frames;
 	handle->track_type = handle->tracks[track_idx].type;
 	handle->track_pregap = handle->tracks[track_idx].pregap_frames;
 
@@ -193,7 +186,7 @@ size_t chd_read_sector(void* track_handle, uint32_t sector, void* buffer, size_t
 	// Convert the absolute disc LBA rcheevos hands us into a CHD frame number:
 	// rcheevos reads either first_track_sector() + offset or an absolute LBA
 	// it found in the ISO9660 directory, and both are relative to this
-	// track's lba_start (see parse_chd_tracks), so subtract it and add the
+	// track's lba_start (see ChdTrack_assignLbas), so subtract it and add the
 	// track's frame offset inside the CHD.
 	//
 	// IMPORTANT: CHD allocates frames sequentially including pregap frames.
@@ -298,6 +291,6 @@ uint32_t chd_first_track_sector(void* track_handle) {
 
 	// Absolute disc LBA of the track (0 for track 1 of a CD, 45000 for the
 	// first high-density track of a GD-ROM); chd_read_sector expects LBAs
-	// on the same basis. See parse_chd_tracks.
+	// on the same basis. See ChdTrack_assignLbas.
 	return handle->track_lba_start;
 }

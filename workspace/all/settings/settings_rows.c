@@ -403,9 +403,7 @@ static const char* sr_value_text(const SettingItem* it) {
 			return it->get_display();
 		return it->display_text[0] ? it->display_text : NULL;
 	case ITEM_TEXT_INPUT:
-		if (it->get_text)
-			return it->get_text();
-		return it->text_value[0] ? it->text_value : NULL;
+		return it->get_text ? it->get_text() : NULL;
 	default:
 		return NULL;
 	}
@@ -1197,7 +1195,7 @@ void SettingsRows_help(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, c
 	int tiny_h = TTF_FontHeight(font.tiny), small_h = TTF_FontHeight(font.small);
 
 	// the note's width from the row's, its text wrapped to the card
-	int note_w = SR_helpWidth(screen->w, row->x, row->w, NX_DP(SR_HELP_MIN_W_DP), NX_DP(SR_HELP_MAX_W_DP), margin);
+	int note_w = SR_helpWidth(screen->w, row->w, NX_DP(SR_HELP_MIN_W_DP), NX_DP(SR_HELP_MAX_W_DP), margin);
 	int text_w = note_w - 2 * pad - 2 * card_pad;
 	static char title_lines[2][SR_LINE_MAX];
 	static char body[SR_HELP_LINES][SR_LINE_MAX];
@@ -1223,8 +1221,7 @@ void SettingsRows_help(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, c
 		}
 
 		// where the note goes (the row may move when the page under it is drawn again)
-		SRHelpPlace place = SR_helpPlace(screen->w, screen->h, row->x, row->y, row->w, row->h, note_w, note_h, gap,
-										 margin);
+		SRHelpPlace place = SR_helpPlace(screen->w, screen->h, row->x, row->y, row->h, note_w, note_h, gap, margin);
 		place = SR_helpClamp(place, screen->h, note_h, 2 * pad + 2 * card_pad + 2 * small_h + hint_h, margin);
 		bool scrolls = note_h > place.max_h;
 		int sheet_h = scrolls ? place.max_h : note_h;

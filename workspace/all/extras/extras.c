@@ -43,40 +43,18 @@
 
 #define MAX_ENTRIES 32
 
-// Moved up from the detail-screen section (still defined there originally
-// for wrap_text() below) so both the description block AND Task 13's result
-// dialog can size against them - the dialog needs a forward declaration of
-// wrap_text() ahead of its own first use, and that declaration's signature
-// needs these two visible.
+// wrap_text()'s output buffer
 #define DESC_LINE_MAX 160
 #define DESC_MAX_LINES 16
 
-// Display name of the Roms subfolder installed GAME entries land in - the
-// single source of truth for EXTRAS_ROMS_DIR/EXTRAS_DATA_DIR (env passed to
-// install.sh/uninstall.sh below) and for locating each entry's version
-// marker/launcher directly. Adjacent-string-literal use (e.g. "%s/Roms/"
-// EXTRAS_ROMS_DIRNAME "/...") relies on this expanding to a bare string
-// literal, not an expression. Display name renamed per user request
-// 2026-08-08 (see spec doc). Task 13b renamed the platform tag itself too
-// (ADDON -> EXTRAS: this macro, the env names above, Emus/<plat>/EXTRAS.pak,
-// extras_games_launch.sh) as a full-coherence sweep alongside the pak/app
-// rename (Add-ons.pak -> Xtras.pak, this app addons.c/addons.elf ->
-// extras.c/extras.elf) - the on-disk marker filename (.nx_addon_version,
-// see read_installed()/run_entry_script() below) is the one deliberate
-// exception, left unrenamed so already-installed markers on a user's SD
-// card keep reading as installed across the upgrade (no migration path for
-// that one exists, unlike the Roms folder/Emus pak, which do get an
-// explicit one-time `mv`/reinstall migration note).
+// Display name of the Roms subfolder installed GAME entries land in (EXTRAS_ROMS_DIR/EXTRAS_DATA_DIR
+// for install.sh/uninstall.sh are built from it). A bare string literal: it is concatenated into
+// longer ones.
 #define EXTRAS_ROMS_DIRNAME "Xtra Games (EXTRAS)"
 
-// Per-entry version state lives OUTSIDE the catalog (update-tracking spec,
-// 2026-08-10): install.sh records the release tag it actually installed in
-// the xtras state dir's <id>.version, and the background check thread below
-// caches each repo's latest release tag in <id>.latest. "Update available"
-// is simply installed != latest - the catalog itself no longer pins
-// versions.
-//
-// The state dir is SHARED_USERDATA_PATH "/xtras", resolved via snprintf.
+// Per-entry version state lives OUTSIDE the catalog, in this dir: install.sh records the release tag
+// it actually installed in <id>.version, and the background check thread below caches each repo's
+// latest release tag in <id>.latest. "Update available" is simply installed != latest.
 static void xtras_state_dir(char* buf, size_t n) {
 	snprintf(buf, n, "%s/xtras", SHARED_USERDATA_PATH);
 }
@@ -110,9 +88,9 @@ static bool read_line_file(const char* path, char* out, int out_size) {
 }
 
 // Installed-version record, written by install.sh to the xtras state dir.
-// Falls back to the legacy pre-update-tracking marker (.nx_addon_version inside
-// the entry's data dir) and migrates the value forward so cards installed
-// before the switch keep reading as installed; the legacy file itself is
+// Falls back to the legacy marker (.nx_addon_version inside
+// the entry's data dir) and migrates the value forward so cards that only
+// have that one keep reading as installed; the legacy file itself is
 // left for uninstall.sh to clear (and for an older Xtras.pak to read, if
 // the system is ever downgraded).
 static void read_installed(AddonEntry* e) {
@@ -159,8 +137,8 @@ static const char* tag_norm(const char* tag) {
 
 // The one predicate behind the "Update Available" group, the row badge and
 // the detail page's UPDATE action: a tracked entry is updatable once both
-// tags are known and differ (plain inequality - no semver parsing, matching
-// the spec - but v-prefix-insensitive, see tag_norm).
+// tags are known and differ (plain inequality, no semver parsing, but
+// v-prefix-insensitive: see tag_norm).
 static bool entry_update_available(const AddonEntry* e) {
 	return e->installed[0] && e->latest[0] &&
 		   strcmp(tag_norm(e->installed), tag_norm(e->latest)) != 0;
@@ -288,11 +266,8 @@ static void catalog_load(void) {
 
 // --- list screen --------------------------------------------------------
 
-// Task 12: GAMES/TOOLS tabs (D-pad LEFT/RIGHT) replace Task 8's inline per-category
-// headers as the top-level split. TAB_CATEGORY ties each tab back to
-// AddonEntry.category ("GAME"/"TOOL" - the only two values the catalog
-// contract defines; see AddonEntry's own comment above), TAB_LABEL is what
-// gets drawn on the tab pill itself.
+// GAMES/TOOLS tabs (D-pad LEFT/RIGHT). TAB_CATEGORY ties each tab back to AddonEntry.category,
+// TAB_LABEL is what gets drawn on the tab pill itself.
 typedef enum { TAB_GAMES,
 			   TAB_TOOLS,
 			   TAB_COUNT } AddonTab;
@@ -305,9 +280,8 @@ static const char* const TAB_LABEL[TAB_COUNT] = {"GAMES", "TOOLS"};
 // (the "Installed" header) - headers are drawn separately by the renderer
 // when it reaches each group's start index. Rebuilt on tab switch, after
 // any install/uninstall, and when the background latest-check completes, so
-// it always reflects current installed/latest state - entries[] itself is
-// never reordered by this, only xtras_entry_cmp() (via catalog_load's qsort,
-// unchanged) still governs category+name order within each group.
+// it always reflects current installed/latest state; entries[] itself keeps
+// the category+name order of catalog_load's qsort.
 typedef struct {
 	int indices[MAX_ENTRIES]; // entries[] index for each row, in display order
 	int count;				  // total rows in this tab
@@ -330,32 +304,18 @@ static void build_tab_rows(AddonTab tab, TabRows* rows) {
 			rows->indices[rows->count++] = i;
 }
 
-// iOS-style segmented-control GAMES/TOOLS switcher (Task 13c; supersedes the
-// original separate-pill-buttons look), drawn directly under the menu bar
-// and switched via D-pad LEFT/RIGHT in run_list() below. One rounded THEME_COLOR2
-// "container" strip holds both segments, left-aligned and only as wide as
-// the segments themselves (not full screen width); the active segment is a
-// smaller pill in the accent token (UI_accentMapped: Color 1 unless an
-// accent override is set) inset within the strip, with the accent's ink as
-// its text color (UI_getListTextColor), same as an entry row's own selected
-// pill; the inactive segment is plain text in the dim gray the shared
-// ListView's section-header rows use for "Installed", sitting directly on
-// the strip with no background of its own.
+// Segmented-control GAMES/TOOLS switcher, drawn directly under the menu bar.
+// One rounded THEME_COLOR2 strip holds both segments, left-aligned and only as
+// wide as they are; the active segment is a smaller accent pill inset within
+// it, the inactive one plain dim text.
 //
-// Both the strip and the active pill are drawn with UI_renderRoundedRectBg
-// (a vector-drawn rounded rect, precise at any size) rather than the
-// bitmap ASSET_WHITE_PILL an entry row's pill uses (via UI_drawListItemBg) -
-// the active segment's inset height is well under a full item_h pill, and
-// mixing a stretched bitmap pill inside a vector-drawn strip risks visibly
-// mismatched corner curvature between the two; one consistent primitive for
-// both keeps the container and the segment reading as one shape family.
+// Both are drawn with UI_renderRoundedRectBg rather than the bitmap pill an
+// entry row uses: the inset pill is well under a full item_h, and a stretched
+// bitmap inside a vector-drawn strip risks mismatched corner curvature.
 //
-// Local to extras.c - promote to common/ui if a second pak ever needs a
-// segmented control. The reserved vertical band (and so the returned y) is
-// the strip's own height (it once reserved a whole row height above the
-// list's top, which read as a gap under the title).
+// Returns the strip's bottom.
 static int render_tab_bar(SDL_Surface* screen, ListLayout* layout, AddonTab active_tab) {
-	// just under the page title (6 dp below its text), not at the list's own top, which left a wide gap at any UI
+	// just under the page title (6 dp below its text), not at the list's own top, which leaves a wide gap at any UI
 	// scale; the list's rows then start right under it (list_anchor_top)
 	int y = UI_pageTitleBandTop() + NX_DP(6);
 	if (y > layout->list_y)
@@ -367,10 +327,8 @@ static int render_tab_bar(SDL_Surface* screen, ListLayout* layout, AddonTab acti
 	// Pass 1: measure every segment's cell width up front, so the
 	// container strip (drawn before any segment) can be sized to their sum
 	// - "hugs the tabs", not full list width. UI_calcListPillWidth's own
-	// truncated-text buffer must stay sized 256 regardless of TAB_LABEL's
-	// short length (its internal strncpy(...,255) always writes the full
-	// 255+NUL - this exact gotcha once caused a stack overflow in the old
-	// bespoke entry-row renderer's badge-reservation path).
+	// truncated-text buffer must be 256 bytes however short the label: its
+	// internal strncpy(...,255) always writes the full 255+NUL.
 	int cell_w[TAB_COUNT];
 	char cell_text[TAB_COUNT][256];
 	int total_w = 0;
@@ -390,12 +348,8 @@ static int render_tab_bar(SDL_Surface* screen, ListLayout* layout, AddonTab acti
 								   UI_accentMapped(screen->format));
 		}
 
-		// Active label: same bright "selected" text color an entry row's own
-		// pill uses. Inactive label: the dim gray a section-header row uses
-		// for "Installed" (COLOR_GRAY) - NOT UI_getListTextColor(false),
-		// which returns THEME_COLOR4 (the ordinary unselected list-row
-		// color, not this dim one) and made the inactive tab read as bright
-		// as the active one.
+		// The inactive label is COLOR_GRAY, not UI_getListTextColor(false):
+		// the ordinary list-row color reads as bright as the active one.
 		SDL_Color color = selected ? UI_getListTextColor(true) : COLOR_GRAY;
 		SDL_Surface* surf = GFX_renderText(font.small, cell_text[t], color);
 		if (surf) {
@@ -410,7 +364,7 @@ static int render_tab_bar(SDL_Surface* screen, ListLayout* layout, AddonTab acti
 	return y + strip_h;
 }
 
-// Shared-ListView row model (Task 17): the widget's rows are the TabRows
+// Shared-ListView row model: the widget's rows are the TabRows
 // entries PLUS synthesized section-header rows, interleaved in display
 // order:
 //   [not-installed...] ["Update Available"] [update...] ["Installed"] [installed...]
@@ -464,10 +418,8 @@ typedef struct {
 static ExtrasListCtx extras_ctx;
 static ListView extras_view;
 
-// No name suffixes or badges: the group an entry sits in ("Update
-// Available"/"Installed" section headers) already says everything the old
-// right-aligned "update" marker said (user feedback 2026-08-10 - the marker
-// was redundant once the group existed).
+// No name suffixes or badges: the group an entry sits in already says whether
+// it is installed or has an update.
 static void extras_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
 	(void)selected;
 	const TabRows* r = ((ExtrasListCtx*)ctx)->rows;
@@ -490,11 +442,7 @@ static void extras_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
 // Tab bar/menu bar chrome stays app-drawn (title=NULL keeps the widget out
 // of the menu bar); the list band starts where the tab bar ends, passed via
 // list_y_override. list_id = TAB_LABEL[active_tab] gives each tab a static
-// identity, so a tab switch snaps the glide/marquee inside the widget - the
-// old glide_last_tab hack is gone, as is the bespoke adjacent-step-across-
-// header pre-target (the widget's internal pre-target handles it, including
-// the index-distance-2 adjacency headers-as-rows creates, via its
-// adjacent_selectable walk).
+// identity, so a tab switch snaps the glide/marquee inside the widget.
 static void render_extras_list(SDL_Surface* screen, AddonTab active_tab, const TabRows* rows) {
 	UI_renderMenuBar(screen, "Xtras");
 	ListLayout layout = UI_calcListLayout(screen);
@@ -514,12 +462,8 @@ static void render_extras_list(SDL_Surface* screen, AddonTab active_tab, const T
 	extras_view.empty_title = "Nothing here yet";
 	extras_view.list_y_override = render_tab_bar(screen, &layout, active_tab);
 	extras_view.list_anchor_top = true; // the rows right under the tabs (their top margin strip between)
-	// LEFT/RIGHT (TAB) leads the bar, then B, then A.
-	// Always shown, even on an empty tab (v1 ships with TOOLS empty) -
-	// otherwise the tab switcher's only remaining discoverability hint (see
-	// run_list's own comment below) disappears exactly when a user most
-	// needs it, on the one screen with nothing else to look at. A/DETAILS
-	// only makes sense once there's a row to select.
+	// The tab hint shows even on an empty tab, the one screen with nothing else
+	// to look at.
 	if (rows->count)
 		extras_view.hint_pairs = hints_full;
 	else
@@ -527,39 +471,13 @@ static void render_extras_list(SDL_Surface* screen, AddonTab active_tab, const T
 	UI_listViewRender(&extras_view, screen);
 }
 
-static int run_detail(AddonEntry* e); // Task 4; returns 1 if install state changed
+static int run_detail(AddonEntry* e); // returns 1 if install state changed
 
-// GFX_startFrame/PWR_update/UI_statusBarChanged and the shared ListView's
-// UI_listViewHandleInput (rather than hand-rolled BTN_UP/BTN_DOWN math)
-// match every other migrated pak-tool loop in this tree — PWR_update still
-// has to run every frame so the power button and battery/clock status bar
-// work here same as anywhere else, even though sleep/autosleep/power-off
-// themselves are held off for the whole session.
-//
-// The widget owns the selection (extras_view.selected), and it is a
-// WIDGET-row index scoped to the ACTIVE tab's rows-plus-headers - not a
-// global entries[] index - so every read/write below goes through
-// extras_widget_to_entry/extras_entry_to_widget. Switching tabs (D-pad
-// LEFT/RIGHT) resets it via UI_listViewReset (selected=0 may land on a
-// header; the widget clamps to the first selectable row, i.e. the first
-// entry - same as the old selected=0-of-entries) rather than trying to carry
-// a position across two differently-ordered/differently-sized row lists;
-// exactly two tabs makes wrap and clamp the same thing. The switch moved
-// shoulder buttons -> d-pad LEFT/RIGHT
-// (user request 2026-08-18: first added alongside L1/R1, then L1/R1
-// retired the same day) - the ListView's LEFT/RIGHT page-jump is opted out
-// via no_lr_paging so one press never both flips the tab and pages the
-// fresh list; both tabs are short and UP/DOWN wraps, so page-jump loses
-// nothing. Task 13 added the tab hint (user feedback: the switch wasn't
-// discoverable) - one combined button-pill hint ("LEFT/RIGHT" as the
-// button label, GFX_blitButton renders any >1-char button string as a text
-// pill rather than two separate circular buttons; same label the bootlogo/
-// musicplayer settings bars use for d-pad hints), since
-// UI_renderButtonHintBar caps at 4 total pairs and doesn't clip pixel
-// overflow past dst->w on its own. The Task 13 width math measured the
-// three-pair bar at ~577px on the Brick's 1024px bar / ~387px on tg5050's
-// 1280px with the "L1/R1" label; "LEFT/RIGHT" adds ~5 glyphs' width -
-// still comfortable margin on both.
+// The widget owns the selection (extras_view.selected): a WIDGET-row index
+// scoped to the ACTIVE tab's rows-plus-headers, so every read/write below goes
+// through extras_widget_to_entry/extras_entry_to_widget. Switching tabs resets
+// it via UI_listViewReset. The ListView's LEFT/RIGHT page-jump is opted out via
+// no_lr_paging so one press never both flips the tab and pages the fresh list.
 static void run_list(void) {
 	AddonTab active_tab = TAB_GAMES;
 	TabRows rows;
@@ -683,70 +601,28 @@ static const char* preflight(AddonEntry* e) {
 	return NULL;
 }
 
-// Terminal message: GFX_clear + UI_renderCenteredMessage + GFX_flip + a fixed
-// hold via SDL_Delay.
 #define EXTRAS_MESSAGE_MS 2000
 
 // --- entry-script runner: popen install.sh/uninstall.sh, stream lines -----
-// Task 11: the in-flight screen is the shared UIDownloadProgress bar
-// (ui_downloadprogress.h - same component settings_updater.c/scraper.c
-// use for their own downloads) instead of a scrolling log tail. Task 13
-// dropped the terminal log-tail-list screen too (see draw_result_dialog
-// below) - the tail buffer shrinks from a TAIL_LINES ring to a single
-// `error_line` slot (display text only, hints stripped): the LAST line seen
-// whose text starts with "ERROR: " (install.sh/uninstall.sh's `fail()`
-// convention - see its own comment there).
-//
-// Round-1 review, two findings on the naive "just keep the last line seen"
-// version of this:
-// - Critical: `fail()` can print a line AFTER its own "ERROR: ..." (e.g.
-//   "install broken, launcher removed - re-run install" once TARGET_DIRTY +
-//   a registered launcher - scripts/tests/test-extras-gen1recomp-install.sh's
-//   scenario 4 exercises exactly this), so "the last line" is sometimes that
-//   retry notice, not the actual reason. Fixed by matching the "ERROR: "
-//   PREFIX specifically (whichever line last had it), independent of
-//   whatever prints after.
-// - Important: a script killed by signal, or one that exits non-zero
-//   without ever printing an "ERROR: " line, has no such line to show at
-//   all - falling back to "whatever the last line happened to be" would
-//   then show an ordinary progress/status line (e.g. "Extracting game...")
-//   as if it explained the failure, which it doesn't. So there is
-//   deliberately NO "last line of any kind" fallback buffer here anymore -
-//   see draw_result_dialog's caller below, which uses a fixed generic
-//   sentence instead whenever `error_line` is empty.
-// Full fidelity (every line, hints included) still lands in
-// $LOGS_PATH/Xtras.txt regardless, via the unconditional stderr tee below
-// - this buffer is purely for the on-screen failure subtitle.
+// error_line keeps the LAST line that starts with ERROR_LINE_PREFIX, for the
+// on-screen failure subtitle. Not simply the last line: fail() can print a
+// line after its own "ERROR: ..." (a "launcher removed - re-run install"
+// notice), and a script killed by a signal or exiting without an "ERROR: "
+// line leaves an ordinary progress line last, which would read as if it
+// explained the failure - a fixed generic sentence is shown then.
 #define TAIL_LINE_MAX 96
-// Convention shared with install.sh/uninstall.sh's fail() helper (their own
-// header comment): a failure's real explanation is always its own line
-// starting with exactly this prefix, even if fail() goes on to print more
-// after it.
+// Convention shared with install.sh/uninstall.sh's fail() helper: a failure's
+// real explanation is always its own line starting with exactly this prefix.
 #define ERROR_LINE_PREFIX "ERROR: "
 
-// wrap_text() is defined later, in the detail-screen section below - this
-// forward declaration (same pattern as run_detail's own above) lets
-// draw_result_dialog() reuse it here rather than duplicating a third
-// pixel-measured wrap implementation next to this one and
-// ui_confirmdialog.c's file-local confirm_wrap_lines(). DESC_LINE_MAX/
-// DESC_MAX_LINES (this signature's array dimensions) now live in the top
-// macros section for the same reason.
 static int wrap_text(TTF_Font* f, const char* text, int max_width,
 					 char lines[DESC_MAX_LINES][DESC_LINE_MAX], int max_lines);
 
 #define RESULT_SUB_MAX_LINES 3
 
-// Terminal result dialog (Task 13, user feedback round 3): replaces the old
-// log-tail list screen with the same centered-title/subtitle/hint-buttons
-// visual pattern ui_confirmdialog.h's UI_renderConfirmDialog uses - but not
-// that component itself, since it hardcodes a CANCEL/CONFIRM button pair
-// with no single-button "OK" mode, and adding one for this single caller
-// wasn't worth a shared-component change. `subtitle` is centered, word-
-// wrapped (via wrap_text, font.small - same treatment
-// UI_renderConfirmDialog gives its own subtitle, just reusing this file's
-// own wrapper instead of that file's private one); `detail` (optional -
-// NULL/empty to omit) renders as a second, dimmer, smaller single-line
-// block below it - used for the "full log is at ..." pointer on failure.
+// Terminal result dialog: the look of UI_renderConfirmDialog, which has no
+// single-button mode. `subtitle` is centered and word-wrapped; `detail`
+// (optional - NULL/empty to omit) is a dimmer, smaller single line below it.
 static void draw_result_dialog(const char* title, const char* subtitle, const char* detail) {
 	GFX_clear(screen);
 	GFX_clearLayers(LAYER_SCROLLTEXT);
@@ -811,15 +687,12 @@ static void draw_result_dialog(const char* title, const char* subtitle, const ch
 	GFX_flip(screen);
 }
 
-// In-flight progress screen: menu bar carries the entry's name (continuity
-// with the detail page this was launched from), UIDownloadProgress carries
-// the moving parts. show_bar is always true here - install.sh/uninstall.sh
-// always emit at least one @NN hint (see xtras_parse_hint in xtras_meta.c) before this is
-// first called, per their own contract comment.
+// show_bar is always true: install.sh/uninstall.sh emit at least one @NN hint before this is
+// first called, per their contract.
 static void draw_progress_screen(const char* menu_title, const char* status,
 								 const char* detail, int progress) {
 	GFX_clear(screen);
-	UI_renderMenuBarPage(screen, "Xtras", menu_title); // "Xtras | <entry>" (LIST-LAYOUT §10.1)
+	UI_renderMenuBarPage(screen, "Xtras", menu_title);
 	UI_renderDownloadProgress(screen, &(UIDownloadProgress){
 										  .status = status,
 										  .detail = detail,
@@ -829,7 +702,7 @@ static void draw_progress_screen(const char* menu_title, const char* status,
 	GFX_flip(screen);
 }
 
-// install.sh/uninstall.sh's shared env contract (Task 1, extended Task 9):
+// install.sh/uninstall.sh's shared env contract:
 // PLATFORM and SDCARD_PATH are already C-level build/platform constants
 // (defines.h / -DPLATFORM), so they're used directly. LOGS_PATH has no such
 // constant - it only exists as a shell var exported by MinUI.pak's
@@ -840,11 +713,7 @@ static void draw_progress_screen(const char* menu_title, const char* status,
 //
 // `title` is a verb stem ("Install"/"Uninstall") shared by both callers
 // below; every on-screen string is built from it by plain concatenation -
-// "Install"+"ing..." == "Installing..." (progress screen), "Install"+"ed"
-// == "Installed" (Task 13 result-dialog title on success), "Install"+"
-// failed" == "Install failed" (result-dialog title on failure) - so this
-// one function produces every wording variant for either script, without
-// duplicating the popen/streaming/result-dialog logic itself.
+// "Installing...", "Installed", "Install failed".
 //
 // The fgets() loop below blocks on the child's stdout with no watchdog of
 // its own; its boundedness is entirely the script's own responsibility per
@@ -943,10 +812,7 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 		}
 
 		// The LAST "ERROR: " line wins if the script ever prints more than
-		// one (fail() calls are meant to be terminal, but nothing stops a
-		// script from calling it more than once on unrelated paths) - see
-		// TAIL_LINE_MAX's own comment for why this can't just be "the last
-		// line of any kind".
+		// one (see TAIL_LINE_MAX's comment).
 		if (!strncmp(display, ERROR_LINE_PREFIX, sizeof(ERROR_LINE_PREFIX) - 1))
 			snprintf(error_line, sizeof(error_line), "%s", display);
 		// Non-interactive: B is disabled while the script runs (nothing reads
@@ -965,10 +831,6 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 	snprintf(error_line, sizeof(error_line), "ERROR: catalog scripts don't run on the desktop");
 #endif
 
-	// Task 13: single dismiss button now says the whole story (title +
-	// subtitle), so "- press B"/" FAILED - press B" no longer belong baked
-	// into the title text itself - draw_result_dialog's own "B OK" hint
-	// says that part.
 	if (code == 0) {
 		char ok_title[24];
 		snprintf(ok_title, sizeof(ok_title), "%sed", title); // "Installed"/"Uninstalled"
@@ -999,16 +861,6 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 #else
 		snprintf(log_detail, sizeof(log_detail), "Full log: %s/Xtras.txt", logs_path);
 #endif
-		// error_line (the last "ERROR: "-prefixed line, tracked above) is
-		// the real reason whenever the script's own fail()-style convention
-		// fired, no matter what fail() went on to print afterward. If no
-		// such line was ever seen - the process died to a signal
-		// (WIFEXITED false above) or exited non-zero without explaining
-		// itself - a generic sentence is shown instead of guessing from
-		// whatever ordinary output happened to arrive last (round-1 review
-		// Important: that would misrepresent a progress line as the
-		// reason). Either way the dim log-path line still points at the
-		// full record, so nothing is actually lost, just not guessed at.
 		const char* reason;
 		if (error_line[0])
 			reason = error_line;
@@ -1081,7 +933,7 @@ static int uninstall_generic(AddonEntry* e) {
 	return 0;
 }
 
-// X on the detail screen (Task 9): run the entry's own uninstall.sh if it
+// X on the detail screen: run the entry's own uninstall.sh if it
 // ships one (streamed the same way install.sh is), else fall back to the
 // generic launcher+marker removal above.
 static int run_uninstall(AddonEntry* e) {
@@ -1095,8 +947,7 @@ static int run_uninstall(AddonEntry* e) {
 // X on an installed entry: confirm before uninstalling. UI_confirmModal's
 // trailing PAD_poll()+PAD_reset() (reset_pad=true) keeps the confirming A or
 // cancelling B press from leaking into run_detail's own PAD_justPressed
-// checks next frame - same precedent/shape as settings.c's run_confirm_dialog
-// (a different translation unit, so the identical name doesn't clash).
+// checks next frame.
 static bool run_confirm_dialog(const char* title, const char* subtitle) {
 	return UI_confirmModal(screen, title, subtitle, NULL, false, true);
 }
@@ -1305,10 +1156,7 @@ static int run_detail(AddonEntry* e) {
 		PWR_update(&dirty, &show_setting, NULL, NULL);
 		if (dirty) {
 			GFX_clear(screen);
-			// Same menu bar as the list screen (status icons/battery/clock
-			// live there); layout.list_y below already reserves its band, the
-			// bar just wasn't drawn here (user-reported 2026-08-09).
-			UI_renderMenuBarPage(screen, "Xtras", e->name); // a page inside the tool names it (LIST-LAYOUT §10.1)
+			UI_renderMenuBarPage(screen, "Xtras", e->name);
 			ListLayout layout = UI_calcListLayout(screen);
 			int x = UI_listTextX(); // under the title's first letter
 			int y = layout.list_y;
@@ -1326,7 +1174,7 @@ static int run_detail(AddonEntry* e) {
 			}
 			y += SCALE1(4);
 
-			// Metadata block, two compact dim lines (user layout 2026-08-10):
+			// Metadata block, two compact dim lines:
 			//   GAME  ·  ~40 MB
 			//   Installed v0.1.75  ·  Latest v0.1.76
 			// Release tags are shown verbatim - upstreams differ on the "v"
@@ -1361,11 +1209,8 @@ static int run_detail(AddonEntry* e) {
 			}
 			y += SCALE1(6);
 
-			// Description: font.tiny - one size below the metadata line's
-			// font.small, per on-device feedback that the old settings-row
-			// description (which was font.small too) read too large.
-			// Pixel-wrapped to fill however much room is left above the
-			// hint bar (UI_calcListLayout already reserves that gap).
+			// The description takes whatever room is left above the hint bar
+			// (UI_calcListLayout already reserves that gap).
 			int desc_bottom = layout.list_y + layout.list_h;
 			int line_h = TTF_FontHeight(font.tiny) + SCALE1(2);
 			int max_lines = line_h > 0 ? (desc_bottom - y) / line_h : 0;

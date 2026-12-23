@@ -100,8 +100,7 @@ typedef struct {
 } SRHelpPlace;
 
 // The note's width: the row's width clamped to [min_w, max_w], then to the screen less margin each side.
-// (row_x is not used: SR_helpPlace moves the note left to keep it on the screen.)
-int SR_helpWidth(int screen_w, int row_x, int row_w, int min_w, int max_w, int margin);
+int SR_helpWidth(int screen_w, int row_w, int min_w, int max_w, int margin);
 
 // The room below the row for a note gap under it, margin clear of the screen's bottom (>= 0). The room above is the
 // same mirrored: SR_helpRoom(screen_h, screen_h - row_y - row_h, row_h, gap, margin) = row_y - gap - margin.
@@ -110,8 +109,7 @@ int SR_helpRoom(int screen_h, int row_y, int row_h, int gap, int margin);
 // Where the note goes: gap below the row when note_h fits there, else gap above when it fits there, else on the
 // roomier side (below on a tie) with max_h that room. x is the row's x clamped margin clear of both screen sides
 // (margin when the note is wider than that allows).
-SRHelpPlace SR_helpPlace(int screen_w, int screen_h, int row_x, int row_y, int row_w, int row_h, int note_w,
-						 int note_h, int gap, int margin);
+SRHelpPlace SR_helpPlace(int screen_w, int screen_h, int row_x, int row_y, int row_h, int note_w, int note_h, int gap, int margin);
 
 // SR_helpPlace's place made usable: at least min(min_h, note_h) tall (when neither side has that room the note covers
 // the row), never taller than the screen less margin each side, and moved inside [margin, screen_h - margin). A place

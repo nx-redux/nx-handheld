@@ -474,10 +474,9 @@ void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out) {
 	ListNameParts show = listNameParts();
 	bool games_tab = GameList_allGamesList();
 	bool has_info = CFG_getInfoTime(INFO_PAGE_GAMES) || CFG_getInfoDetails(INFO_PAGE_GAMES);
-	bool has_row2 = show.console || has_info || CFG_getInfoAch(INFO_PAGE_GAMES);
-	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console, has_info,
-									CFG_getInfoAch(INFO_PAGE_GAMES)) ||
-				 show.place;
+	bool has_ach = CFG_getInfoAch(INFO_PAGE_GAMES);
+	bool has_row2 = show.console || has_info || has_ach;
+	bool shown = GameGrid_nameShown(show.name, games_tab, show.place, show.console, has_info, has_ach);
 	HomeGridFrame f = {dst->w, dst->h, pxPerDp(), pxPerSp(), Home_edgePx(), BAR_HEIGHT,
 					   MenuTabs_bottomBar() ? BAR_HEIGHT : 0, has_row2, CFG_getGameListGridArt() == HOME_GRID_ART_LANDSCAPE,
 					   !shown, top_empty};

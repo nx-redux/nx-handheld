@@ -6,14 +6,12 @@ static int clampRows(int rows) {
 	return rows < 1 ? 1 : rows;
 }
 
-// launcher.c pathToStack (root, merged, pushed dirs) and openDirectory's stale-restore fallback
 void ListWindow_fromTop(int total, int rows, int* start, int* end) {
 	rows = clampRows(rows);
 	*start = 0;
 	*end = (total < rows) ? total : rows;
 }
 
-// gridview.c selectTile / rowview.c LEFT-RIGHT / stackview.c selectItem (the three are identical)
 void ListWindow_selectAtTop(int total, int rows, int sel, int* start, int* end) {
 	rows = clampRows(rows);
 	*start = sel;
@@ -25,7 +23,6 @@ void ListWindow_selectAtTop(int total, int rows, int sel, int* start, int* end) 
 	}
 }
 
-// gamelist.c doRenameCollection (the re-windowing after MenuTabs_reload)
 void ListWindow_reveal(int total, int rows, int sel, int* start, int* end) {
 	rows = clampRows(rows);
 	if (sel >= *end) { // below the window: it ends on the row
@@ -37,7 +34,6 @@ void ListWindow_reveal(int total, int rows, int sel, int* start, int* end) {
 	}
 }
 
-// gamelist.c reloadDirectoryAt (MenuTabs_reload is the same)
 int ListWindow_reload(int total, int rows, int keep, int* start, int* end) {
 	rows = clampRows(rows);
 	int n = total;
@@ -56,11 +52,10 @@ int ListWindow_reload(int total, int rows, int keep, int* start, int* end) {
 	return sel;
 }
 
-// gamelist.c GameList_handleInput, BTN_UP / BTN_DOWN (may_wrap = PAD_justPressed)
 bool ListWindow_step(int total, int rows, int delta, bool may_wrap, int* sel, int* start, int* end) {
 	rows = clampRows(rows);
 	if (total <= 0 || delta == 0)
-		return false; // the caller's `total > 0` guard
+		return false;
 	int selected = *sel;
 	if (delta < 0) {
 		if (selected == 0 && !may_wrap)
@@ -92,11 +87,10 @@ bool ListWindow_step(int total, int rows, int delta, bool may_wrap, int* sel, in
 	return true;
 }
 
-// gamelist.c GameList_handleInput, BTN_LEFT / BTN_RIGHT page jump (game lists only)
 void ListWindow_page(int total, int rows, int dir, int* sel, int* start, int* end) {
 	rows = clampRows(rows);
 	if (total <= 0 || dir == 0)
-		return; // the caller's `total > 0` guard
+		return;
 	int selected = *sel;
 	if (dir < 0) {
 		selected -= rows;

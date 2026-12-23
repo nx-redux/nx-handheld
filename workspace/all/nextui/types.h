@@ -57,7 +57,7 @@ typedef struct Entry {
 	char* name;
 	char* unique;
 	int type;
-	int alpha; // index in parent Directory's alphas Array, which points to the index of an Entry in its entries Array :sweat_smile:
+	int alpha; // index into the parent Directory's alphas, whose items index its entries: the entry's letter group
 } Entry;
 
 Entry* Entry_new(const char* path, int type);

@@ -36,10 +36,8 @@ void removeParentheses(char* str_out, const char* str_in);
 void serializeTime(char* dest_str, int nTime);
 // Format duration as HH:MM:SS or MM:SS
 void format_time(char* buf, int seconds);
-int countChar(const char* str, char ch);
 char* removeExtension(const char* myStr);
 const char* baseName(const char* filename);
-void folderPath(const char* filePath, char* folder_path);
 void cleanName(char* name_out, const char* file_name);
 bool pathRelativeTo(char* path_out, const char* dir_from, const char* file_to);
 
@@ -65,7 +63,7 @@ void getFile(char* path, char* buffer, size_t buffer_size);
 // Simple Mode PIN: reads SIMPLE_MODE_PATH's content. Returns true when the
 // file holds exactly 4 ASCII digits (trailing whitespace ignored) and copies
 // them NUL-terminated into pin_out (pass NULL to just probe). An empty or
-// malformed file is a legacy enable flag: simple mode without a PIN gate.
+// malformed file only enables simple mode, without a PIN gate.
 // The length 4 must stay in sync with PINDIALOG_PIN_LEN (ui_pindialog.h).
 bool SimpleMode_readPin(char pin_out[5]);
 void putInt(char* path, int value);
@@ -79,7 +77,6 @@ int run_cmd_capture(const char* cmd, char* output, size_t output_len);
 uint64_t getMicroseconds(void);
 
 int clamp(int x, int lower, int upper);
-
 
 // Percent-encode src into dst (form style: space -> '+', unreserved kept, rest
 // %XX). dst must hold up to 3x src plus a NUL; encoding stops early if it would
@@ -100,8 +97,8 @@ void ROM_mediaArtVariantPath(const char* rom_path, const char* variant,
 void ROM_mediaArtVariantPathAs(const char* rom_path, bool folder, const char* variant,
 							   char* out, size_t out_size);
 // True when the game art at `path` (a built .media/...png path) exists, as named or as the same name with
-// .jpg or .jpeg (the companion app stores some fetched art as JPEG); `path` is then rewritten to the file
-// found. A miss leaves `path` as given. Only for reading art: paths art is written to stay .png.
+// .jpg, .jpeg or .webp (the companion app stores some fetched art as JPEG); `path` is then rewritten to the
+// file found. A miss leaves `path` as given. Only for reading art: paths art is written to stay .png.
 bool ROM_artExists(char* path, size_t size);
 // Path the game lists should display for an ArtType (config.h). With
 // `fallback_to_mix`, a missing variant resolves to the root mix composite
@@ -139,8 +136,8 @@ bool ROM_hasRealArt(const char* rom_path);
 // The List's game picture for `art`, a GAME_LIST_ART_* value (config.h: 0 Screenshot, 1 Mix, 2 2D box art, 3 Wheel,
 // 4 3D box art; an int so utils.c stays free of config.h). A fitted picture found (true): Mix = .media/mix/<name>.png,
 // else the legacy root .media/<name>.png (older libraries, Ports); 2D box art = .media/boxart2d/; Wheel =
-// .media/wheel/; 3D box art = .media/boxart/; each also beside the folder for a folder game's disc. Otherwise ROM_findScreenshot's pick (false), as for Screenshot
-// (a .p8.png cart's label included).
+// .media/wheel/; 3D box art = .media/boxart/; each also beside the folder for a folder game's disc. Otherwise
+// ROM_findScreenshot's pick (false), as for Screenshot (a .p8.png cart's label included).
 bool ROM_findListArt(const char* rom_path, int art, char* out, size_t out_size);
 // A PICO-8 .p8.png cart's label, the 128x128 picture printed on the cart, as a screenshot slot shows it: the ROM path
 // with CART_LABEL_MARK appended. Never a file on the card (nothing checks it with exists()): it keys the caches apart

@@ -1,16 +1,16 @@
 #!/bin/sh
 # NX_RUNTIME: native
-# gen1recomp launcher — self-contained native runtime entry (2026-08-10
-# conversion; extras_games_launch.sh execs this directly, no PortMaster).
+# gen1recomp launcher — self-contained native runtime entry
+# (EXTRAS.pak execs this directly, no PortMaster).
 #
 # Why native works: the bundled LOVE 11.5 runtime resolves every shared-lib
 # dependency without PortMaster - love.aarch64 needs only libc + the bundled
 # liblove/libluajit (libs.aarch64/), and liblove's own deps come from the
 # firmware: SDL2 + mpg123 from /usr/trimui/lib, freetype/openal/theoradec/
-# vorbisfile/z/stdc++ from /usr/lib (device-verified on tg5040 2026-08-10).
+# vorbisfile/z/stdc++ from /usr/lib (verified on tg5040).
 # POSIX sh on purpose: /bin/bash on these cards is a symlink ports_launch.sh
 # creates INTO PortMaster's vendored bin - a bash shebang would quietly
-# reintroduce the dependency this entry just dropped.
+# bring that dependency back.
 #
 # What this script owns (native entries own their ENTIRE runtime):
 #   - LD_LIBRARY_PATH (bundled libs first, then the firmware SDL)
@@ -18,14 +18,12 @@
 #     the global Button layout setting (Settings > System) is Xbox - the same
 #     setting PortMaster ports honor
 #   - audio routing: copy audiomon's .asoundrc so ALSA follows the chosen
-#     output sink (BT/USB DAC), plus the anti-pop speaker mute dance
+#     output sink (BT/USB DAC)
 #   - /tmp/stay_awake + sleepmon.elf (power-button sleep, system binary on
 #     the launch-chain PATH), mirroring ports_launch.sh - which also never
 #     clears stay_awake; the MinUI launch loop handles post-exit state
 #   - CPU: all cores online + frequency ceiling raised to the hardware max
-#     under schedutil (load-scaling, not a hard pin). Both 1GB devices get the
-#     eMMC swapfile (OOM guard, verified 2026-08-06: game + voxel mod peak
-#     ~750MB on a 1GB device; exFAT SD can't host swap); tg5050 additionally
+#     under schedutil (load-scaling, not a hard pin); tg5050 additionally
 #     gets big-core pinning. The MinUI launch loop restores CPU state after the
 #     game exits.
 
@@ -70,7 +68,7 @@ if [ "${NX_BUTTON_LAYOUT:-nintendo}" != "xbox" ]; then
 fi
 export LOVE_GRAPHICS_USE_OPENGLES="${LOVE_GRAPHICS_USE_OPENGLES:-1}"
 export POKEPORT_GBCFX="${POKEPORT_GBCFX:-0}"
-# On-screen keyboard (2026-09-16): the launcher only offers its virtual
+# On-screen keyboard: the launcher only offers its virtual
 # keyboard (Select opens it; text fields open it on activation) when one of
 # the game's handheld env flags is set. POKEPORT_SBC is deliberately the one
 # used: upstream gates ONLY the keyboard paths on it (Kit text fields,
@@ -103,8 +101,8 @@ trap cleanup EXIT INT TERM HUP QUIT
 # Re-apply the saved audio sink, volume and brightness once LOVE/OpenAL has
 # finished its own init, which clobbers the mixer (same dance ports_launch.sh
 # does for every port). Run with the ORIGINAL library path so syncsettings.elf
-# finds libmsettings.so from .system/lib. The old pre-launch codec mute stays
-# out: it would silence background music.
+# finds libmsettings.so from .system/lib. No codec mute before launch: it
+# would silence background music.
 ( sleep 5; LD_LIBRARY_PATH="$NX_ORIG_LDLP" syncsettings.elf 2>/dev/null ) &
 
 # Power-button sleep/poweroff handler for the duration of the game - run
@@ -142,14 +140,8 @@ for pol in /sys/devices/system/cpu/cpufreq/policy*; do
     [ -n "$hwmax" ] && echo "$hwmax" >"$pol/scaling_max_freq" 2>/dev/null
     [ -n "$hwmin" ] && echo "$hwmin" >"$pol/scaling_min_freq" 2>/dev/null
 done
-# No swapfile any more (2026-09-16, user decision). The eMMC swap existed
-# for the voxel overworld mods: game + voxel peaked ~750MB, and a
-# PotatoVoxel cache build needed >1.6GB - beyond what a 1GB device can host
-# even with 2GB of swap, at real cost (eMMC wear, 2GB of UDISK, minutes of
-# thrashing). Those mods are no longer bundled or recommended here. The
-# base game with the bundled 2D mods measured 116MB peak RSS in play on
-# the Brick with zero swap, so there is nothing for an OOM guard to guard.
-# install.sh/uninstall.sh remove the legacy swapfiles.
+# No swapfile: the game with the bundled 2D mods peaks at 116MB RSS in play
+# on the Brick.
 # Big-core affinity is tg5050-only: the brick has a single CPU cluster, so
 # there are no performance cores to pin LOVE onto.
 case "${PLATFORM:-}" in

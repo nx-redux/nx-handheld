@@ -33,7 +33,6 @@ void VideoBrowser_getDisplayName(const char* filename, char* out, int max_len);
 
 typedef struct {
 	char path[512];
-	char label[32]; // e.g. "srt", "en", "ja"
 } SubtitleEntry;
 
 typedef struct {

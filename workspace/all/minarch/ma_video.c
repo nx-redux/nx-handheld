@@ -370,7 +370,6 @@ static void blitBitmapText(char* text, int ox, int oy, uint32_t* data, int strid
 	if (oy < 0)
 		oy = 0;
 
-	// Clamp to screen bounds (optional but recommended)
 	if (ox + w > width)
 		w = width - ox;
 	if (oy + h > height)
@@ -379,13 +378,11 @@ static void blitBitmapText(char* text, int ox, int oy, uint32_t* data, int strid
 	if (w <= 0 || h <= 0)
 		return;
 
-	// Draw background rectangle (black ARGB8888)
 	fillRect(ox, oy, w, h, 0xFF000000, data, stride);
 
 	data += oy * stride + ox;
 
 	for (int y = 0; y < h; y++) {
-		// uint32_t* row = data + y * stride;
 		int current_x = 0;
 		for (int i = 0; i < len; i++) {
 			const char* c = bitmap_font[(unsigned char)text[i]];
@@ -396,7 +393,7 @@ static void blitBitmapText(char* text, int ox, int oy, uint32_t* data, int strid
 					break;
 
 				if (c[y * DEBUG_CHAR_WIDTH + x] == '1') {
-					data[y * stride + current_x] = 0xFFFFFFFF; // white ARGBB8888
+					data[y * stride + current_x] = 0xFFFFFFFF; // white
 				}
 				current_x++;
 			}
@@ -422,14 +419,11 @@ static void drawGauge(int x, int y, float percent, int width, int height, uint32
 	uint32_t borderColor = 0xFFFFFFFF; // white
 	uint32_t bgColor = 0xFF000000;	   // black
 
-	// Background
 	fillRect(x, y, width, height, bgColor, data, stride);
 
-	// Filled portion
 	int filledWidth = (int)(percent * width);
 	fillRect(x, y, filledWidth, height, fillColor, data, stride);
 
-	// Outline
 	drawRect(x, y, width, height, borderColor, data, stride);
 }
 
@@ -485,7 +479,7 @@ void selectScaler(int src_w, int src_h, int src_p) {
 
 		// odd resolutions (eg. PS1 Rayman: 320x239) is throwing this off, need to snap to eights
 		int r = (DEVICE_HEIGHT - src_h) % 8;
-		if (r && r < 8)
+		if (r)
 			scale_y -= 1;
 
 		scale = MAX(scale_x, scale_y);
@@ -527,15 +521,7 @@ void selectScaler(int src_w, int src_h, int src_p) {
 			int core_aspect = core.aspect_ratio * 1000;
 			int fixed_aspect = fixed_aspect_ratio * 1000;
 
-			// still having trouble with FC's 1.306 (13/10? wtf) on 4:3 devices
-			// specifically I think it has trouble when src, core, and fixed
-			// ratios don't match
-
-			// it handles src and core matching but fixed not, eg. GB and GBA
-			// or core and fixed matching but not src, eg. odd PS resolutions
-
-			// we need to transform the src size to core aspect
-			// then to fixed aspect
+			// transform the src size to the core's aspect, then to the screen's
 
 			if (core_aspect > fixed_aspect) {
 				// letterbox
@@ -599,7 +585,6 @@ static void screen_flip(SDL_Surface* screen) {
 	}
 }
 
-// couple of animation functions for pixel data keeping them all cause wanna use them later
 // lazily sized to the actual frame instead of a permanent 8MB BSS array;
 // freed in Video_cleanup at shutdown
 static uint32_t* fade_buffer = NULL;
@@ -724,21 +709,11 @@ int Video_ffFrameDue(void) {
 }
 
 static void video_refresh_callback_main(const void* data, unsigned width, unsigned height, size_t pitch) {
-	// return;
-
 	Special_render();
 
 	if (fast_forward && !Video_ffFrameDue())
 		return;
 
-	// FFVII menus
-	// 16: 30/200
-	// 15: 30/180
-	// 14: 45/180
-	// 12: 30/150
-	// 10: 30/120 (optimize text off has no effect)
-	//  8: 60/210 (with optimize text off)
-	// eg. PS@10 60/240
 	if (!data) {
 		return;
 	}
@@ -749,14 +724,9 @@ static void video_refresh_callback_main(const void* data, unsigned width, unsign
 		Present_stop(); // GFX_clearAll and the shader reset need the GL context here
 		selectScaler(width, height, pitch);
 		GFX_clearAll();
-		if (!shader_reset_suppressed) {
-			GFX_resetShaders();
-		} else {
-			shader_reset_suppressed = 0; // consume suppression after one use
-		}
+		GFX_resetShaders();
 	}
 
-	// debug
 	drawDebugHud(data, width, height, pitch, fmt);
 
 	if (fade_in_frame < FADE_IN_FRAMES) {
@@ -850,17 +820,6 @@ static void convert_xrgb8888_to_rgba(const void* src, uint32_t* dst, unsigned wi
 		for (; x + 3 < width; x += 4) {
 			convert_xrgb8888_to_rgba_neon(srcRow + x, dstRow + x);
 		}
-#else
-		// Scalar: process 4 pixels at a time for better cache utilization
-		for (; x + 3 < width; x += 4) {
-			uint32_t p0 = srcRow[x], p1 = srcRow[x + 1], p2 = srcRow[x + 2], p3 = srcRow[x + 3];
-
-			// Swizzle: XRGB -> RGBA (swap R and B, set A=0xFF)
-			dstRow[x] = (p0 & 0x0000FF00) | ((p0 & 0x00FF0000) >> 16) | ((p0 & 0x000000FF) << 16) | 0xFF000000;
-			dstRow[x + 1] = (p1 & 0x0000FF00) | ((p1 & 0x00FF0000) >> 16) | ((p1 & 0x000000FF) << 16) | 0xFF000000;
-			dstRow[x + 2] = (p2 & 0x0000FF00) | ((p2 & 0x00FF0000) >> 16) | ((p2 & 0x000000FF) << 16) | 0xFF000000;
-			dstRow[x + 3] = (p3 & 0x0000FF00) | ((p3 & 0x00FF0000) >> 16) | ((p3 & 0x000000FF) << 16) | 0xFF000000;
-		}
 #endif
 		// Handle remaining pixels in the row
 		for (; x < width; x++) {
@@ -885,34 +844,6 @@ static void convert_rgb565_to_rgba(const void* src, uint32_t* dst, unsigned widt
 		for (; x + 7 < width; x += 8) {
 			convert_rgb565_to_rgba_neon(srcRow + x, dstRow + x);
 		}
-#else
-		// Scalar: process 4 pixels at a time
-		for (; x + 3 < width; x += 4) {
-			uint16_t p0 = srcRow[x], p1 = srcRow[x + 1], p2 = srcRow[x + 2], p3 = srcRow[x + 3];
-
-			uint8_t r0 = (p0 >> 11) & 0x1F, g0 = (p0 >> 5) & 0x3F, b0 = p0 & 0x1F;
-			uint8_t r1 = (p1 >> 11) & 0x1F, g1 = (p1 >> 5) & 0x3F, b1 = p1 & 0x1F;
-			uint8_t r2 = (p2 >> 11) & 0x1F, g2 = (p2 >> 5) & 0x3F, b2 = p2 & 0x1F;
-			uint8_t r3 = (p3 >> 11) & 0x1F, g3 = (p3 >> 5) & 0x3F, b3 = p3 & 0x1F;
-
-			r0 = (r0 << 3) | (r0 >> 2);
-			g0 = (g0 << 2) | (g0 >> 4);
-			b0 = (b0 << 3) | (b0 >> 2);
-			r1 = (r1 << 3) | (r1 >> 2);
-			g1 = (g1 << 2) | (g1 >> 4);
-			b1 = (b1 << 3) | (b1 >> 2);
-			r2 = (r2 << 3) | (r2 >> 2);
-			g2 = (g2 << 2) | (g2 >> 4);
-			b2 = (b2 << 3) | (b2 >> 2);
-			r3 = (r3 << 3) | (r3 >> 2);
-			g3 = (g3 << 2) | (g3 >> 4);
-			b3 = (b3 << 3) | (b3 >> 2);
-
-			dstRow[x] = (0xFF << 24) | (b0 << 16) | (g0 << 8) | r0;
-			dstRow[x + 1] = (0xFF << 24) | (b1 << 16) | (g1 << 8) | r1;
-			dstRow[x + 2] = (0xFF << 24) | (b2 << 16) | (g2 << 8) | r2;
-			dstRow[x + 3] = (0xFF << 24) | (b3 << 16) | (g3 << 8) | r3;
-		}
 #endif
 		// Handle remaining pixels in the row
 		for (; x < width; x++) {
@@ -930,8 +861,6 @@ static void convert_rgb565_to_rgba(const void* src, uint32_t* dst, unsigned widt
 	}
 }
 
-// GPU core frame: the pixels never touch the CPU, so the software-only extras
-// (fade-in, debug HUD, ambient colour) are skipped in this spike.
 // Debug HUD for a GPU core: the same text the software path draws into its
 // frame, drawn into a transparent buffer the size of the frame and shown over
 // the game. Refreshed every HWR_HUD_EVERY presents (the upload is ~1 MB), with
@@ -1037,10 +966,7 @@ static void video_refresh_hw(const void* data, unsigned width, unsigned height) 
 		if (valid_dims && (renderer.dst_p == 0 || width != renderer.true_w || height != renderer.true_h)) {
 			selectScaler(width, height, width * 4);
 			GFX_clearAll();
-			if (!shader_reset_suppressed)
-				GFX_resetShaders();
-			else
-				shader_reset_suppressed = 0;
+			GFX_resetShaders();
 		}
 		const void* hud_rgba = NULL;
 		int hud_w = 0, hud_h = 0;
@@ -1082,10 +1008,7 @@ static void video_refresh_hw(const void* data, unsigned width, unsigned height) 
 	if (renderer.dst_p == 0 || width != renderer.true_w || height != renderer.true_h) {
 		selectScaler(width, height, width * 4);
 		GFX_clearAll();
-		if (!shader_reset_suppressed)
-			GFX_resetShaders();
-		else
-			shader_reset_suppressed = 0;
+		GFX_resetShaders();
 	}
 	// after the scaler: the HUD text is placed from renderer.*
 	video_hw_hud(width, height, present);
@@ -1097,17 +1020,6 @@ static void video_refresh_hw(const void* data, unsigned width, unsigned height) 
 }
 
 void video_refresh_callback(const void* data, unsigned width, unsigned height, size_t pitch) {
-	// Log NEON availability once on first call
-	static int neon_logged = 0;
-	if (!neon_logged) {
-		neon_logged = 1;
-#if defined(__ARM_NEON) || defined(__aarch64__)
-		LOG_info("Pixel conversion: ARM NEON SIMD optimizations enabled\n");
-#else
-		LOG_info("Pixel conversion: Using scalar optimizations (NEON not available)\n");
-#endif
-	}
-
 	// Early exit if quitting to avoid rendering stale frames
 	if (quit)
 		return;
@@ -1155,10 +1067,8 @@ void video_refresh_callback(const void* data, unsigned width, unsigned height, s
 	if (data == RETRO_HW_FRAME_BUFFER_VALID)
 		return; // a GPU frame with no GPU path: not pixel data
 
-	// Allocate RGBA buffer if needed
 	if (!rgbaData || rgbaDataSize != width * height) {
-		if (rgbaData)
-			free(rgbaData);
+		free(rgbaData);
 		lastframe = NULL; // pointed into the freed buffer
 		rgbaDataSize = width * height;
 		rgbaData = (Uint32*)malloc(rgbaDataSize * sizeof(Uint32));
@@ -1168,13 +1078,11 @@ void video_refresh_callback(const void* data, unsigned width, unsigned height, s
 		}
 	}
 
-	// Handle NULL data by reusing last frame
 	if (!data) {
 		data = lastframe;
 		if (!data)
 			return;
 	} else {
-		// Convert pixel format to RGBA
 		if (fmt == RETRO_PIXEL_FORMAT_XRGB8888) {
 			convert_xrgb8888_to_rgba(data, rgbaData, width, height, pitch);
 		} else {
@@ -1186,29 +1094,22 @@ void video_refresh_callback(const void* data, unsigned width, unsigned height, s
 	}
 	pitch = width * sizeof(Uint32);
 
-	// Set ambient lighting color (if enabled)
-	if (ambient_mode && !fast_forward && data) {
+	if (ambient_mode && !fast_forward) {
 		GFX_setAmbientColor(data, width, height, pitch, ambient_mode);
 	}
 
-
-	// Render the frame
 	video_refresh_callback_main(data, width, height, pitch);
 }
 
 // Free frame conversion buffers (called from minarch.c at shutdown).
 void Video_cleanup(void) {
-	if (rgbaData) {
-		free(rgbaData);
-		rgbaData = NULL;
-		rgbaDataSize = 0;
-	}
+	free(rgbaData);
+	rgbaData = NULL;
+	rgbaDataSize = 0;
 	free(hwr_hud);
 	hwr_hud = NULL;
 	hwr_hud_len = 0;
-	if (fade_buffer) {
-		free(fade_buffer);
-		fade_buffer = NULL;
-		fade_buffer_len = 0;
-	}
+	free(fade_buffer);
+	fade_buffer = NULL;
+	fade_buffer_len = 0;
 }

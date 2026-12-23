@@ -77,7 +77,6 @@ int main(int argc, char** argv) {
 	}
 	struct stat st;
 
-	// the brief's calls
 	FILE* f = fopen(next, "w");
 	CHK(f);
 	if (f) { fputs(mark, f); fclose(f); }

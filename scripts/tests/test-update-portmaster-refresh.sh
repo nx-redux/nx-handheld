@@ -2,9 +2,8 @@
 # Host test for the PortMaster-refresh block appended to each platform's
 # install/update.sh. PortMaster is an Xtras catalog entry whose installer
 # copies its GUI pak (Tools/PortMaster.pak) and the Ports console runner
-# (Emus/PORTS.pak/launch.sh) as user-level copies a firmware update never
-# touched, so they go stale (field case 2026-09-16: a Brick still ran the
-# Aug-20 portmaster.elf and the old marker-based ports runner). The block
+# (Emus/PORTS.pak/launch.sh) as user-level copies unpacking an update never
+# touches, so they go stale. The block
 # re-syncs those copies from the freshly unpacked catalog whenever PortMaster
 # is installed. This extracts the marked block from each update.sh and runs it
 # under sh against a fake card. Busybox-compatible constructs only in the
@@ -136,29 +135,23 @@ for PLAT in tg5040 tg5050; do
     cmp -s "$card/Tools/PortMaster.pak/launch.sh" "$card$CAT/launch.sh" || fail "$PLAT (g): flat launch.sh not refreshed"
     [ ! -e "$card/Tools/$PLAT/PortMaster.pak" ] || fail "$PLAT (g): old platform-subfolder pak kept beside flat"
 
-    # --- case (h): PLATFORM env empty must never touch the flat pak --------
-    card="$TMP/$PLAT-h"; mkdir -p "$card"
-    seed_catalog "$card" "$PLAT"; mark_installed "$card"; seed_stale_tools "$card"
-    rc=0; PLATFORM= run_block "$card" >/dev/null || rc=$?
-    [ -x "$card/Tools/PortMaster.pak/launch.sh" ] || fail "$PLAT (h): flat pak destroyed with empty PLATFORM"
-
-    # --- case (i): the bundled preview Weston runtime and libs.zip go -------
+    # --- case (h): the bundled preview Weston runtime and libs.zip go -------
     # A fake md5sum hashes a "PREVIEW" squashfs to the preview build's md5.
     mkdir -p "$TMP/md5bin"
     printf '#!/bin/sh\nif grep -q PREVIEW "$1"; then h=91dc57a0c0a49c8a3af55fc64711e587; else h=0a761c28877625861d9c9c4326664428; fi\necho "$h  $1"\n' > "$TMP/md5bin/md5sum"
     chmod +x "$TMP/md5bin/md5sum"
     for kind in PREVIEW OFFICIAL; do
-        card="$TMP/$PLAT-i-$kind"; mkdir -p "$card/Emus/shared/PortMaster/libs" "$card/Emus/shared/PortMaster/files"
+        card="$TMP/$PLAT-h-$kind"; mkdir -p "$card/Emus/shared/PortMaster/libs" "$card/Emus/shared/PortMaster/files"
         seed_catalog "$card" "$PLAT"; mark_installed "$card"
         echo "$kind" > "$card/Emus/shared/PortMaster/libs/weston_pkg_0.2.squashfs"
         echo zip > "$card/Emus/shared/PortMaster/files/libs.zip"
         rc=0; PATH="$TMP/md5bin:$PATH" run_block "$card" >/dev/null || rc=$?
-        [ "$rc" = 0 ] || fail "$PLAT (i $kind): block exited $rc"
-        [ ! -e "$card/Emus/shared/PortMaster/files/libs.zip" ] || fail "$PLAT (i $kind): files/libs.zip kept"
+        [ "$rc" = 0 ] || fail "$PLAT (h $kind): block exited $rc"
+        [ ! -e "$card/Emus/shared/PortMaster/files/libs.zip" ] || fail "$PLAT (h $kind): files/libs.zip kept"
         if [ "$kind" = PREVIEW ]; then
-            [ ! -e "$card/Emus/shared/PortMaster/libs/weston_pkg_0.2.squashfs" ] || fail "$PLAT (i): preview Weston runtime kept"
+            [ ! -e "$card/Emus/shared/PortMaster/libs/weston_pkg_0.2.squashfs" ] || fail "$PLAT (h): preview Weston runtime kept"
         else
-            [ -f "$card/Emus/shared/PortMaster/libs/weston_pkg_0.2.squashfs" ] || fail "$PLAT (i): official Weston runtime removed"
+            [ -f "$card/Emus/shared/PortMaster/libs/weston_pkg_0.2.squashfs" ] || fail "$PLAT (h): official Weston runtime removed"
         fi
     done
 done

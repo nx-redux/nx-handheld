@@ -28,5 +28,5 @@ extern int input_positional_faces;
 // Per-pak "minarch_stick_dpad = off" (default.cfg): the left stick no longer
 // doubles as the D-pad under the Standard controller. For analog cores
 // (Dreamcast, N64, PSP), which already read the stick as a stick, so a push
-// would also press D-pad buttons (Daytona USA's camera, issue #211).
+// would also press D-pad buttons (Daytona USA's camera).
 extern int input_stick_dpad;

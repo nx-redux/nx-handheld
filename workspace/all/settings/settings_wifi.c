@@ -46,12 +46,12 @@ static int wifi_visit_count = 0;	// UI thread only
 static volatile int wifi_visit = 0; // the open page's visit, 0 while it is closed; written under wifi_scanner_mtx
 
 // ============================================
-// Network options submenu (allocated per-network)
+// Network options submenu
 // ============================================
 
 typedef struct {
 	SettingsPage page;
-	SettingItem items[4]; // max: Connect, Disconnect, Forget, + safety margin
+	SettingItem items[2]; // the most: Connect or Disconnect, then Forget
 	WifiNetworkInfo net_info;
 } WifiNetworkOptions;
 
@@ -66,10 +66,8 @@ static void wifi_network_draw(SDL_Surface* screen, SettingItem* item,
 // WiFi toggle (blocking with overlay)
 // ============================================
 
-// File-scope context: the worker is detached and can outlive wifi_set_toggle()
-// (the user may press B to stop waiting before WIFI_enable returns), so its
-// completion writes must not target a freed stack frame. The busy flag rejects
-// a second toggle until the running worker releases the shared context.
+// Static, not on the caller's stack: the detached worker still writes done/busy
+// when B ended the wait. busy refuses a second toggle until then.
 static struct {
 	int val;
 	volatile int done;
@@ -100,9 +98,6 @@ static void wifi_set_toggle(int val) {
 	const char* title = val ? "Enabling WiFi..." : "Disabling WiFi...";
 	settings_run_async(page->screen, title, wifi_toggle_thread, NULL,
 					   &wifi_toggle_ctx.done, &wifi_toggle_ctx.busy);
-
-	// Re-sync with actual hardware state
-	settings_item_sync(&page->items[WIFI_IDX_TOGGLE]);
 }
 
 static int wifi_get_diag(void) {
@@ -123,9 +118,7 @@ static WifiNetworkOptions* active_net_options = NULL;
 // need one.
 static SDL_Surface* wifi_screen = NULL;
 
-// File-scope for the same reason as wifi_toggle_ctx: the worker is detached
-// and outlives the wait when the user presses B, so it must not write into a
-// stack frame that is already gone.
+// Static for the same reason as wifi_toggle_ctx
 static struct {
 	char ssid[SSID_MAX];
 	WifiSecurityType security;
@@ -255,60 +248,18 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 
 	int idx = 0;
 
-	if (info->connected) {
-		opts->items[idx] = (SettingItem){
-			.name = "Disconnect",
-			.desc = "",
-			.type = ITEM_BUTTON,
-			.visible = 1,
-			.on_press = wifi_action_disconnect,
-		};
-		idx++;
-
-		opts->items[idx] = (SettingItem){
-			.name = "Forget",
-			.desc = "Forget its saved password.",
-			.type = ITEM_BUTTON,
-			.visible = 1,
-			.on_press = wifi_action_forget,
-		};
-		idx++;
-	} else if (info->known) {
-		opts->items[idx] = (SettingItem){
-			.name = "Connect",
-			.desc = "",
-			.type = ITEM_BUTTON,
-			.visible = 1,
-			.on_press = wifi_action_connect,
-		};
-		idx++;
-
-		opts->items[idx] = (SettingItem){
-			.name = "Forget",
-			.desc = "Forget its saved password.",
-			.type = ITEM_BUTTON,
-			.visible = 1,
-			.on_press = wifi_action_forget,
-		};
-		idx++;
+	if (info->connected || info->known) {
+		opts->items[idx++] = info->connected
+								 ? (SettingItem)ITEM_BUTTON_INIT("Disconnect", "", wifi_action_disconnect)
+								 : (SettingItem)ITEM_BUTTON_INIT("Connect", "", wifi_action_connect);
+		opts->items[idx++] = (SettingItem)ITEM_BUTTON_INIT("Forget", "Forget its saved password.", wifi_action_forget);
 	} else if (info->security == SECURITY_WEP || info->security == SECURITY_UNSUPPORTED) {
 		// Joining sets only a WPA password or an open network
-		opts->items[idx] = (SettingItem){
-			.name = "Not supported",
-			.desc = "This network's security type cannot be joined.",
-			.type = ITEM_STATIC,
-			.visible = 1,
-		};
-		idx++;
+		opts->items[idx++] = (SettingItem)ITEM_STATIC_INIT(
+			"Not supported", "This network's security type cannot be joined.", NULL);
 	} else {
-		opts->items[idx] = (SettingItem){
-			.name = "Connect",
-			.desc = info->security != SECURITY_NONE ? "Asks for its password." : "",
-			.type = ITEM_BUTTON,
-			.visible = 1,
-			.on_press = wifi_action_connect,
-		};
-		idx++;
+		opts->items[idx++] = (SettingItem)ITEM_BUTTON_INIT(
+			"Connect", info->security != SECURITY_NONE ? "Asks for its password." : "", wifi_action_connect);
 	}
 
 	opts->page.item_count = idx;
@@ -318,14 +269,9 @@ static void build_network_options(WifiNetworkOptions* opts, WifiNetworkInfo* inf
 // Network list item: open options on A press
 // ============================================
 
-// Pool of network option submenus (reused)
-#define MAX_NET_OPTIONS 32
-static WifiNetworkOptions net_options_pool[MAX_NET_OPTIONS];
-static int net_options_used = 0;
+static WifiNetworkOptions net_options; // of the network opened last
 
 static void wifi_network_press(void) {
-	// This gets called when A is pressed on a network item.
-	// We need to find which network was selected from the current page.
 	SettingsPage* page = settings_menu_current();
 	if (!page)
 		return;
@@ -346,14 +292,9 @@ static void wifi_network_press(void) {
 		return;
 	wifi_screen = page->screen;
 
-	// Reuse options pool
-	if (net_options_used >= MAX_NET_OPTIONS)
-		net_options_used = 0;
-	WifiNetworkOptions* opts = &net_options_pool[net_options_used++];
-	active_net_options = opts;
-
-	build_network_options(opts, &info);
-	settings_menu_push(&opts->page);
+	active_net_options = &net_options;
+	build_network_options(&net_options, &info);
+	settings_menu_push(&net_options.page);
 }
 
 // ============================================
@@ -386,7 +327,6 @@ static void wifi_network_draw(SDL_Surface* screen, SettingItem* item,
 		SDL_FreeSurface(text_surf);
 	}
 
-	// Right-side icons
 	int icon_x = x + w - NX_DP(SETTINGS_ROW_INSET_DP);
 
 	// Connected checkmark or lock icon
@@ -406,7 +346,6 @@ static void wifi_network_draw(SDL_Surface* screen, SettingItem* item,
 		icon_x -= SCALE1(4);
 	}
 
-	// Signal strength icon
 	int signal_asset;
 	if (info->rssi > -50)
 		signal_asset = ASSET_WIFI;
@@ -433,7 +372,6 @@ static void wifi_sleep(int seconds) {
 
 // Pool of WifiNetworkInfo for dynamic items
 static WifiNetworkInfo network_info_pool[SCAN_MAX_RESULTS];
-static int network_info_count = 0;
 
 // Hint text for the connected network's row. Written only under the page wrlock
 // (below) and read by the renderer, which holds the rdlock, so it needs no
@@ -446,20 +384,16 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 		if (!WIFI_enabled()) {
 			// WiFi disabled - clear dynamic items
 			pthread_rwlock_wrlock(&page->lock);
-			if (page->dynamic_start >= 0)
-				page->item_count = page->dynamic_start;
-			network_info_count = 0;
+			page->item_count = page->dynamic_start;
 			page->needs_layout = 1;
 			pthread_rwlock_unlock(&page->lock);
 			wifi_sleep(5);
 			continue;
 		}
 
-		// Get connection info
 		struct WIFI_connection conn;
 		int has_conn = (WIFI_connectionInfo(&conn) == 0 && conn.valid);
 
-		// Scan networks
 		struct WIFI_network networks[SCAN_MAX_RESULTS];
 		int count = WIFI_scan(networks, SCAN_MAX_RESULTS);
 
@@ -492,20 +426,17 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 			for (int i = 0; i < dedup_count && i < page->max_items; i++)
 				known[i] = WIFI_isKnown(deduped[i].ssid, deduped[i].security);
 
-			// Save selected SSID for restoration
+			// Rebuild dynamic items, the selection kept on its network
+			pthread_rwlock_wrlock(&page->lock);
+
 			char selected_ssid[SSID_MAX] = "";
-			pthread_rwlock_rdlock(&page->lock);
-			if (page->selected >= page->dynamic_start && page->dynamic_start >= 0) {
+			if (page->selected >= page->dynamic_start) {
 				SettingItem* sel = settings_page_visible_item(page, page->selected);
 				if (sel && sel->user_data) {
 					WifiNetworkInfo* info = (WifiNetworkInfo*)sel->user_data;
 					strncpy(selected_ssid, info->ssid, sizeof(selected_ssid) - 1);
 				}
 			}
-			pthread_rwlock_unlock(&page->lock);
-
-			// Rebuild dynamic items
-			pthread_rwlock_wrlock(&page->lock);
 
 			// Hint for the connected row: append the current IP when we have one.
 			if (has_conn && conn.ip[0])
@@ -513,15 +444,10 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 			else
 				snprintf(wifi_conn_desc, sizeof(wifi_conn_desc), "Connected");
 
-			int dyn_start = page->dynamic_start;
-			if (dyn_start < 0)
-				dyn_start = WIFI_STATIC_COUNT;
-
-			network_info_count = 0;
-			int item_idx = dyn_start;
+			int item_idx = page->dynamic_start;
 
 			for (int i = 0; i < dedup_count && item_idx < page->max_items; i++) {
-				WifiNetworkInfo* ninfo = &network_info_pool[network_info_count++];
+				WifiNetworkInfo* ninfo = &network_info_pool[i];
 				strncpy(ninfo->ssid, deduped[i].ssid, sizeof(ninfo->ssid) - 1);
 				ninfo->rssi = deduped[i].rssi;
 				ninfo->security = deduped[i].security;
@@ -542,9 +468,8 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 
 			page->item_count = item_idx;
 
-			// Restore selection by SSID
 			if (selected_ssid[0]) {
-				for (int i = dyn_start; i < item_idx; i++) {
+				for (int i = page->dynamic_start; i < item_idx; i++) {
 					WifiNetworkInfo* ninfo = (WifiNetworkInfo*)page->items[i].user_data;
 					if (ninfo && strcmp(ninfo->ssid, selected_ssid) == 0) {
 						page->selected = settings_page_actual_to_visible(page, i);
@@ -558,9 +483,7 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 		} else if (count == 0) {
 			// Clear stale dynamic items when scan returns empty (a failed one keeps them)
 			pthread_rwlock_wrlock(&page->lock);
-			if (page->dynamic_start >= 0)
-				page->item_count = page->dynamic_start;
-			network_info_count = 0;
+			page->item_count = page->dynamic_start;
 			page->needs_layout = 1;
 			pthread_rwlock_unlock(&page->lock);
 		}
@@ -609,7 +532,6 @@ static void wifi_close_visit(void) {
 static void wifi_on_show(SettingsPage* page) {
 	WIFI_init();
 
-	// Sync static items
 	settings_item_sync(&page->items[WIFI_IDX_TOGGLE]);
 	settings_item_sync(&page->items[WIFI_IDX_DIAG]);
 
@@ -622,7 +544,6 @@ static void wifi_on_hide(SettingsPage* page) {
 }
 
 static void wifi_on_tick(SettingsPage* page) {
-	// Process pending layout changes from scanner thread
 	if (page->needs_layout) {
 		page->needs_layout = 0;
 		int vis = settings_page_visible_count(page);
@@ -631,7 +552,7 @@ static void wifi_on_tick(SettingsPage* page) {
 	}
 
 	// Show scanning hint when WiFi is on but no networks listed yet
-	if (WIFI_enabled() && page->dynamic_start >= 0 && page->item_count <= page->dynamic_start) {
+	if (WIFI_enabled() && page->item_count <= page->dynamic_start) {
 		page->status_msg = "Scanning for networks...";
 	} else {
 		page->status_msg = NULL;
@@ -658,7 +579,6 @@ SettingsPage* wifi_page_create(void) {
 
 	settings_page_init_lock(page);
 
-	// WiFi toggle
 	page->items[WIFI_IDX_TOGGLE] = (SettingItem){
 		.name = "Wi-Fi",
 		.desc = "",
@@ -670,7 +590,6 @@ SettingsPage* wifi_page_create(void) {
 		.set_value = wifi_set_toggle,
 	};
 
-	// WiFi diagnostics
 	page->items[WIFI_IDX_DIAG] = (SettingItem){
 		.name = "Wi-Fi diagnostics",
 		.desc = "Log Wi-Fi activity for troubleshooting.",

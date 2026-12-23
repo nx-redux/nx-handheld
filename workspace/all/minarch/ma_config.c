@@ -29,10 +29,6 @@ static char* resample_labels[] = {
 	"High",
 	"Max",
 	NULL};
-static char* rewind_enable_labels[] = {
-	"Off",
-	"On",
-	NULL};
 static char* rewind_buffer_labels[] = {
 	"8",
 	"16",
@@ -100,13 +96,7 @@ static char* effect_labels[] = {
 static char* overlay_labels[] = {
 	"None",
 	NULL};
-// static char* sharpness_labels[] = {
-// 	"Sharp",
-// 	"Crisp",
-// 	"Soft",
-// 	NULL
-// };
-static char* sharpness_labels[] = {
+static char* filter_labels[] = {
 	"NEAREST",
 	"LINEAR",
 	NULL};
@@ -276,20 +266,12 @@ static char* shupscale_labels[] = {
 	"8",
 	"screen",
 	NULL};
-static char* shfilter_labels[] = {
-	"NEAREST",
-	"LINEAR",
-	NULL};
 static char* shscaletype_labels[] = {
 	"source",
 	"relative",
 	NULL};
 
 ///////////////////////////////
-
-// FE_OPT_*/SHORTCUT_*/SYNC_SRC_*/SH_* enums live in ma_internal.h
-
-// LOCAL_BUTTON_COUNT/RETRO_BUTTON_COUNT and ButtonMapping live in ma_internal.h
 
 // clang-format off
 ButtonMapping default_button_mapping[] = { // used if pak.cfg doesn't exist or doesn't have bindings
@@ -353,8 +335,6 @@ const char* device_button_names[LOCAL_BUTTON_COUNT] = {
 	[BTN_ID_R4] = "R4",
 };
 
-
-// button_labels[] (bind labels, NONE/A/MENU+X...) lives in common/emu_shortcuts.c
 static char* overclock_labels[] = {
 	"Powersave",
 	"Normal",
@@ -385,8 +365,6 @@ static int Config_gamepadTypeCount(void) {
 		count++;
 	return count;
 }
-
-// CONFIG_NONE/CONFIG_CONSOLE/CONFIG_GAME live in ma_internal.h
 
 struct Config config = {
 	.frontend = {// (OptionList)
@@ -456,14 +434,13 @@ struct Config config = {
 						 .labels = offset_labels,
 					 },
 					 [FE_OPT_SHARPNESS] = {
-						 // 	.key	= "minarch_screen_sharpness",
 						 .key = "minarch_scale_filter",
 						 .name = "Screen Sharpness",
 						 .desc = "LINEAR smooths lines, but works better when final image is at higher resolution, so either core that outputs higher resolution or upscaling with shaders",
 						 .default_value = 1,
 						 .value = 1,
-						 .values = sharpness_labels,
-						 .labels = sharpness_labels,
+						 .values = filter_labels,
+						 .labels = filter_labels,
 					 },
 					 [FE_OPT_SYNC_REFERENCE] = {
 						 .key = "minarch_sync_reference",
@@ -516,8 +493,8 @@ struct Config config = {
 						 .desc = "Enable in-memory rewind buffer.\nMust set a shortcut to access rewind during gameplay.\nUses extra CPU and memory.",
 						 .default_value = MINARCH_DEFAULT_REWIND_ENABLE ? 1 : 0,
 						 .value = MINARCH_DEFAULT_REWIND_ENABLE ? 1 : 0,
-						 .values = rewind_enable_labels,
-						 .labels = rewind_enable_labels,
+						 .values = onoff_labels,
+						 .labels = onoff_labels,
 					 },
 					 [FE_OPT_REWIND_BUFFER] = {
 						 .key = "minarch_rewind_buffer_mb",
@@ -618,8 +595,8 @@ struct Config config = {
 								  .desc = "Method of upscaling, NEAREST or LINEAR",
 								  .default_value = 1,
 								  .value = 1,
-								  .values = shfilter_labels,
-								  .labels = shfilter_labels,
+								  .values = filter_labels,
+								  .labels = filter_labels,
 							  },
 							  [SH_SRCTYPE1] = {
 								  .key = "minarch_shader1_srctype",
@@ -664,8 +641,8 @@ struct Config config = {
 								  .desc = "Method of upscaling, NEAREST or LINEAR",
 								  .default_value = 0,
 								  .value = 0,
-								  .values = shfilter_labels,
-								  .labels = shfilter_labels,
+								  .values = filter_labels,
+								  .labels = filter_labels,
 							  },
 							  [SH_SRCTYPE2] = {
 								  .key = "minarch_shader2_srctype",
@@ -710,8 +687,8 @@ struct Config config = {
 								  .desc = "Method of upscaling, NEAREST or LINEAR",
 								  .default_value = 0,
 								  .value = 0,
-								  .values = shfilter_labels,
-								  .labels = shfilter_labels,
+								  .values = filter_labels,
+								  .labels = filter_labels,
 							  },
 							  [SH_SRCTYPE3] = {
 								  .key = "minarch_shader3_srctype",
@@ -767,7 +744,7 @@ void setOverclock(int i) {
 		break;
 	case 3: {
 		// "Auto" = the pak's measured range (default.cfg minarch_cpu_min/max),
-		// or the full range when the pak ships none — exactly the old behaviour.
+		// or the full range when the pak ships none.
 		// The hardware bounds span every online cpufreq policy, so a big-core cap
 		// on tg5050 isn't truncated to the little cluster's ceiling.
 		int hw_min, hw_max;
@@ -821,7 +798,7 @@ void Config_syncFrontend(char* key, int value) {
 		char** overlayList = config.frontend.options[FE_OPT_OVERLAY].values;
 		if (overlayList) {
 			int count = 0;
-			while (overlayList && overlayList[count])
+			while (overlayList[count])
 				count++;
 			if (value >= 0 && value < count) {
 				GFX_setOverlay(overlayList[value], core.tag);
@@ -920,7 +897,6 @@ void Config_syncFrontend(char* key, int value) {
 	}
 }
 
-// CONFIG_WRITE_ALL/CONFIG_WRITE_GAME live in ma_internal.h
 void Config_getPath(char* filename, int override) {
 	// filename is a MAX_PATH buffer in every caller
 	char device_tag[64] = {0};
@@ -966,9 +942,6 @@ void Config_init(void) {
 	}
 	config.shaders.options[SH_SHADERS_PRESET].labels = preset_labels ? preset_labels : preset_filelist;
 
-	// populate shader options
-	// TODO: None option?
-	// TODO: Why do we do this twice? (see OptionShaders_openMenu)
 	int filecount;
 	char shaders_glsl_dir[MAX_PATH];
 	snprintf(shaders_glsl_dir, sizeof(shaders_glsl_dir), "%s/Shaders/glsl", SDCARD_PATH);
@@ -1077,8 +1050,6 @@ void Config_load(void) {
 		if (GamePreset_detectId(rom_for_id, core.tag, config.game_id, sizeof(config.game_id)))
 			LOG_info("Config: detected game ID %s\n", config.game_id);
 	}
-	config.preset_cfg = NULL;
-	config.device_preset_cfg = NULL;
 	if (config.game_id[0]) {
 		char preset_path[MAX_PATH];
 		getEmuPath((char*)core.tag, preset_path);
@@ -1128,26 +1099,19 @@ void Config_load(void) {
 void Config_free(void) {
 	// NULL the pointers: cores can re-register options after startup, which
 	// re-runs Config_readOptions over these buffers
-	if (config.system_cfg)
-		free(config.system_cfg);
+	free(config.system_cfg);
 	config.system_cfg = NULL;
-	if (config.device_system_cfg)
-		free(config.device_system_cfg);
+	free(config.device_system_cfg);
 	config.device_system_cfg = NULL;
-	if (config.default_cfg)
-		free(config.default_cfg);
+	free(config.default_cfg);
 	config.default_cfg = NULL;
-	if (config.device_default_cfg)
-		free(config.device_default_cfg);
+	free(config.device_default_cfg);
 	config.device_default_cfg = NULL;
-	if (config.preset_cfg)
-		free(config.preset_cfg);
+	free(config.preset_cfg);
 	config.preset_cfg = NULL;
-	if (config.device_preset_cfg)
-		free(config.device_preset_cfg);
+	free(config.device_preset_cfg);
 	config.device_preset_cfg = NULL;
-	if (config.user_cfg)
-		free(config.user_cfg);
+	free(config.user_cfg);
 	config.user_cfg = NULL;
 	config.released = 1;
 }
@@ -1190,7 +1154,7 @@ void Config_useGenesisPads(unsigned three_button_id, unsigned six_button_id) {
 int Config_gamepadRowShown(void) {
 	return has_custom_controllers && !gamepad_type_locked && np_gamepad_user < 0;
 }
-static void Config_setGamepadType(int type) {
+void Config_setGamepadType(int type) {
 	gamepad_type = type;
 	int device = strtol(gamepad_values[type], NULL, 0);
 	core.set_controller_port_device(0, device);

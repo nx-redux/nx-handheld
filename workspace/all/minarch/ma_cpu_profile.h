@@ -18,7 +18,7 @@ void CpuProfile_rangeKhz(int min_mhz, int max_mhz, int hw_min_khz, int hw_max_kh
 //   minarch_cpu_affinity = none | big | little
 // "big": the emulation thread and every core-created thread on the device's
 // FAST set, minarch's helpers and the GPU driver's threads on SLOW; "little":
-// the whole process on SLOW; "none": today's behaviour (no explicit pinning).
+// the whole process on SLOW; "none": no explicit pinning.
 // See PLAT_pinToCoreSet (api.h) for the per-device FAST/SLOW sets.
 typedef enum { CPU_AFFINITY_NONE = 0,
 			   CPU_AFFINITY_BIG,

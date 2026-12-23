@@ -242,15 +242,6 @@ void usblink_cc_check(void) {
 	}
 }
 
-void usblink_cc_restore(void) {
-	if (!cc_held)
-		return;
-	cc_held = false;
-	cc_reset_to(orig_cc);
-	unlink(USBLINK_CC_SAVE);
-	fprintf(stderr, "usblink: main port USB-C mode back to 0x%02x\n", orig_cc);
-}
-
 void usblink_cc_restore_signal_safe(void) {
 	if (!cc_held || !reg_node)
 		return;

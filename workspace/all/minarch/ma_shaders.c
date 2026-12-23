@@ -5,21 +5,14 @@
 
 // Preset i (0 None: the shaders off) into the options; initShaders applies them
 void readShadersPreset(int i) {
+	free(config.shaders_preset);
+	config.shaders_preset = NULL;
 	if (i == 0) {
-		if (config.shaders_preset) {
-			free(config.shaders_preset);
-			config.shaders_preset = NULL;
-		}
 		config.shaders.options[SH_NROFSHADERS].value = 0;
 		return;
 	}
 	char shaderspath[MAX_PATH] = {0};
 	sprintf(shaderspath, "%s/Shaders/%s", SDCARD_PATH, config.shaders.options[SH_SHADERS_PRESET].values[i]);
-	// free the previous preset buffer before replacing it
-	if (config.shaders_preset) {
-		free(config.shaders_preset);
-		config.shaders_preset = NULL;
-	}
 	if (exists(shaderspath)) {
 		config.shaders_preset = allocFile(shaderspath);
 		Config_readOptionsString(config.shaders_preset);
@@ -56,12 +49,10 @@ void loadShaderSettings(int i) {
 		return;
 	for (int j = 0; j < 32; j++) {
 		if (params[j].step == 0.0f) {
-			// Prevent division by zero; skip this parameter or set steps to 1
-			continue;
+			continue; // the division below
 		}
 
 		if (params[j].name[0] == '\0') {
-			// Skip invalid parameter names
 			continue;
 		}
 
@@ -187,7 +178,6 @@ void initShaders() {
 	for (int i = 0; config.shaders.options[i].key; i++) {
 		if (i != SH_SHADERS_PRESET) {
 			Option* option = &config.shaders.options[i];
-			;
 			Config_syncShaders(option->key, option->value);
 		}
 	}

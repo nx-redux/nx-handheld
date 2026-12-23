@@ -141,8 +141,7 @@ static void clear_gpu_layers(void) {
 }
 
 // Helper to load directory. Resets the browser ListView so the new
-// directory starts at row 0 (Browser_loadDirectory used to zero the
-// context's selection/scroll; the ListView owns them now).
+// directory starts at row 0.
 static void load_directory(const char* path) {
 	Browser_loadDirectory(&browser, path, MUSIC_PATH);
 	UI_listViewReset(MusicBrowser_view(), browser.entry_count, browser.entries);
@@ -275,7 +274,7 @@ static void cleanup_playback_ui(void) {
 // Build a recursive directory queue in the owner, retaining the selected track.
 static bool build_and_start_playlist(const char* dir_path, const char* start_file) {
 	Playlist_free(&playlist);
-	int track_count = Playlist_buildFromDirectory(&playlist, dir_path, start_file);
+	Playlist_buildFromDirectory(&playlist, dir_path, start_file);
 	const PlaylistTrack* track = Playlist_getCurrentTrack(&playlist);
 	if (!track)
 		return false;

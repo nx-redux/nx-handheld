@@ -2,7 +2,6 @@
 #include "spk_guard.h"
 
 void spk_guard_init(SpkGuard* g) {
-	g->pm_on = 0;
 	g->amp_on = -1; // unknown until the first valid power read
 	g->phase = SPK_PHASE_IDLE;
 	g->dac_muted = 0;
@@ -20,7 +19,6 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 	if (g->amp_on == -1) {
 		g->amp_on = 0;
 		g->phase = SPK_PHASE_IDLE;
-		g->pm_on = pm_on_now;
 		return SPK_GUARD_AMP_OFF;
 	}
 
@@ -29,7 +27,6 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 		// Amp off. First settle any DAC left muted by a power-down.
 		if (g->dac_muted) {
 			g->dac_muted = 0;
-			g->pm_on = pm_on_now;
 			return SPK_GUARD_DAC_RESTORE;
 		}
 		// Begin the silent enable only for a powered codec with real volume.
@@ -39,10 +36,8 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 			g->dac_muted = 1;
 			g->phase = SPK_PHASE_MUTING;
 			g->t_mute_ms = now_ms;
-			g->pm_on = 1;
 			return SPK_GUARD_DAC_MUTE;
 		}
-		g->pm_on = pm_on_now;
 		return SPK_GUARD_NONE;
 
 	case SPK_PHASE_MUTING:
@@ -50,17 +45,14 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 			// Codec dropped before the amp came on; restore the DAC (amp off).
 			g->dac_muted = 0;
 			g->phase = SPK_PHASE_IDLE;
-			g->pm_on = 0;
 			return SPK_GUARD_DAC_RESTORE;
 		}
 		if (now_ms - g->t_mute_ms >= SPK_GUARD_SETTLE_MS) {
 			g->amp_on = 1;
 			g->phase = SPK_PHASE_AMP_ON_WAIT;
 			g->t_amp_ms = now_ms;
-			g->pm_on = 1;
 			return SPK_GUARD_AMP_ON;
 		}
-		g->pm_on = 1;
 		return SPK_GUARD_NONE;
 
 	case SPK_PHASE_AMP_ON_WAIT:
@@ -69,16 +61,13 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 			// restore follows next poll (dac_muted is still set).
 			g->amp_on = 0;
 			g->phase = SPK_PHASE_IDLE;
-			g->pm_on = 0;
 			return SPK_GUARD_AMP_OFF;
 		}
 		if (now_ms - g->t_amp_ms >= SPK_GUARD_UNMUTE_MS) {
 			g->dac_muted = 0;
 			g->phase = SPK_PHASE_ACTIVE;
-			g->pm_on = 1;
 			return SPK_GUARD_DAC_RESTORE;
 		}
-		g->pm_on = 1;
 		return SPK_GUARD_NONE;
 
 	case SPK_PHASE_ACTIVE:
@@ -86,7 +75,6 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 			// Codec powered down: force the amp off (silent, codec is down).
 			g->amp_on = 0;
 			g->phase = SPK_PHASE_IDLE;
-			g->pm_on = 0;
 			return SPK_GUARD_AMP_OFF;
 		}
 		if (dac_now == 0) {
@@ -94,10 +82,8 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 			// later dac>0 re-runs the silent enable sequence from IDLE.
 			g->amp_on = 0;
 			g->phase = SPK_PHASE_IDLE;
-			g->pm_on = 1;
 			return SPK_GUARD_AMP_OFF;
 		}
-		g->pm_on = 1;
 		return SPK_GUARD_NONE;
 	}
 

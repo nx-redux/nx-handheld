@@ -10,7 +10,7 @@
  *     host -> client:  SYNC-READY <n>           (only when the host serves saves)
  *     host -> client:  FILE <name>              (n times, bare filenames)
  *     client -> host:  SYNC-DONE | SYNC-FAIL
- *     host -> client:  START
+ *     host -> client:  START <players>
  *     client -> host:  START
  *
  * A space separates the fields, so a game title — and a save filename, same
@@ -37,15 +37,11 @@
  * A rejected or dropped client never ends the host's wait: the host closes that
  * connection and returns to its waiting screen. The client is the side that
  * gives up — back to its host list on WiFi, out of the wizard on hotspot.
- * The one exception is a core mismatch over the USB Cable, which ends both
- * wizards: the cable's only peer picked the game from a different folder.
  */
 
-#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <fnmatch.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -165,7 +161,6 @@ static void wiz_net_blit(TTF_Font* f, const char* text, int y) {
 
 // The host's waiting screen: what the other player needs to type or know
 // (hotspot code / local IP) above the instruction and the status line.
-// Same three-tier layout as the old in-game netplay menu's waiting screens.
 static void wiz_net_render_waiting(const char* big, const char* instruction, const char* status) {
 	int center_y = wiz_screen->h / 2;
 
@@ -824,7 +819,7 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 					break_all = true;
 				} else if (rc == -1) {
 					// Fatal (e.g. --serve-dir could not start; message already
-					// drawn). Preserves today's DC behaviour: abort the wizard.
+					// drawn): abort the wizard.
 					close(peer_fd);
 					result = -1;
 					break_all = true;
@@ -843,7 +838,7 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 			break;
 
 		// Start trigger. With max_players == 2 the first joiner auto-starts, no
-		// A press — byte-identical to the pre-4-player flow. With room for more,
+		// A press. With room for more,
 		// the host presses A once at least one joiner is in.
 		if (max_players == 2 && njoin == 1)
 			start_now = 1;
@@ -970,12 +965,13 @@ static int wiz_client_pick_host(const WizArgs* a, char* ip_out, size_t ip_size, 
 			// game title, so the join is the user's informed choice; picking a
 			// genuinely different game gets the host's named REJECT at the
 			// HELLO handshake and returns to this list. Two passes keep
-			// same-named hosts at the top.
+			// same-named hosts at the top (a title cut at the broadcast field's
+			// 64 bytes may sort as another game; the HELLO gate decides).
 			match_count = 0;
 			for (int pass = 0; pass < 2; pass++) {
 				for (int i = 0; i < host_count; i++) {
 					char title[NET_MAX_GAME_NAME];
-					bool same_game = wiz_game_matches_broadcast(hosts[i].game_name, a->game);
+					bool same_game = wiz_names_equivalent(hosts[i].game_name, a->game);
 
 					if (strcmp(hosts[i].link_mode, WIZ_NET_LINK_MODE) != 0)
 						continue;
@@ -998,7 +994,7 @@ static int wiz_client_pick_host(const WizArgs* a, char* ip_out, size_t ip_size, 
 			// Reset only when the count changed: the labels pointer is stable,
 			// so a quiet re-poll keeps the view's identity, cursor and glide
 			// untouched. On a change, restore the cursor clamped to the new
-			// count (today's behaviour).
+			// count.
 			if (match_count != before) {
 				int keep = net_pick_view.selected;
 				UI_listViewReset(&net_pick_view, match_count, labels);
@@ -1020,7 +1016,7 @@ static int wiz_client_pick_host(const WizArgs* a, char* ip_out, size_t ip_size, 
 		}
 		if (act.type == LISTVIEW_ACTIVATED) {
 			const NET_HostInfo* pick = &hosts[matches[act.index]];
-			bool same_game = wiz_game_matches_broadcast(pick->game_name, a->game);
+			bool same_game = wiz_names_equivalent(pick->game_name, a->game);
 
 			// A long game title's marquee band (LAYER_SCROLLTEXT) must not
 			// persist over the prompt or the join/handshake status screens.
@@ -1282,8 +1278,8 @@ static int wiz_client_session(const WizArgs* a, WizSession* s, int fd, const cha
 // cable), so one short listen gives the joiner the host's title
 // before it connects — enough to run the same different-title prompt as the
 // list does. Silence (the host could not open its broadcast socket, a lossy
-// first second) is not an error: the join proceeds under the plain name gate,
-// which is what it did before. 0 = proceed (any_out set), -2 = cancelled.
+// first second) is not an error: the join proceeds under the plain name gate.
+// 0 = proceed (any_out set), -2 = cancelled.
 static int wiz_client_hotspot_peek(const WizArgs* a, bool* any_out) {
 	NET_HostInfo hosts[WIZ_NET_MAX_HOSTS];
 	int host_count = 0;
@@ -1311,7 +1307,7 @@ static int wiz_client_hotspot_peek(const WizArgs* a, bool* any_out) {
 	}
 	close(udp_fd);
 
-	if (found < 0 || wiz_game_matches_broadcast(hosts[found].game_name, a->game))
+	if (found < 0 || wiz_names_equivalent(hosts[found].game_name, a->game))
 		return 0;
 
 	char title[NET_MAX_GAME_NAME];

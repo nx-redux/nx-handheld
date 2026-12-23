@@ -297,7 +297,7 @@ int CheatMatch_select(const char* rom_display, const char* rom_fullname,
 
 	// Choose the winning group: max region overlap; then a group with a file
 	// that has no source tag (a lone "(Rumbles)" pack has no region tokens, so
-	// it used to win the next step over the full "(USA)" set); then min extra
+	// it would win the next step over the full "(USA)" set); then min extra
 	// qualifier tokens (those the candidate has but the ROM lacks); then a
 	// retail disc serial; then USA, World, Europe; then the lexically smallest
 	// group key for determinism.

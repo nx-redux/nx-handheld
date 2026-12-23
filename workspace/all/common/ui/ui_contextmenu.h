@@ -42,10 +42,7 @@ ContextMenuResult ContextMenu_handleInput(void);
 // Render the context menu overlay on top of the current screen.
 void ContextMenu_render(SDL_Surface* screen);
 
-// Close the context menu.
-
 // Returns true if the context menu is currently open (or was just closed this frame).
 bool ContextMenu_isOpen(void);
-
 
 #endif // UI_CONTEXTMENU_H

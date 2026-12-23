@@ -32,13 +32,11 @@
 
 #define GS_SCRIM_ALPHA UI_MENU_BAR_ALPHA // the switcher's hint bar: 90%
 
-// Full screen's header (2026-10-12, as nx-mobile draws it: the title well over its console line): the game's name
-// in white, the console and "i / n" under it in grey, smaller
+// Full screen's header: the game's name in white, the console and "i / n" under it in grey, smaller
 #define GS_TITLE_SP 18
 #define GS_SUBTITLE_SP 14 // two steps below the title (the rows' 18 / 16 / 14 scale)
 
-// A resumable game's box art (no resume preview): fitted in this share of the screen width and 60% of its height
-// (the retired "Game art width" setting's default).
+// The box art of a game with no resume preview: fitted in this share of the screen width and 60% of its height
 #define GS_BOXART_WIDTH 0.45f
 
 static int switcher_selected = 0;
@@ -218,7 +216,7 @@ void GameSwitcher_renderListHints(SDL_Surface* dst) {
 
 // Single-entry cache of the decoded+converted preview/boxart for the selected
 // recent. GameSwitcher_render runs on every dirty frame (battery/status ticks,
-// carousel steps), and re-decoding the full-size PNG on the UI thread each time
+// carousel steps), and decoding the full-size picture on the UI thread each time
 // stutters the carousel — key by source path so we only decode on change.
 static char gs_img_path[MAX_PATH] = {0};
 static SDL_Surface* gs_img_surf = NULL; // NULL with gs_img_valid: the path failed to load, not retried every frame
@@ -492,13 +490,9 @@ void GameSwitcher_setHeldFrame(bool held) {
 	held_frame = held;
 }
 
-static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsanimdir, int status_w);
 void GameSwitcher_render(int lastScreen, SDL_Surface* blackBG, int gsanimdir, int status_w) {
-	GameSwitcher_render_(lastScreen, blackBG, gsanimdir, status_w);
-	held_frame = false;
-}
-
-static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsanimdir, int status_w) {
+	bool held = held_frame;
+	held_frame = false; // this first render only
 	if (gs_count <= 0) {
 		GFX_clearLayers(LAYER_ALL);
 		SDL_FillRect(screen, &(SDL_Rect){0, 0, screen->w, screen->h}, 0);
@@ -573,8 +567,8 @@ static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsani
 			if (resume.has_preview) {
 				// from the frame minarch left up: this same picture, no fade from black
 				GFX_animateSurfaceOpacity(
-					pic, 0, 0, screen->w, screen->h, held_frame ? 255 : 0, 255,
-					CFG_getMenuTransitions() && !held_frame ? 150 : 20, LAYER_ALL);
+					pic, 0, 0, screen->w, screen->h, held ? 255 : 0, 255,
+					CFG_getMenuTransitions() && !held ? 150 : 20, LAYER_ALL);
 			} else {
 				GFX_drawOnLayer(blackBG, 0, 0, screen->w, screen->h, 1.0f, 0,
 								LAYER_BACKGROUND);
@@ -588,19 +582,10 @@ static void GameSwitcher_render_(int lastScreen, SDL_Surface* blackBG, int gsani
 			drawBackground(pic, ax, ay, aw, ah, blackBG);
 		}
 	} else if (!resume.has_preview && !has_art) {
-		// No savestate preview and no boxart - show "No Preview"
 		if (lastScreen == SCREEN_GAME) {
-			SDL_Surface* tmpsur = SDL_CreateRGBSurfaceWithFormat(
-				0, screen->w, screen->h, screen->format->BitsPerPixel,
-				screen->format->format);
-			if (tmpsur) {
-				SDL_FillRect(tmpsur, &(SDL_Rect){0, 0, screen->w, screen->h},
-							 SDL_MapRGBA(screen->format, 0, 0, 0, 255));
-				GFX_animateSurfaceOpacity(
-					tmpsur, 0, 0, screen->w, screen->h, 255, 0,
-					CFG_getMenuTransitions() ? 150 : 20, LAYER_BACKGROUND);
-				SDL_FreeSurface(tmpsur);
-			}
+			GFX_animateSurfaceOpacity(
+				blackBG, 0, 0, screen->w, screen->h, 255, 0,
+				CFG_getMenuTransitions() ? 150 : 20, LAYER_BACKGROUND);
 		} else if (lastScreen == SCREEN_GAMESWITCHER) {
 			GFX_flipHidden();
 		}

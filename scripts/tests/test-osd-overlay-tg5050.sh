@@ -9,7 +9,7 @@
 #   vfat  - a FAT32 card. Linux overlayfs refuses vfat as a layer (its
 #           dentries carry custom hash/compare ops, "filesystem on ... not
 #           supported"), so the SD tree can't be mounted directly; the block
-#           has to stage it into tmpfs first. This is issue #87.
+#           has to stage it into tmpfs first.
 #   ext4  - stands in for the exFAT card the firmware mounts through FUSE,
 #           which overlayfs accepts; the direct SD mount must keep working
 #           and must not fall back to staging.

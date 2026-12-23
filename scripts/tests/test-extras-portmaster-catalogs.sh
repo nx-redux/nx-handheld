@@ -179,4 +179,4 @@ grep -q 'portmaster-nextos.version' "$CAT50/portmaster/uninstall.sh" && grep -q 
   && pass "portmaster uninstall clears the catalog entries' markers" || fail "portmaster uninstall leaves catalog markers"
 
 [ "$FAILS" = 0 ] && say "ALL PASS" || say "$FAILS FAILURE(S)"
-exit "$FAILS"
+[ "$FAILS" = 0 ]

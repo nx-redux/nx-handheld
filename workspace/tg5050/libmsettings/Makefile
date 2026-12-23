@@ -14,9 +14,6 @@ CC = $(CROSS_COMPILE)gcc
 
 CFLAGS = 
 LDFLAGS = -ltinyalsa -ldl -lrt -s
-#LDFLAGS = -ldl -lrt -s
-
-OPTM=-Ofast
 
 build: 
 	$(CC) -c -Werror -fpic "$(TARGET).c" $(CFLAGS) -Wl,--no-as-needed $(LDFLAGS)

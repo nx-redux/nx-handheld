@@ -18,11 +18,10 @@
 // (everything further left is fully transparent by construction, so it is not
 // materialised). Returns NULL on failure.
 // The geometry is fixed (see the tunables in artbg.c): the diagonal runs from
-// 40% in from the right edge at the top row to 60% in at the bottom (30% and
-// 40% on a wide 16:9 panel), and the
-// art is scaled to cover that strip plus a 30% overflow off the right edge,
-// which brings more of a screenshot's centre into view. "Game art width" is
-// deliberately NOT an input here — it sizes the thumbnail style only.
+// 40% in from the right edge at the top row to 60% in at the bottom (20% and
+// 40% on a wide 16:9 panel), and the art is scaled to cover that strip plus an
+// overflow off the right edge (20% or 7%, by its shape), which brings more of a
+// screenshot's centre into view.
 SDL_Surface* ArtBg_compose(SDL_Surface* art, int screen_w, int screen_h, Uint32 pixel_format);
 
 // Screen x of the leftmost column the composed surface represents, i.e. where

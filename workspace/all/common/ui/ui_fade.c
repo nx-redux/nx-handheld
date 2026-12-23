@@ -148,6 +148,12 @@ static inline uint8x16_t div255(uint16x8_t lo, uint16x8_t hi) {
 }
 #endif
 
+// Exact /255, rounded, of the two 16-bit lanes of v (0xHHHHLLLL), each at most 255 * 255.
+static inline Uint32 div255Lanes(Uint32 v) {
+	v += 0x00800080u;
+	return ((v + ((v >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+}
+
 static bool isArgb(const SDL_Surface* s) {
 	return s && s->format->format == SDL_PIXELFORMAT_ARGB8888 && !SDL_MUSTLOCK(s);
 }
@@ -181,10 +187,8 @@ static void darkenRow(Uint32* p, int w, Uint32 a) {
 	for (; i < w; i++) {
 		// rgb × (255 − a) / 255, alpha a + A × (255 − a) / 255, two 8-bit lanes per multiply (exact /255)
 		Uint32 d = p[i];
-		Uint32 rb = (d & 0x00FF00FFu) * k + 0x00800080u;
-		rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
-		Uint32 ag = ((d >> 8) & 0x00FF00FFu) * k + 0x00800080u;
-		ag = ((ag + ((ag >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+		Uint32 rb = div255Lanes((d & 0x00FF00FFu) * k);
+		Uint32 ag = div255Lanes(((d >> 8) & 0x00FF00FFu) * k);
 		p[i] = rb | ((ag + (a << 16)) << 8);
 	}
 }
@@ -268,17 +272,17 @@ void UI_darkenColumns(SDL_Surface* dst, int x, int y, int w, int h, const Uint8*
 #ifdef __ARM_NEON
 		for (; i + 16 <= n; i += 16) { // 16 pixels a step: four independent chains for the in-order A53
 			uint8x16_t d[4], k[4];
-			uint16x8_t lo[4], hi[4];
+			uint16x8_t lo16[4], hi16[4];
 			for (int j = 0; j < 4; j++) {
 				d[j] = vld1q_u8((const uint8_t*)(p + i + 4 * j));
 				k[j] = vld1q_u8((const uint8_t*)(kk + i + 4 * j));
 			}
 			for (int j = 0; j < 4; j++) {
-				lo[j] = vmull_u8(vget_low_u8(d[j]), vget_low_u8(k[j]));
-				hi[j] = vmull_u8(vget_high_u8(d[j]), vget_high_u8(k[j]));
+				lo16[j] = vmull_u8(vget_low_u8(d[j]), vget_low_u8(k[j]));
+				hi16[j] = vmull_u8(vget_high_u8(d[j]), vget_high_u8(k[j]));
 			}
 			for (int j = 0; j < 4; j++)
-				vst1q_u8((uint8_t*)(p + i + 4 * j), vaddq_u8(div255(lo[j], hi[j]), vld1q_u8((const uint8_t*)(aa + i + 4 * j))));
+				vst1q_u8((uint8_t*)(p + i + 4 * j), vaddq_u8(div255(lo16[j], hi16[j]), vld1q_u8((const uint8_t*)(aa + i + 4 * j))));
 		}
 		for (; i + 4 <= n; i += 4) {
 			uint8x16_t dv = vld1q_u8((const uint8_t*)(p + i)), kv = vld1q_u8((const uint8_t*)(kk + i));
@@ -288,10 +292,8 @@ void UI_darkenColumns(SDL_Surface* dst, int x, int y, int w, int h, const Uint8*
 #endif
 		for (; i < n; i++) {
 			Uint32 k = kk[i] & 0xFF, d = p[i];
-			Uint32 rb = (d & 0x00FF00FFu) * k + 0x00800080u;
-			rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
-			Uint32 ag = ((d >> 8) & 0x00FF00FFu) * k + 0x00800080u;
-			ag = ((ag + ((ag >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+			Uint32 rb = div255Lanes((d & 0x00FF00FFu) * k);
+			Uint32 ag = div255Lanes(((d >> 8) & 0x00FF00FFu) * k);
 			p[i] = (rb | (ag << 8)) + aa[i];
 		}
 	}
@@ -385,10 +387,8 @@ void UI_blitOpaque(SDL_Surface* src, SDL_Surface* under, int sx, int sy, int w, 
 #endif
 		for (; i < c.w; i++) {
 			// (s·a + u·(255 − a)) / 255 per channel, two 8-bit lanes per multiply (exact /255)
-			Uint32 rb = (s[i] & 0x00FF00FFu) * a + (u[i] & 0x00FF00FFu) * ia + 0x00800080u;
-			rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
-			Uint32 ag = ((s[i] >> 8) & 0x00FF00FFu) * a + ((u[i] >> 8) & 0x00FF00FFu) * ia + 0x00800080u;
-			ag = ((ag + ((ag >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+			Uint32 rb = div255Lanes((s[i] & 0x00FF00FFu) * a + (u[i] & 0x00FF00FFu) * ia);
+			Uint32 ag = div255Lanes(((s[i] >> 8) & 0x00FF00FFu) * a + ((u[i] >> 8) & 0x00FF00FFu) * ia);
 			d[i] = rb | (ag << 8);
 		}
 	}
@@ -455,8 +455,7 @@ void UI_blitBlendOpaque(SDL_Surface* src, const SDL_Rect* srect, SDL_Surface* ds
 				continue;
 			}
 			Uint32 ia = 255 - a;
-			Uint32 rb = (s[i] & 0x00FF00FFu) * a + (d[i] & 0x00FF00FFu) * ia + 0x00800080u;
-			rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+			Uint32 rb = div255Lanes((s[i] & 0x00FF00FFu) * a + (d[i] & 0x00FF00FFu) * ia);
 			Uint32 gg = ((s[i] >> 8) & 0xFFu) * a + ((d[i] >> 8) & 0xFFu) * ia + 0x80u;
 			gg = ((gg + (gg >> 8)) >> 8) & 0xFFu;
 			d[i] = 0xFF000000u | rb | (gg << 8);

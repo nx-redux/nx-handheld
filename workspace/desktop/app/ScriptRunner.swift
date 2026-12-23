@@ -9,7 +9,6 @@ import Foundation
 final class ScriptRunner {
     /// The script's pid, which is also its process group id; 0 before start / after exit.
     private(set) var pid: pid_t = 0
-    private var exited = false
     /// Kept for the run: the read end closes when the Pipe is deallocated.
     private var pipe: Pipe?
 
@@ -61,7 +60,6 @@ final class ScriptRunner {
         let finish: @MainActor () -> Void = {
             guard let status = state.takeIfDone() else { return }
             self.pid = 0
-            self.exited = true
             self.pipe = nil
             onExit(status)
         }
@@ -91,7 +89,7 @@ final class ScriptRunner {
 
     /// SIGTERM the whole process group, SIGKILL it 1 s later if anything is left.
     func terminate() {
-        guard pid > 0, !exited else { return }
+        guard pid > 0 else { return }
         let pg = pid
         kill(-pg, SIGTERM)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {

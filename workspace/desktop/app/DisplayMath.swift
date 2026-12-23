@@ -1,12 +1,11 @@
-// How many macOS points one device pixel takes (spec "Display modes").
+// How many macOS points one device pixel takes.
 import Foundation
 
-enum DisplayMode: String, CaseIterable, Identifiable, Sendable {
+enum DisplayMode: String, Sendable {
     /// 1 device pixel = 1 macOS point.
     case devicePixels
     /// The screen view measures the device's real diagonal on this monitor.
     case trueSize
-    var id: String { rawValue }
 }
 
 /// trueSize: points_per_device_px = mac_points_per_inch / device_ppi, with

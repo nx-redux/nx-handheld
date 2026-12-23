@@ -27,8 +27,8 @@ typedef struct {
 	const char* icon_file; // TILE_TOOL: Tiles_toolIconFor's, or NULL (→ name only)
 	SDL_Surface* picture;  // TILE_GAME: screenshot already cropped to the tile (owned by the caller's cache)
 	float scale;		   // tile_w / 140: insets and text scale with the tile (never above 1)
-	// The Grid's selected console or collection: "N games" in the accent (NULL or "" = no line). Only the lit look
-	// draws it; a collection reserves its line either way.
+	// A Grid console's or collection's "N games" in the count grey (NULL or "": unknown), its line reserved either way;
+	// never set on the Carousel.
 	const char* count;
 	// The Carousel's look: higher plain-look alpha (82% vs 38%) and count visibility rules.
 	bool carousel;
@@ -79,9 +79,8 @@ SDL_Surface* Tiles_toolIconSized(const char* file, int ink_h, SDL_Rect* ink);
 void Tiles_logoBox(int tile_w, int tile_h, float s, int* box_w, int* box_h);
 // The Grid's console logo box: Tiles_logoBox less its "N games" line (the logo and count are centred as one block).
 void Tiles_gridLogoBox(int tile_w, int tile_h, float s, int* box_w, int* box_h);
-// The bundled icon for a tool name ("Settings", "Settings.pak", "Artwork-Manager", ...): the four bundled mappings,
-// matched on letters and digits only, case-insensitive (a trailing ".pak" ignored); else NULL. The single mapping
-// (Home and the tiles).
+// The bundled icon for a tool name ("Settings", "Settings.pak", "Artwork-Manager", ...): matched on letters and digits
+// only, case-insensitive (a trailing ".pak" ignored); else NULL. The single mapping (Home and the tiles).
 const char* Tiles_toolIcon(const char* pak_name);
 // A tool's icon file (MenuArt's), never NULL: the bundled one by its shown name, else by its pak's folder name, else the
 // pak's own icon.png (ToolIcon_fileFor: only good until the next call), else TILE_UNKNOWN_TOOL_ICON.

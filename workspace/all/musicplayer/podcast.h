@@ -108,15 +108,6 @@ typedef struct {
 	int retry_count;
 } PodcastDownloadItem;
 
-// Podcast module states
-typedef enum {
-	PODCAST_STATE_IDLE = 0,
-	PODCAST_STATE_LOADING,
-	PODCAST_STATE_SEARCHING,
-	PODCAST_STATE_LOADING_CHARTS,
-	PODCAST_STATE_DOWNLOADING
-} PodcastState;
-
 // Search status
 typedef struct {
 	bool searching;
@@ -135,7 +126,6 @@ typedef struct {
 
 // Download progress
 typedef struct {
-	PodcastState state;
 	int current_index;
 	int total_items;
 	int completed_count;

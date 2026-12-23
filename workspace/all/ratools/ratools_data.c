@@ -184,7 +184,7 @@ int RAT_listGames(RAT_Game** out_games) {
 	int pend_count = RA_Offline_readJournal(pend, RA_OFFLINE_MAX_PENDING);
 	int conf_count = RA_Offline_readConfirmed(conf, RA_OFFLINE_MAX_PENDING);
 	// a confirmed file past the cap was cut to its newest entries: then each game reads its own (filtered while
-	// reading), as before, so an older game's synced unlocks still count
+	// reading), so an older game's synced unlocks still count
 	bool conf_full = conf_count >= RA_OFFLINE_MAX_PENDING;
 
 	struct dirent* ent;

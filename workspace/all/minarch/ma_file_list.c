@@ -5,6 +5,10 @@
 #include <string.h>
 #include <sys/stat.h>
 
+static int compare_names(const void* a, const void* b) {
+	return strcmp(*(char* const*)a, *(char* const*)b);
+}
+
 char** list_files_in_folder(const char* folderPath, int* fileCount, const char* defaultElement, const char* extensionFilter) {
 	*fileCount = 0; // callers read this even when we return NULL
 
@@ -71,19 +75,12 @@ char** list_files_in_folder(const char* folderPath, int* fileCount, const char* 
 
 	closedir(dir);
 
-	// Alphabetical sort, after the default element: an overlay named "GB.png"
-	// sorted ahead of "None" and was on by default (index 0)
-	for (int i = defaultElement ? 1 : 0; i < *fileCount - 1; ++i) {
-		for (int j = i + 1; j < *fileCount; ++j) {
-			if (strcmp(fileList[i], fileList[j]) > 0) {
-				char* temp = fileList[i];
-				fileList[i] = fileList[j];
-				fileList[j] = temp;
-			}
-		}
-	}
+	// Alphabetical, after the default element: index 0 is what is on by default,
+	// and "GB.png" sorts ahead of "None"
+	int first = defaultElement ? 1 : 0;
+	if (*fileCount - first > 1)
+		qsort(fileList + first, (size_t)(*fileCount - first), sizeof(char*), compare_names);
 
-	// NUll terminate the list
 	char** temp = realloc(fileList, sizeof(char*) * (*fileCount + 1));
 	if (!temp) {
 		perror("realloc");

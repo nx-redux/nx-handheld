@@ -147,7 +147,6 @@ void input_poll_callback(void) {
 	IndicatorType show_setting = INDICATOR_NONE;
 	PWR_update(NULL, &show_setting, Menu_beforeSleep, Menu_afterSleep);
 
-	// I _think_ this can stay as is...
 	if (PAD_justPressed(BTN_MENU)) {
 		ignore_menu = 0;
 	}
@@ -196,10 +195,10 @@ void input_poll_callback(void) {
 				// if it was initially turned on with the toggle button
 				if (PAD_justPressed(btn) || (!ff_toggled && PAD_justReleased(btn))) {
 					int pressed = PAD_isPressed(btn);
-					fast_forward = setFastForward(pressed);
+					setFastForward(pressed);
 					ff_hold_active = pressed ? 1 : 0;
 					if (mapping->mod)
-						ignore_menu = 1; // very unlikely but just in case
+						ignore_menu = 1;
 				}
 				if (PAD_justReleased(btn) && ff_toggled) {
 					ff_hold_active = 0;
@@ -208,11 +207,11 @@ void input_poll_callback(void) {
 				rewind_pressed = PAD_isPressed(btn) ? 1 : 0;
 				if (rewind_pressed && ff_toggled && !ff_paused_by_rewind_hold) {
 					ff_paused_by_rewind_hold = 1;
-					fast_forward = setFastForward(0);
+					setFastForward(0);
 				} else if (!rewind_pressed && ff_paused_by_rewind_hold) {
 					ff_paused_by_rewind_hold = 0;
 					if (ff_toggled)
-						fast_forward = setFastForward(1);
+						setFastForward(1);
 				}
 				if (mapping->mod && rewind_pressed)
 					ignore_menu = 1;
@@ -222,7 +221,7 @@ void input_poll_callback(void) {
 					if (rewind_toggle && ff_toggled) {
 						// disable fast forward toggle when rewinding is toggled on
 						ff_toggled = 0;
-						fast_forward = setFastForward(0);
+						setFastForward(0);
 						ff_paused_by_rewind_hold = 0;
 					}
 					if (mapping->mod)
@@ -326,7 +325,7 @@ void input_poll_callback(void) {
 	}
 
 	// Buttons with a turbo flag get their cadence from ma_turbo.c: the stock
-	// daemon's own pulses are too short to sample per frame (upstream #780).
+	// daemon's own pulses are too short to sample per frame.
 	uint32_t turbo_mask = PLAT_getTurboButtons();
 	buttons = 0;
 	for (int i = 0; config.controls[i].name; i++) {
@@ -404,8 +403,6 @@ void Input_init(const struct retro_input_descriptor* vars) {
 
 	config.controls = core_button_mapping[0].name ? core_button_mapping : default_button_mapping;
 
-	puts("---------------------------------");
-
 	const char* core_button_names[RETRO_BUTTON_COUNT] = {0};
 	int present[RETRO_BUTTON_COUNT] = {0};
 	int core_mapped = 0;
@@ -417,7 +414,6 @@ void Input_init(const struct retro_input_descriptor* vars) {
 			if (var->port != 0 || var->device != RETRO_DEVICE_JOYPAD || var->index != 0)
 				continue;
 
-			// TODO: don't ignore unavailable buttons, just override them to BTN_ID_NONE!
 			if (var->id >= RETRO_BUTTON_COUNT)
 				continue;
 			present[var->id] = 1;
@@ -425,15 +421,11 @@ void Input_init(const struct retro_input_descriptor* vars) {
 		}
 	}
 
-	puts("---------------------------------");
-
 	for (int i = 0; default_button_mapping[i].name; i++) {
 		ButtonMapping* mapping = &default_button_mapping[i];
 		if (mapping->retro >= 0 && mapping->retro < RETRO_BUTTON_COUNT && core_button_names[mapping->retro])
 			mapping->name = (char*)core_button_names[mapping->retro];
 	}
-
-	puts("---------------------------------");
 
 	for (int i = 0; config.controls[i].name; i++) {
 		ButtonMapping* mapping = &config.controls[i];
@@ -444,11 +436,9 @@ void Input_init(const struct retro_input_descriptor* vars) {
 		if (core_mapped &&
 			(mapping->retro < 0 || mapping->retro >= RETRO_BUTTON_COUNT || !present[mapping->retro])) {
 			mapping->ignore = 1;
-			continue;
 		}
 	}
 
-	puts("---------------------------------");
 	input_initialized = 1;
 }
 

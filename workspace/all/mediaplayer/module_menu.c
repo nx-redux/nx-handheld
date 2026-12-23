@@ -3,29 +3,12 @@
 
 #include "api.h"
 #include "module_common.h"
-#include "ui_toast.h"
 #include "module_menu.h"
 #include "ui_main.h"
 #include "ui_listview.h"
 
-// Toast message state
-static char menu_toast_message[128] = "";
-static uint32_t menu_toast_time = 0;
-
-// Menu items: Local, IPTV
+// Rows: MENU_LOCAL, MENU_IPTV
 #define MENU_ITEM_COUNT 2
-
-// Map visual index -> logical menu item
-static int get_menu_item_id(int visual_index) {
-	switch (visual_index) {
-	case 0:
-		return MENU_LOCAL;
-	case 1:
-		return MENU_IPTV;
-	default:
-		return MENU_LOCAL;
-	}
-}
 
 int MenuModule_run(SDL_Surface* screen) {
 	bool dirty = true;
@@ -64,7 +47,7 @@ int MenuModule_run(SDL_Surface* screen) {
 		switch (act.type) {
 		case LISTVIEW_ACTIVATED:
 			GFX_clearLayers(LAYER_SCROLLTEXT);
-			return get_menu_item_id(act.index);
+			return act.index;
 		case LISTVIEW_BACK:
 			GFX_clearLayers(LAYER_SCROLLTEXT);
 			return MENU_QUIT;
@@ -77,11 +60,8 @@ int MenuModule_run(SDL_Surface* screen) {
 		// Handle power management
 		ModuleCommon_PWR_update(&dirty, &show_setting);
 
-		UI_tickToast(menu_toast_message, menu_toast_time, &dirty);
-
 		if (dirty) {
-			render_menu(screen, show_setting, menu_toast_message,
-						menu_toast_time);
+			render_menu(screen);
 
 			GFX_flip(screen);
 			dirty = 0;
@@ -90,10 +70,4 @@ int MenuModule_run(SDL_Surface* screen) {
 			GFX_sync();
 		}
 	}
-}
-
-// Set toast message (called by modules that return to menu with a message)
-void MenuModule_setToast(const char* message) {
-	snprintf(menu_toast_message, sizeof(menu_toast_message), "%s", message);
-	menu_toast_time = SDL_GetTicks();
 }

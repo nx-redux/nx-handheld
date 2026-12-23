@@ -99,17 +99,17 @@ for pakz in $PAKZ_PATH; do
 	echo "TEXT:Extracting $pakz" > /tmp/show2.fifo
 	cd $(dirname "$0")/$PLATFORM
 
-	# Consume the pakz ONLY on successful extraction (same defect class as
-	# the MinUI.zip guard below). Unlike MinUI.zip the system boots fine
+	# Consume the pakz ONLY on successful extraction (as
+	# with the MinUI.zip guard below). Unlike MinUI.zip the system boots fine
 	# without a pakz, so a corrupt one is renamed .failed instead of kept —
 	# keeping the name would re-match the glob and nag on every boot.
-	if ./unzip -o -d "$SDCARD_PATH" "$pakz"; then # >> $pakz.txt
+	if ./unzip -o -d "$SDCARD_PATH" "$pakz"; then
 		rm -f "$pakz"
 
 		# run postinstall if present
 		if [ -f $SDCARD_PATH/post_install.sh ]; then
 			echo "TEXT:Installing $pakz" > /tmp/show2.fifo
-			$SDCARD_PATH/post_install.sh # > $pakz_post.txt
+			$SDCARD_PATH/post_install.sh
 			rm -f $SDCARD_PATH/post_install.sh
 		fi
 	else
@@ -133,11 +133,11 @@ rm -f "$SDCARD_PATH"/.tmp_update/.fuse_hidden*
 
 # Test the whole zip before the clean replacement below wipes the running
 # system: a truncated MinUI.zip (card pulled mid-copy, an interrupted OTA
-# unpack) used to wipe .system first and then fail to extract, so every boot
-# powered off until the zip was re-copied from a computer. With a working
+# unpack) would leave no .system and nothing to extract, so every boot
+# would power off until the zip was re-copied from a computer. With a working
 # system on the card, a bad zip is set aside as MinUI.zip.failed and the
 # current system boots. A first install has nothing to keep and nothing to
-# boot, so it keeps the zip (and its error message) as before. show2 does
+# boot, so it keeps the zip (and its error message). show2 does
 # not wrap, so splash messages stay short enough for the panel.
 if [ -f "$UPDATE_PATH" ] && [ -f "$SYSTEM_PATH/paks/MinUI.pak/launch.sh" ]; then
 	cd $(dirname "$0")/$PLATFORM
@@ -169,20 +169,20 @@ if [ -f "$UPDATE_PATH" ]; then
 	rm -f $SDCARD_PATH/tg5040-brick $SDCARD_PATH/tg5040-brickpro $SDCARD_PATH/tg5040-smartpro $SDCARD_PATH/tg5050-smartpros
 
 	# Consume the zip ONLY on successful extraction. A corrupt/truncated
-	# MinUI.zip (e.g. the card was pulled before the copy flushed) used to be
-	# rm'd here unconditionally, leaving a card with no .system and no zip —
-	# every later boot then powered off with no feedback. Keeping the zip
+	# MinUI.zip (e.g. the card was pulled before the copy flushed) removed
+	# here would leave a card with no .system and no zip, and every later
+	# boot would power off with no feedback. Keeping the zip
 	# makes the failure visible and the next boot retry after the user
 	# replaces the file.
 	#
 	# .tmp_update/updater is the stock firmware's entry script and is still
 	# running (it waits on this one), so this card's filesystem refuses to
-	# delete it: unzip's overwrite of it failed ("Device or resource busy"),
-	# which turned every update into "Install failed" with the zip kept and
-	# reinstalled on each boot. Extract everything else, then swap a changed
+	# delete it: unzip's overwrite of it fails ("Device or resource busy"),
+	# which would fail the whole update, with the zip kept and reinstalled on
+	# each boot. Extract everything else, then swap a changed
 	# updater in by rename (allowed while it runs; the running copy keeps its
 	# old file).
-	if ./unzip -o "$UPDATE_PATH" -x .tmp_update/updater -d "$SDCARD_PATH"; then # &> /mnt/SDCARD/unzip.txt
+	if ./unzip -o "$UPDATE_PATH" -x .tmp_update/updater -d "$SDCARD_PATH"; then
 		UPDATER="$SDCARD_PATH/.tmp_update/updater"
 		if ./unzip -p "$UPDATE_PATH" .tmp_update/updater > "$UPDATER.new" 2>/dev/null &&
 			[ -s "$UPDATER.new" ] && ! cmp -s "$UPDATER.new" "$UPDATER"; then
@@ -198,7 +198,7 @@ if [ -f "$UPDATE_PATH" ]; then
 
 	# the updated system finishes the install/update
 	if [ -f $SYSTEM_PATH/bin/install.sh ]; then
-		$SYSTEM_PATH/bin/install.sh # &> $SDCARD_PATH/log.txt
+		$SYSTEM_PATH/bin/install.sh
 	fi
 fi
 

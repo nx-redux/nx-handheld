@@ -11,8 +11,8 @@ runtime (no rotation, no colour matrix, software blits only):
                                              the box centre, RGB x 0.55 k, alpha x 0.35, cropped to the screen
   workspace/all/nextui/controller_art_table.h  id, k, the Carousel image's aspect, the List images' positions
 
-k is the brightness factor of docs/controller-art.md (the PlayStation pad's mean luminance over the image's own,
-clamped 0.5..2.0, three set by eye); the table there is kept as it is (K), and the measured value is printed beside it.
+k is the brightness factor (the PlayStation pad's mean luminance over the image's own,
+clamped 0.5..2.0, three set by eye), fixed in the table K; the measured value is printed beside it.
 Needs Pillow; pngquant, when on the PATH, then shrinks each PNG to 256 colours with alpha (no dither: the same by eye at
 these brightnesses, about 40% smaller). Usage: make_pads.py <source dir> <repo root>
 """
@@ -29,7 +29,7 @@ SOURCES = {   # console id -> source file name (without .png)
     "vic20": "commodore-vic-20", "c64": "competition-pro",   # the Competition Pro also covers C128, Plus/4 and Amiga
     "ports": "controller",   # not ScreenScraper: a generic modern gamepad (the user's own image) for PortMaster
 }
-K = {   # docs/controller-art.md's table (measured, gba/fc/psp set by eye); an id missing here takes its measured k
+K = {   # measured (gba/fc/psp set by eye); an id missing here takes its measured k
     "ps": 1.00, "psp": 1.50, "nds": 0.65, "n64": 0.79, "gb": 0.77, "gbc": 1.26, "gba": 1.15, "fc": 0.80,
     "sfc": 0.71, "md": 1.80, "sms": 2.00, "gg": 2.00, "sg1000": 1.06, "fds": 1.12, "ngpc": 0.89, "pkm": 1.18,
     "coleco": 2.00, "pce": 0.75, "vb": 2.00, "lynx": 2.00, "a2600": 2.00, "a5200": 2.00, "a7800": 1.12,

@@ -18,30 +18,28 @@ bool getAlias(char* path, char* alias) {
 	if (file_name)
 		file_name += 1;
 
-	if (exists(map_path)) {
-		FILE* file = fopen(map_path, "r");
-		if (file) {
-			char line[256];
-			while (fgets(line, 256, file) != NULL) {
-				normalizeNewline(line);
-				trimTrailingNewlines(line);
-				if (strlen(line) == 0)
-					continue; // skip empty lines
+	FILE* file = fopen(map_path, "r");
+	if (file) {
+		char line[256];
+		while (fgets(line, 256, file) != NULL) {
+			normalizeNewline(line);
+			trimTrailingNewlines(line);
+			if (strlen(line) == 0)
+				continue; // skip empty lines
 
-				tmp = strchr(line, '\t');
-				if (tmp) {
-					tmp[0] = '\0';
-					char* key = line;
-					char* value = tmp + 1;
-					if (exactMatch(file_name, key)) {
-						snprintf(alias, MAX_PATH, "%s", value);
-						is_alias = true;
-						break;
-					}
+			tmp = strchr(line, '\t');
+			if (tmp) {
+				tmp[0] = '\0';
+				char* key = line;
+				char* value = tmp + 1;
+				if (exactMatch(file_name, key)) {
+					snprintf(alias, MAX_PATH, "%s", value);
+					is_alias = true;
+					break;
 				}
 			}
-			fclose(file);
 		}
+		fclose(file);
 	}
 	return is_alias;
 }

@@ -16,7 +16,7 @@
 // Pure helpers
 //////////////////////////////////
 //
-// Split out of wizard_sync.c: no sockets, no SDL, no daemon. Text in, text out,
+// No sockets, no SDL, no daemon. Text in, text out,
 // plus the staging directory (filesystem only), so tests/run_tests.sh runs them
 // on a development host.
 
@@ -187,12 +187,12 @@ int wiz_take_percent(char* buf, size_t size, size_t* len, int current) {
 // arrived, which is what makes the all-or-nothing rule true rather than
 // approximately true.
 //
-// The rule this replaces — pull straight into fetch_to and unlink the names
-// again on failure — cannot tell "rsync wrote this" from "this was already
-// here". `-t` without `--checksum` SKIPS a file whose size and mtime already
-// match, so two devices that synced yesterday and fail today would have had an
-// intact, untouched local save deleted by the failure path. That is silent save
-// loss on a device whose entire purpose is saves.
+// Pulling straight into fetch_to and unlinking the names again on failure
+// cannot tell "rsync wrote this" from "this was already here". `-t` without
+// `--checksum` SKIPS a file whose size and mtime already match, so two devices
+// that synced yesterday and fail today would have an intact, untouched local
+// save deleted by the failure path. That is silent save loss on a device whose
+// entire purpose is saves.
 //
 // No SDL and no network below: filesystem only, so the whole flow is exercisable
 // on a development host.

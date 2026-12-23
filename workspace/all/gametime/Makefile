@@ -5,7 +5,7 @@ PLATFORM=$(UNION_PLATFORM)
 endif
 
 ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=trimui make)
+	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
 endif
 
 ifeq (,$(CROSS_COMPILE))
@@ -25,7 +25,7 @@ INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
 # image_load.c: libretro-common's WebP decoder (the minarch checkout)
 INCDIR += -I../minarch/libretro-common/include
 include ../common/ui/ui.mk
-# ui_fonts.c's Fonts_drawListItemBg/Fonts_getListTextColor now delegate to
+# ui_fonts.c's Fonts_drawListItemBg/Fonts_getListTextColor delegate to
 # ui_list.c (UI_drawListItemBg/UI_getListTextColor) -- not in UI_COMPONENT_SRCS,
 # so any app compiling ui_fonts.c must also compile ui_list.c (mirrors ratools).
 include sources.mk

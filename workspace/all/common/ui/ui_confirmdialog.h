@@ -16,9 +16,7 @@ void UI_renderConfirmDialog(SDL_Surface* dst, const char* title,
 void UI_renderConfirmDialogHints(SDL_Surface* dst, const char* title,
 								 const char* subtitle, char** hints);
 
-// Canonical power-aware blocking modal loop, factored out of the several
-// GFX_startFrame/PAD_poll/PWR_update/dirty-flip loops duplicated across
-// gamelist.c, settings.c and extras.c. The caller supplies render (draw
+// The power-aware blocking modal loop. The caller supplies render (draw
 // only - the loop flips) and handle (poll input / advance state); handle
 // returns UI_MODAL_CONTINUE to keep looping, UI_MODAL_DIRTY to force a
 // redraw without ending the loop, or any value >= 0 to end the loop with

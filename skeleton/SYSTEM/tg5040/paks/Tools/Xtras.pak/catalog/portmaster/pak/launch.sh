@@ -4,8 +4,7 @@
 # Installed to the flat Tools/ location by the Xtras catalog entry
 # (catalog/portmaster/install.sh) and re-copied from the catalog by the
 # platform install/update.sh on every system update, so a card never runs a
-# stale copy. This script replaced the compiled ELF launcher (2026-09-16); everything
-# the elf did around a pugwash run lives here:
+# stale copy. Around a pugwash run it handles:
 #   - "not installed" pointer at Xtras when the runtime is missing
 #   - "Launching PortMaster..." frame while Python starts
 #   - NxRedux patches re-applied BEFORE and AFTER every run (pugwash's
@@ -75,9 +74,8 @@ fi
 if [ "$PATCH_ONLY" = 0 ]; then
     splash "Launching PortMaster..." ""
 
-    # Same CPU profile ports get (ports_launch.sh). The old 600 MHz / idle-core
-    # cap was for the elf's menu, which no longer exists; pugwash is a Python
-    # GUI that downloads and unpacks zips.
+    # Same CPU profile ports get (ports_launch.sh): pugwash is a Python GUI that
+    # downloads and unpacks zips.
     case "$PLATFORM" in
         tg5050)
             for i in 2 3 5 6 7; do echo 1 > /sys/devices/system/cpu/cpu$i/online 2>/dev/null; done
@@ -363,8 +361,7 @@ patch_device_info_trimui() { # $1 = device_info.txt
 # The 2026.09.19+ probe counts analog sticks from the input devices and, on
 # device-tree systems, ignores virtual ones. TrimUI's pad is the virtual
 # "TRIMUI Player1" from trimui_inputd, so the Brick Pro's two sticks came out
-# as 0 (analog_0: stick ports flagged, ports set up without sticks); the older
-# "# GLIBC" hook for this no longer matches. Set them right after the probe's
+# as 0 (analog_0: stick ports flagged, ports set up without sticks). Set them right after the probe's
 # own detection, before DEVICE_CAPABILITIES is built. The TrimUI probe cache
 # is dropped only when the script is patched.
 patch_device_info_brickpro_sticks() { # $1 = device_info.txt
@@ -446,10 +443,8 @@ patch_pugwash_scale() {
     sed -i 's|^\( *\)renderer = sdl2.ext.Renderer(self.window, flags=sdl2.SDL_RENDERER_ACCELERATED)$|&\n\1renderer.logical_size = (800, 600)  # NX Redux: UI scale|' "$PM_DIR/pugwash"
 }
 
-# NX Redux used to ship replacement launch scripts in patchedScripts/ and copy
-# them over installed ports after every PortMaster run. control.txt's ln
-# fallback covers what they fixed, and the copies overwrote newer upstream
-# scripts, so the folder goes.
+# Older releases left replacement launch scripts in patchedScripts/.
+# control.txt's ln fallback covers what they fixed, so the folder goes.
 retire_patched_scripts() {
     rm -rf "$PM_DIR/patchedScripts"
 }

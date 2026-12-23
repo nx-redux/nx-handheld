@@ -31,7 +31,6 @@
 #define CODE_HOME 172 // KEY_HOMEPAGE — Brick Pro's dedicated Home button (gamepad btn 15)
 #define CODE_PLUS 115
 #define CODE_MINUS 114
-#define CODE_MUTE 1
 #define CODE_JACK 2
 
 #define LONG_PRESS_MS 1000
@@ -56,7 +55,7 @@
 // exists keymon toggles trimui_inputd's flags, which send the D-pad as the
 // left stick (ports_launch.sh clears them and the marker at start and exit).
 // The stock inputd needs both: input_dpad_to_joystick alone still sends the
-// hat (verified on the Brick 2026-10-25), with input_no_dpad only the stick.
+// hat; with input_no_dpad only the stick.
 #define PORTS_ACTIVE_PATH "/tmp/nx_ports_active"
 #define INPUTD_PATH "/tmp/trimui_inputd"
 #define INPUTD_JOYSTICK_PATH INPUTD_PATH "/input_dpad_to_joystick"
@@ -91,8 +90,7 @@ static const int pad_codes[SHORTCUT_BUTTON_COUNT] = {
 #define REPEAT_RATE_MS 100
 // A wake this far past the requested epoll timeout means the device slept.
 // Must be relative to the timeout: an idle wait is itself 1000 ms, so a fixed
-// 1000 ms threshold tripped on every idle wake and dropped a held Select/Start
-// (Select+volume brightness then only worked within ~1 s of pressing Select).
+// 1000 ms threshold would trip on every idle wake and drop a held Select/Start.
 #define STALE_INPUT_SLACK_MS 1000
 
 // epoll data tags — use high bits to distinguish input fds from inotify fd
@@ -132,10 +130,10 @@ static int getInt(char* path) {
 }
 
 // Motor strength varies by model, so the confirmation buzz voltage is tuned
-// per device; each tap is 100 ms. Levels chosen by A/B on hardware 2026-08-02:
+// per device; each tap is 100 ms. Levels chosen by A/B on hardware:
 //   Brick Pro : 2.0 V  (strong motor; 3.3 V felt too harsh, 0.9 V too soft).
 //   Brick     : 3.3 V  (weak motor; 1.5 V / 100 ms was imperceptible).
-//   others (Smart Pro on tg5040): left at the original 1.5 V, untested.
+//   others (Smart Pro on tg5040): 1.5 V, untested.
 static void buzz(int taps) {
 	const char* device = getenv("DEVICE");
 	if (device && strcmp(device, "brickpro") == 0)
@@ -175,7 +173,6 @@ static void* watchFnSwitch(void* arg) {
 	return NULL;
 }
 
-// Open an input device and add it to epoll. Returns fd or -1.
 static int open_input_device(const char* path, int index) {
 	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0)
@@ -191,7 +188,6 @@ static int open_input_device(const char* path, int index) {
 	return fd;
 }
 
-// Close an input device and remove from epoll.
 static void close_input_device(int index) {
 	if (input_fds[index] < 0)
 		return;
@@ -200,16 +196,13 @@ static void close_input_device(int index) {
 	input_fds[index] = -1;
 }
 
-// Scan /dev/input/ and open all event devices.
 static void scan_input_devices(void) {
 	char path[64];
 
-	// Close all existing
 	for (int i = 0; i < input_count; i++)
 		close_input_device(i);
 	input_count = 0;
 
-	// Open all event devices that exist
 	for (int i = 0; i < MAX_INPUT_DEVICES; i++) {
 		snprintf(path, sizeof(path), INPUT_DIR "/event%d", i);
 		int fd = open_input_device(path, i);
@@ -313,7 +306,6 @@ int main(int argc, char* argv[]) {
 	const char* device = getenv("DEVICE");
 	int is_brick = device && strcmp(device, "brick") == 0;
 
-	// Create epoll instance
 	epoll_fd = epoll_create1(EPOLL_CLOEXEC);
 	if (epoll_fd < 0) {
 		perror("epoll_create1");
@@ -333,11 +325,9 @@ int main(int argc, char* argv[]) {
 	ev.data.u32 = EPOLL_TAG_INOTIFY;
 	epoll_ctl(epoll_fd, EPOLL_CTL_ADD, inotify_fd, &ev);
 
-	// Initial device scan
 	memset(input_fds, -1, sizeof(input_fds));
 	scan_input_devices();
 
-	// Input state
 	uint32_t val;
 	uint32_t select_pressed = 0;
 	uint32_t start_pressed = 0;
@@ -402,7 +392,6 @@ int main(int argc, char* argv[]) {
 			up_repeat_at = 0;
 			down_repeat_at = 0;
 			abs_held = 0;
-			// Drain all input fds
 			for (int i = 0; i < input_count; i++) {
 				if (input_fds[i] < 0)
 					continue;
@@ -426,7 +415,6 @@ int main(int argc, char* argv[]) {
 				continue;
 			}
 
-			// Input event from an event device
 			int idx = tag & 0x00FFFFFF;
 			if (idx >= MAX_INPUT_DEVICES || input_fds[idx] < 0)
 				continue;
@@ -485,15 +473,14 @@ int main(int argc, char* argv[]) {
 					// Home, so keymon never sees the closing press — the daemon
 					// handles that itself (device/brickpro/trimui_osdd maps Home to
 					// its cancel key, acting on button-up). Toggling on the press
-					// edge let the daemon grab the pad mid-press and consume the
-					// release of the very same press as a cancel, so the OSD
-					// flashed and closed. Toggling on the release edge was not
-					// enough either: the daemon also holds the pad open while
-					// hidden and only discards its copy of the release once its
-					// SDL loop has pumped it, while it polls /tmp/show_osdd every
-					// 33 ms — so a show written at the release instant usually
-					// activated the panel first, and the same release then closed
-					// it (verified 2026-09-19 by injection: 9 of 10 taps flashed).
+					// edge would let the daemon grab the pad mid-press and consume
+					// the release of the very same press as a cancel: the OSD
+					// flashes and closes. The release edge alone is not enough
+					// either: the daemon also holds the pad open while hidden and
+					// only discards its copy of the release once its SDL loop has
+					// pumped it, while it polls /tmp/show_osdd every 33 ms — a show
+					// written at the release instant usually activates the panel
+					// first, and the same release then closes it (9 of 10 taps).
 					// Defer the toggle by HOME_TOGGLE_DELAY_MS so the daemon has
 					// discarded the release before the panel comes up. Repeat (2)
 					// is filtered out above.
@@ -568,7 +555,6 @@ int main(int argc, char* argv[]) {
 		}
 	}
 
-	// Cleanup
 	for (int i = 0; i < input_count; i++)
 		close_input_device(i);
 	close(inotify_fd);

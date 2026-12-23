@@ -3,7 +3,7 @@
 // File: common/generic_video.c
 // Generic implementations of video functions, to be used by platforms that don't
 // provide their own implementations.
-// Used by: tg5050
+// Used by: tg5040, tg5050, desktop
 // Library dependencies: SDL2, OpenGL (e.g. gles2), pthread, NEON
 // Tool dependencies: none
 // Script dependencies: none
@@ -17,6 +17,7 @@
 #include "defines.h"
 #include "platform.h"
 #include "api.h"
+#include "capture_defs.h"
 #include <stdlib.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -101,7 +102,7 @@ Shader* shaders[MAXSHADERS] = {
 static int nrofshaders = 0; // choose between 1 and 3 pipelines, > pipelines = more cpu usage, but more shader options and shader upscaling stuff
 
 // The untouched pass-0 input frame, exposed to shaders as OrigTexture (unit 1)
-// / OrigTextureSize. Shaders written for current NextUI (upstream PR #720)
+// / OrigTextureSize. Shaders written for current NextUI
 // declare these; an unset sampler falls back to unit 0 but an unset
 // OrigTextureSize reads as vec2(0) and any coordinate math dividing by it goes
 // NaN — undefined per-frame sampling that shows up as screen flicker
@@ -121,13 +122,11 @@ static struct VID_Context {
 	SDL_Texture* target_layer3;
 	SDL_Texture* target_layer4;
 	SDL_Texture* target_layer5;
-	SDL_Texture* effect;
-	SDL_Texture* overlay;
 	SDL_Surface* screen;
 	SDL_GLContext gl_context;
 	bool software; // the software renderer (the desktop build's, offscreen): spriteCopy
 
-	GFX_Renderer* blit; // yeesh
+	GFX_Renderer* blit;
 	int width;
 	int height;
 	int pitch;
@@ -154,7 +153,7 @@ static struct {
 	GLuint hud_tex;	 // debug HUD drawn over the game (0 = none)
 	int hud_w, hud_h;
 	GLuint avg_fbo, avg_tex; // downsample target for ambient LED colour
-	int avg_w, avg_h;
+	int avg_w;
 } hwr;
 
 void PLAT_HWR_makeCurrent(void) {
@@ -765,7 +764,6 @@ int PLAT_HWR_readAverage(void* rgba, int w, int h) {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level);
 		glGenFramebuffers(1, &hwr.avg_fbo);
 		hwr.avg_w = w;
-		hwr.avg_h = h;
 	}
 	if (hwr.avg_w != w)
 		return 0; // texture storage is fixed at first use
@@ -875,8 +873,6 @@ static void capture_check(void);
 static void* capture_worker_func(void* arg);
 static uint32_t capture_mono_ms(void);
 
-#define OVERLAYS_FOLDER SDCARD_PATH "/Overlays"
-
 static char* overlay_path = NULL;
 // Guards overlay_path, effect state and frame_prep (PrepareFrameThread)
 static pthread_mutex_t video_prep_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -889,7 +885,6 @@ typedef struct {
 	int dirty;
 	GLuint tex;
 	int tex_w, tex_h;
-	int clear_frames; // Frames to clear framebuffer after notification ends
 } NotificationOverlay;
 
 static NotificationOverlay notif = {0};
@@ -911,8 +906,7 @@ SDL_Surface* PLAT_getNotificationSurface(int* x, int* y) {
 
 void PLAT_clearNotificationSurface(void) {
 	notif.surface = NULL;
-	notif.dirty = 0;		// Nothing to update since surface is NULL
-	notif.clear_frames = 3; // Clear for 3 frames (triple buffering safety)
+	notif.dirty = 0;
 }
 
 // PLAT_GL_screenCaptureClean: the next PLAT_GL_Swap skips the notification pass
@@ -1268,13 +1262,13 @@ void PLAT_initShaders() {
 	SDL_GL_MakeCurrent(vid.window, vid.gl_context);
 	glViewport(0, 0, device_width, device_height);
 
-	// Final  display shader (simple texture blit)
+	// Final display shader (simple texture blit)
 	g_shader_default = load_system_program("default.glsl");
 
 	// Overlay shader, for png overlays and static line/grid overlays
 	g_shader_overlay = load_system_program("overlay.glsl");
 
-	// Stand-In if a shader is supposed to be applied, but wasnt compiled properly (shader_p == NULL)
+	// Stand-in for a shader that failed to compile (shader_p == 0)
 	g_noshader = load_system_program("noshader.glsl");
 
 	LOG_info("default shaders loaded, %i\n\n", g_shader_default);
@@ -1418,8 +1412,7 @@ SDL_Surface* PLAT_initVideo(void) {
 		vid.renderer = SDL_CreateRenderer(vid.window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	}
 	if (!vid.renderer) {
-		// A broken GL stack used to leave a NULL window/renderer that got used
-		// regardless (issue #86). Say why, then bring the UI up on a plain
+		// Say why, then bring the UI up on a plain
 		// window + software renderer, so a broken GL stack is a logged fact
 		// rather than a silent crash: the menu and the non-shader game path
 		// still work.
@@ -1741,8 +1734,8 @@ void PLAT_quitVideo(void) {
 		close(capture_shm_fd);
 		capture_shm_fd = -1;
 		capture_lock_held = false;
-		unlink("/tmp/fb_mirror.raw");
-		unlink("/tmp/fb_mirror.info");
+		unlink(FB_MIRROR_PATH);
+		unlink(FB_MIRROR_INFO_PATH);
 	}
 	capture_active = false;
 
@@ -1754,10 +1747,6 @@ void PLAT_quitVideo(void) {
 
 	// Destroy textures while renderer is valid
 	PLAT_forgetScrollText(NULL);
-	if (vid.effect)
-		SDL_DestroyTexture(vid.effect);
-	if (vid.overlay)
-		SDL_DestroyTexture(vid.overlay);
 	if (vid.target_layer3)
 		SDL_DestroyTexture(vid.target_layer3);
 	if (vid.target_layer1)
@@ -1807,15 +1796,13 @@ void PLAT_clearVideo(SDL_Surface* screen) {
 	SDL_FillRect(screen, NULL, SDL_transparentBlack);
 }
 void PLAT_clearAll(void) {
-	// ok honestely mixing SDL and OpenGL is really bad, but hey it works just got to sometimes clear gpu stuff and pull context back to SDL
-	// so yeah clear all layers and pull a flip() to make it switch back to SDL before clearing
+	// the flips bring the GL context back to SDL's renderer before the clear
 	PLAT_clearLayers(0);
 	PLAT_drawClearImage(vid.screen);
 	PLAT_flip(vid.screen, 0);
 	PLAT_clearLayers(0);
 	PLAT_flip(vid.screen, 0);
 
-	// then do normal SDL clearing stuff
 	PLAT_clearVideo(vid.screen);
 	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 0);
 	SDL_RenderClear(vid.renderer);
@@ -1863,13 +1850,11 @@ static struct FX_Context {
 	int next_scale;
 	int next_type;
 	int next_color;
-	int live_type;
 } effect = {
 	.scale = 1,
 	.next_scale = 1,
 	.type = EFFECT_NONE,
 	.next_type = EFFECT_NONE,
-	.live_type = EFFECT_NONE,
 	.color = 0,
 	.next_color = 0,
 };
@@ -1878,93 +1863,34 @@ static char effect_path_buf[MAX_PATH];
 static int effectUpdated = 0;
 
 static void updateEffect(void) {
-	// Read effect state with mutex protection
 	pthread_mutex_lock(&video_prep_mutex);
-	int next_scale = effect.next_scale;
-	int next_type = effect.next_type;
-	int next_color = effect.next_color;
-	int curr_scale = effect.scale;
-	int curr_type = effect.type;
-	int curr_color = effect.color;
-	pthread_mutex_unlock(&video_prep_mutex);
-
-	if (next_scale == curr_scale && next_type == curr_type && next_color == curr_color)
-		return; // unchanged
-
-	// Update effect state with mutex protection
-	pthread_mutex_lock(&video_prep_mutex);
-	int live_scale = effect.scale;
-	int live_color = effect.color;
+	bool changed = effect.next_scale != effect.scale || effect.next_type != effect.type || effect.next_color != effect.color;
 	effect.scale = effect.next_scale;
 	effect.type = effect.next_type;
 	effect.color = effect.next_color;
-	int effect_type = effect.type;
-	int effect_scale = effect.scale;
-	int effect_color = effect.color;
-	int live_type = effect.live_type;
+	int type = effect.type;
+	int scale = effect.scale;
 	pthread_mutex_unlock(&video_prep_mutex);
 
-	if (effect_type == EFFECT_NONE)
-		return; // disabled
-	if (effect_type == live_type && effect_scale == live_scale && effect_color == live_color)
-		return; // already loaded
+	if (!changed || type == EFFECT_NONE)
+		return;
 
-	int opacity = 128; // 1 - 1/2 = 50%
-	if (effect_type == EFFECT_LINE) {
-		if (effect_scale < 3) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/line-2.png", RES_PATH);
-			effect_path = effect_path_buf;
-		} else if (effect_scale < 4) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/line-3.png", RES_PATH);
-			effect_path = effect_path_buf;
-		} else if (effect_scale < 5) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/line-4.png", RES_PATH);
-			effect_path = effect_path_buf;
-		} else if (effect_scale < 6) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/line-5.png", RES_PATH);
-			effect_path = effect_path_buf;
-		} else if (effect_scale < 8) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/line-6.png", RES_PATH);
-			effect_path = effect_path_buf;
-		} else {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/line-8.png", RES_PATH);
-			effect_path = effect_path_buf;
-		}
-	} else if (effect_type == EFFECT_GRID) {
-		if (effect_scale < 3) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/grid-2.png", RES_PATH);
-			effect_path = effect_path_buf;
-			opacity = 64; // 1 - 3/4 = 25%
-		} else if (effect_scale < 4) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/grid-3.png", RES_PATH);
-			effect_path = effect_path_buf;
-			opacity = 112; // 1 - 5/9 = ~44%
-		} else if (effect_scale < 5) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/grid-4.png", RES_PATH);
-			effect_path = effect_path_buf;
-			opacity = 144; // 1 - 7/16 = ~56%
-		} else if (effect_scale < 6) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/grid-5.png", RES_PATH);
-			effect_path = effect_path_buf;
-			opacity = 160; // 1 - 9/25 = ~64%
-		} else if (effect_scale < 8) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/grid-6.png", RES_PATH);
-			effect_path = effect_path_buf;
-			opacity = 112; // 1 - 5/9 = ~44%
-		} else if (effect_scale < 11) {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/grid-8.png", RES_PATH);
-			effect_path = effect_path_buf;
-			opacity = 144; // 1 - 7/16 = ~56%
-		} else {
-			snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/grid-11.png", RES_PATH);
-			effect_path = effect_path_buf;
-			opacity = 136; // 1 - 57/121 = ~52%
-		}
-	}
+	// the pattern drawn for the nearest scale at or below this one (the smallest for less)
+	static const int line_sizes[] = {2, 3, 4, 5, 6, 8};
+	static const int grid_sizes[] = {2, 3, 4, 5, 6, 8, 11};
+	const int* sizes = type == EFFECT_LINE ? line_sizes : grid_sizes;
+	int count = type == EFFECT_LINE ? (int)(sizeof(line_sizes) / sizeof(line_sizes[0]))
+									: (int)(sizeof(grid_sizes) / sizeof(grid_sizes[0]));
+	int size = sizes[0];
+	for (int i = 1; i < count && scale >= sizes[i]; i++)
+		size = sizes[i];
+	snprintf(effect_path_buf, sizeof(effect_path_buf), "%s/%s-%d.png", RES_PATH,
+			 type == EFFECT_LINE ? "line" : "grid", size);
+	effect_path = effect_path_buf;
 	effectUpdated = 1;
 }
-int screenx = 0;
-int screeny = 0;
+static int screenx = 0;
+static int screeny = 0;
 void PLAT_setOffsetX(int x) {
 	if (x < 0 || x > 128)
 		return;
@@ -1979,11 +1905,6 @@ void PLAT_setOffsetY(int y) {
 }
 static int overlayUpdated = 0;
 void PLAT_setOverlay(const char* filename, const char* tag) {
-	if (vid.overlay) {
-		SDL_DestroyTexture(vid.overlay);
-		vid.overlay = NULL;
-	}
-
 	char* new_path = NULL;
 	if (!filename || strcmp(filename, "") == 0 || strcmp(filename, "None") == 0) {
 		new_path = strdup("");
@@ -1992,7 +1913,7 @@ void PLAT_setOverlay(const char* filename, const char* tag) {
 		char overlays_folder[MAX_PATH];
 		snprintf(overlays_folder, sizeof(overlays_folder), "%s/Overlays", SDCARD_PATH);
 
-		size_t path_len = strlen(overlays_folder) + strlen(tag) + strlen(filename) + 4; // +3 for slashes and null-terminator
+		size_t path_len = strlen(overlays_folder) + strlen(tag) + strlen(filename) + 3; // two slashes and the NUL
 		new_path = malloc(path_len);
 		if (!new_path) {
 			perror("malloc failed");
@@ -2052,8 +1973,6 @@ void PLAT_setLayerArt(SDL_Texture* tex, const SDL_Rect* dst) {
 		layer1_art_dst = *dst;
 }
 
-// Composite the UI layers into the backbuffer, skipping layers known to be
-// empty. The stream layer (the app's software screen) is always copied.
 // ---- GPU sprites (api.h) ----
 // Two lists: the sprites over the screen layer, and the few under it (a Backdrop game list's full-screen picture,
 // which then shows through the screen's transparent body). Both are cleared together by PLAT_spritesClear.
@@ -2786,20 +2705,6 @@ void PLAT_animateSurface(
 	SDL_DestroyTexture(tempTexture);
 }
 
-int PLAT_textShouldScroll(TTF_Font* font, const char* in_name, int max_width, SDL_mutex* fontMutex) {
-	int text_width = 0;
-	if (fontMutex)
-		SDL_LockMutex(fontMutex);
-	GFX_measureText(font, in_name, &text_width, NULL);
-	if (fontMutex)
-		SDL_UnlockMutex(fontMutex);
-
-	if (text_width <= max_width) {
-		return 0;
-	} else {
-		return 1;
-	}
-}
 // The marquee's strip (the text twice, side by side): built when the marquee starts and moved under its window each
 // frame. One is enough: the scroll position below is shared, so only one marquee runs at a time.
 #define SCROLL_PADDING 30
@@ -3046,15 +2951,11 @@ SDL_Surface* PLAT_captureRendererToSurface() {
 		return NULL;
 	}
 
-	// remove transparancy
+	// opaque
 	Uint32* pixels = (Uint32*)surface->pixels;
 	int total_pixels = (surface->pitch / 4) * surface->h;
-
-	for (int i = 0; i < total_pixels; i++) {
-		Uint8 r, g, b, a;
-		SDL_GetRGBA(pixels[i], surface->format, &r, &g, &b, &a);
-		pixels[i] = SDL_MapRGBA(surface->format, r, g, b, 255);
-	}
+	for (int i = 0; i < total_pixels; i++)
+		pixels[i] |= 0xFF000000;
 
 	SDL_SetSurfaceBlendMode(surface, SDL_BLENDMODE_NONE);
 	return surface;
@@ -3146,9 +3047,7 @@ void PLAT_setEffectScale(int scale) {
 	pthread_mutex_unlock(&video_prep_mutex);
 }
 
-void setRectToAspectRatio(SDL_Rect* dst_rect) {
-	int x = vid.blit->src_x;
-	int y = vid.blit->src_y;
+static void setRectToAspectRatio(SDL_Rect* dst_rect) {
 	int w = vid.blit->src_w;
 	int h = vid.blit->src_h;
 
@@ -3200,8 +3099,6 @@ void PLAT_blitRenderer(GFX_Renderer* renderer) {
 }
 
 void PLAT_clearShaders() {
-	// this funciton was empty so am abusing it for now for this, later need to make a seperate function for it
-	// set blit to 0 maybe should be seperate function later
 	vid.blit = NULL;
 }
 
@@ -3236,7 +3133,7 @@ static void* capture_worker_func(void* arg) {
 static void capture_check(void) {
 	if (strcmp(PLATFORM, "tg5050") != 0)
 		return;
-	// Time-gated (was: every 15 rendered frames): dirty-flag apps like nextui
+	// Time-gated, not every N frames: dirty-flag apps like nextui
 	// only flip on activity, so a frame-count gate could take many separate
 	// interactions to notice a PID file from the OSD toggles.
 	uint32_t check_now = capture_mono_ms();
@@ -3257,7 +3154,7 @@ static void capture_check(void) {
 			capture_buf_b = malloc(capture_frame_size);
 		// Open+mmap shared file for screenshots
 		if (capture_shm_fd < 0) {
-			capture_shm_fd = open("/tmp/fb_mirror.raw", O_CREAT | O_RDWR | O_TRUNC, 0666);
+			capture_shm_fd = open(FB_MIRROR_PATH, O_CREAT | O_RDWR | O_TRUNC, 0666);
 			if (capture_shm_fd >= 0) {
 				// Advisory lock marks the mirror as live: the screenshot daemon
 				// treats an unlocked mirror as a leftover from a dead process.
@@ -3271,7 +3168,7 @@ static void capture_check(void) {
 						capture_shm_ptr = NULL;
 				}
 				if (capture_shm_ptr) {
-					FILE* inf = fopen("/tmp/fb_mirror.info", "w");
+					FILE* inf = fopen(FB_MIRROR_INFO_PATH, "w");
 					if (inf) {
 						fprintf(inf, "%dx%d\n", device_width, device_height);
 						fclose(inf);
@@ -3315,8 +3212,8 @@ static void capture_check(void) {
 			free(capture_buf_b);
 			capture_buf_b = NULL;
 		}
-		unlink("/tmp/fb_mirror.raw");
-		unlink("/tmp/fb_mirror.info");
+		unlink(FB_MIRROR_PATH);
+		unlink(FB_MIRROR_INFO_PATH);
 		capture_active = false;
 	}
 }
@@ -3396,7 +3293,7 @@ static void capture_write(void) {
 
 void PLAT_flipHidden() {
 	SDL_RenderClear(vid.renderer);
-	resizeVideo(device_width, device_height, FIXED_PITCH); // !!!???
+	resizeVideo(device_width, device_height, FIXED_PITCH);
 	SDL_UpdateTexture(vid.stream_layer1, NULL, vid.screen->pixels, vid.screen->pitch);
 	bandShadowInvalidate(); // the texture no longer matches the bars' last copies
 	compositeLayers();
@@ -3408,7 +3305,7 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
 	capture_check();
 	if (!vid.blit) {
 		int kept_w = vid.width, kept_h = vid.height;
-		resizeVideo(device_width, device_height, FIXED_PITCH); // !!!???
+		resizeVideo(device_width, device_height, FIXED_PITCH);
 		uploadScreen(kept_w == vid.width && kept_h == vid.height);
 		compositeLayers();
 		capture_write();
@@ -3452,11 +3349,10 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
 }
 
 static int frame_count = 0;
-void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_texture,
-				   int x, int y, int dst_width, int dst_height, Shader* shader, int alpha, int filter) {
+static void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_texture,
+						  int x, int y, int dst_width, int dst_height, Shader* shader, int alpha, int filter) {
 	static GLuint static_VAO = 0, static_VBO = 0;
 	static GLuint last_program = 0;
-	static GLfloat last_texelSize[2] = {-1.0f, -1.0f};
 	static GLfloat texelSize[2] = {-1.0f, -1.0f};
 	static GLuint fbo = 0;
 	static GLuint last_bound_texture = 0;
@@ -3494,7 +3390,6 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 			static_VBO = 0;
 		}
 		last_program = 0;
-		last_texelSize[0] = last_texelSize[1] = -1.0f;
 		if (fbo) {
 			glDeleteFramebuffers(1, &fbo);
 			fbo = 0;
@@ -3648,11 +3543,8 @@ void runShaderPass(GLuint src_texture, GLuint shader_program, GLuint* target_tex
 		glActiveTexture(GL_TEXTURE0);
 	}
 
-	if (shader->texelSizeLocation >= 0) {
+	if (shader->texelSizeLocation >= 0)
 		glUniform2fv(shader->texelSizeLocation, 1, texelSize);
-		last_texelSize[0] = texelSize[0];
-		last_texelSize[1] = texelSize[1];
-	}
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	last_program = shader_program;
 }
@@ -3762,7 +3654,7 @@ static void prepareFrame(void) {
 	}
 }
 
-int prepareFrameThread(void* data) {
+static int prepareFrameThread(void* data) {
 	PWR_pinHelperThread();
 	while (1) {
 		prepareFrame();
@@ -3782,7 +3674,7 @@ void PLAT_GL_Swap() {
 
 	if (prepare_thread == NULL) {
 		// the first frame waits for the overlay and effect instead of going up
-		// without them (they popped in a few frames later)
+		// without them
 		prepareFrame();
 		prepare_thread = SDL_CreateThread(prepareFrameThread, "PrepareFrameThread", NULL);
 
@@ -3793,20 +3685,16 @@ void PLAT_GL_Swap() {
 	}
 
 	// Every frame: the game rect leaves the letterbox bars to whatever the buffer
-	// held (a toast, a resume screenshot), which then showed and was captured in
-	// save-state screenshots. On these tile GPUs the clear costs nothing
-	// measurable (Brick FireRed: same frame time and CPU).
+	// held (a toast, a resume screenshot). On these tile GPUs the clear costs
+	// nothing measurable.
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	if (notif.clear_frames > 0)
-		notif.clear_frames--;
 
 	if (!hwr.frame_ready && (!vid.blit || !vid.blit->src)) {
 		return;
 	}
 
-	// vid.blit is gone after the in-game menu: quitting from it captures the
-	// screen through here, and reading it crashed every Save & Quit (before the
-	// RTC write and the core's unload)
+	// vid.blit is NULL after the in-game menu, and quitting from it captures the
+	// screen through here
 	SDL_Rect dst_rect = {0, 0, device_width, device_height};
 	if (vid.blit)
 		setRectToAspectRatio(&dst_rect);
@@ -3820,7 +3708,6 @@ void PLAT_GL_Swap() {
 	static int effect_w = 0, effect_h = 0;
 	static GLuint overlay_tex = 0;
 	static int overlay_w = 0, overlay_h = 0;
-	static int overlayload = 0;
 
 	static GLuint src_texture = 0;
 	static int src_w_last = 0, src_h_last = 0;
@@ -3966,8 +3853,7 @@ void PLAT_GL_Swap() {
 		} else {
 			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vid.blit->src_w, vid.blit->src_h, GL_RGBA, GL_UNSIGNED_BYTE, vid.blit->src);
 		}
-		// a shader reset deleted the texture above: frame_tex still held the
-		// old id (0), so the first frame after every reset drew black
+		// again: a shader reset replaces the texture above
 		frame_tex = src_texture;
 	}
 	// Mid-frame GL work above may have changed the unit-0 binding.
@@ -3992,19 +3878,17 @@ void PLAT_GL_Swap() {
 		}
 
 		if (reloadShaderTextures) {
-			for (int j = i; j < nrofshaders; j++) {
-				int real_input_w = (i == 0) ? frame_w : last_w;
-				int real_input_h = (i == 0) ? frame_h : last_h;
+			int real_input_w = (i == 0) ? frame_w : last_w;
+			int real_input_h = (i == 0) ? frame_h : last_h;
 
-				shaders[i]->srcw = shaders[i]->srctype == 0 ? frame_w : shaders[i]->srctype == 2 ? dst_rect.w
+			shaders[i]->srcw = shaders[i]->srctype == 0 ? frame_w : shaders[i]->srctype == 2 ? dst_rect.w
+																							 : real_input_w;
+			shaders[i]->srch = shaders[i]->srctype == 0 ? frame_h : shaders[i]->srctype == 2 ? dst_rect.h
+																							 : real_input_h;
+			shaders[i]->texw = shaders[i]->scaletype == 0 ? frame_w : shaders[i]->scaletype == 2 ? dst_rect.w
 																								 : real_input_w;
-				shaders[i]->srch = shaders[i]->srctype == 0 ? frame_h : shaders[i]->srctype == 2 ? dst_rect.h
+			shaders[i]->texh = shaders[i]->scaletype == 0 ? frame_h : shaders[i]->scaletype == 2 ? dst_rect.h
 																								 : real_input_h;
-				shaders[i]->texw = shaders[i]->scaletype == 0 ? frame_w : shaders[i]->scaletype == 2 ? dst_rect.w
-																									 : real_input_w;
-				shaders[i]->texh = shaders[i]->scaletype == 0 ? frame_h : shaders[i]->scaletype == 2 ? dst_rect.h
-																									 : real_input_h;
-			}
 		}
 
 		static int shaderinfocount = 0;
@@ -4160,7 +4044,7 @@ unsigned char* PLAT_GL_screenCaptureClean(int* outWidth, int* outHeight) {
 }
 
 // flipping image upside down
-void PLAT_pixelFlipper(uint8_t* pixels, int width, int height) {
+static void PLAT_pixelFlipper(uint8_t* pixels, int width, int height) {
 	const int rowBytes = width * 4;
 	uint8_t* rowTop;
 	uint8_t* rowBottom;

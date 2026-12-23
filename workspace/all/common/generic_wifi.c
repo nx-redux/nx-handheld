@@ -3,7 +3,7 @@
 // File: common/generic_wifi.c
 // Generic implementations of wifi functions, to be used by platforms that don't
 // provide their own implementations.
-// Used by: tg5050
+// Used by: tg5040, tg5050
 // Library dependencies: none
 // Tool dependencies: wpa_cli, wpa_supplicant, iproute2 (ip command)
 // Script dependencies: $SYSTEM_PATH/etc/wifi/wifi_init.sh
@@ -41,7 +41,6 @@ bool PLAT_hasWifi() {
 #define wifilog(fmt, ...) \
 	LOG_note(PLAT_wifiDiagnosticsEnabled() ? LOG_INFO : LOG_DEBUG, fmt, ##__VA_ARGS__)
 
-// Helper function to run a command and capture output
 static int wifi_run_cmd(const char* cmd, char* output, size_t output_len) {
 	wifilog("Running command: %s\n", cmd);
 	int exit_code = run_cmd_capture(cmd, output, output_len);
@@ -52,9 +51,6 @@ static int wifi_run_cmd(const char* cmd, char* output, size_t output_len) {
 	return exit_code;
 }
 
-// Helper to check if wpa_supplicant is running
-
-// Helper to get IP address of wifi interface
 static bool wifi_get_ip(char* ip, size_t len) {
 	char cmd[256];
 	char output[256];
@@ -70,10 +66,7 @@ static bool wifi_get_ip(char* ip, size_t len) {
 }
 
 void PLAT_wifiInit() {
-	// We should never have to do this manually, as wifi_init.sh should be
-	// started/stopped by the platform init scripts.
-	//PLAT_wifiEnable(CFG_getWifi());
-
+	// The platform init scripts start and stop wifi_init.sh; only the log level is set here.
 	PLAT_wifiDiagnosticsEnable(CFG_getWifiDiagnostics());
 	wifilog("Wifi init\n");
 }
@@ -109,13 +102,11 @@ void PLAT_wifiEnable(bool on) {
 	if (on) {
 		wifilog("turning wifi on...\n");
 		system(SYSTEM_PATH "/etc/wifi/wifi_init.sh start > /dev/null 2>&1");
-		// Keep config in sync (after the script, so CFG_sync captures the
-		// radio state the script actually produced)
+		// after the script, so CFG_sync captures the radio state it produced
 		CFG_setWifi(on);
 	} else {
 		wifilog("turning wifi off...\n");
 		system(SYSTEM_PATH "/etc/wifi/wifi_init.sh stop > /dev/null 2>&1");
-		// Keep config in sync
 		CFG_setWifi(on);
 	}
 	wifi_enabled_checked_at = 0; // bust the PLAT_wifiEnabled cache immediately
@@ -128,13 +119,11 @@ int PLAT_wifiScan(struct WIFI_network* networks, int max) {
 	}
 
 	wifilog("PLAT_wifiScan: Starting WiFi scan...\n");
-	// Trigger a scan
 	system(WPA_CLI_CMD " scan 2>/dev/null");
 	wifilog("PLAT_wifiScan: Waiting 2s for scan to complete...\n");
-	usleep(2000000); // Give time for scan to complete
+	usleep(2000000);
 
 	wifilog("PLAT_wifiScan: Retrieving scan results...\n");
-	// Get scan results
 	char results[16384];
 	char cmd[128];
 	snprintf(cmd, sizeof(cmd), "%s scan_results 2>/dev/null", WPA_CLI_CMD);
@@ -151,7 +140,6 @@ int PLAT_wifiScan(struct WIFI_network* networks, int max) {
 
 	const char* current = results;
 
-	// Skip header line
 	const char* next = strchr(current, '\n');
 	if (!next) {
 		LOG_warn("PLAT_wifiScan: no scan results lines found.\n");
@@ -176,7 +164,6 @@ int PLAT_wifiScan(struct WIFI_network* networks, int max) {
 		char features[WIFI_SCAN_FEATURES_SIZE];
 		struct WIFI_network* network = &networks[count];
 
-		// Initialize fields
 		network->bssid[0] = '\0';
 		network->ssid[0] = '\0';
 		network->freq = -1;
@@ -194,9 +181,9 @@ int PLAT_wifiScan(struct WIFI_network* networks, int max) {
 
 		// Trim only a trailing CR (defensive against CRLF output). Do NOT
 		// trim spaces/tabs: 802.11 SSIDs are byte strings where trailing
-		// whitespace is significant — trimming it here made the connect
-		// path save a profile that can never match the AP's real SSID, so
-		// the supplicant scans forever ("cannot connect" with no error).
+		// whitespace is significant. A trimmed one would save a profile that
+		// can never match the AP's real SSID, and the supplicant would scan
+		// forever ("cannot connect" with no error).
 		size_t ssid_len = strlen(network->ssid);
 		while (ssid_len > 0 && network->ssid[ssid_len - 1] == '\r') {
 			network->ssid[ssid_len - 1] = '\0';
@@ -257,7 +244,6 @@ int PLAT_wifiConnection(struct WIFI_connection* connection_info) {
 	}
 
 	wifilog("PLAT_wifiConnection: Retrieving connection details...\n");
-	// Get status from wpa_cli
 	char status[2048];
 	char cmd[128];
 	snprintf(cmd, sizeof(cmd), "%s status 2>/dev/null", WPA_CLI_CMD);
@@ -266,7 +252,6 @@ int PLAT_wifiConnection(struct WIFI_connection* connection_info) {
 		return -1;
 	}
 
-	// Parse wpa_state
 	char* state_line = strstr(status, "wpa_state=");
 	if (!state_line || strstr(state_line, "COMPLETED") == NULL) {
 		connection_reset(connection_info);
@@ -280,7 +265,6 @@ int PLAT_wifiConnection(struct WIFI_connection* connection_info) {
 	connection_reset(&info);
 	info.valid = true;
 
-	// Parse SSID
 	wifilog("PLAT_wifiConnection: Parsing connection info...\n");
 	char* ssid_line = strstr(status, "\nssid=");
 	if (ssid_line) {
@@ -295,7 +279,6 @@ int PLAT_wifiConnection(struct WIFI_connection* connection_info) {
 		info.ssid[0] = '\0';
 	}
 
-	// Parse frequency
 	char* freq_line = strstr(status, "\nfreq=");
 	if (freq_line) {
 		info.freq = atoi(freq_line + 6);
@@ -303,10 +286,8 @@ int PLAT_wifiConnection(struct WIFI_connection* connection_info) {
 		info.freq = -1;
 	}
 
-	// Get IP address
 	wifi_get_ip(info.ip, sizeof(info.ip));
 
-	// Get signal strength from iw
 	wifilog("PLAT_wifiConnection: Retrieving signal strength...\n");
 	snprintf(cmd, sizeof(cmd), "iw dev %s link 2>/dev/null", WIFI_INTERFACE);
 	char link_info[1024];
@@ -417,7 +398,6 @@ static bool wifi_check_temp_disabled(int id, const char* ssid, const char* flags
 	return false;
 }
 
-// Helper to find network ID by SSID
 static int wifi_find_network_id(const char* ssid) {
 	wifilog("wifi_find_network_id: Looking for network '%s'...\n", ssid);
 	WifiFindCtx find = {ssid, -1};
@@ -587,14 +567,12 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 	if (pass)
 		WifiEscape_wpa(escaped_pass, pass, sizeof(escaped_pass));
 
-	// Check if network already exists
 	int network_id = wifi_find_network_id(ssid);
 	bool added = false; // profile created by this attempt; rolled back on failure
 	char cmd[1024];
 	char output[128];
 
 	if (network_id < 0) {
-		// Add new network
 		snprintf(cmd, sizeof(cmd), "%s add_network 2>/dev/null", WPA_CLI_CMD);
 		if (wifi_run_cmd(cmd, output, sizeof(output)) != 0) {
 			LOG_error("PLAT_wifiConnectPass: failed to add network\n");
@@ -620,7 +598,6 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 			system(cmd);
 		}
 	} else if (pass && pass[0] != '\0') {
-		// Update password for existing network
 		wifilog("Updating password for existing network...\n");
 		snprintf(cmd, sizeof(cmd), "%s set_network %d psk '\"%s\"' 2>/dev/null", WPA_CLI_CMD, network_id, escaped_pass);
 		system(cmd);
@@ -660,12 +637,11 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 		// to any known network if the current connection drops (e.g. during
 		// pak transitions). select_network disables all other networks, which
 		// prevents auto-reconnection. Done BEFORE save_config: saving first
-		// persisted disabled=1 for every other network, so after a reboot
-		// only the last-joined one could ever auto-connect.
+		// would persist disabled=1 for every other network, so after a reboot
+		// only the last-joined one could auto-connect.
 		wifilog("Re-enabling all saved networks for auto-reconnect...\n");
 		system(WPA_CLI_CMD " enable_network all 2>/dev/null");
 
-		// Save configuration
 		wifilog("Saving network configuration...\n");
 		system(WPA_CLI_CMD " save_config 2>/dev/null");
 
@@ -732,7 +708,6 @@ bool PLAT_wifiDiagnosticsEnabled() {
 
 void PLAT_wifiDiagnosticsEnable(bool on) {
 	CFG_setWifiDiagnostics(on);
-	// set wpa_cli log level
 	if (on) {
 		system(WPA_CLI_CMD " log_level DEBUG 2>/dev/null");
 	} else {

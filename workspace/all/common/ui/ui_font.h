@@ -10,7 +10,7 @@
 // size/weight pairs); a system-font reload (font change) closes them all and they reopen at the new font. UI thread only: the cache (and the Arabic fallback resolver
 // it installs into GFX) has no locking, so worker threads must not call any UIFont_* / UI_textRole function.
 
-// Cached system font at NX_SP(sp) px; bold is a synthetic TTF_STYLE_BOLD on its own instance. Owned by
+// Cached system font at NX_SP(sp) px; bold draws the same regular face (the UI font ships one weight). Owned by
 // the cache: never close it. Valid until a later UIFont_get (which may evict it when 64 are open) or
 // UIFont_quit: use it before the next UIFont_get. Closing a font
 // also drops its GFX_getCachedText surfaces. NULL when the font can't be opened.
@@ -25,7 +25,7 @@ void UIFont_quit(void);
 // be opened.
 TTF_Font* UIFont_regular(int px, TTF_Font* fallback);
 
-// Text roles (LIST-LAYOUT §10.6): four steps around the list label, font.large (16 logical, SCALE1 px), so
+// Text roles: four steps around the list label, font.large (16 logical, SCALE1 px), so
 // they follow the UI scale. headline 1.15 x (detail/progress headline, achievement name, empty-page title),
 // label 1.0 x (list rows, loading text), secondary 0.8 x (a row's secondary span, detail lines, achievement
 // description and info, rich row title), caption 0.64 x (notes without a headline, rich row second line).
@@ -42,8 +42,8 @@ typedef enum {
 float UI_textRoleLogical(UITextRole role);
 // Size in px at the current scale (SCALE1, rounded).
 int UI_textRolePx(UITextRole role);
-// The system font for a role (cached like UIFont_get: use it before the next UIFont_get call). bold is the
-// synthetic bold style (the achievement name, a progress page's status line).
+// The system font for a role (cached like UIFont_get: use it before the next UIFont_get call). bold: as
+// UIFont_get's.
 TTF_Font* UI_textRole(UITextRole role, bool bold);
 
 #endif // UI_FONT_H

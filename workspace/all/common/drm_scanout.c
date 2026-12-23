@@ -67,13 +67,13 @@ int drm_scanout_read(drm_scanout_info* info, uint8_t* buf, size_t buf_size) {
 		const char* fmt = NULL;
 		switch (fb.pixel_format) {
 		case 0x34325258: // XR24 XRGB8888: B G R X in memory
-		case 0x34325241:
+		case 0x34325241: // AR24 ARGB8888
 			fmt = "bgr0";
-			break;		 // AR24 ARGB8888
+			break;
 		case 0x34325842: // XB24 XBGR8888: R G B X in memory
-		case 0x34324241:
+		case 0x34324241: // AB24 ABGR8888
 			fmt = "rgb0";
-			break; // AB24 ABGR8888
+			break;
 		default:
 			continue;
 		}

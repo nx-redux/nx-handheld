@@ -16,14 +16,6 @@ enum {
 // Screen surface (owned by nextui.c)
 extern SDL_Surface* screen;
 
-// Shared surfaces (owned by imgloader.c)
-extern SDL_Surface* folderbgbmp;
-extern SDL_Surface* thumbbmp;
-
-// Synchronization primitives (owned by imgloader.c)
-extern SDL_mutex* bgMutex;	  // protects: folderbgbmp
-extern SDL_mutex* thumbMutex; // protects: thumbbmp
-
 // Atomic state accessors
 void setNeedDraw(int v);
 int getNeedDraw(void);
@@ -55,7 +47,8 @@ void thumbCacheInvalidate(const char* path);
 void thumbCacheForgetMisses(void);
 int thumbCheckAsyncLoaded(void);
 
-// Layer render helpers shared by the main render loop (moved from nextui.c)
+// Push the black + folder background surfaces (and the game art) to the background GPU layer when the loader flagged a
+// change. Safe to call every frame.
 void updateBackgroundLayer(SDL_Surface* blackBG);
 // Re-upload the folder background (loaded or none) to LAYER_BACKGROUND on the
 // next render pass. For callers that wiped the GPU layers but stay on the same

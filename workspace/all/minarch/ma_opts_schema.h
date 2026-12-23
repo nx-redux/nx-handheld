@@ -5,9 +5,8 @@
 
 // Serializers for the pre-launch options schema cache (options.json), the
 // dialect emu_overlay_cfg.c parses. Pure functions over the core's RAW option
-// definitions — captured before OptionList_init wraps info text against the
-// device's screen geometry. Each returns a malloc'd JSON string (caller
-// frees), or NULL when there is nothing to serialize.
+// definitions. Each returns a malloc'd JSON string (caller frees), or NULL when
+// there is nothing to serialize.
 char* OptsSchema_fromV1(const struct retro_core_option_definition* defs, const char* emulator);
 char* OptsSchema_fromV2(const struct retro_core_options_v2* v2, const char* emulator);
 char* OptsSchema_fromVars(const struct retro_variable* vars, const char* emulator);

@@ -65,10 +65,7 @@ static Tween lit_tw;
 // the slide or the crossfade began while the last one ran (a held D-pad's repeats): prefetch builds for the target
 static bool slide_retargeted = false, lit_retargeted = false;
 // what the state above belongs to: a change of any snaps (no slide in, no crossfade from a stale index)
-static unsigned seen_top = 0; // the Directory serial (0 = none)
-static unsigned seen_gen = 0;
-static int seen_n = -1;
-static int seen_screen_w = 0, seen_scale = 0;
+static ViewSeen seen = {0};
 
 ///////////////////////////////////////
 // Timing
@@ -93,7 +90,10 @@ static float litAmount(int index) {
 
 #define HEADER_GAP_DP 8.0f // from the header's line to the tiles
 
-static bool grid_sprites; // this frame draws GPU sprites (defined with the tile drawing, below)
+// GPU sprite mode (the frame's tiles, the Consoles header and the edge fades drawn by the GPU over a black body,
+// RowView_beginSprites): on for every Grid frame but one under a context menu (it draws over the body on the screen,
+// under the sprites)
+static bool grid_sprites = false;
 
 // The Consoles or Collections tab in Grid: the selected item's name and/or "N games" on a line under the top bar,
 // per the tab's Layouts > PAGE TITLE (Name, Count) toggles; tiles omit their own count when the header or Count=Hide
@@ -217,7 +217,7 @@ static void drawHeader(SDL_Surface* screen, int sel) {
 static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 	float pd = pxPerDp();
 	float sw = screen->w / pd, sh = screen->h / pd;
-	// tiles twice as wide as the spec shape (wide logos 4-8:1, long names). GRID_MENU_TABS_COLS (the 4:3 panels): two
+	// tiles twice as wide as a game tile (wide logos 4-8:1, long names). GRID_MENU_TABS_COLS (the 4:3 panels): two
 	// across at one tile size; the other panels keep the shape at GRID_ROOT_SHRINK (its logos and names with it)
 	int panel_cols = (int)TextPx_for(GRID_MENU_TABS_COLS, UIScale_deviceIndex(UI_DEVICE_NAME));
 	float size = !panel_cols ? GRID_ROOT_SHRINK : 1.0f;
@@ -230,21 +230,6 @@ static void computeLayout(SDL_Surface* screen, int n, GridLayout* g) {
 
 ///////////////////////////////////////
 // Tiles (their kinds: rowview.c's per-list cache, RowView_syncKinds / RowView_kindFor)
-
-// "N games" for the main menu's Consoles or Collections tile i ("" while unknown, and on other kinds). A collection's
-// count is requested when it isn't known (latest request wins: call it for the selection last). Only these two tabs'
-// Grid draws tiles (a game list's and the Tools tab's are Home's Grid code's).
-static void tileCount(int i, char* out, size_t size) {
-	out[0] = '\0';
-	if (i < 0 || i >= top->entries->count)
-		return;
-	Entry* e = top->entries->items[i];
-	TileKind k = RowView_kindFor(i, e);
-	if (k == TILE_LOGO)
-		GameInfo_gamesLabel(Content_consoleGameCount(e), out, size);
-	else if (k == TILE_COLLECTION)
-		GameInfo_gamesLabel(CollCount_get(e->path), out, size);
-}
 
 // A console or collection tile's count for its plain look (NULL for other kinds). *asked is set when a collection
 // queued a count, so the caller can re-ask for the selection last (CollCount's queue keeps the latest request).
@@ -264,6 +249,14 @@ static const char* plainCount(int i, char* out, size_t size, bool* asked) {
 		*asked = true;
 	GameInfo_gamesLabel(n, out, size);
 	return out;
+}
+
+// Tile i's count, "" for other kinds. A collection's is requested when it isn't known (latest request wins: call it for
+// the selection last).
+static void tileCount(int i, char* out, size_t size) {
+	bool asked;
+	out[0] = '\0';
+	plainCount(i, out, size, &asked);
 }
 
 ///////////////////////////////////////
@@ -293,11 +286,6 @@ static struct {
 	GridLayout g;
 	int n, sel;
 } pf;
-
-// GPU sprite mode (the frame's tiles, the Consoles header and the edge fades drawn by the GPU over a black body,
-// RowView_beginSprites): on for every Grid frame but one under a context menu (it draws over the body on the screen,
-// under the sprites)
-static bool grid_sprites = false;
 
 // The room around a tile for its selection ring (TILE_RING_DP) and an anti-aliased edge's px.
 static int ringRoom(void) {
@@ -561,19 +549,10 @@ bool GridView_active(void) {
 
 // A list, tab, screen size or scale change: start over with the grid snapped to the selection.
 static bool syncList(SDL_Surface* screen, int n, int lastScreen) {
-	// the kinds are shared with the Carousel and Backdrop, which may have keyed them to another list since: re-key them
-	// on every frame (a no-op while they're this list's), not only when the Grid's own key changes
+	// the kinds are shared with the Carousel and Backdrop, which may have keyed them to another list: re-key them on
+	// every frame (a no-op while they're this list's), not only when the Grid's own key changes
 	RowView_syncKinds(n);
-	bool changed = top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n ||
-				   screen->w != seen_screen_w || View_scaleKey() != seen_scale || lastScreen != SCREEN_GAMELIST;
-	if (!changed)
-		return false;
-	seen_top = top->serial;
-	seen_gen = MenuTabs_generation();
-	seen_n = n;
-	seen_screen_w = screen->w;
-	seen_scale = View_scaleKey();
-	return true;
+	return ViewSeen_sync(&seen, n, screen->w, View_scaleKey(), 0, lastScreen != SCREEN_GAMELIST);
 }
 
 void GridView_render(SDL_Surface* screen, int lastScreen) {
@@ -809,9 +788,8 @@ bool GridView_prefetchStep(Uint32 deadline) {
 		return false;
 	// the grid the layout was worked out for is gone (a new list, tab, size or scale not drawn yet, or a moved
 	// selection): nothing until the next render re-arms it
-	if (!GridView_active() || !top || !screen || top->serial != seen_top || MenuTabs_generation() != seen_gen ||
-		top->entries->count != pf.n || screen->w != seen_screen_w || View_scaleKey() != seen_scale ||
-		View_selectedIndex(pf.n) != pf.sel) {
+	if (!GridView_active() || !top || !screen || !ViewSeen_same(&seen, pf.n, screen->w, View_scaleKey(), 0) ||
+		top->entries->count != pf.n || View_selectedIndex(pf.n) != pf.sel) {
 		pf.armed = false;
 		return false;
 	}

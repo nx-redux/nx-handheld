@@ -28,7 +28,7 @@ static inline void blendPx(SDL_Surface* s, int x, int y, Uint8 r, Uint8 g, Uint8
 	Uint32 d = *p;
 	Uint32 col = ((Uint32)r << 16) | ((Uint32)g << 8) | b;
 	if ((d >> 24) == 0) { // over clear: the colour at a, premultiplied as SDL's blend leaves it (the screen is
-		// composited premultiplied: a straight colour here showed full white at any a, e.g. the ring at 40%)
+		// composited premultiplied: a straight colour here would show full strength at any a)
 		Uint32 a8 = (Uint32)(a * 255.0f + 0.5f);
 		Uint32 rb = (col & 0x00FF00FFu) * a8 + 0x00800080u;
 		rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;

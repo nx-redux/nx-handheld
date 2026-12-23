@@ -36,7 +36,7 @@ static int file_is(const char* folder, const char* want) {
 	return got == out && strcmp(got, expect) == 0;
 }
 
-// The user's <folder>/.media/logo.png first (#220), else the bundled logo, else none
+// The user's <folder>/.media/logo.png first, else the bundled logo, else none
 static void file_for(void) {
 	snprintf(tmp, sizeof(tmp), "/tmp/nx_test_menulogo.XXXXXX");
 	assert(mkdtemp(tmp));

@@ -26,7 +26,7 @@ static int64_t file_size(FILE* f) {
 
 // ---- MP4 family: walk the top-level boxes to moov (often after mdat), then moov's own
 // children to mvhd. Two fixed levels, no recursion: a nested moov is skipped like any
-// other box (a crafted file of nested moov headers once overflowed the stack).
+// other box (a crafted file of nested moov headers must not overflow the stack).
 static double mp4_mvhd(FILE* f, int64_t end) {
 	int64_t pos = 0, level_end = end;
 	int in_moov = 0;

@@ -429,7 +429,7 @@ static void render_notification_stack(void) {
 }
 
 void Notification_renderToLayer(int layer) {
-	(void)layer; // unused now, kept for API compatibility
+	(void)layer;
 
 	if (!initialized) {
 		PLAT_clearNotificationSurface();

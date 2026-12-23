@@ -304,8 +304,7 @@ int SR_keepInView(const int* row_y, const int* row_h, const bool* section, int c
 // Help card
 // ============================================
 
-int SR_helpWidth(int screen_w, int row_x, int row_w, int min_w, int max_w, int margin) {
-	(void)row_x;
+int SR_helpWidth(int screen_w, int row_w, int min_w, int max_w, int margin) {
 	int w = row_w;
 	if (w > max_w)
 		w = max_w;
@@ -322,9 +321,7 @@ int SR_helpRoom(int screen_h, int row_y, int row_h, int gap, int margin) {
 	return room > 0 ? room : 0;
 }
 
-SRHelpPlace SR_helpPlace(int screen_w, int screen_h, int row_x, int row_y, int row_w, int row_h, int note_w,
-						 int note_h, int gap, int margin) {
-	(void)row_w;
+SRHelpPlace SR_helpPlace(int screen_w, int screen_h, int row_x, int row_y, int row_h, int note_w, int note_h, int gap, int margin) {
 	SRHelpPlace p;
 	int below = SR_helpRoom(screen_h, row_y, row_h, gap, margin);
 	int above = SR_helpRoom(screen_h, screen_h - row_y - row_h, row_h, gap, margin);

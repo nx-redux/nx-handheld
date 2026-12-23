@@ -54,7 +54,7 @@ int xtras_entry_cmp(const void* a, const void* b) {
 	return c ? c : strcasecmp(ea->name, eb->name);
 }
 
-// Catalog progress-hint convention (Task 11): a line of the form "@NN status
+// Catalog progress-hint convention: a line of the form "@NN status
 // text" - NN a bare decimal (no sign), then a space, then non-empty free
 // text - sets the progress bar to NN% (clamped to 100, in case a script
 // ever sends more) and shows "status text" as the big centered status line.
@@ -65,7 +65,7 @@ int xtras_entry_cmp(const void* a, const void* b) {
 // etc.) stay byte-for-byte intact for anything that greps them - see
 // install.sh's header for the full contract text.
 //
-// Hardening (round-1 review): a line is only ever treated as hint SYNTAX -
+// A line is only ever treated as hint SYNTAX -
 // and so never shown to the user verbatim - once it's unambiguously
 // digit-leading (line[1] is a decimal digit; this also rejects a '-' right
 // after '@', so a negative number is never mistaken for a hint - it just

@@ -51,8 +51,6 @@ bump() {
 	bump
 
 	tell TG5040
-	show ./workspace/tg5040/other/evtest
-	show ./workspace/tg5040/other/jstest
 	show ./workspace/tg5040/other/unzip60
 	cores tg5040
 

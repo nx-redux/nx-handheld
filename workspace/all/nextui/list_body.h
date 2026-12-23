@@ -31,7 +31,7 @@ int ListBody_scroll(int count, int pitch, int sel, int viewport, int current, in
 // The List's scroll at render: from *scroll while *start is still the window it implies (*start == ceil(*scroll /
 // pitch)), else from *start * pitch (a step, page, jump or reload moved the window); ListBody_scroll with
 // LISTBODY_MARGIN and clear b->fade. The window written back is the whole rows fully in view: *end = min(count,
-// ceil(scroll / pitch) + b->rows), *start = max(0, *end - b->rows), so start <= sel < end. count <= 0: all 0.
+// min(ceil(scroll / pitch), sel) + b->rows), *start = max(0, *end - b->rows), so start <= sel < end. count <= 0: all 0.
 void ListBody_follow(const ListBody* b, int count, int sel, int* scroll, int* start, int* end);
 // The rows a scroll shows, partly shown included: [*first, *end).
 void ListBody_shown(const ListBody* b, int count, int scroll, int* first, int* end);

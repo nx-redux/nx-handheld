@@ -35,7 +35,7 @@ void* chd_open_track_iterator(const char* path, uint32_t track, const void* iter
  * Read a sector from an open CHD track.
  * 
  * @param track_handle Handle returned by chd_open_track
- * @param sector Sector number relative to track start
+ * @param sector Absolute disc LBA (chd_first_track_sector() + offset)
  * @param buffer Buffer to read data into
  * @param requested_bytes Number of bytes to read
  * @return Number of bytes actually read
@@ -53,7 +53,8 @@ void chd_close_track(void* track_handle);
  * Get the first sector number of a track.
  *
  * @param track_handle Handle returned by chd_open_track
- * @return First sector number (always 0 since we handle offset internally)
+ * @return Absolute disc LBA of the track (0 for track 1 of a CD, 45000 for a
+ *         GD-ROM's first high-density track)
  */
 uint32_t chd_first_track_sector(void* track_handle);
 

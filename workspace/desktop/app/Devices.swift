@@ -8,7 +8,7 @@ struct DeviceProfile: Identifiable, Hashable, Sendable {
     let name: String
     /// "tg5040" | "tg5050": which nextui binary (binDir/<platform>/nextui).
     let platform: String
-    /// The DEVICE env for nextui; nil = not set (Smart Pro S).
+    /// The DEVICE env for nextui; nil = not set (nextui reads it on tg5040 only).
     let deviceEnv: String?
     let width: Int
     let height: Int
@@ -31,7 +31,7 @@ struct DeviceProfile: Identifiable, Hashable, Sendable {
 /// One physical button of a device, as the controller panel shows it.
 struct PanelButton: Identifiable, Hashable, Sendable {
     /// keymap.json token, upper case: UP DOWN LEFT RIGHT A B X Y L1 R1 L2 R2 SELECT START
-    /// MENU L3 R3 L4 R4 HOME PLUS MINUS POWER. Task 8 lays the panel out by this.
+    /// MENU L3 R3 L4 R4 HOME PLUS MINUS POWER.
     let button: String
     /// Panel text: the device's name for the button ("A", "Select", "FN1", "Home", ...).
     let label: String

@@ -10,7 +10,7 @@
 # The shipped core is kept as <core>.keep and the new one stays installed for a netplay session by hand;
 # --restore puts the shipped core back. The auto state is restored from its backup before every run.
 set -euo pipefail
-SERIAL=5c000c8997414781d1d
+SERIAL=""
 ROM="Super Mario 64.z64"
 RESTORE=0
 NEW=""
@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
 		*) NEW="$1"; shift ;;
 	esac
 done
-A() { adb -s "$SERIAL" "$@"; }
+A() { adb ${SERIAL:+-s "$SERIAL"} "$@"; } # no --serial: adb's own $ANDROID_SERIAL
 SD=/mnt/SDCARD
 PAK="$SD/.system/paks/Emus/N64.pak"
 CORE="$PAK/mupen64plus_next_libretro.so"

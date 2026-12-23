@@ -76,12 +76,11 @@ void SRAM_read(void) {
 
 	// Always read through rzipstream, regardless of the save-format setting: it
 	// detects the #RZIPv# magic and falls back to a raw read when absent, so it
-	// handles both compressed and uncompressed .srm files. Choosing the reader
-	// from the *setting* corrupted compressed saves read under an uncompressed
-	// setting (both formats share the same .srm filename) — and SRAM_write()
-	// then destroyed the original by rewriting it raw. The write side stays
-	// setting-driven on purpose: the first save after a format switch converts
-	// the file losslessly.
+	// handles both compressed and uncompressed .srm files. Both share the same
+	// filename, so a reader picked from the *setting* would load a compressed
+	// save as raw data, and SRAM_write() would then destroy the original. The
+	// write side is setting-driven on purpose: the first save after a format
+	// switch converts the file losslessly.
 	rzipstream_t* sram_file = rzipstream_open(filename, RETRO_VFS_FILE_ACCESS_READ);
 	if (!sram_file)
 		return;
@@ -161,7 +160,7 @@ int State_getSlotPath(int slot, char* filename) {
 	return SavePaths_state(filename, MAX_PATH, core.states_dir, game.alt_name, CFG_getStateFormat(), slot);
 }
 // filename must be a MAX_PATH-sized buffer
-void State_getPath(char* filename) {
+static void State_getPath(char* filename) {
 	State_getSlotPath(state_slot, filename);
 }
 
@@ -170,7 +169,7 @@ static int64_t State_readRz(void* stream, void* buf, size_t len) {
 }
 
 // The whole state first; a core that wants exactly its serialize_size (and refuses a longer
-// state before touching anything) then gets the state cut to it, as before.
+// state before touching anything) then gets the state cut to it.
 static bool State_unserialize(void* state, size_t data_size, size_t state_size) {
 	if (core.unserialize(state, data_size))
 		return true;
@@ -204,8 +203,6 @@ int State_read(void) { // from picoarch
 
 	uint8_t rastate_header[RASTATE_HEADER_SIZE] = {0};
 
-	// declared (and initialized) before the first goto so the error paths
-	// never see an indeterminate handle
 	rzipstream_t* state_rzfile = NULL;
 
 	void* state = NULL;
@@ -213,7 +210,7 @@ int State_read(void) { // from picoarch
 
 	state_rzfile = rzipstream_open(filename, RETRO_VFS_FILE_ACCESS_READ);
 	if (!state_rzfile) {
-		if (state_slot != RESUME_SLOT_DEFAULT) { // default state in MiniUI, may not exist
+		if (state_slot != RESUME_SLOT_DEFAULT) { // the default state may not exist
 			LOG_error("Error opening state file: %s (%s)\n", filename, strerror(errno));
 		}
 		goto error;
@@ -494,10 +491,7 @@ void State_resume(void) {
 		return;
 	}
 	char filename[MAX_PATH];
-	int last_state_slot = state_slot;
-	state_slot = slot;
-	State_getPath(filename);
-	state_slot = last_state_slot;
+	State_getSlotPath(slot, filename);
 	if (!exists(filename)) {
 		State_dropRefused();
 		return;

@@ -1,9 +1,4 @@
-/*
- * settings_led.c - LED Control integration for NxRedux Settings
- *
- * Provides per-zone LED effect, color, speed, and brightness settings
- * within the settings framework, replacing the standalone ledcontrol app.
- */
+// The LED Control page: effect, color, speed and brightness per LED zone.
 
 #include "settings_led.h"
 
@@ -21,19 +16,8 @@
 SettingsPage* led_page_create(void) {
 	return NULL;
 }
-void led_page_destroy(SettingsPage* page) {
-	(void)page;
-}
 
 #else /* MAX_LIGHTS > 0 */
-
-// ============================================
-// Color arrays (from settings.c)
-// ============================================
-
-#define COLOR_COUNT 110
-extern const int color_values[COLOR_COUNT];
-extern const char* color_labels[COLOR_COUNT];
 
 // ============================================
 // Effect name arrays
@@ -89,18 +73,15 @@ static void led_init_labels(void) {
 		return;
 	led_labels_initialized = 1;
 
-	/* Effect values: 1-based */
 	for (int i = 0; i < LED_EFFECT_MAX; i++)
 		effect_values[i] = i + 1;
 
-	/* Speed labels: 0, 100, 200, ..., 4900 */
 	for (int i = 0; i < SPEED_LABEL_COUNT; i++) {
 		speed_values[i] = i * 100;
 		snprintf(speed_label_buf[i], sizeof(speed_label_buf[i]), "%d", i * 100);
 		speed_labels[i] = speed_label_buf[i];
 	}
 
-	/* Brightness labels: 0, 5, 10, ..., 100 */
 	for (int i = 0; i < LED_BRIGHTNESS_LABEL_COUNT; i++) {
 		led_brightness_values[i] = i * 5;
 		snprintf(led_brightness_label_buf[i], sizeof(led_brightness_label_buf[i]), "%d", i * 5);
@@ -109,7 +90,7 @@ static void led_init_labels(void) {
 }
 
 // ============================================
-// Save settings (identical format to ledcontrol)
+// Save settings
 // ============================================
 
 static void led_save_settings(void) {
@@ -262,10 +243,7 @@ LED_ZONE_CALLBACKS(2)
 LED_ZONE_CALLBACKS(3)
 // Zone 4 (the Brick Pro's "rear" = L&R-triggers zone) exists only on 5-zone devices.
 // MAX_LIGHTS is 5 on tg5040 but 4 on tg5050, so the zone-4 callbacks and their table
-// slots are guarded to avoid an out-of-bounds lightsDefault[4] on tg5050 — where this
-// code compiles away entirely. This is the fix for the Brick Pro crash: there
-// led_num_lights==5, so the zone loop indexed zone_*[4] in 4-entry tables (reading a
-// garbage function pointer) as soon as the L&R-triggers zone was opened or edited.
+// slots are guarded to avoid an out-of-bounds lightsDefault[4] on tg5050.
 #if MAX_LIGHTS > 4
 LED_ZONE_CALLBACKS(4)
 #define LED_Z4(fn) , fn
@@ -296,8 +274,7 @@ static SettingsPage zone_pages[MAX_LIGHTS];
 
 /* Persistent storage for each zone page's composed title. SettingsPage.title is
    a const char* dereferenced by UI_renderMenuBar every frame, so the string must
-   outlive led_page_create() — a per-zone static buffer, like the rest of this
-   file's static allocation, keeps led_page_destroy() a no-op. */
+   outlive led_page_create(). */
 static char zone_title_bufs[MAX_LIGHTS][128];
 
 static void led_build_zone_page(int zone_idx, const char* title) {
@@ -334,9 +311,6 @@ static void led_build_zone_page(int zone_idx, const char* title) {
 	zone_pages[zone_idx].title = title;
 	zone_pages[zone_idx].items = zone_items[zone_idx];
 	zone_pages[zone_idx].item_count = idx;
-	zone_pages[zone_idx].selected = 0;
-	zone_pages[zone_idx].scroll = 0;
-	zone_pages[zone_idx].is_list = 0;
 	zone_pages[zone_idx].dynamic_start = -1;
 	zone_pages[zone_idx].max_items = idx;
 }
@@ -349,7 +323,6 @@ static void led_build_zone_page(int zone_idx, const char* title) {
 static SettingItem led_root_items[MAX_LED_ROOT_ITEMS];
 static SettingsPage led_root_page;
 
-/* Zone title strings (static storage for page titles) */
 static const char* brick_zone_titles[] = {"F1 key", "F2 key", "Top bar", "L&R triggers"};
 static const char* brickpro_zone_titles[] = {"F1 key", "F2 key", "Top bar", "Joysticks", "L&R triggers"};
 static const char* default_zone_titles[] = {"Joystick L", "Joystick R", "Logo"};
@@ -367,21 +340,18 @@ SettingsPage* led_page_create(void) {
 							   : led_is_brick  ? brick_zone_titles
 											   : default_zone_titles;
 
-	/* Build per-zone pages */
 	for (int z = 0; z < led_num_lights; z++) {
 		snprintf(zone_title_bufs[z], sizeof(zone_title_bufs[z]),
 				 "LED Control | %s", zone_titles[z]);
 		led_build_zone_page(z, zone_title_bufs[z]);
 	}
 
-	/* Sync all zone items */
 	for (int z = 0; z < led_num_lights; z++) {
 		for (int i = 0; i < zone_pages[z].item_count; i++) {
 			settings_item_sync(&zone_pages[z].items[i]);
 		}
 	}
 
-	/* Build root list page */
 	int idx = 0;
 	for (int z = 0; z < led_num_lights; z++) {
 		led_root_items[idx++] = (SettingItem)ITEM_SUBMENU_INIT(
@@ -392,18 +362,11 @@ SettingsPage* led_page_create(void) {
 	led_root_page.title = "Settings | LED Control";
 	led_root_page.items = led_root_items;
 	led_root_page.item_count = idx;
-	led_root_page.selected = 0;
-	led_root_page.scroll = 0;
 	led_root_page.is_list = 1;
 	led_root_page.dynamic_start = -1;
 	led_root_page.max_items = idx;
 
 	return &led_root_page;
-}
-
-void led_page_destroy(SettingsPage* page) {
-	(void)page;
-	/* Static allocation, nothing to free */
 }
 
 #endif /* MAX_LIGHTS == 0 */

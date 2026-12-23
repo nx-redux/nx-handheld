@@ -1,4 +1,4 @@
-// Desktop (macOS) build only: force-included (clang -include) into every nextui and
+// Desktop (macOS) build only: force-included (clang -include) into every nextui, tool and
 // common translation unit, ahead of any other header. Not used for the files in
 // workspace/desktop/platform/, which implement the functions declared here.
 //

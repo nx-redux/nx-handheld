@@ -47,7 +47,6 @@ static bool json_get_bool(const cJSON* obj, const char* key, bool fallback) {
 	return fallback;
 }
 
-// Strip leading/trailing whitespace in-place, return pointer into same buffer.
 // Case-insensitive string comparison for bool parsing.
 static bool str_eq_nocase(const char* a, const char* b) {
 	if (!a || !b)
@@ -691,7 +690,6 @@ int emu_ovl_cfg_write_ini(EmuOvlConfig* cfg, const char* ini_path) {
 	bool out_ends_with_nl = true;
 
 	while (cursor && *cursor) {
-		// Find end of current line
 		char* eol = strchr(cursor, '\n');
 		size_t line_len;
 		if (eol) {
@@ -705,7 +703,6 @@ int emu_ovl_cfg_write_ini(EmuOvlConfig* cfg, const char* ini_path) {
 		// overrides this to true, since write_item_value always ends in '\n'.
 		out_ends_with_nl = (eol != NULL);
 
-		// Make a mutable copy of this line for inspection
 		char line_buf[1024];
 		size_t copy_len = line_len;
 		if (copy_len >= sizeof(line_buf))
@@ -820,17 +817,11 @@ int emu_ovl_cfg_write_ini(EmuOvlConfig* cfg, const char* ini_path) {
 		}
 	}
 
-	// Any dirty items whose [section] header never appeared in the file at
-	// all (empty file, or a section the file simply doesn't have yet — e.g.
-	// one a seeded file lacks)
-	// are still unwritten at this point. Append them grouped under freshly
-	// written headers so they aren't silently dropped.
+	// Items whose [section] header the file doesn't have: append them grouped
+	// under new headers.
 	for (int d = 0; d < dirty_count; d++) {
 		if (dirty[d].written)
 			continue;
-		// Same newline guard as above: this can be the first append of all
-		// (e.g. the section-present-but-final-line-unterminated case above
-		// never ran) so it must be checked independently here too.
 		if (!out_ends_with_nl) {
 			fputc('\n', out);
 			out_ends_with_nl = true;

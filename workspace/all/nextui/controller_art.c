@@ -97,7 +97,7 @@ SDL_Surface* ControllerArt_carousel(const char* id, int box_w, int box_h) {
 	return slot->surface;
 }
 
-// The cached List pad of id for this screen size (*hit false: not cached; a cached NULL is a remembered failed load)
+// The cached List pad of id for this screen size (NULL: not cached; a slot without a surface is a remembered failed load)
 static PadSlot* listFind(const char* id, int screen_w, int screen_h) {
 	PadSlot* s = findSlot(list_slots, LIST_SLOTS, id, screen_w, screen_h);
 	if (s)

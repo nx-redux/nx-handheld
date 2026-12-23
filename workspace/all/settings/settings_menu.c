@@ -11,6 +11,7 @@
 #include "ui_menubar.h"
 #include "ui_list.h"
 #include "ui_list_layout.h"
+#include "ui_keyboard.h"
 #include "ui_loadingoverlay.h"
 #include "settings_rows.h"
 
@@ -106,8 +107,6 @@ SettingsPage* settings_menu_current(void) {
 // Item Sync & Reset
 // ============================================
 
-// settings_item_sync: settings_page.c (beside settings_item_set_index / settings_item_step)
-
 void settings_page_reset_all(SettingsPage* page) {
 	for (int i = 0; i < page->item_count; i++) {
 		SettingItem* item = &page->items[i];
@@ -122,7 +121,7 @@ void settings_page_init_lock(SettingsPage* page) {
 	pthread_rwlock_init(&page->lock, NULL);
 }
 
-// NOTE: no settings_page_destroy — the wifi/bt pages that init this rwlock live
+// No settings_page_destroy: the wifi/bt pages that init this rwlock live
 // for the whole (short-lived) settings process; teardown (wifi_page_destroy /
 // bt_page_destroy) only signals the scanner threads to stop and deliberately
 // lets process exit reclaim the page, its items, and this lock. Destroying the
@@ -155,8 +154,7 @@ void settings_run_async(SDL_Surface* screen, const char* title,
 		if (PAD_justPressed(BTN_B))
 			break;
 
-		GFX_clear(screen);
-		settings_menu_render(screen, 0);
+		settings_menu_render(screen);
 		UI_renderLoadingOverlay(screen, title, "Press B to cancel");
 		GFX_flip(screen);
 	}
@@ -283,15 +281,13 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 
 	// Editing a row: LEFT/RIGHT step it (L1/R1 by 10) and apply at once; A or B ends; UP/DOWN do nothing
 	if (edit_active(page, sel)) {
-		if (!page->input_blocked) {
-			int r1 = PAD_justRepeated(BTN_R1);
-			int l1 = PAD_justRepeated(BTN_L1);
-			// stops at the first and last value (segments and stepped values don't wrap)
-			if (PAD_justRepeated(BTN_RIGHT) || r1)
-				changed |= settings_item_step_clamped(sel, r1 ? 10 : 1);
-			if (PAD_justRepeated(BTN_LEFT) || l1)
-				changed |= settings_item_step_clamped(sel, l1 ? -10 : -1);
-		}
+		int r1 = PAD_justRepeated(BTN_R1);
+		int l1 = PAD_justRepeated(BTN_L1);
+		// stops at the first and last value (segments and stepped values don't wrap)
+		if (PAD_justRepeated(BTN_RIGHT) || r1)
+			changed |= settings_item_step_clamped(sel, r1 ? 10 : 1);
+		if (PAD_justRepeated(BTN_LEFT) || l1)
+			changed |= settings_item_step_clamped(sel, l1 ? -10 : -1);
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B)) {
 			edit_end();
 			changed = 1;
@@ -321,11 +317,11 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 	}
 
 	// A value row changes only through A (LEFT/RIGHT do nothing until editing): a switch flips,
-	// segments / a stepped value start editing, a picker row opens the picker. Blocked while input_blocked.
+	// segments / a stepped value start editing, a picker row opens the picker.
 	bool a_used = false, want_pick = false;
 	if (sel && (sel->type == ITEM_CYCLE || sel->type == ITEM_COLOR)) {
 		SRPadA pa = SR_padA(sel, SettingsRows_control(menu_screen, sel));
-		if (PAD_justPressed(BTN_A) && !page->input_blocked && pa != SR_A_OWN) {
+		if (PAD_justPressed(BTN_A) && pa != SR_A_OWN) {
 			a_used = true;
 			if (pa == SR_A_FLIP) {
 				settings_item_step(sel, 1);
@@ -337,7 +333,7 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 			changed = 1;
 		}
 		// a capture row: X clears it
-		if (!page->input_blocked && sel->on_clear && PAD_justPressed(BTN_X)) {
+		if (sel->on_clear && PAD_justPressed(BTN_X)) {
 			sel->on_clear();
 			settings_item_sync(sel);
 			changed = 1;
@@ -399,14 +395,10 @@ void settings_menu_handle_input(bool* quit, bool* dirty) {
 			break;
 		}
 		case ITEM_TEXT_INPUT: {
-			extern char* UIKeyboard_open(const char* prompt);
 			char* result = UIKeyboard_open(sel_snap.name);
 			PAD_poll();
 			PAD_reset();
 			if (result) {
-				// text-input items are static; sel stays valid for the write-back
-				strncpy(sel->text_value, result, sizeof(sel->text_value) - 1);
-				sel->text_value[sizeof(sel->text_value) - 1] = '\0';
 				if (sel_snap.on_text_set)
 					sel_snap.on_text_set(result);
 				free(result);
@@ -470,15 +462,12 @@ static void render_page(SDL_Surface* screen, SettingsPage* page, bool hints) {
 		pthread_rwlock_unlock(&page->lock);
 }
 
-// ============================================
-// Main Render
-// ============================================
-
-void settings_menu_render(SDL_Surface* screen, IndicatorType show_setting) {
-	(void)show_setting;
+void settings_menu_render(SDL_Surface* screen) {
 	SettingsPage* page = settings_menu_current();
-	if (!page)
+	if (!page) {
+		GFX_clear(screen);
 		return;
+	}
 	menu_screen = screen;
 	render_page(screen, page, true);
 }

@@ -3,7 +3,7 @@ ifeq (,$(PLATFORM))
 PLATFORM=$(UNION_PLATFORM)
 endif
 ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=trimui make)
+	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
 endif
 ifeq (,$(CROSS_COMPILE))
 	$(error missing CROSS_COMPILE for this toolchain)

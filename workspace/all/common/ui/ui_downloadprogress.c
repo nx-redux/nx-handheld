@@ -26,8 +26,8 @@ static void drawCentredLine(SDL_Surface* screen, TTF_Font* f, const char* text, 
 	}
 }
 
-// A long-running tool page (LIST-LAYOUT §10.6 "Progress page"): the status line at the secondary size
-// (0.8 x the list label, bold for the semi-bold weight), the bar under it with a gap of 1.0 x the status
+// A long-running tool page: the status line at the secondary size
+// (0.8 x the list label), the bar under it with a gap of 1.0 x the status
 // size, and the detail line (the current item) at the caption size with 0.75 x the status size above it.
 // No headline-size text. The column is centred between the page title strip (+8 dp) and the hint bar.
 void UI_renderDownloadProgress(SDL_Surface* screen, const UIDownloadProgress* info) {

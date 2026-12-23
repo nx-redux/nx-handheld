@@ -32,16 +32,16 @@ read this first:
   platform (gpio227 on tg5040, the PWM motor at `/sys/class/motor/level` on
   tg5050). The two copies are identical but for that one path; keep them in sync.
 
-(`toggle_screenrecord` used to be a third override; the recorder is now
-unified — one common `set.sh` runs `screenrecorder.elf` everywhere and the
-daemon picks its capture source per platform. See `.dev/CAPTURE.md`.)
+(`toggle_screenrecord` needs no override: one common `set.sh` runs
+`screenrecorder.elf` everywhere and the daemon picks its capture source per
+platform. See `.dev/CAPTURE.md`.)
 
 Plus `stepper_fan_level/` — tg5050 is the only device with a fan, so that widget
 has no `common/` counterpart to override.
 
 Anything that genuinely differs between platforms — a whole *policy* or a single
 hardware *constant* like `toggle_rumble`'s motor path — is carried as a `device/<dev>/`
-override, since there is no longer a build-time platform token to select it
+override, since there is no build-time platform token to select it
 inside `common/` (see Paths, below).
 
 They live here rather than in a `platform/tg5050/` layer because tg5050 has

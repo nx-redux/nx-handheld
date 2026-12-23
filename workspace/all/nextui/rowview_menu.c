@@ -488,8 +488,7 @@ static SDL_Surface* itemCountSurface(const char* text) {
 		if (item_counts[i].stamp < item_counts[victim].stamp)
 			victim = i;
 	}
-	if (item_counts[victim].s)
-		GFX_freeSurfaceAndTexture(item_counts[victim].s);
+	GFX_freeSurfaceAndTexture(item_counts[victim].s);
 	snprintf(item_counts[victim].key, sizeof(item_counts[victim].key), "%s", key);
 	TTF_Font* f = UIFont_getPx(px, false);
 	SDL_Surface* t = f ? GFX_renderText(f, text, (SDL_Color){ink.r, ink.g, ink.b, 255}) : NULL;

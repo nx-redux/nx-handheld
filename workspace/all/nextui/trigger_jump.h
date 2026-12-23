@@ -41,7 +41,7 @@ static inline int TriggerJump_step(TriggerJump* s, bool l2, bool r2, unsigned lo
 	}
 	if (l2 && r2) { // the combo (or both at once): nothing until both are released
 		if (!s->held)
-			s->held = l2 ? -1 : 1;
+			s->held = -1; // either one: a spoiled hold never jumps
 		s->spoiled = true;
 		return 0;
 	}

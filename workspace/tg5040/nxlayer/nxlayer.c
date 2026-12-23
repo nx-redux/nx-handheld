@@ -8,7 +8,7 @@
  *
  * The app layer is the enabled layer showing /dev/fb0's buffer: the one SDL
  * and the GPU driver present to. Some ports draw with alpha 0 everywhere, and
- * with the firmware's pixel-alpha mode their frame comes out black (#364).
+ * with the firmware's pixel-alpha mode their frame comes out black.
  */
 #include <fcntl.h>
 #include <linux/fb.h>

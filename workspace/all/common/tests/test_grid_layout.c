@@ -209,7 +209,7 @@ static void consoles_wide(void) {
 	assert(!w.sliding && w.cols == 2 && w.rows == 2);
 }
 
-// A console without a logo draws as a collection tile (§8.4): the name from 20 sp × k, its count at Consoles' 13 sp × k
+// A console without a logo draws as a collection tile: the name from 20 sp × k, its count at Consoles' 13 sp × k
 // (floored at 10 sp) 4 dp under it, so the name's floor follows that smaller count.
 static void logoless_console(void) {
 	float kb = 117.2727f / 140, ks = 1.0f; // as counts_and_names: a 117 dp tile and a full one
@@ -266,36 +266,12 @@ static void body_centring(void) {
 	}
 }
 
-// The selected Consoles tile's "N games" stays inside the tile, clear of the 1.5 dp outline, at both scales: under a
-// logo (the logo box's tallest fit) and under a logo-less name (4 lines unless the count needs the room) (px).
-static void count_fits_tile(void) {
-	struct {
-		int tile_h, pad, word_h, gap, count_h, edge, inset_y;
-	} dev[2] = {
-		// Brick 3x: tile 129 dp = 276 px, k 0.838: pad 14 dp×k = 25, 17 sp×k = 37 px font (height 50), gap 6 dp = 13,
-		// count 10.89 sp = 28 px font (height 38), outline 1.5 dp = 3, logo inset 30 dp×k = 54
-		{276, 25, 50, 13, 38, 3, 54},
-		// SPS 2x: tile 154 dp = 220 px, k 1: pad 20, 17 sp = 29 px font (height 39), gap 9, 13 sp = 22 px (height 30),
-		// outline 2, inset 43
-		{220, 20, 39, 9, 30, 2, 43},
-	};
-	for (int i = 0; i < 2; i++) {
-		int th = dev[i].tile_h, lh = dev[i].word_h, gap = dev[i].gap, ch = dev[i].count_h, edge = dev[i].edge;
-		// the no-logo case: plain (no count) keeps 4 lines; with the count the lines drop until it fits
-		assert(GridLayout_wordMaxLines(th, dev[i].pad, lh, gap, 0, edge, 4) == 4);
-		int n = GridLayout_wordMaxLines(th, dev[i].pad, lh, gap, ch, edge, 4);
-		assert(n == 3);
-		int top = GridLayout_wordTop(th, n, lh);
-		int count_top = top + n * lh + gap;
-		assert(top >= edge && count_top + ch <= th - edge);
-		// before the cap: 4 lines put the count past the tile's edge
-		int top4 = GridLayout_wordTop(th, 4, lh);
-		assert(top4 + 4 * lh + gap + ch > th);
-		// a short name (1 line) is never capped below 1 and fits
-		assert(GridLayout_wordMaxLines(th, dev[i].pad, lh, gap, ch, edge, 1) == 1);
-	}
-	// a cramped tile still shows one line
-	assert(GridLayout_wordMaxLines(60, 10, 50, 13, 38, 3, 4) == 1);
+// A name as the whole tile (px): the lines that fit inside the pads, at most the cap, at least one.
+static void word_lines(void) {
+	assert(GridLayout_wordMaxLines(276, 25, 50, 4) == 4 && GridLayout_wordTop(276, 4, 50) == 38);
+	assert(GridLayout_wordMaxLines(276, 25, 50, 1) == 1);
+	assert(GridLayout_wordMaxLines(276, 25, 80, 4) == 2);
+	assert(GridLayout_wordMaxLines(60, 10, 50, 4) == 1); // a cramped tile still shows one line
 }
 
 // The logo and its "N games" centred as one block: equal room above the logo and below the count; no count, the logo
@@ -340,7 +316,7 @@ int main(void) {
 	consoles_wide();
 	collection_text();
 	body_centring();
-	count_fits_tile();
+	word_lines();
 	rows_placement();
 	scroll_offset();
 	moves();

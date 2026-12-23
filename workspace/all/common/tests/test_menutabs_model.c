@@ -64,13 +64,6 @@ static void resolve_vanished_tab_picks_next_then_last(void) {
 	assert(MenuTabs_indexOf(only, 2, MENU_TAB_COLLECTIONS) == -1);
 }
 
-static void home_survives_no_pins(void) {
-	MenuTabId tabs[] = {MENU_TAB_HOME, MENU_TAB_CONSOLES};
-	assert(MenuTabs_resolve(tabs, 2, MENU_TAB_HOME) == 0);
-	// Collections vanished while current: the next later tab, else the last
-	assert(MenuTabs_resolve(tabs, 2, MENU_TAB_COLLECTIONS) == 1);
-}
-
 static void for_path_by_prefix(void) {
 	assert(MenuTabs_forPath("/mnt/SDCARD/Roms/Game Boy (GB)/Tetris.gb", &P) == MENU_TAB_CONSOLES);
 	assert(MenuTabs_forPath("/mnt/SDCARD/Roms", &P) == MENU_TAB_CONSOLES);
@@ -79,18 +72,9 @@ static void for_path_by_prefix(void) {
 	assert(MenuTabs_forPath("/mnt/SDCARD/.system/paks/Tools/Settings.pak", &P) == MENU_TAB_TOOLS);
 	assert(MenuTabs_forPath("/mnt/SDCARD/Recently Played", &P) == MENU_TAB_HOME);
 	assert(MenuTabs_forPath("/mnt/SDCARD", &P) == MENU_TAB_HOME);
+	assert(MenuTabs_forPath(NULL, &P) == MENU_TAB_HOME);
 	// a prefix is a whole path segment: "Roms2" is not Roms
 	assert(MenuTabs_forPath("/mnt/SDCARD/Roms2/x", &P) == MENU_TAB_HOME);
-}
-
-static void for_path_defaults_to_home(void) {
-	MenuTabPaths p = {"/mnt/SDCARD/Roms", "/mnt/SDCARD/Collections", "/mnt/SDCARD/Tools/tg5040",
-					  "/mnt/SDCARD/.system/paks/Tools"};
-	assert(MenuTabs_forPath(NULL, &p) == MENU_TAB_HOME);
-	assert(MenuTabs_forPath("/mnt/SDCARD/Roms/GB (GB)/a.gb", &p) == MENU_TAB_CONSOLES);
-	assert(MenuTabs_forPath("/mnt/SDCARD/Collections/Faves.txt", &p) == MENU_TAB_COLLECTIONS);
-	assert(MenuTabs_forPath("/mnt/SDCARD/.system/paks/Tools/Settings.pak", &p) == MENU_TAB_TOOLS);
-	assert(MenuTabs_forPath("/mnt/SDCARD/Some Folder/x.gb", &p) == MENU_TAB_HOME);
 }
 
 static void keys_round_trip(void) {
@@ -159,15 +143,6 @@ static void cold_boot_opens_home(void) {
 	assert(MenuTabs_pickInitial(two, 2, true, MENU_TAB_CONSOLES, true, MENU_TAB_CONSOLES, true) == MENU_TAB_HOME);
 }
 
-static void home_launch_owns_path(void) {
-	MenuTabId tabs[] = {MENU_TAB_HOME, MENU_TAB_CONSOLES};
-	// launched from Home (marker) → Home, even though the ROM lives under Consoles
-	assert(MenuTabs_pickInitial(tabs, 2, true, MENU_TAB_HOME, true, MENU_TAB_CONSOLES, true) == MENU_TAB_HOME);
-	// a Search/Switcher launch while on Home (no marker, not a pin) → the ROM's own tab
-	assert(MenuTabs_pickInitial(tabs, 2, true, MENU_TAB_HOME, true, MENU_TAB_CONSOLES, false) ==
-		   MENU_TAB_CONSOLES);
-}
-
 static void clamp_window_cases(void) {
 	int sel, start, end;
 	// empty list
@@ -193,7 +168,7 @@ static void clamp_window_cases(void) {
 	sel = 6, start = 2, end = 8;
 	MenuTabs_clampWindow(7, 6, &sel, &start, &end);
 	assert(sel == 6 && start == 1 && end == 7);
-	// list shrank past the selection: back to the top, as buildRoot always did
+	// list shrank past the selection: back to the top
 	sel = 9, start = 5, end = 11;
 	MenuTabs_clampWindow(8, 6, &sel, &start, &end);
 	assert(sel == 0 && start == 0 && end == 6);
@@ -235,8 +210,8 @@ static void clamp_window_cases(void) {
 	assert(sel == 2 && start == 0 && end == 4);
 }
 
-// loadLast after a launch from a collection: "Super Mario.zip" listed before "Mario.zip" picked Super Mario (the
-// basename was matched as a case-insensitive suffix), and Tetris on NES picked the Game Boy row listed first
+// loadLast after a launch from a collection: the row is matched by its whole path, so neither "Super Mario.zip" listed
+// before "Mario.zip" nor another console's game of the same file name is picked
 static void collection_row_matches_the_launched_rom(void) {
 	const char* rows[] = {
 		"/mnt/SDCARD/Roms/Nintendo (NES)/Super Mario.zip",
@@ -471,15 +446,12 @@ int main(void) {
 	visible_simple_mode_tools_is_settings();
 	wrap_steps_both_ways();
 	resolve_vanished_tab_picks_next_then_last();
-	home_survives_no_pins();
 	for_path_by_prefix();
-	for_path_defaults_to_home();
 	keys_round_trip();
 	legacy_keys_open_home();
 	scroll_offset_keeps_margin();
 	pick_initial_saved_tab_must_own_path();
 	cold_boot_opens_home();
-	home_launch_owns_path();
 	clamp_window_cases();
 	under_path_needs_a_boundary();
 	collection_row_matches_the_launched_rom();

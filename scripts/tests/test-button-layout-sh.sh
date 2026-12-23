@@ -37,7 +37,7 @@ out=$(PATH="/usr/bin:/bin" SYSTEM_PATH="$SYSTEM_PATH" sh -c '. "$SYSTEM_PATH/bin
 [ "$out" = "nintendo" ] || fail "helper: expected nintendo without nextval, got '$out'"
 # and even under `set -e -o pipefail` with nextval absent, the failed command
 # substitution must not abort the sourcing shell: a later statement must still
-# run (finding 2 — NDS.pak/launch.sh sources this under exactly those options).
+# run (NDS.pak/launch.sh sources this under exactly those options).
 # The device's sh (busybox ash) has pipefail; Debian/Ubuntu's sh (dash) does not: bash there.
 PSH=sh
 sh -c 'set -o pipefail' 2>/dev/null || PSH=bash

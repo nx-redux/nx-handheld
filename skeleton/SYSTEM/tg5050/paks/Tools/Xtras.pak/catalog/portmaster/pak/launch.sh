@@ -4,8 +4,7 @@
 # Installed to the flat Tools/ location by the Xtras catalog entry
 # (catalog/portmaster/install.sh) and re-copied from the catalog by the
 # platform install/update.sh on every system update, so a card never runs a
-# stale copy. This script replaced the compiled ELF launcher (2026-09-16); everything
-# the elf did around a pugwash run lives here:
+# stale copy. Around a pugwash run it handles:
 #   - "not installed" pointer at Xtras when the runtime is missing
 #   - "Launching PortMaster..." frame while Python starts
 #   - NxRedux patches re-applied BEFORE and AFTER every run (pugwash's
@@ -74,9 +73,8 @@ fi
 if [ "$PATCH_ONLY" = 0 ]; then
     splash "Launching PortMaster..." ""
 
-    # Same CPU profile ports get (ports_launch.sh). The old 600 MHz / idle-core
-    # cap was for the elf's menu, which no longer exists; pugwash is a Python
-    # GUI that downloads and unpacks zips.
+    # Same CPU profile ports get (ports_launch.sh): pugwash is a Python GUI that
+    # downloads and unpacks zips.
     case "$PLATFORM" in
         tg5050)
             for i in 2 3 5 6 7; do echo 1 > /sys/devices/system/cpu/cpu$i/online 2>/dev/null; done
@@ -392,10 +390,8 @@ warm_device_info_cache() {
         "$PM_DIR/bin/bash" "$DI" -f >/dev/null 2>&1)
 }
 
-# NX Redux used to ship replacement launch scripts in patchedScripts/ and copy
-# them over installed ports after every PortMaster run. control.txt's ln
-# fallback covers what they fixed, and the copies overwrote newer upstream
-# scripts, so the folder goes.
+# Older releases left replacement launch scripts in patchedScripts/.
+# control.txt's ln fallback covers what they fixed, so the folder goes.
 retire_patched_scripts() {
     rm -rf "$PM_DIR/patchedScripts"
 }

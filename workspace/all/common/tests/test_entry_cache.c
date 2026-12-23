@@ -41,27 +41,27 @@ static void record(char* path, char* name, void* ctx) {
 static void test_for_each_line(void) {
 	put("#fp=00000000000000ab\nA\ta\r\n\nB\tb\tc\n");
 	Seen seen = {0};
-	uint64_t fp = 1;
-	assert(EntryCache_forEachLine(CACHE, NULL, &fp, record, &seen) == 2 && fp == 0xab);
+	uint64_t fp = 0;
+	assert(EntryCache_forEachLine(CACHE, NULL, record, &seen) == 2);
 	assert(strcmp(seen.rows[0], "A|a") == 0 && strcmp(seen.rows[1], "B|b\tc") == 0); // CRLF, blank, 2nd tab
 	uint64_t want = 0xab;
 	memset(&seen, 0, sizeof(seen));
-	assert(EntryCache_forEachLine(CACHE, &want, NULL, record, &seen) == 2);
+	assert(EntryCache_forEachLine(CACHE, &want, record, &seen) == 2);
 	want = 0xac;
-	assert(EntryCache_forEachLine(CACHE, &want, NULL, record, &seen) == -1); // stale
+	assert(EntryCache_forEachLine(CACHE, &want, record, &seen) == -1); // stale
 	assert(EntryCache_readFp(CACHE, &fp) && fp == 0xab);
 
 	put("A\ta\n"); // no fingerprint: fine unchecked, stale when one is expected
 	memset(&seen, 0, sizeof(seen));
-	assert(EntryCache_forEachLine(CACHE, NULL, &fp, record, &seen) == 1 && fp == 0);
-	assert(EntryCache_forEachLine(CACHE, &want, NULL, record, &seen) == -1);
+	assert(EntryCache_forEachLine(CACHE, NULL, record, &seen) == 1);
+	assert(EntryCache_forEachLine(CACHE, &want, record, &seen) == -1);
 	assert(!EntryCache_readFp(CACHE, &fp));
 
 	put("#fp=1\nA\ta\nno tab here\n"); // malformed
 	memset(&seen, 0, sizeof(seen));
-	assert(EntryCache_forEachLine(CACHE, NULL, NULL, record, &seen) == -1);
+	assert(EntryCache_forEachLine(CACHE, NULL, record, &seen) == -1);
 	unlink(CACHE);
-	assert(EntryCache_forEachLine(CACHE, NULL, &fp, record, &seen) == -1 && fp == 0);
+	assert(EntryCache_forEachLine(CACHE, NULL, record, &seen) == -1);
 }
 
 // found: 999 for the last row seen and no row 500
@@ -92,7 +92,7 @@ static void test_rewrite_drop(void) {
 	fclose(f);
 	assert(EntryCache_rewrite(CACHE, 7, "/R/GB (GB)/game 0500.gb", &dropped, NULL, 0) == 999 && dropped == 1);
 	int found = 0;
-	assert(EntryCache_forEachLine(CACHE, NULL, NULL, find_500_999, &found) == 999 && found == 999);
+	assert(EntryCache_forEachLine(CACHE, NULL, find_500_999, &found) == 999 && found == 999);
 	unlink(CACHE);
 	assert(EntryCache_rewrite(CACHE, 3, "/R", &dropped, NULL, 0) == -1 && dropped == 0);
 }

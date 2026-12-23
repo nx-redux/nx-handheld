@@ -121,7 +121,7 @@ typedef struct {
 	// AAC decoder (FDK-AAC)
 	HANDLE_AACDECODER aac_decoder;
 	bool aac_initialized;
-	uint8_t aac_inbuf[768 * 2 * 2]; // Buffer for ADTS stream data (matches old AAC_MAINBUF_SIZE * 2)
+	uint8_t aac_inbuf[768 * 2 * 2]; // Buffer for ADTS stream data
 	int aac_inbuf_size;
 	int aac_sample_rate;
 
@@ -874,11 +874,8 @@ static void* hls_stream_thread_func(void* arg) {
 
 	radio_state_store(RADIO_STATE_BUFFERING);
 
-	int loop_iteration = 0;
 	int refresh_failures = 0;
 	while (!radio.should_stop) {
-		loop_iteration++;
-
 		// Check if we need to refresh the playlist (live streams, or a finished
 		// playlist longer than the segments kept at once)
 		if ((radio.hls.is_live || radio.hls.has_more) && radio.hls.current_segment >= radio.hls.segment_count) {
@@ -1105,10 +1102,7 @@ static void* hls_stream_thread_func(void* arg) {
 		if (!seg_whole || aac_len <= 0)
 			aacDecoder_SetParam(radio.aac_decoder, AAC_TPDEC_CLEAR_BUFFER, 1);
 
-		// Transition to PLAYING once the ring is ~2/3 full. The old threshold
-		// (> AUDIO_RING_SIZE, i.e. the whole 10s ring) was unsatisfiable because
-		// radio_ring_write caps count at AUDIO_RING_SIZE, so HLS streams stayed
-		// in BUFFERING forever and auto screen-off never fired.
+		// Transition to PLAYING once the ring is ~2/3 full
 		radio_start_playing_if_buffered();
 
 		// Track the sequence number of the segment we just played (before incrementing)
@@ -1181,8 +1175,7 @@ static void* stream_thread_func(void* arg) {
 								  bytes_read == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)) {
 				continue; // Retry
 			}
-			// Transient network errors - could potentially implement reconnection here
-			// For now, set error state and let the user retry
+			// No reconnection: the user retries
 			radio_state_store(RADIO_STATE_ERROR);
 			if (bytes_read == 0) {
 				snprintf(radio.error_msg, sizeof(radio.error_msg), "Stream ended - server closed connection");

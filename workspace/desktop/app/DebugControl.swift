@@ -11,7 +11,7 @@
 //   [@N] minimize | deminimize
 //   [@N] click <TOKEN> | press <TOKEN> | release <TOKEN> | rclick <TOKEN>
 //   [@N] state             [@N] snap <png>      [@N] log <file>     [@N] keys (popover)
-//   newwindow (posts ⌘N)   openwindow           quit
+//   newwindow (posts ⌘N)   openwindow   windows (each window's N:windowNumber)   quit
 // @N picks the N-th live window of this process (default 1).
 import AppKit
 import ImageIO

@@ -45,9 +45,7 @@ static MinBody body;
 static MinNames names;
 static MinMetrics m;
 static bool have_m = false;
-static unsigned seen_top = 0; // the Directory serial (0: none)
-static unsigned seen_gen = 0;
-static int seen_n = -1, seen_w = 0, seen_scale = 0;
+static ViewSeen seen = {0};
 static bool seen_top_bar = true;
 static bool seen_bottom_bar = false;
 static Uint32 seen_accent = 0;
@@ -101,16 +99,9 @@ static bool syncList(SDL_Surface* dst, int n, int lastScreen) {
 	Uint32 accent = (Uint32)a.r << 16 | (Uint32)a.g << 8 | a.b;
 	bool top_bar = MenuTabs_topRowKept();
 	bool bottom_bar = MenuTabs_bottomBar();
-	bool changed = top->serial != seen_top || MenuTabs_generation() != seen_gen || n != seen_n || dst->w != seen_w ||
-				   View_scaleKey() != seen_scale || top_bar != seen_top_bar || bottom_bar != seen_bottom_bar ||
-				   accent != seen_accent || lastScreen != SCREEN_GAMELIST;
-	if (!changed)
+	bool moved = ViewSeen_sync(&seen, n, dst->w, View_scaleKey(), 0, lastScreen != SCREEN_GAMELIST);
+	if (!moved && top_bar == seen_top_bar && bottom_bar == seen_bottom_bar && accent == seen_accent)
 		return false;
-	seen_top = top->serial;
-	seen_gen = MenuTabs_generation();
-	seen_n = n;
-	seen_w = dst->w;
-	seen_scale = View_scaleKey();
 	seen_top_bar = top_bar;
 	seen_bottom_bar = bottom_bar;
 	seen_accent = accent;
@@ -210,8 +201,9 @@ static SDL_Surface* titleSurface(SDL_Rect* r) {
 	TTF_Font* f = GameList_titleFont();
 	if (!f || !top || !top->name || !top->path)
 		return NULL;
-	bool is_console = prefixMatch(ROMS_PATH, top->path) && !exactMatch(ROMS_PATH, top->path);
-	if (!(is_console ? CFG_getTitleConsole() : CFG_getTabName()))
+	bool shown;
+	MenuTabs_pushedTitleFlags(top->path, &shown, NULL);
+	if (!shown)
 		return NULL;
 	char* name = top->name;
 	trimSortingMeta(&name);

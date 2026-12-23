@@ -1,6 +1,6 @@
 // Game list screen: the ROM/console browser that nextui.c boots into.
 // Input handling, background/thumbnail resolution and rendering for this
-// screen live here; nextui.c only dispatches to it. (split from nextui.c)
+// screen live here; nextui.c only dispatches to it.
 
 #include "gamelist.h"
 #include "homeart.h"
@@ -67,13 +67,10 @@
 
 #include <dirent.h>
 #include <msettings.h>
-#include <libgen.h>
-#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
 
 static bool gl_simple_mode = false;
@@ -110,8 +107,7 @@ static SDL_Texture* list_hold_tex = NULL;
 #define LIST_INFO_AHEAD 2	 // neighbours each way whose play time and achievements are looked up ahead
 #define LIST_PIC_AHEAD 1	 // neighbours each way whose List picture is decoded ahead (the thumbnail cache keeps 8)
 static char folderBgPath[1024] = {0};
-// last background type loaded; file-scope so it can be reset alongside
-// folderBgPath when another screen clears the shared background surface
+// last background type loaded (an entry type, -1: the default or a tab's)
 static int bgLastType = -1;
 // Per-frame short-circuit for resolveAndLoadBackground: the same entry is
 // re-rendered every frame during animation, and the full resolve does
@@ -131,10 +127,8 @@ unsigned GameList_listArtEpoch(void) {
 	return list_art_epoch;
 }
 
-void GameList_invalidateBackground(void) {
-	// force resolveAndLoadBackground to reload next render — call this whenever
-	// something else (eg. Search) clears the shared folder background, otherwise
-	// the change-detection cache thinks it's still loaded and skips the reload
+// Forget the resolve, so the next resolveAndLoadBackground loads its background again.
+static void forgetBackground(void) {
 	folderBgPath[0] = '\0';
 	bgLastType = -1;
 	bgResolveValid = false;
@@ -194,6 +188,7 @@ static bool prefetchListArt(Uint32 deadline) {
 static Directory* shownList(void);
 static bool listInfoShown(void);
 static bool atRoot(void);
+static bool searchShown(void);
 
 // The shown List has a bottom row: the hint bar (Layouts > Button hints), or on Home's List its pinned tools with the
 // hints hidden (Home_bottomRow). The Game Switcher's info line moves into the row only while it is empty.
@@ -334,11 +329,7 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 
 // tab_bg: the user's background for the selected main-menu row (tabBackground), shown instead of the global
 // bg.png; NULL for none.
-static void resolveAndLoadBackground(Entry* entry, const char* rompath, const char* tab_bg) {
-	// Persists across calls to avoid redundant background reloads
-	// (file-scope bgLastType so GameList_invalidateBackground can reset it)
-	int* lastType = &bgLastType;
-
+static void resolveAndLoadBackground(Entry* entry, const char* tab_bg) {
 	// Same entry as the last call (every frame of a glide/marquee redraw):
 	// skip the resolve — and with it the per-frame SD-card stats below.
 	// No entry (an empty list, or a main-menu tab without game art) is keyed
@@ -356,7 +347,7 @@ static void resolveAndLoadBackground(Entry* entry, const char* rompath, const ch
 	snprintf(defaultBgPath, sizeof(defaultBgPath), "%s/bg.png", SDCARD_PATH);
 
 	// Resolve: what path to compare for changes, and what bg image to load
-	const char* cmpPath = NULL;
+	const char* cmpPath;
 	char bgPath[512] = {0};
 
 	if (tab_bg) {
@@ -376,24 +367,20 @@ static void resolveAndLoadBackground(Entry* entry, const char* rompath, const ch
 		// tool's), or it would stay behind a main-menu tab that shows none.
 		if (folderBgPath[0]) {
 			folderBgPath[0] = '\0';
-			*lastType = -1;
+			bgLastType = -1;
 			clearFolderBackground();
 		}
 		return;
 	}
 
-	if (!cmpPath)
-		return;
-
 	// Skip if background hasn't changed
 	int curType = (cmpPath == defaultBgPath) ? -1 : (entry ? entry->type : -1);
-	if (strcmp(cmpPath, folderBgPath) == 0 && *lastType == curType)
+	if (strcmp(cmpPath, folderBgPath) == 0 && bgLastType == curType)
 		return;
 
-	*lastType = curType;
+	bgLastType = curType;
 	strncpy(folderBgPath, cmpPath, sizeof(folderBgPath) - 1);
 
-	// Load background, or clear if image doesn't exist
 	if (bgPath[0] && exists(bgPath))
 		startLoadFolderBackground(bgPath);
 	else
@@ -497,11 +484,9 @@ static bool entryArtInfo(Entry* entry, char* rom_to_hash, char* out_png, char* t
 		return false;
 
 	char game_file[MAX_PATH];
-	bool folder = false;
 	if (entry->type == ENTRY_ROM) {
 		snprintf(rom_to_hash, MAX_PATH, "%s", entry->path);
 	} else if (entryFolderGame(entry, game_file)) {
-		folder = true;
 		snprintf(rom_to_hash, MAX_PATH, "%s", game_file);
 	} else {
 		return false;
@@ -1487,7 +1472,7 @@ static void ctxRefresh(int root_sel) {
 static void ctxPin(Entry* entry, int root_sel, int sel) {
 	if (entry) {
 		Shortcuts_add(entry);
-		GameList_invalidateBackground();
+		forgetBackground();
 		MenuTabs_reload(root_sel, MENU_RELOAD_PINS);
 		if (stack->count > 1)
 			reloadDirectoryAt(stack->count - 1, sel);
@@ -1498,7 +1483,7 @@ static void ctxPin(Entry* entry, int root_sel, int sel) {
 static void ctxUnpin(Entry* entry, int root_sel, int sel) {
 	if (entry) {
 		Shortcuts_remove(entry);
-		GameList_invalidateBackground();
+		forgetBackground();
 		MenuTabs_reload(root_sel, MENU_RELOAD_PINS);
 		if (stack->count > 1)
 			reloadDirectoryAt(stack->count - 1, sel);
@@ -1970,7 +1955,7 @@ static void openSelected(GameListResult* result, bool* dirty) {
 	Entry* entry = top->entries->items[top->selected];
 	if (settingsPinAllows(entry)) {
 		// snapshot before Entry_open: its directory fall-through can rebuild
-		// the stack and free entry (same defect the Y / case-35 sites guard)
+		// the stack and free entry
 		bool was_dir = entry->type == ENTRY_DIR;
 		readyResume(entry); // this row's own probe (a plain folder or a tool never can_resume)
 		resume.should_resume = CFG_getAResumes() && resume.can_resume;
@@ -2283,15 +2268,15 @@ GameListResult GameList_handleInput(unsigned long now, int currentScreen,
 		*dirty = true;
 		return result;
 	}
-	// START in the results closes them again, as B (#112)
-	else if (tap_start && GameList_isSearch()) {
+	// START in the results closes them again, as B
+	else if (tap_start && searchShown()) {
 		leaveList(&result, dirty);
 		return result;
 	} else if (total > 0 && PAD_justPressed(BTN_A)) {
 		openSelected(&result, dirty);
 	} else if (PAD_justPressed(BTN_B) && stack->count > 1) {
 		*dirty = true;
-		if (MinView_active() && !GameList_isSearch()) { // back into a Minimal list: the title drops into its row
+		if (MinView_active() && !searchShown()) { // back into a Minimal list: the title drops into its row
 			// instead of the slide (Search's title has no row to drop into)
 			MinView_beforeBack();
 			leaveList(&result, dirty);
@@ -2331,9 +2316,9 @@ static bool atRoot(void) {
 	return !stack || stack->count <= 1;
 }
 
-// The Game Switcher's List keeps its own rows' fade (scroll_fade.h) in place of scroll arrows: the rows fade out over
-// half a row (a row's LIST_FADE_DIV-th) at an edge with more rows past it, eased in (strong). The selection stays
-// LIST_FADE_MARGIN rows clear of such an edge (ListWindow_keepMargin), so it never fades, nor its marquee.
+// The Game Switcher's List keeps its own rows' fade (scroll_fade.h): the rows fade out over half a row (a row's
+// LIST_FADE_DIV-th) at an edge with more rows past it, eased in (strong). The selection stays LIST_FADE_MARGIN rows
+// clear of such an edge (ListWindow_keepMargin), so it never fades, nor its marquee.
 #define LIST_FADE_DIV 2
 #define LIST_FADE_MARGIN 1
 
@@ -2481,12 +2466,13 @@ int GameList_rowCount(void) {
 	return shownBody().rows;
 }
 
-bool GameList_isSearch(void) {
+// The list on top is Search's results (Search_open).
+static bool searchShown(void) {
 	return top && exactMatch(top->path, FAUX_SEARCH_PATH);
 }
 
 const char* GameList_emptyText(void) {
-	return GameList_isSearch() ? "No results" : "Empty folder";
+	return searchShown() ? "No results" : "Empty folder";
 }
 
 int GameList_lookTab(void) {
@@ -2716,9 +2702,7 @@ static void renderHints(SDL_Surface* screen, IndicatorType show_setting) {
 // No background at all (no bg.png or folder background): drops whatever is loaded, and forgets the resolve so a
 // screen with a background reloads it when it comes back.
 static void clearBackground(void) {
-	folderBgPath[0] = '\0';
-	bgLastType = -1;
-	bgResolveValid = false;
+	forgetBackground();
 	clearFolderBackground();
 }
 
@@ -2730,7 +2714,7 @@ static void clearArtForGrid(SDL_Surface* screen, int lastScreen) {
 	if (RowView_consoleBackground()) {
 		int n = top->entries->count;
 		Entry* entry = top->selected >= 0 && top->selected < n ? top->entries->items[top->selected] : NULL;
-		resolveAndLoadBackground(NULL, NULL, tabBackground(MENU_TAB_CONSOLES, entry));
+		resolveAndLoadBackground(NULL, tabBackground(MENU_TAB_CONSOLES, entry));
 	} else {
 		clearBackground();
 	}
@@ -2903,7 +2887,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		if (CFG_getHomeStyle() != HOME_STYLE_MINIMAL)
 			ScrollText_clear(&list_scroll);
 		// the global bg.png, as on every main-menu tab, and no thumbnail (Home draws its own pictures)
-		resolveAndLoadBackground(NULL, NULL, NULL);
+		resolveAndLoadBackground(NULL, NULL);
 		if (!list_art_cleared || lastScreen != SCREEN_GAMELIST) {
 			startLoadThumb("", THUMB_COMPOSE_BG);
 			list_art_cleared = true;
@@ -2942,15 +2926,6 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		ScrollText_clear(&list_scroll);
 
 	Entry* entry = total > 0 ? list->entries->items[list->selected] : NULL;
-	char path_copy[1024];
-	char* rompath = NULL;
-
-	if (entry) {
-		strncpy(path_copy, entry->path, sizeof(path_copy) - 1);
-		path_copy[sizeof(path_copy) - 1] = '\0';
-
-		rompath = dirname(path_copy);
-	}
 
 	// the root tab, or a hidden tab's list pushed over it (its own tab's backgrounds and art); the Game Switcher's List
 	// is a game list's
@@ -2981,7 +2956,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 	if (plain || boxed)
 		clearBackground();
 	else
-		resolveAndLoadBackground(at_root ? NULL : entry, rompath, at_root ? tabBackground(tab, entry) : NULL);
+		resolveAndLoadBackground(at_root ? NULL : entry, at_root ? tabBackground(tab, entry) : NULL);
 
 	// load game thumbnails
 	if (!game_art) {
@@ -2996,7 +2971,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 		}
 	} else if (total > 0) {
 		list_art_cleared = false;
-		// The game's screenshot as the background art behind the list (LIST-LAYOUT §6), or with Layouts > List art =
+		// The game's screenshot as the background art behind the list, or with Layouts > List art =
 		// Mix, 3D box art, 2D box art or Wheel and that picture on the card, it fitted into a hard-edged box on the right; or
 		// nothing. The screenshot paints behind the rows, so the title runs the full screen width (matching an
 		// art-less row) and a long title may reach over the image's bright side; the box is solid, so the titles
@@ -3245,18 +3220,10 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 				display_text, truncated, y, false, row_tag_w);
 			pos.text_x = row_text_x; // the frame's own text start (GameList_textX)
 			int text_width = pos.pill_width - SCALE1(BUTTON_PADDING * 2) - row_tag_w;
-			// This call site is the only place list_scroll resyncs (via
-			// ScrollText_update's strcmp), so while it's gated off below a
-			// context action that changes the selection (Delete / Rename,
-			// Remove Game, Pin, Tools, Refresh) would leave the state
-			// describing the *old* title at the *old* row — and the guard
-			// frames after close would then animate that stale band over the
-			// correct list. Drop the state instead: ScrollText_clear empties
-			// text and needs_scroll, so GameList_scrollBusy() goes false and
-			// ScrollText_animateOnly cannot fire until a real (ungated)
-			// ScrollText_render has refreshed last_x/last_y/last_font. Note
-			// ScrollText_reset would NOT be safe here — it leaves
-			// needsRender() true with those last_* fields stale.
+			// Gated off below, the marquee doesn't resync: after a context action that changes the selection
+			// (Delete, Pin, Refresh games) its state would still name the old title at the old row, and the guard
+			// frames after the menu closes would animate that over the list. Cleared, not reset: ScrollText_reset
+			// leaves needsRender() true with the old last_x/last_y/last_font.
 			if (row_is_selected && ContextMenu_isOpen() &&
 				strcmp(list_scroll.text, display_text) != 0)
 				ScrollText_clear(&list_scroll);
@@ -3310,8 +3277,7 @@ static void renderFrame(SDL_Surface* screen, int lastScreen, IndicatorType show_
 			if (entry_unique && !use_marquee &&
 				strncmp(entry_unique, entry_name, strlen(entry_name)) == 0) {
 				// Duplicate-name row: name in the list colour, disambiguating
-				// suffix ("(EMU)" or the filename remainder) dimmed, as in
-				// upstream NextUI. The marquee row stays single-colour: the
+				// suffix ("(EMU)" or the filename remainder) dimmed. The marquee row stays single-colour: the
 				// scroll texture is one surface. Ellipsized (the same text, its
 				// end swapped for "..."): cut in the suffix, the dots end the dim
 				// part; cut in the name, the name alone with its dots.

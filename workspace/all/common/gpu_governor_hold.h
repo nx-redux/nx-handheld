@@ -4,8 +4,8 @@
 // pure so it can be host-tested. The menu speeds switch the GPU to simple_ondemand;
 // the game speeds must put the pak's governor back (DC/PS/PSP launch.sh set
 // performance), or one visit to minarch's in-game menu leaves the GPU throttled for
-// the rest of the game: on the Smart Pro S simple_ondemand stayed at 150 MHz under
-// PPSSPP and Tekken 6 at 2x dropped to 88% speed (2026-09-30).
+// the rest of the game: on the Smart Pro S simple_ondemand stays at 150 MHz under
+// PPSSPP and Tekken 6 at 2x drops to 88% speed.
 #include <stddef.h>
 #include <string.h>
 

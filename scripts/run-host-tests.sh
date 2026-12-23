@@ -12,11 +12,12 @@ cd "$(dirname "$0")/.."
 
 # Driven over adb on a connected device; run by hand.
 DEVICE="artfetch-cli deep-sleep-e2e music-service-e2e n64-core-device rumble-switch-e2e wifi-connect-e2e"
-# Need Linux: run in a container they start themselves (docker), or need Linux
-# itself (pico8native's process-shared semaphores, which it runs in docker off
-# Linux; osdmusic-launch's /proc).
+# Need Linux: run in a container they start themselves (DOCKER), on Linux or in
+# docker off it (LINUX: pico8native's process-shared semaphores), or on Linux
+# only (HOST_LINUX: osdmusic-launch's /proc).
 DOCKER="osd-overlay-tg5050 sync-rsync-fat32 update-btmgr-cleanup"
-LINUX="pico8native osdmusic-launch"
+LINUX="pico8native"
+HOST_LINUX="osdmusic-launch"
 
 has() { # word, list
 	case " $2 " in *" $1 "*) return 0 ;; esac
@@ -49,10 +50,17 @@ run() { # name, command...
 			echo "skip  $name (needs Linux or docker)"
 			return
 		}
+	elif has "$name" "$HOST_LINUX"; then
+		[ "$on_linux" = 1 ] || {
+			skipped="$skipped $name"
+			echo "skip  $name (needs Linux)"
+			return
+		}
 	fi
 	if "$@" >"$LOG_DIR/$name.log" 2>&1; then
 		passed=$((passed + 1))
 		echo "ok    $name"
+		grep '^SKIP' "$LOG_DIR/$name.log" | sed 's/^/      /'
 	else
 		failed="$failed $name"
 		echo "FAIL  $name (log: $LOG_DIR/$name.log)"

@@ -6,8 +6,8 @@
 #     Native entries own their ENTIRE runtime themselves (env vars,
 #     background services, cleanup) - this dispatcher does nothing else
 #     for them. Declared in the entry's meta.txt via runtime=native.
-#     gen1recomp is native as of 2026-08-10 (its bundled LOVE runtime
-#     resolves every lib from the firmware, so PortMaster isn't needed).
+#     gen1recomp is native: its bundled LOVE runtime resolves every lib
+#     from the firmware, so PortMaster isn't needed.
 #   - ports (default - no marker): run through the PORTS runtime.
 # The ports runtime is Emus/PORTS.pak/launch.sh (a copy of
 # ports_launch.sh the portmaster Xtras entry's install.sh creates) - it

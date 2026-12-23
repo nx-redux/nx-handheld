@@ -23,3 +23,4 @@ int Config_write(int override); // 0, or -1 when the cfg could not be written
 // Force a core option for this netplay session only: Config_write keeps saving the user's value
 void Config_setSessionOption(const char* key, const char* value);
 void Config_restore(void);
+void Config_setGamepadType(int type); // an index in gamepad_labels, given to the core for both players

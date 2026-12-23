@@ -7,7 +7,7 @@
 // into before it reaches the motor: the weakest request lands on the floor,
 // a full request on the ceiling. Floors sit at or above the point where the
 // motor is felt at all (Smart Pro S: a third of full drive is invisible, 60%
-// registers — calibrated 2026-09-12); Light deliberately dips below it.
+// registers); Light deliberately dips below it.
 #define VIB_LEVEL_NORMAL 0
 #define VIB_LEVEL_LIGHT 1
 #define VIB_LEVEL_STRONG 2

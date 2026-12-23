@@ -8,7 +8,7 @@
 # nx_shader_on tells the pak itself whether the game starts with a shader on.
 #
 # Why: on the Smart Pro S (tg5050) the GPU's simple_ondemand governor stays at
-# its 150 MHz floor under a shader (sampled 2026-10-11: mGBA FireRed with
+# its 150 MHz floor under a shader (sampled: mGBA FireRed with
 # lcd-perfect, every sample 150 MHz, 38.8 fps). The performance governor holds
 # it at the top clock.
 #
@@ -24,7 +24,7 @@
 # system config. A "-key = value" line is a locked key, read the same.
 
 # Pure shell (no sed/basename/dirname/cat): each process costs ~10-15 ms on the
-# Smart Pro S, and this runs before every launch (it was ~300 ms of black).
+# Smart Pro S, and this runs before every launch, on a black screen.
 NX_CR="$(printf '\r')"
 NX_GPU_GOVERNOR_PATH="${NX_GPU_GOVERNOR_PATH:-/sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.gpu/governor}"
 

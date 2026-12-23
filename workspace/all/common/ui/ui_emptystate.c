@@ -11,7 +11,6 @@ void UI_renderEmptyStateButtons(SDL_Surface* screen, const char* message,
 
 	int btn_sz = SCALE1(BUTTON_SIZE); // the centred button row (UI_renderCenteredButtons)
 
-	// Calculate total height for vertical centering
 	int icon_size = SCALE1(48);
 	SDL_Surface* icon = Icons_getEmpty(false);
 	int msg_h = TTF_FontHeight(font.medium);
@@ -27,7 +26,6 @@ void UI_renderEmptyStateButtons(SDL_Surface* screen, const char* message,
 
 	int y = (hh - total_h) / 2;
 
-	// Icon
 	if (icon) {
 		SDL_Rect src_rect = {0, 0, icon->w, icon->h};
 		SDL_Rect dst_rect = {(hw - icon_size) / 2, y, icon_size, icon_size};
@@ -35,7 +33,6 @@ void UI_renderEmptyStateButtons(SDL_Surface* screen, const char* message,
 		y += icon_size + SCALE1(BUTTON_MARGIN);
 	}
 
-	// Message
 	SDL_Surface* text1 = GFX_renderText(font.medium, message, COLOR_WHITE);
 	if (text1) {
 		SDL_BlitSurface(text1, NULL, screen, &(SDL_Rect){(hw - text1->w) / 2, y});
@@ -43,7 +40,6 @@ void UI_renderEmptyStateButtons(SDL_Surface* screen, const char* message,
 	}
 	y += msg_h;
 
-	// Subtitle
 	if (subtitle) {
 		y += SCALE1(BUTTON_MARGIN);
 		SDL_Surface* text2 = GFX_renderText(font.small, subtitle, COLOR_GRAY);
@@ -54,7 +50,6 @@ void UI_renderEmptyStateButtons(SDL_Surface* screen, const char* message,
 		y += sub_h;
 	}
 
-	// Buttons (centered, like confirm dialog)
 	y += SCALE1(BUTTON_MARGIN);
 	if (btn_pairs)
 		UI_renderCenteredButtons(screen, y, btn_pairs);

@@ -93,6 +93,9 @@ static void drawToolsRow(SDL_Surface* s, int top, int dy, char** pairs, Uint8 gr
 		UI_renderButtonHintsEnd(s, pairs, s->w - Home_edgePx(), bar.room, 2);
 }
 
+static SDL_Surface* hint_bar = NULL; // the rendered hint bar
+static char hint_key[256] = {0};
+
 void renderHints(SDL_Surface* dst) {
 	// no bottom row (Layouts > Button hints hidden and no tools pinned): nothing, a volume or brightness change included
 	if (!bottomRow())

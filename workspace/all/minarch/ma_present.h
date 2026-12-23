@@ -1,11 +1,13 @@
-// ma_present.h - present thread for a USB Cable lockstep follower.
+// ma_present.h - present thread, for a USB Cable lockstep follower and for
+// Vulkan cores (Present_*Vulkan below).
 //
 // While gpSP's link-cable lockstep follower has a busy link, the swap (which
 // blocks on vsync; the Brick's GPU ignores the swap interval) leaves it unable
 // to answer the leader's next transfer, and the leader stalls. In that state
 // alone the frame's GL work and swap (PLAT_GL_Swap) run on a thread of their
 // own, the latest frame wins, and the follower's emulation is paced by the
-// link. In every other case nothing here runs and minarch presents as always.
+// link. For every other software or GLES core nothing here runs and minarch
+// presents on the main thread.
 #ifndef MA_PRESENT_H
 #define MA_PRESENT_H
 

@@ -89,13 +89,12 @@ for p in $PATCHES; do
 done
 
 tmp="$DST.tmp.$$"
+trap 'rm -f "$tmp"' EXIT
 cp "$SRC" "$tmp"
 for p in $PATCHES; do
     off="${p%%:*}"; rest="${p#*:}"; new="${rest#*:}"
     # 4 hex bytes -> raw, via octal escapes (portable printf)
     printf "$(printf '%s' "$new" | sed 's/../&\n/g' | sed '/^$/d' | while read -r b; do printf '\\%03o' "$((16#$b))"; done)" \
-        | dd of="$tmp" bs=1 seek="$((16#$off))" conv=notrunc status=none 2>/dev/null \
-        || printf "$(printf '%s' "$new" | sed 's/../&\n/g' | sed '/^$/d' | while read -r b; do printf '\\%03o' "$((16#$b))"; done)" \
         | dd of="$tmp" bs=1 seek="$((16#$off))" conv=notrunc 2>/dev/null
 done
 chmod 755 "$tmp"

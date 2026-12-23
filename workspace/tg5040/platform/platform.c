@@ -33,7 +33,6 @@ int is_brick = 0;
 int is_brickpro = 0;
 float ui_scale = 0;
 void PLAT_initPlatform(void) {
-	// TODO: replace with something that doesnt bleed out of tg5040 scope
 	char* device = getenv("DEVICE");
 	is_brick = exactMatch("brick", device);
 	is_brickpro = exactMatch("brickpro", device);
@@ -118,24 +117,6 @@ void PLAT_updateInput(const SDL_Event* event) {
 	}
 }
 
-void PLAT_getBatteryStatus(int* is_charging, int* charge) {
-	PLAT_getBatteryStatusFine(is_charging, charge);
-
-	// worry less about battery and more about the game you're playing
-	if (*charge > 80)
-		*charge = 100;
-	else if (*charge > 60)
-		*charge = 80;
-	else if (*charge > 40)
-		*charge = 60;
-	else if (*charge > 20)
-		*charge = 40;
-	else if (*charge > 10)
-		*charge = 20;
-	else
-		*charge = 10;
-}
-
 void PLAT_getCPUTemp() {
 	perf.cpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone0/temp") / 1000;
 }
@@ -195,9 +176,9 @@ int PLAT_isUSBConnected(void) {
 	// - VBUS present (axp2202-usb/online, the node battery status keys off) —
 	//   it drops to 0 the moment the cable is pulled. Needed because on this
 	//   hardware /sys/class/udc/<name>/state LATCHES at "configured" forever
-	//   after the first host connection (verified on tg5050 2026-07-27: state
-	//   stayed "configured" through a 30 s unplug while online tracked the
-	//   cable) — the state node alone would keep the device awake forever.
+	//   after the first host connection (seen on tg5050: state stayed
+	//   "configured" through a 30 s unplug while online tracked the cable) —
+	//   the state node alone would keep the device awake forever.
 	// - gadget state "configured" (a host actually enumerated us), so a dumb
 	//   wall charger before any host session doesn't count as connected.
 	// Accepted edge: a charger plugged in AFTER a host session in the same
@@ -278,8 +259,7 @@ double get_process_cpu_time_sec() {
 	return ts.tv_sec + ts.tv_nsec / 1e9; // Convert to seconds
 }
 
-static pthread_mutex_t currentcpuinfo;
-// a roling average for the display values of about 2 frames, otherwise they are unreadable jumping too fast up and down and stuff to read
+// The displayed usage is an average of this many 100 ms samples (12 s): single samples jump too fast to read.
 #define ROLLING_WINDOW 120
 
 void* PLAT_cpu_monitor(void* arg) {
@@ -300,8 +280,6 @@ void* PLAT_cpu_monitor(void* arg) {
 		if (elapsed_real_time > 0) {
 			double cpu_usage = (elapsed_cpu_time / elapsed_real_time) * 100.0;
 
-			pthread_mutex_lock(&currentcpuinfo);
-
 			cpu_usage_history[history_index] = cpu_usage;
 			history_index = (history_index + 1) % ROLLING_WINDOW;
 			if (history_count < ROLLING_WINDOW) {
@@ -313,8 +291,6 @@ void* PLAT_cpu_monitor(void* arg) {
 				sum_cpu_usage += cpu_usage_history[i];
 			}
 			perf.cpu_usage = sum_cpu_usage / history_count;
-
-			pthread_mutex_unlock(&currentcpuinfo);
 		}
 
 		prev_real_time = curr_real_time;
@@ -328,10 +304,9 @@ void* PLAT_cpu_monitor(void* arg) {
 #define MAX_FREQ_PATH CPU_FREQ_BASE "/scaling_max_freq"
 #define CPU_FREQ_MIN 408000
 #define CPU_FREQ_MAX 2000000
-// Governor used by the full/"Auto" ranges. Decided by the 2026-09 emulation
-// sweep (scripts/bench): stays schedutil unless the sweep shows another
-// governor holds full speed at a lower average clock. The launcher's boot
-// phase (PLAT_setCPUSpeedAuto) deliberately stays on schedutil.
+// Governor used by the full/"Auto" ranges: change it only if a scripts/bench sweep
+// shows another governor holds full speed at a lower average clock. The launcher's
+// boot phase (PLAT_setCPUSpeedAuto) deliberately stays on schedutil.
 #define CPU_AUTO_GOVERNOR "schedutil"
 
 static void setGovernor(const char* governor) {
@@ -342,9 +317,7 @@ static void setFreqRange(int min_khz, int max_khz) {
 	// preset to 408-1008) needs min first, or the kernel rejects a max below the
 	// current min; raising past the current max needs max first (the first min
 	// write is then rejected silently and the last one lands). min-max-min is
-	// valid in both directions. This is also what lets CPU_SPEED_MENU drop to its
-	// capped range from a fixed-clock preset (POWERSAVE/NORMAL/PERFORMANCE),
-	// whose max write used to be rejected.
+	// valid in both directions.
 	putInt(MIN_FREQ_PATH, min_khz);
 	putInt(MAX_FREQ_PATH, max_khz);
 	putInt(MIN_FREQ_PATH, min_khz);
@@ -364,8 +337,8 @@ void PLAT_setCPUSpeed(int speed) {
 	case CPU_SPEED_MENU_IDLE:
 		// No input for a few seconds (nextui/cpu_policy.h). schedutil parks at
 		// the cap when idle, so this IS the idle operating point; 600 keeps
-		// the marquee/thumbnail loaders usable (~31ms frames, the pre-2026-09
-		// menu speed) at the lower voltage.
+		// the marquee/thumbnail loaders usable (~31ms frames) at
+		// the lower voltage.
 		setFreqRange(CPU_FREQ_MIN, 600000);
 		break;
 	case CPU_SPEED_POWERSAVE:
@@ -483,8 +456,6 @@ void PLAT_setRumble(int strength) {
 		putInt(RUMBLE_VOLTAGE_PATH, MAX_VOLTAGE);
 	}
 
-	// enable rumble - removed the FN switch disabling haptics
-	// did not make sense
 	putInt(RUMBLE_PATH, (strength) ? 1 : 0);
 }
 
@@ -848,7 +819,7 @@ int PLAT_setDateTime(int y, int m, int d, int h, int i, int s) {
 	char cmd[512];
 	sprintf(cmd, "date -s '%d-%d-%d %d:%d:%d'; hwclock -u -w", y, m, d, h, i, s);
 	system(cmd);
-	return 0; // why does this return an int?
+	return 0;
 }
 
 #define MAX_LINE_LENGTH 200
@@ -1053,16 +1024,13 @@ void PLAT_setNetworkTimeSync(bool on) {
 
 /////////////////////////
 
-// We use the generic video implementation here
 #include "generic_video.c"
 
 /////////////////////////
 
-// We use the generic wifi implementation here
 #define WIFI_SOCK_DIR "/etc/wifi/sockets"
 #include "generic_wifi.c"
 
 /////////////////////////
 
-// We use the generic bluetooth implementation here
 #include "generic_bt.c"

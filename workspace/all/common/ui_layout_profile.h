@@ -28,17 +28,11 @@ typedef struct {
 static inline UILayoutProfile UILayout_profile(UIDevice d) {
 	UILayoutProfile p = {
 		.small_screen = false, .menu_rows_one_column = 11, .layout_panel_w_dp = 300, .minimal_name_dp = 38};
-	switch (d) {
-	case UI_DEVICE_BRICK:
+	if (d == UI_DEVICE_BRICK) {
 		p.small_screen = true;
 		p.menu_rows_one_column = 9;
 		p.minimal_name_dp = 30;
 		p.carousel_left_anchored = true;
-		break;
-	case UI_DEVICE_BRICKPRO:
-		break;
-	default: // the Smart Pro family
-		break;
 	}
 	return p;
 }

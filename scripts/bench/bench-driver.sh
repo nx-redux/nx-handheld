@@ -3,7 +3,7 @@
 # user would (the launcher's pak-request file), lets it settle, applies one
 # CPU configuration over sysfs, samples for N seconds, stops the emulator.
 # The boot script's restore block + the launcher's own CPU policy return the
-# device to normal afterwards (verified 2026-09-20).
+# device to normal afterwards.
 #   bench-driver.sh <plat> <TAG> <rom> <config-id> <seconds> [cmd ...]
 PLAT=$1; TAG=$2; ROM=$3; CFG=$4; SECS=$5; shift 5
 PAK=/mnt/SDCARD/.system/paks/Emus/$TAG.pak

@@ -81,9 +81,9 @@ static int ffplay_exec(FfplayConfig* config, int use_subs) {
 
 	// Resample inside ffplay (swresample) to the sink's preferred rate so the
 	// audio device opens at a rate ALSA plug passes through — otherwise plug
-	// linear-resamples the stream rate into dmix (same artifact class fixed in
-	// the music player and emulators). Rate re-picks automatically on sink
-	// changes because this engine restarts ffplay for them (see run loop).
+	// linear-resamples the stream rate into dmix, with audible artifacts.
+	// Rate re-picks automatically on sink changes because this engine restarts
+	// ffplay for them (see run loop).
 	static char af_str[32];
 	snprintf(af_str, sizeof(af_str), "aresample=%d", AudioMgr_pickRate(48000));
 	argv[argc++] = "-af";
@@ -146,23 +146,15 @@ static int ffplay_exec(FfplayConfig* config, int use_subs) {
 			argv[argc++] = vf_strs[config->subtitle_count];
 		}
 	} else if (use_subs && config->subtitle_path[0] != '\0') {
-		// Single subtitle (legacy path: embedded or single external)
-		// fontsdir: system fontconfig has no fonts, so point to our bundled font
-		// force_style: only for external subs (SRT has no styling); skip for embedded
-		//              ASS/SSA which have their own fonts and positioning
+		// Embedded subtitles. fontsdir: system fontconfig has no fonts, so point to
+		// our bundled font. No force_style: ASS/SSA have their own fonts and
+		// positioning.
 		char sub_esc[2048];
 		FfplayParse_escapeFilterSquote(config->subtitle_path, sub_esc, sizeof(sub_esc));
-		if (config->subtitle_is_external) {
-			snprintf(vf_str, sizeof(vf_str),
-					 "%s%ssubtitles='%s':fontsdir='%s':force_style='Fontname=%s,FontSize=32'",
-					 scale_filter, scale_filter[0] ? "," : "",
-					 sub_esc, RES_PATH, sub_fontname);
-		} else {
-			snprintf(vf_str, sizeof(vf_str),
-					 "%s%ssubtitles='%s':fontsdir='%s'",
-					 scale_filter, scale_filter[0] ? "," : "",
-					 sub_esc, RES_PATH);
-		}
+		snprintf(vf_str, sizeof(vf_str),
+				 "%s%ssubtitles='%s':fontsdir='%s'",
+				 scale_filter, scale_filter[0] ? "," : "",
+				 sub_esc, RES_PATH);
 		argv[argc++] = "-vf";
 		argv[argc++] = vf_str;
 	} else {

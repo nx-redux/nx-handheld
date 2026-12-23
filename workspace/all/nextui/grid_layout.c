@@ -193,15 +193,12 @@ GridCollText GridLayout_collText(int tile_h, int lines, int line_h, int gap, int
 	return t;
 }
 
-int GridLayout_wordMaxLines(int tile_h, int pad, int line_h, int gap, int count_h, int edge, int max_lines) {
+int GridLayout_wordMaxLines(int tile_h, int pad, int line_h, int max_lines) {
 	if (line_h <= 0 || max_lines < 1)
 		return 1;
 	int n = (tile_h - 2 * pad) / line_h;
 	if (n > max_lines)
 		n = max_lines;
-	// centred: half the name, the gap and the count line below the tile's middle, clear of the edge
-	while (count_h > 0 && n > 1 && n * line_h + 2 * (gap + count_h + edge) > tile_h)
-		n--;
 	return n < 1 ? 1 : n;
 }
 

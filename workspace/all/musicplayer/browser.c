@@ -63,7 +63,7 @@ void Browser_loadDirectory(BrowserContext* ctx, const char* path, const char* mu
 		if (ent->d_name[0] == '.')
 			continue; // Skip hidden files
 
-		char full_path[1024]; // Increased to handle longer paths
+		char full_path[1024];
 		int path_len = snprintf(full_path, sizeof(full_path), "%s/%s", path, ent->d_name);
 		if (path_len < 0 || path_len >= (int)sizeof(full_path)) {
 			continue; // Path too long, skip this entry
@@ -130,7 +130,7 @@ void Browser_loadDirectory(BrowserContext* ctx, const char* path, const char* mu
 		if (idx >= fill_limit)
 			break; // array full; extra new entries picked up on next load
 
-		char full_path[1024]; // Increased to handle longer paths
+		char full_path[1024];
 		int path_len = snprintf(full_path, sizeof(full_path), "%s/%s", path, ent->d_name);
 		if (path_len < 0 || path_len >= (int)sizeof(full_path)) {
 			continue; // Path too long, skip this entry

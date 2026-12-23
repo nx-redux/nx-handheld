@@ -11,7 +11,6 @@
 // Menu System API
 // ============================================
 
-// Page stack management
 void settings_menu_init(void);
 void settings_menu_push(SettingsPage* page);
 void settings_menu_pop(void);
@@ -22,12 +21,9 @@ void settings_menu_handle_input(bool* quit, bool* dirty);
 void settings_menu_set_root_back(const char* label);
 
 
-// Render the current page
-void settings_menu_render(SDL_Surface* screen, IndicatorType show_setting);
+// Clears the screen and draws the current page
+void settings_menu_render(SDL_Surface* screen);
 
-// (settings_item_sync, settings_item_set_index and settings_item_step: settings_page.h)
-
-// Reset all items in a page to defaults
 void settings_page_reset_all(SettingsPage* page);
 
 // Initialize a page's rwlock (call for pages with dynamic items)
@@ -40,7 +36,7 @@ void settings_page_init_lock(SettingsPage* page);
 // Spawn fn on a worker thread and block on the standard cancellable loading
 // overlay (title + "Press B to cancel") until *done is set or B is pressed
 // (the worker keeps running after cancel; it owns clearing *busy).
-// No-ops when *busy is already set. Replicates the former wifi/bt toggle loops.
+// No-ops when *busy is already set.
 // `screen` is the destination surface for the overlay: callers invoked from a
 // pushed submenu (e.g. bt_run_action) must pass their owning page's screen,
 // not settings_menu_current()->screen, since a submenu's own screen is unset.

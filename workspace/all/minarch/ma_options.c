@@ -3,13 +3,11 @@
 #include "ma_options.h"
 
 static void Option_setValue(Option* item, const char* value) {
-	// TODO: store previous value?
 	int index = Option_getValueIndex(item, value);
 	if (index >= 0) // a cfg can name a value this core build doesn't have
 		item->value = index;
 }
 
-// TODO: does this also need to be applied to OptionList_vars()?
 static const char* option_key_name[] = {
 	"pcsx_rearmed_analog_combo", "DualShock Toggle Combo",
 	NULL};
@@ -28,10 +26,8 @@ void OptionList_init(const struct retro_core_option_definition* defs) {
 	for (count = 0; defs[count].key; count++)
 		;
 
-	// TODO: add frontend options to this? so the can use the same override method? eg. minarch_*
-
 	config.core.count = count;
-	config.core.categories = NULL; // There is no categories in v1 definition
+	config.core.categories = NULL;
 	if (count) {
 		config.core.options = calloc(count + 1, sizeof(Option));
 
@@ -104,8 +100,6 @@ void OptionList_v2_init(const struct retro_core_options_v2* opt_defs) {
 	while (defs[count].key)
 		count++;
 
-	// TODO: add frontend options to this? so the can use the same override method? eg. minarch_*
-
 	if (cat_count) {
 		config.core.categories = calloc(cat_count + 1, sizeof(OptionCategory));
 
@@ -116,7 +110,6 @@ void OptionList_v2_init(const struct retro_core_options_v2* opt_defs) {
 			item->key = strdup(cat->key);
 			item->desc = strdup(cat->desc ? cat->desc : cat->key);
 			item->info = cat->info ? strdup(cat->info) : NULL;
-			printf("CATEGORY %s\n", item->key);
 		}
 	} else {
 		config.core.categories = NULL;
@@ -235,6 +228,5 @@ void OptionList_setOptionVisibility(OptionList* list, const char* key, int visib
 	if (item)
 		item->hidden = !visible;
 	else
-		printf("unknown option %s \n", key);
-	fflush(stdout);
+		LOG_warn("unknown option %s\n", key);
 }
