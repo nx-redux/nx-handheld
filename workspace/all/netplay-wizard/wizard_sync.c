@@ -421,8 +421,8 @@ static int wiz_pull_one(const char* host_ip, const char* stage_dir, const char* 
 	// file, so there is no directory to walk and no symlink to preserve. A host
 	// that offers a symlink under a whitelisted name gets "skipping non-regular
 	// file" out of rsync itself instead of planting a link that points into the
-	// client's filesystem. -t keeps the mtime, --inplace matches sync_engine.c and
-	// avoids a second copy on a small tmpfs, --no-perms keeps the host's mode
+	// client's filesystem. -t keeps the mtime, --inplace avoids a second copy
+	// on a small tmpfs (Device Sync's sync_engine.c leaves it out on purpose), --no-perms keeps the host's mode
 	// bits off our files.
 	//
 	// argv, not a command string: the only element carrying remote input is url,

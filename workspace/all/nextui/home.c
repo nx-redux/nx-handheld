@@ -171,10 +171,6 @@ float currentPos(void) {
 	return CarSlide_pos(&home_slide);
 }
 
-static float currentScroll(void) {
-	return GridMotion_scroll(&grid_motion);
-}
-
 ///////////////////////////////////////
 // The shown view and the focused item
 

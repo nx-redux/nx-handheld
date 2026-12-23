@@ -69,7 +69,7 @@ int main(void) {
 	assert(!TZ_zoneFromPath("/usr/share/zoneinfo/Asia/Kuala_Lumpur", zone, 8)); // too long: no partial zone
 
 	// The device wrapper reads the links with no platform init (musicplayerd
-	// never calls GFX_init, so tg5050's PLAT_getCurrentTimezone is NULL there).
+	// never calls GFX_init).
 	mkdir(TZ_DIR, 0755);
 	mkdir(TZ_DIR "/zoneinfo", 0755);
 	mkdir(TZ_DIR "/zoneinfo/Asia", 0755);
