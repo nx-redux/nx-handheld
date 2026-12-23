@@ -8,8 +8,8 @@
 #include "text_shape.h"
 #include "ui_menubar.h"
 #include "ui_buttonhintbar.h"
-#include "../ui_list_layout.h"
-#include "../ui_text_sizes.h"
+#include "ui_list_layout.h"
+#include "ui_text_sizes.h"
 #include "ui_font.h"
 #include "ui_accent.h"
 #include "ui_fade.h"
@@ -912,7 +912,7 @@ void UI_renderSettingsPage(SDL_Surface* screen, ListLayout* layout,
 // ============================================
 
 // The title drawn twice with the scroll gap between, so a window sliding over it wraps seamlessly.
-static SDL_Surface* build_scroll_strip(const ScrollTextState* state, TTF_Font* font) {
+static SDL_Surface* build_scroll_strip(const ScrollTextState* state, TTF_Font* font, SDL_Color color) {
 	int padding = SCALE1(SCROLL_GAP);
 	SDL_Surface* strip = SDL_CreateRGBSurfaceWithFormat(0, state->text_width * 2 + padding, TTF_FontHeight(font), 32,
 														SDL_PIXELFORMAT_ARGB8888);
@@ -920,8 +920,7 @@ static SDL_Surface* build_scroll_strip(const ScrollTextState* state, TTF_Font* f
 		return NULL;
 	SDL_FillRect(strip, NULL, 0);
 
-	SDL_Color white = {255, 255, 255, 255};
-	SDL_Surface* text_surf = GFX_renderText(font, state->text, white);
+	SDL_Surface* text_surf = GFX_renderText(font, state->text, color);
 	if (text_surf) {
 		SDL_SetSurfaceBlendMode(text_surf, SDL_BLENDMODE_NONE);
 		SDL_BlitSurface(text_surf, NULL, strip, &(SDL_Rect){0, 0, 0, 0});
@@ -934,8 +933,15 @@ static SDL_Surface* build_scroll_strip(const ScrollTextState* state, TTF_Font* f
 void ScrollText_renderGPU_NoBg(ScrollTextState* state, TTF_Font* font,
 							   SDL_Color color, int x, int y) {
 	// Built here, not in ScrollText_reset: list marquees scroll through GFX_scrollTextTexture and never read it
+	if (state->cached_scroll_surface &&
+		(state->last_font != font ||
+		 state->last_color.r != color.r || state->last_color.g != color.g ||
+		 state->last_color.b != color.b || state->last_color.a != color.a)) {
+		SDL_FreeSurface(state->cached_scroll_surface);
+		state->cached_scroll_surface = NULL;
+	}
 	if (font && state->text[0] && state->needs_scroll && state->use_gpu_scroll && !state->cached_scroll_surface)
-		state->cached_scroll_surface = build_scroll_strip(state, font);
+		state->cached_scroll_surface = build_scroll_strip(state, font, color);
 
 	if (!state->text[0] || !state->needs_scroll || !state->cached_scroll_surface) {
 		PLAT_clearLayers(LAYER_SCROLLTEXT);

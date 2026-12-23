@@ -1375,41 +1375,6 @@ SDL_Rect GFX_blitScaled(int scale, SDL_Surface* src, SDL_Surface* dst) {
 
 ///////////////////////////////
 
-void GFX_ApplyRoundedCorners_8888(SDL_Surface* surface, SDL_Rect* rect, int radius) {
-	if (!surface ||
-		(surface->format->format != SDL_PIXELFORMAT_RGBA8888 && surface->format->format != SDL_PIXELFORMAT_ARGB8888))
-		return;
-
-	Uint32* pixels = (Uint32*)surface->pixels;
-	SDL_PixelFormat* fmt = surface->format;
-	int pitch = surface->pitch / 4; // Since each pixel is 4 bytes in RGBA8888
-
-	SDL_Rect target = {0, 0, surface->w, surface->h};
-	if (rect)
-		target = *rect;
-
-	Uint32 transparent_black = SDL_MapRGBA(fmt, 0, 0, 0, 0); // Fully transparent black
-
-	const int xBeg = target.x;
-	const int xEnd = target.x + target.w;
-	const int yBeg = target.y;
-	const int yEnd = target.y + target.h;
-
-	for (int y = yBeg; y < yEnd; ++y) {
-		for (int x = xBeg; x < xEnd; ++x) {
-			int dx = (x < xBeg + radius) ? xBeg + radius - x : (x >= xEnd - radius) ? x - (xEnd - radius - 1)
-																					: 0;
-			int dy = (y < yBeg + radius) ? yBeg + radius - y : (y >= yEnd - radius) ? y - (yEnd - radius - 1)
-																					: 0;
-
-			// Check if the pixel is outside the rounded corner radius
-			if (dx * dx + dy * dy > radius * radius) {
-				pixels[y * pitch + x] = transparent_black;
-			}
-		}
-	}
-}
-
 // Callers MUST pass a screen-mapped colour (THEME_COLORn, RGB_*) or a literal
 // 0xRRGGBB tint here, NEVER a packed THEME_COLORn_255 (that swaps channels).
 static uint32_t asset_color_to_rgba(uint32_t asset_color) {
@@ -1972,8 +1937,11 @@ void GFX_blitButton(char* hint, char* button, SDL_Surface* dst, SDL_Rect* dst_re
 }
 
 void GFX_blitMessage(TTF_Font* font, char* msg, SDL_Surface* dst, SDL_Rect* dst_rect) {
-	if (!dst_rect)
-		dst_rect = &(SDL_Rect){0, 0, dst->w, dst->h};
+	SDL_Rect full_rect;
+	if (!dst_rect) {
+		full_rect = (SDL_Rect){0, 0, dst->w, dst->h};
+		dst_rect = &full_rect;
+	}
 
 	if (dst_rect->w <= 0 || dst_rect->h <= 0)
 		return;
@@ -2163,7 +2131,14 @@ int GFX_blitHardwareGroup(SDL_Surface* dst, IndicatorType show_setting) {
 		int show_wifi = strength > SIGNAL_STRENGTH_OFF;
 		// External audio sink (Bluetooth or USB DAC) — same headphone glyph for both
 		int show_ext_audio = GetAudioSink() != AUDIO_SINK_DEFAULT;
-		int show_bt_controller = access("/dev/input/js1", F_OK) == 0;
+		static uint32_t js1_checked_at = 0;
+		static int js1_cached = 0;
+		uint32_t js1_now = SDL_GetTicks();
+		if (js1_checked_at == 0 || js1_now - js1_checked_at >= 500) {
+			js1_cached = (access("/dev/input/js1", F_OK) == 0);
+			js1_checked_at = js1_now ? js1_now : 1;
+		}
+		int show_bt_controller = js1_cached;
 		bool show_clock = CFG_getShowClock();
 		int show_cap = 0;
 		int show_rec = 0;
@@ -2362,8 +2337,11 @@ char** GFX_getHardwareHintPairs(IndicatorType show_setting) {
 
 #define MAX_TEXT_LINES 16
 void GFX_blitText(TTF_Font* font, const char* str, int leading, SDL_Color color, SDL_Surface* dst, SDL_Rect* dst_rect) {
-	if (dst_rect == NULL)
-		dst_rect = &(SDL_Rect){0, 0, dst->w, dst->h};
+	SDL_Rect full_rect;
+	if (dst_rect == NULL) {
+		full_rect = (SDL_Rect){0, 0, dst->w, dst->h};
+		dst_rect = &full_rect;
+	}
 
 	const char* lines[MAX_TEXT_LINES];
 	int count = 0;
@@ -4548,7 +4526,9 @@ FALLBACK_IMPLEMENTATION void PLAT_initPlatform(void) {}
 
 FALLBACK_IMPLEMENTATION void PLAT_initTimezones() {}
 FALLBACK_IMPLEMENTATION void PLAT_getTimezones(char timezones[MAX_TIMEZONES][MAX_TZ_LENGTH], int* tz_count) {
-	tz_count = 0;
+	(void)timezones;
+	if (tz_count)
+		*tz_count = 0;
 }
 FALLBACK_IMPLEMENTATION char* PLAT_getCurrentTimezone() {
 	return strdup("Foo/Bar");

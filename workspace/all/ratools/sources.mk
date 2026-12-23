@@ -10,6 +10,5 @@ SOURCE = ratools.c ratools_data.c ratools_browser.c ratools_sync.c ratools_prefe
          $(COMMON_PATH)/ra_hash_cache.c $(COMMON_PATH)/cjson/cJSON.c \
          $(COMMON_PATH)/ra_hash_cdreader.c ../minarch/chd_reader.c ../minarch/chd_tracks.c \
          $(COMMON_PATH)/image_load.c ../minarch/libretro-common/formats/webp/rwebp.c ../minarch/libretro-common/formats/vp8/rvp8.c \
-         $(UI_COMPONENT_SRCS) $(UI_DIR)/ui_list.c $(UI_LISTVIEW_SRCS) \
-         $(UI_DIR)/ui_keyboard.c \
+         $(UI_COMPONENT_SRCS) \
          ../../$(PLATFORM)/platform/platform.c

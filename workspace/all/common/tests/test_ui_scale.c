@@ -5,7 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "../ui_scale.h"
-#include "../ui_text_sizes.h"
+#include "../ui/ui_text_sizes.h"
 
 static void write_file(const char* path, const char* body) {
 	FILE* f = fopen(path, "w");

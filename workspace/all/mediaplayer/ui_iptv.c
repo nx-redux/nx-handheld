@@ -7,7 +7,6 @@
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "ui_iptv.h"
-#include "ui_fonts.h"
 #include "ui_listview.h"
 #include "ui_toast.h"
 #include "iptv.h"
@@ -165,14 +164,14 @@ void render_iptv_curated_channels(SDL_Surface* screen, IndicatorType show_settin
 		int pill_width = MIN(layout.max_width, prefix_width + text_width + SCALE1(BUTTON_PADDING));
 
 		SDL_Rect pill_rect = {UI_listPillX(), y, pill_width, layout.item_h};
-		Fonts_drawListItemBg(screen, &pill_rect, is_selected);
+		UI_drawListItemBg(screen, &pill_rect, is_selected);
 
 		int text_x = UI_listTextX();
 		int text_y = y + (layout.item_h - TTF_FontHeight(font.medium)) / 2;
 
 		// Added indicator prefix
 		if (added) {
-			SDL_Color prefix_color = Fonts_getListTextColor(is_selected);
+			SDL_Color prefix_color = UI_getListTextColor(is_selected);
 			SDL_Surface* prefix_text = GFX_renderText(font.small, "[+]", prefix_color);
 			if (prefix_text) {
 				SDL_BlitSurface(prefix_text, NULL, screen, &(SDL_Rect){text_x, y + (layout.item_h - prefix_text->h) / 2});

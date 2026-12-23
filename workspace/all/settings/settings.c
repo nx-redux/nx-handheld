@@ -2379,6 +2379,9 @@ int main(int argc, char* argv[]) {
 		}
 	}
 
+	while (settings_menu_current())
+		settings_menu_pop();
+
 	/* Clear screen to black to avoid visual artifacts on exit */
 	GFX_clear(screen);
 	GFX_flip(screen);

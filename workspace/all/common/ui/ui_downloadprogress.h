@@ -7,7 +7,6 @@
 // Download progress bar with centered layout, Color 2 fill, percentage inside bar,
 // detail text below, and status message above. Reusable across apps.
 typedef struct {
-	const char* title;	// Not drawn: the caller draws its own menu bar
 	const char* status; // Status message above bar (e.g., "Downloading binaries...")
 	const char* detail; // Detail text below bar (e.g., "15.2MB / 56.8MB")
 	int progress;		// Progress percentage (0-100)

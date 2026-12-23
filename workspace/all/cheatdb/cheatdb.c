@@ -159,7 +159,7 @@ static void do_remove(void) {
 // ---- empty state ----------------------------------------------------------
 // Returns true if the user chose Download (A), false to exit (B).
 static bool empty_screen(void) {
-	char* btns[] = {"A", "Download", "B", "EXIT", NULL};
+	char* btns[] = {"B", "EXIT", "A", "DOWNLOAD", NULL};
 	bool dirty = true;
 	IndicatorType ind = INDICATOR_NONE;
 	while (1) {
@@ -226,7 +226,7 @@ static void status_screen(void) {
 				MenuItemPos pos = UI_renderMenuItemPill(screen, &layout, labels[i], trunc, i, sel, 0);
 				UI_renderListItemText(screen, NULL, trunc, font.large, pos.text_x, pos.text_y, layout.max_width, sel);
 			}
-			UI_renderButtonHintBar(screen, (char*[]){"A", "OK", "B", "BACK", NULL});
+			UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "OK", NULL});
 			GFX_flip(screen);
 			dirty = false;
 		} else

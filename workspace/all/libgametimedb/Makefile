@@ -20,24 +20,17 @@ endif
 
 include ../../$(PLATFORM)/platform/Makefile.env
 
-SDL?=SDL
-
 ###########################################################
 
 TARGET=gametimedb
 
-.PHONY: build
-.PHONY: clean
+.PHONY: build clean
 
 CC = $(CROSS_COMPILE)gcc
 
-SYSROOT     := $(shell $(CC) --print-sysroot)
-
 INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
-SOURCE = $(TARGET).c ../common/utils.c ../common/api.c ../common/text_shape.c ../../$(PLATFORM)/platform/platform.c
 
-CFLAGS  += $(OPT)
-CFLAGS  += $(INCDIR) -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
+CFLAGS  += $(OPT) $(INCDIR) -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
 LDFLAGS += -s -lsqlite3
 
 PRODUCT= build/$(PLATFORM)/lib$(TARGET).so
@@ -47,8 +40,8 @@ OBJDIR = build/$(PLATFORM)
 # actually links are compiled.
 build:
 	mkdir -p $(OBJDIR)
-	$(CC) -c -Werror -fpic $(TARGET).c -o $(OBJDIR)/$(TARGET).o -Wl,--no-as-needed $(LDFLAGS) $(CFLAGS)
-	$(CC) -c -Werror -fpic ../common/utils.c -o $(OBJDIR)/utils.o -Wl,--no-as-needed $(LDFLAGS) $(CFLAGS)
+	$(CC) -c -Werror -fpic $(TARGET).c -o $(OBJDIR)/$(TARGET).o $(CFLAGS)
+	$(CC) -c -Werror -fpic ../common/utils.c -o $(OBJDIR)/utils.o $(CFLAGS)
 	$(CC) -shared -o $(PRODUCT) $(OBJDIR)/$(TARGET).o $(OBJDIR)/utils.o $(LDFLAGS)
 	cp "$(TARGET).h" "$(PREFIX_LOCAL)/include"
 	cp $(PRODUCT) "$(PREFIX_LOCAL)/lib"

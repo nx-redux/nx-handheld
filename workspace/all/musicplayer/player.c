@@ -119,7 +119,8 @@ static struct {
 	float b0, b1, b2, a1, a2;
 } speaker_hpf_coeffs;
 static BiquadState speaker_hpf_state[AUDIO_CHANNELS];
-static int speaker_hpf_last_hz = 0; // tracks setting changes for coefficient recalc
+static int speaker_hpf_last_hz = 0;		   // tracks setting changes for coefficient recalc
+static volatile int speaker_hpf_reset = 0; // set on device open; consumed solely by audio_callback
 
 static void speaker_hpf_init(int sample_rate, float cutoff_hz) {
 	// 2nd-order Butterworth high-pass
@@ -389,6 +390,12 @@ static int stream_decoder_open(StreamDecoder* sd, const char* filepath, TrackInf
 			LOG_error("Stream: Failed to open MP3: %s\n", filepath);
 			return -1;
 		}
+		if (mp3->sampleRate == 0 || mp3->channels == 0) {
+			drmp3_uninit(mp3);
+			free(mp3);
+			LOG_error("Stream: Invalid MP3 parameters: %s\n", filepath);
+			return -1;
+		}
 		sd->decoder = mp3;
 		sd->source_sample_rate = mp3->sampleRate;
 		sd->source_channels = mp3->channels;
@@ -400,6 +407,12 @@ static int stream_decoder_open(StreamDecoder* sd, const char* filepath, TrackInf
 		if (!wav || !drwav_init_file(wav, filepath, NULL)) {
 			free(wav);
 			LOG_error("Stream: Failed to open WAV: %s\n", filepath);
+			return -1;
+		}
+		if (wav->sampleRate == 0 || wav->channels == 0) {
+			drwav_uninit(wav);
+			free(wav);
+			LOG_error("Stream: Invalid WAV parameters: %s\n", filepath);
 			return -1;
 		}
 		sd->decoder = wav;
@@ -416,6 +429,11 @@ static int stream_decoder_open(StreamDecoder* sd, const char* filepath, TrackInf
 			LOG_error("Stream: Failed to open FLAC: %s\n", filepath);
 			return -1;
 		}
+		if (flac->sampleRate == 0 || flac->channels == 0) {
+			drflac_close(flac);
+			LOG_error("Stream: Invalid FLAC parameters: %s\n", filepath);
+			return -1;
+		}
 		sd->decoder = flac;
 		sd->source_sample_rate = flac->sampleRate;
 		sd->source_channels = flac->channels;
@@ -429,8 +447,13 @@ static int stream_decoder_open(StreamDecoder* sd, const char* filepath, TrackInf
 			LOG_error("Stream: Failed to open OGG: %s (error %d)\n", filepath, error);
 			return -1;
 		}
-		sd->decoder = vorbis;
 		stb_vorbis_info info = stb_vorbis_get_info(vorbis);
+		if (info.sample_rate == 0 || info.channels <= 0) {
+			stb_vorbis_close(vorbis);
+			LOG_error("Stream: Invalid OGG parameters: %s\n", filepath);
+			return -1;
+		}
+		sd->decoder = vorbis;
 		sd->source_sample_rate = info.sample_rate;
 		sd->source_channels = info.channels;
 		sd->total_frames = stb_vorbis_stream_length_in_samples(vorbis);
@@ -1581,7 +1604,7 @@ static void audio_callback(void* userdata, Uint8* stream, int len) {
 			if (!AudioMgr_isBluetoothActive() && !AudioMgr_isUSBDACActive()) {
 				int bass_hz = Settings_getBassFilterHz();
 				float limiter_thresh = Settings_getSoftLimiterThreshold();
-				if (bass_hz != speaker_hpf_last_hz) {
+				if (__sync_lock_test_and_set(&speaker_hpf_reset, 0) || bass_hz != speaker_hpf_last_hz) {
 					if (bass_hz > 0)
 						speaker_hpf_init(callback_rate, (float)bass_hz);
 					speaker_hpf_last_hz = bass_hz;
@@ -1634,7 +1657,7 @@ static void audio_callback(void* userdata, Uint8* stream, int len) {
 		if (!AudioMgr_isBluetoothActive() && !AudioMgr_isUSBDACActive()) {
 			int bass_hz = Settings_getBassFilterHz();
 			float limiter_thresh = Settings_getSoftLimiterThreshold();
-			if (bass_hz != speaker_hpf_last_hz) {
+			if (__sync_lock_test_and_set(&speaker_hpf_reset, 0) || bass_hz != speaker_hpf_last_hz) {
 				if (bass_hz > 0)
 					speaker_hpf_init(callback_rate, (float)bass_hz);
 				speaker_hpf_last_hz = bass_hz;
@@ -1762,9 +1785,8 @@ static int open_audio_device(int requested_rate) {
 	current_sample_rate = have.freq;
 	current_buffer_frames = have.samples;
 	rescale_audio_position(old_rate, current_sample_rate);
-	int bass_hz = Settings_getBassFilterHz();
-	if (bass_hz > 0)
-		speaker_hpf_init(have.freq, (float)bass_hz);
+	// Defer HPF coefficient/state reset to audio_callback so only one thread mutates speaker_hpf_*
+	__sync_lock_test_and_set(&speaker_hpf_reset, 1);
 
 	publish_audio_owner();
 	pthread_mutex_unlock(&player.mutex);
@@ -2325,8 +2347,10 @@ static int load_streaming(const char* filepath, StreamDecoder* opened) {
 
 	// Set track info as one snapshot publication.
 	pthread_mutex_lock(&player.mutex);
-	player.track_info.duration_ms = (int)((player.stream_decoder.total_frames * 1000) /
-										  player.stream_decoder.source_sample_rate);
+	player.track_info.duration_ms =
+		player.stream_decoder.source_sample_rate > 0
+			? (int)((player.stream_decoder.total_frames * 1000) / player.stream_decoder.source_sample_rate)
+			: 0;
 	pthread_mutex_unlock(&player.mutex);
 
 	// Publish the loaded decoder before starting its thread so cleanup can

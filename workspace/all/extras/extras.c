@@ -462,12 +462,10 @@ static void render_extras_list(SDL_Surface* screen, AddonTab active_tab, const T
 	extras_view.empty_title = "Nothing here yet";
 	extras_view.list_y_override = render_tab_bar(screen, &layout, active_tab);
 	extras_view.list_anchor_top = true; // the rows right under the tabs (their top margin strip between)
-	// The tab hint shows even on an empty tab, the one screen with nothing else
-	// to look at.
-	if (rows->count)
-		extras_view.hint_pairs = hints_full;
-	else
-		extras_view.hint_pairs = hints_empty;
+	// On an empty tab the centered empty-state buttons carry the hints and the
+	// bottom hint bar is dropped.
+	extras_view.empty_btn_pairs = rows->count ? NULL : hints_empty;
+	extras_view.hint_pairs = rows->count ? hints_full : NULL;
 	UI_listViewRender(&extras_view, screen);
 }
 

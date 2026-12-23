@@ -41,11 +41,11 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_next_cmd test_
 /tmp/nx_test_next_cmd
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_gpu_governor_hold test_gpu_governor_hold.c
 /tmp/nx_test_gpu_governor_hold
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_ui_scale test_ui_scale.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_ui_scale test_ui_scale.c -lm
 /tmp/nx_test_ui_scale
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_layout_profile test_layout_profile.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_layout_profile test_layout_profile.c -lm
 /tmp/nx_test_layout_profile
-cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_contextmenu_layout ../ui/contextmenu_layout.c test_contextmenu_layout.c
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_contextmenu_layout test_contextmenu_layout.c
 /tmp/nx_test_contextmenu_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_pill_cap test_pill_cap.c -lm
 /tmp/nx_test_pill_cap

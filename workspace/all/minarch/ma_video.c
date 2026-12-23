@@ -332,20 +332,40 @@ static const char* bitmap_font[] = {
 		"1   1",
 };
 
-static void drawRect(int x, int y, int w, int h, uint32_t c, uint32_t* data, int stride) {
-	for (int _x = x; _x < x + w; _x++) {
-		data[_x + y * stride] = c;
-		data[_x + (y + h - 1) * stride] = c;
+static void drawRect(int x, int y, int w, int h, uint32_t c, uint32_t* data, int stride, int buf_w, int buf_h) {
+	if (w <= 0 || h <= 0 || buf_w <= 0 || buf_h <= 0)
+		return;
+	int y0 = y;
+	int y1 = y + h - 1;
+	int x0 = x;
+	int x1 = x + w - 1;
+	int cx0 = x0 < 0 ? 0 : x0;
+	int cx1 = x1 >= buf_w ? buf_w - 1 : x1;
+	for (int _x = cx0; _x <= cx1; _x++) {
+		if (y0 >= 0 && y0 < buf_h)
+			data[_x + y0 * stride] = c;
+		if (y1 >= 0 && y1 < buf_h)
+			data[_x + y1 * stride] = c;
 	}
-	for (int _y = y; _y < y + h; _y++) {
-		data[x + _y * stride] = c;
-		data[x + w - 1 + _y * stride] = c;
+	int cy0 = y0 < 0 ? 0 : y0;
+	int cy1 = y1 >= buf_h ? buf_h - 1 : y1;
+	for (int _y = cy0; _y <= cy1; _y++) {
+		if (x0 >= 0 && x0 < buf_w)
+			data[x0 + _y * stride] = c;
+		if (x1 >= 0 && x1 < buf_w)
+			data[x1 + _y * stride] = c;
 	}
 }
 
-static void fillRect(int x, int y, int w, int h, uint32_t c, uint32_t* data, int stride) {
-	for (int _y = y; _y < y + h; _y++) {
-		for (int _x = x; _x < x + w; _x++) {
+static void fillRect(int x, int y, int w, int h, uint32_t c, uint32_t* data, int stride, int buf_w, int buf_h) {
+	if (w <= 0 || h <= 0 || buf_w <= 0 || buf_h <= 0)
+		return;
+	int x0 = x < 0 ? 0 : x;
+	int y0 = y < 0 ? 0 : y;
+	int x1 = (x + w > buf_w) ? buf_w : x + w;
+	int y1 = (y + h > buf_h) ? buf_h : y + h;
+	for (int _y = y0; _y < y1; _y++) {
+		for (int _x = x0; _x < x1; _x++) {
 			data[_x + _y * stride] = c;
 		}
 	}
@@ -378,7 +398,7 @@ static void blitBitmapText(char* text, int ox, int oy, uint32_t* data, int strid
 	if (w <= 0 || h <= 0)
 		return;
 
-	fillRect(ox, oy, w, h, 0xFF000000, data, stride);
+	fillRect(ox, oy, w, h, 0xFF000000, data, stride, width, height);
 
 	data += oy * stride + ox;
 
@@ -404,7 +424,7 @@ static void blitBitmapText(char* text, int ox, int oy, uint32_t* data, int strid
 	}
 }
 
-static void drawGauge(int x, int y, float percent, int width, int height, uint32_t* data, int stride) {
+static void drawGauge(int x, int y, float percent, int width, int height, uint32_t* data, int stride, int buf_w, int buf_h) {
 	// Clamp percent to 0.0 - 1.0
 	if (percent < 0.0f)
 		percent = 0.0f;
@@ -419,12 +439,12 @@ static void drawGauge(int x, int y, float percent, int width, int height, uint32
 	uint32_t borderColor = 0xFFFFFFFF; // white
 	uint32_t bgColor = 0xFF000000;	   // black
 
-	fillRect(x, y, width, height, bgColor, data, stride);
+	fillRect(x, y, width, height, bgColor, data, stride, buf_w, buf_h);
 
 	int filledWidth = (int)(percent * width);
-	fillRect(x, y, filledWidth, height, fillColor, data, stride);
+	fillRect(x, y, filledWidth, height, fillColor, data, stride, buf_w, buf_h);
 
-	drawRect(x, y, width, height, borderColor, data, stride);
+	drawRect(x, y, width, height, borderColor, data, stride, buf_w, buf_h);
 }
 
 ///////////////////////////////
@@ -692,7 +712,7 @@ static void drawDebugHud(const void* data, unsigned width, unsigned height, size
 
 		if (perf.buffer_size > 0) {
 			double buffer_fill = (double)(perf.buffer_size - perf.buffer_free) / (double)perf.buffer_size;
-			drawGauge(x, y + 30, buffer_fill, width / 2, 8, (uint32_t*)data, pitch / 4);
+			drawGauge(x, y + 30, buffer_fill, width / 2, 8, (uint32_t*)data, pitch / 4, width, height);
 		}
 	}
 }

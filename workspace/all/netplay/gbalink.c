@@ -1018,16 +1018,19 @@ void GBALink_update(void) {
 	}
 }
 
-// Atomic get-and-consume: reduces mutex cycles in hot path (single lock instead of two)
-bool GBALink_popPendingPacket(void** buf, size_t* len, uint16_t* client_id) {
+// Atomic get-and-consume: copies the packet into caller buffer while holding the lock
+// so mid-frame SIO callbacks cannot overwrite the slot before delivery completes.
+static bool GBALink_popPendingPacket(void* out_buf, size_t buf_cap, size_t* out_len, uint16_t* client_id) {
 	pthread_mutex_lock(&gl.mutex);
 	if (gl.pending_count == 0) {
 		pthread_mutex_unlock(&gl.mutex);
 		return false;
 	}
 	ReceivedPacket* pkt = &gl.pending_packets[gl.pending_read_idx];
-	*buf = pkt->data;
-	*len = pkt->len;
+	size_t copy_len = pkt->len <= buf_cap ? pkt->len : buf_cap;
+	if (copy_len > 0 && out_buf)
+		memcpy(out_buf, pkt->data, copy_len);
+	*out_len = copy_len;
 	if (client_id)
 		*client_id = pkt->client_id;
 	// Consume immediately
@@ -1511,13 +1514,13 @@ void GBALink_pollAndDeliverPackets(void) {
 		deliver_to_core(ls[i], SIOLS_MSG_SIZE, NULL);
 
 	// Deliver pending packets to core
-	// Use atomic pop to reduce mutex cycles (single lock instead of get+consume)
-	void* pkt_buf;
+	// Copy out under mutex so mid-frame callbacks cannot race the ring slot
+	uint8_t pkt_buf[sizeof(gl.pending_packets[0].data)];
 	size_t pkt_len;
 
 	int packets_delivered = 0;
 	while (packets_delivered < GBALINK_MAX_PACKETS_PER_FRAME &&
-		   GBALink_popPendingPacket(&pkt_buf, &pkt_len, NULL)) {
+		   GBALink_popPendingPacket(pkt_buf, sizeof(pkt_buf), &pkt_len, NULL)) {
 		// In direct 2-player TCP, any received packet is from the remote peer
 		if (gl.core_callbacks.receive) {
 			note_delivery(pkt_buf, pkt_len);

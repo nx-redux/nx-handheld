@@ -2727,9 +2727,16 @@ void PLAT_forgetScrollText(TTF_Font* font) {
 	memset(&scroll_strip, 0, sizeof(scroll_strip));
 }
 
+// Weak fallback for non-UI targets (e.g. gametimectl, libgametimedb, musicd)
+// that compile generic_video.c without common/ui/ui_accent.c.
+FALLBACK_IMPLEMENTATION Uint32 UI_accentMapped(const SDL_PixelFormat* fmt) {
+	(void)fmt;
+	return THEME_COLOR1;
+}
+
 // Leaves the strip for this text in scroll_strip; false when it can't be built.
 static bool scrollStrip(TTF_Font* font, const char* text, SDL_Color color, bool clear_ground, SDL_mutex* fontMutex) {
-	const uint32_t ground = clear_ground ? 0 : THEME_COLOR1;
+	const uint32_t ground = clear_ground ? 0 : UI_accentMapped(vid.screen ? vid.screen->format : NULL);
 	if (scroll_strip.tex && scroll_strip.text && scroll_strip.font == font && scroll_strip.clear_ground == clear_ground &&
 		scroll_strip.ground == ground && scroll_strip.color.r == color.r && scroll_strip.color.g == color.g &&
 		scroll_strip.color.b == color.b && scroll_strip.color.a == color.a && strcmp(scroll_strip.text, text) == 0)

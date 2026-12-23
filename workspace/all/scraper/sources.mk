@@ -10,7 +10,6 @@ SOURCE = scraper.c scrape_queue.c scraper_api.c scraper_parse.c scraper_names.c 
          $(COMMON_PATH)/utils.c $(COMMON_PATH)/api.c $(COMMON_PATH)/text_shape.c $(COMMON_PATH)/audio_manager.c \
          $(COMMON_PATH)/config.c \
          $(COMMON_PATH)/http.c $(COMMON_PATH)/wifi.c \
-         $(UI_COMPONENT_SRCS) $(UI_DIR)/ui_list.c $(UI_LISTVIEW_SRCS) \
-         $(UI_DIR)/ui_keyboard.c \
+         $(UI_COMPONENT_SRCS) \
          $(COMMON_PATH)/cjson/cJSON.c \
          $(PLATFORM_PATH)/platform/platform.c

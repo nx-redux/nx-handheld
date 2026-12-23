@@ -329,14 +329,26 @@ static void render_update_page(SDL_Surface* screen, const char* title,
 }
 
 static void show_message_page(SDL_Surface* screen, const char* title, const char* message) {
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	unsigned long start = SDL_GetTicks();
 	while (SDL_GetTicks() - start < 2000) {
 		GFX_startFrame();
 		PAD_poll();
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
 			break;
-		render_update_page(screen, title, message, -1, NULL, NULL, 0);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+		if (dirty) {
+			render_update_page(screen, title, message, -1, NULL, NULL, 0);
+			dirty = false;
+		} else {
+			GFX_sync();
+		}
 	}
+	PAD_poll();
+	PAD_reset();
 }
 
 // ============================================
@@ -401,6 +413,8 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 		}
 	}
 
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	while (ctx) {
 		GFX_startFrame();
 		PAD_poll();
@@ -413,6 +427,8 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 				free(ctx->data);
 				free(ctx);
 			}
+			PAD_poll();
+			PAD_reset();
 			return 0;
 		}
 
@@ -424,8 +440,16 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 			break;
 		}
 
-		render_update_page(screen, "Update Available",
-						   "Fetching release info...", -1, NULL, NULL, 1);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+		if (dirty) {
+			render_update_page(screen, "Update Available",
+							   "Fetching release info...", -1, NULL, NULL, 1);
+			dirty = false;
+		} else {
+			GFX_sync();
+		}
 	}
 
 	if (data) {
@@ -467,48 +491,65 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 
 // Show update info (version + release notes) with A to confirm, B to cancel.
 static int show_update_info(SDL_Surface* screen, ReleaseInfo* release) {
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	while (1) {
 		GFX_startFrame();
 		PAD_poll();
 
-		if (PAD_justPressed(BTN_B))
+		if (PAD_justPressed(BTN_B)) {
+			PAD_poll();
+			PAD_reset();
 			return 0;
-		if (PAD_justPressed(BTN_A))
+		}
+		if (PAD_justPressed(BTN_A)) {
+			PAD_poll();
+			PAD_reset();
 			return 1;
-
-		GFX_clear(screen);
-		UI_renderMenuBar(screen, "Update Available");
-		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "INSTALL", NULL});
-
-		int bar_h = BAR_HEIGHT;
-		int y = bar_h + SCALE1(PADDING * 2);
-
-		SDL_Surface* tag_surf = GFX_renderText(font.large, release->tag_name, COLOR_WHITE);
-		if (tag_surf) {
-			SDL_BlitSurface(tag_surf, NULL, screen,
-							&(SDL_Rect){(screen->w - tag_surf->w) / 2, y});
-			y += tag_surf->h + SCALE1(PADDING);
-			SDL_FreeSurface(tag_surf);
 		}
 
-		{
-			int max_w = screen->w - 2 * UI_listTextX(); // margin to margin
-			char notes_copy[2048];
-			strncpy(notes_copy,
-					release->release_notes[0]
-						? release->release_notes
-						: "Release notes are unavailable right now, but you "
-						  "can still update to the latest version. Press A to install.",
-					sizeof(notes_copy) - 1);
-			notes_copy[sizeof(notes_copy) - 1] = '\0';
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
 
-			int max_lines = 8;
-			GFX_wrapText(font.small, notes_copy, max_w, max_lines);
-			GFX_blitWrappedText(font.small, notes_copy, max_w, max_lines,
-								COLOR_GRAY, screen, y);
+		if (dirty) {
+			GFX_clear(screen);
+			UI_renderMenuBar(screen, "Update Available");
+			UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "INSTALL", NULL});
+
+			int bar_h = BAR_HEIGHT;
+			int y = bar_h + SCALE1(PADDING * 2);
+
+			SDL_Surface* tag_surf = GFX_renderText(font.large, release->tag_name, COLOR_WHITE);
+			if (tag_surf) {
+				SDL_BlitSurface(tag_surf, NULL, screen,
+								&(SDL_Rect){(screen->w - tag_surf->w) / 2, y});
+				y += tag_surf->h + SCALE1(PADDING);
+				SDL_FreeSurface(tag_surf);
+			}
+
+			{
+				int max_w = screen->w - 2 * UI_listTextX(); // margin to margin
+				char notes_copy[2048];
+				strncpy(notes_copy,
+						release->release_notes[0]
+							? release->release_notes
+							: "Release notes are unavailable right now, but you "
+							  "can still update to the latest version. Press A to install.",
+						sizeof(notes_copy) - 1);
+				notes_copy[sizeof(notes_copy) - 1] = '\0';
+
+				int max_lines = 8;
+				GFX_wrapText(font.small, notes_copy, max_w, max_lines);
+				GFX_blitWrappedText(font.small, notes_copy, max_w, max_lines,
+									COLOR_GRAY, screen, y);
+			}
+
+			GFX_flip(screen);
+			dirty = false;
+		} else {
+			GFX_sync();
 		}
-
-		GFX_flip(screen);
 	}
 }
 
@@ -608,6 +649,9 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 
 	int cancelled = 0;
 	int dl_success = 0;
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
+	int last_pct = -2, last_speed = -1, last_eta = -2;
 
 	while (!dl_ctx.done) {
 		GFX_startFrame();
@@ -621,28 +665,46 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 			break;
 		}
 
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+
 		int progress_pct = dl_ctx.progress;
 		int speed_bps = dl_ctx.speed;
 		int eta_sec = dl_ctx.eta;
+		if (progress_pct != last_pct || speed_bps != last_speed || eta_sec != last_eta) {
+			last_pct = progress_pct;
+			last_speed = speed_bps;
+			last_eta = eta_sec;
+			dirty = true;
+		}
 
-		char dl_status[256];
-		if (progress_pct > 0)
-			snprintf(dl_status, sizeof(dl_status), "%s (%d%%)", release->tag_name, progress_pct);
-		else
-			snprintf(dl_status, sizeof(dl_status), "%s - Connecting...", release->tag_name);
+		if (dirty) {
+			char dl_status[256];
+			if (progress_pct > 0)
+				snprintf(dl_status, sizeof(dl_status), "%s (%d%%)", release->tag_name, progress_pct);
+			else
+				snprintf(dl_status, sizeof(dl_status), "%s - Connecting...", release->tag_name);
 
-		char speed_str[32] = "";
-		char eta_str[32] = "";
-		wget_format_speed(speed_bps, speed_str, sizeof(speed_str));
-		wget_format_eta(eta_sec, eta_str, sizeof(eta_str));
+			char speed_str[32] = "";
+			char eta_str[32] = "";
+			wget_format_speed(speed_bps, speed_str, sizeof(speed_str));
+			wget_format_eta(eta_sec, eta_str, sizeof(eta_str));
 
-		render_update_page(screen, "Downloading Update",
-						   dl_status, progress_pct, speed_str, eta_str, 1);
+			render_update_page(screen, "Downloading Update",
+							   dl_status, progress_pct, speed_str, eta_str, 1);
+			dirty = false;
+		} else {
+			GFX_sync();
+		}
 	}
 
 	if (!cancelled) {
 		wget_job_join(&dl_ctx);
 		dl_success = (dl_ctx.result > 0);
+	} else {
+		PAD_poll();
+		PAD_reset();
 	}
 
 	// Re-enable WiFi power save after download (keep sleep disabled through extract)
@@ -688,11 +750,20 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 		return;
 	}
 
+	dirty = true;
 	while (!ex.done) {
 		GFX_startFrame();
 		PAD_poll();
-		render_update_page(screen, "Installing Update",
-						   "Please do not power off...", -1, NULL, NULL, 0);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+		if (dirty) {
+			render_update_page(screen, "Installing Update",
+							   "Please do not power off...", -1, NULL, NULL, 0);
+			dirty = false;
+		} else {
+			GFX_sync();
+		}
 	}
 	__sync_synchronize();
 	pthread_join(tid, NULL);

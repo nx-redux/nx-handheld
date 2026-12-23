@@ -603,9 +603,15 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		else if (state == PODCAST_INTERNAL_TOP_SHOWS) {
 			Podcast_update();
 			const PodcastChartsStatus* chart_status = Podcast_getChartsStatus();
+			static bool was_chart_loading = false;
 
-			if (chart_status->loading || chart_status->completed)
+			if (chart_status->loading) {
 				dirty = 1;
+				was_chart_loading = true;
+			} else if (was_chart_loading) {
+				was_chart_loading = false;
+				dirty = 1;
+			}
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
 			if (Podcast_titleScrollNeedsRender())
@@ -673,9 +679,15 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 		else if (state == PODCAST_INTERNAL_SEARCH_RESULTS) {
 			Podcast_update();
 			const PodcastSearchStatus* search_status = Podcast_getSearchStatus();
+			static bool was_searching = false;
 
-			if (search_status->searching || search_status->completed)
+			if (search_status->searching) {
 				dirty = 1;
+				was_searching = true;
+			} else if (was_searching) {
+				was_searching = false;
+				dirty = 1;
+			}
 			if (Podcast_isTitleScrolling())
 				Podcast_animateTitleScroll();
 			if (Podcast_titleScrollNeedsRender())

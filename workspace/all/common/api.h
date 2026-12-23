@@ -417,9 +417,6 @@ char** GFX_getHardwareHintPairs(IndicatorType show_setting);
 void GFX_assetRect(int asset, SDL_Rect* dst_rect);
 void GFX_blitText(TTF_Font* font, const char* str, int leading, SDL_Color color, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size_t pitch, int mode);
-
-// for both ARGB8888 and RGBA8888
-void GFX_ApplyRoundedCorners_8888(SDL_Surface* surface, SDL_Rect* rect, int radius);
 ///////////////////////////////
 
 typedef struct SND_Frame {

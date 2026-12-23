@@ -69,11 +69,21 @@ static bool bt_adapter_powered(void) {
 	return powered;
 }
 
+static bool bt_enabled_cache_valid = false;
+static bool bt_enabled_cache_val = false;
+static uint32_t bt_enabled_cache_ms = 0;
+
 bool PLAT_hasBluetooth() {
 	return true;
 }
 bool PLAT_bluetoothEnabled() {
-	return bt_adapter_powered();
+	uint32_t now = SDL_GetTicks();
+	if (bt_enabled_cache_valid && (uint32_t)(now - bt_enabled_cache_ms) < 1000)
+		return bt_enabled_cache_val;
+	bt_enabled_cache_val = bt_adapter_powered();
+	bt_enabled_cache_ms = now;
+	bt_enabled_cache_valid = true;
+	return bt_enabled_cache_val;
 }
 
 #define btlog(fmt, ...) \
@@ -467,6 +477,7 @@ void PLAT_bluetoothEnable(bool shouldBeOn) {
 			system(SYSTEM_PATH "/etc/bluetooth/bt_init.sh stop");
 	}
 	CFG_setBluetooth(shouldBeOn);
+	bt_enabled_cache_valid = false;
 }
 
 bool PLAT_bluetoothDiagnosticsEnabled() {

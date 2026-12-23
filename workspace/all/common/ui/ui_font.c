@@ -38,11 +38,12 @@ static void countOpen(int px) {
 	}
 }
 
-// Close a cached font, dropping its GFX_getCachedText surfaces first (that cache keys on the pointer).
+// Close a cached font, dropping its GFX_getCachedText surfaces and GPU scroll strip first (both key on the pointer).
 static void closeFont(TTF_Font* f) {
 	if (!f)
 		return;
 	GFX_forgetFontText(f);
+	PLAT_forgetScrollText(f);
 	TTF_CloseFont(f);
 }
 
@@ -87,6 +88,15 @@ static TTF_Font* arabicFor(TTF_Font* primary) {
 
 TTF_Font* UIFont_get(float sp, bool bold) {
 	return UIFont_getPx(NX_SP(sp), bold);
+}
+
+int UIFont_pxFor(TTF_Font* f) {
+	if (!f)
+		return 0;
+	for (int i = 0; i < cache_count; i++)
+		if (cache[i].f == f)
+			return cache[i].px;
+	return 0;
 }
 
 TTF_Font* UIFont_getPx(int px, bool bold) {

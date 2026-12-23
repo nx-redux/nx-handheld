@@ -507,6 +507,8 @@ int main(int argc, char* argv[]) {
 		}
 
 		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
 
 		bool busy = app_screen == SCREEN_BROWSER  ? (UI_listViewBusy(&browser_view) || ContextMenu_isOpen())
 					: app_screen == SCREEN_PICKER ? IvPicker_busy()

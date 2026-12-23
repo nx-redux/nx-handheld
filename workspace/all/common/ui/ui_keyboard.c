@@ -10,6 +10,7 @@
 #include "api.h"
 #include "config.h"
 #include "defines.h"
+#include "utils.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -402,6 +403,7 @@ static bool kb_backspace(KbState* st) {
 
 // The confirm: the typed text, or NULL when there is none (empty = cancel).
 static char* kb_confirm(const KbState* st) {
+	PAD_poll();
 	PAD_reset();
 	return st->len == 0 ? NULL : strdup(st->input);
 }
@@ -454,7 +456,8 @@ char* UIKeyboard_openEx(const char* prompt, const char* initial, const char* con
 
 		// B cancels. START (a tap: START + volume is the color-temp combo PWR_update services, and its release must
 		// not confirm) answers the prompt from anywhere, as the confirm key does.
-		if (PAD_justPressed(BTN_B)) {
+		if (app_quit || PAD_justPressed(BTN_B)) {
+			PAD_poll();
 			PAD_reset();
 			return NULL;
 		}

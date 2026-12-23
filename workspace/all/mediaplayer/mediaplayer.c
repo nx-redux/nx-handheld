@@ -70,7 +70,7 @@ int main(int argc, char* argv[]) {
 		SetRawVolume(0);
 		SDL_InitSubSystem(SDL_INIT_AUDIO);
 		SDL_AudioSpec want = {0};
-		want.freq = 44100;
+		want.freq = AudioMgr_pickRate(48000);
 		want.format = AUDIO_S16SYS;
 		want.channels = 2;
 		want.samples = 1024;

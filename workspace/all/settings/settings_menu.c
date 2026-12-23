@@ -34,10 +34,16 @@ static struct {
 	const char** labels;
 } edit = {NULL, -1, NULL, NULL, NULL};
 
+static bool edit_in_batch = false;
+
 static void edit_end(void) {
 	edit.page = NULL;
 	edit.vis = -1;
 	edit.item = NULL;
+	if (edit_in_batch) {
+		edit_in_batch = false;
+		CFG_endBatch();
+	}
 }
 
 static void edit_begin(SettingsPage* page, int vis, const SettingItem* item) {
@@ -46,6 +52,14 @@ static void edit_begin(SettingsPage* page, int vis, const SettingItem* item) {
 	edit.item = item;
 	edit.name = item->name;
 	edit.labels = item->labels;
+	if (!edit_in_batch) {
+		edit_in_batch = true;
+		CFG_beginBatch();
+	}
+}
+
+bool settings_menu_is_editing(void) {
+	return edit.vis >= 0;
 }
 
 // Whether sel (the page's selected row) is the row being edited; ends editing when it no longer is
@@ -61,6 +75,7 @@ static bool edit_active(SettingsPage* page, const SettingItem* sel) {
 }
 
 void settings_menu_init(void) {
+	edit_end();
 	stack_depth = 0;
 	memset(page_stack, 0, sizeof(page_stack));
 }
@@ -148,16 +163,29 @@ void settings_run_async(SDL_Surface* screen, const char* title,
 	}
 	pthread_detach(t);
 
+	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	while (!*done) {
 		GFX_startFrame();
 		PAD_poll();
 		if (PAD_justPressed(BTN_B))
 			break;
 
-		settings_menu_render(screen);
-		UI_renderLoadingOverlay(screen, title, "Press B to cancel");
-		GFX_flip(screen);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
+
+		if (dirty) {
+			settings_menu_render(screen);
+			UI_renderLoadingOverlay(screen, title, "Press B to cancel");
+			GFX_flip(screen);
+			dirty = false;
+		} else {
+			GFX_sync();
+		}
 	}
+	PAD_poll();
+	PAD_reset();
 }
 
 void settings_scanner_sleep(int seconds, volatile int* running, volatile int* wake) {

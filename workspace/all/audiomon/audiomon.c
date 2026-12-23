@@ -102,35 +102,53 @@ static long long now_ms(void) {
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static int spk_pm_fd = -1;
+static int spk_mute_fd = -1;
+
 // 1 = codec output stage powered On, 0 = Off, -1 = read error (treated by the
 // state machine as "no change").
 static int spk_read_pm_on(void) {
-	FILE* f = fopen(SPK_PM_PATH, "r");
-	if (!f)
-		return -1;
-	int result = -1;
-	char line[256];
-	while (fgets(line, sizeof(line), f)) {
-		char* p = strstr(line, "PM State:");
-		if (p) {
-			result = strstr(p, "On") ? 1 : 0;
-			break;
-		}
+	if (spk_pm_fd < 0) {
+		spk_pm_fd = open(SPK_PM_PATH, O_RDONLY | O_CLOEXEC);
+		if (spk_pm_fd < 0)
+			return -1;
 	}
-	fclose(f);
-	return result;
+	char buf[2048];
+	ssize_t n = pread(spk_pm_fd, buf, sizeof(buf) - 1, 0);
+	if (n <= 0) {
+		close(spk_pm_fd);
+		spk_pm_fd = -1;
+		return -1;
+	}
+	buf[n] = '\0';
+	char* p = strstr(buf, "PM State:");
+	if (!p)
+		return -1;
+	char* nl = strchr(p, '\n');
+	if (nl)
+		*nl = '\0';
+	return strstr(p, "On") ? 1 : 0;
 }
 
-// The amp gate is a rare-write sysfs node — open/write/close each time.
+// The amp gate is a rare-write sysfs node — keep a persistent O_RDONLY fd for polling.
 // mute=1 forces the amp off, mute=0 enables it.
 static int spk_mute_read(void) {
-	FILE* f = fopen(SPK_MUTE_PATH, "r");
-	if (!f)
+	if (spk_mute_fd < 0) {
+		spk_mute_fd = open(SPK_MUTE_PATH, O_RDONLY | O_CLOEXEC);
+		if (spk_mute_fd < 0)
+			return -1;
+	}
+	char buf[32];
+	ssize_t n = pread(spk_mute_fd, buf, sizeof(buf) - 1, 0);
+	if (n <= 0) {
+		close(spk_mute_fd);
+		spk_mute_fd = -1;
 		return -1;
+	}
+	buf[n] = '\0';
 	int v = -1;
-	if (fscanf(f, "%d", &v) != 1)
+	if (sscanf(buf, "%d", &v) != 1)
 		v = -1;
-	fclose(f);
 	return v;
 }
 
@@ -446,45 +464,56 @@ static void apply_game_volume_if_changed(void) {
 	game_volume_retry_at = now + game_volume_backoff_s;
 }
 
-static void write_default_audio_file(void) {
+static bool write_audio_file_atomic(const char* content) {
 	mkdir(USERDATA_PATH, 0755);
-	FILE* f = fopen(AUDIO_FILE, "w");
+	char tmp_path[sizeof(AUDIO_FILE) + 16];
+	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", AUDIO_FILE);
+	FILE* f = fopen(tmp_path, "w");
 	if (!f) {
 		audiomon_log("Failed to write audio config file");
-		return;
+		return false;
 	}
+	bool ok = (fputs(content, f) != EOF && fflush(f) == 0);
+	if (ok)
+		fsync(fileno(f));
+	if (fclose(f) != 0)
+		ok = false;
+	if (!ok || rename(tmp_path, AUDIO_FILE) != 0) {
+		unlink(tmp_path);
+		audiomon_log("Failed to commit audio config file");
+		return false;
+	}
+	return true;
+}
+
+static void write_default_audio_file(void) {
 	// PlaybackDmix is the firmware's speaker dmix in /etc/asound.conf (48 kHz,
 	// buffer 8192; tg5040: ipc_key 1111, period 2048; tg5050: ipc_key 9394,
 	// period 1024). Reuse it so OSD and NX clients share the existing owner
 	// instead of creating a second hardware mixer.
-	fprintf(f,
-			"pcm.nx_game { type softvol; slave.pcm \"PlaybackDmix\"; control { name \"Game Volume\"; card audiocodec; } }\n"
-			"pcm.nx_music { type plug; slave.pcm \"PlaybackDmix\"; }\n"
-			"pcm.!default { type asym; playback.pcm \"nx_game\"; capture.pcm \"Capture\"; }\n"
-			"ctl.!default { type hw; card audiocodec; }\n");
-	fclose(f);
+	const char* content =
+		"pcm.nx_game { type softvol; slave.pcm \"PlaybackDmix\"; control { name \"Game Volume\"; card audiocodec; } }\n"
+		"pcm.nx_music { type plug; slave.pcm \"PlaybackDmix\"; }\n"
+		"pcm.!default { type asym; playback.pcm \"nx_game\"; capture.pcm \"Capture\"; }\n"
+		"ctl.!default { type hw; card audiocodec; }\n";
+	if (!write_audio_file_atomic(content))
+		return;
 	active_rate = 48000;
 	(void)apply_game_volume("audiocodec", true);
 }
 
 static void write_audio_file(const char* device_identifier, enum DeviceType type) {
-	mkdir(USERDATA_PATH, 0755);
-
-	FILE* f = fopen(AUDIO_FILE, "w");
-	if (!f) {
-		audiomon_log("Failed to write audio config file");
-		return;
-	}
-
+	char content[1024];
 	if (type == DEVICE_BLUETOOTH) {
-		fprintf(f,
-				"defaults.bluealsa.device \"%s\"\n\n"
-				"pcm.nx_bt_base { type plug; slave.pcm { type bluealsa; device \"%s\"; profile \"a2dp\"; delay 0; } }\n"
-				"pcm.nx_music { type plug; slave.pcm \"nx_bt_base\"; }\n"
-				"pcm.!default { type plug; slave.pcm \"nx_bt_base\"; }\n"
-				"ctl.!default { type bluealsa; }\n",
-				device_identifier, device_identifier);
-		fflush(f);
+		snprintf(content, sizeof(content),
+				 "defaults.bluealsa.device \"%s\"\n\n"
+				 "pcm.nx_bt_base { type plug; slave.pcm { type bluealsa; device \"%s\"; profile \"a2dp\"; delay 0; } }\n"
+				 "pcm.nx_music { type plug; slave.pcm \"nx_bt_base\"; }\n"
+				 "pcm.!default { type plug; slave.pcm \"nx_bt_base\"; }\n"
+				 "ctl.!default { type bluealsa; }\n",
+				 device_identifier, device_identifier);
+		if (!write_audio_file_atomic(content))
+			return;
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Updated .asoundrc with Bluetooth device: %s", device_identifier);
 		audiomon_log(log_buf);
@@ -493,53 +522,28 @@ static void write_audio_file(const char* device_identifier, enum DeviceType type
 		 * dmix slave so concurrent music/gameplay streams share one negotiated
 		 * hardware rate instead of racing direct hw opens. BlueALSA is left
 		 * untouched: its one-client limitation cannot be solved with dmix. */
-		fprintf(f,
-				"pcm.nx_usb_dmix {\n"
-				"    type dmix\n"
-				"    ipc_key 0x4e5858\n"
-				"    ipc_perm 0666\n"
-				"    slave { pcm \"hw:%s,0\" rate %d format S16_LE channels 2 period_size 1024 periods 4 }\n"
-				"}\n"
-				"pcm.nx_game { type softvol; slave.pcm \"nx_usb_dmix\"; control { name \"Game Volume\"; card %s; } }\n"
-				"pcm.nx_music { type plug; slave.pcm \"nx_usb_dmix\"; }\n"
-				"pcm.!default { type plug; slave.pcm \"nx_game\"; }\n"
-				"ctl.!default { type hw; card %s; }\n",
-				device_identifier, active_rate, device_identifier, device_identifier);
-		fflush(f);
+		snprintf(content, sizeof(content),
+				 "pcm.nx_usb_dmix {\n"
+				 "    type dmix\n"
+				 "    ipc_key 0x4e5858\n"
+				 "    ipc_perm 0666\n"
+				 "    slave { pcm \"hw:%s,0\" rate %d format S16_LE channels 2 period_size 1024 periods 4 }\n"
+				 "}\n"
+				 "pcm.nx_game { type softvol; slave.pcm \"nx_usb_dmix\"; control { name \"Game Volume\"; card %s; } }\n"
+				 "pcm.nx_music { type plug; slave.pcm \"nx_usb_dmix\"; }\n"
+				 "pcm.!default { type plug; slave.pcm \"nx_game\"; }\n"
+				 "ctl.!default { type hw; card %s; }\n",
+				 device_identifier, active_rate, device_identifier, device_identifier);
+		if (!write_audio_file_atomic(content))
+			return;
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Updated .asoundrc with USB audio device: %s", device_identifier);
 		audiomon_log(log_buf);
-	}
-
-	fclose(f);
-
-	if (type == DEVICE_USB_AUDIO)
 		(void)apply_game_volume(device_identifier, true);
-
-	// Ensure it's flushed to disk
-	int fd = open(AUDIO_FILE, O_WRONLY);
-	if (fd >= 0) {
-		fsync(fd);
-		close(fd);
-	}
-}
-
-static void clear_audio_file(void) {
-	if (unlink(AUDIO_FILE) == 0) {
-		audiomon_log("Removed audio config");
-		// Sync directory to ensure deletion is persisted
-		int dfd = open(USERDATA_PATH, O_DIRECTORY);
-		if (dfd >= 0) {
-			fsync(dfd);
-			close(dfd);
-		}
-	} else if (errno != ENOENT) {
-		audiomon_log("Failed to remove audio config file");
 	}
 }
 
 static void route_to_speaker(void) {
-	clear_audio_file();
 	write_default_audio_file();
 	current_route = ROUTED_DEFAULT;
 	publish_sink_state();
@@ -665,7 +669,12 @@ static bool has_uuid(DBusConnection* conn, const char* path, const char* uuid) {
 		return false;
 
 	DBusMessageIter iter;
-	dbus_message_iter_init(reply, &iter);
+	if (dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_ERROR ||
+		!dbus_message_iter_init(reply, &iter) ||
+		dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_VARIANT) {
+		dbus_message_unref(reply);
+		return false;
+	}
 	DBusMessageIter variant;
 	dbus_message_iter_recurse(&iter, &variant);
 
@@ -901,7 +910,11 @@ static void process_dbus_events(DBusConnection* conn) {
 		}
 
 		DBusMessageIter args;
-		dbus_message_iter_init(msg, &args);
+		if (!dbus_message_iter_init(msg, &args) ||
+			dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_STRING) {
+			dbus_message_unref(msg);
+			continue;
+		}
 
 		const char* iface = NULL;
 		dbus_message_iter_get_basic(&args, &iface);
@@ -910,8 +923,8 @@ static void process_dbus_events(DBusConnection* conn) {
 			continue;
 		}
 
-		dbus_message_iter_next(&args);
-		if (dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_ARRAY) {
+		if (!dbus_message_iter_next(&args) ||
+			dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_ARRAY) {
 			dbus_message_unref(msg);
 			continue;
 		}
@@ -923,14 +936,26 @@ static void process_dbus_events(DBusConnection* conn) {
 			DBusMessageIter dict;
 			dbus_message_iter_recurse(&changed, &dict);
 
-			const char* key;
+			if (dbus_message_iter_get_arg_type(&dict) != DBUS_TYPE_STRING) {
+				dbus_message_iter_next(&changed);
+				continue;
+			}
+			const char* key = NULL;
 			dbus_message_iter_get_basic(&dict, &key);
 
-			if (strcmp(key, "Connected") == 0) {
-				dbus_message_iter_next(&dict);
+			if (key && strcmp(key, "Connected") == 0) {
+				if (!dbus_message_iter_next(&dict) ||
+					dbus_message_iter_get_arg_type(&dict) != DBUS_TYPE_VARIANT) {
+					dbus_message_iter_next(&changed);
+					continue;
+				}
 				DBusMessageIter variant;
 				dbus_message_iter_recurse(&dict, &variant);
-				dbus_bool_t connected;
+				if (dbus_message_iter_get_arg_type(&variant) != DBUS_TYPE_BOOLEAN) {
+					dbus_message_iter_next(&changed);
+					continue;
+				}
+				dbus_bool_t connected = FALSE;
 				dbus_message_iter_get_basic(&variant, &connected);
 
 				if (connected) {

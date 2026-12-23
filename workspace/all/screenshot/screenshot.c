@@ -39,8 +39,15 @@
 
 #define COOLDOWN_MS 1000 // minimum ms between screenshots
 
-static int inputs[INPUT_COUNT] = {};
+static int inputs[INPUT_COUNT] = {-1, -1, -1, -1, -1};
+static int pid_fd = -1;
 static volatile int quit = 0;
+
+static uint64_t monotonic_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
 
 static void on_term(int sig) {
 	quit = 1;
@@ -48,6 +55,10 @@ static void on_term(int sig) {
 
 static void cleanup(void) {
 	remove(PID_FILE);
+	if (pid_fd >= 0) {
+		close(pid_fd);
+		pid_fd = -1;
+	}
 	for (int i = 0; i < INPUT_COUNT; i++) {
 		if (inputs[i] >= 0)
 			close(inputs[i]);
@@ -508,11 +519,16 @@ int main(int argc, char* argv[]) {
 	if (old_hup.sa_handler != SIG_IGN)
 		sigaction(SIGHUP, &sa, NULL);
 
-	// Write PID file
-	FILE* f = fopen(PID_FILE, "w");
-	if (f) {
-		fprintf(f, "%d", getpid());
-		fclose(f);
+	// Single-instance lock + PID file
+	pid_fd = open(PID_FILE, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+	if (pid_fd >= 0) {
+		if (flock(pid_fd, LOCK_EX | LOCK_NB) < 0) {
+			close(pid_fd);
+			pid_fd = -1;
+			return 0; // another screenshot daemon is already running
+		}
+		if (ftruncate(pid_fd, 0) == 0)
+			dprintf(pid_fd, "%d", (int)getpid());
 	}
 
 	// Open input devices
@@ -527,13 +543,12 @@ int main(int argc, char* argv[]) {
 	int l2_pressed = 0;
 	int r2_pressed = 0;
 	int combo_latched = 0; // require both triggers released before the next shot
-	uint32_t last_capture_ms = 0;
+	uint64_t last_capture_ms = 0;
+	int have_captured = 0;
 	struct input_event ev;
-	struct timeval tod;
 
 	while (!quit) {
-		gettimeofday(&tod, NULL);
-		uint32_t now_ms = tod.tv_sec * 1000 + tod.tv_usec / 1000;
+		uint64_t now_ms = monotonic_ms();
 
 		for (int i = 0; i < INPUT_COUNT; i++) {
 			if (inputs[i] < 0)
@@ -550,14 +565,15 @@ int main(int argc, char* argv[]) {
 
 		int timeout_ms = -1;
 		if (l2_pressed && r2_pressed) {
-			uint32_t since_ms = now_ms - last_capture_ms;
+			uint64_t since_ms = have_captured ? (now_ms - last_capture_ms) : (COOLDOWN_MS + 1);
 			if (!combo_latched && since_ms > COOLDOWN_MS) {
 				combo_latched = 1;
 				capture_screenshot(NULL, 1);
-				last_capture_ms = now_ms;
+				last_capture_ms = monotonic_ms();
+				have_captured = 1;
 			} else if (!combo_latched) {
 				// Held through the cooldown: fires when it ends
-				timeout_ms = COOLDOWN_MS - since_ms + 1;
+				timeout_ms = (int)(COOLDOWN_MS - since_ms + 1);
 			}
 		} else {
 			combo_latched = 0;

@@ -23,12 +23,12 @@ TARGET = osdmusic
 PRODUCT = build/$(PLATFORM)/$(TARGET).elf
 
 CC = $(CROSS_COMPILE)gcc
-MY_CFLAGS = -Os -Wall -std=gnu99 $(CFLAGS) -DPLATFORM=\"$(PLATFORM)\" \
+MY_CFLAGS = -Os -Wall -std=gnu99 $(CFLAGS) $$(pkg-config --cflags sdl2) -DPLATFORM=\"$(PLATFORM)\" \
 	-DPLATFORM_$(shell echo $(PLATFORM) | tr a-z A-Z) \
 	-I../musicplayer -I../../$(PLATFORM)/libmsettings -DUSE_SDL2
 MY_LDFLAGS = $(LDFLAGS) -L../../$(PLATFORM)/libmsettings \
-	$(shell pkg-config --libs sdl2 2>/dev/null || echo "-lSDL2") \
-	-lSDL2_image -lSDL2_ttf -lmsettings -ldl -lrt -Wl,--gc-sections -s
+	$$(pkg-config --libs sdl2 2>/dev/null || echo "-lSDL2") \
+	-lSDL2_image -lSDL2_ttf -lmsettings -ldl -lrt -Wl,--as-needed -Wl,--gc-sections -s
 SOURCE = $(TARGET).c ../musicplayer/music_client.c ../musicplayer/music_service_client.c ../musicplayer/music_balance.c
 
 all:

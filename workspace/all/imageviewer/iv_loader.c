@@ -5,7 +5,7 @@
 #include "image_load.h"
 #include "iv_defines.h"
 #include "iv_loader.h"
-#include "iv_probe.h"
+#include "image_probe.h"
 #include "ui_image.h"
 
 // Single worker thread modeled on nextui/imgloader.c: request slots (one per
@@ -64,7 +64,7 @@ static IvLoadResult decodeRequest(const char* path, IvLoadPurpose purpose) {
 	// ever touches pixel data. An unprobed header means an unknown size: only
 	// small files are decoded blind (the post-decode check below backs that).
 	int probe_w = 0, probe_h = 0;
-	bool probed = IvProbe_dimensions(path, &probe_w, &probe_h);
+	bool probed = ImageProbe_dimensions(path, &probe_w, &probe_h);
 	if ((probed && (long)probe_w * probe_h > IV_MAX_PIXELS) ||
 		(!probed && (!have_size || st.st_size > IV_MAX_UNPROBED_FILE_BYTES))) {
 		r.status = IV_LOAD_ERR_TOO_LARGE;

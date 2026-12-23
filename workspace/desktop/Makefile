@@ -442,7 +442,7 @@ MUSIC_OPUS_LIB := $(BUILD)/libmusicopus.a
 NXD_OPUS_ROOT := $(MUSIC_DIR)/
 
 # musicplayer_compat.h: st_mtim, pthread_mutex_timedlock (glibc names macOS lacks)
-musicplayer_CFLAGS := -include $(DESKTOP)/platform/stubs/musicplayer_compat.h -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' -DOPUS_BUILD -DHAVE_LRINTF -DOP_DISABLE_HTTP -DOP_DISABLE_FLOAT_API
+musicplayer_CFLAGS := -DMUSIC_UI_BUILD -include $(DESKTOP)/platform/stubs/musicplayer_compat.h -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' -DOPUS_BUILD -DHAVE_LRINTF -DOP_DISABLE_HTTP -DOP_DISABLE_FLOAT_API
 musicplayer_CFLAGS_tg5040 := -DPLATFORM_TG5040
 musicplayer_CFLAGS_tg5050 := -DPLATFORM_TG5050
 musicplayer_SRCS := desktop/platform/stubs/desktop_music.c desktop/platform/stubs/fdk_aac_stub.c
@@ -479,7 +479,7 @@ define MUSICD_RULES
 musicd_$(1)_OBJS := $$(patsubst %.c,$(BUILD)/$(1)/tools-obj/musicplayerd/%.o,$(MUSICD_SRCS))
 $$(musicd_$(1)_OBJS): $(BUILD)/$(1)/tools-obj/musicplayerd/%.o: $(WORKSPACE)/%.c | $(LRC_STAMP)
 	@mkdir -p $$(dir $$@)
-	$(CC) $$(musicplayer_$(1)_CFLAGS) -fno-common -include $(DESKTOP)/platform/nx_desktop.h -c -o $$@ $$<
+	$(CC) $$(filter-out -DMUSIC_UI_BUILD,$$(musicplayer_$(1)_CFLAGS)) -fno-common -include $(DESKTOP)/platform/nx_desktop.h -c -o $$@ $$<
 $(BUILD)/$(1)/tools-obj/musicplayerd.o: $$(musicd_$(1)_OBJS)
 	ld -r -arch arm64 -exported_symbol _musicplayerd_main -o $$@ $$^
 	@syms=$$$$(nm -gU $$@) || { echo "$$@: nm failed"; rm -f $$@; exit 1; }; \
@@ -498,10 +498,10 @@ $(foreach p,$(PLATFORMS),$(eval $(call MUSICD_RULES,$(p))))
 # ffplay's OSD (title, time, PAUSED, progress bar), its controls, a real-time clock from
 # the resume position and the container's duration (platform/stubs/desktop_media_probe.c).
 # The flags and -I dirs are the device Makefile's; MBEDTLS_SRC is the one set above.
-mediaplayer_CFLAGS := -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' -I$(DESKTOP)/platform/stubs
+mediaplayer_CFLAGS := -I$(DESKTOP)/platform/stubs
 mediaplayer_DROP := all/mediaplayer/ffplay_engine.c
 mediaplayer_SRCS := desktop/platform/stubs/desktop_ffplay.c desktop/platform/stubs/desktop_media_probe.c
-$(eval $(call DESKTOP_TOOL,mediaplayer,all/mediaplayer,,../include ../include/mbedtls_lib))
+$(eval $(call DESKTOP_TOOL,mediaplayer,all/mediaplayer,,../include))
 
 TOOL_BINS := $(foreach t,$(TOOLS),$(foreach p,$(PLATFORMS),$(BUILD)/$(p)/tools/$(t)))
 tools: $(TOOL_BINS)

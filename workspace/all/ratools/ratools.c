@@ -362,49 +362,64 @@ static int header_line(SDL_Surface* screen, TTF_Font* f, const char* text, SDL_C
 	return TTF_FontHeight(f);
 }
 
-// Non-selectable status header below the menu bar (LIST-LAYOUT §10.3): the headline (username) bold at
-// 1.15 x the list label, then the grey detail lines at 0.8 x (secondary), 2 dp apart, starting 8 dp under the
-// title strip. Recomputed every call so it always reflects the latest auth/sync/pending state. Returns the y
-// (screen px) where the list's area starts; the list's block (rows + margin strips) centres itself below it.
-static int render_main_header(SDL_Surface* screen) {
-	int x = UI_listTextX(); // under the page title and the rows' text (the side margin, nx_edge.h NX_EDGE_DP)
-	int y = UI_menuBarHeight() + NX_DP(8);
-	int gap = NX_DP(2);
+static bool hdr_cache_valid = false;
+static char hdr_line1[128];
+static char hdr_line2[64];
+static int hdr_pending_count = 0;
+static char hdr_line3[96];
+static char hdr_line4[96];
+
+static void refresh_main_header_cache(void) {
 	bool auth = ra_is_authenticated();
+	snprintf(hdr_line1, sizeof(hdr_line1), "%s", auth ? get_user_display() : "Not authenticated");
 
-	// Line 1: username, or "Not authenticated"
-	const char* line1 = auth ? get_user_display() : "Not authenticated";
-	y += header_line(screen, UI_textRole(UI_TEXT_HEADLINE, true), line1, col_header_title, x, y);
-
-	// Line 2: cached score, prompt to authenticate, or omitted (no cached
-	// login yet). Slot height is reserved either way so line 3 never shifts.
-	char line2_buf[64];
-	const char* line2 = NULL;
+	hdr_line2[0] = '\0';
 	if (!auth) {
-		line2 = "Set credentials in Settings";
+		snprintf(hdr_line2, sizeof(hdr_line2), "Set credentials in Settings");
 	} else {
 		uint32_t score = 0, soft = 0;
 		if (RAT_getCachedScore(&score, &soft)) {
 			// nx-redux is softcore-only (hardcore removed), so the hardcore
 			// total would read 0 forever - show the real (softcore) points
-			snprintf(line2_buf, sizeof(line2_buf), "%u point%s", soft, soft == 1 ? "" : "s");
-			line2 = line2_buf;
+			snprintf(hdr_line2, sizeof(hdr_line2), "%u point%s", soft, soft == 1 ? "" : "s");
 		}
 	}
+
+	hdr_pending_count = RA_Offline_pendingCount();
+	snprintf(hdr_line3, sizeof(hdr_line3), "%s", get_pending_display());
+	snprintf(hdr_line4, sizeof(hdr_line4), "Last sync: %s", get_lastsync_display());
+	hdr_cache_valid = true;
+}
+
+// Non-selectable status header below the menu bar (LIST-LAYOUT §10.3): the headline (username) bold at
+// 1.15 x the list label, then the grey detail lines at 0.8 x (secondary), 2 dp apart, starting 8 dp under the
+// title strip. Values are cached on startup and refreshed after returning from sub-screens so scrolling the
+// main list does not re-read score/pending/sync files from the SD card on every frame. Returns the y
+// (screen px) where the list's area starts; the list's block (rows + margin strips) centres itself below it.
+static int render_main_header(SDL_Surface* screen) {
+	if (!hdr_cache_valid)
+		refresh_main_header_cache();
+
+	int x = UI_listTextX(); // under the page title and the rows' text (the side margin, nx_edge.h NX_EDGE_DP)
+	int y = UI_menuBarHeight() + NX_DP(8);
+	int gap = NX_DP(2);
+
+	// Line 1: username, or "Not authenticated"
+	y += header_line(screen, UI_textRole(UI_TEXT_HEADLINE, true), hdr_line1, col_header_title, x, y);
+
+	// Line 2: cached score, prompt to authenticate, or omitted (no cached
+	// login yet). Slot height is reserved either way so line 3 never shifts.
 	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), line2, col_header_gray, x, y);
+	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), hdr_line2[0] ? hdr_line2 : NULL, col_header_gray, x, y);
 
 	// Line 3: pending unlocks, highlighted yellow when unlocks are waiting.
-	int n = RA_Offline_pendingCount();
 	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), get_pending_display(),
-					 n > 0 ? col_header_pending : col_header_gray, x, y);
+	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), hdr_line3,
+					 hdr_pending_count > 0 ? col_header_pending : col_header_gray, x, y);
 
 	// Line 4: last sync time.
-	char line4_buf[96];
-	snprintf(line4_buf, sizeof(line4_buf), "Last sync: %s", get_lastsync_display());
 	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), line4_buf, col_header_gray, x, y);
+	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), hdr_line4, col_header_gray, x, y);
 
 	return y;
 }
@@ -422,7 +437,8 @@ static void render_main_screen(SDL_Surface* screen) {
 	main_view.get_row = main_list_get_row;
 	main_view.list_id = (const void*)main_item_labels;
 	main_view.list_y_override = list_top;
-	main_view.hint_pairs = (char*[]){"B", "EXIT", "A", "OPEN", NULL};
+	static char* main_hints[] = {"B", "EXIT", "A", "OPEN", NULL};
+	main_view.hint_pairs = main_hints;
 	UI_listViewRender(&main_view, screen);
 }
 
@@ -486,6 +502,7 @@ int main(int argc, char* argv[]) {
 	IndicatorType show_setting = INDICATOR_NONE;
 
 	UI_listViewReset(&main_view, MAIN_ITEM_COUNT, main_item_labels);
+	refresh_main_header_cache();
 
 	while (!quit) {
 		GFX_startFrame();
@@ -519,6 +536,7 @@ int main(int argc, char* argv[]) {
 				// it so it isn't misread this frame — same convention as
 				// settings.c/settings_wifi.c after modal transitions.
 				PAD_reset();
+				refresh_main_header_cache();
 				dirty = true;
 			}
 

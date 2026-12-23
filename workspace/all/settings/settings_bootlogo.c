@@ -170,4 +170,6 @@ void bootlogo_run(SDL_Surface* screen) {
 	}
 
 	unloadImages();
+	PAD_poll();
+	PAD_reset();
 }

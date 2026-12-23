@@ -9,7 +9,7 @@
 #include "../common/utils.h"
 #include "../common/api.h"
 #include "../common/sdl.h"
-#include "../common/ui_list_layout.h"
+#include "ui_list_layout.h"
 #include "../common/ui/ui_buttonhintbar.h"
 #include "../common/ui/ui_emptystate.h"
 #include "../common/ui/ui_menubar.h"
@@ -111,10 +111,17 @@ static void* artwork_fetch_thread(void* arg) {
 			mkdir(path, 493);
 			*slash = '/';
 		}
-		FILE* f = fopen(path, "wb");
+		char tmp_path[sizeof(path) + 8];
+		snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+		FILE* f = fopen(tmp_path, "wb");
 		if (f) {
-			fwrite(buf, 1, n, f);
-			fclose(f);
+			bool wrote = (fwrite(buf, 1, n, f) == (size_t)n && fflush(f) == 0);
+			if (fclose(f) != 0)
+				wrote = false;
+			if (!wrote || rename(tmp_path, path) != 0) {
+				unlink(tmp_path);
+				ok = false;
+			}
 		} else {
 			ok = false;
 		}
@@ -239,7 +246,7 @@ void Podcast_clearArtwork(void) {
 	}
 	podcast_artwork_url[0] = '\0';
 	podcast_artwork_pending = false;
-	memset(&podcast_playing_title_scroll, 0, sizeof(podcast_playing_title_scroll));
+	ScrollText_clear(&podcast_playing_title_scroll);
 	PodcastProgress_clear(); // Clear GPU progress layer
 }
 
@@ -518,7 +525,8 @@ static ListItemRichPos render_rich_list_item(SDL_Surface* screen, ListLayout* la
 
 	// Subtitle (row 2)
 	if (subtitle && subtitle[0]) {
-		SDL_Surface* s = GFX_renderText(font.small, subtitle, COLOR_GRAY);
+		SDL_Color sub_color = selected ? UI_getListTextColor(true) : COLOR_GRAY;
+		SDL_Surface* s = GFX_renderText(font.small, subtitle, sub_color);
 		if (s) {
 			SDL_Rect src = {0, 0, s->w > pos.text_max_width ? pos.text_max_width : s->w, s->h};
 			SDL_BlitSurface(s, &src, screen, &(SDL_Rect){pos.subtitle_x, pos.subtitle_y});
@@ -740,7 +748,8 @@ void render_podcast_main_page(SDL_Surface* screen, MusicIndicatorType show_setti
 								  "Downloads", font.medium,
 								  pos.text_x, pos.text_y, pos.text_max_width, dl_selected);
 
-			SDL_Surface* sub_surf = GFX_renderText(font.small, dl_subtitle, COLOR_GRAY);
+			SDL_Surface* sub_surf = GFX_renderText(font.small, dl_subtitle,
+												   dl_selected ? UI_getListTextColor(true) : COLOR_GRAY);
 			if (sub_surf) {
 				int avail_w = pos.text_max_width;
 				SDL_Rect src = {0, 0, sub_surf->w > avail_w ? avail_w : sub_surf->w, sub_surf->h};
@@ -1294,7 +1303,8 @@ void render_podcast_episodes(SDL_Surface* screen, MusicIndicatorType show_settin
 				GFX_fillRectColor(screen, &bar_fill, THEME_COLOR2);
 			}
 		} else if (dl_status == PODCAST_DOWNLOAD_PENDING) {
-			SDL_Surface* queued_surf = GFX_renderText(font.small, "Queued", COLOR_GRAY);
+			SDL_Surface* queued_surf = GFX_renderText(font.small, "Queued",
+													  is_selected ? UI_getListTextColor(true) : COLOR_GRAY);
 			if (queued_surf) {
 				int avail_w = pos.text_max_width - subtitle_x_offset;
 				SDL_Rect src = {0, 0, queued_surf->w > avail_w ? avail_w : queued_surf->w, queued_surf->h};
@@ -1312,7 +1322,8 @@ void render_podcast_episodes(SDL_Surface* screen, MusicIndicatorType show_settin
 				snprintf(combined, sizeof(combined), "%s | %s", progress_str, date_str);
 				strcpy(progress_str, combined);
 			}
-			SDL_Surface* s = GFX_renderText(font.small, progress_str, COLOR_GRAY);
+			SDL_Surface* s = GFX_renderText(font.small, progress_str,
+											is_selected ? UI_getListTextColor(true) : COLOR_GRAY);
 			if (s) {
 				int avail_w = pos.text_max_width - subtitle_x_offset;
 				SDL_Rect src = {0, 0, s->w > avail_w ? avail_w : s->w, s->h};
@@ -1337,7 +1348,8 @@ void render_podcast_episodes(SDL_Surface* screen, MusicIndicatorType show_settin
 				}
 			}
 			if (subtitle_str[0]) {
-				SDL_Surface* sub_surf = GFX_renderText(font.small, subtitle_str, COLOR_GRAY);
+				SDL_Surface* sub_surf = GFX_renderText(font.small, subtitle_str,
+													   is_selected ? UI_getListTextColor(true) : COLOR_GRAY);
 				if (sub_surf) {
 					int avail_w = pos.text_max_width - subtitle_x_offset;
 					SDL_Rect src = {0, 0, sub_surf->w > avail_w ? avail_w : sub_surf->w, sub_surf->h};
@@ -1492,7 +1504,8 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 						 item_pct, speed_str);
 			}
 
-			SDL_Surface* info_surf = GFX_renderText(font.small, info_str, COLOR_GRAY);
+			SDL_Surface* info_surf = GFX_renderText(font.small, info_str,
+													is_selected ? UI_getListTextColor(true) : COLOR_GRAY);
 			if (info_surf) {
 				int info_x = bar_x + bar_w + SCALE1(6);
 				int avail_w = pos.text_max_width - bar_w - SCALE1(6);
@@ -1503,17 +1516,19 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 			}
 		} else if (item->status == PODCAST_DOWNLOAD_PENDING) {
 			const char* label = "Queued";
-			SDL_Surface* s = GFX_renderText(font.small, label, COLOR_GRAY);
+			SDL_Surface* s = GFX_renderText(font.small, label,
+											is_selected ? UI_getListTextColor(true) : COLOR_GRAY);
 			if (s) {
 				SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){pos.subtitle_x, pos.subtitle_y});
 				SDL_FreeSurface(s);
 			}
 		} else if (item->status == PODCAST_DOWNLOAD_FAILED) {
 			const char* label = "[Failed]";
+			SDL_Color fail_col = is_selected ? UI_getListTextColor(true) : (SDL_Color){200, 80, 80, 255};
 			if (item->retry_count > 0) {
 				char fail_str[64];
 				snprintf(fail_str, sizeof(fail_str), "[Failed after %d retries]", item->retry_count);
-				SDL_Surface* s = GFX_renderText(font.small, fail_str, (SDL_Color){200, 80, 80, 255});
+				SDL_Surface* s = GFX_renderText(font.small, fail_str, fail_col);
 				if (s) {
 					int avail_w = pos.text_max_width;
 					SDL_Rect src = {0, 0, s->w > avail_w ? avail_w : s->w, s->h};
@@ -1521,7 +1536,7 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 					SDL_FreeSurface(s);
 				}
 			} else {
-				SDL_Surface* s = GFX_renderText(font.small, label, (SDL_Color){200, 80, 80, 255});
+				SDL_Surface* s = GFX_renderText(font.small, label, fail_col);
 				if (s) {
 					SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){pos.subtitle_x, pos.subtitle_y});
 					SDL_FreeSurface(s);
@@ -1529,7 +1544,8 @@ void render_podcast_download_queue(SDL_Surface* screen, MusicIndicatorType show_
 			}
 		} else if (item->status == PODCAST_DOWNLOAD_COMPLETE) {
 			const char* label = "Complete";
-			SDL_Surface* s = GFX_renderText(font.small, label, (SDL_Color){80, 200, 80, 255});
+			SDL_Color ok_col = is_selected ? UI_getListTextColor(true) : (SDL_Color){80, 200, 80, 255};
+			SDL_Surface* s = GFX_renderText(font.small, label, ok_col);
 			if (s) {
 				SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){pos.subtitle_x, pos.subtitle_y});
 				SDL_FreeSurface(s);
@@ -1865,7 +1881,7 @@ void Podcast_animateTitleScroll(void) {
 
 // Clear podcast title scroll state (call when selection changes or leaving page)
 void Podcast_clearTitleScroll(void) {
-	memset(&podcast_title_scroll, 0, sizeof(podcast_title_scroll));
+	ScrollText_clear(&podcast_title_scroll);
 	GFX_clearLayers(LAYER_SCROLLTEXT);
 	GFX_resetScrollText(); // Also reset NextUI's internal scroll state
 	PLAT_GPU_Flip();	   // Commit the layer clearing to the display

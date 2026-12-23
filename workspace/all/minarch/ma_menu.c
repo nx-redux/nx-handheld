@@ -398,6 +398,8 @@ static int OptionAchievements_showDetail(int i) {
 		}
 
 		PWR_update(&dirty, NULL, Menu_beforeSleep, Menu_afterSleep);
+		if (UI_statusBarChanged())
+			dirty = true;
 
 		if (dirty) {
 			bool is_muted = RA_isAchievementMuted(ach->id);
@@ -721,6 +723,8 @@ static int OptionAchievements_openMenu(MenuList* list, int i) {
 		}
 
 		PWR_update(&dirty, NULL, Menu_beforeSleep, Menu_afterSleep);
+		if (UI_statusBarChanged())
+			dirty = true;
 
 		if (dirty) {
 			end = MIN(start + max_visible, filtered_count);
@@ -1273,6 +1277,8 @@ int Menu_options(MenuList* list) {
 
 		if (!defer_menu)
 			PWR_update(&dirty, &show_settings, Menu_beforeSleep, Menu_afterSleep);
+		if (UI_statusBarChanged())
+			dirty = true;
 
 		// defer_menu suppresses power handling while the just-bound button (and
 		// any held MENU modifier) is released. Cleared once no button is down, not
@@ -1931,6 +1937,8 @@ void Menu_loop(void) {
 		}
 
 		PWR_update(&dirty, &show_setting, Menu_beforeSleep, Menu_afterSleep);
+		if (UI_statusBarChanged())
+			dirty = true;
 		if (dirty) {
 			GFX_clear(screen);
 
@@ -1943,9 +1951,9 @@ void Menu_loop(void) {
 			UI_renderMenuBar(screen, rom_name);
 
 			if (!mp_active && selected == ITEM_LOAD && State_hasUndo())
-				UI_renderButtonHintBar(screen, (char*[]){"X", "UNDO LOAD", "B", "BACK", "A", "LOAD", NULL});
+				UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "X", "UNDO LOAD", "A", "LOAD", NULL});
 			else if (selected == ITEM_QUIT && Menu_canAutosaveQuit())
-				UI_renderButtonHintBar(screen, (char*[]){"X", "QUIT", "B", "BACK", "A", "SAVE & QUIT", NULL});
+				UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "X", "QUIT", "A", "SAVE & QUIT", NULL});
 			else
 				UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", "A", "SELECT", NULL});
 

@@ -107,7 +107,11 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 	int i = start;
 	int offset = 0; // scroll offset when the column doesn't fit
 	bool dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	int show = 1;
+	SDL_Surface* cached_badge = NULL;
+	int cached_badge_idx = -1;
+	int cached_badge_size = 0;
 	while (show) {
 		GFX_startFrame();
 		PAD_poll();
@@ -132,7 +136,9 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 			dirty = true;
 		}
 
-		PWR_update(&dirty, NULL, NULL, NULL);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
 		if (dirty) {
 			RAT_Achievement* a = &achs[i];
 
@@ -212,17 +218,23 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 			SDL_GetClipRect(screen, &old_clip);
 			SDL_SetClipRect(screen, &(SDL_Rect){0, band_top, screen->w, band_h});
 
-			char bp[1024];
-			rat_badge_path(badge_dir, a->badge_name, a->state == RAT_ACH_LOCKED, bp, sizeof(bp));
-			SDL_Surface* badge = UI_loadRoundedImage(bp, badge_size, badge_size / 2);
-			if (!badge) {
-				rat_badge_path(badge_dir, a->badge_name, a->state != RAT_ACH_LOCKED, bp, sizeof(bp));
-				badge = UI_loadRoundedImage(bp, badge_size, badge_size / 2);
+			if (cached_badge_idx != i || cached_badge_size != badge_size) {
+				if (cached_badge) {
+					SDL_FreeSurface(cached_badge);
+					cached_badge = NULL;
+				}
+				char bp[1024];
+				rat_badge_path(badge_dir, a->badge_name, a->state == RAT_ACH_LOCKED, bp, sizeof(bp));
+				cached_badge = UI_loadRoundedImage(bp, badge_size, badge_size / 2);
+				if (!cached_badge) {
+					rat_badge_path(badge_dir, a->badge_name, a->state != RAT_ACH_LOCKED, bp, sizeof(bp));
+					cached_badge = UI_loadRoundedImage(bp, badge_size, badge_size / 2);
+				}
+				cached_badge_idx = i;
+				cached_badge_size = badge_size;
 			}
-			if (badge) {
-				SDL_BlitSurface(badge, NULL, screen, &(SDL_Rect){(screen->w - badge_size) / 2, y});
-				SDL_FreeSurface(badge);
-			}
+			if (cached_badge)
+				SDL_BlitSurface(cached_badge, NULL, screen, &(SDL_Rect){(screen->w - badge_size) / 2, y});
 			y += badge_size + NX_DP(10);
 
 			y = rat_draw_lines(screen, UI_textRole(UI_TEXT_HEADLINE, true), name_lines, n_name, name_box,
@@ -249,6 +261,8 @@ static int rat_show_achievement_detail(SDL_Surface* screen, const char* badge_di
 			GFX_sync();
 		}
 	}
+	if (cached_badge)
+		SDL_FreeSurface(cached_badge);
 	return i;
 }
 
@@ -276,7 +290,7 @@ static void rat_render_rich_row(SDL_Surface* screen, const ListLayout* layout, S
 	if (title_font)
 		UI_renderListItemText(screen, NULL, title, title_font, pos.text_x, pos.title_y, pos.text_max_width, sel);
 	TTF_Font* second_font = UIFont_getPx(pos.second_px, false);
-	SDL_Surface* s = second_font ? GFX_renderText(second_font, sub, sub_color) : NULL;
+	SDL_Surface* s = second_font ? GFX_renderText(second_font, sub, sel ? UI_getListTextColor(true) : sub_color) : NULL;
 	if (s) {
 		SDL_Rect src = {0, 0, s->w > pos.text_max_width ? pos.text_max_width : s->w, s->h};
 		SDL_BlitSurface(s, &src, screen, &(SDL_Rect){pos.text_x, pos.second_y});
@@ -402,6 +416,7 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 	snprintf(header_count, sizeof(header_count), " (%d/%d)", game->unlocked, game->total);
 
 	bool quit = false, dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	while (!quit) {
 		GFX_startFrame();
 		PAD_poll();
@@ -427,7 +442,9 @@ static void rat_show_achievements(SDL_Surface* screen, const RAT_Game* game) {
 
 		scroll = UI_scrollKeepClear(selected, scroll, rows_visible, count); // a row clear of the scroll fades
 
-		PWR_update(&dirty, NULL, NULL, NULL);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
 		if (dirty) {
 			GFX_clear(screen);
 			UI_renderMenuBarAt(screen, header_title, header_count, NULL, -1, true, false);
@@ -488,6 +505,7 @@ void RATBrowser_run(SDL_Surface* screen) {
 	int selected = 0, scroll = 0;
 
 	bool quit = false, dirty = true;
+	IndicatorType show_setting = INDICATOR_NONE;
 	while (!quit) {
 		GFX_startFrame();
 		PAD_poll();
@@ -510,7 +528,9 @@ void RATBrowser_run(SDL_Surface* screen) {
 
 		scroll = UI_scrollKeepClear(selected, scroll, rows_visible, count); // a row clear of the scroll fades
 
-		PWR_update(&dirty, NULL, NULL, NULL);
+		PWR_update(&dirty, &show_setting, NULL, NULL);
+		if (UI_statusBarChanged())
+			dirty = true;
 		if (dirty) {
 			GFX_clear(screen);
 			UI_renderMenuBar(screen, "RetroAchievements | Games");

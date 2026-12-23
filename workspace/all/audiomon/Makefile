@@ -43,7 +43,7 @@ $(PRODUCT): build/$(PLATFORM) $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
 $(PREFIX_LOCAL)/include/msettings.h:
-	cd ../libmsettings && make
+	$(MAKE) -C ../../$(PLATFORM)/libmsettings
 
 build/$(PLATFORM)/%.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@

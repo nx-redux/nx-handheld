@@ -36,7 +36,6 @@ static void rat_sync_render(SDL_Surface* screen, const char* status, const char*
 		snprintf(detail_buf, sizeof(detail_buf), "%s", detail ? detail : "");
 
 	UIDownloadProgress info = {
-		.title = NULL, // menu bar drawn above
 		.status = status,
 		.detail = detail_buf,
 		.progress = total > 0 ? (done * 100) / total : 0,

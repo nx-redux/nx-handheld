@@ -1,35 +1,7 @@
-###########################################################
-
-ifeq (,$(PLATFORM))
-PLATFORM=$(UNION_PLATFORM)
-endif
-
-ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
-endif
-
-ifeq (,$(CROSS_COMPILE))
-	$(error missing CROSS_COMPILE for this toolchain)
-endif
-
-###########################################################
-
-include ../../$(PLATFORM)/platform/Makefile.env
-
-###########################################################
-
 TARGET = nextval
-INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
+USE_UI = 0
+USE_MSETTINGS = 0
+
+include ../common/app.mk
+
 SOURCE = $(TARGET).c ../common/utils.c ../common/config.c
-
-CC = $(CROSS_COMPILE)gcc
-CFLAGS  += $(OPT)
-CFLAGS  += $(INCDIR) -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
-
-PRODUCT= build/$(PLATFORM)/$(TARGET).elf
-
-all: 
-	mkdir -p build/$(PLATFORM)
-	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS) $(LDFLAGS)
-clean:
-	rm -f $(PRODUCT)

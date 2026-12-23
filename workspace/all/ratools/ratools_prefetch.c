@@ -405,7 +405,6 @@ static void rat_pf_render(SDL_Surface* screen, const char* line1, const char* li
 	snprintf(detail, sizeof(detail), "%s (%d/%d)", line2 ? line2 : "", done, total);
 
 	UIDownloadProgress info = {
-		.title = NULL, // menu bar drawn above
 		.status = line1,
 		.detail = detail,
 		.progress = total > 0 ? (done * 100) / total : 0,

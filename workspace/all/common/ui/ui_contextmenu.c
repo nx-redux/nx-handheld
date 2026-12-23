@@ -5,7 +5,7 @@
 #include "contextmenu_layout.h"
 #include "api.h"
 #include "defines.h"
-#include "../ui_layout_profile.h"
+#include "ui_layout_profile.h"
 #include <stdio.h>
 #include <string.h>
 

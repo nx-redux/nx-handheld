@@ -1,18 +1,24 @@
 #define _GNU_SOURCE // For strcasestr
 #include "radio.h"
-#include "radio_net.h"
-#include "album_art.h"
-#include "radio_hls.h"
-#include "http_location.h"
-#include "tag_meta.h"
 #include "radio_catalog.h"
-#include "player.h"
-#include "audio_downmix.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h> // strcasecmp
 #include <unistd.h>
+#include <sys/stat.h>
+
+#include "defines.h"
+#include "api.h"
+
+#ifndef MUSIC_UI_BUILD
+#include "radio_net.h"
+#include "album_art.h"
+#include "radio_hls.h"
+#include "http_location.h"
+#include "tag_meta.h"
+#include "player.h"
+#include "audio_downmix.h"
 #include <pthread.h>
 #include <errno.h>
 #include <sys/socket.h>
@@ -20,11 +26,8 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <dirent.h>
-#include <sys/stat.h>
 #include <time.h>
 
-#include "defines.h"
-#include "api.h"
 #include "audio_manager.h"
 #include <samplerate.h>
 
@@ -59,10 +62,11 @@ typedef enum {
 
 #define SAMPLE_RATE 48000
 #define AUDIO_CHANNELS 2
-#define RADIO_STATIONS_FILE SHARED_USERDATA_PATH "/music-player/radio/stations.txt"
-
 // Ring buffer for decoded audio
 #define AUDIO_RING_SIZE (SAMPLE_RATE * 2 * 10) // 10 seconds of stereo audio
+#endif										   // !MUSIC_UI_BUILD
+
+#define RADIO_STATIONS_FILE SHARED_USERDATA_PATH "/music-player/radio/stations.txt"
 
 // Default radio stations
 static RadioStation default_stations[] = {
@@ -71,8 +75,13 @@ static RadioStation default_stations[] = {
 
 // Radio context
 typedef struct {
-	RadioState state;
 	char error_msg[256];
+	RadioStation stations[RADIO_MAX_STATIONS];
+	int station_count;
+	bool has_user_stations;
+
+#ifndef MUSIC_UI_BUILD
+	RadioState state;
 
 	// Connection
 	int socket_fd;
@@ -156,10 +165,6 @@ typedef struct {
 	RadioNetCancel stream_cancel;
 	RadioNetCancel prefetch_cancel;
 
-	// Stations
-	RadioStation stations[RADIO_MAX_STATIONS];
-	int station_count;
-
 	// Deferred audio configuration (the stream thread requests it; Radio_update
 	// performs all Player/SDL operations and acknowledges the actual opened rate)
 	bool pending_sample_rate_change;
@@ -171,9 +176,6 @@ typedef struct {
 	pthread_mutex_t control_mutex;
 	pthread_cond_t control_cond;
 
-	// Track if user has custom stations loaded
-	bool has_user_stations;
-
 	// Stream->device resampler (decode-thread side). The device opens at a
 	// sink-compatible rate (AudioMgr_pickRate) and the ring always holds
 	// device-rate samples, so ALSA plug never linear-resamples radio audio.
@@ -181,6 +183,7 @@ typedef struct {
 	double src_ratio;
 	int stream_rate; // rate the decoder currently produces
 	int device_rate; // rate the audio device is opened at
+#endif				 // !MUSIC_UI_BUILD
 } RadioContext;
 
 static RadioContext radio = {0};
@@ -188,6 +191,7 @@ static time_t stations_mtime;
 static off_t stations_size;
 static bool stations_file_seen;
 
+#ifndef MUSIC_UI_BUILD
 // Guards radio.metadata: written by the stream thread, read by the UI
 // thread via Radio_getMetadata()
 static pthread_mutex_t meta_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -1431,6 +1435,7 @@ static void* stream_thread_func(void* arg) {
 
 	return NULL;
 }
+#endif // !MUSIC_UI_BUILD
 
 static bool radio_initialized = false;
 
@@ -1440,6 +1445,7 @@ int Radio_init(void) {
 
 	memset(&radio, 0, sizeof(RadioContext));
 
+#ifndef MUSIC_UI_BUILD
 	radio.socket_fd = -1;
 	radio_state_store(RADIO_STATE_STOPPED);
 
@@ -1472,6 +1478,9 @@ int Radio_init(void) {
 		radio_initialized = false;
 		return -1;
 	}
+#else
+	radio_initialized = true;
+#endif
 
 	// Load default stations
 	radio.station_count = sizeof(default_stations) / sizeof(default_stations[0]);
@@ -1483,8 +1492,10 @@ int Radio_init(void) {
 	// Online catalog module (radio-browser.info)
 	RadioCatalog_init();
 
+#ifndef MUSIC_UI_BUILD
 	// Initialize album art module
 	album_art_init();
+#endif
 
 	return 0;
 }
@@ -1492,11 +1503,14 @@ int Radio_init(void) {
 void Radio_quit(void) {
 	if (!radio_initialized)
 		return;
+#ifndef MUSIC_UI_BUILD
 	Radio_stop();
+#endif
 
 	// Cleanup online catalog module
 	RadioCatalog_cleanup();
 
+#ifndef MUSIC_UI_BUILD
 	// Cleanup album art module
 	album_art_cleanup();
 
@@ -1515,6 +1529,7 @@ void Radio_quit(void) {
 		free(radio.audio_ring);
 		radio.audio_ring = NULL;
 	}
+#endif
 
 	radio_initialized = false;
 }
@@ -1637,6 +1652,7 @@ void Radio_loadStations(void) {
 	}
 }
 
+#ifndef MUSIC_UI_BUILD
 // Fetch + parse the HLS playlist for radio.current_url (network I/O; runs on
 // the stream thread). Returns 0 with segments ready, -1 on error (error_msg set).
 static int hls_connect(void) {
@@ -1998,11 +2014,13 @@ const RadioMetadata* Radio_getMetadata(void) {
 float Radio_getBufferLevel(void) {
 	return (float)radio_ring_count_snapshot() / AUDIO_RING_SIZE;
 }
+#endif // !MUSIC_UI_BUILD
 
 const char* Radio_getError(void) {
 	return radio.error_msg;
 }
 
+#ifndef MUSIC_UI_BUILD
 void Radio_update(void) {
 	int requested_rate = 0;
 	bool resume_audio = false;
@@ -2070,6 +2088,7 @@ bool Radio_isActive(void) {
 	RadioState state = Radio_getState();
 	return state != RADIO_STATE_STOPPED && state != RADIO_STATE_ERROR;
 }
+#endif // !MUSIC_UI_BUILD
 
 // Curated stations API - delegates to radio_catalog module
 int Radio_getCuratedCountryCount(void) {
@@ -2111,6 +2130,7 @@ bool Radio_removeStationByUrl(const char* url) {
 	return false;
 }
 
+#ifndef MUSIC_UI_BUILD
 SDL_Surface* Radio_getArtwork(const RadioMetadata* metadata, unsigned int* revision) {
 	SDL_Surface* artwork = album_art_get();
 	if (revision)
@@ -2119,6 +2139,7 @@ SDL_Surface* Radio_getArtwork(const RadioMetadata* metadata, unsigned int* revis
 		return NULL;
 	return artwork;
 }
+#endif // !MUSIC_UI_BUILD
 
 bool Radio_hasUserStations(void) {
 	return radio.has_user_stations;

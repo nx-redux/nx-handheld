@@ -2,6 +2,7 @@
 #define __BROWSER_H__
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "player.h" // For AudioFormat
 
 // File entry structure
@@ -19,7 +20,8 @@ typedef struct {
 	char current_path[512];
 	FileEntry* entries;
 	int entry_count;
-	bool has_audio; // audio files were found under current_path (Browser_hasAudio)
+	bool has_audio;				   // audio files were found under current_path (Browser_hasAudio)
+	uint32_t has_audio_checked_at; // SDL_GetTicks() of last negative scan (0 = unchecked)
 } BrowserContext;
 
 // Free browser entries

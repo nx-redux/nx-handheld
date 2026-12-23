@@ -6,6 +6,8 @@
 #
 # Adds the ui include dir to CFLAGS so "ui_*.h" resolve everywhere.
 # UI_DIR may be overridden before including if the app lives elsewhere.
+# Every widget is registered here; -ffunction-sections -fdata-sections and
+# -Wl,--gc-sections ensure unused widgets add zero bytes to app binaries.
 UI_DIR ?= ../common/ui
 
 UI_INCDIR = -I$(UI_DIR)
@@ -13,7 +15,6 @@ CFLAGS += $(UI_INCDIR)
 
 UI_COMPONENT_SRCS = \
 	$(UI_DIR)/ui_draw.c \
-	$(UI_DIR)/ui_fonts.c \
 	$(UI_DIR)/ui_font.c \
 	$(UI_DIR)/ui_icons.c \
 	$(UI_DIR)/ui_image.c \
@@ -30,8 +31,10 @@ UI_COMPONENT_SRCS = \
 	$(UI_DIR)/ui_pindialog.c \
 	$(UI_DIR)/ui_ease.c \
 	$(UI_DIR)/ui_accent.c \
-	$(UI_DIR)/ui_fade.c
-
-# ListView widget (depends on ui_list.c - apps that take this must also
-# compile $(UI_DIR)/ui_list.c, which every list-drawing app already does).
-UI_LISTVIEW_SRCS = $(UI_DIR)/ui_listview.c
+	$(UI_DIR)/ui_fade.c \
+	$(UI_DIR)/ui_list.c \
+	$(UI_DIR)/ui_listview.c \
+	$(UI_DIR)/ui_listdialog.c \
+	$(UI_DIR)/ui_keyboard.c \
+	$(UI_DIR)/ui_contextmenu.c \
+	$(UI_DIR)/ui_toast.c

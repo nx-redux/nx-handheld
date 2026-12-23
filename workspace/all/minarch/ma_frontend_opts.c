@@ -282,9 +282,11 @@ static int OptionBind_pollLoop(MenuItem* item, ButtonMapping* button) {
 	// long-press threshold; the flag tells keymon not to pop the OSD.
 	touch(OSD_SUPPRESS_PATH);
 	int bound = 0;
+	bool dirty = false;
 	while (!bound) {
 		GFX_startFrame();
 		PAD_poll();
+		PWR_update(&dirty, NULL, Menu_beforeSleep, Menu_afterSleep);
 
 		// NOTE: off by one because of the initial NONE value; id 0 is NONE
 		// itself — no button to poll, and 1 << -1 is undefined behavior
@@ -305,6 +307,8 @@ static int OptionBind_pollLoop(MenuItem* item, ButtonMapping* button) {
 		GFX_delay();
 	}
 	unlink(OSD_SUPPRESS_PATH);
+	PAD_poll();
+	PAD_reset();
 	return MENU_CALLBACK_NEXT_ITEM;
 }
 

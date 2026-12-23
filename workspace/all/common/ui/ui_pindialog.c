@@ -1,4 +1,5 @@
 #include "ui_pindialog.h"
+#include "ui_accent.h"
 #include "ui_draw.h"
 #include "ui_menubar.h"
 #include "ui_list.h"
@@ -77,11 +78,11 @@ void PinDialog_render(SDL_Surface* screen) {
 	for (int i = 0; i < PINDIALOG_PIN_LEN; i++) {
 		int focused = (i == pin_focus);
 		UI_fillRoundedRect(screen, x, y, slot_w, slot_h, slot_h / 4,
-						   focused ? THEME_COLOR1 : THEME_COLOR2);
+						   focused ? UI_accentMapped(screen->format) : THEME_COLOR2);
 
 		if (focused) {
 			char glyph[2] = {(char)('0' + pin_digits[i]), '\0'};
-			SDL_Surface* text = GFX_renderText(font.large, glyph, ALT_BUTTON_TEXT_COLOR);
+			SDL_Surface* text = GFX_renderText(font.large, glyph, UI_onAccent());
 			if (text) {
 				SDL_BlitSurface(text, NULL, screen,
 								&(SDL_Rect){x + (slot_w - text->w) / 2,

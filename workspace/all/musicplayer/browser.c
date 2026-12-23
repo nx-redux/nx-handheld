@@ -21,6 +21,7 @@ void Browser_freeEntries(BrowserContext* ctx) {
 	}
 	ctx->entry_count = 0;
 	ctx->has_audio = false;
+	ctx->has_audio_checked_at = 0;
 }
 
 // Compare function for sorting entries (directories first, then alphabetical)
@@ -260,10 +261,16 @@ static bool has_audio_recursive(const char* path, int depth) {
 	return false;
 }
 
-// Asked on every redraw. Only a find is kept, until the next load: an empty
-// folder is looked through again, so files copied in meanwhile show up.
+// Asked on every redraw. A positive find sticks until the next load; an empty
+// folder is re-checked at most every 2s so files copied in meanwhile show up
+// without walking the SD card on every animation frame.
 bool Browser_hasAudio(BrowserContext* ctx) {
-	if (!ctx->has_audio)
-		ctx->has_audio = has_audio_recursive(ctx->current_path, 0);
+	if (!ctx->has_audio) {
+		uint32_t now = SDL_GetTicks();
+		if (ctx->has_audio_checked_at == 0 || (uint32_t)(now - ctx->has_audio_checked_at) >= 2000) {
+			ctx->has_audio = has_audio_recursive(ctx->current_path, 0);
+			ctx->has_audio_checked_at = now ? now : 1;
+		}
+	}
 	return ctx->has_audio;
 }

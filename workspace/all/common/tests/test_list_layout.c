@@ -1,7 +1,7 @@
 // Host unit test for ui_list_layout.h (pure, no SDL). Run via run_tests.sh (AddressSanitizer build).
 #include <assert.h>
 #include <stdio.h>
-#include "../ui_list_layout.h"
+#include "../ui/ui_list_layout.h"
 
 // The two screens (measured with font1.ttf, the page title at NX_SP(16) bold):
 //   Brick 1024x768 at 3x: title 41 px, height 55, ascent 43, in an 84 px strip -> letters' bottom (baseline) 57;

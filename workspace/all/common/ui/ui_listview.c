@@ -11,7 +11,7 @@
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "ui_emptystate.h"
-#include "../ui_list_layout.h"
+#include "ui_list_layout.h"
 
 #define LISTVIEW_ICON_SIZE 24 // logical px, SCALE1'd at draw
 #define LISTVIEW_ICON_SPACING 6
@@ -224,9 +224,9 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 					UI_renderEmptyStateButtons(screen, v->empty_title, v->empty_subtitle,
 											   (char*[]){"B", (char*)b_label, NULL});
 			}
-		}
-		if (v->hint_pairs)
+		} else if (v->hint_pairs) {
 			UI_renderButtonHintBar(screen, v->hint_pairs);
+		}
 		return;
 	}
 
@@ -399,7 +399,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 
 		if (row.badge && row.badge[0]) {
 			// in the pill, right-aligned
-			SDL_Color badge_color = row_sel ? COLOR_BLACK : COLOR_GRAY;
+			SDL_Color badge_color = row_sel ? UI_getListTextColor(true) : COLOR_GRAY;
 			int badge_x = UI_listPillX() + pos.pill_width - SCALE1(PADDING * 2) - b_tw;
 			GFX_blitText(font.tiny, (char*)row.badge, 0, badge_color, screen,
 						 &(SDL_Rect){badge_x, pos.text_y + SCALE1(2), b_tw, b_th});

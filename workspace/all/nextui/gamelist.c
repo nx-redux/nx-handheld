@@ -60,6 +60,7 @@
 static bool gl_simple_mode = false;
 
 static ScrollTextState list_scroll = {0};
+static int list_scroll_font_px = 0; // non-zero when list_scroll.last_font came from UIFont_getPx (re-fetched before idle tick)
 // Selection-pill slide animation: the highlight glides to the selected row
 // instead of snapping. list_pill_target tracks the last target y so we only
 // (re)start the glide when the selection actually moves (-1 = first render,
@@ -270,6 +271,11 @@ bool GameList_prefetchIdle(Uint32 deadline) {
 }
 
 void GameList_scrollTickIdle(void) {
+	if (list_scroll_font_px > 0 && list_scroll.text[0]) {
+		TTF_Font* f = UIFont_getPx(list_scroll_font_px, false);
+		if (f)
+			list_scroll.last_font = f;
+	}
 	ScrollText_activateAfterDelay(&list_scroll);
 	if (ScrollText_isScrolling(&list_scroll)) {
 		// the scroll layer draws the title from here: the held one's sprite leaves before this first present
@@ -287,6 +293,7 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 			ScrollText_clear(&list_scroll);
 			GFX_clearLayers(LAYER_SCROLLTEXT);
 		}
+		list_scroll_font_px = 0;
 		list_hold_tex = NULL;
 		return false;
 	}
@@ -301,6 +308,7 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 	}
 	// the idle tick draws from these between full frames: this frame's, whether or not the scroll has started
 	list_scroll.last_font = f;
+	list_scroll_font_px = UIFont_pxFor(f);
 	list_scroll.last_x = x;
 	list_scroll.last_y = y;
 	list_scroll.last_color = c;
@@ -1879,6 +1887,7 @@ static void renderListRows(SDL_Surface* screen, ListFrame* f) {
 	// the selected row's marquee, drawn after the others when the rows are sprites: its GPU scroll presents a frame
 	// itself (ScrollText -> PLAT_GPU_Flip), and by then every row's sprite must be in (no rows missing below it)
 	if (f->marquee.on) {
+		list_scroll_font_px = UIFont_pxFor(f->font);
 		UI_renderListItemText(screen, &list_scroll, f->marquee.text, f->font, f->marquee.x, f->marquee.y, f->marquee.w,
 							  f->marquee.over);
 		// held still (the pre-scroll delay, or nothing to scroll), the title it blitted into the screen sits under

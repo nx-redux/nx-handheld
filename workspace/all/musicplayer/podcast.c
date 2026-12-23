@@ -633,10 +633,15 @@ static void download_feed_artwork(PodcastFeed* feed) {
 
 	int size = wget_fetch(feed->artwork_url, buf, 1024 * 1024);
 	if (size > 0 && UI_imageDataComplete(buf, size)) {
-		FILE* f = fopen(art_path, "wb");
+		char tmp_path[sizeof(art_path) + 8];
+		snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", art_path);
+		FILE* f = fopen(tmp_path, "wb");
 		if (f) {
-			fwrite(buf, 1, size, f);
-			fclose(f);
+			bool wrote = (fwrite(buf, 1, size, f) == (size_t)size && fflush(f) == 0);
+			if (fclose(f) != 0)
+				wrote = false;
+			if (!wrote || rename(tmp_path, art_path) != 0)
+				unlink(tmp_path);
 		}
 	}
 	free(buf);

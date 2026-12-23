@@ -61,8 +61,8 @@ void putFile(char* path, char* contents) {
 	}
 }
 void putInt(char* path, int value) {
-	char buffer[8];
-	sprintf(buffer, "%d", value);
+	char buffer[16];
+	snprintf(buffer, sizeof(buffer), "%d", value);
 	putFile(path, buffer);
 }
 
@@ -133,7 +133,8 @@ static Settings* mapShared(int fd, int host) {
 static int saving_suppressed = 0;
 static inline void SaveSettings(void);
 void InitSettings(void) {
-	sprintf(SettingsPath, "%s/msettings.bin", getenv("USERDATA_PATH"));
+	const char* ud = getenv("USERDATA_PATH");
+	snprintf(SettingsPath, sizeof(SettingsPath), "%s/msettings.bin", ud ? ud : "/tmp");
 
 	int load = 0;
 	shm_fd = shm_open(SHM_KEY, O_RDWR | O_CREAT | O_EXCL, 0644); // see if it exists
@@ -221,7 +222,8 @@ void InitSettings(void) {
 // full scale (a speaker pop) and resets the backlight (a flash).
 // Falls back to InitSettings when there is no host yet.
 void InitSettingsNoApply(void) {
-	sprintf(SettingsPath, "%s/msettings.bin", getenv("USERDATA_PATH"));
+	const char* ud = getenv("USERDATA_PATH");
+	snprintf(SettingsPath, sizeof(SettingsPath), "%s/msettings.bin", ud ? ud : "/tmp");
 
 	shm_fd = shm_open(SHM_KEY, O_RDWR, 0644);
 	if (shm_fd == -1) {
@@ -231,6 +233,7 @@ void InitSettingsNoApply(void) {
 	settings = mapShared(shm_fd, 0);
 	if (!settings) {
 		close(shm_fd);
+		shm_fd = -1;
 		apply_on_init = 0;
 		InitSettings();
 		apply_on_init = 1;
@@ -240,8 +243,12 @@ int InitializedSettings(void) {
 	return (settings != NULL);
 }
 void QuitSettings(void) {
-	if (settings != &local_settings)
+	if (settings && settings != &local_settings)
 		munmap(settings, shm_size);
+	if (shm_fd >= 0) {
+		close(shm_fd);
+		shm_fd = -1;
+	}
 	if (is_host)
 		shm_unlink(SHM_KEY);
 }

@@ -14,6 +14,7 @@
 #include "../musicplayer/music_client.h"
 #include "osdmusic_config.h"
 #include "../common/proc_util.h"
+#include "../common/rgba.h"
 #include "../common/settings_kv.h"
 #if defined(PLATFORM_TG5050)
 #include "../../tg5050/libmsettings/msettings.h"
@@ -34,6 +35,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -103,12 +105,20 @@ static void load_accent(void) {
 		return;
 	accent_mtime = st.st_mtime;
 	SDL_Color next = {54, 255, 160, 255};
-	unsigned value;
-	if (settings_kv_hex(THEME_SETTINGS_PATH, "color2", &value)) {
-		if (value == 0x002222ffU)
-			value = 0x006666ffU;
-		Uint8 r = (value >> 24) & 0xff, g = (value >> 16) & 0xff, b = (value >> 8) & 0xff;
-		next = (SDL_Color){r, g, b, 255};
+	FILE* f = fopen(THEME_SETTINGS_PATH, "r");
+	if (f) {
+		char line[256];
+		while (fgets(line, sizeof(line), f)) {
+			const char* v = settings_kv_value(line, "color2");
+			if (!v)
+				continue;
+			uint32_t value = RGBA_parseHex(v);
+			if (value == 0x002222ffU)
+				value = 0x006666ffU;
+			next = (SDL_Color){(Uint8)RGBA_r(value), (Uint8)RGBA_g(value), (Uint8)RGBA_b(value), 255};
+			break;
+		}
+		fclose(f);
 	}
 	accent = next;
 }
@@ -789,11 +799,19 @@ int main(int argc, char** argv) {
 	render(&w);
 	write_ready();
 	rc = 0;
+	int osd_inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	int osd_watch = -1;
+	if (osd_inotify_fd >= 0)
+		osd_watch = inotify_add_watch(osd_inotify_fd, "/tmp/trimui_osd",
+									  IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_MOVED_FROM);
 	Uint32 next_probe = SDL_GetTicks() + MUSIC_PROBE_MS;
 	bool panel_visible = false;
 	while (!quit) {
+		if (osd_inotify_fd >= 0 && osd_watch < 0)
+			osd_watch = inotify_add_watch(osd_inotify_fd, "/tmp/trimui_osd",
+										  IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_MOVED_FROM);
 		// Nothing composites the canvas while the OSD panel is hidden, so skip
-		// all render/sync/accent work then and only wait on the command FIFO.
+		// all render/sync/accent work then and only wait on the command FIFO / inotify.
 		bool visible = access(OSD_SHOW_FLAG, F_OK) == 0;
 		// Persist a staged balance change while the socket is still up, before the
 		// panel-hidden path below drops it.
@@ -825,24 +843,40 @@ int main(int argc, char** argv) {
 			usleep(POLL_MS * 1000);
 			continue;
 		}
-		struct pollfd pfd = {.fd = w.cmd_fd, .events = POLLIN};
-		int timeout = POLL_MS;
+		struct pollfd pfds[2];
+		nfds_t nfds = 1;
+		pfds[0] = (struct pollfd){.fd = w.cmd_fd, .events = POLLIN};
+		if (osd_inotify_fd >= 0 && osd_watch >= 0) {
+			pfds[1] = (struct pollfd){.fd = osd_inotify_fd, .events = POLLIN};
+			nfds = 2;
+		}
+		// Block indefinitely while hidden if inotify is watching /tmp/trimui_osd (0 idle wakeups/s).
+		int timeout = (!visible && nfds == 2 && state.balance_pending < 0) ? -1 : POLL_MS;
 		if (state.balance_pending >= 0) {
 			Sint32 remaining = (Sint32)(state.balance_commit_at - SDL_GetTicks());
 			if (remaining < 0)
 				remaining = 0;
-			if (remaining < timeout)
+			if (timeout < 0 || remaining < timeout)
 				timeout = remaining;
 		}
-		if (poll(&pfd, 1, timeout) > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR))) {
-			read_commands(&w);
-			render(&w);
+		if (poll(pfds, nfds, timeout) > 0) {
+			if (nfds == 2 && (pfds[1].revents & POLLIN)) {
+				char ibuf[512] __attribute__((aligned(__alignof__(struct inotify_event))));
+				while (read(osd_inotify_fd, ibuf, sizeof(ibuf)) > 0)
+					;
+			}
+			if (pfds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+				read_commands(&w);
+				render(&w);
+			}
 		}
 		if (state.balance_pending >= 0 && (Sint32)(SDL_GetTicks() - state.balance_commit_at) >= 0) {
 			commit_balance();
 			render(&w);
 		}
 	}
+	if (osd_inotify_fd >= 0)
+		close(osd_inotify_fd);
 
 cleanup:
 	unlink(READY_PATH);

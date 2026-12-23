@@ -293,14 +293,16 @@ private:
             perror("mkfifo");
         }
 
-        pthread_create(&fifo_thread_handle, nullptr, fifoThreadEntry, this);
+        bool thread_started = (pthread_create(&fifo_thread_handle, nullptr, fifoThreadEntry, this) == 0);
 
         while (running) {
             render();
             SDL_Delay(1000 / FPS);
         }
 
-        pthread_join(fifo_thread_handle, nullptr);
+        if (thread_started) {
+            pthread_join(fifo_thread_handle, nullptr);
+        }
         unlink(FIFO_PATH);
     }
 
@@ -463,18 +465,50 @@ private:
     }
 
     void drawFilledCircle(int cx, int cy, int radius, uint32_t color) {
+        if (!screen || !screen->pixels || !screen->format)
+            return;
+        bool locked = false;
+        if (SDL_MUSTLOCK(screen)) {
+            if (SDL_LockSurface(screen) != 0)
+                return;
+            locked = true;
+        }
+        int bpp = screen->format->BytesPerPixel;
         for (int y = -radius; y <= radius; y++) {
             for (int x = -radius; x <= radius; x++) {
                 if (x * x + y * y <= radius * radius) {
                     int px = cx + x;
                     int py = cy + y;
                     if (px >= 0 && px < screen->w && py >= 0 && py < screen->h) {
-                        uint32_t* pixel = (uint32_t*)((uint8_t*)screen->pixels + py * screen->pitch + px * screen->format->BytesPerPixel);
-                        *pixel = color;
+                        uint8_t* p = (uint8_t*)screen->pixels + py * screen->pitch + px * bpp;
+                        switch (bpp) {
+                        case 4:
+                            *(uint32_t*)p = color;
+                            break;
+                        case 2:
+                            *(uint16_t*)p = static_cast<uint16_t>(color);
+                            break;
+                        case 3:
+                            if (SDL_BYTEORDER == SDL_BIG_ENDIAN) {
+                                p[0] = (color >> 16) & 0xFF;
+                                p[1] = (color >> 8) & 0xFF;
+                                p[2] = color & 0xFF;
+                            } else {
+                                p[0] = color & 0xFF;
+                                p[1] = (color >> 8) & 0xFF;
+                                p[2] = (color >> 16) & 0xFF;
+                            }
+                            break;
+                        case 1:
+                            *p = static_cast<uint8_t>(color);
+                            break;
+                        }
                     }
                 }
             }
         }
+        if (locked)
+            SDL_UnlockSurface(screen);
     }
 
     void drawRoundedRect(int x, int y, int w, int h, int radius, uint32_t color) {

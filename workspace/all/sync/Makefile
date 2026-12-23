@@ -1,39 +1,6 @@
-###########################################################
-
-ifeq (,$(PLATFORM))
-PLATFORM=$(UNION_PLATFORM)
-endif
-
-ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
-endif
-
-ifeq (,$(CROSS_COMPILE))
-	$(error missing CROSS_COMPILE for this toolchain)
-endif
-
-###########################################################
-
-include ../../$(PLATFORM)/platform/Makefile.env
-
-SDL?=SDL
-
-###########################################################
-
 TARGET = sync
-INCDIR = -I. -I../common/ -I../usblink/ -I../netplay/ -I../../$(PLATFORM)/platform/
-include ../common/ui/ui.mk
+USE_UI = 1
+INCDIR = -I../usblink/ -I../netplay/
+
+include ../common/app.mk
 include sources.mk
-
-CC = $(CROSS_COMPILE)gcc
-CFLAGS  += $(OPT)
-CFLAGS  += $(INCDIR) -I../../$(PLATFORM)/libmsettings -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
-LDFLAGS	 += -L../../$(PLATFORM)/libmsettings -lmsettings -lSDL2_image -lSDL2_ttf -lm -ldl -lz -lpthread
-
-PRODUCT= build/$(PLATFORM)/$(TARGET).elf
-
-all:
-	mkdir -p build/$(PLATFORM)
-	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS) $(LDFLAGS)
-clean:
-	rm -rf build/

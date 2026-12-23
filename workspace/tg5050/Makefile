@@ -12,11 +12,6 @@ endif
 
 REQUIRES_UNZIP60=other/unzip60
 REQUIRES_FILEMGR=other/NextCommander
-REQUIRES_SDL2_DRASTIC=other/sdl2-drastic
-
-# Pinned upstream commits — update these when upgrading to a new version
-SDL_DRASTIC_REPO=https://github.com/trngaje/SDL_drastic.git
-SDL_DRASTIC_COMMIT=eb2e00f  # knulli2.30.8
 
 all: readmes
 
@@ -37,11 +32,5 @@ $(REQUIRES_FILEMGR):
 
 $(REQUIRES_UNZIP60):
 	git clone --depth 1 https://github.com/shauninman/unzip60.git $(REQUIRES_UNZIP60)
-
-$(REQUIRES_SDL2_DRASTIC)/SDL_drastic:
-	git clone $(SDL_DRASTIC_REPO) $(REQUIRES_SDL2_DRASTIC)/SDL_drastic
-	cd $(REQUIRES_SDL2_DRASTIC)/SDL_drastic && git checkout $(SDL_DRASTIC_COMMIT)
-	cd $(REQUIRES_SDL2_DRASTIC)/SDL_drastic && patch -p1 < ../../../../all/other/sdl2-drastic/0006-add-hook-for-drastic.patch
-	cd $(REQUIRES_SDL2_DRASTIC)/SDL_drastic && patch -p1 < ../../../../all/other/sdl2-drastic/fix-tg5050.patch
 
 include ../all/readmes/Makefile

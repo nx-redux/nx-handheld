@@ -82,25 +82,7 @@ static void mp_refresh_cache_labels(void) {
 
 // A yes / no over the page: A confirms, B cancels
 static bool mp_confirm(const char* title) {
-	IndicatorType show_setting = INDICATOR_NONE;
-	bool dirty = true;
-	PAD_reset();
-	for (;;) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A))
-			return true;
-		if (PAD_justPressed(BTN_B))
-			return false;
-		ModuleCommon_PWR_update(&dirty, &show_setting);
-		if (dirty) {
-			settings_menu_render(mp_screen);
-			UI_renderConfirmDialog(mp_screen, title, NULL);
-			GFX_flip(mp_screen);
-			dirty = false;
-		} else
-			GFX_sync();
-	}
+	return UI_confirmModal(mp_screen, title, NULL, NULL, false, true);
 }
 
 static void mp_clear_art(void) {

@@ -184,7 +184,7 @@ static void wiz_net_render_lobby(const char* big, const char* instruction, const
 	wiz_net_blit(font.large, big, center_y - SCALE1(FONT_LARGE + PADDING));
 	wiz_net_blit(font.medium, instruction, center_y + SCALE1(5));
 	wiz_net_blit(font.small, status, center_y + SCALE1(28));
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"A", "START", "B", "CANCEL", NULL});
+	UI_renderButtonHintBar(wiz_screen, (char*[]){"B", "CANCEL", "A", "START", NULL});
 	GFX_flip(wiz_screen);
 }
 

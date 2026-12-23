@@ -25,6 +25,15 @@
 #define FRAME_INTERVAL_NS 33333333LL // ~30fps
 
 static volatile sig_atomic_t quit = 0;
+static int pid_fd = -1;
+
+static void cleanup_pid_file(void) {
+	remove(PID_FILE);
+	if (pid_fd >= 0) {
+		close(pid_fd);
+		pid_fd = -1;
+	}
+}
 
 static void on_term(int sig) {
 	(void)sig;
@@ -207,11 +216,16 @@ int main(int argc, char* argv[]) {
 	sigaction(SIGBUS, &fault, NULL);
 	sigaction(SIGSEGV, &fault, NULL);
 
-	// Write PID file
-	FILE* pf = fopen(PID_FILE, "w");
-	if (pf) {
-		fprintf(pf, "%d", getpid());
-		fclose(pf);
+	// Single-instance lock + PID file
+	pid_fd = open(PID_FILE, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+	if (pid_fd >= 0) {
+		if (flock(pid_fd, LOCK_EX | LOCK_NB) < 0) {
+			close(pid_fd);
+			pid_fd = -1;
+			return 0; // another screenrecorder is already running
+		}
+		if (ftruncate(pid_fd, 0) == 0)
+			dprintf(pid_fd, "%d", (int)getpid());
 	}
 
 	mkdir_parent_mode(output_path, 0755); // create parent dirs of the output file
@@ -244,7 +258,7 @@ int main(int argc, char* argv[]) {
 		if (!found || quit) {
 			fprintf(stderr, "No capture source (no DRM planes, no fbdev, no %s)\n", FB_MIRROR_PATH);
 			mirror_unmap();
-			remove(PID_FILE);
+			cleanup_pid_file();
 			return 1;
 		}
 	}
@@ -255,8 +269,10 @@ int main(int argc, char* argv[]) {
 	if (!frame || !prev) {
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 	int have_prev = 0;
@@ -267,8 +283,10 @@ int main(int argc, char* argv[]) {
 		perror("pipe");
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 
@@ -318,8 +336,10 @@ int main(int argc, char* argv[]) {
 		close(pipe_fds[1]);
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 
@@ -333,8 +353,10 @@ int main(int argc, char* argv[]) {
 		close(pipe_fds[1]);
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 
@@ -390,11 +412,16 @@ int main(int argc, char* argv[]) {
 
 	// Cleanup: close pipe (sends EOF to ffmpeg), wait for it to finish
 	close(pipe_fds[1]);
-	waitpid(ffmpeg_pid, NULL, 0);
+	while (waitpid(ffmpeg_pid, NULL, 0) < 0 && errno == EINTR)
+		;
 
 	free(frame);
 	free(prev);
+	if (fbdev_fd >= 0) {
+		close(fbdev_fd);
+		fbdev_fd = -1;
+	}
 	mirror_unmap();
-	remove(PID_FILE);
+	cleanup_pid_file();
 	return 0;
 }

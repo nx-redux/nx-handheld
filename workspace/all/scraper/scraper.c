@@ -727,8 +727,7 @@ static void renderROMList(void) {
 	UI_renderMenuBarPage(screen, "Artwork Manager", sys->name);
 
 	if (rom_count == 0) {
-		UI_renderEmptyState(screen, "No ROMs found", NULL, NULL);
-		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
+		UI_renderEmptyStateButtons(screen, "No ROMs found", NULL, (char*[]){"B", "BACK", NULL});
 		GFX_flip(screen);
 		return;
 	}

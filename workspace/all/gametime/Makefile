@@ -1,51 +1,15 @@
-###########################################################
-
-ifeq (,$(PLATFORM))
-PLATFORM=$(UNION_PLATFORM)
-endif
-
-ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
-endif
-
-ifeq (,$(CROSS_COMPILE))
-	$(error missing CROSS_COMPILE for this toolchain)
-endif
-
-###########################################################
-
-include ../../$(PLATFORM)/platform/Makefile.env
-
-SDL?=SDL
-
-###########################################################
-
 TARGET = gametime
-INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
+USE_UI = 1
 # image_load.c: libretro-common's WebP decoder (the minarch checkout)
-INCDIR += -I../minarch/libretro-common/include
-include ../common/ui/ui.mk
-# ui_fonts.c's Fonts_drawListItemBg/Fonts_getListTextColor delegate to
-# ui_list.c (UI_drawListItemBg/UI_getListTextColor) -- not in UI_COMPONENT_SRCS,
-# so any app compiling ui_fonts.c must also compile ui_list.c (mirrors ratools).
+INCDIR = -I../minarch/libretro-common/include
+EXTRA_LDFLAGS = -lgametimedb -lsqlite3
+APP_PREREQS = $(PREFIX_LOCAL)/include/gametimedb.h ../minarch/libretro-common
+
+include ../common/app.mk
 include sources.mk
 
-CC = $(CROSS_COMPILE)gcc
-CFLAGS  += $(OPT)
-CFLAGS  += $(INCDIR) -I../../$(PLATFORM)/libmsettings -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
-LDFLAGS	 += -L../../$(PLATFORM)/libmsettings -lmsettings -lgametimedb -lsqlite3
-
-PRODUCT= build/$(PLATFORM)/$(TARGET).elf
-
-all: $(PREFIX_LOCAL)/include/gametimedb.h ../minarch/libretro-common
-	mkdir -p build/$(PLATFORM)
-	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS) $(LDFLAGS)
-
 ../minarch/libretro-common:
-	cd ../minarch && make libretro-common
-
-clean:
-	rm -f $(PRODUCT)
+	$(MAKE) -C ../minarch libretro-common
 
 $(PREFIX_LOCAL)/include/gametimedb.h:
-	cd ../libgametimedb && make
+	$(MAKE) -C ../libgametimedb

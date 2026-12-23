@@ -17,6 +17,8 @@
 TTF_Font* UIFont_get(float sp, bool bold);
 // The same at an exact px size (NX_SP already applied): text sized off the list label (UI_textRole, rich rows).
 TTF_Font* UIFont_getPx(int px, bool bold);
+// Pixel size of a font currently owned by the UIFont cache, or 0 for non-cached fonts (e.g. font.large).
+int UIFont_pxFor(TTF_Font* f);
 // Close every cached font.
 void UIFont_quit(void);
 

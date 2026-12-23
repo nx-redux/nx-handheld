@@ -1,7 +1,7 @@
 #include "ui_listdialog.h"
 #include "ui_list.h"
 #include "list_nav.h"
-#include "../ui_list_layout.h"
+#include "ui_list_layout.h"
 #include "ui_accent.h"
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"

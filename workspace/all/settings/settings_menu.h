@@ -15,6 +15,7 @@ void settings_menu_init(void);
 void settings_menu_push(SettingsPage* page);
 void settings_menu_pop(void);
 SettingsPage* settings_menu_current(void);
+bool settings_menu_is_editing(void);
 
 void settings_menu_handle_input(bool* quit, bool* dirty);
 // B's hint on the first page: "EXIT" (the Settings app) unless a tool hosting a page sets "BACK" (B returns to it)
