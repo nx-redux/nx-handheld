@@ -432,7 +432,7 @@ Platform note: on **tg5050** the BT toggle powers the adapter off/on via a live
 `bluetoothctl` calls). On **tg5040** it must fully stop the stack — the xradio
 combo chip drops WiFi throughput from ~330 KB/s to ~2 KB/s while bluetoothd
 runs. The apps tolerate losing bluetoothd mid-call via command timeouts in
-`generic_bt.c`.
+`bt_linux.c`.
 
 Capture toggles: both are PID-file driven. `toggle_screenshot` starts/stops
 `screenshot.elf` (daemon owns `/tmp/screenshot.pid`; L2+R2 together captures a
@@ -443,7 +443,7 @@ frame — the widget shows a hint toast on enable, and the daemon toasts
 headroom, tracked so it never offlines a core it didn't bring up). The
 recorder and the screenshot daemon pick their own capture source per platform
 (DRM scanout / fbdev / app-published GPU mirror); the foreground app's
-`capture_check()` in `generic_video.c` (both platforms) notices the PID files
+`VID_captureCheck()` in `vid_capture.c` (tg5050 only) notices the PID files
 on rendered frames and publishes RGBA frames to the `/tmp/fb_mirror.raw` shm,
 guarded by a flock liveness protocol. Full architecture, source ladder, and
 the dirty-flag-rendering interactions: [CAPTURE.md](CAPTURE.md).

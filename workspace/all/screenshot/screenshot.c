@@ -144,7 +144,7 @@ static void osd_toast(const char* msg, int duration_ms) {
 }
 
 // A live mirror is one whose writer still holds the advisory flock taken at
-// creation (generic_video.c capture_check). A leftover file from a dead or
+// creation (vid_capture.c VID_captureCheck). A leftover file from a dead or
 // exec'd-away process carries no lock: encoding it would produce a stale
 // frame from the previous app, so treat it as garbage.
 static int mirror_live(void) {
@@ -507,7 +507,6 @@ int main(int argc, char* argv[]) {
 	// Respect an inherited SIG_IGN (nohup) instead of overriding it.
 	sig_install_term(on_term, SIG_TERM_RESPECT_NOHUP);
 
-	// Single-instance lock + PID file
 	pid_fd = pidfile_acquire(PID_FILE, 0644);
 	if (pid_fd < 0 && errno == EWOULDBLOCK)
 		return 0; // another screenshot daemon is already running

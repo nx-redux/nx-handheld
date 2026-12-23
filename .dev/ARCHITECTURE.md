@@ -77,7 +77,7 @@ Hard-won semantics:
 
 ## LED control
 
-`LEDS_setProfile` (common/api.c) is the single choke point every app's
+`LEDS_setProfile` (common/leds.c) is the single choke point every app's
 relight path goes through (startup, charging, sleep, ambient). The OSD LED
 toggle works by touching `/tmp/leds_disabled` (`LEDS_DISABLED_PATH`) —
 `LEDS_setProfile` forces the OFF profile while it exists. Writing sysfs

@@ -155,8 +155,6 @@ static void startCPUPolicy(bool boot_done) {
 SDL_Surface* screen = NULL;
 static SDL_Surface* blackBG = NULL;
 
-// Game list screen (input + render) lives in gamelist.c and gamelist_*.c
-
 // Crop a sub-rectangle of a captured surface: the fixed status strip on horizontal slides when the page owns the
 // top-left, and on vertical slides the top bar and the pages below it. Caller frees the returned surface.
 static SDL_Surface* cropSurfaceRect(SDL_Surface* src, SDL_Rect r) {

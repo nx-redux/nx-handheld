@@ -29,7 +29,7 @@
 // Files: this one holds Home's units and timing, the focused item, the page's drawing and the Home_* API. home_data.c
 // holds Home's state, the data each layout is built from (the pins, Continue, the shelves, the stats' cards) and the
 // game info, home_input.c the input. home_gridview.c draws the Grid,
-// home_carousel.c the Carousel (and builds its textures ahead, Home_prefetchStep), home_minimal.c the Minimal and the
+// home_carousel.c the Carousel (home_carousel_prefetch.c builds its textures ahead), home_minimal.c the Minimal and the
 // reason tags, home_hints.c the bottom row; home_cards.c composes the tiles and keeps their cache, home_draw.c holds
 // the pixel and text helpers they draw with, grid_draw.c the Grid's card look, ring and blits. A game list on Grid
 // is drawn by the same Grid code (home.h Home_listGrid*: home_gridview.c builds its page over the list's entries,

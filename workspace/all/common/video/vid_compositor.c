@@ -812,8 +812,7 @@ void PLAT_forgetScrollText(TTF_Font* font) {
 	memset(&scroll_strip, 0, sizeof(scroll_strip));
 }
 
-// Weak fallback for non-UI targets (e.g. gametimectl, libgametimedb, musicd)
-// that compile generic_video.c without common/ui/ui_accent.c.
+// Weak fallback for musicplayerd, which links this file without common/ui/ui_accent.c.
 FALLBACK_IMPLEMENTATION Uint32 UI_accentMapped(const SDL_PixelFormat* fmt) {
 	(void)fmt;
 	return THEME_COLOR1;

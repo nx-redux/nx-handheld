@@ -46,12 +46,8 @@ void wiz_net_error(const char* message) {
 	UI_noticeModal(wiz_screen, "Netplay", message, (char*[]){"A", "OKAY", NULL}, WIZ_NET_ERROR_TIMEOUT_MS, &app_quit);
 }
 
-// Non-terminal flash: the host uses it on its way back to the waiting screen,
-// where a silent return would read as nothing having happened. It borrows
-// wiz_wait_ms rather than sleeping, so it obeys the same frame pacing as every
-// other wait here. An SDL_Delay here would be the longest button-dead window
-// in the rendezvous outside the documented pull, with PWR_disablePowerOff held
-// for the whole run.
+// Non-terminal flash, for the host on its way back to the waiting screen. Waits
+// through wiz_wait_ms, not SDL_Delay, so the buttons stay alive.
 void wiz_net_notice(const char* message) {
 	wiz_wait_ms(WIZ_NET_NOTICE_MS, false, message);
 }

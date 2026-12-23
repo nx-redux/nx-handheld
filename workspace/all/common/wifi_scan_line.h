@@ -2,7 +2,7 @@
 #define __WIFI_SCAN_LINE_H__
 
 // Pure parser for one `wpa_cli scan_results` line, split out of
-// generic_wifi.c so it can be unit-tested on the host: see
+// wifi_wpa.c so it can be unit-tested on the host: see
 // tests/test_wifi_scan_line.c.
 //
 //   bssid <TAB> frequency <TAB> signal level <TAB> flags <TAB> ssid

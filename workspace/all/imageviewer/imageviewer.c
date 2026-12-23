@@ -204,8 +204,8 @@ static void ctx_display_name(const ImageEntry* e, char* out, int out_sz) {
 // Rename flow for the MENU > Rename item: blocking keyboard prompt, then the
 // matching fileops call. "Name already used" is distinguished from any other
 // failure via the access(out_path, F_OK) contract documented in
-// iv_fileops.h (do_rename there writes out_path with the colliding path on
-// that specific refusal, and leaves it untouched otherwise).
+// file_ops.h (do_rename there writes out_path with the colliding path on
+// that specific refusal, and leaves it untouched or empty otherwise).
 static void handle_ctx_rename(ImageEntry* e) {
 	char disp[256];
 	ctx_display_name(e, disp, sizeof(disp));

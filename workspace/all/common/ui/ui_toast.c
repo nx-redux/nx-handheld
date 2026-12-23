@@ -65,7 +65,7 @@ static void drawToast(SDL_Surface* screen, const char* message, bool clear_first
 	if (box->userdata && toast_cache.video_gen != PLAT_videoGeneration())
 		box->userdata = NULL;
 
-	// the box sits its 2 dp border outside the toast's own rect, as before
+	// the box sits its 2 dp border outside the toast's own rect
 	int x = (screen->w - box->w) / 2;
 	int y = screen->h - SCALE1(BUTTON_SIZE + BUTTON_MARGIN + PADDING * 3) - box->h + SCALE1(2);
 

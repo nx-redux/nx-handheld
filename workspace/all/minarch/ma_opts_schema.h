@@ -4,7 +4,7 @@
 #include "libretro.h"
 
 // Serializers for the pre-launch options schema cache (options.json), the
-// dialect emu_overlay_cfg.c parses. Pure functions over the core's RAW option
+// dialect emu_overlay_schema.c parses. Pure functions over the core's RAW option
 // definitions. Each returns a malloc'd JSON string (caller frees), or NULL when
 // there is nothing to serialize.
 char* OptsSchema_fromV1(const struct retro_core_option_definition* defs, const char* emulator);

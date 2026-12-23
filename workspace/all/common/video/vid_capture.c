@@ -173,7 +173,7 @@ static uint32_t capture_mono_ms(void) {
 // Called from the shared input poll (PAD_poll): lets an idle dirty-flag app
 // notice the OSD screenshot/recorder toggles without waiting for a
 // user-driven redraw. Re-presents the current layer stack once so
-// capture_check()/capture_write() run and publish a frame even when nothing
+// VID_captureCheck()/VID_captureWrite() run and publish a frame even when nothing
 // else would flip.
 void PLAT_pokeCapture(void) {
 	if (strcmp(PLATFORM, "tg5050") != 0)

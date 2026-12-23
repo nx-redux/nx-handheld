@@ -2,7 +2,7 @@
 #define PIDFILE_H
 
 // Single-instance flock lockfiles and live-PID readers for small daemons
-// (screenshot, screenrecorder, osdmusic, usblink, sync). Header-only, no SDL.
+// and tools. Header-only, no SDL.
 
 #include <errno.h>
 #include <fcntl.h>
@@ -48,7 +48,7 @@ static inline int pidfile_acquire(const char* path, mode_t mode) {
 	return fd;
 }
 
-// Release a pidfile acquired via pidfile_lock or pidfile_acquire.
+// Unlinks `path` and closes the fd, which drops the lock.
 static inline void pidfile_release(int* fd, const char* path) {
 	if (path && path[0])
 		(void)unlink(path);

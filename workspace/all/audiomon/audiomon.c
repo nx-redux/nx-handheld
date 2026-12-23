@@ -56,7 +56,7 @@ static int game_volume_backoff_s = 0;
 static time_t game_volume_retry_at = 0;
 static int logged_game_volume_error = -1;
 
-// Mirrors what write_audio_file()/clear_audio_file() last routed —
+// Mirrors what write_audio_file()/write_default_audio_file() last routed —
 // publish must reflect actual routing, which is last-event-wins.
 static enum AudiomonRoute current_route = ROUTED_DEFAULT;
 

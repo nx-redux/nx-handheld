@@ -210,7 +210,6 @@ int main(int argc, char* argv[]) {
 	sigaction(SIGBUS, &fault, NULL);
 	sigaction(SIGSEGV, &fault, NULL);
 
-	// Single-instance lock + PID file
 	pid_fd = pidfile_acquire(PID_FILE, 0644);
 	if (pid_fd < 0 && errno == EWOULDBLOCK)
 		return 0; // another screenrecorder is already running
@@ -219,8 +218,8 @@ int main(int argc, char* argv[]) {
 
 	// Pick a source. DRM scanout (tg5050) and fbdev (tg5040) both record the
 	// real screen for ANY app — including third-party paks — and follow the
-	// display across app switches. The GPU mirror published by
-	// generic_video.c apps stays as a last-resort fallback: wait for it to
+	// display across app switches. The GPU mirror our own
+	// apps publish (vid_capture.c) stays as a last-resort fallback: wait for it to
 	// appear (PLAT_pokeCapture wakes idle apps within ~1.5s of the PID file).
 	enum { SRC_DRM,
 		   SRC_FBDEV,

@@ -302,7 +302,7 @@ way to run `stop` there (e.g. relaunch the wizard on-device).
   daemons' pulse trains; `scripts/tests/turbo/inject.c` documents the Brick
   on-device replay recipe (1942, FBN).
 - Menu animations setting: `scripts/tests/test-menu-animations.sh` compiles
-  `common/ui/ui_list.c` on the host (SDL2 headers + the tg5040 platform
+  `common/ui/ui_list_glide.c` on the host (SDL2 headers + the tg5040 platform
   header via `scripts/tests/hostplat/`; unused symbols left
   unresolved on purpose) and checks that the shared selection-pill glide
   snaps when "Show menu animations" is off and still glides when it is on.

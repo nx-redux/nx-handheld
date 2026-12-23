@@ -246,7 +246,7 @@ Do **not** harmonize the platforms' BT-off behavior:
   `bluetoothd` collapses WiFi throughput from ~330 KB/s to ~2 KB/s.
 
 Apps read live radio state (wlan0 `IFF_UP` sysfs flags / raw HCI ioctl), not
-cached config; `generic_bt.c` shell-outs are deadline-killed so an
+cached config; `bt_linux.c` shell-outs are deadline-killed so an
 externally-stopped daemon can't hang callers. On tg5040 rfkill unblocking is
 `echo 0 > /sys/class/rfkill/rfkill1/soft` (rfkill1 = phy0); `rfkill.elf` is
 only on the launcher PATH, not adb's.

@@ -134,7 +134,7 @@ static bool bt_detect_version(void) {
 	if (bluetoothctl_major_version)
 		return true;
 
-	// --version needs no bluetoothd, so this skips bt_run_cmd's daemon check
+	// --version needs no bluetoothd, so this skips bt_run_argv's daemon check
 	char output[256];
 	int major = 0, minor = 0;
 	char* argv[] = {"bluetoothctl", "--version", NULL};

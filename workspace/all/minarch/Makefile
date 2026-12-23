@@ -37,7 +37,7 @@ endif
 
 # Netplay WiFi (hotspot/AP) support.
 # wifi_direct.c provides AP hosting and delegates client ops to the platform
-# WiFi stack (common/generic_wifi.c -> PLAT_wifi*), so it only builds on
+# WiFi stack (common/wifi_wpa.c -> PLAT_wifi*), so it only builds on
 # platforms that ship that stack.
 ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 SOURCE += ../netplay/wifi_direct.c

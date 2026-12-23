@@ -1,7 +1,7 @@
 #ifndef __WIFI_ESCAPE_H__
 #define __WIFI_ESCAPE_H__
 
-// Pure escaper behind generic_wifi.c's wpa_cli commands, split out so it can be unit-tested on the host: see
+// Pure escaper behind wifi_wpa.c's wpa_cli commands, split out so it can be unit-tested on the host: see
 // tests/test_wifi_escape.c. The SSID or passphrase goes inside wpa_cli's double quotes, themselves inside a
 // single-quoted shell argument: '"' and '\' gain a backslash (for wpa_cli), and '\'' becomes '\'' (close, escaped
 // quote, reopen) for the shell. A value that does not fit is cut before the first character that would not fit

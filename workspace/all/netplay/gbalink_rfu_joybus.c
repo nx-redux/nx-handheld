@@ -203,7 +203,6 @@ void GBALink_pollAndDeliverPackets(void) {
 		deliver_to_core(ls[i], SIOLS_MSG_SIZE, NULL);
 
 	// Deliver pending packets to core
-	// Copy out under mutex so mid-frame callbacks cannot race the ring slot
 	uint8_t pkt_buf[sizeof(gl.pending_packets[0].data)];
 	size_t pkt_len;
 

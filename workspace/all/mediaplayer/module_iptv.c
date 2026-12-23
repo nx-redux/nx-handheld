@@ -46,7 +46,7 @@ static char user_toast_message[128] = "";
 static uint32_t user_toast_time = 0;
 
 // Sorted channel index mapping for alphabetical display. Allocated per
-// country by build_sorted_channel_indices (some countries carry well over
+// country by sort_channel_indices (some countries carry well over
 // 1000 channels).
 static int* sorted_channel_indices = NULL;
 static int sorted_channel_count = 0;

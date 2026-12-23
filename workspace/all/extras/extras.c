@@ -303,7 +303,7 @@ static bool run_confirm_dialog(const char* title, const char* subtitle) {
 // wider than max_width all by itself is hard-broken character by character
 // instead of being left to overflow the screen edge.
 //
-// Not api.c's GFX_wrapText/GFX_blitWrappedText: neither hard-breaks an
+// Not gfx_text.c's GFX_wrapText/GFX_blitWrappedText: neither hard-breaks an
 // over-width word, and blitWrappedText only center-aligns - this page is
 // left-aligned under the title/metadata lines above it.
 //

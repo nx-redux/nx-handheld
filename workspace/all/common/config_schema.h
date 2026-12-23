@@ -1,9 +1,8 @@
 #ifndef CONFIG_SCHEMA_H
 #define CONFIG_SCHEMA_H
 
-// Single-source-of-truth declarative schema for all 119 minuisettings.txt keys.
-// Included by config.c to drive CFG_defaults, CFG_init, CFG_serialize, CFG_get,
-// and CFG_print in identical canonical order with zero key drift.
+// Every minuisettings.txt key, in the file's order. config.c drives its defaults,
+// parsing, writing, CFG_get and CFG_print from this table.
 
 #include <stddef.h>
 #include <stdint.h>

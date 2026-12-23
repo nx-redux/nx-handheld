@@ -304,7 +304,6 @@ static bool load_track_cb(const char* uri, const char* extinf, bool has_extinf, 
 	if (*c->count >= c->max)
 		return false;
 
-	// Validate the track exists on disk
 	if (access(uri, F_OK) != 0)
 		return true;
 

@@ -15,9 +15,6 @@
 #include <sys/inotify.h>
 #include <unistd.h>
 
-// bt_device_watcher.c
-
-
 #define WATCHED_DIR_FMT "%s"
 #define WATCHED_FILE ".asoundrc"
 // room for a few events per read (at least one of the largest): the watcher

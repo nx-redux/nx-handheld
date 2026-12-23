@@ -124,7 +124,7 @@ static int detect_int_range(const struct retro_core_option_value* values, int co
 	return 1;
 }
 
-// one item in the dialect emu_overlay_cfg.c parses: string-valued "enum" with
+// one item in the dialect emu_overlay_schema.c parses: string-valued "enum" with
 // values[]/labels[] and a string default — or, for long canonical numeric
 // sequences, an "int" range item (min/max/step) that keeps a 100-step slider
 // from rendering as a 100-entry cycle
@@ -155,7 +155,7 @@ static void add_item(cJSON* items_arr, const char* key, const char* label, const
 	}
 
 	// Labeled lists are emitted in FULL, however long — the editor's per-item
-	// value arrays are heap-sized (emu_overlay_cfg.c item_reserve_values), so
+	// value arrays are heap-sized (emu_overlay_cfg_internal.h item_reserve_values), so
 	// there is no cap to truncate against. gambatte's 325-palette enum is the
 	// outlier; a truncated list would make effective values from
 	// lower cfg tiers (e.g. GB.pak default.cfg's TWB64 palette) unrepresentable

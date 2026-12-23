@@ -731,7 +731,7 @@ bool CFG_getDebugLogging(void);
 void CFG_setDebugLogging(bool enable);
 
 // Button layout (Nintendo / Xbox) and whether hints show the printed cap.
-// Read once at process start by api.c; both take effect at the next boot.
+// Read once at process start by pad.c; both take effect at the next boot.
 int CFG_getButtonLayout(void);
 void CFG_setButtonLayout(int layout);
 bool CFG_getHintLabels(void);

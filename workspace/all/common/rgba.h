@@ -1,6 +1,7 @@
 // Packed theme colour helpers. Theme colours are 0xRRGGBBAA (alpha in the low
 // byte, 0xFF = opaque). This header has no SDL dependency so it can be unit
-// tested on the host; api.c wraps it for SDL_Color / screen-mapped values.
+// tested on the host; gfx_core.c and gfx_text.c wrap it for SDL_Color /
+// screen-mapped values.
 #ifndef RGBA_H
 #define RGBA_H
 

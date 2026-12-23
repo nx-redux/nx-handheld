@@ -2,7 +2,7 @@
 #define __SHADER_STRIP_H__
 
 // Pure "#pragma parameter" filter behind build_stage_source and the
-// parameter parser behind extractPragmaParameters (generic_video.c), split
+// parameter parser behind extractPragmaParameters (video/vid_shaders.c), split
 // out so they can be unit-tested on the host: see tests/test_shader_strip.c.
 
 #include <stdio.h>

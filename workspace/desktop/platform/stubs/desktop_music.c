@@ -4,7 +4,7 @@
 // its own process and talks to it over a Unix socket; the owner outlives the UI so
 // music keeps playing in the launcher. On the desktop no device binary runs, so the
 // owner's code (musicplayerd.c's main and its own copies of player.c, radio.c,
-// podcast.c, api.c, ...) is prelinked into one object whose only global symbol is
+// podcast.c, config.c, ...) is prelinked into one object whose only global symbol is
 // musicplayerd_main (workspace/desktop/Makefile: ld -r -exported_symbol), linked into
 // the UI binary and run on a thread here. Owner and UI keep separate module state, as
 // two processes would; what they share is what two device processes share: the

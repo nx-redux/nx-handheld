@@ -1,9 +1,7 @@
 #ifndef __VID_INTERNAL_H__
 #define __VID_INTERNAL_H__
 
-// Private cross-TU interface shared among the 5 modules decomposed from
-// generic_video.c (vid_core, vid_compositor, vid_shaders, vid_hwr, vid_capture).
-// Not part of the public api.h contract.
+// What the vid_*.c files share. Not part of the public api.h contract.
 
 #include "defines.h"
 #include "platform.h"

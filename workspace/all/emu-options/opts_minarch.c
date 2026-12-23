@@ -39,8 +39,8 @@ static size_t peek_line(const char* cursor, char* buf, size_t buf_size) {
 }
 
 // A key can occur more than once in one cfg (hand edits, old tools).
-// minarch's Config_getValue reads the FIRST line for a key in each layer (its
-// lock marker included) and ignores the rest, so both passes below do too.
+// MinarchCfg_getValue, minarch's reader, takes the FIRST line for a key in each
+// layer (its lock marker included) and ignores the rest, so both passes below do too.
 
 // One pass over one layer's content marking locked schema keys. Indices are
 // pre-prune: only prune_locked below consumes this map.

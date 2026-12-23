@@ -13,7 +13,7 @@
 // On the "target already exists" refusal specifically, out_path is ALSO
 // written with the path that already exists, so a caller that pre-clears
 // out_path can distinguish that refusal from any other failure with a plain
-// access(out_path, F_OK) check. All other refusals leave out_path untouched.
+// access(out_path, F_OK) check. Any other failure leaves out_path untouched or empty.
 bool FileOps_renameFileKeepExt(const char* path, const char* new_base,
 							   char* out_path, size_t out_sz);
 

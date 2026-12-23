@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerate the arcade display-name tables the launcher falls back to when a
-# ROM has no map.txt alias (content.c ArcadeNames). One table per emulator
+# ROM has no map.txt alias (content_arcade.c ArcadeNames). One table per emulator
 # tag, written to skeleton/SYSTEM/res/arcade/<TAG>.txt as
 # "<zip stem>\t<title>[\t<qualifier>]" lines, sorted by stem. BIOS sets are written with a "." title so hide()
 # drops them from game lists, the same way a "."-prefixed map.txt alias does.

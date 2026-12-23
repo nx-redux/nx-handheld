@@ -2,11 +2,8 @@
 #define FILE_UTIL_H
 
 // Lightweight file, atomic-write, sysfs and free-space helpers with no SDL or
-// platform dependencies, shared by small daemons (screenshot, screenrecorder,
-// audiomon, usblink, libmsettings), pure modules (emu_shortcuts,
-// emu_overlay_cfg, pico8native, png_palette) and utils.c (whose utils.h
-// includes this). Header-only so callers need no extra source file and host
-// tests stay dependency-free.
+// platform dependencies, for daemons, pure modules and utils.h alike. Header-only
+// so callers need no extra source file and host tests stay dependency-free.
 
 #include <errno.h>
 #include <fcntl.h>

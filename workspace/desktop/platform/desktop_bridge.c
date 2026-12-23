@@ -61,7 +61,7 @@ void DesktopBridge_present(SDL_Renderer* renderer) {
 	}
 	SDL_RenderPresent(renderer);
 	// Start the next frame from opaque black, as the device's GPU does (a Mali frame
-	// does not load the last one): generic_video.c composites the UI texture, cleared
+	// does not load the last one): vid_compositor.c composites the UI texture, cleared
 	// to transparent black, over whatever the backbuffer holds, and the software
 	// renderer keeps the last frame there, so a UI that draws no opaque background
 	// (settings and the other tools) would show every earlier frame through it.

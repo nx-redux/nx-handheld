@@ -36,7 +36,7 @@ size_t MinarchCfg_peekLine(const char* cursor, char* buf, size_t buf_size);
 // Returns false for non-matching lines.
 bool MinarchCfg_parseLine(char* line, char** out_key, char** out_val, bool* out_locked);
 
-// Lookup first matching `key` in `cfg` (Config_getValue contract).
+// Lookup first matching `key` in `cfg`.
 // If matched and prefixed with '-', sets *out_lock = 1 (never clears *out_lock
 // if unprefixed). Copies value (without '\r'/'\n') into out_value (up to
 // out_size - 1 bytes). Returns 1 on hit, 0 on miss.

@@ -47,7 +47,7 @@ kill $SAMPLER 2>/dev/null # stop the thread sampler before the exit sequence
 # Exit through minarch's own menu: MENU, Down x4 (Continue Save Load Options
 # Quit), A. NEVER SIGTERM the emulator: SDL turns SIGTERM into SDL_QUIT, which
 # the shared input code treats as the OSD power widget's power-off request
-# (api.c PAD_poll) — the device shuts down. SIGKILL bypasses SDL and is the
+# (pad.c PAD_poll) — the device shuts down. SIGKILL bypasses SDL and is the
 # fallback only.
 DEV=/dev/input/event3; [ "$PLAT" = tg5050 ] && DEV=/dev/input/event4
 # A's raw code: TRIMUI Player1 sends A as 305 and B as 304; the Xbox button

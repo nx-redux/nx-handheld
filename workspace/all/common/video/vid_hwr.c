@@ -418,7 +418,7 @@ void VID_hwrUpdateCopy(void) {
 // Direct present: the vertex stage maps the quad's 0..1 TexCoord onto the
 // frame's corner of the FBO texture (and flips a GL frame upright); the
 // fragment stage keeps linear filtering off the texels outside the frame and
-// forces alpha to 1 for the same reason as hwr_update_copy.
+// forces alpha to 1 for the same reason as VID_hwrUpdateCopy.
 static const char* hwr_present_vs =
 	"#version 100\n"
 	"attribute vec2 VertexCoord;\n"

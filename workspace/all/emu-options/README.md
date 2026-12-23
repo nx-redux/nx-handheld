@@ -81,7 +81,7 @@ after the first dump refresh the schema).
   schema on the very first editor open, before any launch.
 - **Value lists are uncapped** — per-item value/label arrays are
   heap-allocated to actual size (`item_reserve_values`,
-  `emu_overlay_cfg.c`), so even gambatte's 325-palette enum is emitted and
+  `emu_overlay_cfg_internal.h`), so even gambatte's 325-palette enum is emitted and
   edited in full. Long label-less arithmetic integer lists (vice's
   crop/color sliders) are still emitted as `int` ranges — a slider beats a
   100-entry cycle. A cfg value missing from the schema list (stale cache,

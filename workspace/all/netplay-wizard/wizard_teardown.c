@@ -23,7 +23,7 @@
 // headless (no GFX_init, no SDL), so SDL_Delay() is usleep() here and the
 // callers that do have a screen draw their own message before calling in.
 
-// WIFI_connectPass()'s own ceiling: its 10 s association wait (generic_wifi.c,
+// WIFI_connectPass()'s own ceiling: its 10 s association wait (wifi_wpa.c,
 // WIFI_CONNECT_WAIT_MS) plus the wpa_cli round trips around it. It cannot be
 // interrupted once entered, so it is not started unless this much budget
 // remains — otherwise the deadline would be a suggestion rather than a bound.
@@ -47,7 +47,7 @@
 
 // The CHEAP "is there an IPv4 address on wlan0" test: one shell, three procs.
 // Deliberately not WIFI_direct_getIP(), which goes through PLAT_wifiConnection
-// (generic_wifi.c) — a wpa_cli status, an ip/grep/cut pipeline and an
+// (wifi_wpa.c) — a wpa_cli status, an ip/grep/cut pipeline and an
 // iw call, ~8 processes per look. At 250 ms polling that difference is seconds
 // of pure fork overhead inside a budget measured in seconds.
 #define WIZ_HAVE_IP_CMD "ip -4 addr show wlan0 2>/dev/null | grep -q 'inet '"
@@ -186,7 +186,7 @@ static void wiz_stop_hotspot(void) {
  * screen at all, where it would read as a minute-long hang after the game quits.
  *
  * WIFI_connectPass() is the same association without the blocking DHCP: it
- * polls at most 20 x 500 ms for the link (generic_wifi.c, WIFI_CONNECT_WAIT_MS;
+ * polls at most 20 x 500 ms for the link (wifi_wpa.c, WIFI_CONNECT_WAIT_MS;
  * a rejected key ends the wait early) and hands the lease to a BACKGROUNDED
  * udhcpc, which keeps working after this process exits. `interactive` then buys a bounded wait for that lease, and only where
  * there is a screen to justify it.
@@ -222,11 +222,11 @@ static void wiz_restore_prev_ssid(const char* ssid, bool interactive, uint32_t d
 		// Skipping it is a graceful degradation rather than a failure — the
 		// supplicant this teardown restarted has every saved network enabled
 		// (select_network's disable is runtime-only and unsaved,
-		// PLAT_wifiConnectPass() in generic_wifi.c), so it reassociates on its own; what is lost
+		// PLAT_wifiConnectPass() in wifi_wpa.c), so it reassociates on its own; what is lost
 		// is determinism about WHICH saved network, not connectivity.
 		if (!wiz_past(deadline - WIZ_CONNECT_WORST_MS)) {
 			// NULL password = "use the saved network". VERIFIED, not assumed:
-			// PLAT_wifiConnectPass() (generic_wifi.c) finds the EXISTING network id
+			// PLAT_wifiConnectPass() (wifi_wpa.c) finds the EXISTING network id
 			// for this SSID via wifi_find_network_id() and takes the "using
 			// existing network configuration" arm — the
 			// stored psk is left alone and the security argument is not read at
@@ -382,7 +382,7 @@ void wiz_teardown(const WizSession* s, bool interactive, uint32_t deadline) {
 		// NOTE, so that nobody "fixes" the wrong end of it: this arm can leave a
 		// stale 10.0.0.x on wlan0. Nothing here flushes the interface, and the
 		// reconnect's lease comes from WIFI_connectPass()'s backgrounded udhcpc
-		// (PLAT_wifiConnectPass() in generic_wifi.c), which — unlike
+		// (PLAT_wifiConnectPass() in wifi_wpa.c), which — unlike
 		// wifi_acquire_dhcp() in wifi_direct.c — does not flush the old address and routes
 		// first. Harmless, and deliberately left alone: the AP probes match
 		// "10.0.0.1/" exactly, so a client's 10.0.0.10-50 leftover cannot be
@@ -466,7 +466,7 @@ int run_cleanup(const WizArgs* a) {
 	// udhcpd, 10.0.0.1 on wlan0, a dead wpa_supplicant — and nothing naming any
 	// of it. The device cannot recover on its own either: hostapd holds wlan0
 	// IFF_UP, so the next run's WIFI_direct_ensureReady() (PLAT_wifiEnabled()'s
-	// IFF_UP test in generic_wifi.c, via wiz_wifi_ready()) believes the stack is fine and never restarts
+	// IFF_UP test in wifi_wpa.c, via wiz_wifi_ready()) believes the stack is fine and never restarts
 	// it. So this probe is NOT behind the session-file gate.
 	orphan_ap = wiz_orphan_ap_present();
 
@@ -486,7 +486,7 @@ int run_cleanup(const WizArgs* a) {
 	// Both hotspot teardowns end in WIFI_enable(true) -> CFG_setWifi() ->
 	// CFG_sync(), which serialises config.c's in-memory settings over
 	// minuisettings.txt, merging every key it knows. In wizard mode GFX_init() ->
-	// CFG_init() (api.c) has loaded that struct from disk first; here nothing
+	// CFG_init() (gfx_core.c) has loaded that struct from disk first; here nothing
 	// has, and syncing the all-zero definition (config.c's `settings`) would
 	// silently reset every setting on the device. CFG_init() is the headless
 	// load — nextval.c and poweroff_next.c main() use it exactly this way.

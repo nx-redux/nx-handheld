@@ -19,7 +19,7 @@ PLATFORMS := tg5040 tg5050
 
 CC := clang
 
-# api.c also needs libsamplerate (<samplerate.h>) and zlib
+# common/ also needs libsamplerate (snd.c) and zlib (png_write.c)
 DESKTOP_PKGS := sdl2 SDL2_image SDL2_ttf sqlite3 samplerate
 DESKTOP_CFLAGS := $(shell pkg-config --cflags $(DESKTOP_PKGS) 2>/dev/null)
 DESKTOP_LIBS := $(shell pkg-config --libs $(DESKTOP_PKGS) 2>/dev/null)
@@ -32,7 +32,7 @@ DESKTOP_LIBS += -lz -lpthread -lm
 # desktop build never creates a GL context), so silence its deprecation notices.
 DESKTOP_CFLAGS += -DGL_SILENCE_DEPRECATION
 DESKTOP_LIBS += -framework OpenGL
-# api.c calls ALSA's snd_config_update_free_global only when present (a weak
+# snd.c calls ALSA's snd_config_update_free_global only when present (a weak
 # reference); leave it undefined, so it is NULL at run time
 DESKTOP_LIBS += -Wl,-U,_snd_config_update_free_global
 
@@ -339,9 +339,9 @@ $(foreach p,$(PLATFORMS),$(eval $(call PLATFORM_RULES,$(p))))
 # <dir>/sources.mk (the device Makefile includes the same file), read with TARGET,
 # PLATFORM, COMMON_PATH, PLATFORM_PATH and UI_DIR set the way the device Makefiles set
 # them, so its paths are relative to <dir>. The device platform/platform.c is dropped;
-# the desktop stand-ins and common/generic_video.c (which the device platform.c
-# #includes) are linked instead. <extra -I dirs> are relative to <dir> as well (the
-# device Makefile's INCDIR additions, eg. ../minarch). Optional, set before the call:
+# the desktop stand-ins are linked instead (DESKTOP_PLATFORM_DROP). <extra -I dirs> are
+# relative to <dir> as well (the device Makefile's INCDIR additions, eg. ../minarch).
+# Optional, set before the call:
 #   <name>_TARGET   the device TARGET when it is not <name> (emu-options: options)
 #   <name>_SRCS     more workspace-relative .c files (eg. desktop-only stubs)
 #   <name>_DROP     workspace-relative .c files of the list to leave out
@@ -441,7 +441,7 @@ $(eval $(call DESKTOP_TOOL,sync,all/sync,,../usblink ../netplay))
 # Music Player.pak (musicplayer.elf), UI only: no audio output. The playback owner
 # (musicplayerd.elf on the device, its own process) is DAEMON_SOURCE prelinked with
 # `ld -r` into build/<plat>/tools-obj/musicplayerd.o, where every symbol but
-# musicplayerd_main is made local, so its copies of player.c, radio.c, api.c, ... keep
+# musicplayerd_main is made local, so its copies of player.c, radio.c, config.c, ... keep
 # their own state next to the UI's (as two processes would); what it leaves undefined
 # (the desktop platform stand-ins, msettings, SDL, opus, fdk-aac) binds to the UI
 # binary's. platform/stubs/desktop_music.c runs it on a thread (SDL dummy audio
@@ -487,10 +487,10 @@ $(MUSIC_OPUS_LIB): $(MUSIC_OPUS_OBJS)
 	ar rcs $@ $^
 
 # $(1) = platform: the owner's objects (the UI's flags) and the prelinked object.
-# -fno-common: Apple clang still emits tentative definitions (api.c's `GFX_Fonts font;`,
-# THEME_COLOR*, lights*, ...) as common symbols, which `ld -r -exported_symbol` leaves
-# global, so the final link would merge them with the UI's copies; as real definitions
-# they become local like the rest.
+# -fno-common: Apple clang still emits a tentative definition (a global with no
+# initializer) as a common symbol, which `ld -r -exported_symbol` leaves global, so the
+# final link would merge it with the UI's copy; as a real definition it becomes local
+# like the rest.
 define MUSICD_RULES
 musicd_$(1)_OBJS := $$(patsubst %.c,$(BUILD)/$(1)/tools-obj/musicplayerd/%.o,$(MUSICD_SRCS))
 $$(musicd_$(1)_OBJS): $(BUILD)/$(1)/tools-obj/musicplayerd/%.o: $(WORKSPACE)/%.c | $(LRC_STAMP)

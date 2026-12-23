@@ -1,9 +1,8 @@
 #ifndef __GFX_INTERNAL_H__
 #define __GFX_INTERNAL_H__
 
-// Private cross-TU interface shared among the 9 modules decomposed from api.c
-// (gfx_core, gfx_text, gfx_assets, gfx_hud, snd, pad, pwr_vib, leds, plat_fallbacks).
-// Not part of the public api.h contract.
+// What gfx_*.c, snd.c, pwr_vib.c, leds.c and plat_fallbacks.c share. Not part of
+// the public api.h contract.
 
 #include "api.h"
 

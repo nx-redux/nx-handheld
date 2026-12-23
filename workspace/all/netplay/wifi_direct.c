@@ -2,7 +2,7 @@
  * WiFi Direct - netplay WiFi helper
  *
  * Client-side operations (scan / connect / disconnect / IP / save+restore)
- * delegate to the platform WiFi stack (common/generic_wifi.c, exposed via the
+ * delegate to the platform WiFi stack (common/wifi_wpa.c, exposed via the
  * WIFI_* / PLAT_wifi* API in api.h) so netplay does not ship a second wpa_cli
  * client implementation.
  *
