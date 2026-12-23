@@ -305,5 +305,7 @@ Other:
 - [ ] Two devices: Device Sync with ROMs on at one side only; the other side's ROMs choice is
       still OFF at its next sync.
 - [ ] Settings > Network: a password shorter than 8 characters is refused with a RETRY.
+- [ ] tg5050: volume, brightness and Home keys, the FN switch (two buzzes, mute), fan, LEDs and time
+  zone after the move to the shared `generic_{keymon,msettings,platform}.c`.
 - [ ] tg5050: calibrating a stick that sends nothing ends in "Calibration failed".
 - [ ] Unsubscribing from a podcast and subscribing again brings back its episodes and artwork.

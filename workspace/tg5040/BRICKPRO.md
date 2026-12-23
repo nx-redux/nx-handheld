@@ -78,8 +78,7 @@ v1.1.1 / kernel 4.9.191 sun50iw10:
   11-15. So **8=MENU, 9/10=L3/R3, 11/12=FN1/FN2, 13/14=volume, 15=HOME**.
   `ABS=3003f` → both sticks, analog triggers, and the dpad hat are all on the
   one device. HOME is `KEY_HOMEPAGE` emitted *by the gamepad device* (SDL
-  joystick button 15), so keymon's tg5050 keyboard-device Home path does not
-  apply here.
+  joystick button 15), not by a keyboard device as on tg5050.
 - `/dev/ttyAS*` — **none exist.** The Brick's/Smart Pro's serial hall-stick
   path does not apply; sticks are read over I2C (see below).
 
@@ -102,7 +101,7 @@ achieved; see the memory note).
 ## HOME button → OSD
 
 The Brick Pro's dedicated HOME button arrives as `KEY_HOMEPAGE` (172). A short
-press toggles the OSD (`toggle_osd()` in `workspace/tg5040/keymon/keymon.c`);
+press toggles the OSD (`toggle_osd()` in `workspace/all/common/generic_keymon.c`);
 MENU long-press still opens it too. Verified responsive on hardware.
 
 ## OSD

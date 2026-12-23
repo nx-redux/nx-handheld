@@ -157,7 +157,8 @@ exist at all — on the Brick they could ride on L3/R3 because it has no sticks.
 
 Home enumerates as a gamepad button (index 15) for SDL, and the tg5040 keymon
 also watches `KEY_HOMEPAGE` (evdev 172): on the Brick Pro a short Home press
-toggles the OSD (`workspace/tg5040/keymon/keymon.c`). The other tg5040 devices
+toggles the OSD (`workspace/all/common/generic_keymon.c`; when, in
+`workspace/tg5040/keymon/keymon.c`). The other tg5040 devices
 never emit that code; Menu long-press opens the OSD on all of them.
 
 ## Notes

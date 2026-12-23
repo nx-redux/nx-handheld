@@ -1,0 +1,795 @@
+// The part of libmsettings every device shares: included by workspace/<platform>/libmsettings/msettings.c after its
+// Settings, SETTINGS_VERSION and DefaultSettings, and these:
+//   DISP_ATTR_DIR             the display engine's sysfs folder (contrast, saturation, exposure, color temperature)
+//   FN_MODE_REAPPLIES_VOLUME  1: entering FN mode sets the volume even when the FN volume is "Unchanged"
+// The functions declared here without a body are the platform's own, defined after the include.
+
+static void setMixerDefaults(void);	 // codec routing, asserted on every app start
+static void setCodecVolume(int val); // 0-100 on the internal codec
+// Fill `settings` (holding the defaults) from an older version's file; a short read leaves what is there.
+static void migrateSettings(int fd, int version);
+static void applyPlatformSettings(void); // the end of InitSettings, for what only this device has
+
+static Settings* settings;
+
+#define SHM_KEY "/SharedSettings"
+static char SettingsPath[256];
+static int shm_fd = -1;
+static int is_host = 0;
+static int shm_size = sizeof(Settings);
+
+// Internal codec card ("audiocodec" in /proc/asound/cards; the number moves
+// when a USB or BT card enumerates first).
+static int codecCardNumber(void) {
+	int codec_card = -1;
+	FILE* cards = fopen("/proc/asound/cards", "r");
+	if (cards) {
+		char line[128];
+		while (fgets(line, sizeof(line), cards)) {
+			int card_num;
+			if (sscanf(line, " %d ", &card_num) == 1 && strstr(line, "audiocodec")) {
+				codec_card = card_num;
+				break;
+			}
+		}
+		fclose(cards);
+	}
+	return codec_card < 0 ? 0 : codec_card;
+}
+
+int scaleBrightness(int);
+int scaleColortemp(int);
+int scaleContrast(int);
+int scaleSaturation(int);
+int scaleExposure(int);
+int scaleVolume(int);
+
+int getInt(char* path) {
+	int i = 0;
+	FILE* file = fopen(path, "r");
+	if (file != NULL) {
+		fscanf(file, "%i", &i);
+		fclose(file);
+	}
+	return i;
+}
+void putFile(char* path, char* contents) {
+	FILE* file = fopen(path, "w");
+	if (file) {
+		fputs(contents, file);
+		fclose(file);
+	}
+}
+void putInt(char* path, int value) {
+	char buffer[8];
+	sprintf(buffer, "%d", value);
+	putFile(path, buffer);
+}
+
+void touch(char* path) {
+	close(open(path, O_RDWR | O_CREAT, 0777));
+}
+int exactMatch(char* str1, char* str2) {
+	if (!str1 || !str2)
+		return 0; // NULL isn't safe here
+	int len1 = strlen(str1);
+	if (len1 != strlen(str2))
+		return 0;
+	return (strncmp(str1, str2, len1) == 0);
+}
+
+int peekVersion(const char* filename) {
+	int version = 0;
+	FILE* file = fopen(filename, "r");
+	if (file) {
+		fread(&version, sizeof(int), 1, file);
+		fclose(file);
+	}
+	return version;
+}
+
+// Used when the shared segment can't be created or mapped: this process then
+// works on its own copy loaded from the file.
+static Settings local_settings;
+
+// Cleared by InitSettingsNoApply so its fallback loads without touching
+// the hardware.
+static int apply_on_init = 1;
+
+static void lockFd(int fd, int op) {
+	while (flock(fd, op) != 0 && errno == EINTR)
+		;
+}
+
+// The host holds LOCK_EX from creation until the segment is filled, so a
+// client's LOCK_SH waits for it. A client can still open the segment between
+// the host's create and its lock and see it unsized: retry briefly before
+// settling for a private copy that would drift from the host's.
+static Settings* mapShared(int fd, int host) {
+	if (fd < 0)
+		return NULL;
+	int sized = 0;
+	if (host) {
+		lockFd(fd, LOCK_EX);
+		sized = ftruncate(fd, shm_size) == 0;
+	} else {
+		for (int i = 0; i < 20 && !sized; i++) {
+			if (i)
+				usleep(10000);
+			lockFd(fd, LOCK_SH);
+			struct stat st;
+			sized = fstat(fd, &st) == 0 && st.st_size >= shm_size;
+			lockFd(fd, LOCK_UN);
+		}
+	}
+	if (!sized)
+		return NULL;
+	void* p = mmap(NULL, shm_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	return p == MAP_FAILED ? NULL : p;
+}
+
+// InitSettings re-applies what it just loaded from the file: no need to write
+// it back (each save is an fsync on the card, six of them per app launch)
+static int saving_suppressed = 0;
+static inline void SaveSettings(void);
+void InitSettings(void) {
+	sprintf(SettingsPath, "%s/msettings.bin", getenv("USERDATA_PATH"));
+
+	int load = 0;
+	shm_fd = shm_open(SHM_KEY, O_RDWR | O_CREAT | O_EXCL, 0644); // see if it exists
+	if (shm_fd == -1 && errno == EEXIST) {						 // already exists
+		shm_fd = shm_open(SHM_KEY, O_RDWR, 0644);
+		settings = mapShared(shm_fd, 0);
+	} else { // host (keymon)
+		is_host = shm_fd >= 0;
+		settings = mapShared(shm_fd, 1);
+		if (!settings && is_host) {
+			// Size it back to 0 first: a client already holding the fd would
+			// otherwise map an all-zero segment once this lock is released.
+			ftruncate(shm_fd, 0);
+			shm_unlink(SHM_KEY);
+			close(shm_fd);
+			shm_fd = -1;
+			is_host = 0;
+		}
+		load = 1;
+	}
+	if (!settings) {
+		settings = &local_settings;
+		load = 1;
+	}
+	if (load) {
+		// peek the first int from fd, it's the version
+		int version = peekVersion(SettingsPath);
+		if (version > 0) {
+			int fd = open(SettingsPath, O_RDONLY);
+			if (fd >= 0) {
+				if (version == SETTINGS_VERSION) {
+					if (read(fd, settings, shm_size) != shm_size)
+						memcpy(settings, &DefaultSettings, shm_size);
+				} else {
+					// initialize with defaults
+					memcpy(settings, &DefaultSettings, shm_size);
+
+					// overwrite with migrated data
+					migrateSettings(fd, version);
+				}
+				close(fd);
+			} else {
+				// load defaults
+				memcpy(settings, &DefaultSettings, shm_size);
+			}
+		} else {
+			// load defaults
+			memcpy(settings, &DefaultSettings, shm_size);
+		}
+
+		// these shouldn't be persisted
+		settings->fn_mode = 0;
+		settings->speaker_mute = 0;
+		if (is_host)
+			lockFd(shm_fd, LOCK_UN);
+	}
+	// Encoded values 1..21 preserve a user-selected software mute (0)
+	if (settings->game_volume < 1 || settings->game_volume > 21)
+		settings->game_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1;
+	if (settings->music_volume < 1 || settings->music_volume > 21)
+		settings->music_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1;
+	if (!apply_on_init)
+		return;
+	// make sure all these volume-influencing controls are set to defaults, we will set volume in setCodecVolume
+	if (GetAudioSink() == AUDIO_SINK_DEFAULT) {
+		setMixerDefaults();
+	}
+
+	// This will implicitly update all other settings based on FN switch state
+	saving_suppressed = 1;
+	SetFnMode(settings->fn_mode);
+	saving_suppressed = 0;
+
+	// A missing or older-version file is brought up to date here: poweroff_next
+	// reads it directly and ignores any other version.
+	if (load)
+		SaveSettings();
+
+	applyPlatformSettings();
+}
+// InitSettings without touching the hardware: maps the shared settings as a
+// client and applies nothing (no mixer defaults, no FN-mode re-apply). For a
+// short-lived tool that changes one setting while audio and video are live,
+// e.g. osdctl from the OSD; InitSettings' re-apply briefly runs the codec at
+// full scale (a speaker pop) and resets the backlight (a flash).
+// Falls back to InitSettings when there is no host yet.
+void InitSettingsNoApply(void) {
+	sprintf(SettingsPath, "%s/msettings.bin", getenv("USERDATA_PATH"));
+
+	shm_fd = shm_open(SHM_KEY, O_RDWR, 0644);
+	if (shm_fd == -1) {
+		InitSettings();
+		return;
+	}
+	settings = mapShared(shm_fd, 0);
+	if (!settings) {
+		close(shm_fd);
+		apply_on_init = 0;
+		InitSettings();
+		apply_on_init = 1;
+	}
+}
+int InitializedSettings(void) {
+	return (settings != NULL);
+}
+void QuitSettings(void) {
+	if (settings != &local_settings)
+		munmap(settings, shm_size);
+	if (is_host)
+		shm_unlink(SHM_KEY);
+}
+// Compared with the file, not with what this process last saved: any process
+// sharing the settings may have written it since, or failed to.
+static int fileMatchesSettings(int fd) {
+	Settings saved;
+	return pread(fd, &saved, shm_size, 0) == shm_size && memcmp(&saved, settings, shm_size) == 0;
+}
+static inline void SaveSettings(void) {
+	if (saving_suppressed)
+		return;
+	int fd = open(SettingsPath, O_CREAT | O_RDWR, 0644);
+	if (fd >= 0) {
+		if (!fileMatchesSettings(fd))
+			pwrite(fd, settings, shm_size, 0);
+		// Even with nothing to write: the matching bytes may be another
+		// process's write that hasn't reached the card yet.
+		fsync(fd);
+		close(fd);
+	}
+}
+
+///////// Getters exposed in public API
+
+int GetBrightness(void) { // 0-10
+	if (settings->fn_mode && GetFnBrightness() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnBrightness();
+	return settings->brightness;
+}
+int GetColortemp(void) { // 0-40
+	if (settings->fn_mode && GetFnColortemp() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnColortemp();
+	return settings->colortemperature;
+}
+int GetVolume(void) { // 0-20
+	if (settings->fn_mode && GetFnVolume() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnVolume();
+
+	if (settings->jack || settings->audiosink != AUDIO_SINK_DEFAULT)
+		return settings->headphones;
+
+	return settings->speaker;
+}
+int GetGameVolume(void) {
+	return settings->game_volume - 1;
+}
+
+int GetMusicVolume(void) {
+	return settings->music_volume - 1;
+}
+
+void SetGameVolume(int value) {
+	if (value < 0)
+		value = 0;
+	if (value > 20)
+		value = 20;
+	settings->game_volume = value + 1;
+	SaveSettings();
+}
+
+void SetMusicVolume(int value) {
+	if (value < 0)
+		value = 0;
+	if (value > 20)
+		value = 20;
+	settings->music_volume = value + 1;
+	SaveSettings();
+}
+
+// monitored and set by thread in keymon
+int GetJack(void) {
+	return settings->jack;
+}
+// monitored and set by thread in audiomon
+int GetAudioSink(void) {
+	return settings->audiosink;
+}
+
+int GetFnMode(void) {
+	return settings->fn_mode;
+}
+int GetSpeakerMute(void) {
+	return settings->speaker_mute;
+}
+// Master motor switch (OSD "Motor" widget). Every vibration in the system —
+// game rumble, sleep/wake pulses, the shutdown tap — is gated on it.
+int GetRumble(void) {
+	if (!settings)
+		return 1; // minarch starts its VIB thread before InitSettings
+	return !settings->rumble_off;
+}
+void SetRumble(int on) {
+	settings->rumble_off = !on;
+	SaveSettings();
+}
+// Settings → System → "Vibration strength" (see all/common/vib_levels.h).
+int GetRumbleStrength(void) {
+	if (!settings)
+		return 0;
+	return settings->rumble_strength;
+}
+void SetRumbleStrength(int level) {
+	settings->rumble_strength = level;
+	SaveSettings();
+}
+int GetContrast(void) {
+	if (settings->fn_mode && GetFnContrast() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnContrast();
+	return settings->contrast;
+}
+int GetSaturation(void) {
+	if (settings->fn_mode && GetFnSaturation() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnSaturation();
+	return settings->saturation;
+}
+int GetExposure(void) {
+	if (settings->fn_mode && GetFnExposure() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return GetFnExposure();
+	return settings->exposure;
+}
+int GetFnBrightness(void) {
+	return settings->fn_brightness;
+}
+int GetFnColortemp(void) {
+	return settings->fn_colortemperature;
+}
+int GetFnContrast(void) {
+	return settings->fn_contrast;
+}
+int GetFnSaturation(void) {
+	return settings->fn_saturation;
+}
+int GetFnExposure(void) {
+	return settings->fn_exposure;
+}
+int GetFnVolume(void) {
+	return settings->fn_volume;
+}
+int GetFnTurboA(void) {
+	return settings->turbo_a;
+}
+int GetFnTurboB(void) {
+	return settings->turbo_b;
+}
+int GetFnTurboX(void) {
+	return settings->turbo_x;
+}
+int GetFnTurboY(void) {
+	return settings->turbo_y;
+}
+int GetFnTurboL1(void) {
+	return settings->turbo_l1;
+}
+int GetFnTurboL2(void) {
+	return settings->turbo_l2;
+}
+int GetFnTurboR1(void) {
+	return settings->turbo_r1;
+}
+int GetFnTurboR2(void) {
+	return settings->turbo_r2;
+}
+
+///////// Setters exposed in public API
+
+void SetBrightness(int value) {
+	if (settings->fn_mode && GetFnBrightness() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawBrightness(scaleBrightness(GetFnBrightness()));
+	SetRawBrightness(scaleBrightness(value));
+	settings->brightness = value;
+	SaveSettings();
+}
+void SetColortemp(int value) {
+	if (settings->fn_mode && GetFnColortemp() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawColortemp(scaleColortemp(GetFnColortemp()));
+	SetRawColortemp(scaleColortemp(value));
+	settings->colortemperature = value;
+	SaveSettings();
+}
+void SetVolume(int value) { // 0-20
+	if (settings->fn_mode && GetFnVolume() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawVolume(scaleVolume(GetFnVolume()));
+
+	if (settings->jack || settings->audiosink != AUDIO_SINK_DEFAULT)
+		settings->headphones = value;
+	else
+		settings->speaker = value;
+
+	SetRawVolume(scaleVolume(value));
+	SaveSettings();
+}
+// monitored and set by thread in keymon
+void SetJack(int value) {
+	printf("SetJack(%i)\n", value);
+	fflush(stdout);
+
+	settings->jack = value;
+	SetVolume(GetVolume());
+}
+// monitored and set by thread in audiomon
+void SetAudioSink(int value) {
+	printf("SetAudioSink(%i)\n", value);
+	fflush(stdout);
+
+	settings->audiosink = value;
+	SetVolume(GetVolume());
+}
+
+void SetFnMode(int value) {
+	settings->fn_mode = value;
+	if (settings->fn_mode) {
+		if (FN_MODE_REAPPLIES_VOLUME || GetFnVolume() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+			SetRawVolume(scaleVolume(GetVolume()));
+		// FN (night mode) display settings
+		if (GetFnBrightness() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+			SetRawBrightness(scaleBrightness(GetFnBrightness()));
+		if (GetFnColortemp() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+			SetRawColortemp(scaleColortemp(GetFnColortemp()));
+		if (GetFnContrast() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+			SetRawContrast(scaleContrast(GetFnContrast()));
+		if (GetFnSaturation() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+			SetRawSaturation(scaleSaturation(GetFnSaturation()));
+		if (GetFnExposure() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+			SetRawExposure(scaleExposure(GetFnExposure()));
+	} else {
+		SetVolume(GetVolume());
+		SetBrightness(GetBrightness());
+		SetColortemp(GetColortemp());
+		SetContrast(GetContrast());
+		SetSaturation(GetSaturation());
+		SetExposure(GetExposure());
+	}
+}
+// OSD output mute: silences output only, leaves display/input untouched. The
+// SetRawVolume choke point turns the re-applied level into 0 while muted.
+void SetSpeakerMute(int value) {
+	settings->speaker_mute = value;
+	SetRawVolume(scaleVolume(GetVolume()));
+}
+void SetContrast(int value) {
+	if (settings->fn_mode && GetFnContrast() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawContrast(scaleContrast(GetFnContrast()));
+	SetRawContrast(scaleContrast(value));
+	settings->contrast = value;
+	SaveSettings();
+}
+void SetSaturation(int value) {
+	if (settings->fn_mode && GetFnSaturation() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawSaturation(scaleSaturation(GetFnSaturation()));
+	SetRawSaturation(scaleSaturation(value));
+	settings->saturation = value;
+	SaveSettings();
+}
+void SetExposure(int value) {
+	if (settings->fn_mode && GetFnExposure() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return SetRawExposure(scaleExposure(GetFnExposure()));
+	SetRawExposure(scaleExposure(value));
+	settings->exposure = value;
+	SaveSettings();
+}
+
+void SetFnBrightness(int value) {
+	settings->fn_brightness = value;
+	SaveSettings();
+}
+
+void SetFnColortemp(int value) {
+	settings->fn_colortemperature = value;
+	SaveSettings();
+}
+
+void SetFnContrast(int value) {
+	settings->fn_contrast = value;
+	SaveSettings();
+}
+
+void SetFnSaturation(int value) {
+	settings->fn_saturation = value;
+	SaveSettings();
+}
+
+void SetFnExposure(int value) {
+	settings->fn_exposure = value;
+	SaveSettings();
+}
+
+void SetFnVolume(int value) {
+	settings->fn_volume = value;
+	SaveSettings();
+}
+
+void SetFnTurboA(int value) {
+	settings->turbo_a = value;
+	SaveSettings();
+}
+
+void SetFnTurboB(int value) {
+	settings->turbo_b = value;
+	SaveSettings();
+}
+
+void SetFnTurboX(int value) {
+	settings->turbo_x = value;
+	SaveSettings();
+}
+
+void SetFnTurboY(int value) {
+	settings->turbo_y = value;
+	SaveSettings();
+}
+
+void SetFnTurboL1(int value) {
+	settings->turbo_l1 = value;
+	SaveSettings();
+}
+
+void SetFnTurboL2(int value) {
+	settings->turbo_l2 = value;
+	SaveSettings();
+}
+
+void SetFnTurboR1(int value) {
+	settings->turbo_r1 = value;
+	SaveSettings();
+}
+
+void SetFnTurboR2(int value) {
+	settings->turbo_r2 = value;
+	SaveSettings();
+}
+
+///////// Platform specific scaling
+
+static int clampInt(int value, int lo, int hi) {
+	if (value < lo)
+		return lo;
+	if (value > hi)
+		return hi;
+	return value;
+}
+
+int scaleVolume(int value) {
+	return 5 * clampInt(value, 0, 20); // scale 0-20 to 0-100
+}
+int scaleColortemp(int value) {
+	return 10 * clampInt(value, 0, 40) - 200;
+}
+// -5 (raw 0) is not offered: it might turn the display off completely
+int scaleContrast(int value) {
+	return 50 + 10 * clampInt(value, -4, 5);
+}
+int scaleSaturation(int value) {
+	return 50 + 10 * clampInt(value, -5, 5);
+}
+// stock OS also avoids setting anything lower, so we do the same here
+int scaleExposure(int value) {
+	return 50 + 10 * clampInt(value, -4, 5);
+}
+
+///////// Platform specific, unscaled accessors
+
+// Find the first A2DP playback volume control via amixer
+static int get_a2dp_simple_control_name(char* buf, size_t buflen) {
+	FILE* fp = popen("amixer scontrols", "r");
+	if (!fp)
+		return 0;
+
+	char line[256];
+	while (fgets(line, sizeof(line), fp)) {
+		char* start = strchr(line, '\'');
+		char* end = strrchr(line, '\'');
+		if (start && end && end > start) {
+			size_t len = end - start - 1;
+			if (len < buflen) {
+				strncpy(buf, start + 1, len);
+				buf[len] = '\0';
+				if (strstr(buf, "A2DP")) { // first A2DP simple control
+					pclose(fp);
+					return 1;
+				}
+			}
+		}
+	}
+
+	pclose(fp);
+	return 0;
+}
+
+extern char** environ;
+
+// No shell: the control name comes from the paired device.
+static void setA2dpVolume(const char* ctl_name, int val) {
+	char pct[16];
+	snprintf(pct, sizeof(pct), "%d%%", val);
+	posix_spawn_file_actions_t actions;
+	if (posix_spawn_file_actions_init(&actions) != 0)
+		return;
+	posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+	posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
+	char* argv[] = {"amixer", "sset", (char*)ctl_name, "-M", pct, NULL};
+	pid_t pid;
+	int rc = posix_spawnp(&pid, "amixer", &actions, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	if (rc != 0)
+		return;
+	while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+		;
+}
+
+void SetRawVolume(int val) { // in: 0-100
+	if (settings->fn_mode && GetFnVolume() != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		val = scaleVolume(GetFnVolume());
+
+	// OSD output mute: silence at the single hardware choke point
+	if (settings->speaker_mute)
+		val = 0;
+
+	if (GetAudioSink() == AUDIO_SINK_BLUETOOTH) {
+		// bluealsa is a mixer plugin, not exposed as a separate card
+		char ctl_name[128] = {0};
+		if (get_a2dp_simple_control_name(ctl_name, sizeof(ctl_name)))
+			setA2dpVolume(ctl_name, val);
+	} else if (GetAudioSink() == AUDIO_SINK_USBDAC) {
+		// USB DAC path: find USB audio card dynamically (card number varies)
+		int usb_card = -1;
+		FILE* cards = fopen("/proc/asound/cards", "r");
+		if (cards) {
+			char line[128];
+			while (fgets(line, sizeof(line), cards)) {
+				int card_num;
+				if (sscanf(line, " %d ", &card_num) == 1 && strstr(line, "USB-Audio")) {
+					usb_card = card_num;
+					break;
+				}
+			}
+			fclose(cards);
+		}
+		if (usb_card < 0)
+			return;
+		struct mixer* mixer = mixer_open(usb_card);
+		if (!mixer) {
+			printf("Failed to open mixer\n");
+			fflush(stdout);
+			return;
+		}
+
+		const unsigned int num_controls = mixer_get_num_ctls(mixer);
+		for (unsigned int i = 0; i < num_controls; i++) {
+			struct mixer_ctl* ctl = mixer_get_ctl(mixer, i);
+			const char* name = mixer_ctl_get_name(ctl);
+			if (!name)
+				continue;
+
+			if ((strstr(name, "PCM") || strstr(name, "Playback")) && (strstr(name, "Volume") || strstr(name, "volume"))) {
+				if (mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_INT) {
+					int min = mixer_ctl_get_range_min(ctl);
+					int max = mixer_ctl_get_range_max(ctl);
+					int volume = min + (val * (max - min)) / 100;
+					unsigned int num_values = mixer_ctl_get_num_values(ctl);
+					for (unsigned int i = 0; i < num_values; i++)
+						mixer_ctl_set_value(ctl, i, volume);
+				}
+				break;
+			}
+		}
+		mixer_close(mixer);
+	} else {
+		setCodecVolume(val);
+	}
+}
+
+void SetRawContrast(int val) {
+	printf("SetRawContrast(%i)\n", val);
+	fflush(stdout);
+
+	FILE* fd = fopen(DISP_ATTR_DIR "/enhance_contrast", "w");
+	if (fd) {
+		fprintf(fd, "%i", val);
+		fclose(fd);
+	}
+}
+void SetRawSaturation(int val) {
+	printf("SetRawSaturation(%i)\n", val);
+	fflush(stdout);
+
+	FILE* fd = fopen(DISP_ATTR_DIR "/enhance_saturation", "w");
+	if (fd) {
+		fprintf(fd, "%i", val);
+		fclose(fd);
+	}
+}
+void SetRawExposure(int val) {
+	printf("SetRawExposure(%i)\n", val);
+	fflush(stdout);
+
+	FILE* fd = fopen(DISP_ATTR_DIR "/enhance_bright", "w");
+	if (fd) {
+		fprintf(fd, "%i", val);
+		fclose(fd);
+	}
+}
+
+void SetRawColortemp(int val) { // -200 - 200
+	printf("SetRawColortemp(%i)\n", val);
+	fflush(stdout);
+
+	FILE* fd = fopen(DISP_ATTR_DIR "/color_temperature", "w");
+	if (fd) {
+		fprintf(fd, "%i", val);
+		fclose(fd);
+	}
+}
+
+// Compatibility: NextUI's "mute" names of the FN-mode API. Third-party paks built against NextUI's
+// libmsettings (e.g. josegonzalez's minui-presenter, which imports GetMute and GetMuted*) fail to start with
+// "undefined symbol" without them. Same functions under those names; not declared in msettings.h.
+int GetMute(void) __attribute__((alias("GetFnMode")));
+void SetMute(int) __attribute__((alias("SetFnMode")));
+int GetMutedBrightness(void) __attribute__((alias("GetFnBrightness")));
+void SetMutedBrightness(int) __attribute__((alias("SetFnBrightness")));
+int GetMutedColortemp(void) __attribute__((alias("GetFnColortemp")));
+void SetMutedColortemp(int) __attribute__((alias("SetFnColortemp")));
+int GetMutedContrast(void) __attribute__((alias("GetFnContrast")));
+void SetMutedContrast(int) __attribute__((alias("SetFnContrast")));
+int GetMutedSaturation(void) __attribute__((alias("GetFnSaturation")));
+void SetMutedSaturation(int) __attribute__((alias("SetFnSaturation")));
+int GetMutedExposure(void) __attribute__((alias("GetFnExposure")));
+void SetMutedExposure(int) __attribute__((alias("SetFnExposure")));
+int GetMutedVolume(void) __attribute__((alias("GetFnVolume")));
+void SetMutedVolume(int) __attribute__((alias("SetFnVolume")));
+int GetMuteDisablesDpad(void) __attribute__((alias("GetFnDpadDisabled")));
+void SetMuteDisablesDpad(int) __attribute__((alias("SetFnDpadDisabled")));
+int GetMuteEmulatesJoystick(void) __attribute__((alias("GetFnDpadJoystick")));
+void SetMuteEmulatesJoystick(int) __attribute__((alias("SetFnDpadJoystick")));
+int GetMuteTurboA(void) __attribute__((alias("GetFnTurboA")));
+void SetMuteTurboA(int) __attribute__((alias("SetFnTurboA")));
+int GetMuteTurboB(void) __attribute__((alias("GetFnTurboB")));
+void SetMuteTurboB(int) __attribute__((alias("SetFnTurboB")));
+int GetMuteTurboX(void) __attribute__((alias("GetFnTurboX")));
+void SetMuteTurboX(int) __attribute__((alias("SetFnTurboX")));
+int GetMuteTurboY(void) __attribute__((alias("GetFnTurboY")));
+void SetMuteTurboY(int) __attribute__((alias("SetFnTurboY")));
+int GetMuteTurboL1(void) __attribute__((alias("GetFnTurboL1")));
+void SetMuteTurboL1(int) __attribute__((alias("SetFnTurboL1")));
+int GetMuteTurboL2(void) __attribute__((alias("GetFnTurboL2")));
+void SetMuteTurboL2(int) __attribute__((alias("SetFnTurboL2")));
+int GetMuteTurboR1(void) __attribute__((alias("GetFnTurboR1")));
+void SetMuteTurboR1(int) __attribute__((alias("SetFnTurboR1")));
+int GetMuteTurboR2(void) __attribute__((alias("GetFnTurboR2")));
+void SetMuteTurboR2(int) __attribute__((alias("SetFnTurboR2")));

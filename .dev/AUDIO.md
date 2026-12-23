@@ -84,18 +84,17 @@ Reference pattern for clean audio in any SDL-audio standalone emulator here:
    stutter) and buffer generously (~256 ms operating level) because production
    is bursty.
 
-## libmsettings (volume/brightness) divergence
+## libmsettings (volume/brightness): shared and per platform
 
-`workspace/tg5040/libmsettings/msettings.c` and
-`workspace/tg5050/libmsettings/msettings.c` are **independently maintained
-copies that have drifted** — when touching mute/FN, volume, or display logic,
-diff the same function across both platform copies before concluding
-anything; a fix verified on one platform can silently miss a second missing
-guard on the other. Known deliberate difference: tg5050's display setters
-apply no FN overrides.
+Both platforms share `workspace/all/common/generic_msettings.c` (the shared
+memory, load/save, getters and setters, FN mode, Bluetooth and USB volume,
+display controls). `workspace/<platform>/libmsettings/msettings.c` includes it
+and holds only what differs: the `Settings` versions and their migrations, the
+defaults, the codec routing and speaker volume, brightness, and on tg5050 the
+fan. Deliberate difference: entering FN mode with the FN volume "Unchanged"
+sets the volume again on tg5040 only (`FN_MODE_REAPPLIES_VOLUME`).
 
-Mixer paths differ too: tg5050's speaker path is `amixer -c 0 cget
-name='DAC Volume'`; tg5040 uses a reversed-mapping `'digital volume'`. The
+The speaker control differs: tg5050 sets `'DAC Volume'`; tg5040 uses a reversed-mapping `'digital volume'`. The
 reversal is **not** a bug: both codecs expose the same 0–63, 1.16 dB/step
 control, but tg5040's register counts attenuation (opposite of its TLV
 metadata) while tg5050's counts the normal direction — the two mappings land
@@ -148,8 +147,8 @@ through it, so it is the one place to reason about "why is there no sound".
 Both flags are transient: the settings host resets `fn_mode` and `speaker_mute`
 to 0 at boot, and keymon re-derives `fn_mode` from the GPIO.
 
-Keep the layout in lockstep across **three** files: the two libmsettings copies
-above and `workspace/all/common/msettings_shm.h`. Struct versions are tg5040
+Keep the layout in lockstep across **three** files: the two platforms'
+`msettings.c` and `workspace/all/common/msettings_shm.h`. Struct versions are tg5040
 `SETTINGS_VERSION 12`, tg5050 `3`; `MSETTINGS_SHM_VERSION`
 mirrors 12/3 so a stale shm segment from an older binary is rejected. The LED
 config key is `fnLeds`; the loader still accepts the legacy `muteLeds=` on read
