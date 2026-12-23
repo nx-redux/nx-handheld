@@ -55,6 +55,20 @@ int main(void) {
 	assert(ROM_findScreenshot(rom2, out, sizeof(out)));
 	assert(strcmp(out, want) == 0);
 
+	// a folder's name is kept whole, so two games that start the same don't share a picture; a deleted one's path is
+	// built by what it was
+	char folder[512];
+	snprintf(folder, sizeof(folder), "%s/Mr. Driller", dir);
+	snprintf(want, sizeof(want), "%s/boxart/Mr. Driller.png", media);
+	ROM_mediaArtVariantPathAs(folder, true, "boxart", out, sizeof(out));
+	assert(strcmp(out, want) == 0);
+	assert(mkdir(folder, 0755) == 0);
+	ROM_mediaArtVariantPath(folder, "boxart", out, sizeof(out));
+	assert(strcmp(out, want) == 0);
+	snprintf(want, sizeof(want), "%s/Mr. Driller.png", media);
+	ROM_mediaArtPath(folder, out, sizeof(out));
+	assert(strcmp(out, want) == 0);
+
 	// 5. a folder game's .m3u (as Home's recents and pins store it): art beside the folder
 	char ps[512], game[512], m3u[512], disc[512], ps_media[512];
 	snprintf(ps, sizeof(ps), "%s/Roms/Sony PlayStation (PS)", root);

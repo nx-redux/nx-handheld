@@ -237,6 +237,43 @@ N64_OLD="$SDCARD_PATH/Emus/shared/mupen64plus"
 true
 # --- n64-standalone-cleanup-end
 
+# --------------------------------------
+# --- folder-game-art-begin
+# A folder game's art (Roms/<Console>/.media/) is named by its whole folder
+# name; it used to be cut at the last dot ("Mr. Driller" -> Mr.png), so games
+# sharing a start shared one picture. Rename each old file to its game's full
+# name. When another game has the same cut name, whose picture it is cannot be
+# told: it stays, and the games are fetched again. Never overwrites; must never
+# fail the update. Ports are skipped (their folders are game data).
+find "$SDCARD_PATH/Roms" -mindepth 2 \( -name '.*' -o -path '*(PORTS)/*' \) -prune -o -type d -name '*.*' -print 2>/dev/null |
+	while IFS= read -r FG_DIR; do
+		FG_NAME="${FG_DIR##*/}"
+		FG_PARENT="${FG_DIR%/*}"
+		FG_OLD="${FG_NAME%.*}"
+		[ -d "$FG_PARENT/.media" ] || continue
+		FG_SHARED=
+		for FG_E in "$FG_PARENT/$FG_OLD" "$FG_PARENT/$FG_OLD".*; do
+			[ -e "$FG_E" ] && [ "$FG_E" != "$FG_DIR" ] || continue
+			FG_E="${FG_E##*/}"
+			[ "$FG_E" = "$FG_OLD" ] || [ "${FG_E%.*}" = "$FG_OLD" ] && FG_SHARED=1
+		done
+		[ -z "$FG_SHARED" ] || continue
+		for FG_M in "$FG_PARENT/.media" "$FG_PARENT/.media"/*; do
+			[ -d "$FG_M" ] || continue
+			# the console's own pictures
+			case "$FG_M/$FG_OLD" in */.media/bg | */.media/bglist | */.media/logo) continue ;; esac
+			FG_HAS=
+			for FG_X in png jpg jpeg webp json; do
+				[ -e "$FG_M/$FG_NAME.$FG_X" ] && FG_HAS=1
+			done
+			[ -z "$FG_HAS" ] || continue
+			for FG_X in png jpg jpeg webp json; do
+				[ -f "$FG_M/$FG_OLD.$FG_X" ] && mv "$FG_M/$FG_OLD.$FG_X" "$FG_M/$FG_NAME.$FG_X" 2>/dev/null
+			done
+		done
+	done
+true
+# --- folder-game-art-end
 
 # --------------------------------------
 # --- ra-shared-cache-begin

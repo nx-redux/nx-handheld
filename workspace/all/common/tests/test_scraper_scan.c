@@ -83,14 +83,17 @@ int main(void) {
 	touch("Discs/Game B/Game B.m3u");
 	touch("Discs/Game B/Game B (Disc 1).chd");
 	touch("Discs/Game B/Game B (Disc 2).chd");
+	// a dot in a folder's name starts no extension
+	mkd("Discs/Mr. Driller");
+	touch("Discs/Mr. Driller/Mr. Driller.m3u");
 	// a hidden directory is skipped entirely
 	mkd(".hidden");
 	touch(".hidden/Ghost.vb");
 
 	seen_count = 0;
 	int n = Scan_walk(root, collect, NULL);
-	assert(n == 6);
-	assert(seen_count == 6);
+	assert(n == 7);
+	assert(seen_count == 7);
 
 	const ScanGame* g;
 	g = find("Wario Land");
@@ -120,6 +123,10 @@ int main(void) {
 	assert(g && g->folder_game);
 	assert(strcmp(g->filename, "Game B.m3u") == 0);
 
+	g = find("Discs/Mr. Driller");
+	assert(g && g->folder_game);
+	expect_path(g->art_png, "Discs/.media/Mr. Driller.png");
+
 	assert(!find("Broken.vb"));
 	assert(!find("map"));
 	assert(!find(".hidden/Ghost"));
@@ -128,7 +135,7 @@ int main(void) {
 	// deterministic order: case-insensitive by name at each level
 	assert(strcmp(seen[0].label, "Discs/Game A") == 0);
 	assert(strcmp(seen[1].label, "Discs/Game B") == 0);
-	assert(strcmp(seen[2].label, "Homebrew/Demo") == 0);
+	assert(strcmp(seen[3].label, "Homebrew/Demo") == 0);
 
 	// early stop is honoured
 	seen_count = 0;

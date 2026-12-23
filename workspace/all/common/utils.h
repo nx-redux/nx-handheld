@@ -89,12 +89,16 @@ void urlEncode(const char* src, char* dst, size_t dst_size);
 // DJB2 over the string's bytes (unsigned); used for cache filenames and hash buckets
 unsigned int hashString(const char* str);
 
-// <dir-of-rom>/.media/<basename-without-extension>.png ("." dir if rom_path has no slash)
+// <dir-of-rom>/.media/<basename-without-extension>.png ("." dir if rom_path has no slash); for a folder (a folder
+// game) its whole name, dots included, as the scraper and the companion app name its art
 void ROM_mediaArtPath(const char* rom_path, char* out, size_t out_size);
 // ROM_mediaArtPath with a variant subfolder: "screenshot" / "boxart" live in
 // <console>/.media/<variant>/<game>.png; NULL or "" gives the root mix path.
 void ROM_mediaArtVariantPath(const char* rom_path, const char* variant,
 							 char* out, size_t out_size);
+// ROM_mediaArtVariantPath for a path that may be gone from disk (a deleted game): `folder` says what it was.
+void ROM_mediaArtVariantPathAs(const char* rom_path, bool folder, const char* variant,
+							   char* out, size_t out_size);
 // True when the game art at `path` (a built .media/...png path) exists, as named or as the same name with
 // .jpg or .jpeg (the companion app stores some fetched art as JPEG); `path` is then rewritten to the file
 // found. A miss leaves `path` as given. Only for reading art: paths art is written to stay .png.
