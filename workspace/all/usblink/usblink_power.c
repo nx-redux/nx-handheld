@@ -1,5 +1,6 @@
 // usblink_power.c - see usblink_power.h.
 #include "usblink_power.h"
+#include "../common/file_util.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -47,12 +48,7 @@ static const char* reg_node;
 static char restore_chg[8], restore_ilim[8];
 
 static bool write_str(const char* path, const char* s) {
-	int fd = open(path, O_WRONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	bool ok = write(fd, s, strlen(s)) == (ssize_t)strlen(s);
-	close(fd);
-	return ok;
+	return sysfs_write_str(path, s);
 }
 
 static int reg_read(int reg) {
@@ -60,14 +56,8 @@ static int reg_read(int reg) {
 	snprintf(sel, sizeof(sel), "0x%02x", reg);
 	if (!write_str(reg_node, sel))
 		return -1;
-	int fd = open(reg_node, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
+	if (sysfs_read_str(reg_node, buf, sizeof(buf)) <= 0)
 		return -1;
-	ssize_t n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0)
-		return -1;
-	buf[n] = '\0';
 	return usblink_power_parse(buf);
 }
 

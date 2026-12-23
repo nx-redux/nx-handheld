@@ -17,6 +17,7 @@
 #include <sys/wait.h>
 #include "defines.h"
 #include "utils.h"
+#include "folder_tag.h"
 #include "str_trim.h"
 
 ///////////////////////////////////////
@@ -54,9 +55,7 @@ int containsString(char* haystack, char* needle) {
 // Kept out of the game lists: dot files, .disabled files, map.txt and ROM patch files (romhacks kept beside the ROM;
 // nothing applies them, so as rows they only clutter the list).
 int hide(char* file_name) {
-	return file_name[0] == '.' || suffixMatch(".disabled", file_name) || exactMatch("map.txt", file_name) ||
-		   suffixMatch(".ips", file_name) || suffixMatch(".ups", file_name) || suffixMatch(".bps", file_name) ||
-		   suffixMatch(".xdelta", file_name);
+	return folderEntryHidden(file_name, true) ? 1 : 0;
 }
 char* splitString(char* str, const char* delim) {
 	char* p = strstr(str, delim);
@@ -618,27 +617,7 @@ void putFile(char* path, char* contents) {
 	}
 }
 int writeFileAtomic(const char* path, const char* data, size_t len) {
-	// stage to a sibling tmp then rename so a power cut or ENOSPC mid-write
-	// can never leave a truncated file at path; rename also refreshes the
-	// mtime that cache-staleness checks rely on. Data is fsync'd before the
-	// rename; callers that must also persist the rename itself (a launch-time
-	// power cut) sync() afterwards.
-	char tmp[PATH_MAX + 8];
-	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
-		return 0; // the temp name would be cut: never write a stray file
-	FILE* file = fopen(tmp, "wb");
-	if (!file)
-		return 0;
-	size_t wr = fwrite(data, 1, len, file);
-	// a full card can surface only at flush or close; never rename a short file
-	int ok = wr == len && fflush(file) == 0 && fsync(fileno(file)) == 0;
-	if (fclose(file) != 0)
-		ok = 0;
-	if (!ok || rename(tmp, path) != 0) {
-		remove(tmp);
-		return 0;
-	}
-	return 1;
+	return file_write_atomic(path, data, len) ? 1 : 0;
 }
 void getFile(char* path, char* buffer, size_t buffer_size) {
 	if (buffer_size == 0)
@@ -670,18 +649,7 @@ bool SimpleMode_readPin(char pin_out[5]) {
 	return true;
 }
 int getInt(char* path) {
-	int i = 0;
-	if (path == NULL)
-		return i;
-
-	FILE* file = fopen(path, "r");
-	if (file != NULL) {
-		int res = fscanf(file, "%i", &i);
-		fclose(file);
-		if (res != 1)
-			i = 0; // failed to parse int
-	}
-	return i;
+	return sysfs_read_int_or(path, 0);
 }
 void putInt(char* path, int value) {
 	char buffer[16]; // fits INT_MIN

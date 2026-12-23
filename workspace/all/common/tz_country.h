@@ -2,6 +2,42 @@
 #define __TZ_COUNTRY_H__
 
 #include <stdbool.h>
+#include <string.h>
+#include <strings.h>
+
+// Country entry shared by Media Player (IPTV) and Music Player (Radio) country lists.
+typedef struct {
+	char name[64];
+	char code[8];
+} TZCountry;
+
+// Sort countries A-Z by name (case-insensitive), pulling entries matching
+// `home_code` (case-insensitive) to the front. Thread-safe, header-only so
+// pure host tests need not link tz_country.c / PLAT_getCurrentTimezone.
+static inline void TZ_sortCountriesHomeFirst(TZCountry* arr, int n, const char* home_code) {
+	if (!arr || n <= 1)
+		return;
+	for (int i = 1; i < n; i++) {
+		TZCountry key = arr[i];
+		int j = i - 1;
+		while (j >= 0 && strcasecmp(arr[j].name, key.name) > 0) {
+			arr[j + 1] = arr[j];
+			j--;
+		}
+		arr[j + 1] = key;
+	}
+	if (home_code && home_code[0]) {
+		int dst = 0;
+		for (int i = 0; i < n; i++) {
+			if (strcasecmp(arr[i].code, home_code) == 0) {
+				TZCountry home = arr[i];
+				for (int k = i; k > dst; k--)
+					arr[k] = arr[k - 1];
+				arr[dst++] = home;
+			}
+		}
+	}
+}
 
 // Look up the ISO-3166-1 alpha-2 country code for an IANA zone name (e.g.
 // "Asia/Kuala_Lumpur" -> "MY") using a zone.tab file

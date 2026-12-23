@@ -18,6 +18,8 @@
 #include "api.h"
 #include "config.h"
 #include "bt_addr.h"
+#include "proc_spawn.h"
+#include "proc_util.h"
 
 #include <msettings.h>
 #include <pthread.h>
@@ -95,118 +97,26 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 // Check if bluetoothd is running — prevents bluetoothctl from hanging
 // when the daemon has crashed or wasn't restarted after sleep/wake.
 static bool bt_daemon_alive(void) {
-	return system("pgrep bluetoothd >/dev/null 2>&1") == 0;
+	return proc_running("bluetoothd");
 }
 
-// Run `cmd` via /bin/sh in its own process group, reading stdout into `output`
-// (if non-NULL). Kills the whole process group and returns -1 if the command
-// hasn't finished within `timeout_s` seconds. popen()/pclose() are unusable
-// here: pclose() waits for the child forever, and bluetoothctl hangs on D-Bus
-// when bluetoothd is killed out from under it (e.g. by the OSD overlay).
-static int bt_run_cmd_deadline(const char* cmd, char* output, size_t output_len, int timeout_s) {
-	int pipefd[2] = {-1, -1};
-	if (output && output_len > 0) {
-		output[0] = '\0';
-		if (pipe(pipefd) != 0) {
-			LOG_error("bt_run_cmd_deadline: pipe failed: %s\n", strerror(errno));
-			return -1;
-		}
-	}
-
-	pid_t pid = fork();
-	if (pid < 0) {
-		LOG_error("bt_run_cmd_deadline: fork failed: %s\n", strerror(errno));
-		if (pipefd[0] >= 0) {
-			close(pipefd[0]);
-			close(pipefd[1]);
-		}
-		return -1;
-	}
-
-	if (pid == 0) {
-		setpgid(0, 0); // own group, so a timeout kill reaches sh and its children
-		if (pipefd[1] >= 0) {
-			dup2(pipefd[1], STDOUT_FILENO);
-			close(pipefd[0]);
-			close(pipefd[1]);
-		}
-		execl("/bin/sh", "sh", "-c", cmd, (char*)NULL);
-		_exit(127);
-	}
-
-	setpgid(pid, pid); // from the parent too, closing the race
-	if (pipefd[1] >= 0)
-		close(pipefd[1]);
-
-	time_t deadline = time(NULL) + timeout_s;
-	bool timed_out = false;
-
-	if (pipefd[0] >= 0) {
-		size_t total = 0;
-		for (;;) {
-			time_t remaining = deadline - time(NULL);
-			if (remaining <= 0) {
-				timed_out = true;
-				break;
-			}
-			fd_set fds;
-			FD_ZERO(&fds);
-			FD_SET(pipefd[0], &fds);
-			struct timeval tv = {.tv_sec = remaining, .tv_usec = 0};
-			int sel = select(pipefd[0] + 1, &fds, NULL, NULL, &tv);
-			if (sel < 0 && errno == EINTR)
-				continue;
-			if (sel <= 0) {
-				timed_out = (sel == 0);
-				break;
-			}
-			char buf[256];
-			ssize_t n = read(pipefd[0], buf, sizeof(buf));
-			if (n <= 0)
-				break; // EOF: command closed stdout (usually exited)
-			size_t copy = (size_t)n;
-			if (copy > output_len - 1 - total)
-				copy = output_len - 1 - total;
-			memcpy(output + total, buf, copy);
-			total += copy;
-		}
-		output[total] = '\0';
-		close(pipefd[0]);
-	}
-
-	// Reap the child, still honoring the deadline (EOF on the pipe doesn't
-	// guarantee it exited, and without a pipe we haven't waited at all).
-	int status = 0;
-	for (;;) {
-		pid_t r = waitpid(pid, &status, WNOHANG);
-		if (r == pid)
-			break;
-		if (r < 0 && errno != EINTR) {
-			LOG_error("bt_run_cmd_deadline: waitpid failed: %s\n", strerror(errno));
-			return -1;
-		}
-		if (timed_out || time(NULL) >= deadline) {
-			LOG_warn("bt_run_cmd_deadline: killing timed-out command: %s\n", cmd);
-			kill(-pid, SIGKILL);
-			waitpid(pid, &status, 0);
-			return -1;
-		}
-		usleep(50 * 1000);
-	}
-
-	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+static int bt_run_argv_deadline(char* const argv[], char* output, size_t output_len, int timeout_s) {
+	return proc_run_deadline(argv, output, output_len, timeout_s);
 }
 
-// Run a command with no output capture, guarded by a bluetoothd liveness
-// check. The generous cap only exists to keep a wedged bluetoothctl (dead
-// daemon mid-command) from blocking the UI forever; pair/connect can
-// legitimately take many seconds.
-static int bt_system(const char* cmd) {
+// Run a bluetoothctl argv with no output capture, guarded by a bluetoothd
+// liveness check.
+static int bt_system_argv(char* const argv[]) {
 	if (!bt_daemon_alive()) {
-		LOG_warn("bluetoothd not running, skipping command: %s\n", cmd);
+		LOG_warn("bluetoothd not running, skipping command: %s\n", argv[0]);
 		return -1;
 	}
-	return bt_run_cmd_deadline(cmd, NULL, 0, 30);
+	return bt_run_argv_deadline(argv, NULL, 0, 30);
+}
+
+static void bt_run_init_script(const char* action) {
+	char* argv[] = {SYSTEM_PATH "/etc/bluetooth/bt_init.sh", (char*)action, NULL};
+	(void)spawn_quiet_vp_wait(argv, false);
 }
 
 // Stock firmware ships bluetoothctl 5.54 (paired-devices) until the BlueZ
@@ -223,7 +133,8 @@ static bool bt_detect_version(void) {
 	// --version needs no bluetoothd, so this skips bt_run_cmd's daemon check
 	char output[256];
 	int major = 0, minor = 0;
-	if (bt_run_cmd_deadline("bluetoothctl --version 2>/dev/null | head -1", output, sizeof(output), 5) != 0 ||
+	char* argv[] = {"bluetoothctl", "--version", NULL};
+	if (bt_run_argv_deadline(argv, output, sizeof(output), 5) != 0 ||
 		(sscanf(output, "bluetoothctl: %d.%d", &major, &minor) != 2 &&
 		 sscanf(output, "%d.%d", &major, &minor) != 2) ||
 		major <= 0) {
@@ -261,36 +172,30 @@ static bt_dev_node_t* discovered_devices = NULL;
 static pthread_mutex_t discovered_devices_mtx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool bt_discovering = false;
 static volatile bool bt_initialized = false;
+static pid_t bt_scan_pid = -1;
 
-// Helper to run a command and capture output.
-// bluetoothctl commands get a 5s select() timeout as a safety net
-// (e.g. if bluetoothd is briefly unavailable during sleep/wake).
-static int bt_run_cmd(const char* cmd, char* output, size_t output_len) {
-	// If command uses bluetoothctl, verify bluetoothd is running first
-	// to avoid pointlessly waiting out the timeout on D-Bus connection attempts
-	int is_bluetoothctl = (strstr(cmd, "bluetoothctl") != NULL);
-	if (is_bluetoothctl && !bt_daemon_alive()) {
-		LOG_warn("bluetoothd not running, skipping command: %s\n", cmd);
+// Helper to run a bluetoothctl argv and capture output (5s deadline).
+static int bt_run_argv(char* const argv[], char* output, size_t output_len) {
+	if (!bt_daemon_alive()) {
+		LOG_warn("bluetoothd not running, skipping command: %s\n", argv[0]);
 		if (output && output_len > 0)
 			output[0] = '\0';
 		return -1;
 	}
-
-	btlog("Running command: %s\n", cmd);
-	return bt_run_cmd_deadline(cmd, output, output_len, is_bluetoothctl ? 5 : 10);
+	return bt_run_argv_deadline(argv, output, output_len, 5);
 }
 
 // One bluetoothctl command of a batch. *alive is the batch's daemon check,
 // repeated only after a command timed out: a daemon killed mid-batch then costs
 // one timeout, not one per remaining command.
-static int bt_batch_cmd(bool* alive, const char* cmd, char* output, size_t output_len) {
+static int bt_batch_argv(bool* alive, char* const argv[], char* output, size_t output_len) {
 	if (!*alive) {
-		LOG_warn("bluetoothd not running, skipping command: %s\n", cmd);
-		output[0] = '\0';
+		LOG_warn("bluetoothd not running, skipping command: %s\n", argv[0]);
+		if (output && output_len > 0)
+			output[0] = '\0';
 		return -1;
 	}
-	btlog("Running command: %s\n", cmd);
-	int ret = bt_run_cmd_deadline(cmd, output, output_len, 5);
+	int ret = bt_run_argv_deadline(argv, output, output_len, 5);
 	if (ret < 0)
 		*alive = bt_daemon_alive();
 	return ret;
@@ -413,13 +318,12 @@ static BluetoothDeviceType bt_parse_device_class(const char* info_output) {
 }
 
 static BluetoothDeviceType bt_get_device_type(bool* alive, const char* addr) {
-	char cmd[256];
-	char output[2048];
+	char output[4096];
 
-	if (!BtAddr_isValid(addr)) // goes into a shell command line
+	if (!BtAddr_isValid(addr))
 		return BLUETOOTH_NONE;
-	snprintf(cmd, sizeof(cmd), "bluetoothctl info %s 2>/dev/null", addr);
-	if (bt_batch_cmd(alive, cmd, output, sizeof(output)) == 0) {
+	char* argv[] = {"bluetoothctl", "info", (char*)addr, NULL};
+	if (bt_batch_argv(alive, argv, output, sizeof(output)) == 0) {
 		return bt_parse_device_class(output);
 	}
 	return BLUETOOTH_NONE;
@@ -436,9 +340,9 @@ void PLAT_bluetoothInit() {
 	// If BT is on, ensure daemon is running and power on the adapter.
 	if (CFG_getBluetooth()) {
 		if (!bt_daemon_alive())
-			system(SYSTEM_PATH "/etc/bluetooth/bt_init.sh start");
+			bt_run_init_script("start");
 		else
-			bt_system("bluetoothctl power on 2>/dev/null");
+			bt_system_argv((char*[]){"bluetoothctl", "power", "on", NULL});
 	}
 }
 
@@ -449,22 +353,27 @@ void PLAT_bluetoothDeinit() {
 	}
 }
 
-// Ends the background scan PLAT_bluetoothDiscovery starts. "o[n]" keeps the
-// pattern from matching the shell that runs this command.
+// Ends the background scan PLAT_bluetoothDiscovery starts.
 static void bt_kill_scan(void) {
-	system("kill $(pgrep -f 'bluetoothctl --timeout 60 scan o[n]') 2>/dev/null");
+	if (bt_scan_pid > 0) {
+		kill(-bt_scan_pid, SIGTERM);
+		int status = 0;
+		while (waitpid(bt_scan_pid, &status, 0) < 0 && errno == EINTR)
+			;
+		bt_scan_pid = -1;
+	}
 }
 
 void PLAT_bluetoothEnable(bool shouldBeOn) {
 	if (shouldBeOn) {
 		btlog("Turning BT on...\n");
 		// Start the BT stack if not already running, then power on
-		system(SYSTEM_PATH "/etc/bluetooth/bt_init.sh start");
+		bt_run_init_script("start");
 	} else {
 		btlog("Turning BT off...\n");
 		// Stop discovery if active
 		if (bt_discovering) {
-			bt_system("bluetoothctl scan off 2>/dev/null");
+			bt_system_argv((char*[]){"bluetoothctl", "scan", "off", NULL});
 			bt_kill_scan();
 			bt_discovering = false;
 		}
@@ -472,9 +381,9 @@ void PLAT_bluetoothEnable(bool shouldBeOn) {
 		// stopped or WiFi throughput drops from ~330 KB/s to ~2 KB/s.
 		// On tg5050 (separate WiFi/BT chips), keep bluetoothd running and
 		// just power off the adapter so bluetoothctl commands don't hang.
-		bt_system("bluetoothctl power off 2>/dev/null");
+		bt_system_argv((char*[]){"bluetoothctl", "power", "off", NULL});
 		if (strcmp(PLATFORM, "tg5040") == 0)
-			system(SYSTEM_PATH "/etc/bluetooth/bt_init.sh stop");
+			bt_run_init_script("stop");
 	}
 	CFG_setBluetooth(shouldBeOn);
 	bt_enabled_cache_valid = false;
@@ -503,7 +412,8 @@ void PLAT_bluetoothDiscovery(int on) {
 			bool keep_complete = false;
 			int keep_count = bt_list_paired(keep_list, 32, &keep_complete);
 			char rm_output[8192];
-			if (keep_complete && bt_run_cmd("bluetoothctl devices 2>/dev/null", rm_output, sizeof(rm_output)) == 0) {
+			if (keep_complete &&
+				bt_run_argv((char*[]){"bluetoothctl", "devices", NULL}, rm_output, sizeof(rm_output)) == 0) {
 				char* line = strtok(rm_output, "\n");
 				while (line) {
 					char addr[18] = {0};
@@ -515,24 +425,23 @@ void PLAT_bluetoothDiscovery(int on) {
 								break;
 							}
 						}
-						if (!keep) {
-							char cmd[256];
-							snprintf(cmd, sizeof(cmd), "bluetoothctl remove %s 2>/dev/null", addr);
-							bt_system(cmd);
-						}
+						if (!keep)
+							bt_system_argv((char*[]){"bluetoothctl", "remove", addr, NULL});
 					}
 					line = strtok(NULL, "\n");
 				}
 			}
 		}
 
-		// Start scanning in background. bluetoothctl must stay in the
-		// foreground of its subshell to keep the D-Bus discovery session alive.
-		bt_system("sh -c 'bluetoothctl --timeout 60 scan on >/dev/null 2>&1' &");
+		// Start scanning in background in its own session so bt_kill_scan can terminate it cleanly.
+		bt_kill_scan();
+		if (bt_daemon_alive()) {
+			bt_scan_pid = spawn_quiet_vp((char*[]){"bluetoothctl", "--timeout", "60", "scan", "on", NULL}, -1, true);
+		}
 		bt_discovering = true;
 	} else {
 		btlog("Stopping BT discovery.\n");
-		bt_system("bluetoothctl scan off 2>/dev/null");
+		bt_system_argv((char*[]){"bluetoothctl", "scan", "off", NULL});
 		bt_kill_scan();
 		bt_discovering = false;
 	}
@@ -546,7 +455,7 @@ int PLAT_bluetoothScan(struct BT_device* devices, int max) {
 
 	bool alive = bt_daemon_alive();
 	char output[8192];
-	if (bt_batch_cmd(&alive, "bluetoothctl devices 2>/dev/null", output, sizeof(output)) != 0) {
+	if (bt_batch_argv(&alive, (char*[]){"bluetoothctl", "devices", NULL}, output, sizeof(output)) != 0) {
 		btlog("Failed to get device list\n");
 		return 0;
 	}
@@ -618,9 +527,10 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 	output[0] = '\0';
 
 	if (listed) {
-		const char* cmd = bt_version_gte(5, 70) ? "bluetoothctl devices Paired 2>/dev/null"
-												: "bluetoothctl paired-devices 2>/dev/null";
-		if (bt_batch_cmd(&alive, cmd, output, sizeof(output)) != 0) {
+		char* paired_argv_new[] = {"bluetoothctl", "devices", "Paired", NULL};
+		char* paired_argv_old[] = {"bluetoothctl", "paired-devices", NULL};
+		char** argv = bt_version_gte(5, 70) ? paired_argv_new : paired_argv_old;
+		if (bt_batch_argv(&alive, argv, output, sizeof(output)) != 0) {
 			output[0] = '\0';
 			listed = false;
 		}
@@ -632,7 +542,7 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 	// these are "paired" devices they explicitly added.
 	if (listed && bt_version_gte(5, 70)) {
 		char trusted_output[4096];
-		if (bt_batch_cmd(&alive, "bluetoothctl devices Trusted 2>/dev/null", trusted_output, sizeof(trusted_output)) != 0)
+		if (bt_batch_argv(&alive, (char*[]){"bluetoothctl", "devices", "Trusted", NULL}, trusted_output, sizeof(trusted_output)) != 0)
 			listed = false;
 		else if (trusted_output[0])
 			bt_append_lines(output, sizeof(output), trusted_output);
@@ -641,7 +551,7 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 		return -1;
 
 	// Also get connected devices and append any that aren't already listed
-	if (bt_batch_cmd(&alive, "bluetoothctl devices Connected 2>/dev/null", connected_output, sizeof(connected_output)) != 0)
+	if (bt_batch_argv(&alive, (char*[]){"bluetoothctl", "devices", "Connected", NULL}, connected_output, sizeof(connected_output)) != 0)
 		listed = false;
 	else if (connected_output[0])
 		bt_append_lines(output, sizeof(output), connected_output);
@@ -676,10 +586,9 @@ static int bt_list_paired(struct BT_devicePaired* paired, int max, bool* complet
 			device->is_bonded = true;
 			device->rssi = -50; // Default value, actual RSSI requires active connection
 
-			char cmd[256];
-			char info_output[1024];
-			snprintf(cmd, sizeof(cmd), "bluetoothctl info %s 2>/dev/null | grep 'Connected: yes'", addr);
-			device->is_connected = (bt_batch_cmd(&alive, cmd, info_output, sizeof(info_output)) == 0 &&
+			char info_output[4096];
+			device->is_connected = (bt_batch_argv(&alive, (char*[]){"bluetoothctl", "info", addr, NULL},
+												  info_output, sizeof(info_output)) == 0 &&
 									strstr(info_output, "Connected: yes") != NULL);
 
 			btlog("Paired device: %s (%s) connected=%d\n", device->remote_addr, device->remote_name, device->is_connected);
@@ -697,43 +606,34 @@ int PLAT_bluetoothPaired(struct BT_devicePaired* paired, int max) {
 }
 
 void PLAT_bluetoothPair(char* addr) {
-	if (!BtAddr_isValid(addr)) // goes into shell command lines
+	if (!BtAddr_isValid(addr))
 		return;
 	btlog("Pairing with %s\n", addr);
 
-	char cmd[256];
-
 	// Trust first for automatic reconnection
-	snprintf(cmd, sizeof(cmd), "bluetoothctl trust %s 2>/dev/null", addr);
-	bt_system(cmd);
+	bt_system_argv((char*[]){"bluetoothctl", "trust", addr, NULL});
 
 	// Pair with built-in NoInputNoOutput agent (auto-accepts confirmation)
-	snprintf(cmd, sizeof(cmd), "bluetoothctl --agent NoInputNoOutput pair %s 2>/dev/null", addr);
-	int ret = bt_system(cmd);
+	int ret = bt_system_argv((char*[]){"bluetoothctl", "--agent", "NoInputNoOutput", "pair", addr, NULL});
 	if (ret != 0) {
 		LOG_error("BT pair failed: %d\n", ret);
 	}
 
-	snprintf(cmd, sizeof(cmd), "bluetoothctl connect %s 2>/dev/null", addr);
-	bt_system(cmd);
+	bt_system_argv((char*[]){"bluetoothctl", "connect", addr, NULL});
 
 	// Remove from discovered list since it's now paired
 	bt_remove_discovered_device(addr);
 }
 
 void PLAT_bluetoothUnpair(char* addr) {
-	if (!BtAddr_isValid(addr)) // goes into shell command lines
+	if (!BtAddr_isValid(addr))
 		return;
 	btlog("Unpairing %s\n", addr);
 
-	char cmd[256];
-
-	snprintf(cmd, sizeof(cmd), "bluetoothctl disconnect %s 2>/dev/null", addr);
-	bt_system(cmd);
+	bt_system_argv((char*[]){"bluetoothctl", "disconnect", addr, NULL});
 
 	// Remove the device (this unpairs and removes from BlueZ cache)
-	snprintf(cmd, sizeof(cmd), "bluetoothctl remove %s 2>/dev/null", addr);
-	int ret = bt_system(cmd);
+	int ret = bt_system_argv((char*[]){"bluetoothctl", "remove", addr, NULL});
 	if (ret != 0) {
 		LOG_error("BT unpair failed\n");
 	}
@@ -743,13 +643,11 @@ void PLAT_bluetoothUnpair(char* addr) {
 }
 
 void PLAT_bluetoothConnect(char* addr) {
-	if (!BtAddr_isValid(addr)) // goes into shell command lines
+	if (!BtAddr_isValid(addr))
 		return;
 	btlog("Connecting to %s\n", addr);
 
-	char cmd[256];
-	snprintf(cmd, sizeof(cmd), "bluetoothctl connect %s 2>/dev/null", addr);
-	int ret = bt_system(cmd);
+	int ret = bt_system_argv((char*[]){"bluetoothctl", "connect", addr, NULL});
 	if (ret != 0) {
 		LOG_error("BT connect failed: %d\n", ret);
 	}
@@ -757,13 +655,11 @@ void PLAT_bluetoothConnect(char* addr) {
 }
 
 void PLAT_bluetoothDisconnect(char* addr) {
-	if (!BtAddr_isValid(addr)) // goes into shell command lines
+	if (!BtAddr_isValid(addr))
 		return;
 	btlog("Disconnecting from %s\n", addr);
 
-	char cmd[256];
-	snprintf(cmd, sizeof(cmd), "bluetoothctl disconnect %s 2>/dev/null", addr);
-	int ret = bt_system(cmd);
+	int ret = bt_system_argv((char*[]){"bluetoothctl", "disconnect", addr, NULL});
 	if (ret != 0) {
 		LOG_error("BT disconnect failed: %d\n", ret);
 	}
@@ -772,7 +668,7 @@ void PLAT_bluetoothDisconnect(char* addr) {
 bool PLAT_bluetoothConnected() {
 	// Use bluetoothctl to detect both classic BT and BLE connections
 	char output[2048];
-	if (bt_run_cmd("bluetoothctl devices Connected 2>/dev/null", output, sizeof(output)) == 0) {
+	if (bt_run_argv((char*[]){"bluetoothctl", "devices", "Connected", NULL}, output, sizeof(output)) == 0) {
 		// If output contains any "Device " line, something is connected
 		return strstr(output, "Device ") != NULL;
 	}

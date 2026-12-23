@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "usblink_gadget.h"
+#include "../common/file_util.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -76,27 +77,12 @@ static int ep0_fd = -1, ep1_fd = -1, ep2_fd = -1;
 
 // Async-signal-safe write of a whole buffer to a sysfs/configfs file.
 static int write_file(const char* path, const char* s, int len) {
-	int fd = open(path, O_WRONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-	int r = (int)write(fd, s, (size_t)len);
-	close(fd);
-	return r == len ? 0 : -1;
+	return sysfs_write_bytes(path, s, (size_t)len) ? 0 : -1;
 }
 
 // Reads a one-line file into buf, newline stripped. Returns the length or -1.
 static int read_line(const char* path, char* buf, int size) {
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-	int r = (int)read(fd, buf, (size_t)size - 1);
-	close(fd);
-	if (r < 0)
-		return -1;
-	buf[r] = 0;
-	while (r > 0 && (buf[r - 1] == '\n' || buf[r - 1] == '\r' || buf[r - 1] == ' '))
-		buf[--r] = 0;
-	return r;
+	return (int)sysfs_read_line(path, buf, (size_t)size);
 }
 
 static void close_fd(int* fd) {

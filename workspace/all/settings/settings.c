@@ -4,6 +4,7 @@
 #include "emu_shortcuts.h"
 #include "vib_levels.h"
 #include "defines.h"
+#include "proc_spawn.h"
 #include "api.h"
 #include "config.h"
 #include "layouts_words.h"
@@ -1549,10 +1550,10 @@ static void restore_stock_osd(void) {
 	const char* device = getenv("DEVICE");
 	if (!device)
 		return;
-	char cmd[MAX_PATH];
-	snprintf(cmd, sizeof(cmd),
-			 "sh \"%s/paks/MinUI.pak/restore-stock-osd.sh\" %s", SYSTEM_PATH, device);
-	int rc = system(cmd);
+	char script[MAX_PATH];
+	snprintf(script, sizeof(script), "%s/paks/MinUI.pak/restore-stock-osd.sh", SYSTEM_PATH);
+	char* argv[] = {"/bin/sh", script, (char*)device, NULL};
+	int rc = spawn_vp_status(argv, -1, -1, false);
 	if (restore_osd_item)
 		restore_osd_item->desc = (rc == 0)
 									 ? "Done! Stock files restored."

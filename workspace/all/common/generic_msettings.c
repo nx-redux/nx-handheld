@@ -4,6 +4,8 @@
 //   FN_MODE_REAPPLIES_VOLUME  1: entering FN mode sets the volume even when the FN volume is "Unchanged"
 // The functions declared here without a body are the platform's own, defined after the include.
 
+#include "file_util.h"
+
 static void setMixerDefaults(void);	 // codec routing, asserted on every app start
 static void setCodecVolume(int val); // 0-100 on the internal codec
 // Fill `settings` (holding the defaults) from an older version's file; a short read leaves what is there.
@@ -45,13 +47,7 @@ int scaleExposure(int);
 int scaleVolume(int);
 
 int getInt(char* path) {
-	int i = 0;
-	FILE* file = fopen(path, "r");
-	if (file != NULL) {
-		fscanf(file, "%i", &i);
-		fclose(file);
-	}
-	return i;
+	return sysfs_read_int_or(path, 0);
 }
 void putFile(char* path, char* contents) {
 	FILE* file = fopen(path, "w");
@@ -724,43 +720,23 @@ void SetRawVolume(int val) { // in: 0-100
 void SetRawContrast(int val) {
 	printf("SetRawContrast(%i)\n", val);
 	fflush(stdout);
-
-	FILE* fd = fopen(DISP_ATTR_DIR "/enhance_contrast", "w");
-	if (fd) {
-		fprintf(fd, "%i", val);
-		fclose(fd);
-	}
+	sysfs_write_int(DISP_ATTR_DIR "/enhance_contrast", val);
 }
 void SetRawSaturation(int val) {
 	printf("SetRawSaturation(%i)\n", val);
 	fflush(stdout);
-
-	FILE* fd = fopen(DISP_ATTR_DIR "/enhance_saturation", "w");
-	if (fd) {
-		fprintf(fd, "%i", val);
-		fclose(fd);
-	}
+	sysfs_write_int(DISP_ATTR_DIR "/enhance_saturation", val);
 }
 void SetRawExposure(int val) {
 	printf("SetRawExposure(%i)\n", val);
 	fflush(stdout);
-
-	FILE* fd = fopen(DISP_ATTR_DIR "/enhance_bright", "w");
-	if (fd) {
-		fprintf(fd, "%i", val);
-		fclose(fd);
-	}
+	sysfs_write_int(DISP_ATTR_DIR "/enhance_bright", val);
 }
 
 void SetRawColortemp(int val) { // -200 - 200
 	printf("SetRawColortemp(%i)\n", val);
 	fflush(stdout);
-
-	FILE* fd = fopen(DISP_ATTR_DIR "/color_temperature", "w");
-	if (fd) {
-		fprintf(fd, "%i", val);
-		fclose(fd);
-	}
+	sysfs_write_int(DISP_ATTR_DIR "/color_temperature", val);
 }
 
 // Compatibility: NextUI's "mute" names of the FN-mode API. Third-party paks built against NextUI's

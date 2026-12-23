@@ -243,6 +243,7 @@ int NET_createListenSocket(uint16_t port, char* error_msg, size_t error_size) {
 		}
 		return -1;
 	}
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
 
 	int opt = 1;
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
@@ -274,6 +275,7 @@ int NET_createListenSocket(uint16_t port, char* error_msg, size_t error_size) {
 int NET_createBroadcastSocket(void) {
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
 	if (fd >= 0) {
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
 		int broadcast = 1;
 		setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
 	}
@@ -284,6 +286,7 @@ int NET_createDiscoveryListenSocket(uint16_t port) {
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
 	if (fd < 0)
 		return -1;
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
 
 	int opt = 1;
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));

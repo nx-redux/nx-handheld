@@ -70,13 +70,13 @@ void Cheat_getPaths(char paths[CHEAT_MAX_PATHS][MAX_PATH], int* count) {
 		snprintf(paths[(*count)++], MAX_PATH, "%s/%s.cht", core.cheats_dir, rom_name); // /mnt/SDCARD/Cheats/GB/Super Example World.cht
 	// Respect map.txt: use alias if available
 	// eg. 1941.zip	-> 1941: Counter Attack
-	if (getAlias(game.path, rom_name) && *count < CHEAT_MAX_PATHS)
+	if (MapAlias_forPath(game.path, rom_name, sizeof(rom_name)) && *count < CHEAT_MAX_PATHS)
 		snprintf(paths[(*count)++], MAX_PATH, "%s/%s.cht", core.cheats_dir, rom_name); // /mnt/SDCARD/Cheats/GB/1941: Counter Attack.cht
 
 	// Sanitized alias, ignoring all extra cruft - including Cheat specifics like "(Game Breaker)" etc.
 	// This is a wildcard that may match something unexpected, but also may find something when nothing else does.
 	getDisplayName(game.alt_name, rom_name);
-	getAlias(game.path, rom_name);
+	MapAlias_forPath(game.path, rom_name, sizeof(rom_name));
 	if (*count < CHEAT_MAX_PATHS) {
 		char folded[MAX_PATH];
 		// leave room for the folder and "*.cht" so the wildcard isn't cut off
@@ -95,7 +95,7 @@ void Cheats_free() {
 static const char* game_display_for_cheats(void) {
 	static char disp[MAX_PATH];
 	getDisplayName(game.alt_name, disp);
-	getAlias(game.path, disp);
+	MapAlias_forPath(game.path, disp, sizeof(disp));
 	return disp;
 }
 

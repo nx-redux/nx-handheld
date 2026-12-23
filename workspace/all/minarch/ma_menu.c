@@ -14,7 +14,7 @@
 #include "ui_list_layout.h"
 #include "settings_rows.h" // the Settings app's rows (../settings)
 #include "ma_menu.h"
-#include "ma_png.h"
+#include "png_write.h"
 #include "ma_present.h"
 #include "ma_frontend_opts.h"
 #include "ma_saves.h"
@@ -1394,7 +1394,7 @@ static int save_screenshot_thread(void* data) {
 	}
 	if (!converted) {
 		SDL_Log("Failed to convert screenshot surface: %s", SDL_GetError());
-	} else if (PNG_saveRGB(args->path, converted->pixels, converted->w, converted->h, converted->pitch) != 0) {
+	} else if (!PngWrite_saveARGB_toRGB(args->path, converted->pixels, converted->w, converted->h, converted->pitch, Z_BEST_SPEED)) {
 		// zlib's fastest level: ~0.15 s for a 1280x720 frame where SDL_image took ~0.8 s (Smart Pro S)
 		SDL_Log("Failed to save PNG: %s", args->path);
 	}
@@ -1472,9 +1472,9 @@ void Menu_waitScreenshotSave(void) {
 	screenshotsavethread = NULL;
 }
 void Menu_screenshot(void) {
-	char rom_name[MAX_PATH]; // getDisplayName/getAlias can write up to MAX_PATH
+	char rom_name[MAX_PATH]; // getDisplayName/MapAlias_forPath can write up to MAX_PATH
 	getDisplayName(game.alt_name, rom_name);
-	getAlias(game.path, rom_name);
+	MapAlias_forPath(game.path, rom_name, sizeof(rom_name));
 
 	time_t now = time(NULL);
 	struct tm* t = localtime(&now);
@@ -1774,7 +1774,7 @@ void Menu_loop(void) {
 	char* tmp;
 	char rom_name[MAX_PATH]; // without extension or cruft
 	getDisplayName(game.name, rom_name);
-	if (!getAlias(game.path, rom_name))
+	if (!MapAlias_forPath(game.path, rom_name, sizeof(rom_name)))
 		getArcadeTitle(game.path, rom_name);
 
 	int rom_disc = -1;

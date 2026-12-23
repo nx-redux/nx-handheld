@@ -2089,9 +2089,9 @@ static void* download_thread_func(void* arg) {
 
 		// Check disk space before downloading
 		bool low_disk = false;
-		struct statvfs fs_stat;
-		if (statvfs(download_dir, &fs_stat) == 0) {
-			unsigned long free_mb = (fs_stat.f_bavail * fs_stat.f_frsize) / (1024 * 1024);
+		uint64_t avail = 0;
+		if (fs_avail_bytes(download_dir, &avail)) {
+			unsigned long free_mb = (unsigned long)(avail / (1024ULL * 1024ULL));
 			if (free_mb < 50) {
 				low_disk = true;
 				snprintf(download_progress.error_message, sizeof(download_progress.error_message),

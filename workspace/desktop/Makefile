@@ -273,7 +273,7 @@ define PLATFORM_RULES
 $(1)_OBJ := $(BUILD)/$(1)/obj
 # the wrapper platform.h comes before the real platform dir
 $(1)_INC := -I$(DESKTOP)/platform/$(1) -I$(NEXTUI_DIR) -I$(WORKSPACE)/all/common \
-	-I$(WORKSPACE)/$(1)/platform -I$(WORKSPACE)/all/ratools -I$(WORKSPACE)/all/libgametimedb \
+	-I$(WORKSPACE)/$(1)/platform -I$(WORKSPACE)/all/libgametimedb \
 	-I$(WORKSPACE)/all/minarch/libretro-common/include -I$(WORKSPACE)/all/common/ui \
 	-I$(WORKSPACE)/$(1)/libmsettings -I$(BUILD)/$(1)/include
 # (ahead of the pkg-config dirs: on a case-insensitive disk "sdl.h" would match SDL2/SDL.h)
@@ -395,7 +395,7 @@ $(eval $(call DESKTOP_TOOL,gametime,all/gametime,,../libgametimedb))
 # Emulator Settings.pak (options.elf); the EMU_OVL_* limits are the device Makefile's
 emu-options_TARGET := options
 emu-options_CFLAGS := -DEMU_OVL_MAX_SECTIONS=32 -DEMU_OVL_MAX_ITEMS=64 -DEMU_OVL_MAX_DESC=512
-$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,../settings ../minarch))
+$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,../settings))
 
 # RetroAchievements.pak (ratools.elf): the device Makefile's defines and -I dirs;
 # librcheevos as nextui's, libchdr built from the fetched checkout, Homebrew libzip
@@ -403,7 +403,7 @@ ratools_RC := 1
 ratools_CFLAGS := -DRC_CLIENT_SUPPORTS_HASH -DHAS_CHDR -I$(LIBCHDR_DIR)/include $(LIBZIP_CFLAGS) $(VERSION_CFLAGS)
 ratools_ORDER := $(LIBCHDR_STAMP) libzip-check
 ratools_LINK := $(LIBCHDR_LIB)
-$(eval $(call DESKTOP_TOOL,ratools,all/ratools,$(LIBZIP_LIBS),../settings ../minarch))
+$(eval $(call DESKTOP_TOOL,ratools,all/ratools,$(LIBZIP_LIBS),../settings))
 
 # (the recipe, and so the $(error), is only expanded when ratools is built)
 .PHONY: libzip-check

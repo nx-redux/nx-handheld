@@ -15,6 +15,9 @@
 #include "osdmusic_config.h"
 #include "../common/proc_util.h"
 #include "../common/rgba.h"
+#include "../common/pidfile.h"
+#include "../common/png_write.h"
+#include "../common/sig_util.h"
 #include "../common/settings_kv.h"
 #if defined(PLATFORM_TG5050)
 #include "../../tg5050/libmsettings/msettings.h"
@@ -105,20 +108,12 @@ static void load_accent(void) {
 		return;
 	accent_mtime = st.st_mtime;
 	SDL_Color next = {54, 255, 160, 255};
-	FILE* f = fopen(THEME_SETTINGS_PATH, "r");
-	if (f) {
-		char line[256];
-		while (fgets(line, sizeof(line), f)) {
-			const char* v = settings_kv_value(line, "color2");
-			if (!v)
-				continue;
-			uint32_t value = RGBA_parseHex(v);
-			if (value == 0x002222ffU)
-				value = 0x006666ffU;
-			next = (SDL_Color){(Uint8)RGBA_r(value), (Uint8)RGBA_g(value), (Uint8)RGBA_b(value), 255};
-			break;
-		}
-		fclose(f);
+	char raw[64];
+	if (settings_kv_str(THEME_SETTINGS_PATH, "color2", raw, sizeof(raw))) {
+		uint32_t value = RGBA_parseHex(raw);
+		if (value == 0x002222ffU)
+			value = 0x006666ffU;
+		next = (SDL_Color){(Uint8)RGBA_r(value), (Uint8)RGBA_g(value), (Uint8)RGBA_b(value), 255};
 	}
 	accent = next;
 }
@@ -632,11 +627,7 @@ static int open_canvas(Widget* w) {
 }
 
 static void write_ready(void) {
-	FILE* f = fopen(READY_PATH, "w");
-	if (f) {
-		fprintf(f, "%ld\n", (long)getpid());
-		fclose(f);
-	}
+	pidfile_write(READY_PATH, 0644);
 }
 
 // ---- OSD accent tint -----------------------------------------------------
@@ -657,59 +648,6 @@ static const char* const TINT_FILES[] = {
 	"bg_msg_w3.png",
 	"bg_msg_w4.png",
 };
-
-static void png_chunk(FILE* f, const char* type, const unsigned char* data, size_t len) {
-	unsigned char head[8] = {(unsigned char)(len >> 24), (unsigned char)(len >> 16), (unsigned char)(len >> 8),
-							 (unsigned char)len, type[0], type[1], type[2], type[3]};
-	fwrite(head, 1, 8, f);
-	if (len)
-		fwrite(data, 1, len, f);
-	uLong crc = crc32(0L, head + 4, 4);
-	if (len)
-		crc = crc32(crc, data, len);
-	unsigned char tail[4] = {(unsigned char)(crc >> 24), (unsigned char)(crc >> 16), (unsigned char)(crc >> 8),
-							 (unsigned char)crc};
-	fwrite(tail, 1, 4, f);
-}
-
-// Minimal RGBA8 PNG writer.
-static int png_write(const char* path, SDL_Surface* rgba) {
-	const int w = rgba->w, h = rgba->h;
-	size_t raw_len = (size_t)h * (1 + (size_t)w * 4);
-	unsigned char* raw = malloc(raw_len);
-	if (!raw)
-		return -1;
-	for (int y = 0; y < h; y++) {
-		unsigned char* row = raw + (size_t)y * (1 + (size_t)w * 4);
-		row[0] = 0; // filter: none
-		memcpy(row + 1, (const unsigned char*)rgba->pixels + y * rgba->pitch, (size_t)w * 4);
-	}
-	uLongf zlen = compressBound(raw_len);
-	unsigned char* z = malloc(zlen);
-	if (!z || compress2(z, &zlen, raw, raw_len, 6) != Z_OK) {
-		free(raw);
-		free(z);
-		return -1;
-	}
-	FILE* f = fopen(path, "wb");
-	if (!f) {
-		free(raw);
-		free(z);
-		return -1;
-	}
-	static const unsigned char sig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-	fwrite(sig, 1, 8, f);
-	unsigned char ihdr[13] = {(unsigned char)(w >> 24), (unsigned char)(w >> 16), (unsigned char)(w >> 8), (unsigned char)w,
-							  (unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), (unsigned char)h,
-							  8, 6, 0, 0, 0};
-	png_chunk(f, "IHDR", ihdr, 13);
-	png_chunk(f, "IDAT", z, zlen);
-	png_chunk(f, "IEND", NULL, 0);
-	fclose(f);
-	free(raw);
-	free(z);
-	return 0;
-}
 
 static int tint_osd(const char* src_dir, const char* dst_dir) {
 	load_accent();
@@ -742,7 +680,7 @@ static int tint_osd(const char* src_dir, const char* dst_dir) {
 				}
 			}
 		}
-		if (png_write(out, img) != 0)
+		if (!PngWrite_saveRGBA8(out, (const uint8_t*)img->pixels, img->w, img->h, img->pitch, Z_DEFAULT_COMPRESSION))
 			failures++;
 		SDL_FreeSurface(img);
 	}
@@ -760,11 +698,10 @@ int main(int argc, char** argv) {
 	w.cmd_fd = -1;
 	load_geometry();
 	mkdir(MUSIC_DIR, 0700);
-	signal(SIGINT, on_signal);
-	signal(SIGTERM, on_signal);
+	sig_install_term(on_signal, 0);
 
-	int lock_fd = open(LOCK_PATH, O_RDWR | O_CREAT, 0600);
-	if (lock_fd < 0 || flock(lock_fd, LOCK_EX | LOCK_NB) != 0)
+	int lock_fd = pidfile_lock(LOCK_PATH, 0600);
+	if (lock_fd < 0)
 		return 0; // another instance owns the widget
 	unlink(READY_PATH);
 

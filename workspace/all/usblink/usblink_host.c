@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "usblink_host.h"
+#include "../common/file_util.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -22,25 +23,15 @@
 static int read_attr(const char* dir, const char* name, char* buf, int size) {
 	char path[512];
 	snprintf(path, sizeof(path), "%s/%s", dir, name);
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-	int r = (int)read(fd, buf, (size_t)size - 1);
-	close(fd);
-	if (r <= 0)
-		return -1;
-	buf[r] = 0;
-	return r;
+	ssize_t r = sysfs_read_str(path, buf, (size_t)size);
+	return r > 0 ? (int)r : -1;
 }
 
 static long read_num(const char* dir, const char* name, int base) {
-	char b[32];
-	if (read_attr(dir, name, b, sizeof(b)) < 0)
-		return -1;
-	char* end;
-	errno = 0;
-	long v = strtol(b, &end, base);
-	return (end == b || errno) ? -1 : v;
+	char path[512];
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	long v = -1;
+	return sysfs_read_long(path, base, &v) ? v : -1;
 }
 
 // Endpoint addresses come from the interface's ep_XX subdirectory names

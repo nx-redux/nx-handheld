@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "../common/tz_country.h"
 
 #define RADIO_MAX_STATIONS 32
 #define RADIO_MAX_URL 512
@@ -18,10 +19,7 @@ typedef struct {
 } RadioStation;
 
 // Curated country for station browser
-typedef struct {
-	char name[64];
-	char code[8];
-} CuratedCountry;
+typedef TZCountry CuratedCountry;
 
 // Curated station entry
 typedef struct {

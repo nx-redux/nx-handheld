@@ -14,6 +14,7 @@
 #include "content.h"
 #include "gamelist.h"
 #include "launcher.h"
+#include "proc_spawn.h"
 #include "autoart.h"
 #include "list_window.h"
 #include "path_stack.h"
@@ -58,22 +59,8 @@ static bool buildQuotedCommand(char* out, size_t size, const char* a, const char
 // as "disconnected" for the rest of the session). execvp resolves a bare
 // program name (eg. "gametimectl.elf") via PATH.
 static void runCommandAsync(const char* path, char* const argv[]) {
-	pid_t pid = fork();
-	if (pid < 0)
-		return;
-	if (pid == 0) {
-		// intermediate child
-		pid_t gc = fork();
-		if (gc == 0) {
-			// grandchild: exec the real command
-			execvp(path, argv);
-			_exit(127); // exec failed
-		}
-		_exit(0); // intermediate exits now → grandchild reparents to init
-	}
-	// parent (nextui): reap the intermediate, which exits immediately. Waiting
-	// on this specific pid can never steal a popen()/system() child.
-	waitpid(pid, NULL, 0);
+	(void)path;
+	spawn_async_vp(argv);
 }
 
 void openArtFetch(const char* rom, const char* out, const char* tag, const char* status) {

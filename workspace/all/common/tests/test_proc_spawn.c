@@ -67,6 +67,22 @@ int main(void) {
 	assert(spawn_quiet_wait(leader, true));
 	assert(!spawn_quiet_wait(leader, false));
 
+	// PATH-resolving variants (spawn_quiet_vp_wait / spawn_vp_status)
+	char* vp_ok[] = {"sh", "-c", "exit 0", NULL};
+	char* vp_fail[] = {"sh", "-c", "exit 7", NULL};
+	assert(spawn_quiet_vp_wait(vp_ok, false));
+	assert(!spawn_quiet_vp_wait(vp_fail, false));
+	assert(spawn_vp_status(vp_fail, -1, -1, true) == 7);
+
+	// proc_run_deadline: stdout capture + timeout SIGKILL
+	char cap[64];
+	char* echo_cmd[] = {"sh", "-c", "printf 'hello-deadline'", NULL};
+	assert(proc_run_deadline(echo_cmd, cap, sizeof(cap), 5) == 0);
+	assert(strcmp(cap, "hello-deadline") == 0);
+
+	char* slow_cmd[] = {"sh", "-c", "sleep 5", NULL};
+	assert(proc_run_deadline(slow_cmd, cap, sizeof(cap), 1) == -1);
+
 	printf("test_proc_spawn: OK\n");
 	return 0;
 }

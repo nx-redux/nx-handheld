@@ -38,6 +38,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -398,7 +399,15 @@ int GBALink_startHost(const char* hotspot_ip, const char* link_mode, const char*
 
 	// Start listen thread
 	gl.running = true;
-	pthread_create(&gl.listen_thread, NULL, listen_thread_func, NULL);
+	if (pthread_create(&gl.listen_thread, NULL, listen_thread_func, NULL) != 0) {
+		gl.running = false;
+		gl.listen_thread = 0;
+		close(gl.listen_fd);
+		gl.listen_fd = -1;
+		if (hotspot_ip)
+			gl.using_hotspot = false;
+		return -1;
+	}
 
 	gl.mode = GBALINK_HOST;
 	gl.state = GBALINK_STATE_WAITING;
@@ -498,6 +507,7 @@ static void* listen_thread_func(void* arg) {
 
 				int fd = accept(gl.listen_fd, (struct sockaddr*)&client_addr, &len);
 				if (fd >= 0) {
+					fcntl(fd, F_SETFD, FD_CLOEXEC);
 					char client_ip[16];
 					inet_ntop(AF_INET, &client_addr.sin_addr, client_ip, sizeof(client_ip));
 					LOG_info("GBALink: HOST accept() got connection from %s\n", client_ip);
@@ -610,6 +620,7 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 		LOG_info("GBALink: CLIENT socket() failed errno=%d\n", errno);
 		return -1;
 	}
+	fcntl(gl.tcp_fd, F_SETFD, FD_CLOEXEC);
 
 	struct sockaddr_in addr = {0};
 	addr.sin_family = AF_INET;

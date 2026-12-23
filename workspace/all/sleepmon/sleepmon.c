@@ -23,6 +23,8 @@
 #include <sys/wait.h>
 
 #include <msettings.h>
+#include "proc_spawn.h"
+#include "proc_util.h"
 
 #define KEY_POWER 116
 #define POWEROFF_HOLD_MS 1000
@@ -125,7 +127,7 @@ static void scan_input_devices(void) {
 }
 
 static void do_suspend(void) {
-	(void)system("musicplayerctl.elf sleep >/dev/null 2>&1");
+	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "sleep", NULL}, false);
 	// Turn off backlight
 	SetRawBrightness(0);
 
@@ -133,28 +135,28 @@ static void do_suspend(void) {
 	SetRawVolume(0);
 
 	// The platform's suspend script, by its full path only when PATH doesn't have
-	// it (the shell's 127): it retries a failed sleep itself, so running it again
+	// it (127): it retries a failed sleep itself, so running it again
 	// would double the wait and stop Wi-Fi while the first run brings it back up.
-	int status = system("suspend");
-	if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
-		system("/mnt/SDCARD/.system/bin/suspend");
+	int rc = spawn_vp_status((char*[]){"suspend", NULL}, -1, -1, false);
+	if (rc == 127)
+		(void)spawn_vp_status((char*[]){"/mnt/SDCARD/.system/bin/suspend", NULL}, -1, -1, false);
 
 	// Restore backlight and volume on wake
-	(void)system("musicplayerctl.elf wake >/dev/null 2>&1");
+	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "wake", NULL}, false);
 	SetBrightness(GetBrightness());
 	SetVolume(GetVolume());
 }
 
 static void do_poweroff(void) {
-	(void)system("musicplayerctl.elf shutdown >/dev/null 2>&1");
+	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "shutdown", NULL}, false);
 	// Signal the main loop to poweroff
 	FILE* f = fopen("/tmp/poweroff", "w");
 	if (f)
 		fclose(f);
 	sync();
 	// Kill the foreground app so the MinUI loop picks up /tmp/poweroff
-	system("killall -TERM minarch.elf 2>/dev/null");
-	system("killall -TERM nextui.elf 2>/dev/null");
+	(void)proc_signal_all("minarch.elf", SIGTERM);
+	(void)proc_signal_all("nextui.elf", SIGTERM);
 	// Ports and NDS run without minarch/nextui, so nothing above reaches the
 	// game. A TERM during the wait means a launcher is already shutting down
 	// and will run poweroff_next itself; a second instance would SIGKILL it.
@@ -163,7 +165,7 @@ static void do_poweroff(void) {
 		return;
 	// poweroff_next TERMs the game, then syncs and unmounts the SD card.
 	execlp("poweroff_next", "poweroff_next", (char*)NULL);
-	system("poweroff");
+	execlp("poweroff", "poweroff", (char*)NULL);
 }
 
 int main(int argc, char* argv[]) {

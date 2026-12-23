@@ -346,12 +346,7 @@ int scaleFanSpeed(int value) {
 void SetRawBrightness(int val) { // 0 - 255 - stock clamps to 10-220
 	printf("SetRawBrightness(%i)\n", val);
 	fflush(stdout);
-
-	FILE* fd = fopen("/sys/class/backlight/backlight0/brightness", "w");
-	if (fd) {
-		fprintf(fd, "%i", val);
-		fclose(fd);
-	}
+	sysfs_write_int("/sys/class/backlight/backlight0/brightness", val);
 }
 
 #define FAN_SPEED_CONTROL "/mnt/SDCARD/.system/bin/fancontrol"

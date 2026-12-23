@@ -1,6 +1,13 @@
 #ifndef MSETTINGS_SHM_H
 #define MSETTINGS_SHM_H
 
+#include <fcntl.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
 // Bare mirror of libmsettings' private Settings struct, for tools that read
 // the shared-memory block or the persisted msettings.bin WITHOUT linking
 // libmsettings (osdctl: cheap gets from OSD update scripts; poweroff_next:
@@ -56,5 +63,66 @@ typedef struct {
 #endif
 
 #define MSETTINGS_SHM_KEY "/SharedSettings"
+
+static inline SettingsShm* msettings_shm_open_rw(void) {
+	int fd = shm_open(MSETTINGS_SHM_KEY, O_RDWR, 0644);
+	if (fd == -1)
+		return NULL;
+	SettingsShm* s = (SettingsShm*)mmap(NULL, sizeof(SettingsShm), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	close(fd);
+	if (s == MAP_FAILED)
+		return NULL;
+	return s;
+}
+
+static inline void msettings_shm_close(SettingsShm* s) {
+	if (s)
+		munmap(s, sizeof(SettingsShm));
+}
+
+static inline int msettings_shm_effective_volume(const SettingsShm* s, int fn_no_change) {
+	if (!s)
+		return 0;
+	if (s->fn_mode && s->fn_volume != fn_no_change)
+		return s->fn_volume;
+	if (s->jack || s->audiosink != 0)
+		return s->headphones;
+	return s->speaker;
+}
+
+// Stored softvol values encode 0..20 as 1..21 so legacy zero-filled structs
+// default to `fallback` (20).
+static inline int msettings_shm_decode_softvol(int encoded, int fallback) {
+	int v = encoded > 0 ? encoded - 1 : fallback;
+	if (v < 0)
+		v = 0;
+	if (v > 20)
+		v = 20;
+	return v;
+}
+
+// Persist `s` to <userdata_dir>/msettings.bin, skipping the write+fsync when
+// the existing file already holds identical bytes.
+static inline bool msettings_shm_save(const SettingsShm* s, const char* userdata_dir) {
+	if (!s || !userdata_dir || !userdata_dir[0])
+		return false;
+	char path[256];
+	int n = snprintf(path, sizeof(path), "%s/msettings.bin", userdata_dir);
+	if (n < 0 || (size_t)n >= sizeof(path))
+		return false;
+	int fd = open(path, O_CREAT | O_RDWR, 0644);
+	if (fd < 0)
+		return false;
+	SettingsShm existing;
+	ssize_t got = pread(fd, &existing, sizeof(existing), 0);
+	if (got == (ssize_t)sizeof(existing) && memcmp(&existing, s, sizeof(existing)) == 0) {
+		close(fd);
+		return true;
+	}
+	bool ok = pwrite(fd, s, sizeof(SettingsShm), 0) == (ssize_t)sizeof(SettingsShm) && fsync(fd) == 0;
+	if (close(fd) != 0)
+		ok = false;
+	return ok;
+}
 
 #endif

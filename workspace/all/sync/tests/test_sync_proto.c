@@ -116,6 +116,8 @@ static void test_console_display(void) {
 	assert(sync_console_display("Game Boy Advance (GBA)", d, sizeof(d)) && !strcmp(d, "Game Boy Advance"));
 	assert(sync_console_display("Pokémon mini (PKM)", d, sizeof(d)) && !strcmp(d, "Pokémon mini"));
 	assert(sync_console_display("Sega CD (GPGX)", d, sizeof(d)) && !strcmp(d, "Sega CD"));
+	assert(sync_console_display("01) Sega CD (GPGX)", d, sizeof(d)) && !strcmp(d, "Sega CD"));
+	assert(sync_console_display("02) Sega CD (SEGACD)", d, sizeof(d)) && !strcmp(d, "Sega CD"));
 	assert(sync_console_display("Name(TAG) ", d, sizeof(d)) && !strcmp(d, "Name"));
 	const char* bad[] = {"Game Boy Advance", ".media", "(GBA)", "Name ()", "Name (A(B))", "Name (GBA) x", NULL};
 	for (int i = 0; bad[i]; i++)
@@ -126,6 +128,7 @@ static void test_console_display(void) {
 static void test_siblings(void) {
 	assert(sync_is_sibling("Game Boy Advance (GBA)", "Game Boy Advance (MGBA)"));
 	assert(sync_is_sibling("Sega CD (GPGX)", "Sega CD (SEGACD)"));
+	assert(sync_is_sibling("01) Sega CD (GPGX)", "02) Sega CD (SEGACD)"));
 	assert(!sync_is_sibling("Sega CD (GPGX)", "Sega Genesis (GPGX)"));			  // same tag, other console
 	assert(!sync_is_sibling("Game Boy Advance (GBA)", "Game Boy Advance (GBA)")); // itself
 	assert(!sync_is_sibling("Game Boy (GB)", "Game Boy Advance (GBA)"));

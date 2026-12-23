@@ -1,4 +1,5 @@
 #include "cheatdb_data.h"
+#include "archive_util.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,27 +127,14 @@ void Cheatdb_writeDbVersion(const CheatdbPaths* p, const char* lastmod) {
 // Extract a folder's *.cht FLAT into destdir via 7zzs (or unzip fallback).
 int Cheatdb_extractFolder(const CheatdbPaths* p, const char* folder, const char* destdir) {
 	mkdir(destdir, 0755);
-	char cmd[2048];
-	bool sevenzip = strstr(p->unzip, "7zzs") != NULL;
-	if (sevenzip)
-		snprintf(cmd, sizeof(cmd), "'%s' e -y -o'%s' '%s' '%s/*.cht' >/dev/null 2>&1", p->unzip, destdir, p->zip, folder);
-	else
-		snprintf(cmd, sizeof(cmd), "'%s' -j -o -q '%s' '%s/*.cht' -d '%s' >/dev/null 2>&1", p->unzip, p->zip, folder, destdir);
-	int status = system(cmd);
-	int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-	// 1 is a warning in both tools. A folder the archive doesn't have is no failure: 0 from 7zzs, 11 from unzip.
-	return code == 0 || code == 1 || (!sevenzip && code == 11) ? 0 : -1;
+	char glob[512];
+	snprintf(glob, sizeof(glob), "%s/*.cht", folder);
+	return Archive_extractFlat(p->unzip, p->zip, destdir, glob, false) ? 0 : -1;
 }
 
 bool Cheatdb_listArchive(const CheatdbPaths* p) {
 	mkdir(p->tmpdir, 0755);
-	char cmd[2048];
-	if (strstr(p->unzip, "7zzs"))
-		snprintf(cmd, sizeof(cmd), "'%s' l -ba -slt '%s' 2>/dev/null | sed -n 's/^Path = //p' >'%s'", p->unzip, p->zip, p->list);
-	else
-		snprintf(cmd, sizeof(cmd), "'%s' -Z1 '%s' >'%s' 2>/dev/null", p->unzip, p->zip, p->list);
-	struct stat st;
-	return system(cmd) == 0 && stat(p->list, &st) == 0 && st.st_size > 0;
+	return Archive_writePathList(p->unzip, p->zip, p->list);
 }
 
 // Append the folder's *.cht basenames from the ARCHIVE INDEX to the manifest.

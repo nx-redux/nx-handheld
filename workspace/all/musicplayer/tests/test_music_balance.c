@@ -2,7 +2,7 @@
 // Build & run (from workspace/all/musicplayer):
 //   cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -I. music_balance.c tests/test_music_balance.c -o /tmp/test_music_balance && /tmp/test_music_balance
 #include "../music_balance.h"
-#include "../music_service_protocol.h"
+#include "music_service_protocol.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>

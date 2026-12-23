@@ -23,6 +23,8 @@
 #include "ui_list_layout.h"
 #include "ui_listview.h"
 #include "utils.h"
+#include "file_ops.h"
+#include "map_alias.h"
 
 #include "scraper_api.h"
 #include "scraper_creds.h"
@@ -202,7 +204,9 @@ static void scanSystems(void) {
 	while ((entry = readdir(dir)) != NULL && system_count < MAX_SYSTEMS) {
 		if (entry->d_name[0] == '.')
 			continue;
-		if (entry->d_type != DT_DIR)
+		char sys_path[512];
+		snprintf(sys_path, sizeof(sys_path), "%s/%s", ROMS_PATH, entry->d_name);
+		if (!Scan_isDirEntry(sys_path, entry))
 			continue;
 
 		char tag[64];
@@ -219,7 +223,7 @@ static void scanSystems(void) {
 		SystemEntry* sys = &systems[system_count];
 		Scraper_extractDisplayName(entry->d_name, sys->name, sizeof(sys->name));
 		snprintf(sys->tag, sizeof(sys->tag), "%s", tag);
-		snprintf(sys->path, sizeof(sys->path), "%s/%s", ROMS_PATH, entry->d_name);
+		snprintf(sys->path, sizeof(sys->path), "%s", sys_path);
 		sys->system_id = sid;
 		sys->supported = (sid >= 0) || has_lr || ScraperSources_hasSgdbKey();
 		GameCounts counts = countGames(sys->path);
@@ -269,6 +273,22 @@ static void mapCacheFree(void) {
 	map_cache_dir[0] = '\0';
 }
 
+static bool mapCacheVisit(const char* key, const char* val, void* ud) {
+	int* cap = (int*)ud;
+	if (map_cache_count == *cap) {
+		int ncap = *cap ? *cap * 2 : 64;
+		MapAlias* grown = realloc(map_cache, (size_t)ncap * sizeof(*grown));
+		if (!grown)
+			return false;
+		map_cache = grown;
+		*cap = ncap;
+	}
+	map_cache[map_cache_count].key = strdup(key);
+	map_cache[map_cache_count].val = strdup(val);
+	map_cache_count++;
+	return true;
+}
+
 // Load <dir>/map.txt into the cache (no-op if <dir> is already cached, even
 // when it had no map.txt — the empty result is cached too).
 static void mapCacheLoad(const char* dir) {
@@ -279,35 +299,8 @@ static void mapCacheLoad(const char* dir) {
 
 	char path[600];
 	snprintf(path, sizeof(path), "%s/map.txt", dir);
-	FILE* f = fopen(path, "r");
-	if (!f)
-		return;
-
 	int cap = 0;
-	char line[MAX_PATH];
-	while (fgets(line, sizeof(line), f)) {
-		char* nl = strpbrk(line, "\r\n");
-		if (nl)
-			*nl = '\0';
-		char* tab = strchr(line, '\t');
-		if (!tab)
-			continue;
-		*tab = '\0';
-		if (line[0] == '\0')
-			continue;
-		if (map_cache_count == cap) {
-			int ncap = cap ? cap * 2 : 64;
-			MapAlias* grown = realloc(map_cache, ncap * sizeof(*grown));
-			if (!grown)
-				break;
-			map_cache = grown;
-			cap = ncap;
-		}
-		map_cache[map_cache_count].key = strdup(line);
-		map_cache[map_cache_count].val = strdup(tab + 1);
-		map_cache_count++;
-	}
-	fclose(f);
+	MapAlias_readFile(path, mapCacheVisit, &cap);
 }
 
 static const char* mapAliasFor(const char* dir, const char* key) {
@@ -1715,9 +1708,7 @@ int main(int argc, char* argv[]) {
 	free(roms);
 
 	// Remove temp directory
-	char rm_cmd[96];
-	snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf %s", TMP_DIR);
-	system(rm_cmd);
+	FileOps_removeTree(TMP_DIR);
 
 	QuitSettings();
 	PWR_quit();

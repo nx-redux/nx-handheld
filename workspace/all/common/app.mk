@@ -21,9 +21,11 @@ include ../../$(PLATFORM)/platform/Makefile.env
 
 USE_UI ?= 1
 USE_MSETTINGS ?= $(USE_UI)
+USE_IMAGE_LOAD ?= 0
 
 COMMON_PATH ?= ../common
 PLATFORM_PATH ?= ../../$(PLATFORM)
+LRC_DIR ?= ../minarch/libretro-common
 
 CC = $(CROSS_COMPILE)gcc
 PRODUCT ?= build/$(PLATFORM)/$(TARGET).elf
@@ -38,6 +40,11 @@ ifeq ($(USE_MSETTINGS),1)
 CFLAGS += -I../../$(PLATFORM)/libmsettings
 LDFLAGS += -L../../$(PLATFORM)/libmsettings -lmsettings
 APP_PREREQS += $(PREFIX_LOCAL)/include/msettings.h
+endif
+
+ifeq ($(USE_IMAGE_LOAD),1)
+CFLAGS += -I$(LRC_DIR)/include
+APP_PREREQS += $(LRC_DIR)
 endif
 
 CFLAGS += $(OPT) -I. -I../common/ -I../../$(PLATFORM)/platform/ $(INCDIR) -DPLATFORM=\"$(PLATFORM)\" -std=gnu99 $(EXTRA_CFLAGS)
@@ -55,4 +62,9 @@ clean:
 ifeq ($(USE_MSETTINGS),1)
 $(PREFIX_LOCAL)/include/msettings.h:
 	$(MAKE) -C ../../$(PLATFORM)/libmsettings
+endif
+
+ifeq ($(USE_IMAGE_LOAD),1)
+$(LRC_DIR):
+	$(MAKE) -C ../minarch libretro-common
 endif

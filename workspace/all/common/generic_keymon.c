@@ -89,27 +89,19 @@ static void toggle_osd(void) {
 	}
 }
 
-static int getInt(char* path) {
-	int i = 0;
-	FILE* file = fopen(path, "r");
-	if (file != NULL) {
-		fscanf(file, "%i", &i);
-		fclose(file);
-	}
-	return i;
-}
+#include "file_util.h"
 
 static pthread_t fn_pt;
 static void* watchFnSwitch(void* arg) {
 	int fn_on, fn_was_on;
 
-	fn_on = fn_was_on = getInt(FN_SWITCH_GPIO_PATH);
+	fn_on = fn_was_on = sysfs_read_int_or(FN_SWITCH_GPIO_PATH, 0);
 	SetFnMode(fn_on);
 
 	while (!quit) {
 		usleep(1000000);
 
-		fn_on = getInt(FN_SWITCH_GPIO_PATH);
+		fn_on = sysfs_read_int_or(FN_SWITCH_GPIO_PATH, 0);
 		if (fn_on >= 0 && fn_was_on != fn_on) {
 			fn_was_on = fn_on;
 			SetFnMode(fn_on);

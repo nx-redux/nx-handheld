@@ -23,6 +23,8 @@
 #include "../common/drm_scanout.h"
 #include "../common/capture_defs.h"
 #include "../common/file_util.h"
+#include "../common/pidfile.h"
+#include "../common/sig_util.h"
 #include "../common/proc_spawn.h"
 #include "../common/shot_link.h"
 
@@ -54,11 +56,7 @@ static void on_term(int sig) {
 }
 
 static void cleanup(void) {
-	remove(PID_FILE);
-	if (pid_fd >= 0) {
-		close(pid_fd);
-		pid_fd = -1;
-	}
+	pidfile_release(&pid_fd, PID_FILE);
 	for (int i = 0; i < INPUT_COUNT; i++) {
 		if (inputs[i] >= 0)
 			close(inputs[i]);
@@ -89,10 +87,7 @@ static void wait_for_input(int timeout_ms) {
 		fds[i] = (struct pollfd){.fd = inputs[i], .events = POLLIN};
 	struct timespec ts = {timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
 	sigset_t stop, before;
-	sigemptyset(&stop);
-	sigaddset(&stop, SIGTERM);
-	sigaddset(&stop, SIGINT);
-	sigaddset(&stop, SIGHUP);
+	sig_term_set(&stop);
 	sigprocmask(SIG_BLOCK, &stop, &before);
 	int ready = quit ? 0 : ppoll(fds, INPUT_COUNT, timeout_ms < 0 ? NULL : &ts, &before);
 	sigprocmask(SIG_SETMASK, &before, NULL);
@@ -506,30 +501,16 @@ int main(int argc, char* argv[]) {
 		return strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 ? 0 : 2;
 	}
 
-	struct sigaction sa = {0};
-	sa.sa_handler = on_term;
-	sigaction(SIGTERM, &sa, NULL);
-	sigaction(SIGINT, &sa, NULL);
 	// The OSD toggle launches us with a plain `&`; a controlling-terminal HUP
 	// (e.g. an adb shell exiting) must run cleanup, not kill us mid-flight
 	// leaving a stale PID file that keeps every app mirroring forever.
 	// Respect an inherited SIG_IGN (nohup) instead of overriding it.
-	struct sigaction old_hup;
-	sigaction(SIGHUP, NULL, &old_hup);
-	if (old_hup.sa_handler != SIG_IGN)
-		sigaction(SIGHUP, &sa, NULL);
+	sig_install_term(on_term, SIG_TERM_RESPECT_NOHUP);
 
 	// Single-instance lock + PID file
-	pid_fd = open(PID_FILE, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-	if (pid_fd >= 0) {
-		if (flock(pid_fd, LOCK_EX | LOCK_NB) < 0) {
-			close(pid_fd);
-			pid_fd = -1;
-			return 0; // another screenshot daemon is already running
-		}
-		if (ftruncate(pid_fd, 0) == 0)
-			dprintf(pid_fd, "%d", (int)getpid());
-	}
+	pid_fd = pidfile_acquire(PID_FILE, 0644);
+	if (pid_fd < 0 && errno == EWOULDBLOCK)
+		return 0; // another screenshot daemon is already running
 
 	// Open input devices
 	char path[32];

@@ -11,7 +11,7 @@ $(error missing CROSS_COMPILE for this toolchain)
 endif
 
 TARGET = sleepmon
-SOURCE = $(TARGET).c
+SOURCE = $(TARGET).c ../common/proc_spawn.c
 PRODUCT = build/$(PLATFORM)/$(TARGET).elf
 
 CC = $(CROSS_COMPILE)gcc

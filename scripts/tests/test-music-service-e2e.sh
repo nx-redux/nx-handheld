@@ -55,8 +55,8 @@ vals=$(make -s PLATFORM=$NX_PLATFORM --eval='print-%: ; @echo $($*)' print-CC pr
 CC=$(printf '%s\n' "$vals" | sed -n 1p)
 CFLAGS=$(printf '%s\n' "$vals" | sed -n 2p)
 LDFLAGS=$(printf '%s\n' "$vals" | sed -n 3p)
-$CC tests/test_music_service.c music_service_client.c -o build/$NX_PLATFORM/test_music_service.elf $CFLAGS $LDFLAGS
-$CC tests/test_music_client.c music_client.c music_service_client.c -o build/$NX_PLATFORM/test_music_client.elf $CFLAGS -lpthread
+$CC tests/test_music_service.c ../common/music_service_client.c ../common/ipc_unix.c -o build/$NX_PLATFORM/test_music_service.elf $CFLAGS $LDFLAGS
+$CC tests/test_music_client.c music_client.c ../common/music_service_client.c ../common/ipc_unix.c -o build/$NX_PLATFORM/test_music_client.elf $CFLAGS -lpthread
 DOCKER
 [ $? -eq 0 ] || die "container build failed"
 

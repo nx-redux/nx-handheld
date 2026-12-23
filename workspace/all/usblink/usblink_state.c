@@ -1,4 +1,6 @@
 #include "usblink_state.h"
+#include "../common/file_util.h"
+#include "../common/settings_kv.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,24 +30,13 @@ void usblink_state_from_link(const UsbLink* l, const char* error, UsbLinkState* 
 // Written to a temp file and renamed, so a reader (the wizard polls this every
 // frame) never sees half a file.
 int usblink_state_write(const char* path, const UsbLinkState* s) {
-	char tmp[256];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-	FILE* f = fopen(tmp, "w");
+	char tmp[PATH_MAX + 8];
+	FILE* f = file_atomic_open(path, tmp, sizeof(tmp));
 	if (!f)
 		return -1;
-	fprintf(f, "USBLINK_LINK=%s\nUSBLINK_SIDE=%s\nUSBLINK_LOCAL_IP=%s\nUSBLINK_PEER_IP=%s\nUSBLINK_ERROR=%s\n",
-			s->link, s->side, s->local_ip, s->peer_ip, s->error);
-	if (fclose(f) != 0)
-		return -1;
-	return rename(tmp, path) == 0 ? 0 : -1;
-}
-
-static void take(const char* line, const char* key, char* dst, size_t size) {
-	size_t k = strlen(key);
-	if (strncmp(line, key, k) || line[k] != '=')
-		return;
-	snprintf(dst, size, "%s", line + k + 1);
-	dst[strcspn(dst, "\r\n")] = '\0';
+	bool ok = fprintf(f, "USBLINK_LINK=%s\nUSBLINK_SIDE=%s\nUSBLINK_LOCAL_IP=%s\nUSBLINK_PEER_IP=%s\nUSBLINK_ERROR=%s\n",
+					  s->link, s->side, s->local_ip, s->peer_ip, s->error) >= 0;
+	return file_atomic_finish(f, tmp, path, ok) ? 0 : -1;
 }
 
 int usblink_state_read(const char* path, UsbLinkState* s) {
@@ -55,11 +46,19 @@ int usblink_state_read(const char* path, UsbLinkState* s) {
 		return -1;
 	char line[128];
 	while (fgets(line, sizeof(line), f)) {
-		take(line, "USBLINK_LINK", s->link, sizeof(s->link));
-		take(line, "USBLINK_SIDE", s->side, sizeof(s->side));
-		take(line, "USBLINK_LOCAL_IP", s->local_ip, sizeof(s->local_ip));
-		take(line, "USBLINK_PEER_IP", s->peer_ip, sizeof(s->peer_ip));
-		take(line, "USBLINK_ERROR", s->error, sizeof(s->error));
+		const char *key, *val;
+		if (!settings_kv_split(line, &key, &val))
+			continue;
+		if (strcmp(key, "USBLINK_LINK") == 0)
+			snprintf(s->link, sizeof(s->link), "%s", val);
+		else if (strcmp(key, "USBLINK_SIDE") == 0)
+			snprintf(s->side, sizeof(s->side), "%s", val);
+		else if (strcmp(key, "USBLINK_LOCAL_IP") == 0)
+			snprintf(s->local_ip, sizeof(s->local_ip), "%s", val);
+		else if (strcmp(key, "USBLINK_PEER_IP") == 0)
+			snprintf(s->peer_ip, sizeof(s->peer_ip), "%s", val);
+		else if (strcmp(key, "USBLINK_ERROR") == 0)
+			snprintf(s->error, sizeof(s->error), "%s", val);
 	}
 	fclose(f);
 	return s->link[0] ? 0 : -1;

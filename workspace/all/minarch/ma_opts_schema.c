@@ -3,6 +3,7 @@
 // also compiled host-side by workspace/all/emu-options/tests/test_opts_schema.c
 // and must link against nothing but cJSON.
 #include "ma_opts_schema.h"
+#include "file_util.h"
 
 #include "cjson/cJSON.h"
 
@@ -316,52 +317,10 @@ int OptsSchema_writeFile(const char* path, const char* json) {
 	if (!path || !json)
 		return -1;
 
-	size_t json_len = strlen(json);
-
-	// unchanged content: leave the file untouched (preserves mtime, avoids
-	// pointless flash writes on every launch)
-	FILE* file = fopen(path, "rb");
-	if (file) {
-		int same = 0;
-		if (fseek(file, 0, SEEK_END) == 0) {
-			long len = ftell(file);
-			if (len == (long)json_len && fseek(file, 0, SEEK_SET) == 0) {
-				char* buf = malloc(json_len);
-				if (buf) {
-					if (fread(buf, 1, json_len, file) == json_len && memcmp(buf, json, json_len) == 0)
-						same = 1;
-					free(buf);
-				}
-			}
-		}
-		fclose(file);
-		if (same)
-			return 0;
-	}
-
-	// atomic replace: write "<path>.tmp", rename over, then flush to disk
-	size_t tmp_len = strlen(path) + 5; // ".tmp" + NUL
-	char* tmp = malloc(tmp_len);
-	if (!tmp)
+	bool changed = false;
+	if (!file_write_atomic_if_changed(path, json, strlen(json), &changed))
 		return -1;
-	snprintf(tmp, tmp_len, "%s.tmp", path);
-
-	FILE* out = fopen(tmp, "wb");
-	if (!out) {
-		free(tmp);
-		return -1;
-	}
-	int ok = fwrite(json, 1, json_len, out) == json_len;
-	if (fclose(out) != 0)
-		ok = 0;
-	if (ok && rename(tmp, path) != 0)
-		ok = 0;
-	if (!ok) {
-		remove(tmp);
-		free(tmp);
-		return -1;
-	}
-	free(tmp);
-	sync();
+	if (changed)
+		sync();
 	return 0;
 }

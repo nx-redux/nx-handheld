@@ -24,6 +24,8 @@
 #include "audiomon_parse.h"
 #include "audiomon_route.h"
 #include "settings_kv.h"
+#include "file_util.h"
+#include "proc_spawn.h"
 
 #define AUDIO_FILE USERDATA_PATH "/.asoundrc"
 #define UUID_A2DP "0000110b-0000-1000-8000-00805f9b34fb"
@@ -108,19 +110,9 @@ static int spk_mute_fd = -1;
 // 1 = codec output stage powered On, 0 = Off, -1 = read error (treated by the
 // state machine as "no change").
 static int spk_read_pm_on(void) {
-	if (spk_pm_fd < 0) {
-		spk_pm_fd = open(SPK_PM_PATH, O_RDONLY | O_CLOEXEC);
-		if (spk_pm_fd < 0)
-			return -1;
-	}
 	char buf[2048];
-	ssize_t n = pread(spk_pm_fd, buf, sizeof(buf) - 1, 0);
-	if (n <= 0) {
-		close(spk_pm_fd);
-		spk_pm_fd = -1;
+	if (sysfs_pread_cached(&spk_pm_fd, SPK_PM_PATH, buf, sizeof(buf)) <= 0)
 		return -1;
-	}
-	buf[n] = '\0';
 	char* p = strstr(buf, "PM State:");
 	if (!p)
 		return -1;
@@ -133,19 +125,9 @@ static int spk_read_pm_on(void) {
 // The amp gate is a rare-write sysfs node — keep a persistent O_RDONLY fd for polling.
 // mute=1 forces the amp off, mute=0 enables it.
 static int spk_mute_read(void) {
-	if (spk_mute_fd < 0) {
-		spk_mute_fd = open(SPK_MUTE_PATH, O_RDONLY | O_CLOEXEC);
-		if (spk_mute_fd < 0)
-			return -1;
-	}
 	char buf[32];
-	ssize_t n = pread(spk_mute_fd, buf, sizeof(buf) - 1, 0);
-	if (n <= 0) {
-		close(spk_mute_fd);
-		spk_mute_fd = -1;
+	if (sysfs_pread_cached(&spk_mute_fd, SPK_MUTE_PATH, buf, sizeof(buf)) <= 0)
 		return -1;
-	}
-	buf[n] = '\0';
 	int v = -1;
 	if (sscanf(buf, "%d", &v) != 1)
 		v = -1;
@@ -153,16 +135,13 @@ static int spk_mute_read(void) {
 }
 
 static void spk_mute_write(int mute) {
-	FILE* f = fopen(SPK_MUTE_PATH, "w");
-	if (!f) {
+	if (!sysfs_write_int(SPK_MUTE_PATH, mute ? 1 : 0)) {
 		if (!spk_mute_logged_error) {
 			audiomon_log("Speaker guard: failed to open speaker mute node");
 			spk_mute_logged_error = true;
 		}
 		return;
 	}
-	fprintf(f, "%d", mute ? 1 : 0);
-	fclose(f);
 	spk_mute_logged_error = false;
 }
 
@@ -397,6 +376,38 @@ static int clamp_game_volume(int value) {
 	return value;
 }
 
+static bool prime_game_volume(int rate) {
+	int fds[2];
+	if (pipe(fds) != 0)
+		return false;
+	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	char rate_s[16];
+	snprintf(rate_s, sizeof(rate_s), "%d", rate);
+	char* argv[] = {"aplay", "-q", "-D", "nx_game", "-f", "S16_LE", "-r", rate_s, "-c", "2", NULL};
+	pid_t pid = spawn_quiet_vp(argv, fds[0], false);
+	close(fds[0]);
+	if (pid < 0) {
+		close(fds[1]);
+		return false;
+	}
+	static const unsigned char zeros[4096] = {0};
+	size_t off = 0;
+	while (off < sizeof(zeros)) {
+		ssize_t n = write(fds[1], zeros + off, sizeof(zeros) - off);
+		if (n <= 0) {
+			if (n < 0 && errno == EINTR)
+				continue;
+			break;
+		}
+		off += (size_t)n;
+	}
+	close(fds[1]);
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+		;
+	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 // Softvol controls are created lazily by ALSA. Prime only when a route is
 // (re)configured; ordinary volume changes only update the existing control.
 static bool apply_game_volume(const char* card, bool prime) {
@@ -405,11 +416,7 @@ static bool apply_game_volume(const char* card, bool prime) {
 		applied_game_volume = -1;
 		logged_game_volume_error = -1;
 		failed_game_volume = -1; // new route: try right away
-		char prime_command[256];
-		snprintf(prime_command, sizeof(prime_command),
-				 "dd if=/dev/zero bs=4096 count=1 2>/dev/null | aplay -q -D nx_game -f S16_LE -r %d -c 2 2>/dev/null",
-				 active_rate);
-		if (system(prime_command) != 0) {
+		if (!prime_game_volume(active_rate)) {
 			if (logged_game_volume_error != volume) {
 				audiomon_log("Failed to prime Game Volume control");
 				logged_game_volume_error = volume;
@@ -418,13 +425,17 @@ static bool apply_game_volume(const char* card, bool prime) {
 		}
 	}
 
-	char command[256];
-	if (card && card[0])
-		snprintf(command, sizeof(command), "amixer -c %s cset name='Game Volume' %d%% 2>/dev/null", card,
-				 volume * 5);
-	else
-		snprintf(command, sizeof(command), "amixer cset name='Game Volume' %d%% 2>/dev/null", volume * 5);
-	if (system(command) != 0) {
+	char pct_s[16];
+	snprintf(pct_s, sizeof(pct_s), "%d%%", volume * 5);
+	bool ok;
+	if (card && card[0]) {
+		char* argv[] = {"amixer", "-c", (char*)card, "cset", "name=Game Volume", pct_s, NULL};
+		ok = spawn_quiet_vp_wait(argv, false);
+	} else {
+		char* argv[] = {"amixer", "cset", "name=Game Volume", pct_s, NULL};
+		ok = spawn_quiet_vp_wait(argv, false);
+	}
+	if (!ok) {
 		if (logged_game_volume_error != volume) {
 			audiomon_log("Failed to apply Game Volume control");
 			logged_game_volume_error = volume;
@@ -466,20 +477,7 @@ static void apply_game_volume_if_changed(void) {
 
 static bool write_audio_file_atomic(const char* content) {
 	mkdir(USERDATA_PATH, 0755);
-	char tmp_path[sizeof(AUDIO_FILE) + 16];
-	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", AUDIO_FILE);
-	FILE* f = fopen(tmp_path, "w");
-	if (!f) {
-		audiomon_log("Failed to write audio config file");
-		return false;
-	}
-	bool ok = (fputs(content, f) != EOF && fflush(f) == 0);
-	if (ok)
-		fsync(fileno(f));
-	if (fclose(f) != 0)
-		ok = false;
-	if (!ok || rename(tmp_path, AUDIO_FILE) != 0) {
-		unlink(tmp_path);
+	if (!file_write_atomic(AUDIO_FILE, content, strlen(content))) {
 		audiomon_log("Failed to commit audio config file");
 		return false;
 	}
@@ -556,10 +554,25 @@ static void route_to_bluetooth(void) {
 	publish_sink_state();
 	SetAudioSink(AUDIO_SINK_BLUETOOTH);
 
-	// Set BT A2DP mixer to max for software volume control
-	system("amixer scontrols 2>/dev/null | grep -i 'A2DP' | "
-		   "sed \"s/.*'\\([^']*\\)'.*/\\1/\" | "
-		   "while read ctrl; do amixer sset \"$ctrl\" 127 2>/dev/null; done");
+	// Set BT A2DP mixer to max for software volume control (parse control names
+	// in C rather than passing remote BT names through a shell).
+	char scontrols[4096];
+	char* list_argv[] = {"amixer", "scontrols", NULL};
+	if (proc_run_deadline(list_argv, scontrols, sizeof(scontrols), 5) == 0) {
+		char* save = NULL;
+		for (char* line = strtok_r(scontrols, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+			char* q1 = strchr(line, '\'');
+			char* q2 = q1 ? strchr(q1 + 1, '\'') : NULL;
+			if (!q1 || !q2)
+				continue;
+			*q2 = '\0';
+			char* ctrl = q1 + 1;
+			if (!strcasestr(ctrl, "A2DP"))
+				continue;
+			char* set_argv[] = {"amixer", "sset", ctrl, "127", NULL};
+			(void)spawn_quiet_vp_wait(set_argv, false);
+		}
+	}
 	audiomon_log("Set BT A2DP mixer volume to max");
 
 	// Apply user's saved volume immediately
@@ -579,15 +592,11 @@ static void route_to_usb(void) {
 
 	// Set USB DAC mixer controls to 100%
 	const char* card = current_usb_card;
-	char cmd[512];
-	snprintf(cmd, sizeof(cmd),
-			 "amixer -c %s sset PCM 100%% 2>/dev/null; "
-			 "amixer -c %s sset Master 100%% 2>/dev/null; "
-			 "amixer -c %s sset Speaker 100%% 2>/dev/null; "
-			 "amixer -c %s sset Headphone 100%% 2>/dev/null; "
-			 "amixer -c %s sset Headset 100%% 2>/dev/null",
-			 card, card, card, card, card);
-	system(cmd);
+	static const char* const usb_ctls[] = {"PCM", "Master", "Speaker", "Headphone", "Headset"};
+	for (size_t i = 0; i < sizeof(usb_ctls) / sizeof(usb_ctls[0]); i++) {
+		char* argv[] = {"amixer", "-c", (char*)card, "sset", (char*)usb_ctls[i], "100%", NULL};
+		(void)spawn_quiet_vp_wait(argv, false);
+	}
 	audiomon_log("Set USB DAC mixer volume to 100%");
 
 	// Apply user's saved volume to the new DAC immediately

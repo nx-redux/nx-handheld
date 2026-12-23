@@ -9,6 +9,7 @@
 #include "utils.h"
 #include "recents.h"
 #include "homeart.h"
+#include "png_write.h"
 #include "homeart_model.h"
 #include "carousel_picture.h" // CARPIC_OPACITY
 #include "row_model.h"
@@ -231,13 +232,8 @@ static int pendingPngCount = 0;
 
 // written whole, then renamed in: a half-written file is never loaded
 static void writePlaceholderPng(SDL_Surface* s, const char* path) {
-	char tmp[MAX_PATH + 8];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
 	mkdir_p(PLACEHOLDER_DIR);
-	if (IMG_SavePNG(s, tmp) == 0)
-		rename(tmp, path);
-	else
-		unlink(tmp);
+	(void)PngWrite_saveARGB_toRGB(path, (const uint32_t*)s->pixels, s->w, s->h, s->pitch, Z_DEFAULT_COMPRESSION);
 }
 
 // Write the oldest queued placeholder PNG; false when none is queued.

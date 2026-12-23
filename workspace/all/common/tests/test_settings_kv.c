@@ -57,6 +57,24 @@ int main(void) {
 	assert(settings_kv_hex(CFG, "color1", &hex) && hex == 0xFFFFFFFFU);
 	assert(!settings_kv_hex(CFG, "color3", &hex)); // not 0x-prefixed
 	assert(!settings_kv_hex(CFG, "color", &hex));
+
+	// settings_kv_split
+	char line1[] = "foo=bar=baz\r\n";
+	const char* k = NULL;
+	const char* v = NULL;
+	assert(settings_kv_split(line1, &k, &v) && strcmp(k, "foo") == 0 && strcmp(v, "bar=baz") == 0);
+	char line2[] = "=no_key\n";
+	assert(!settings_kv_split(line2, &k, &v));
+	char line3[] = "no_equals\n";
+	assert(!settings_kv_split(line3, &k, &v));
+
+	// settings_kv_str
+	char sval[32];
+	assert(settings_kv_str(CFG, "color1", sval, sizeof(sval)) && strcmp(sval, "0xFFFFFFFF") == 0);
+	assert(settings_kv_str(CFG, "empty", sval, sizeof(sval)) && strcmp(sval, "") == 0);
+	assert(!settings_kv_str(CFG, "absent", sval, sizeof(sval)));
+	assert(settings_kv_str(CFG, "color1", sval, 5) && strcmp(sval, "0xFF") == 0); // truncated safely
+
 	remove(CFG);
 
 	printf("test_settings_kv: OK\n");

@@ -31,28 +31,7 @@ void RadioCatalog_sanitizeCode(const char* in, char* out, int out_sz) {
 
 void RadioCatalog_sortCountriesHomeFirst(CuratedCountry* arr, int n,
 										 const char* home_code) {
-	// Insertion sort: A-Z by name (case-insensitive).
-	for (int i = 1; i < n; i++) {
-		CuratedCountry key = arr[i];
-		int j = i - 1;
-		while (j >= 0 && strcasecmp(arr[j].name, key.name) > 0) {
-			arr[j + 1] = arr[j];
-			j--;
-		}
-		arr[j + 1] = key;
-	}
-	// Pull the home country to the front, if present.
-	if (home_code && home_code[0]) {
-		for (int i = 0; i < n; i++) {
-			if (strcasecmp(arr[i].code, home_code) == 0) {
-				CuratedCountry home = arr[i];
-				for (int k = i; k > 0; k--)
-					arr[k] = arr[k - 1];
-				arr[0] = home;
-				break;
-			}
-		}
-	}
+	TZ_sortCountriesHomeFirst(arr, n, home_code);
 }
 
 int RadioCatalog_parseCountries(const char* json, CuratedCountry* out, int max,

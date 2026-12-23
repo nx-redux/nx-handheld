@@ -17,6 +17,7 @@
 
 extern uint32_t SDL_GetTicks(void);
 #include "module_common.h"
+#include "file_ops.h"
 #include "ui_toast.h"
 #include "module_player.h"
 #include "music_client.h"
@@ -302,41 +303,6 @@ static void render_delete_dialog(SDL_Surface* screen) {
 	GFX_flip(screen);
 }
 
-// Recursively delete a file or directory tree. Returns 0 on success.
-#define REMOVE_MAX_DEPTH 32
-static int remove_recursive(const char* path, int depth) {
-	if (depth > REMOVE_MAX_DEPTH) // guard against a pathological/looping tree
-		return -1;
-
-	struct stat st;
-	if (lstat(path, &st) != 0)
-		return -1;
-	if (!S_ISDIR(st.st_mode))
-		return unlink(path);
-
-	DIR* d = opendir(path);
-	if (!d)
-		return -1;
-	int rc = 0;
-	struct dirent* ent;
-	while ((ent = readdir(d)) != NULL) {
-		if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
-			continue;
-		char p[1024];
-		int n = snprintf(p, sizeof(p), "%s/%s", path, ent->d_name);
-		if (n < 0 || n >= (int)sizeof(p)) {
-			rc = -1;
-			continue;
-		}
-		if (remove_recursive(p, depth + 1) != 0)
-			rc = -1;
-	}
-	closedir(d);
-	if (rmdir(path) != 0)
-		rc = -1;
-	return rc;
-}
-
 // Rename the selected browser entry via the on-screen keyboard. Files keep
 // their original extension unless the typed name already ends with it.
 static void rename_browser_entry(FileEntry* entry) {
@@ -350,19 +316,11 @@ static void rename_browser_entry(FileEntry* entry) {
 		return;
 	}
 
-	const char* ext = entry->is_dir ? NULL : strrchr(entry->name, '.');
-	if (!ext)
-		ext = "";
-	size_t nl = strlen(newname), el = strlen(ext);
-	bool has_ext = el > 0 && nl >= el && strcasecmp(newname + nl - el, ext) == 0;
-
-	char new_path[1024];
-	snprintf(new_path, sizeof(new_path), "%s/%s%s", browser.current_path,
-			 newname, has_ext ? "" : ext);
-
-	if (access(new_path, F_OK) == 0) {
-		player_show_toast("Already exists");
-	} else if (rename(entry->path, new_path) == 0) {
+	char new_path[1024] = "";
+	bool ok = entry->is_dir
+				  ? FileOps_renameDir(entry->path, newname, new_path, sizeof(new_path))
+				  : FileOps_renameFileKeepExt(entry->path, newname, new_path, sizeof(new_path));
+	if (ok) {
 		player_show_toast(entry->is_dir ? "Folder renamed" : "File renamed");
 		load_directory(browser.current_path);
 		ListView* v = MusicBrowser_view();
@@ -372,6 +330,8 @@ static void rename_browser_entry(FileEntry* entry) {
 				break;
 			}
 		}
+	} else if (new_path[0] && access(new_path, F_OK) == 0) {
+		player_show_toast("Already exists");
 	} else {
 		player_show_toast("Rename failed");
 	}
@@ -620,9 +580,9 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 		// Handle delete confirmation dialog (module-specific)
 		if (show_delete_confirm) {
 			if (PAD_justPressed(BTN_A)) {
-				int ok = delete_target_is_dir ? remove_recursive(delete_target_path, 0)
-											  : unlink(delete_target_path);
-				if (ok == 0) {
+				bool ok = delete_target_is_dir ? FileOps_deleteTree(delete_target_path)
+											   : FileOps_deleteFile(delete_target_path);
+				if (ok) {
 					player_show_toast(delete_target_is_dir ? "Folder deleted" : "File deleted");
 					// Capture the cursor BEFORE load_directory (it resets
 					// selection to 0), then keep it near the deleted row — the

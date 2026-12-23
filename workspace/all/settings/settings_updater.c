@@ -17,6 +17,7 @@
 #include <sys/wait.h>
 
 #include "settings_updater.h"
+#include "proc_spawn.h"
 #include "settings_menu.h"
 #include "defines.h"
 #include "api.h"
@@ -126,21 +127,7 @@ static void read_current_tag(char* tag, size_t tag_size) {
 // ============================================
 
 static int run_command(char* const argv[]) {
-	pid_t pid = fork();
-	if (pid < 0)
-		return -1;
-
-	if (pid == 0) {
-		freopen("/dev/null", "w", stderr);
-		execvp(argv[0], argv);
-		_exit(127);
-	}
-
-	int status;
-	waitpid(pid, &status, 0);
-	if (WIFEXITED(status))
-		return WEXITSTATUS(status);
-	return -1;
+	return spawn_vp_status(argv, -1, -1, true);
 }
 
 // ============================================
@@ -621,9 +608,9 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	// Running out of space mid-install leaves a half-unpacked update, so
 	// refuse up front (a stale partial download is not counted against it)
 	unlink(DOWNLOAD_PATH);
-	struct statvfs vfs;
-	if (statvfs(EXTRACT_DEST, &vfs) == 0) {
-		unsigned long long free_mb = (unsigned long long)vfs.f_bavail * vfs.f_frsize / (1024 * 1024);
+	uint64_t avail = 0;
+	if (fs_avail_bytes(EXTRACT_DEST, &avail)) {
+		unsigned long long free_mb = (unsigned long long)(avail / (1024 * 1024));
 		if (free_mb < UPDATE_MIN_FREE_MB) {
 			char msg[128];
 			snprintf(msg, sizeof(msg), "Free up %llu MB on the SD card",

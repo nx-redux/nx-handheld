@@ -21,7 +21,7 @@ typedef struct {
 	FileEntry* entries;
 	int entry_count;
 	bool has_audio;				   // audio files were found under current_path (Browser_hasAudio)
-	uint32_t has_audio_checked_at; // SDL_GetTicks() of last negative scan (0 = unchecked)
+	uint32_t has_audio_checked_at; // monotonic ms of last negative scan (0 = unchecked)
 } BrowserContext;
 
 // Free browser entries

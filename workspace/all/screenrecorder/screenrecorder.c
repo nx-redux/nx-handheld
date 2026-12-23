@@ -19,6 +19,8 @@
 #include "../common/drm_scanout.h"
 #include "../common/capture_defs.h"
 #include "../common/file_util.h"
+#include "../common/pidfile.h"
+#include "../common/sig_util.h"
 #include "../common/proc_spawn.h"
 
 #define PID_FILE "/tmp/screenrecorder.pid"
@@ -200,33 +202,18 @@ int main(int argc, char* argv[]) {
 	}
 
 	// Set up signal handlers (respect an inherited SIG_IGN, e.g. nohup)
-	struct sigaction sa = {0};
-	sa.sa_handler = on_term;
-	sigaction(SIGTERM, &sa, NULL);
-	sigaction(SIGINT, &sa, NULL);
-	struct sigaction old_hup;
-	sigaction(SIGHUP, NULL, &old_hup);
-	if (old_hup.sa_handler != SIG_IGN)
-		sigaction(SIGHUP, &sa, NULL);
 	// The encoder pipe can break if ffmpeg dies; take that as a write error,
 	// not a process kill.
-	signal(SIGPIPE, SIG_IGN);
+	sig_install_term(on_term, SIG_TERM_RESPECT_NOHUP | SIG_TERM_IGNORE_PIPE);
 	struct sigaction fault = {0};
 	fault.sa_handler = on_fault;
 	sigaction(SIGBUS, &fault, NULL);
 	sigaction(SIGSEGV, &fault, NULL);
 
 	// Single-instance lock + PID file
-	pid_fd = open(PID_FILE, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-	if (pid_fd >= 0) {
-		if (flock(pid_fd, LOCK_EX | LOCK_NB) < 0) {
-			close(pid_fd);
-			pid_fd = -1;
-			return 0; // another screenrecorder is already running
-		}
-		if (ftruncate(pid_fd, 0) == 0)
-			dprintf(pid_fd, "%d", (int)getpid());
-	}
+	pid_fd = pidfile_acquire(PID_FILE, 0644);
+	if (pid_fd < 0 && errno == EWOULDBLOCK)
+		return 0; // another screenrecorder is already running
 
 	mkdir_parent_mode(output_path, 0755); // create parent dirs of the output file
 

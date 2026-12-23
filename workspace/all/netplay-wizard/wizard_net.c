@@ -414,6 +414,7 @@ static int wiz_connect(const char* ip, uint16_t port, uint32_t timeout_ms,
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0)
 		return -1;
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
 
 	addr.sin_family = AF_INET;
 	addr.sin_port = htons(port);
@@ -810,6 +811,7 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 			// just means no client this frame.
 			int peer_fd = accept(listen_fd, (struct sockaddr*)&peer, &peer_len);
 			if (peer_fd >= 0) {
+				fcntl(peer_fd, F_SETFD, FD_CLOEXEC);
 				int assigned = njoin + 2; // players 2..N by join order
 				int rc = wiz_host_handshake(a, s, peer_fd, &peer, assigned,
 											&joiners[njoin].reader, joiners[njoin].ip);

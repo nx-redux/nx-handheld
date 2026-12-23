@@ -7,5 +7,5 @@ CF="-std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I$D -I$D/../common"
 # Compile and run on separate lines: set -e ignores a failure on the left of &&.
 cc $CF "$D/tests/test_display_order.c" -o "$OUT/test_display_order"
 "$OUT/test_display_order"
-cc $CF "$D/ratools_scan.c" "$D/ratools_logic.c" "$D/tests/test_ratools_scan.c" -o "$OUT/test_ratools_scan"
+cc $CF "$D/ratools_scan.c" "$D/../common/ratools_logic.c" "$D/tests/test_ratools_scan.c" -o "$OUT/test_ratools_scan"
 "$OUT/test_ratools_scan"

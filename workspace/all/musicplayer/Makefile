@@ -99,7 +99,7 @@ all: $(OPUS_OBJS)
 	@mkdir -p build/$(PLATFORM)
 	$(CC) $(SOURCE) -o $(PRODUCT) $(UI_APP_CFLAGS) $(UI_APP_LDFLAGS)
 	$(CC) $(DAEMON_SOURCE) $(OPUS_OBJS) -o $(SERVICE_PRODUCT) $(MY_CFLAGS) $(MY_LDFLAGS)
-	$(CC) musicplayerctl.c music_service_client.c -o $(CTL_PRODUCT) $(MY_CFLAGS) -Wl,--as-needed -Wl,--gc-sections
+	$(CC) musicplayerctl.c ../common/music_service_client.c ../common/ipc_unix.c -o $(CTL_PRODUCT) $(MY_CFLAGS) -Wl,--as-needed -Wl,--gc-sections
 
 $(OPUS_OBJ_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)

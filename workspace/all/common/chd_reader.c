@@ -7,6 +7,7 @@
 #include "chd_reader.h"
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <libchdr/chd.h>
 #include <libchdr/cdrom.h>

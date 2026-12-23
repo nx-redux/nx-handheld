@@ -1,4 +1,5 @@
 #include "iv_gameart.h"
+#include "map_alias.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -23,29 +24,8 @@ void IvGameArt_setArcadeDir(const char* dir) {
 	snprintf(arcade_dir, sizeof(arcade_dir), "%s", dir ? dir : "");
 }
 
-// The alias map.txt (one "<file name>\t<display name>" line each) gives name, or
-// false. The name ends at a further tab or the line end and loses trailing blanks.
 static bool map_alias(const char* map, const char* name, char* out, size_t size) {
-	size_t name_len = strlen(name);
-	for (const char* line = map; line && *line;) {
-		const char* end = strchr(line, '\n');
-		size_t line_len = end ? (size_t)(end - line) : strlen(line);
-		if (line_len > name_len && strncmp(line, name, name_len) == 0 && line[name_len] == '\t') {
-			const char* alias = line + name_len + 1;
-			size_t len = line_len - name_len - 1;
-			const char* tab = memchr(alias, '\t', len);
-			if (tab)
-				len = (size_t)(tab - alias);
-			while (len > 0 && isspace((unsigned char)alias[len - 1]))
-				len--;
-			if (len > 0) {
-				snprintf(out, size, "%.*s", (int)(len < size ? len : size - 1), alias);
-				return true;
-			}
-		}
-		line = end ? end + 1 : NULL;
-	}
-	return false;
+	return MapAlias_lookupBuffer(map, name, out, size);
 }
 
 // The console's arcade title table (dir's folder tag, as content.c arcadeTable), or NULL.

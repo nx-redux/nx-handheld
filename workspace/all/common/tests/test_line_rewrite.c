@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../nextui/line_rewrite.h"
+#include "../map_alias.h"
 
 static int fails = 0;
 #define CHECK(cond, msg)               \

@@ -10,6 +10,9 @@
 #include "defines.h"
 #include "api.h"
 #include "cheatdb_data.h"
+#include "archive_util.h"
+#include "file_ops.h"
+#include "file_util.h"
 #include "ui_buttonhintbar.h"
 #include "ui_confirmdialog.h"
 #include "ui_downloadprogress.h"
@@ -39,18 +42,15 @@ static void render_progress(const char* status, int pct, const char* detail, int
 	GFX_flip(screen);
 }
 static bool enough_space(void) {
-	struct statvfs v;
-	if (statvfs(getenv("SDCARD_PATH") ? getenv("SDCARD_PATH") : "/mnt/SDCARD", &v) != 0)
+	uint64_t avail = 0;
+	if (!fs_avail_bytes(getenv("SDCARD_PATH") ? getenv("SDCARD_PATH") : "/mnt/SDCARD", &avail))
 		return true;
-	long free_kb = (long)((unsigned long long)v.f_bavail * v.f_frsize / 1024);
-	return free_kb >= CHEATDB_NEED_KB;
+	return (long)(avail / 1024) >= CHEATDB_NEED_KB;
 }
 
 // The download's scratch folder (the zip and its extraction) goes once the install ends, however it ends.
 static void remove_tmpdir(void) {
-	char rm[600];
-	snprintf(rm, sizeof(rm), "rm -rf '%s'", P.tmpdir);
-	system(rm);
+	FileOps_removeTree(P.tmpdir);
 }
 
 // remote_date: the zip's Last-Modified when the caller already asked for it,
@@ -61,9 +61,8 @@ static bool do_download(const char* remote_date) {
 		UI_showMessage(screen, "Not enough space (need ~256 MB free)", 3000);
 		return false;
 	}
-	char tmpcmd[600];
-	snprintf(tmpcmd, sizeof(tmpcmd), "rm -rf '%s'; mkdir -p '%s'", P.tmpdir, P.tmpdir);
-	system(tmpcmd);
+	FileOps_removeTree(P.tmpdir);
+	mkdir_p_mode(P.tmpdir, 0755);
 
 	if (!wget_job_start(&dl, CHEATDB_URL, P.zip, -1)) {
 		UI_showMessage(screen, "Download failed to start", 3000);
@@ -90,12 +89,7 @@ static bool do_download(const char* remote_date) {
 		return false;
 	}
 
-	char vcmd[700];
-	if (strstr(P.unzip, "7zzs"))
-		snprintf(vcmd, sizeof(vcmd), "'%s' t '%s' >/dev/null 2>&1", P.unzip, P.zip);
-	else
-		snprintf(vcmd, sizeof(vcmd), "'%s' -tq '%s' >/dev/null 2>&1", P.unzip, P.zip);
-	if (system(vcmd) != 0 || !Cheatdb_listArchive(&P)) {
+	if (!Archive_test(P.unzip, P.zip) || !Cheatdb_listArchive(&P)) {
 		remove_tmpdir();
 		UI_showMessage(screen, "Downloaded archive is corrupt", 3000);
 		return false;

@@ -46,7 +46,7 @@
 #include "artloader.h"
 #include "types.h"
 #include "cpu_policy.h"
-#include "../musicplayer/music_service_client.h"
+#include "music_service_client.h"
 
 // Boot-phase stamps into the same file the launch scripts write, so a slow
 // boot can be attributed (script phase vs GFX init vs content scan vs first

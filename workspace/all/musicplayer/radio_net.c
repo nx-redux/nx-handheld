@@ -129,6 +129,7 @@ int radio_net_connect(const char* host, int port, int timeout_sec) {
 		freeaddrinfo(result);
 		return -1;
 	}
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
 
 	// Non-blocking so the wait below is bounded: a blocking connect to a host
 	// that drops SYNs lasts the kernel's multi-minute retry limit

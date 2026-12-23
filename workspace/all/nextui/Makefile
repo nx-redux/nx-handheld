@@ -1,8 +1,7 @@
 TARGET = nextui
 USE_UI = 1
-# gameinfo.c: ratools data code + RA offline cache, game time DB
-# image_load.c: libretro-common's WebP decoder (the minarch checkout)
-INCDIR = -I../ratools -I../libgametimedb -I../minarch/libretro-common/include
+USE_IMAGE_LOAD = 1
+INCDIR = -I../libgametimedb
 EXTRA_LDFLAGS = -lgametimedb -lsqlite3 -lrcheevos -lpthread
 APP_PREREQS = $(PREFIX_LOCAL)/include/gametimedb.h $(PREFIX_LOCAL)/lib/librcheevos.a
 

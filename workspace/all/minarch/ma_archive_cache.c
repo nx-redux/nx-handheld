@@ -1,4 +1,6 @@
 #include "ma_archive_cache.h"
+#include "file_ops.h"
+#include "file_util.h"
 #include <dirent.h>
 #include <stdlib.h>
 #include <sys/statvfs.h>
@@ -65,31 +67,6 @@ int ArchiveCache_find(const char* dir, char** extensions, char* out, size_t size
 	return found;
 }
 
-// rm -rf for the small trees under /tmp/nextarch (no symlinks are followed)
-static void remove_tree(const char* path) {
-	struct stat st;
-	if (lstat(path, &st) != 0)
-		return;
-	if (S_ISDIR(st.st_mode)) {
-		DIR* d = opendir(path);
-		if (d) {
-			struct dirent* entry;
-			char child[1024];
-			while ((entry = readdir(d))) {
-				if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
-					continue;
-				int n = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
-				if (n > 0 && (size_t)n < sizeof(child))
-					remove_tree(child);
-			}
-			closedir(d);
-		}
-		rmdir(path);
-	} else {
-		unlink(path);
-	}
-}
-
 int ArchiveCache_evictOthers(const char* root, const char* keep) {
 	DIR* tags = opendir(root);
 	if (!tags)
@@ -123,7 +100,7 @@ int ArchiveCache_evictOthers(const char* root, const char* keep) {
 			n = snprintf(path, sizeof(path), "%s/%s", tag_dir, entry->d_name);
 			if (n < 0 || (size_t)n >= sizeof(path) || (keep && !strcmp(path, keep)))
 				continue;
-			remove_tree(path);
+			FileOps_removeTree(path);
 			removed++;
 		}
 		closedir(d);
@@ -137,10 +114,8 @@ int ArchiveCache_fits(unsigned long long available, unsigned long long needed) {
 }
 
 unsigned long long ArchiveCache_available(const char* path) {
-	struct statvfs sv;
-	if (statvfs(path, &sv) != 0)
-		return 0;
-	return (unsigned long long)sv.f_bavail * (unsigned long long)sv.f_frsize;
+	uint64_t avail = 0;
+	return fs_avail_bytes(path, &avail) ? (unsigned long long)avail : 0;
 }
 
 long long ArchiveCache_sum7zListing(FILE* listing) {

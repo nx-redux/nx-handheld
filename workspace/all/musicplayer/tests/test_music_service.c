@@ -3,7 +3,7 @@
 // musicplayerctl. It is not built by tests/run_tests.sh (it needs the ALSA PCM
 // and the launcher environment on the device).
 // Usage: test_music_service <musicplayerd.elf> <musicplayerctl.elf>
-#include "../music_service_client.h"
+#include "music_service_client.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>

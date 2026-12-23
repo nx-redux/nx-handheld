@@ -23,7 +23,9 @@ exit 0
 SHIM
 chmod +x "$BIN/wget"
 
-cc -std=gnu99 -Wall -Wextra -I"$SRC" "$SRC/cheatdb_data.c" "$SRC/tests/test_cheatdb_data.c" -o "$TMP/t"
+cc -std=gnu99 -Wall -Wextra -I"$SRC" -I"$ROOT/workspace/all/common" \
+  "$SRC/cheatdb_data.c" "$ROOT/workspace/all/common/archive_util.c" "$ROOT/workspace/all/common/proc_spawn.c" \
+  "$SRC/tests/test_cheatdb_data.c" -o "$TMP/t"
 PATH="$BIN:$PATH" SDCARD_PATH="$SD" CHEATS_PATH="$SD/Cheats" \
   SHARED_USERDATA_PATH="$SD/.userdata/shared" NX_EXTRAS_UNZIP=unzip WGET_ARGS_LOG="$TMP/wget.args" \
   CHEATDB_TEST_ZIP="$TMP/cheats.zip" "$TMP/t"

@@ -38,3 +38,10 @@ UI_COMPONENT_SRCS = \
 	$(UI_DIR)/ui_keyboard.c \
 	$(UI_DIR)/ui_contextmenu.c \
 	$(UI_DIR)/ui_toast.c
+
+COMMON_PATH ?= ../common
+UI_LRC_DIR ?= ../minarch/libretro-common
+IMAGE_LOAD_SRCS = \
+	$(COMMON_PATH)/image_load.c \
+	$(UI_LRC_DIR)/formats/webp/rwebp.c \
+	$(UI_LRC_DIR)/formats/vp8/rvp8.c

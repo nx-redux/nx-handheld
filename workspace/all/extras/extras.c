@@ -590,9 +590,9 @@ static const char* preflight(AddonEntry* e) {
 		freeaddrinfo(res);
 	}
 
-	struct statvfs vfs;
-	if (statvfs(SDCARD_PATH, &vfs) == 0) {
-		long free_mb = (long)((unsigned long long)vfs.f_bavail * vfs.f_frsize / (1024 * 1024));
+	uint64_t avail = 0;
+	if (fs_avail_bytes(SDCARD_PATH, &avail)) {
+		long free_mb = (long)(avail / (1024 * 1024));
 		if (free_mb < e->size_mb * 2)
 			return "Not enough free space on SD card";
 	}

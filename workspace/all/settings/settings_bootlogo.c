@@ -41,7 +41,9 @@ static void listImages(void) {
 	struct dirent* ent;
 	if ((dir = opendir(basepath)) != NULL) {
 		while ((ent = readdir(dir)) != NULL) {
-			if (strstr(ent->d_name, ".bmp") != NULL) {
+			if (ent->d_name[0] == '.' || !suffixMatch(".bmp", ent->d_name))
+				continue;
+			{
 				char path[MAX_PATH];
 				snprintf(path, sizeof(path), "%s%s", basepath, ent->d_name);
 				char** new_paths = realloc(image_paths, sizeof(char*) * (count + 1));

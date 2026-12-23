@@ -1,7 +1,7 @@
 // Host test for ma_game_preset.c: ID normalization, sectioned presets.cfg
 // extraction, and PSP disc/image ID detection (ISO-9660, CISO, PBP, filename).
-#include "ma_game_preset.h"
-#include "ma_config_value.h"
+#include "game_preset.h"
+#include "minarch_cfg.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -226,17 +226,17 @@ static void test_extract(void) {
 	char* s = GamePreset_extract(cfg, "ules-01376");
 	CHECK(s != NULL, "extract matches second ID case-insensitively with dash");
 	char val[256];
-	CHECK(s && Config_getValue(s, "ppsspp_frameskip", val, NULL) && strcmp(val, "1") == 0,
+	CHECK(s && MinarchCfg_getValue(s, "ppsspp_frameskip", val, sizeof(val), NULL) && strcmp(val, "1") == 0,
 		  "extracted Tekken 6 frameskip = 1");
-	CHECK(s && Config_getValue(s, "ppsspp_auto_frameskip", val, NULL) && strcmp(val, "disabled") == 0,
+	CHECK(s && MinarchCfg_getValue(s, "ppsspp_auto_frameskip", val, sizeof(val), NULL) && strcmp(val, "disabled") == 0,
 		  "extracted Tekken 6 auto_frameskip = disabled");
-	CHECK(s && !Config_getValue(s, "ppsspp_skip_gpu_readbacks", val, NULL),
+	CHECK(s && !MinarchCfg_getValue(s, "ppsspp_skip_gpu_readbacks", val, sizeof(val), NULL),
 		  "extracted Tekken 6 excludes Dante's Inferno keys");
 	free(s);
 
 	s = GamePreset_extract(cfg, "ULUS10469");
 	CHECK(s != NULL, "extract matches Dante's Inferno");
-	CHECK(s && Config_getValue(s, "ppsspp_skip_gpu_readbacks", val, NULL) && strcmp(val, "enabled") == 0,
+	CHECK(s && MinarchCfg_getValue(s, "ppsspp_skip_gpu_readbacks", val, sizeof(val), NULL) && strcmp(val, "enabled") == 0,
 		  "extracted Dante's Inferno skip_gpu_readbacks = enabled");
 	free(s);
 

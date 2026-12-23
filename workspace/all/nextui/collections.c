@@ -14,7 +14,7 @@
 #include "imgloader.h"
 #include "launcher.h"
 #include "list_window.h"
-#include "mapfile.h"
+#include "map_alias.h"
 #include "menutabs.h"
 #include "shortcuts.h"
 

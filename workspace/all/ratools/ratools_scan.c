@@ -1,4 +1,5 @@
 #include "ratools_scan.h"
+#include "../common/archive_util.h"
 #include "../common/folder_tag.h"
 
 #include <stdlib.h>
@@ -53,36 +54,28 @@ bool rat_entry_is_rom(const char* name, size_t n) {
 	return !rat_skip_extension(base) && !rat_is_archive(base);
 }
 
-bool rat_7z_pick_entry(FILE* listing, char* entry, size_t n, long long* size) {
-	bool found = false;
-	char line[512], name[256] = {0};
-	long long sz = 0;
-	bool dir = false;
-	// the trailing "" flushes the last entry
-	while (!found) {
-		bool more = fgets(line, sizeof(line), listing) != NULL;
-		line[strcspn(line, "\r\n")] = '\0';
-		if (!more || !line[0]) {
-			if (!dir && rat_entry_is_rom(name, n)) {
-				snprintf(entry, n, "%s", name);
-				*size = sz;
-				found = true;
-			}
-			name[0] = '\0';
-			sz = 0;
-			dir = false;
-			if (!more)
-				break;
-		} else if (!strncmp(line, "Path = ", 7)) {
-			if (strlen(line + 7) < sizeof(name) && strlen(line + 7) < n)
-				snprintf(name, sizeof(name), "%s", line + 7);
-		} else if (!strncmp(line, "Size = ", 7)) {
-			sz = atoll(line + 7);
-		} else if (!strncmp(line, "Attributes = ", 13)) {
-			dir = strchr(line + 13, 'D') != NULL;
-		}
+typedef struct {
+	char* entry;
+	size_t n;
+	long long* size;
+	bool found;
+} RatPickCtx;
+
+static bool rat_pick_cb(const char* path, long long size, bool is_dir, void* ctx) {
+	RatPickCtx* c = (RatPickCtx*)ctx;
+	if (!is_dir && rat_entry_is_rom(path, c->n)) {
+		snprintf(c->entry, c->n, "%s", path);
+		*c->size = size >= 0 ? size : 0;
+		c->found = true;
+		return false;
 	}
-	return found;
+	return true;
+}
+
+bool rat_7z_pick_entry(FILE* listing, char* entry, size_t n, long long* size) {
+	RatPickCtx ctx = {.entry = entry, .n = n, .size = size, .found = false};
+	Archive_parse7zSlt(listing, rat_pick_cb, &ctx);
+	return ctx.found;
 }
 
 void rat_launch_core(const char* launch_path, char* out, size_t n) {

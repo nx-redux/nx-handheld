@@ -8,8 +8,8 @@
 #include "ma_rewind.h"
 #include "ma_shaders.h"
 #include "ma_cpu_profile.h"
-#include "ma_config_value.h"
-#include "ma_game_preset.h"
+#include "minarch_cfg.h"
+#include "game_preset.h"
 #include "netplay_core_rules.h"
 #include "wiz_caps.h" // WizCaps_sessionPad
 
@@ -899,13 +899,8 @@ void Config_syncFrontend(char* key, int value) {
 
 void Config_getPath(char* filename, int override) {
 	// filename is a MAX_PATH buffer in every caller
-	char device_tag[64] = {0};
-	if (config.device_tag)
-		snprintf(device_tag, sizeof(device_tag), "-%s", config.device_tag);
-	if (override)
-		snprintf(filename, MAX_PATH, "%s/%s%s.cfg", core.config_dir, game.alt_name, device_tag);
-	else
-		snprintf(filename, MAX_PATH, "%s/minarch%s.cfg", core.config_dir, device_tag);
+	(void)MinarchCfg_userPath(core.config_dir, override ? game.alt_name : NULL,
+							  config.device_tag, filename, MAX_PATH);
 }
 static int Config_isShortcut(const char* name) {
 	return EmuShortcuts_find(name) >= 0;
@@ -985,7 +980,7 @@ static void Config_readControlsString(char* cfg) {
 		snprintf(key, sizeof(key), "bind %s", mapping->name); // name can be a core-supplied descriptor
 		sprintf(value, "NONE");
 
-		if (!Config_getValue(cfg, key, value, NULL))
+		if (!MinarchCfg_getValue(cfg, key, value, sizeof(value), NULL))
 			continue;
 		if ((tmp = strrchr(value, ':')))
 			*tmp = '\0'; // this is a binding artifact in default.cfg, ignore
@@ -1010,38 +1005,23 @@ static void Config_readControlsString(char* cfg) {
 }
 void Config_load(void) {
 	config.released = 0;
-	config.device_tag = getenv("DEVICE");
+	config.device_tag = (char*)MinarchCfg_deviceTag();
 
-	char system_path[MAX_PATH];
-	snprintf(system_path, sizeof(system_path), "%s/system.cfg", SYSTEM_PATH);
+	MinarchCfgTier sys_tier = {0};
+	MinarchCfgTier_loadDir(&sys_tier, SYSTEM_PATH, "system", config.device_tag);
+	config.system_cfg = sys_tier.base;
+	config.device_system_cfg = sys_tier.dev;
 
-	char device_system_path[MAX_PATH] = {0};
-	if (config.device_tag)
-		snprintf(device_system_path, sizeof(device_system_path), "%s/system-%s.cfg", SYSTEM_PATH, config.device_tag);
+	char pak_dir[MAX_PATH];
+	getEmuPath((char*)core.tag, pak_dir);
+	char* tmp = strrchr(pak_dir, '/');
+	if (tmp)
+		*tmp = '\0';
 
-	config.system_cfg = exists(system_path) ? allocFile(system_path) : NULL;
-	config.device_system_cfg = (config.device_tag && exists(device_system_path))
-								   ? allocFile(device_system_path)
-								   : NULL;
-
-	char default_path[MAX_PATH];
-	getEmuPath((char*)core.tag, default_path);
-	char* tmp = strrchr(default_path, '/');
-	strcpy(tmp, "/default.cfg");
-
-	char device_default_path[MAX_PATH] = {0};
-	if (config.device_tag) {
-		getEmuPath((char*)core.tag, device_default_path);
-		tmp = strrchr(device_default_path, '/');
-		char filename[64];
-		snprintf(filename, sizeof(filename), "/default-%s.cfg", config.device_tag); // DEVICE env value, unbounded
-		strcpy(tmp, filename);
-	}
-
-	config.default_cfg = exists(default_path) ? allocFile(default_path) : NULL;
-	config.device_default_cfg = (config.device_tag && exists(device_default_path))
-									? allocFile(device_default_path)
-									: NULL;
+	MinarchCfgTier def_tier = {0};
+	MinarchCfgTier_loadDir(&def_tier, pak_dir, "default", config.device_tag);
+	config.default_cfg = def_tier.base;
+	config.device_default_cfg = def_tier.dev;
 
 	// Per-game shipped presets: <pak>/presets.cfg (+ optional presets-<DEVICE>.cfg),
 	// matched by canonical game/disc ID extracted from the ROM image.
@@ -1051,32 +1031,11 @@ void Config_load(void) {
 			LOG_info("Config: detected game ID %s\n", config.game_id);
 	}
 	if (config.game_id[0]) {
-		char preset_path[MAX_PATH];
-		getEmuPath((char*)core.tag, preset_path);
-		tmp = strrchr(preset_path, '/');
-		strcpy(tmp, "/presets.cfg");
-		if (exists(preset_path)) {
-			char* raw = allocFile(preset_path);
-			if (raw) {
-				config.preset_cfg = GamePreset_extract(raw, config.game_id);
-				free(raw);
-			}
-		}
-		if (config.device_tag) {
-			char device_preset_path[MAX_PATH];
-			getEmuPath((char*)core.tag, device_preset_path);
-			tmp = strrchr(device_preset_path, '/');
-			char filename[64];
-			snprintf(filename, sizeof(filename), "/presets-%s.cfg", config.device_tag);
-			strcpy(tmp, filename);
-			if (exists(device_preset_path)) {
-				char* raw = allocFile(device_preset_path);
-				if (raw) {
-					config.device_preset_cfg = GamePreset_extract(raw, config.game_id);
-					free(raw);
-				}
-			}
-		}
+		MinarchCfgTier preset_tier = {0};
+		MinarchCfgTier_loadDir(&preset_tier, pak_dir, "presets", config.device_tag);
+		MinarchCfgTier_extractPreset(&preset_tier, config.game_id);
+		config.preset_cfg = preset_tier.base;
+		config.device_preset_cfg = preset_tier.dev;
 		if (config.preset_cfg || config.device_preset_cfg)
 			LOG_info("Config: applied per-game preset for %s\n", config.game_id);
 	}
@@ -1295,22 +1254,13 @@ static void Config_forceNetplayOptions(void) {
 static void Config_readOptionListTier(OptionList* list, const char* base_cfg, const char* dev_cfg, bool sync_fe) {
 	if (!list->options) // the core has no options
 		return;
+	MinarchCfgTier tier = {.base = (char*)base_cfg, .dev = (char*)dev_cfg};
 	char value[256];
 	for (int i = 0; list->options[i].key; i++) {
 		Option* option = &list->options[i];
-		int tier_lock = 0;
-		bool matched = false;
-		if (base_cfg && Config_getValue(base_cfg, option->key, value, &tier_lock)) {
+		bool tier_lock = false;
+		if (MinarchCfg_getTierValue(&tier, option->key, value, sizeof(value), &tier_lock)) {
 			OptionList_setOptionValue(list, option->key, value);
-			matched = true;
-		}
-		int dev_lock = 0;
-		if (dev_cfg && Config_getValue(dev_cfg, option->key, value, &dev_lock)) {
-			OptionList_setOptionValue(list, option->key, value);
-			tier_lock = dev_lock;
-			matched = true;
-		}
-		if (matched) {
 			if (tier_lock)
 				option->lock = 1;
 			if (sync_fe)
@@ -1319,39 +1269,26 @@ static void Config_readOptionListTier(OptionList* list, const char* base_cfg, co
 	}
 }
 static void Config_readTierScalarExtras(const char* base_cfg, const char* dev_cfg) {
+	MinarchCfgTier tier = {.base = (char*)base_cfg, .dev = (char*)dev_cfg};
 	char value[256];
-	const char* layers[2] = {base_cfg, dev_cfg};
-	int gp_tier_lock = 0;
-	bool gp_seen = false;
-	for (int l = 0; l < 2; l++) {
-		const char* cfg = layers[l];
-		if (!cfg)
-			continue;
-		int locked = 0;
-		if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
-			// An index into gamepad_values[] from a user-editable file: clamp it
-			int type = strtol(value, NULL, 0);
-			Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
-			gp_tier_lock = locked;
-			gp_seen = true;
-		}
-		// Per-pak CPU range (ma_cpu_profile.h). Plain integers in MHz; a user's
-		// minarch.cfg may override the pak's default.cfg like any other key.
-		if (Config_getValue(cfg, "minarch_cpu_min", value, NULL))
-			cpu_profile_min_mhz = atoi(value);
-		if (Config_getValue(cfg, "minarch_cpu_max", value, NULL))
-			cpu_profile_max_mhz = atoi(value);
-		if (Config_getValue(cfg, "minarch_cpu_affinity", value, NULL))
-			cpu_profile_affinity = CpuProfile_parseAffinity(value);
-		// Per-pak face-button positions (ma_input.h)
-		if (Config_getValue(cfg, "minarch_face_buttons", value, NULL))
-			input_positional_faces = strcmp(value, "positional") == 0;
-		// Per-pak left stick as D-pad (ma_input.h)
-		if (Config_getValue(cfg, "minarch_stick_dpad", value, NULL))
-			input_stick_dpad = strcmp(value, "off") != 0;
+	bool gp_tier_lock = false;
+	if (has_custom_controllers &&
+		MinarchCfg_getTierValue(&tier, "minarch_gamepad_type", value, sizeof(value), &gp_tier_lock)) {
+		int type = strtol(value, NULL, 0);
+		Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
+		if (gp_tier_lock)
+			gamepad_type_locked = 1;
 	}
-	if (gp_seen && gp_tier_lock)
-		gamepad_type_locked = 1;
+	if (MinarchCfg_getTierValue(&tier, "minarch_cpu_min", value, sizeof(value), NULL))
+		cpu_profile_min_mhz = atoi(value);
+	if (MinarchCfg_getTierValue(&tier, "minarch_cpu_max", value, sizeof(value), NULL))
+		cpu_profile_max_mhz = atoi(value);
+	if (MinarchCfg_getTierValue(&tier, "minarch_cpu_affinity", value, sizeof(value), NULL))
+		cpu_profile_affinity = CpuProfile_parseAffinity(value);
+	if (MinarchCfg_getTierValue(&tier, "minarch_face_buttons", value, sizeof(value), NULL))
+		input_positional_faces = strcmp(value, "positional") == 0;
+	if (MinarchCfg_getTierValue(&tier, "minarch_stick_dpad", value, sizeof(value), NULL))
+		input_stick_dpad = strcmp(value, "off") != 0;
 }
 static void Config_readTierOptions(char* base_cfg, char* dev_cfg) {
 	if (!base_cfg && !dev_cfg)
@@ -1439,9 +1376,8 @@ int Config_write(int override) {
 
 	// write "<path>.tmp" and rename it over, so a full card or a power cut
 	// leaves the old cfg in place
-	char tmp[MAX_PATH + 8];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-	FILE* file = fopen(tmp, "wb");
+	char tmp[PATH_MAX + 8];
+	FILE* file = file_atomic_open(path, tmp, sizeof(tmp));
 	if (!file)
 		return -1;
 
@@ -1476,15 +1412,8 @@ int Config_write(int override) {
 			fprintf(file, "bind %s = %s\n", shortcut_names[i], button_labels[shortcut_override[i]]);
 
 	// on the card before the rename, or a power cut can leave an empty cfg (vfat)
-	int ok = !ferror(file) && fflush(file) == 0 && fsync(fileno(file)) == 0;
-	if (fclose(file) != 0)
-		ok = 0;
-	if (ok && rename(tmp, path) != 0)
-		ok = 0;
-	if (!ok) {
-		remove(tmp);
+	if (!file_atomic_finish(file, tmp, path, true))
 		return -1;
-	}
 	// a console save replaces the game cfg only once it is on the card
 	if (!override && config.loaded == CONFIG_GAME) {
 		Config_getPath(path, CONFIG_WRITE_GAME);

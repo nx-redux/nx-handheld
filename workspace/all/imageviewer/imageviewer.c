@@ -10,7 +10,7 @@
 #include "api.h"
 #include "iv_defines.h"
 #include "iv_browser.h"
-#include "iv_fileops.h"
+#include "file_ops.h"
 #include "iv_loader.h"
 #include "iv_picker.h"
 #include "iv_viewer.h"
@@ -220,8 +220,8 @@ static void handle_ctx_rename(ImageEntry* e) {
 
 	char out_path[512] = "";
 	bool ok = e->is_dir
-				  ? IvFileops_renameDir(e->path, newname, out_path, sizeof(out_path))
-				  : IvFileops_renameFileKeepExt(e->path, newname, out_path, sizeof(out_path));
+				  ? FileOps_renameDir(e->path, newname, out_path, sizeof(out_path))
+				  : FileOps_renameFileKeepExt(e->path, newname, out_path, sizeof(out_path));
 	free(newname);
 
 	if (ok) {
@@ -262,7 +262,7 @@ static void handle_ctx_delete(ImageEntry* e, int target_index) {
 	if (!confirmed)
 		return;
 
-	bool ok = e->is_dir ? IvFileops_deleteTree(e->path) : IvFileops_deleteFile(e->path);
+	bool ok = e->is_dir ? FileOps_deleteTree(e->path) : FileOps_deleteFile(e->path);
 	if (ok) {
 		if (!e->is_dir)
 			ShotLink_remove(e->path);

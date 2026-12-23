@@ -1,4 +1,5 @@
 #include "core_args.h"
+#include "../common/file_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,18 +135,12 @@ int core_force_framerate_control(const char* config) {
 		put = "1";
 	}
 
-	char tmp[1100];
-	if (snprintf(tmp, sizeof(tmp), "%s.tmp", config) >= (int)sizeof(tmp))
-		return -1;
-	FILE* o = fopen(tmp, "wb");
+	char tmp[PATH_MAX + 8];
+	FILE* o = file_atomic_open(config, tmp, sizeof(tmp));
 	if (!o)
 		return -1;
 	size_t head = (size_t)(val - buf);
-	int ok = fwrite(buf, 1, head, o) == head && fputs(put, o) != EOF && fwrite(rest, 1, strlen(rest), o) == strlen(rest);
-	ok = (fclose(o) == 0) && ok;
-	if (!ok || rename(tmp, config) != 0) {
-		unlink(tmp);
-		return -1;
-	}
-	return 1;
+	bool wrote = fwrite(buf, 1, head, o) == head && fputs(put, o) != EOF &&
+				 fwrite(rest, 1, strlen(rest), o) == strlen(rest);
+	return file_atomic_finish(o, tmp, config, wrote) ? 1 : -1;
 }

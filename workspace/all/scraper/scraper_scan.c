@@ -1,15 +1,11 @@
 #include "scraper_scan.h"
+#include "../common/folder_tag.h"
 
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-
-static bool suffix(const char* s, const char* suf) {
-	size_t ls = strlen(s), lf = strlen(suf);
-	return ls >= lf && strcmp(s + ls - lf, suf) == 0;
-}
 
 static bool is_dir(const char* path) {
 	struct stat st;
@@ -22,7 +18,7 @@ static bool is_file(const char* path) {
 }
 
 bool Scan_hidden(const char* name) {
-	return name[0] == '.' || suffix(name, ".disabled") || strcmp(name, "map.txt") == 0;
+	return folderEntryHidden(name, true);
 }
 
 bool Scan_folderGameFile(const char* dir_path, char* out, size_t out_size) {

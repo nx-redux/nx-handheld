@@ -5,6 +5,7 @@
 #include "config.h"
 #include "audio_manager.h"
 #include "msettings.h"
+#include "proc_util.h"
 
 #define AUDIO_IDX_OUTPUT 0
 #define AUDIO_IDX_VOLUME 1
@@ -24,7 +25,7 @@ const char* volume_labels[VOLUME_LABEL_COUNT] = {
 // Ask audiomon to re-probe and republish /tmp/nx_audio_sink with the new
 // policy immediately, instead of waiting for the next hotplug event.
 static void poke_audiomon(void) {
-	system("killall -USR1 audiomon.elf 2>/dev/null");
+	(void)proc_signal_all("audiomon.elf", SIGUSR1);
 }
 
 static int audio_get_negotiation(void) {
