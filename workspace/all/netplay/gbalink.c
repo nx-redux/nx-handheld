@@ -1375,10 +1375,8 @@ bool GBALink_lockstepLinkInUse(void) {
 void GBALink_holdLink(bool hold) {
 	if (!GBALink_lockstepLinkInUse())
 		return; // other serial modes (RFU) would misread the message
-	// siols_encode lives in the core; the frame (sio_lockstep.c) is
-	// "NXLS" type mode ctrl 0 seq:16 0:16 word:32le cycle:64le.
-	uint8_t b[SIOLS_MSG_SIZE] = {'N', 'X', 'L', 'S', SIOLS_HOLD};
-	b[12] = hold ? 1 : 0;
+	uint8_t b[SIOLS_MSG_SIZE];
+	siols_encode(&(SioLsMsg){.type = SIOLS_HOLD, .word = hold ? 1 : 0}, b);
 	for (int i = 0; i < 2; i++) // idempotent; a second copy covers a lost datagram
 		GBALink_sendPacket(0, b, sizeof(b), gl.remote_client_id);
 }

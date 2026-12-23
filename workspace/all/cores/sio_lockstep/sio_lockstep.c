@@ -4,18 +4,6 @@
 
 #include <string.h>
 
-static void put16(uint8_t* p, uint16_t v) {
-	p[0] = (uint8_t)v;
-	p[1] = (uint8_t)(v >> 8);
-}
-static void put32(uint8_t* p, uint32_t v) {
-	put16(p, (uint16_t)v);
-	put16(p + 2, (uint16_t)(v >> 16));
-}
-static void put64(uint8_t* p, uint64_t v) {
-	put32(p, (uint32_t)v);
-	put32(p + 4, (uint32_t)(v >> 32));
-}
 static uint16_t get16(const uint8_t* p) {
 	return (uint16_t)(p[0] | (p[1] << 8));
 }
@@ -24,22 +12,6 @@ static uint32_t get32(const uint8_t* p) {
 }
 static uint64_t get64(const uint8_t* p) {
 	return (uint64_t)get32(p) | ((uint64_t)get32(p + 4) << 32);
-}
-
-// [0..3] "NXLS" [4] type [5] mode [6] ctrl [7] 0 [8..9] seq [10..11] 0 [12..15] word [16..23] cycle
-int siols_encode(const SioLsMsg* m, uint8_t* out) {
-	memset(out, 0, SIOLS_MSG_SIZE);
-	out[0] = 'N';
-	out[1] = 'X';
-	out[2] = 'L';
-	out[3] = 'S';
-	out[4] = m->type;
-	out[5] = m->mode;
-	out[6] = m->ctrl;
-	put16(out + 8, m->seq);
-	put32(out + 12, m->word);
-	put64(out + 16, m->cycle);
-	return SIOLS_MSG_SIZE;
 }
 
 int siols_decode(const void* buf, size_t len, SioLsMsg* m) {

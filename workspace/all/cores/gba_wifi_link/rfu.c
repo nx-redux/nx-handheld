@@ -773,7 +773,8 @@ void rfu_net_receive(const void* buf, size_t len, uint16_t client_id) {
     case NET_RFU_BROADCAST:
       // Fill the broadcast slot for the peer
       RFU_DEBUG_LOG("Got broadcast (client: #%d devID: %02x)\n", client_id, hdata);
-      if (client_id < MAX_RFU_PEERS) {
+      // The payload carries six words; a short packet would be read past its end.
+      if (client_id < MAX_RFU_PEERS && len >= 12 + 6 * 4) {
         rfu_peer_bcst[client_id].device_id = hdata;
         rfu_peer_bcst[client_id].valid = 1;
         rfu_peer_bcst[client_id].ttl = 0xff;
@@ -822,7 +823,7 @@ void rfu_net_receive(const void* buf, size_t len, uint16_t client_id) {
         // Clear state and install device ID and slot number.
         memset(&rfu_client, 0, sizeof(rfu_client));
         rfu_client.devid = hdata & 0xffff;
-        rfu_client.clnum = hdata >> 16;
+        rfu_client.clnum = (hdata >> 16) & 0x3;   // a slot number, used as a shift
         rfu_client.host_id = client_id;
         rfu_state = RFU_STATE_CLIENT;
         RFU_DEBUG_LOG("Client connected with slot ID %d\n", rfu_client.clnum);
@@ -881,6 +882,11 @@ void rfu_net_receive(const void* buf, size_t len, uint16_t client_id) {
         u16 cdevid = hdata & 0xffff;
         u32 clid = (hdata >> 16) & 0x3;
         u32 blen = hdata >> 24;
+
+        // blen comes from the peer: past the 16-byte slot or the packet's own
+        // payload it would overflow the queue or read beyond the buffer.
+        if (blen > sizeof(rfu_host.clients[clid].pkts[0].data) || len < 12 + blen)
+          break;
 
         // Validate the slot with device ID
         if (rfu_host.clients[clid].devid == cdevid) {

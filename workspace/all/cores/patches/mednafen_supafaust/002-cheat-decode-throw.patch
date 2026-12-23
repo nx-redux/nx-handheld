@@ -4,12 +4,16 @@
 # "+"-joined multi-part code (the database is full of both) threw out of retro_run and
 # aborted the app. Split codes on "+", try every format for each part inside try/catch,
 # and skip a part none accepts.
+diff --git a/libretro.cpp b/libretro.cpp
+index d26549c..03cb913 100644
 --- a/libretro.cpp
 +++ b/libretro.cpp
-@@ -447,17 +447,40 @@
+@@ -458,19 +458,41 @@ RETRO_API void retro_run(void)
+  {
+   MDFNI_DelCheats();
    //
-   MemoryPatch mp;
- 
+-  MemoryPatch mp;
+-
 +  // Each code may be several "+"-joined parts, each in any format the core
 +  // knows (Game Genie, Pro Action Replay). A decoder throws MDFN_Error on input
 +  // it doesn't take, and an exception leaving retro_run aborts the app, so each
@@ -17,14 +21,11 @@
    for(size_t i = 0; i < Cheats.size(); i++)
    {
 -   for(auto const& cfie : cgi->CheatInfo.CheatFormatInfo)
++   MemoryPatch mp; // per code: an unfinished multipart must not reach the next one
 +   size_t start = 0;
 +   while(start <= Cheats[i].size())
     {
 -     if(!cfie.DecodeCheat(Cheats[i], &mp))
--     {
--      MDFNI_AddCheat(mp);
--      //
--      mp = MemoryPatch();
 +    size_t end = Cheats[i].find('+', start);
 +    if(end == std::string::npos)
 +     end = Cheats[i].size();
@@ -36,7 +37,10 @@
 +    for(auto const& cfie : cgi->CheatInfo.CheatFormatInfo)
 +    {
 +     try
-+     {
+      {
+-      MDFNI_AddCheat(mp);
+-      //
+-      mp = MemoryPatch();
 +      // true: a multipart cheat that continues in the next part, so mp is kept
 +      if(!cfie.DecodeCheat(part, &mp))
 +      {

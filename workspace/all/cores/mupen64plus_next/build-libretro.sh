@@ -36,10 +36,16 @@ if [ "$NX_RICE" = 1 ]; then
 	cat rice-src/LICENSES >> NX-LICENSES.txt
 fi
 
+# Built from a copy: its object lands beside the source, and each platform has
+# its own toolchain.
+rm -rf nx-src
+mkdir nx-src
+cp "$HERE"/nx/*.c "$HERE"/nx/*.h nx-src/
+
 # GLES3/EGL/KHR headers from workspace/all/include (tg5050's sysroot only has
 # GLES2). Passed through the environment: a command-line INCFLAGS would replace
 # the Makefile's own include list.
 CPPFLAGS="-I$INC" LDFLAGS="$RICE_LDFLAGS" \
 	make platform=arm64_cortex_a53_gles3 ARCH=aarch64 \
-	EGL_LIB="$EGL_LIB" $RICE_ARGS NX_SRC_DIR="$HERE/nx" "$JOBS"
+	EGL_LIB="$EGL_LIB" $RICE_ARGS NX_SRC_DIR="$(pwd)/nx-src" "$JOBS"
 [ -n "$NX_NOSTRIP" ] || /opt/aarch64-nextui-linux-gnu/bin/aarch64-nextui-linux-gnu-strip mupen64plus_next_libretro.so

@@ -1,18 +1,19 @@
 #!/bin/sh
 # Host-side tests for gba_wifi_link. Run from anywhere.
-#   check_upstream.sh  rfu.c / serial_proto.c are gpSP's, unchanged
 #   test_gwl           behaviour against a fake emulator
-#   test_gwl_diff      the library against gpSP's own code, same sessions
-#   gen_games.sh       gwl_games.h still matches gpSP's gba_over.h
 #   test_gwl_mode      the per-game auto mode rule and ROM probe
 #   test_mgba_option   how mGBA's mgba_link_mode resolves at load
+# and, when gpSP's sources can be fetched:
+#   check_upstream.sh  rfu.c / serial_proto.c are gpSP's, unchanged
+#   test_gwl_diff      the library against gpSP's own code, same sessions
+#   gen_games.sh       gwl_games.h still matches gpSP's gba_over.h
 set -e
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=${TMPDIR:-/tmp}
 B=${T%/}/test_gba_wifi_link
-SRC=$(sh "$D/tests/check_upstream.sh" | tail -n 1)
-# gpSP's rfu.c leaves a struct partly to zero-initialisation.
-CC="cc -std=gnu99 -Wall -Wextra -Werror -Wno-missing-field-initializers -fsanitize=address"
+# gpSP's files are kept as they are, warnings included (GCC reports more than clang).
+CC="cc -std=gnu99 -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-implicit-fallthrough -Wno-sign-compare \
+	-Wno-empty-body -fsanitize=address"
 rm -rf "$B"
 mkdir -p "$B/ref"
 LIB="$D/gwl.c $D/rfu.c $D/serial_proto.c"
@@ -25,6 +26,21 @@ done
 $CC -I"$D" $SPY -c "$D/gwl.c" -o "$B/gwl_spy.o"
 $CC -I"$D" "$B/gwl_spy.o" "$D/rfu.c" "$D/serial_proto.c" "$D/tests/test_gwl.c" -o "$B/test_gwl"
 "$B/test_gwl"
+
+$CC -I"$D" "$D/gwl_mode.c" "$D/tests/test_gwl_mode.c" -o "$B/test_gwl_mode"
+"$B/test_gwl_mode"
+$CC -I"$D" "$D/gwl_mode.c" "$D/tests/test_mgba_option.c" -o "$B/test_mgba_option"
+"$B/test_mgba_option"
+
+# The rest compares with gpSP's own sources, fetched once and then cached.
+RC=0
+SRC=$(sh "$D/tests/check_upstream.sh") || RC=$?
+if [ "$RC" = 75 ]; then
+	echo "SKIP: comparison with gpSP (its sources could not be fetched)"
+	exit 0
+fi
+[ "$RC" = 0 ] || exit "$RC"
+SRC=$(echo "$SRC" | tail -n 1)
 
 # The reference: gpSP's files next to a stub common.h, every global renamed
 # ref_* so both copies link into one binary.
@@ -46,7 +62,3 @@ $CC -I"$D" $LIB "$D/tests/test_gwl_diff.c" "$B/ref/rfu.o" "$B/ref/serial_proto.o
 "$B/test_gwl_diff"
 
 sh "$D/tests/gen_games.sh" --check
-$CC -I"$D" "$D/gwl_mode.c" "$D/tests/test_gwl_mode.c" -o "$B/test_gwl_mode"
-"$B/test_gwl_mode"
-$CC -I"$D" "$D/gwl_mode.c" "$D/tests/test_mgba_option.c" -o "$B/test_mgba_option"
-"$B/test_mgba_option"

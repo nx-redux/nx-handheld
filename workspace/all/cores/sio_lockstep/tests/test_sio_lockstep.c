@@ -106,7 +106,7 @@ static void test_leader_transfer(void) {
 	SioLsMsg s = last_sent(&fa);
 	assert(s.type == SIOLS_START && s.seq == 1 && s.word == 0x8FFF && s.cycle == 1000 && s.ctrl == 3);
 	assert(siols_complete(&A) == 0xB9A0);
-	assert(fa.polls == 3 && fa.us == 100);
+	assert(fa.polls == 3 && fa.us == 2 * SIOLS_IDLE_SLEEP_US);
 	assert(A.st.xfers == 1 && A.st.timeouts == 0 && A.st.hist[0] == 1);
 }
 
@@ -192,9 +192,9 @@ static void test_follower_keeps_leader_spacing(void) {
 	assert(siols_take_start(&B, false, &st) && st.seq == 3);
 }
 
-// Device trace 2026-10-09: a follower 50000 cycles ahead took the next START
-// the moment its previous transfer completed, before its serial IRQ handler
-// loaded the next word, and sent the old word again (game: link error).
+// A follower ahead of the leader must not take the next START the moment its
+// previous transfer completes: its serial IRQ handler has not loaded the next
+// word yet, so it would send the old one again (game: link error).
 static void test_follower_ahead_still_waits_leader_spacing(void) {
 	setup();
 	siols_start(&B, false);
@@ -216,10 +216,10 @@ static void test_follower_ahead_still_waits_leader_spacing(void) {
 	assert(siols_take_start(&B, false, &st) && st.seq == 3);
 }
 
-// Device trace 2026-10-09 (seq 1525): the CPU loop overshot the bound by 5
-// cycles before answering, so the next START was due 5 cycles past the next
-// bound. The follower waited there for the leader, which was waiting for its
-// REPLY: 100 ms stall until the bound timeout. A pending START lifts the bound.
+// The CPU loop can overshoot the bound by a few cycles before answering, so the
+// next START falls due just past the next bound. Waiting there would stall
+// until the bound timeout, as the leader is itself waiting for our REPLY: a
+// pending START lifts the bound.
 static void test_pending_start_lifts_bound(void) {
 	setup();
 	siols_start(&B, false);
@@ -311,6 +311,27 @@ static void test_follower_bound_wait_and_timeout(void) {
 static void hook_start_at(Fake* f) {
 	if (f->polls == hook_at)
 		inject(&B, (SioLsMsg){.type = SIOLS_START, .seq = 2, .cycle = 1000});
+}
+
+static void hook_stop_on_3rd_poll(Fake* f) {
+	if (f->polls == hook_at)
+		siols_stop(&B);
+}
+
+// The session can end inside the wait's own poll (the peer left).
+static void test_bound_wait_ends_on_stop(void) {
+	setup();
+	siols_start(&B, false);
+	SioLsMsg st;
+	inject(&B, (SioLsMsg){.type = SIOLS_START, .seq = 1, .cycle = 0});
+	assert(siols_take_start(&B, false, &st));
+	siols_reply(&B, &st, 1);
+	siols_advance(&B, SIOLS_SLACK_CYCLES); // at the bound
+	hook_at = fb.polls + 3;
+	fb.hook = hook_stop_on_3rd_poll;
+	siols_service(&B, false);
+	assert(fb.polls == hook_at && B.st.bound_waits == 1 && B.st.bound_timeouts == 0);
+	assert(fb.us < SIOLS_BOUND_TIMEOUT_US);
 }
 
 static void test_bound_wait_ends_on_start(void) {
@@ -581,6 +602,7 @@ int main(void) {
 	test_follower_ahead_keeps_anchor();
 	test_follower_bound_wait_and_timeout();
 	test_bound_wait_ends_on_start();
+	test_bound_wait_ends_on_stop();
 	test_leader_sync_cadence();
 	test_next_event();
 	test_two_instances_trade_burst();

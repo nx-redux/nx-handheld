@@ -302,6 +302,7 @@ Other:
 - [ ] The next release run: pinned actions, attestation and the tag push under the per-job
       permissions, and the main-only guard.
 - [ ] Two devices: a wireless adapter link and an Advance Wars cable link.
+- [ ] Two devices: a Game Boy link that drops and reconnects keeps trading bytes correctly.
 - [ ] Two devices: Device Sync with ROMs on at one side only; the other side's ROMs choice is
       still OFF at its next sync.
 - [ ] Settings > Network: a password shorter than 8 characters is refused with a RETRY.

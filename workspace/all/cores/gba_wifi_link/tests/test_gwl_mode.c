@@ -144,6 +144,22 @@ int main(void) {
 		write_file(path, rom, sizeof rom);
 		assert(gwl_probe_file(path) == GWL_NONE);
 		remove(path);
+		// A marker only past the first MiB still counts; a truncated scan would miss it.
+		{
+			size_t n = 2u << 20;
+			uint8_t* big = calloc(1, n);
+			assert(big);
+			make_rom(big, "SOME GAME", "ZZZE");
+			memcpy(big + (1u << 20) + 0x100, "FLASH1M_V103", 12);
+			snprintf(path, sizeof path, "%s.big", base);
+			write_file(path, big, n);
+			assert(gwl_probe_file(path) == GWL_POKE);
+			memcpy(big + 0x200, "SRAM_V113", 9); // one in the first MiB decides alone
+			write_file(path, big, n);
+			assert(gwl_probe_file(path) == GWL_NONE);
+			remove(path);
+			free(big);
+		}
 		snprintf(path, sizeof path, "%s.short", base);
 		write_file(path, rom, 0x40);
 		assert(gwl_probe_file(path) == GWL_NONE);

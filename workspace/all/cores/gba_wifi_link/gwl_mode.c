@@ -40,8 +40,9 @@ static bool has_signature(const uint8_t* rom, size_t size, const char* sig) {
 	size_t n = strlen(sig);
 	if (size < n)
 		return false;
-	for (size_t i = 0; i + n <= size; i++)
-		if (memcmp(rom + i, sig, n) == 0)
+	const uint8_t* end = rom + size - n + 1;
+	for (const uint8_t* p = rom; p < end && (p = memchr(p, sig[0], (size_t)(end - p))); p++)
+		if (memcmp(p, sig, n) == 0)
 			return true;
 	return false;
 }
@@ -75,6 +76,14 @@ static bool pokemon_family(const uint8_t* rom) {
 		   !memcmp(rom + 0xAC, "AXV", 3) || !memcmp(rom + 0xAC, "AXP", 3) ||
 		   !memcmp(rom + 0xAC, "BPE", 3) || !memcmp(rom + 0xAC, "BPR", 3) ||
 		   !memcmp(rom + 0xAC, "BPG", 3);
+}
+
+static bool has_marker(const uint8_t* rom, size_t len) {
+	static const char* const sigs[] = {"EEPROM_V", "SRAM_V", "FLASH1M_V", "FLASH512_V", "FLASH_V"};
+	for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++)
+		if (has_signature(rom, len, sigs[i]))
+			return true;
+	return false;
 }
 
 // gpSP's detect_backup_subcircuit: only the outcome "128 KB flash" matters.
@@ -175,8 +184,15 @@ enum GwlMode gwl_probe_file(const char* path) {
 		if (size >= HEADER_LEN && fseek(f, 0, SEEK_SET) == 0) {
 			size_t len = (size_t)size > PROBE_MAX ? PROBE_MAX : (size_t)size;
 			buf = malloc(len);
-			if (buf && fread(buf, 1, len, f) == len && memcmp(buf, "PK", 2) != 0)
-				m = gwl_auto_mode(buf, len, (size_t)size);
+			size_t first = len < MIB ? len : MIB;
+			if (buf && fread(buf, 1, first, f) == first && memcmp(buf, "PK", 2) != 0) {
+				// Only a game with no save marker in its first MiB needs the
+				// rest, which takes a while to read from the SD card.
+				if (len == first || pokemon_family(buf) || has_marker(buf, first))
+					m = gwl_auto_mode(buf, first, (size_t)size);
+				else if (fread(buf + first, 1, len - first, f) == len - first)
+					m = gwl_auto_mode(buf, len, (size_t)size);
+			}
 		}
 	}
 	free(buf);
