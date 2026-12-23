@@ -122,11 +122,7 @@ int main(int argc, char* argv[]) {
 		}
 
 		// TG5050: modules may have triggered display recovery (new screen surface)
-		{
-			SDL_Surface* ns = DisplayHelper_getReinitScreen();
-			if (ns)
-				screen = ns;
-		}
+		screen = DisplayHelper_currentScreen(screen);
 
 		// Re-enable autosleep when returning to main menu
 		ModuleCommon_setAutosleepDisabled(false);

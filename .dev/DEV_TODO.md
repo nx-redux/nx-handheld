@@ -294,8 +294,6 @@ Other:
       turned off on a Vulkan core clears; the fan tile shows auto with the fan on Performance.
 - [ ] Brick Pro: a failed stick calibration (sticks not moved) keeps the previous calibration.
 - [ ] An in-app update (the download path) replaces a stock overlay on the card.
-- [ ] Starting an update on battery below 20% is refused; plugged in, it goes ahead.
-- [ ] A disc swap in a multi-disc game, including an `.m3u` of zipped discs.
 - [ ] Long-press power-off during a port and during an NDS game: one clean shutdown, saves
       intact, no `sleepmon.elf` left after a DraStic crash.
 - [ ] A RetroAchievements account whose password changed shows "Sign in again" at launch.

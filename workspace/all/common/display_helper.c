@@ -39,6 +39,6 @@ void DisplayHelper_recoverDisplay(void) {
 	display_released = false;
 }
 
-SDL_Surface* DisplayHelper_getReinitScreen(void) {
-	return reinit_screen;
+SDL_Surface* DisplayHelper_currentScreen(SDL_Surface* screen) {
+	return reinit_screen ? reinit_screen : screen;
 }

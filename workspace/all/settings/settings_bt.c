@@ -36,12 +36,8 @@ static const char* on_off_labels[] = {"Off", "On"};
 // Scanner thread state
 // ============================================
 
-// One scanner thread at most. A page re-opened while the thread is still busy
-// with the last visit leaves it running: it ends that visit, then serves this one.
-static pthread_mutex_t bt_scanner_mtx = PTHREAD_MUTEX_INITIALIZER;
-static int bt_scanner_alive = 0;  // under bt_scanner_mtx
-static int bt_visit_count = 0;	  // UI thread only
-static volatile int bt_visit = 0; // the open page's visit, 0 while it is closed; written under bt_scanner_mtx
+static void bt_scan_visit(SettingsPage* page, int visit);
+static PageScanner bt_scanner = PAGE_SCANNER_INIT(bt_scan_visit);
 static volatile int bt_needs_refresh = 0;
 static SettingsPage* bt_page_ref = NULL;
 
@@ -305,9 +301,9 @@ static void bt_device_draw(SDL_Surface* screen, SettingItem* item,
 // Scanner Thread
 // ============================================
 
-// Interruptible sleep: returns early if bt_visit becomes 0 or bt_needs_refresh is set
+// Interruptible sleep: returns early if bt_scanner.visit becomes 0 or bt_needs_refresh is set
 static void bt_sleep(int seconds) {
-	settings_scanner_sleep(seconds, &bt_visit, &bt_needs_refresh);
+	settings_scanner_sleep(seconds, &bt_scanner.visit, &bt_needs_refresh);
 }
 
 static BtDeviceInfo device_info_pool[BT_MAX_ITEMS];
@@ -316,7 +312,7 @@ static BtDeviceInfo device_info_pool[BT_MAX_ITEMS];
 static void bt_scan_visit(SettingsPage* page, int visit) {
 	int discovery_started = 0;
 
-	while (bt_visit == visit) {
+	while (bt_scanner.visit == visit) {
 		bt_needs_refresh = 0;
 		if (!BT_enabled()) {
 			// BT disabled - clear dynamic items
@@ -441,38 +437,6 @@ static void bt_scan_visit(SettingsPage* page, int visit) {
 		BT_discovery(0);
 }
 
-static void* bt_scanner(void* arg) {
-	for (;;) {
-		pthread_mutex_lock(&bt_scanner_mtx);
-		int visit = bt_visit;
-		if (!visit)
-			bt_scanner_alive = 0;
-		pthread_mutex_unlock(&bt_scanner_mtx);
-		if (!visit)
-			return NULL;
-		bt_scan_visit((SettingsPage*)arg, visit);
-	}
-}
-
-static void bt_open_visit(SettingsPage* page) {
-	pthread_mutex_lock(&bt_scanner_mtx);
-	bt_visit = ++bt_visit_count;
-	if (!bt_scanner_alive) {
-		pthread_t t;
-		if (pthread_create(&t, NULL, bt_scanner, page) == 0) {
-			pthread_detach(t);
-			bt_scanner_alive = 1;
-		}
-	}
-	pthread_mutex_unlock(&bt_scanner_mtx);
-}
-
-static void bt_close_visit(void) {
-	pthread_mutex_lock(&bt_scanner_mtx);
-	bt_visit = 0;
-	pthread_mutex_unlock(&bt_scanner_mtx);
-}
-
 // ============================================
 // Page Lifecycle
 // ============================================
@@ -485,12 +449,12 @@ static void bt_on_show(SettingsPage* page) {
 
 	bt_page_ref = page;
 	bt_needs_refresh = 1; // ends the last visit's sleep if it is still in one
-	bt_open_visit(page);
+	page_scanner_open(&bt_scanner, page);
 }
 
 static void bt_on_hide(SettingsPage* page) {
 	(void)page;
-	bt_close_visit();
+	page_scanner_close(&bt_scanner);
 	bt_page_ref = NULL;
 }
 
@@ -564,6 +528,6 @@ SettingsPage* bt_page_create(void) {
 void bt_page_destroy(SettingsPage* page) {
 	if (!page)
 		return;
-	bt_close_visit();
+	page_scanner_close(&bt_scanner);
 	// Don't join or wait — process exit cleans up all threads and memory
 }

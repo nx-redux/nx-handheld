@@ -47,4 +47,19 @@ void settings_run_async(SDL_Surface* screen, const char* title,
 // Sleep in 100ms slices while *running and (!wake || !*wake).
 void settings_scanner_sleep(int seconds, volatile int* running, volatile int* wake);
 
+// A page's scan thread, one at most. A page re-opened while the thread is still busy with the last visit leaves it
+// running: it ends that visit, then serves this one.
+typedef struct {
+	void (*scan)(SettingsPage* page, int visit); // scans until `visit` is no longer the open one
+	pthread_mutex_t lock;
+	int alive;			// under lock
+	int visit_count;	// UI thread only
+	volatile int visit; // the open page's visit, 0 while it is closed; written under lock
+	SettingsPage* page; // set when the thread starts
+} PageScanner;
+#define PAGE_SCANNER_INIT(_scan) {.scan = (_scan), .lock = PTHREAD_MUTEX_INITIALIZER}
+
+void page_scanner_open(PageScanner* s, SettingsPage* page);
+void page_scanner_close(PageScanner* s);
+
 #endif // SETTINGS_MENU_H
