@@ -4,8 +4,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// gamelist.c's string rules (dialog rows, collection names, the art-fetch title, folder-game files), SDL-free so
-// they can be host-tested (common/tests/test_gamelist_text.c).
+// The string rules of the game list, its options menu and what that runs (dialog rows, collection names, the art-fetch
+// title, folder-game files), SDL-free so they can be host-tested (common/tests/test_gamelist_text.c).
 
 // Copy src into dst (size > 0), cut short on a UTF-8 character boundary (never half a character), terminated.
 void GameListText_copyRow(char* dst, size_t size, const char* src);

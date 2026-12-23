@@ -11,6 +11,7 @@
 #include "carousel_picture.h"
 #include "config.h"
 #include "gamelist.h"
+#include "gameentry.h"
 #include "home_bar.h"
 #include "home_layout.h"
 #include "menutabs.h"
@@ -131,7 +132,7 @@ void renderHints(SDL_Surface* dst) {
 		pairs[p++] = "MENU";
 		pairs[p++] = "OPTIONS";
 		// Y still starts netplay when the hint is hidden (Appearance > Show netplay hint)
-		if (t->kind != HOME_TILE_TOOL && CFG_getShowNetplayHint() && GameList_entryNetplayCapable(e)) {
+		if (t->kind != HOME_TILE_TOOL && CFG_getShowNetplayHint() && GameEntry_netplayCapable(e)) {
 			pairs[p++] = "Y";
 			pairs[p++] = "NETPLAY";
 		}

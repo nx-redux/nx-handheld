@@ -118,7 +118,7 @@ brightness directly is futile: the next app launch re-applies
 - **Rename invariant**: minarch's tag == nextui's `getEmuName(rom_path)`, and
   every derived file (art, saves, states, slot files) shares the ROM's
   `<base>.` prefix. A rename therefore never touches the ROM file: it writes a
-  `map.txt` display alias (`doRename` in `nextui/gamelist.c`) and re-points the
+  `map.txt` display alias (`renameGame` in `nextui/gameactions.c`) and re-points the
   Recents alias, leaving everything keyed by the filename intact.
 
 ## RetroAchievements

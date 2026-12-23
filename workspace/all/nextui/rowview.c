@@ -36,6 +36,7 @@
 #include "carousel_place.h"
 #include "carousel_prefetch.h"
 #include "gamelist.h"
+#include "gameentry.h"
 #include "home.h"
 #include "imgloader.h" // screen
 #include "launcher.h"
@@ -185,7 +186,7 @@ TileKind kindFor(int index, Entry* e) {
 		k = TILE_COLLECTION;
 	else if (at_root && tab == MENU_TAB_CONSOLES && e->type == ENTRY_DIR)
 		k = TILE_LOGO;
-	else if (e->type == ENTRY_ROM || (e->type == ENTRY_DIR && GameList_entryIsFolderGame(e)))
+	else if (e->type == ENTRY_ROM || (e->type == ENTRY_DIR && GameEntry_isFolderGame(e)))
 		k = TILE_GAME;
 	else
 		k = TILE_TITLE; // a subfolder: its name

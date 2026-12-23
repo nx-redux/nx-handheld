@@ -39,6 +39,7 @@ extern RestoreState restore;
 // Navigation
 void openDirectory(char* path, int auto_launch);
 void closeDirectory(void);
+void reloadDirectoryAt(int idx, int keep_selected); // rebuild the open list at stack index idx, its row kept
 
 // Resume
 void readyResume(Entry* entry);

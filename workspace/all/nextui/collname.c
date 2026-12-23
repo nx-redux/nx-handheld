@@ -18,7 +18,7 @@ CollNameResult CollName_validate(const char* old_name, const char* new_name, con
 	if (strlen(new_name) > COLLNAME_MAX)
 		return COLLNAME_TOOLONG;
 	// strcasecmp folds ASCII only: "É" and "é" pass here. That is fail-safe: the rename refuses a target that
-	// already exists on the card (gamelist.c moveCollectionFile checks exists()), so nothing is overwritten.
+	// already exists on the card (collections.c moveCollectionFile checks exists()), so nothing is overwritten.
 	for (int i = 0; i < count; i++) {
 		if (!existing[i] || (old_name && strcmp(existing[i], old_name) == 0))
 			continue;

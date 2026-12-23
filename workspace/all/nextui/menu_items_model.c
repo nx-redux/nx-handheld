@@ -1,4 +1,4 @@
-// The options menu's rows. SDL-free so it can be host-tested (common/tests/test_menu_items_model.c); gamelist.c probes
+// The options menu's rows. SDL-free so it can be host-tested (common/tests/test_menu_items_model.c); optionsmenu.c probes
 // the entry and opens the menu.
 
 #include "menu_items_model.h"

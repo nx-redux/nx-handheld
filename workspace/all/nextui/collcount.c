@@ -55,8 +55,8 @@ static pthread_mutex_t write_lock = PTHREAD_MUTEX_INITIALIZER;
 // The generation is stamp_gen + reports + MenuTabs_generation() (each only grows), so a file is re-stat()ed:
 //  - after CollCount_invalidate (stamp_gen): every in-app edit of a collection file calls it — Add to
 //    Collection (existing and new), Rename and Delete of a collection, and the ROM delete that prunes the
-//    game's line from every collection (gamelist.c doAddToCollection / doRenameCollection /
-//    doDeleteCollection / removeCollectionLines);
+//    game's line from every collection (collections.c Collections_addGame / Collections_rename /
+//    Collections_delete / Collections_removeGame);
 //  - after the worker stores a count (reports): the worker stamps the file itself, and a stale UI stamp
 //    would otherwise mismatch it forever and requeue the count every frame;
 //  - on a tab switch or MenuTabs_reload (MenuTabs_generation), which also covers edits made outside nextui
