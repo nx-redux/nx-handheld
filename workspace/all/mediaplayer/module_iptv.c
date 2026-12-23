@@ -502,11 +502,7 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				ModuleCommon_setAutosleepDisabled(false);
 
 				// TG5050: display recovery creates a new screen surface
-				{
-					SDL_Surface* ns = DisplayHelper_getReinitScreen();
-					if (ns)
-						screen = ns;
-				}
+				screen = DisplayHelper_currentScreen(screen);
 
 				// Fallback: the stream answered HTTP but ffplay couldn't play it
 				// (bad codec/data, token-gated segments, mid-stream drop). ffplay

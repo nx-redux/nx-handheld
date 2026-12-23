@@ -38,12 +38,8 @@ static const char* on_off_labels[] = {"Off", "On"};
 // Scanner thread state
 // ============================================
 
-// One scanner thread at most. A page re-opened while the thread is still busy
-// with the last visit leaves it running: it ends that visit, then serves this one.
-static pthread_mutex_t wifi_scanner_mtx = PTHREAD_MUTEX_INITIALIZER;
-static int wifi_scanner_alive = 0;	// under wifi_scanner_mtx
-static int wifi_visit_count = 0;	// UI thread only
-static volatile int wifi_visit = 0; // the open page's visit, 0 while it is closed; written under wifi_scanner_mtx
+static void wifi_scan_visit(SettingsPage* page, int visit);
+static PageScanner wifi_scanner = PAGE_SCANNER_INIT(wifi_scan_visit);
 
 // ============================================
 // Network options submenu
@@ -365,9 +361,9 @@ static void wifi_network_draw(SDL_Surface* screen, SettingItem* item,
 // Scanner Thread
 // ============================================
 
-// Interruptible sleep: returns early if wifi_visit becomes 0
+// Interruptible sleep: returns early if wifi_scanner.visit becomes 0
 static void wifi_sleep(int seconds) {
-	settings_scanner_sleep(seconds, &wifi_visit, NULL);
+	settings_scanner_sleep(seconds, &wifi_scanner.visit, NULL);
 }
 
 // Pool of WifiNetworkInfo for dynamic items
@@ -380,7 +376,7 @@ static char wifi_conn_desc[64];
 
 // Scans until the visit ends
 static void wifi_scan_visit(SettingsPage* page, int visit) {
-	while (wifi_visit == visit) {
+	while (wifi_scanner.visit == visit) {
 		if (!WIFI_enabled()) {
 			// WiFi disabled - clear dynamic items
 			pthread_rwlock_wrlock(&page->lock);
@@ -488,41 +484,9 @@ static void wifi_scan_visit(SettingsPage* page, int visit) {
 			pthread_rwlock_unlock(&page->lock);
 		}
 
-		if (wifi_visit == visit)
+		if (wifi_scanner.visit == visit)
 			wifi_sleep(3);
 	}
-}
-
-static void* wifi_scanner(void* arg) {
-	for (;;) {
-		pthread_mutex_lock(&wifi_scanner_mtx);
-		int visit = wifi_visit;
-		if (!visit)
-			wifi_scanner_alive = 0;
-		pthread_mutex_unlock(&wifi_scanner_mtx);
-		if (!visit)
-			return NULL;
-		wifi_scan_visit((SettingsPage*)arg, visit);
-	}
-}
-
-static void wifi_open_visit(SettingsPage* page) {
-	pthread_mutex_lock(&wifi_scanner_mtx);
-	wifi_visit = ++wifi_visit_count;
-	if (!wifi_scanner_alive) {
-		pthread_t t;
-		if (pthread_create(&t, NULL, wifi_scanner, page) == 0) {
-			pthread_detach(t);
-			wifi_scanner_alive = 1;
-		}
-	}
-	pthread_mutex_unlock(&wifi_scanner_mtx);
-}
-
-static void wifi_close_visit(void) {
-	pthread_mutex_lock(&wifi_scanner_mtx);
-	wifi_visit = 0;
-	pthread_mutex_unlock(&wifi_scanner_mtx);
 }
 
 // ============================================
@@ -535,12 +499,12 @@ static void wifi_on_show(SettingsPage* page) {
 	settings_item_sync(&page->items[WIFI_IDX_TOGGLE]);
 	settings_item_sync(&page->items[WIFI_IDX_DIAG]);
 
-	wifi_open_visit(page);
+	page_scanner_open(&wifi_scanner, page);
 }
 
 static void wifi_on_hide(SettingsPage* page) {
 	(void)page;
-	wifi_close_visit();
+	page_scanner_close(&wifi_scanner);
 }
 
 static void wifi_on_tick(SettingsPage* page) {
@@ -613,6 +577,6 @@ SettingsPage* wifi_page_create(void) {
 void wifi_page_destroy(SettingsPage* page) {
 	if (!page)
 		return;
-	wifi_close_visit();
+	page_scanner_close(&wifi_scanner);
 	// Don't join or wait — process exit cleans up all threads and memory
 }

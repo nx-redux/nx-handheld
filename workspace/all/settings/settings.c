@@ -352,76 +352,72 @@ static void free_dynamic_labels(void) {
 }
 
 // ============================================
+// Callback triples
+// ============================================
+
+static void sync_layouts_rows(void);
+
+/* Getter, setter and reset triples over a bool setting; _sync re-syncs the Layouts rows after a change */
+#define BOOL_CALLBACKS(_name, _get, _set, _default, _sync) \
+	static int get_##_name(void) {                         \
+		return _get() ? 1 : 0;                             \
+	}                                                      \
+	static void set_##_name(int v) {                       \
+		_set(v != 0);                                      \
+		if (_sync)                                         \
+			sync_layouts_rows();                           \
+	}                                                      \
+	static void reset_##_name(void) {                      \
+		_set(_default);                                    \
+		if (_sync)                                         \
+			sync_layouts_rows();                           \
+	}
+
+/* The same for a setting stored as a number */
+#define VALUE_CALLBACKS(_name, _get, _set, _default) \
+	static int get_##_name(void) {                   \
+		return (int)_get();                          \
+	}                                                \
+	static void set_##_name(int v) {                 \
+		_set(v);                                     \
+	}                                                \
+	static void reset_##_name(void) {                \
+		_set(_default);                              \
+	}
+
+// ============================================
 // Appearance callbacks
 // ============================================
 
 // The colour presets are 0xRRGGBB: a colour's setter keeps the opacity stored with it, which has its own rows.
 
+#define COLOR_CALLBACKS(_id)                                                                       \
+	static int get_color##_id(void) {                                                              \
+		return (int)RGBA_toRGB(CFG_getColor(_id));                                                 \
+	}                                                                                              \
+	static void set_color##_id(int val) {                                                          \
+		CFG_setColor(_id, RGBA_withAlpha(RGBA_fromRGB((uint32_t)val), RGBA_a(CFG_getColor(_id)))); \
+	}                                                                                              \
+	static void reset_color##_id(void) {                                                           \
+		CFG_setColor(_id, CFG_DEFAULT_COLOR##_id);                                                 \
+	}
 /* Color 1 - Main Color */
-static int get_color1(void) {
-	return (int)RGBA_toRGB(CFG_getColor(1));
-}
-static void set_color1(int val) {
-	CFG_setColor(1, RGBA_withAlpha(RGBA_fromRGB((uint32_t)val), RGBA_a(CFG_getColor(1))));
-}
-static void reset_color1(void) {
-	CFG_setColor(1, CFG_DEFAULT_COLOR1);
-}
+COLOR_CALLBACKS(1)
 
 /* Color 2 - Primary Accent */
-static int get_color2(void) {
-	return (int)RGBA_toRGB(CFG_getColor(2));
-}
-static void set_color2(int val) {
-	CFG_setColor(2, RGBA_withAlpha(RGBA_fromRGB((uint32_t)val), RGBA_a(CFG_getColor(2))));
-}
-static void reset_color2(void) {
-	CFG_setColor(2, CFG_DEFAULT_COLOR2);
-}
+COLOR_CALLBACKS(2)
 
 /* Color 3 - Secondary Accent */
-static int get_color3(void) {
-	return (int)RGBA_toRGB(CFG_getColor(3));
-}
-static void set_color3(int val) {
-	CFG_setColor(3, RGBA_withAlpha(RGBA_fromRGB((uint32_t)val), RGBA_a(CFG_getColor(3))));
-}
-static void reset_color3(void) {
-	CFG_setColor(3, CFG_DEFAULT_COLOR3);
-}
+COLOR_CALLBACKS(3)
 
 /* Color 6 - Hint Info */
-static int get_color6(void) {
-	return (int)RGBA_toRGB(CFG_getColor(6));
-}
-static void set_color6(int val) {
-	CFG_setColor(6, RGBA_withAlpha(RGBA_fromRGB((uint32_t)val), RGBA_a(CFG_getColor(6))));
-}
-static void reset_color6(void) {
-	CFG_setColor(6, CFG_DEFAULT_COLOR6);
-}
+COLOR_CALLBACKS(6)
 
 /* Color 4 - List Text */
-static int get_color4(void) {
-	return (int)RGBA_toRGB(CFG_getColor(4));
-}
-static void set_color4(int val) {
-	CFG_setColor(4, RGBA_withAlpha(RGBA_fromRGB((uint32_t)val), RGBA_a(CFG_getColor(4))));
-}
-static void reset_color4(void) {
-	CFG_setColor(4, CFG_DEFAULT_COLOR4);
-}
+COLOR_CALLBACKS(4)
 
 /* Color 5 - List Text Selected */
-static int get_color5(void) {
-	return (int)RGBA_toRGB(CFG_getColor(5));
-}
-static void set_color5(int val) {
-	CFG_setColor(5, RGBA_withAlpha(RGBA_fromRGB((uint32_t)val), RGBA_a(CFG_getColor(5))));
-}
-static void reset_color5(void) {
-	CFG_setColor(5, CFG_DEFAULT_COLOR5);
-}
+COLOR_CALLBACKS(5)
 
 /* Color opacity accessors — the RGB preset and the alpha are edited by
    separate list items, so these touch only the packed alpha byte. */
@@ -438,93 +434,26 @@ static void color_opacity_set(int id, int pct) {
 	CFG_setColor(id, RGBA_withAlpha(CFG_getColor(id), RGBA_percentToAlpha(pct)));
 }
 
-static int get_color1_opacity(void) {
-	return color_opacity_get(1);
-}
-static void set_color1_opacity(int v) {
-	color_opacity_set(1, v);
-}
-static void reset_color1_opacity(void) {
-	color_opacity_set(1, 100);
-}
-static int get_color2_opacity(void) {
-	return color_opacity_get(2);
-}
-static void set_color2_opacity(int v) {
-	color_opacity_set(2, v);
-}
-static void reset_color2_opacity(void) {
-	color_opacity_set(2, 100);
-}
-static int get_color3_opacity(void) {
-	return color_opacity_get(3);
-}
-static void set_color3_opacity(int v) {
-	color_opacity_set(3, v);
-}
-static void reset_color3_opacity(void) {
-	color_opacity_set(3, 100);
-}
-
-static int get_show_battery_percent(void) {
-	return CFG_getShowBatteryPercent() ? 1 : 0;
-}
-static void set_show_battery_percent(int v) {
-	CFG_setShowBatteryPercent(v != 0);
-}
-static void reset_show_battery_percent(void) {
-	CFG_setShowBatteryPercent(CFG_DEFAULT_SHOWBATTERYPERCENT);
-}
-
-static int get_show_search_hint(void) {
-	return CFG_getShowSearchHint() ? 1 : 0;
-}
-static void set_show_search_hint(int v) {
-	CFG_setShowSearchHint(v != 0);
-}
-static void reset_show_search_hint(void) {
-	CFG_setShowSearchHint(CFG_DEFAULT_SHOWSEARCHHINT);
-}
-
-static int get_show_recent_hint(void) {
-	return CFG_getShowRecentHint() ? 1 : 0;
-}
-static void set_show_recent_hint(int v) {
-	CFG_setShowRecentHint(v != 0);
-}
-static void reset_show_recent_hint(void) {
-	CFG_setShowRecentHint(CFG_DEFAULT_SHOWRECENTHINT);
-}
-
-static int get_show_netplay_hint(void) {
-	return CFG_getShowNetplayHint() ? 1 : 0;
-}
-static void set_show_netplay_hint(int v) {
-	CFG_setShowNetplayHint(v != 0);
-}
-static void reset_show_netplay_hint(void) {
-	CFG_setShowNetplayHint(CFG_DEFAULT_SHOWNETPLAYHINT);
-}
-
-static int get_menu_animations(void) {
-	return CFG_getMenuAnimations() ? 1 : 0;
-}
-static void set_menu_animations(int v) {
-	CFG_setMenuAnimations(v != 0);
-}
-static void reset_menu_animations(void) {
-	CFG_setMenuAnimations(CFG_DEFAULT_SHOWMENUANIMATIONS);
-}
-
-static int get_menu_transitions(void) {
-	return CFG_getMenuTransitions() ? 1 : 0;
-}
-static void set_menu_transitions(int v) {
-	CFG_setMenuTransitions(v != 0);
-}
-static void reset_menu_transitions(void) {
-	CFG_setMenuTransitions(CFG_DEFAULT_SHOWMENUTRANSITIONS);
-}
+#define COLOR_OPACITY_CALLBACKS(_id)               \
+	static int get_color##_id##_opacity(void) {    \
+		return color_opacity_get(_id);             \
+	}                                              \
+	static void set_color##_id##_opacity(int v) {  \
+		color_opacity_set(_id, v);                 \
+	}                                              \
+	static void reset_color##_id##_opacity(void) { \
+		color_opacity_set(_id, 100);               \
+	}
+COLOR_OPACITY_CALLBACKS(1)
+COLOR_OPACITY_CALLBACKS(2)
+COLOR_OPACITY_CALLBACKS(3)
+BOOL_CALLBACKS(show_battery_percent, CFG_getShowBatteryPercent, CFG_setShowBatteryPercent,
+			   CFG_DEFAULT_SHOWBATTERYPERCENT, 0)
+BOOL_CALLBACKS(show_search_hint, CFG_getShowSearchHint, CFG_setShowSearchHint, CFG_DEFAULT_SHOWSEARCHHINT, 0)
+BOOL_CALLBACKS(show_recent_hint, CFG_getShowRecentHint, CFG_setShowRecentHint, CFG_DEFAULT_SHOWRECENTHINT, 0)
+BOOL_CALLBACKS(show_netplay_hint, CFG_getShowNetplayHint, CFG_setShowNetplayHint, CFG_DEFAULT_SHOWNETPLAYHINT, 0)
+BOOL_CALLBACKS(menu_animations, CFG_getMenuAnimations, CFG_setMenuAnimations, CFG_DEFAULT_SHOWMENUANIMATIONS, 0)
+BOOL_CALLBACKS(menu_transitions, CFG_getMenuTransitions, CFG_setMenuTransitions, CFG_DEFAULT_SHOWMENUTRANSITIONS, 0)
 
 /* A tab's page with the tab hidden keeps only its first row, Visible */
 static void show_tab_rows(SettingsPage* page, bool shown) {
@@ -702,49 +631,9 @@ static void reset_game_list_orient3(void) {
 	CFG_setGameListOrient(CFG_DEFAULT_GAMELISTORIENT);
 	CFG_setGameListVAlign(CFG_DEFAULT_GAMELISTVALIGN);
 }
-static int get_list_art(void) {
-	return CFG_getGameListArt();
-}
-static void set_list_art(int v) {
-	CFG_setGameListArt(v);
-}
-static void reset_list_art(void) {
-	CFG_setGameListArt(CFG_DEFAULT_GAMELISTART);
-}
-static int get_game_list_grid_art(void) {
-	return CFG_getGameListGridArt();
-}
-static void set_game_list_grid_art(int v) {
-	CFG_setGameListGridArt(v);
-}
-static void reset_game_list_grid_art(void) {
-	CFG_setGameListGridArt(CFG_DEFAULT_GAMELISTGRIDART);
-}
-static int get_car_art(void) {
-	return CFG_getCarouselArt();
-}
-static void set_car_art(int v) {
-	CFG_setCarouselArt(v);
-}
-static void reset_car_art(void) {
-	CFG_setCarouselArt(CFG_DEFAULT_CAROUSELART);
-}
-
-/* Show/hide getter, setter and reset triples over a bool setting; _sync re-syncs the Layouts rows after a change */
-#define BOOL_CALLBACKS(_name, _get, _set, _default, _sync) \
-	static int get_##_name(void) {                         \
-		return _get() ? 1 : 0;                             \
-	}                                                      \
-	static void set_##_name(int v) {                       \
-		_set(v != 0);                                      \
-		if (_sync)                                         \
-			sync_layouts_rows();                           \
-	}                                                      \
-	static void reset_##_name(void) {                      \
-		_set(_default);                                    \
-		if (_sync)                                         \
-			sync_layouts_rows();                           \
-	}
+VALUE_CALLBACKS(list_art, CFG_getGameListArt, CFG_setGameListArt, CFG_DEFAULT_GAMELISTART)
+VALUE_CALLBACKS(game_list_grid_art, CFG_getGameListGridArt, CFG_setGameListGridArt, CFG_DEFAULT_GAMELISTGRIDART)
+VALUE_CALLBACKS(car_art, CFG_getCarouselArt, CFG_setCarouselArt, CFG_DEFAULT_CAROUSELART)
 BOOL_CALLBACKS(show_tools, CFG_getShowTools, CFG_setShowTools, CFG_DEFAULT_SHOWTOOLS, 1)
 BOOL_CALLBACKS(show_home, CFG_getShowHome, CFG_setShowHome, CFG_DEFAULT_SHOWHOME, 1)
 BOOL_CALLBACKS(show_games, CFG_getShowGames, CFG_setShowGames, CFG_DEFAULT_SHOWGAMES, 0)
@@ -846,33 +735,9 @@ static void reset_home_style(void) {
 	CFG_setHomeStyle(CFG_DEFAULT_HOMESTYLE);
 	sync_layouts_rows();
 }
-static int get_home_art(void) {
-	return CFG_getHomeGridArt();
-}
-static void set_home_art(int v) {
-	CFG_setHomeGridArt(v);
-}
-static void reset_home_art(void) {
-	CFG_setHomeGridArt(CFG_DEFAULT_HOMEGRIDART);
-}
-static int get_home_list_art(void) {
-	return CFG_getHomeListArt();
-}
-static void set_home_list_art(int v) {
-	CFG_setHomeListArt(v);
-}
-static void reset_home_list_art(void) {
-	CFG_setHomeListArt(CFG_DEFAULT_HOMELISTART);
-}
-static int get_home_car_art(void) {
-	return CFG_getHomeCarouselArt();
-}
-static void set_home_car_art(int v) {
-	CFG_setHomeCarouselArt(v);
-}
-static void reset_home_car_art(void) {
-	CFG_setHomeCarouselArt(CFG_DEFAULT_HOMECAROUSELART);
-}
+VALUE_CALLBACKS(home_art, CFG_getHomeGridArt, CFG_setHomeGridArt, CFG_DEFAULT_HOMEGRIDART)
+VALUE_CALLBACKS(home_list_art, CFG_getHomeListArt, CFG_setHomeListArt, CFG_DEFAULT_HOMELISTART)
+VALUE_CALLBACKS(home_car_art, CFG_getHomeCarouselArt, CFG_setHomeCarouselArt, CFG_DEFAULT_HOMECAROUSELART)
 /* Home Carousel's Orientation (Horizontal, Vertical left, Vertical right): stored as the orientation and the vertical
    alignment */
 static int get_home_orient3(void) {
@@ -902,129 +767,35 @@ HOME_SHELF_CALLBACKS(shelf_not_started, HOME_SHELF_NOT_STARTED)
 HOME_SHELF_CALLBACKS(shelf_pick_up, HOME_SHELF_PICK_UP)
 
 /* Appearance's Unselected art */
-static int get_unselected_art(void) {
-	return CFG_getUnselectedArt();
-}
-static void set_unselected_art(int v) {
-	CFG_setUnselectedArt(v);
-}
-static void reset_unselected_art(void) {
-	CFG_setUnselectedArt(CFG_DEFAULT_UNSELECTEDART);
-}
+VALUE_CALLBACKS(unselected_art, CFG_getUnselectedArt, CFG_setUnselectedArt, CFG_DEFAULT_UNSELECTEDART)
 
 /* Consoles background: what draws behind the Consoles tab */
 static const char* console_art_labels[] = {"Controller", "Background", "None"};
 static int console_art_values[] = {CONSOLE_ART_CONTROLLER, CONSOLE_ART_BACKGROUND, CONSOLE_ART_NONE};
-static int get_console_art(void) {
-	return CFG_getConsoleArt();
-}
-static void set_console_art(int v) {
-	CFG_setConsoleArt(v);
-}
-static void reset_console_art(void) {
-	CFG_setConsoleArt(CFG_DEFAULT_CONSOLEART);
-}
+VALUE_CALLBACKS(console_art, CFG_getConsoleArt, CFG_setConsoleArt, CFG_DEFAULT_CONSOLEART)
 
 /* Game Switcher layout */
-static int get_switcher_layout(void) {
-	return CFG_getSwitcherLayout();
-}
-static void set_switcher_layout(int v) {
-	CFG_setSwitcherLayout(v);
-}
-static void reset_switcher_layout(void) {
-	CFG_setSwitcherLayout(CFG_DEFAULT_SWITCHERLAYOUT);
-}
+VALUE_CALLBACKS(switcher_layout, CFG_getSwitcherLayout, CFG_setSwitcherLayout, CFG_DEFAULT_SWITCHERLAYOUT)
 
 
 // ============================================
 // Display callbacks
 // ============================================
 
-static int get_brightness(void) {
-	return GetBrightness();
-}
-static void set_brightness(int v) {
-	SetBrightness(v);
-}
-static void reset_brightness(void) {
-	SetBrightness(SETTINGS_DEFAULT_BRIGHTNESS);
-}
-
-static int get_colortemp(void) {
-	return GetColortemp();
-}
-static void set_colortemp(int v) {
-	SetColortemp(v);
-}
-static void reset_colortemp(void) {
-	SetColortemp(SETTINGS_DEFAULT_COLORTEMP);
-}
-
-static int get_contrast(void) {
-	return GetContrast();
-}
-static void set_contrast(int val) {
-	SetContrast(val);
-}
-static void reset_contrast(void) {
-	SetContrast(SETTINGS_DEFAULT_CONTRAST);
-}
-
-static int get_saturation(void) {
-	return GetSaturation();
-}
-static void set_saturation(int val) {
-	SetSaturation(val);
-}
-static void reset_saturation(void) {
-	SetSaturation(SETTINGS_DEFAULT_SATURATION);
-}
-
-static int get_exposure(void) {
-	return GetExposure();
-}
-static void set_exposure(int val) {
-	SetExposure(val);
-}
-static void reset_exposure(void) {
-	SetExposure(SETTINGS_DEFAULT_EXPOSURE);
-}
+VALUE_CALLBACKS(brightness, GetBrightness, SetBrightness, SETTINGS_DEFAULT_BRIGHTNESS)
+VALUE_CALLBACKS(colortemp, GetColortemp, SetColortemp, SETTINGS_DEFAULT_COLORTEMP)
+VALUE_CALLBACKS(contrast, GetContrast, SetContrast, SETTINGS_DEFAULT_CONTRAST)
+VALUE_CALLBACKS(saturation, GetSaturation, SetSaturation, SETTINGS_DEFAULT_SATURATION)
+VALUE_CALLBACKS(exposure, GetExposure, SetExposure, SETTINGS_DEFAULT_EXPOSURE)
 
 // ============================================
 // System callbacks
 // ============================================
 
 
-static int get_screen_timeout(void) {
-	return (int)CFG_getScreenTimeoutSecs();
-}
-static void set_screen_timeout(int val) {
-	CFG_setScreenTimeoutSecs((uint32_t)val);
-}
-static void reset_screen_timeout(void) {
-	CFG_setScreenTimeoutSecs(CFG_DEFAULT_SCREENTIMEOUTSECS);
-}
-
-static int get_suspend_timeout(void) {
-	return (int)CFG_getSuspendTimeoutSecs();
-}
-static void set_suspend_timeout(int val) {
-	CFG_setSuspendTimeoutSecs((uint32_t)val);
-}
-static void reset_suspend_timeout(void) {
-	CFG_setSuspendTimeoutSecs(CFG_DEFAULT_SUSPENDTIMEOUTSECS);
-}
-
-static int get_haptics(void) {
-	return CFG_getHaptics() ? 1 : 0;
-}
-static void set_haptics(int v) {
-	CFG_setHaptics(v != 0);
-}
-static void reset_haptics(void) {
-	CFG_setHaptics(CFG_DEFAULT_HAPTICS);
-}
+VALUE_CALLBACKS(screen_timeout, CFG_getScreenTimeoutSecs, CFG_setScreenTimeoutSecs, CFG_DEFAULT_SCREENTIMEOUTSECS)
+VALUE_CALLBACKS(suspend_timeout, CFG_getSuspendTimeoutSecs, CFG_setSuspendTimeoutSecs, CFG_DEFAULT_SUSPENDTIMEOUTSECS)
+BOOL_CALLBACKS(haptics, CFG_getHaptics, CFG_setHaptics, CFG_DEFAULT_HAPTICS, 0)
 
 static void sync_hint_labels_visibility(void) {
 	if (hint_labels_item)
@@ -1067,55 +838,12 @@ static void reset_rumble_strength(void) {
 	VIB_previewStrength();
 }
 
-static int get_default_view(void) {
-	return CFG_getDefaultView();
-}
-static void set_default_view(int val) {
-	CFG_setDefaultView(val);
-}
-static void reset_default_view(void) {
-	CFG_setDefaultView(CFG_DEFAULT_VIEW);
-}
-
-static int get_switcher_resumable_only(void) {
-	return CFG_getGameSwitcherResumableOnly() ? 1 : 0;
-}
-static void set_switcher_resumable_only(int v) {
-	CFG_setGameSwitcherResumableOnly(v != 0);
-}
-static void reset_switcher_resumable_only(void) {
-	CFG_setGameSwitcherResumableOnly(CFG_DEFAULT_GAMESWITCHERRESUMABLEONLY);
-}
-
-static int get_clock24h(void) {
-	return CFG_getClock24H() ? 1 : 0;
-}
-static void set_clock24h(int v) {
-	CFG_setClock24H(v != 0);
-}
-static void reset_clock24h(void) {
-	CFG_setClock24H(CFG_DEFAULT_CLOCK24H);
-}
-
-static int get_show_clock(void) {
-	return CFG_getShowClock() ? 1 : 0;
-}
-static void set_show_clock(int v) {
-	CFG_setShowClock(v != 0);
-}
-static void reset_show_clock(void) {
-	CFG_setShowClock(CFG_DEFAULT_SHOWCLOCK);
-}
-
-static int get_ntp(void) {
-	return TIME_getNetworkTimeSync() ? 1 : 0;
-}
-static void set_ntp(int v) {
-	TIME_setNetworkTimeSync(v != 0);
-}
-static void reset_ntp(void) {
-	TIME_setNetworkTimeSync(false);
-}
+VALUE_CALLBACKS(default_view, CFG_getDefaultView, CFG_setDefaultView, CFG_DEFAULT_VIEW)
+BOOL_CALLBACKS(switcher_resumable_only, CFG_getGameSwitcherResumableOnly, CFG_setGameSwitcherResumableOnly,
+			   CFG_DEFAULT_GAMESWITCHERRESUMABLEONLY, 0)
+BOOL_CALLBACKS(clock24h, CFG_getClock24H, CFG_setClock24H, CFG_DEFAULT_CLOCK24H, 0)
+BOOL_CALLBACKS(show_clock, CFG_getShowClock, CFG_setShowClock, CFG_DEFAULT_SHOWCLOCK, 0)
+BOOL_CALLBACKS(ntp, TIME_getNetworkTimeSync, TIME_setNetworkTimeSync, false, 0)
 
 static int get_timezone(void) {
 	char* current = TIME_getCurrentTimezone();
@@ -1139,183 +867,36 @@ static void reset_timezone(void) {
 	TIME_setCurrentTimezone("Asia/Shanghai");
 }
 
-static int get_save_format(void) {
-	return CFG_getSaveFormat();
-}
-static void set_save_format(int val) {
-	CFG_setSaveFormat(val);
-}
-static void reset_save_format(void) {
-	CFG_setSaveFormat(CFG_DEFAULT_SAVEFORMAT);
-}
-
-static int get_state_format(void) {
-	return CFG_getStateFormat();
-}
-static void set_state_format(int val) {
-	CFG_setStateFormat(val);
-}
-static void reset_state_format(void) {
-	CFG_setStateFormat(CFG_DEFAULT_STATEFORMAT);
-}
-
-static int get_use_extracted_filename(void) {
-	return CFG_getUseExtractedFileName() ? 1 : 0;
-}
-static void set_use_extracted_filename(int v) {
-	CFG_setUseExtractedFileName(v != 0);
-}
-static void reset_use_extracted_filename(void) {
-	CFG_setUseExtractedFileName(CFG_DEFAULT_EXTRACTEDFILENAME);
-}
-
-static int get_power_off_protection(void) {
-	return CFG_getPowerOffProtection() ? 1 : 0;
-}
-static void set_power_off_protection(int v) {
-	CFG_setPowerOffProtection(v != 0);
-}
-static void reset_power_off_protection(void) {
-	CFG_setPowerOffProtection(CFG_DEFAULT_POWEROFFPROTECTION);
-}
-
-static int get_fan_speed(void) {
-	return GetFanSpeed();
-}
-static void set_fan_speed(int val) {
-	SetFanSpeed(val);
-}
-static void reset_fan_speed(void) {
-	SetFanSpeed(SETTINGS_DEFAULT_FAN_SPEED);
-}
+VALUE_CALLBACKS(save_format, CFG_getSaveFormat, CFG_setSaveFormat, CFG_DEFAULT_SAVEFORMAT)
+VALUE_CALLBACKS(state_format, CFG_getStateFormat, CFG_setStateFormat, CFG_DEFAULT_STATEFORMAT)
+BOOL_CALLBACKS(use_extracted_filename, CFG_getUseExtractedFileName, CFG_setUseExtractedFileName,
+			   CFG_DEFAULT_EXTRACTEDFILENAME, 0)
+BOOL_CALLBACKS(power_off_protection, CFG_getPowerOffProtection, CFG_setPowerOffProtection,
+			   CFG_DEFAULT_POWEROFFPROTECTION, 0)
+VALUE_CALLBACKS(fan_speed, GetFanSpeed, SetFanSpeed, SETTINGS_DEFAULT_FAN_SPEED)
 
 // ============================================
 // FN Switch callbacks
 // ============================================
 
-static int get_fn_volume(void) {
-	return GetFnVolume();
-}
-static void set_fn_volume(int val) {
-	SetFnVolume(val);
-}
-static void reset_fn_volume(void) {
-	SetFnVolume(0);
-}
-
-static int get_fn_leds(void) {
-	return CFG_getFnLEDs() ? 1 : 0;
-}
-static void set_fn_leds(int v) {
-	CFG_setFnLEDs(v != 0);
-}
-static void reset_fn_leds(void) {
-	CFG_setFnLEDs(CFG_DEFAULT_FNLEDS);
-}
-
-static int get_fn_brightness(void) {
-	return GetFnBrightness();
-}
-static void set_fn_brightness(int val) {
-	SetFnBrightness(val);
-}
-static void reset_fn_brightness(void) {
-	SetFnBrightness(SETTINGS_DEFAULT_FN_NO_CHANGE);
-}
-
-static int get_fn_colortemp(void) {
-	return GetFnColortemp();
-}
-static void set_fn_colortemp(int val) {
-	SetFnColortemp(val);
-}
-static void reset_fn_colortemp(void) {
-	SetFnColortemp(SETTINGS_DEFAULT_FN_NO_CHANGE);
-}
-
-static int get_fn_contrast(void) {
-	return GetFnContrast();
-}
-static void set_fn_contrast(int val) {
-	SetFnContrast(val);
-}
-static void reset_fn_contrast(void) {
-	SetFnContrast(SETTINGS_DEFAULT_FN_NO_CHANGE);
-}
-
-static int get_fn_saturation(void) {
-	return GetFnSaturation();
-}
-static void set_fn_saturation(int val) {
-	SetFnSaturation(val);
-}
-static void reset_fn_saturation(void) {
-	SetFnSaturation(SETTINGS_DEFAULT_FN_NO_CHANGE);
-}
-
-static int get_fn_exposure(void) {
-	return GetFnExposure();
-}
-static void set_fn_exposure(int val) {
-	SetFnExposure(val);
-}
-static void reset_fn_exposure(void) {
-	SetFnExposure(SETTINGS_DEFAULT_FN_NO_CHANGE);
-}
+VALUE_CALLBACKS(fn_volume, GetFnVolume, SetFnVolume, 0)
+BOOL_CALLBACKS(fn_leds, CFG_getFnLEDs, CFG_setFnLEDs, CFG_DEFAULT_FNLEDS, 0)
+VALUE_CALLBACKS(fn_brightness, GetFnBrightness, SetFnBrightness, SETTINGS_DEFAULT_FN_NO_CHANGE)
+VALUE_CALLBACKS(fn_colortemp, GetFnColortemp, SetFnColortemp, SETTINGS_DEFAULT_FN_NO_CHANGE)
+VALUE_CALLBACKS(fn_contrast, GetFnContrast, SetFnContrast, SETTINGS_DEFAULT_FN_NO_CHANGE)
+VALUE_CALLBACKS(fn_saturation, GetFnSaturation, SetFnSaturation, SETTINGS_DEFAULT_FN_NO_CHANGE)
+VALUE_CALLBACKS(fn_exposure, GetFnExposure, SetFnExposure, SETTINGS_DEFAULT_FN_NO_CHANGE)
 
 // ============================================
 // Notification callbacks
 // ============================================
 
-static int get_notify_save(void) {
-	return CFG_getNotifyManualSave() ? 1 : 0;
-}
-static void set_notify_save(int v) {
-	CFG_setNotifyManualSave(v != 0);
-}
-static void reset_notify_save(void) {
-	CFG_setNotifyManualSave(CFG_DEFAULT_NOTIFY_MANUAL_SAVE);
-}
-
-static int get_notify_load(void) {
-	return CFG_getNotifyLoad() ? 1 : 0;
-}
-static void set_notify_load(int v) {
-	CFG_setNotifyLoad(v != 0);
-}
-static void reset_notify_load(void) {
-	CFG_setNotifyLoad(CFG_DEFAULT_NOTIFY_LOAD);
-}
-
-static int get_notify_screenshot(void) {
-	return CFG_getNotifyScreenshot() ? 1 : 0;
-}
-static void set_notify_screenshot(int v) {
-	CFG_setNotifyScreenshot(v != 0);
-}
-static void reset_notify_screenshot(void) {
-	CFG_setNotifyScreenshot(CFG_DEFAULT_NOTIFY_SCREENSHOT);
-}
-
-static int get_notify_adjustments(void) {
-	return CFG_getNotifyAdjustments() ? 1 : 0;
-}
-static void set_notify_adjustments(int v) {
-	CFG_setNotifyAdjustments(v != 0);
-}
-static void reset_notify_adjustments(void) {
-	CFG_setNotifyAdjustments(CFG_DEFAULT_NOTIFY_ADJUSTMENTS);
-}
-
-static int get_notify_duration(void) {
-	return CFG_getNotifyDuration();
-}
-static void set_notify_duration(int val) {
-	CFG_setNotifyDuration(val);
-}
-static void reset_notify_duration(void) {
-	CFG_setNotifyDuration(CFG_DEFAULT_NOTIFY_DURATION);
-}
+BOOL_CALLBACKS(notify_save, CFG_getNotifyManualSave, CFG_setNotifyManualSave, CFG_DEFAULT_NOTIFY_MANUAL_SAVE, 0)
+BOOL_CALLBACKS(notify_load, CFG_getNotifyLoad, CFG_setNotifyLoad, CFG_DEFAULT_NOTIFY_LOAD, 0)
+BOOL_CALLBACKS(notify_screenshot, CFG_getNotifyScreenshot, CFG_setNotifyScreenshot, CFG_DEFAULT_NOTIFY_SCREENSHOT, 0)
+BOOL_CALLBACKS(notify_adjustments, CFG_getNotifyAdjustments, CFG_setNotifyAdjustments,
+			   CFG_DEFAULT_NOTIFY_ADJUSTMENTS, 0)
+VALUE_CALLBACKS(notify_duration, CFG_getNotifyDuration, CFG_setNotifyDuration, CFG_DEFAULT_NOTIFY_DURATION)
 
 // ============================================
 // About page static display callbacks

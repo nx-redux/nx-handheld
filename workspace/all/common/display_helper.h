@@ -12,9 +12,8 @@ void DisplayHelper_prepareForExternal(void);
 // No-op on non-TG5050 platforms or if prepareForExternal was not called.
 void DisplayHelper_recoverDisplay(void);
 
-// Get the new screen surface after TG5050 display recovery.
-// Returns non-NULL if display was recovered (callers MUST update their screen pointer).
-// Returns NULL if no recovery was needed.
-struct SDL_Surface* DisplayHelper_getReinitScreen(void);
+// The surface to draw on after an external binary: TG5050's recovery makes a new one, so callers MUST replace
+// their screen pointer with this. `screen` itself when nothing was recovered.
+struct SDL_Surface* DisplayHelper_currentScreen(struct SDL_Surface* screen);
 
 #endif

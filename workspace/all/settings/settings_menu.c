@@ -165,6 +165,40 @@ void settings_scanner_sleep(int seconds, volatile int* running, volatile int* wa
 		usleep(100000); // 100ms intervals
 }
 
+static void* page_scanner_thread(void* arg) {
+	PageScanner* s = arg;
+	for (;;) {
+		pthread_mutex_lock(&s->lock);
+		int visit = s->visit;
+		if (!visit)
+			s->alive = 0;
+		pthread_mutex_unlock(&s->lock);
+		if (!visit)
+			return NULL;
+		s->scan(s->page, visit);
+	}
+}
+
+void page_scanner_open(PageScanner* s, SettingsPage* page) {
+	pthread_mutex_lock(&s->lock);
+	s->visit = ++s->visit_count;
+	if (!s->alive) {
+		pthread_t t;
+		s->page = page;
+		if (pthread_create(&t, NULL, page_scanner_thread, s) == 0) {
+			pthread_detach(t);
+			s->alive = 1;
+		}
+	}
+	pthread_mutex_unlock(&s->lock);
+}
+
+void page_scanner_close(PageScanner* s) {
+	pthread_mutex_lock(&s->lock);
+	s->visit = 0;
+	pthread_mutex_unlock(&s->lock);
+}
+
 // ============================================
 // Input Handling
 // ============================================

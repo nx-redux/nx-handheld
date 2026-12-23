@@ -87,8 +87,7 @@ static SDL_Surface* play_video_file(SDL_Surface* screen, VideoFileEntry* entry, 
 	}
 
 	// TG5050: display recovery creates a new screen surface
-	SDL_Surface* ns = DisplayHelper_getReinitScreen();
-	return ns ? ns : screen;
+	return DisplayHelper_currentScreen(screen);
 }
 
 ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
