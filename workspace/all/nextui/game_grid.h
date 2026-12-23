@@ -3,11 +3,11 @@
 
 #include <stdbool.h>
 
-#include "home_grid.h" // HomeGridFrame, HomeGridBands, HomeRect, HomeDir
+#include "home_grid.h" // HomeGridFrame, HomeGridBands, HomeRect
 
 // A game list's Grid on Home's Grid frame: uniform tiles (two units square, or four wide on Landscape) placed by
 // index, with no cap on the count, so a console list of any length shares Home's units, bands, scroll and ring room.
-// Also the D-pad on it and the name line's parts. Pure, host-tested (common/tests/test_game_grid.c).
+// Also the name line's parts. Pure, host-tested (common/tests/test_game_grid.c).
 
 typedef struct {
 	HomeGridBands b;
@@ -35,7 +35,7 @@ int GameGrid_toolsColumns(int count, int max_columns, int rows_fit);
 // Home's bands (f's name line and view) with the Tools tab's tiles: as many columns as fit the margins at the tile
 // size (GameGrid_toolsColumns of them), the block centred between the margins; vertically centred in the view while
 // all rows (plus ring) fit without scrolling, never above Home's first row. Units and gap are the tile's, so
-// GameGrid_rect, _scrollFor, _rows and _step work on it unchanged. n < 0 reads as 0.
+// GameGrid_rect, _scrollFor and _rows work on it unchanged. n < 0 reads as 0.
 void GameGrid_computeTools(const HomeGridFrame* f, int n, GameGrid* g);
 int GameGrid_row(const GameGrid* g, int i);
 int GameGrid_col(const GameGrid* g, int i);
@@ -45,21 +45,6 @@ float GameGrid_scrollFor(const GameGrid* g, int i);
 // The rows whose tile, its ring's reach included, crosses [y0, y1) at scroll: the rows a frame draws. *first > *last
 // when none.
 void GameGrid_rows(const GameGrid* g, float scroll, float y0, float y1, int* first, int* last);
-
-// What LEFT / RIGHT do past a row's end: a game list stops, a pushed list over a tab wraps to its other end, the Games
-// tab's root switches tab.
-typedef enum { GAMEGRID_ENDS_STOP,
-			   GAMEGRID_ENDS_WRAP,
-			   GAMEGRID_ENDS_TAB } GameGridEnds;
-typedef enum { GAMEGRID_STAY,
-			   GAMEGRID_MOVED,
-			   GAMEGRID_TAB_PREV,
-			   GAMEGRID_TAB_NEXT } GameGridMove;
-// LEFT / RIGHT one tile within the row (RIGHT also stops at the last tile); past an end: STOP -> STAY; WRAP -> the
-// list's last / first tile on a fresh press; TAB -> TAB_PREV / TAB_NEXT on a fresh press; a held key STAY. UP / DOWN
-// one row in the column, from the first / last row to the other end on a fresh press only, the last tile when that
-// spot is empty; one row: STAY. *index changes only on MOVED.
-GameGridMove GameGrid_step(const GameGrid* g, int* index, HomeDir dir, GameGridEnds ends, bool fresh);
 
 // The name line has something to show: the name, its place, on the Games tab its console, or a fact (play time,
 // achievements). False: the frame drops the line (HomeGridFrame.no_name).

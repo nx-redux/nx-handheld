@@ -3,7 +3,7 @@
 
 // Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers (declared in
 // home_draw.h, which other modules share), home_cards.c the card composers and their cache, home_gridview.c the Grid's
-// draw and its page's motion (Home's page and a list's), home_carousel.c the Carousel's draw, its animation and
+// draw (Home's page and a list's), home_carousel.c the Carousel's draw, its animation and
 // build state and its cached surfaces, home_minimal.c the Minimal's and the reason tags, home_hints.c the bottom row.
 // Not for any other module.
 
@@ -16,6 +16,7 @@
 #include "game_grid.h"
 #include "gameinfo.h"
 #include "grid_draw.h"
+#include "grid_motion.h"
 #include "home_bar.h"
 #include "home_carousel_layout.h"
 #include "home_draw.h"
@@ -30,8 +31,6 @@
 #include "minimal_draw.h"
 #include "ui_accent.h"
 #include "view_common.h"
-
-#define SEL_MS 120 // selection crossfade
 
 #define LINE_MAX MIN_LINE_MAX
 #define PENDING "\xE2\x80\xA6" // U+2026: a card's or the name line's value before the stats arrive
@@ -157,18 +156,6 @@ Uint32 fnvStr(Uint32 h, const char* s);
 SDL_Surface* cachedCard(CardKind kind, int ref, int w, int h, int look);
 
 // home_gridview.c
-// A Grid page's look crossfade and scroll: Home's, and a list's (a game list's, the Tools tab's)
-typedef struct {
-	Tween look;		// SEL_MS: the tiles' looks crossfade from the last focus
-	float from, to; // the page's scroll, screen px
-	Tween scroll;	// HOMEGRID_SCROLL_MS on UI_easeStandard; a held D-pad's repeats retarget it
-} GridMotion;
-// The looks crossfade from the last focus, and the scroll eases from where it is to target (no tween when it is there)
-void gridMotionFocus(GridMotion* m, float target);
-void gridMotionSnap(GridMotion* m, float target); // settled at target, both tweens off
-float gridMotionScroll(const GridMotion* m);
-// The frame's tick: true while either tween runs and on the settled frame as it clears
-bool gridMotionTick(GridMotion* m);
 // What a frame of a Grid page draws
 typedef struct {
 	HomeGridBands b;

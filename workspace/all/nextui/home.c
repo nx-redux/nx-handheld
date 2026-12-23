@@ -203,7 +203,8 @@ bool min_have_m = false; // the names' fonts are there
 MinOpen min_open = {0};
 bool min_sprites = false; // this frame draws the names as GPU sprites (not under a context menu: as the Carousel)
 
-static GridMotion grid_motion = {0}; // the Grid's looks crossfade and page scroll (the other layouts don't scroll)
+// the Grid's looks crossfade and page scroll (the other layouts don't scroll)
+static GridMotion grid_motion = {.scroll_ms = HOMEGRID_SCROLL_MS};
 
 ///////////////////////////////////////
 // Units and timing
@@ -286,7 +287,7 @@ float currentPos(void) {
 }
 
 static float currentScroll(void) {
-	return gridMotionScroll(&grid_motion);
+	return GridMotion_scroll(&grid_motion);
 }
 
 ///////////////////////////////////////
@@ -573,7 +574,7 @@ static void listRelayout(void) {
 	int n = hl_entries ? hl_entries->count : 0;
 	hl_dir.selected = ListWindow_reload(n, GameList_homeRows(), hl_dir.selected, &hl_dir.start,
 										&hl_dir.end);
-	gridMotionSnap(&grid_motion, 0);
+	GridMotion_snap(&grid_motion, 0);
 }
 
 // The shelves' games for this build: each shown shelf's picks (Continue, the pins and, for Not started, the recents
@@ -774,7 +775,7 @@ static void carBuild(bool to_initial) {
 // The Carousel's row placed at once on its selection (a rebuild: no slide, no glide).
 static void carRelayout(void) {
 	CarSlide_to(&home_slide, (float)car_sel, true);
-	gridMotionSnap(&grid_motion, 0);
+	GridMotion_snap(&grid_motion, 0);
 	car_snap = true;
 }
 
@@ -859,13 +860,8 @@ static void gridRelayout(void) {
 	}
 	if (keep && grid_motion.scroll.active && !bar_focus) {
 		float target = HomeGrid_scrollFor(&grid, grid_sel);
-		if (fabsf(target - grid_motion.to) >= 0.5f) { // the row moved: on from where the page is now
-			grid_motion.from = currentScroll();
-			grid_motion.to = target;
-			tweenStart(&grid_motion.scroll);
-			if (!grid_motion.scroll.active)
-				grid_motion.from = grid_motion.to;
-		}
+		if (fabsf(target - grid_motion.to) >= 0.5f) // the row moved: on from where the page is now
+			GridMotion_scrollTo(&grid_motion, target);
 		return;
 	}
 	gridSnapScroll();
@@ -888,7 +884,7 @@ static void minRelayout(void) {
 	min_sel = HomeList_clampSel(min_sel, ngames, nshelf);
 	CarSlide_to(&home_slide, (float)min_sel, true);
 	min_glide.dir = 0;
-	gridMotionSnap(&grid_motion, 0); // the Grid's scroll stays with it: the Minimal doesn't scroll
+	GridMotion_snap(&grid_motion, 0); // the Grid's scroll stays with it: the Minimal doesn't scroll
 	MinNames_clear(&min_names);
 }
 
@@ -1230,7 +1226,8 @@ bool infoAhead(const char* path, GameInfo* out) {
 
 // Home's Grid page: its items' bands, the focus and the tile the looks crossfade from (none while the bar holds them)
 static GridPage homePage(void) {
-	GridPage pg = {
+	return (GridPage){
+		.b = grid.b,
 		.scroll_end = grid.scroll_end,
 		.list = NULL,
 		.sel = bar_focus ? -1 : grid_sel,
@@ -1238,8 +1235,6 @@ static GridPage homePage(void) {
 		.m = &grid_motion,
 		.bottom_row = bottomRow(),
 	};
-	HomeGrid_bands(&grid, &pg.b);
-	return pg;
 }
 
 void Home_render(SDL_Surface* dst, int lastScreen) {
@@ -1373,13 +1368,13 @@ void Home_renderListHints(SDL_Surface* dst) {
 
 bool Home_animating(void) {
 	if (!Home_active()) {
-		gridMotionSnap(&grid_motion, grid_motion.to);
+		GridMotion_snap(&grid_motion, grid_motion.to);
 		if (min_glide.dir) // left Home mid-glide: settled on its name
 			home_slide.to = (float)min_sel, min_glide.dir = 0;
 		CarSlide_to(&home_slide, home_slide.to, true);
 		return false;
 	}
-	bool grid_moving = gridMotionTick(&grid_motion);
+	bool grid_moving = GridMotion_tick(&grid_motion);
 	bool c = CarSlide_tick(&home_slide);
 	bool car = carousel() && carAnimating(pic_mine);
 	return grid_moving || c || car || min_open.active || min_glide.dir;
@@ -1394,7 +1389,7 @@ static void gridSetFocus(int i, bool from_bar) {
 	grid_prev = grid_sel;
 	grid_prev_bar = from_bar;
 	grid_sel = i;
-	gridMotionFocus(&grid_motion, HomeGrid_scrollFor(&grid, grid_sel));
+	GridMotion_focus(&grid_motion, HomeGrid_scrollFor(&grid, grid_sel));
 	readyFocus();
 }
 

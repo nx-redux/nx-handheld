@@ -34,13 +34,8 @@ static void device_vectors(void) {
 // Row-major placement in a centred frame: the rows the body shows (two), scrolling past them a whole row at a time.
 static void rows_placement(void) {
 	GridLayout g;
-	int c, r;
 	make(896, 504, 7, &g); // 5 cols: two rows, no scroll
 	assert(g.cols == 5 && g.nrows == 2 && !g.sliding && g.rows == 2);
-	GridLayout_cell(&g, 4, &c, &r);
-	assert(c == 4 && r == 0);
-	GridLayout_cell(&g, 5, &c, &r);
-	assert(c == 0 && r == 1);
 	assert(GridLayout_index(&g, 2, 1) == -1 && GridLayout_index(&g, 1, 1) == 6 && GridLayout_index(&g, 5, 0) == -1);
 	assert(near(g.frame_x0, E) && near(GridLayout_columnX(&g, 4) + g.tile_w, 896 - E)); // margin to margin
 	assert(near(GridLayout_columnX(&g, 1), E + g.tile_w + 14));
@@ -73,30 +68,6 @@ static void scroll_offset(void) {
 	assert(near(GridLayout_offsetFor(&g, 3, 1.4f * step), 2 * step)); // mid-scroll: back on a row
 }
 
-static void moves(void) {
-	GridLayout g;
-	make(896, 504, 12, &g); // 5 + 5 + 2
-	int i = 0;
-	assert(GridLayout_move(&g, &i, GRID_DIR_LEFT) == GRID_MOVE_EDGE_PREV && i == 0);
-	assert(GridLayout_move(&g, &i, GRID_DIR_UP) == GRID_MOVE_STAY && i == 0);
-	assert(GridLayout_move(&g, &i, GRID_DIR_RIGHT) == GRID_MOVE_MOVED && i == 1);
-	i = 4; // the row's last: RIGHT is the edge (never the next row)
-	assert(GridLayout_move(&g, &i, GRID_DIR_RIGHT) == GRID_MOVE_EDGE_NEXT && i == 4);
-	i = 5; // the second row's first: LEFT is the edge
-	assert(GridLayout_move(&g, &i, GRID_DIR_LEFT) == GRID_MOVE_EDGE_PREV);
-	i = 1;
-	assert(GridLayout_move(&g, &i, GRID_DIR_DOWN) == GRID_MOVE_MOVED && i == 6);
-	assert(GridLayout_move(&g, &i, GRID_DIR_DOWN) == GRID_MOVE_MOVED && i == 11);
-	assert(GridLayout_move(&g, &i, GRID_DIR_DOWN) == GRID_MOVE_STAY && i == 11); // the last row
-	assert(GridLayout_move(&g, &i, GRID_DIR_RIGHT) == GRID_MOVE_EDGE_NEXT);		 // the short row's last tile
-	i = 8;																		 // under col 3 the last row is empty: its last tile
-	assert(GridLayout_move(&g, &i, GRID_DIR_DOWN) == GRID_MOVE_MOVED && i == 11);
-	assert(GridLayout_move(&g, &i, GRID_DIR_UP) == GRID_MOVE_MOVED && i == 6);
-	// no tab to switch to: a row's other end
-	assert(GridLayout_wrap(&g, 6, GRID_MOVE_EDGE_NEXT) == 5 && GridLayout_wrap(&g, 6, GRID_MOVE_EDGE_PREV) == 9);
-	assert(GridLayout_wrap(&g, 10, GRID_MOVE_EDGE_PREV) == 11 && GridLayout_wrap(&g, 99, GRID_MOVE_EDGE_NEXT) == 10);
-}
-
 // The rows touching the body, one more each side, clamped.
 static void visible_rows(void) {
 	GridLayout g;
@@ -119,13 +90,9 @@ static void visible_rows(void) {
 static void empty(void) {
 	GridLayout g;
 	make(478, 358, 0, &g);
-	int i = 0;
-	assert(GridLayout_move(&g, &i, GRID_DIR_RIGHT) == GRID_MOVE_EDGE_NEXT); // nothing to move to: edge
-	assert(GridLayout_move(&g, &i, GRID_DIR_DOWN) == GRID_MOVE_STAY);
 	int first, last;
 	GridLayout_visibleRows(&g, 0, &first, &last);
 	assert(first == 0 && last == -1);
-	assert(GridLayout_wrap(&g, 3, GRID_MOVE_EDGE_NEXT) == 0);
 }
 
 // The two screens in dp (px / (FIXED_SCALE × 30/42)): the Brick 1024×768 at 3, the Smart Pro S 1280×720 at 2.
@@ -319,7 +286,6 @@ int main(void) {
 	word_lines();
 	rows_placement();
 	scroll_offset();
-	moves();
 	visible_rows();
 	empty();
 	printf("test_grid_layout: ok\n");

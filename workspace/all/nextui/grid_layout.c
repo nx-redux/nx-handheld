@@ -1,5 +1,5 @@
 // Grid style geometry (dp floats): tile size, row-major placement in a centred frame of columns, the vertical scroll
-// offset (whole rows, the selection's row kept in view) and D-pad moves. Pure, host-tested.
+// offset (whole rows, the selection's row kept in view). Pure, host-tested.
 
 #include "grid_layout.h"
 #include "../common/nx_edge.h"
@@ -54,11 +54,6 @@ void GridLayout_computeFit(float screen_w, float body_top, float body_h, int n, 
 	g->frame_x0 = (screen_w - (across * g->tile_w + (across - 1) * g->gap)) / 2;
 }
 
-void GridLayout_cell(const GridLayout* g, int index, int* col, int* row) {
-	*col = index % g->cols;
-	*row = index / g->cols;
-}
-
 int GridLayout_index(const GridLayout* g, int col, int row) {
 	if (col < 0 || row < 0 || col >= g->cols)
 		return -1;
@@ -107,61 +102,6 @@ void GridLayout_visibleRows(const GridLayout* g, float offset, int* first, int* 
 		*first = 0;
 		*last = -1;
 	}
-}
-
-GridMove GridLayout_move(const GridLayout* g, int* index, GridDir dir) {
-	int n = g->n;
-	if (n <= 0) {
-		if (dir == GRID_DIR_LEFT)
-			return GRID_MOVE_EDGE_PREV;
-		if (dir == GRID_DIR_RIGHT)
-			return GRID_MOVE_EDGE_NEXT;
-		return GRID_MOVE_STAY;
-	}
-	int i = *index;
-	if (i < 0)
-		i = 0;
-	if (i >= n)
-		i = n - 1;
-	int col, row;
-	GridLayout_cell(g, i, &col, &row);
-
-	if (dir == GRID_DIR_UP || dir == GRID_DIR_DOWN) {
-		int tr = row + (dir == GRID_DIR_UP ? -1 : 1);
-		if (tr < 0 || tr >= g->nrows)
-			return GRID_MOVE_STAY;
-		int t = GridLayout_index(g, col, tr);
-		if (t < 0) // a shorter last row: its last tile
-			t = n - 1;
-		if (t == i)
-			return GRID_MOVE_STAY;
-		*index = t;
-		return GRID_MOVE_MOVED;
-	}
-
-	// LEFT/RIGHT along the row; past its first or last tile, the edge (the caller switches tab, or steps on)
-	int tc = col + (dir == GRID_DIR_LEFT ? -1 : 1);
-	int t = GridLayout_index(g, tc, row);
-	if (t < 0)
-		return dir == GRID_DIR_LEFT ? GRID_MOVE_EDGE_PREV : GRID_MOVE_EDGE_NEXT;
-	*index = t;
-	return GRID_MOVE_MOVED;
-}
-
-int GridLayout_wrap(const GridLayout* g, int index, GridMove edge) {
-	int n = g->n;
-	if (n <= 0)
-		return 0;
-	if (index < 0)
-		index = 0;
-	if (index >= n)
-		index = n - 1;
-	int col, row;
-	GridLayout_cell(g, index, &col, &row);
-	if (edge == GRID_MOVE_EDGE_NEXT)
-		return row * g->cols; // the row's first tile
-	int last = row * g->cols + g->cols - 1;
-	return last < n ? last : n - 1; // the row's last tile
 }
 
 float GridLayout_tileK(const GridLayout* g) {

@@ -1,8 +1,8 @@
 // Home's Grid drawn from a page (home.c builds Home's: the items' bands, the focus, the page's motion; a list's, a game
 // list's or the Tools tab's, is built here over the current Directory's entries): each tile's cached card at the scroll,
 // crossfading between looks, with the selection ring; the name line under the top row, rendered into a surface of its
-// own when its text changes; the grounds and fades laid over the tiles. The page's motion (the looks' crossfade and the
-// scroll) is stepped here too. tileText, an item's name and reason, is the Carousel caption's too.
+// own when its text changes; the grounds and fades laid over the tiles. tileText, an item's name and
+// reason, is the Carousel caption's too.
 
 #include "home_internal.h"
 
@@ -29,7 +29,6 @@
 #include "home_strip.h"
 #include "list_title.h"
 #include "menutabs.h"
-#include "ui_ease.h"
 #include "ui_fade.h"
 #include "ui_font.h"
 #include "ui_scale.h"
@@ -105,8 +104,7 @@ static void drawGridTile(SDL_Surface* dst, const GridPage* pg, int i, float scro
 		return;
 	int ref;
 	CardKind kind = tileCard(pg, i, &ref);
-	const Tween* look_tw = &pg->m->look;
-	float p = look_tw->active ? tweenProgress(look_tw, SEL_MS) : 1.0f;
+	float p = GridMotion_look(pg->m);
 	int look = gridLook(pg, i, pg->sel);
 	int old = p < 1.0f ? gridLook(pg, i, pg->prev) : look;
 	bool sel_now = i == pg->sel, sel_was = p < 1.0f && i == pg->prev;
@@ -379,42 +377,12 @@ static void drawNameLine(SDL_Surface* dst, const GridPage* pg) {
 		GridDraw_overPremul(s, dst, 0, line_top);
 }
 
-void gridMotionFocus(GridMotion* m, float target) {
-	tweenStart(&m->look);
-	if (fabsf(target - m->to) > 0.001f) {
-		m->from = gridMotionScroll(m);
-		m->to = target;
-		tweenStart(&m->scroll);
-		if (!m->scroll.active)
-			m->from = m->to;
-	}
-}
-
-void gridMotionSnap(GridMotion* m, float target) {
-	m->scroll.active = m->look.active = false;
-	m->from = m->to = target;
-}
-
-float gridMotionScroll(const GridMotion* m) {
-	if (!m->scroll.active)
-		return m->to;
-	return m->from + (m->to - m->from) * UI_easeStandard(tweenProgress(&m->scroll, HOMEGRID_SCROLL_MS));
-}
-
-bool gridMotionTick(GridMotion* m) {
-	bool scrolled = tweenTick(&m->scroll, HOMEGRID_SCROLL_MS);
-	bool looked = tweenTick(&m->look, SEL_MS);
-	if (scrolled && !m->scroll.active)
-		m->from = m->to;
-	return scrolled || looked;
-}
-
 // A Grid page: the tiles at its scroll, running on under the top and bottom rows to the screen's edges. Scrolled,
 // black at 90% over everything above the name line's foot (the top row's words laid back over it) and the smoothstep
 // top fade under it; with more below, the bottom fade over the view's end; with the bottom row dropped, black at 90%
 // under the view (the bottom row's own ground is renderHints').
 void gridRender(SDL_Surface* dst, const GridPage* pg) {
-	float scroll = gridMotionScroll(pg->m);
+	float scroll = GridMotion_scroll(pg->m);
 	bool scrolled = scroll > 0.5f;
 	int name_top = (int)lroundf(pg->b.name_top), name_foot = (int)lroundf(pg->b.name_foot);
 	int view_bottom = (int)lroundf(pg->b.view_bottom), fade = (int)lroundf(pg->b.fade);
@@ -458,7 +426,7 @@ void gridRender(SDL_Surface* dst, const GridPage* pg) {
 ///////////////////////////////////////
 // A list's page (a game list's, the Tools tab's: one is drawn at a time)
 
-static GridMotion list_motion;
+static GridMotion list_motion = {.scroll_ms = HOMEGRID_SCROLL_MS};
 static int list_sel = -1, list_prev = -1; // the focus and the tile the looks crossfade from; -1: none drawn yet
 
 void Home_listGrid(const SDL_Surface* dst, int n, GameGrid* out) {
@@ -493,18 +461,18 @@ void Home_listGridRender(SDL_Surface* dst, bool snap) {
 	float target = GameGrid_scrollFor(&g, sel);
 	if (snap || list_sel < 0) {
 		list_sel = list_prev = sel;
-		gridMotionSnap(&list_motion, target);
+		GridMotion_snap(&list_motion, target);
 	} else if (sel != list_sel) { // the D-pad, L1/R1, a search jump
 		// a jump past a view's height lands at once: a tween would compose and look up every tile flying past
-		bool jump = fabsf(target - gridMotionScroll(&list_motion)) > g.b.view_bottom - g.b.view_top;
+		bool jump = fabsf(target - GridMotion_scroll(&list_motion)) > g.b.view_bottom - g.b.view_top;
 		list_prev = jump ? sel : list_sel;
 		list_sel = sel;
 		if (jump)
-			gridMotionSnap(&list_motion, target);
+			GridMotion_snap(&list_motion, target);
 		else
-			gridMotionFocus(&list_motion, target);
+			GridMotion_focus(&list_motion, target);
 	} else if (fabsf(target - list_motion.to) > 0.001f) { // the page laid out again (Art type, the bottom row)
-		gridMotionSnap(&list_motion, target);
+		GridMotion_snap(&list_motion, target);
 	}
 	GridPage pg = {
 		.b = g.b,
@@ -521,7 +489,7 @@ void Home_listGridRender(SDL_Surface* dst, bool snap) {
 
 bool Home_listGridAnimating(bool drawn) {
 	if (!drawn) { // settled, and the next list drawn starts on its own focus
-		gridMotionSnap(&list_motion, list_motion.to);
+		GridMotion_snap(&list_motion, list_motion.to);
 		list_sel = list_prev = -1;
 		// each kept while its pages are on Grid (Home over one comes back to the same tiles)
 		if (CFG_getGameListStyle() != MENU_STYLE_GRID)
@@ -530,5 +498,5 @@ bool Home_listGridAnimating(bool drawn) {
 			cardCacheListFree(CARD_TOOL);
 		return false;
 	}
-	return gridMotionTick(&list_motion);
+	return GridMotion_tick(&list_motion);
 }

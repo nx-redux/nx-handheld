@@ -1,6 +1,7 @@
 // The game lists' Grid on Home's Grid frame (nextui/game_grid.h): the cells per device, the scroll, the rows a frame
 // draws, the D-pad and the name line's parts.
 #include "../../nextui/game_grid.h"
+#include "../../nextui/grid_step.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -150,12 +151,13 @@ static void bands(void) {
 	assert(near(GameGrid_scrollFor(&g, 3), 211.857f));
 }
 
-static void step_is(const GameGrid* g, int from, HomeDir dir, GameGridEnds ends, bool fresh, GameGridMove want,
+static void step_is(const GameGrid* g, int from, HomeDir dir, int side, bool fresh, GridStepMove want,
 					int to) {
 	int i = from;
-	GameGridMove m = GameGrid_step(g, &i, dir, ends, fresh);
+	// a list's grid: UP and DOWN wrap
+	GridStepMove m = GridStep_move(g->n, g->across, &i, dir, (GridStepEnds){side, true}, fresh);
 	if (m != want || i != to) {
-		printf("step from %d dir %d ends %d fresh %d: move %d index %d\n", from, dir, ends, fresh, m, i);
+		printf("step from %d dir %d side %d fresh %d: move %d index %d\n", from, dir, side, fresh, m, i);
 		assert(0);
 	}
 }
@@ -164,44 +166,80 @@ static void step(void) {
 	GameGrid g;
 	GameGrid_compute(&BRICK, 15, &g);
 	// the end of the first row
-	step_is(&g, 2, HOME_DIR_RIGHT, GAMEGRID_ENDS_STOP, true, GAMEGRID_STAY, 2);
-	step_is(&g, 2, HOME_DIR_RIGHT, GAMEGRID_ENDS_WRAP, true, GAMEGRID_MOVED, 0);
-	step_is(&g, 2, HOME_DIR_RIGHT, GAMEGRID_ENDS_WRAP, false, GAMEGRID_STAY, 2);
-	step_is(&g, 2, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_NEXT, 2);
-	step_is(&g, 2, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, false, GAMEGRID_STAY, 2);
+	step_is(&g, 2, HOME_DIR_RIGHT, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_STAY, 2);
+	step_is(&g, 2, HOME_DIR_RIGHT, GRIDSTEP_SIDE_WRAP, true, GRIDSTEP_MOVED, 0);
+	step_is(&g, 2, HOME_DIR_RIGHT, GRIDSTEP_SIDE_WRAP, false, GRIDSTEP_STAY, 2);
+	step_is(&g, 2, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_TAB_NEXT, 2);
+	step_is(&g, 2, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, false, GRIDSTEP_STAY, 2);
 	// the list's first tile
-	step_is(&g, 0, HOME_DIR_LEFT, GAMEGRID_ENDS_WRAP, true, GAMEGRID_MOVED, 14);
-	step_is(&g, 0, HOME_DIR_LEFT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_PREV, 0);
-	step_is(&g, 0, HOME_DIR_LEFT, GAMEGRID_ENDS_STOP, true, GAMEGRID_STAY, 0);
+	step_is(&g, 0, HOME_DIR_LEFT, GRIDSTEP_SIDE_WRAP, true, GRIDSTEP_MOVED, 14);
+	step_is(&g, 0, HOME_DIR_LEFT, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_TAB_PREV, 0);
+	step_is(&g, 0, HOME_DIR_LEFT, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_STAY, 0);
 	// within a row
-	step_is(&g, 13, HOME_DIR_RIGHT, GAMEGRID_ENDS_STOP, false, GAMEGRID_MOVED, 14);
-	step_is(&g, 14, HOME_DIR_RIGHT, GAMEGRID_ENDS_STOP, true, GAMEGRID_STAY, 14);
-	step_is(&g, 4, HOME_DIR_LEFT, GAMEGRID_ENDS_STOP, false, GAMEGRID_MOVED, 3);
+	step_is(&g, 13, HOME_DIR_RIGHT, GRIDSTEP_SIDE_STOP, false, GRIDSTEP_MOVED, 14);
+	step_is(&g, 14, HOME_DIR_RIGHT, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_STAY, 14);
+	step_is(&g, 4, HOME_DIR_LEFT, GRIDSTEP_SIDE_STOP, false, GRIDSTEP_MOVED, 3);
 	// up and down a column, wrapping on a fresh press only
-	step_is(&g, 4, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, false, GAMEGRID_MOVED, 7);
-	step_is(&g, 4, HOME_DIR_UP, GAMEGRID_ENDS_STOP, false, GAMEGRID_MOVED, 1);
-	step_is(&g, 1, HOME_DIR_UP, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, 13);
-	step_is(&g, 1, HOME_DIR_UP, GAMEGRID_ENDS_STOP, false, GAMEGRID_STAY, 1);
-	step_is(&g, 13, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, 1);
-	step_is(&g, 13, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, false, GAMEGRID_STAY, 13);
+	step_is(&g, 4, HOME_DIR_DOWN, GRIDSTEP_SIDE_STOP, false, GRIDSTEP_MOVED, 7);
+	step_is(&g, 4, HOME_DIR_UP, GRIDSTEP_SIDE_STOP, false, GRIDSTEP_MOVED, 1);
+	step_is(&g, 1, HOME_DIR_UP, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_MOVED, 13);
+	step_is(&g, 1, HOME_DIR_UP, GRIDSTEP_SIDE_STOP, false, GRIDSTEP_STAY, 1);
+	step_is(&g, 13, HOME_DIR_DOWN, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_MOVED, 1);
+	step_is(&g, 13, HOME_DIR_DOWN, GRIDSTEP_SIDE_STOP, false, GRIDSTEP_STAY, 13);
 
 	// a short last row: the last tile when the column's spot is empty
 	GameGrid_compute(&BRICK, 14, &g);
-	step_is(&g, 2, HOME_DIR_UP, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, 13);
-	step_is(&g, 11, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, 13);
+	step_is(&g, 2, HOME_DIR_UP, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_MOVED, 13);
+	step_is(&g, 11, HOME_DIR_DOWN, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_MOVED, 13);
 
 	// one row: up and down stay
 	GameGrid_compute(&BRICK, 2, &g);
-	step_is(&g, 0, HOME_DIR_UP, GAMEGRID_ENDS_STOP, true, GAMEGRID_STAY, 0);
-	step_is(&g, 1, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, true, GAMEGRID_STAY, 1);
+	step_is(&g, 0, HOME_DIR_UP, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_STAY, 0);
+	step_is(&g, 1, HOME_DIR_DOWN, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_STAY, 1);
 
 	GameGrid_compute(&BRICK, 0, &g);
-	step_is(&g, 0, HOME_DIR_RIGHT, GAMEGRID_ENDS_WRAP, true, GAMEGRID_STAY, 0);
-	step_is(&g, 0, HOME_DIR_DOWN, GAMEGRID_ENDS_WRAP, true, GAMEGRID_STAY, 0);
+	step_is(&g, 0, HOME_DIR_RIGHT, GRIDSTEP_SIDE_WRAP, true, GRIDSTEP_STAY, 0);
+	step_is(&g, 0, HOME_DIR_DOWN, GRIDSTEP_SIDE_WRAP, true, GRIDSTEP_STAY, 0);
 	// empty root tab still switches tabs on a fresh LEFT/RIGHT press
-	step_is(&g, 0, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_NEXT, 0);
-	step_is(&g, 0, HOME_DIR_LEFT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_PREV, 0);
-	step_is(&g, 0, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, false, GAMEGRID_STAY, 0);
+	step_is(&g, 0, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_TAB_NEXT, 0);
+	step_is(&g, 0, HOME_DIR_LEFT, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_TAB_PREV, 0);
+	step_is(&g, 0, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, false, GRIDSTEP_STAY, 0);
+}
+
+// The Consoles and Collections tabs' grid: UP and DOWN stop at the ends, LEFT and RIGHT switch tab or, with no tab to
+// switch to, wrap within the row.
+static void step_rows_stop(void) {
+	static const struct {
+		int from;
+		HomeDir dir;
+		int side;
+		bool fresh;
+		GridStepMove want;
+		int to;
+	} T[] = {
+		{1, HOME_DIR_UP, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_STAY, 1},
+		{11, HOME_DIR_DOWN, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_STAY, 11},
+		{1, HOME_DIR_DOWN, GRIDSTEP_SIDE_TAB, false, GRIDSTEP_MOVED, 6},
+		{11, HOME_DIR_UP, GRIDSTEP_SIDE_TAB, false, GRIDSTEP_MOVED, 6},
+		{0, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, false, GRIDSTEP_MOVED, 1},
+		{8, HOME_DIR_DOWN, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_MOVED, 11}, // the short last row: its last tile
+		{4, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_TAB_NEXT, 4},
+		{5, HOME_DIR_LEFT, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_TAB_PREV, 5},
+		{11, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, false, GRIDSTEP_STAY, 11},
+		{9, HOME_DIR_RIGHT, GRIDSTEP_SIDE_WRAP_ROW, true, GRIDSTEP_MOVED, 5},
+		{5, HOME_DIR_LEFT, GRIDSTEP_SIDE_WRAP_ROW, true, GRIDSTEP_MOVED, 9},
+		{11, HOME_DIR_RIGHT, GRIDSTEP_SIDE_WRAP_ROW, true, GRIDSTEP_MOVED, 10},
+		{10, HOME_DIR_LEFT, GRIDSTEP_SIDE_WRAP_ROW, true, GRIDSTEP_MOVED, 11},
+		{10, HOME_DIR_LEFT, GRIDSTEP_SIDE_WRAP_ROW, false, GRIDSTEP_STAY, 10},
+	};
+	for (size_t k = 0; k < sizeof(T) / sizeof(T[0]); k++) { // 5 + 5 + 2
+		int i = T[k].from;
+		GridStepMove m = GridStep_move(12, 5, &i, T[k].dir, (GridStepEnds){T[k].side, false}, T[k].fresh);
+		assert(m == T[k].want && i == T[k].to);
+	}
+	int i = 0;
+	GridStepEnds wrap = {GRIDSTEP_SIDE_WRAP_ROW, false};
+	assert(GridStep_move(0, 2, &i, HOME_DIR_RIGHT, wrap, true) == GRIDSTEP_STAY);
 }
 
 // No cap on the count: a list of any length keeps its rows, its scroll end and its wrap.
@@ -215,9 +253,9 @@ static void huge(void) {
 	int first_row, last_row;
 	GameGrid_rows(&g, g.scroll_end, 84, 684, &first_row, &last_row);
 	assert(first_row > 0 && last_row == g.rows - 1);
-	step_is(&g, last, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, 0);
-	step_is(&g, last, HOME_DIR_DOWN, GAMEGRID_ENDS_STOP, false, GAMEGRID_STAY, last);
-	step_is(&g, 2, HOME_DIR_UP, GAMEGRID_ENDS_STOP, true, GAMEGRID_MOVED, last); // the last row's empty spot
+	step_is(&g, last, HOME_DIR_DOWN, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_MOVED, 0);
+	step_is(&g, last, HOME_DIR_DOWN, GRIDSTEP_SIDE_STOP, false, GRIDSTEP_STAY, last);
+	step_is(&g, 2, HOME_DIR_UP, GRIDSTEP_SIDE_STOP, true, GRIDSTEP_MOVED, last); // the last row's empty spot
 }
 
 // The Tools tab's one-row name line, as Home's on a wide screen: the tiles' bands under it.
@@ -296,8 +334,8 @@ static void tools(void) {
 	assert(g.n == 0 && g.rows == 0 && g.across == 5 && near(g.b.top, 165.429f) && g.scroll_end == 0);
 	// the D-pad and the scroll are the game grid's on these tiles
 	GameGrid_computeTools(&BRICK_TOOLS, 7, &g);
-	step_is(&g, 3, HOME_DIR_RIGHT, GAMEGRID_ENDS_TAB, true, GAMEGRID_TAB_NEXT, 3);
-	step_is(&g, 3, HOME_DIR_DOWN, GAMEGRID_ENDS_TAB, true, GAMEGRID_MOVED, 6);
+	step_is(&g, 3, HOME_DIR_RIGHT, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_TAB_NEXT, 3);
+	step_is(&g, 3, HOME_DIR_DOWN, GRIDSTEP_SIDE_TAB, true, GRIDSTEP_MOVED, 6);
 	assert(GameGrid_scrollFor(&g, 6) == 0);
 	// Tools Grid with empty top row: tool name centres in the top bar (84 px), name_foot stays at 84 px, grid centres higher
 	HomeGridFrame tf = BRICK_TOOLS;
@@ -368,6 +406,7 @@ int main(void) {
 	rows();
 	bands();
 	step();
+	step_rows_stop();
 	huge();
 	tools_columns();
 	tools_rows_fit();

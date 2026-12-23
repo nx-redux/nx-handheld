@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-// grid_layout.h — Grid geometry (dp), still/sliding placement, slide offset, moves. SDL-free.
+// grid_layout.h — Grid geometry (dp), still/sliding placement, slide offset. SDL-free.
 typedef struct {
 	float body_top, body_h; // body = between the top bar and the bottom bar
 	float tile_w, tile_h, gap;
@@ -25,8 +25,7 @@ typedef struct {
 // many as the shape fits).
 void GridLayout_computeFit(float screen_w, float body_top, float body_h, int n, float width_mul, float gap_mul,
 						   float size_mul, int fit_cols, GridLayout* out);
-void GridLayout_cell(const GridLayout* g, int index, int* col, int* row); // row-major
-int GridLayout_index(const GridLayout* g, int col, int row);			  // -1 when empty
+int GridLayout_index(const GridLayout* g, int col, int row); // row-major; -1 when empty
 // The scroll (dp, whole rows) that shows `row`, moved from `current` as little as it takes; 0 when the rows all show.
 float GridLayout_offsetFor(const GridLayout* g, int row, float current);
 // x (dp, screen) of a column's left edge.
@@ -35,19 +34,6 @@ float GridLayout_columnX(const GridLayout* g, int col);
 float GridLayout_rowY(const GridLayout* g, int row, float offset);
 // The rows touching the body +1 each side, clamped; loop `for (r = first; r <= last; r++)`. Empty (0, -1) when none.
 void GridLayout_visibleRows(const GridLayout* g, float offset, int* first, int* last);
-typedef enum { GRID_DIR_UP,
-			   GRID_DIR_DOWN,
-			   GRID_DIR_LEFT,
-			   GRID_DIR_RIGHT } GridDir;
-typedef enum { GRID_MOVE_STAY,
-			   GRID_MOVE_MOVED,
-			   GRID_MOVE_EDGE_PREV,
-			   GRID_MOVE_EDGE_NEXT } GridMove;
-// UP/DOWN a row in the column (a shorter last row: its last tile; past the first or last row: STAY); LEFT/RIGHT along
-// the row, past its first or last tile the edge (GRID_MOVE_EDGE_PREV / _NEXT: the main menu switches tab).
-GridMove GridLayout_move(const GridLayout* g, int* index, GridDir dir);
-// Past a row's end with no tab to switch to: the other end of the same row. 0 with no tiles.
-int GridLayout_wrap(const GridLayout* g, int index, GridMove edge);
 // "N games" on the selected tile, in the accent: Consoles 13 sp, 6 dp under the logo as drawn; Collections 14 sp, 4 dp
 // under the name. Sizes × the tile scale (GridLayout_countSp); the gaps are unscaled (as the Carousel's).
 #define GRID_LOGO_COUNT_SP 13.0f
