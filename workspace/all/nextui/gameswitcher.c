@@ -47,7 +47,7 @@ static int switcher_selected = 0;
 static int gs_indices[MAX_RECENTS];
 static int gs_count = 0;
 
-// The List (Layouts > Game Switcher layout: List): the switcher's games as a Directory of its own for gamelist.c's
+// The List (Layouts > Game Switcher layout: List): the switcher's games as a Directory of its own for gamelist_list_render.c's
 // List, rebuilt with gs_indices; its serial apart from every Directory_new's (they count up from 1) and Home's List's
 // (0x80000000 up), so the pill snaps when it opens or a game is removed
 static Directory gs_dir;
@@ -517,11 +517,30 @@ void GameSwitcher_render(int lastScreen, SDL_Surface* blackBG, int gsanimdir, in
 	if (recent)
 		snprintf(rom_path, sizeof(rom_path), "%s%s", SDCARD_PATH, recent->path);
 
-	// the resume frame filling the screen, else the box art, smaller. The box art is looked up every frame, not once
-	// per selection: it may land on the card while the switcher is open.
-	char art_path[MAX_PATH];
-	bool has_art = !resume.has_preview && recent && recent->available && MenuTabs_underPath(rom_path, ROMS_PATH) &&
-				   ROM_findArt(rom_path, art_path, sizeof(art_path));
+	// the resume frame filling the screen, else the box art, smaller. Negative
+	// art probes are throttled to 1s so newly added art still appears without
+	// probing the SD card on every redraw.
+	static char cached_art_rom[MAX_PATH] = "";
+	static char cached_art_path[MAX_PATH] = "";
+	static bool cached_has_art = false;
+	static uint32_t cached_art_ms = 0;
+
+	char art_path[MAX_PATH] = "";
+	bool has_art = false;
+	if (!resume.has_preview && recent && recent->available && MenuTabs_underPath(rom_path, ROMS_PATH)) {
+		uint32_t now = SDL_GetTicks();
+		bool same_rom = (strcmp(cached_art_rom, rom_path) == 0);
+		if (!same_rom || (!cached_has_art && (uint32_t)(now - cached_art_ms) >= 1000)) {
+			snprintf(cached_art_rom, sizeof(cached_art_rom), "%s", rom_path);
+			cached_has_art = ROM_findArt(rom_path, cached_art_path, sizeof(cached_art_path));
+			if (!cached_has_art)
+				cached_art_path[0] = '\0';
+			cached_art_ms = now;
+		}
+		has_art = cached_has_art;
+		if (has_art)
+			snprintf(art_path, sizeof(art_path), "%s", cached_art_path);
+	}
 	SDL_Surface* pic = resume.has_preview ? gs_get_cached_image(resume.preview_path)
 					   : has_art		  ? gs_get_cached_image(art_path)
 										  : NULL;

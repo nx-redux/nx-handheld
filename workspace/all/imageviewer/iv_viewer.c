@@ -7,7 +7,7 @@
 #include "api.h"
 #include "iv_cache.h"
 #include "iv_defines.h"
-#include "iv_probe.h"
+#include "image_probe.h"
 #include "iv_rotate.h"
 #include "iv_view_math.h"
 #include "ui_buttonhintbar.h"
@@ -152,7 +152,7 @@ static void vw_prefetch_advance(void) {
 		// chance it's never viewed (see IV_PREFETCH_MAX_PIXELS). One whose
 		// size can't be probed is skipped too: it loads when viewed.
 		int probe_w = 0, probe_h = 0;
-		if (!IvProbe_dimensions(target, &probe_w, &probe_h) ||
+		if (!ImageProbe_dimensions(target, &probe_w, &probe_h) ||
 			(long)probe_w * probe_h > IV_PREFETCH_MAX_PIXELS) {
 			vw_prefetch_step++;
 			continue;
@@ -507,7 +507,7 @@ void IvViewer_render(SDL_Surface* screen) {
 	if (vw_info && vw_image)
 		vw_render_info(screen, scale);
 	if (SDL_GetTicks() < vw_hint_until || vw_info) {
-		static char* hints[] = {"B", "BACK", "A", "INFO", "Y", "ROTATE", NULL};
+		static char* hints[] = {"B", "BACK", "Y", "ROTATE", "A", "INFO", NULL};
 		UI_renderButtonHintBar(screen, hints);
 	}
 	// Unconditional: with an empty message it clears the layer, where another screen may have left its toast

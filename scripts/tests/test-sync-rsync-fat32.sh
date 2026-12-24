@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Host test for the Device Sync rsync options (workspace/all/sync/sync.c,
+# Host test for the Device Sync rsync options (workspace/all/sync/sync_engine.c,
 # `rsync_opts`) against a FAT32 card.
 #
 # FAT32 stores modification times at 2-second resolution, so after a sync the
 # receiver's mtimes round down and, without a modify-window, every file whose
 # source mtime is odd looks changed again on the next run and gets
-# re-transferred. The exact option string from sync.c is run with the
+# re-transferred. The exact option string from sync_engine.c is run with the
 # container's rsync against a vfat loop image: the first pass must copy the
 # file, the second pass must transfer nothing.
 # Needs docker.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-SRC=workspace/all/sync/sync.c
+SRC=workspace/all/sync/sync_engine.c
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 

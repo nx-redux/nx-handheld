@@ -1,4 +1,4 @@
-// Host unit test for ui/contextmenu_layout.c (pure, no SDL): the options menu's column split and its cursor moves.
+// Host unit test for ui/contextmenu_layout.h (pure, no SDL): the options menu's column split and its cursor moves.
 // Run via run_tests.sh.
 #include <assert.h>
 #include <stdbool.h>

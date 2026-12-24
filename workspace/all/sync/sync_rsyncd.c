@@ -7,6 +7,9 @@
 #include <unistd.h>
 
 #include "defines.h"
+#include "pidfile.h"
+#include "proc_spawn.h"
+#include "proc_util.h"
 #include "utils.h"
 
 const char* sync_rsyncd_bin(void) {
@@ -16,29 +19,14 @@ const char* sync_rsyncd_bin(void) {
 	return path;
 }
 
-// A stale pidfile's pid may belong to another process by now
-static int pid_is_rsync(int pid) {
-	char path[32], comm[32] = {0};
-	snprintf(path, sizeof(path), "/proc/%d/comm", pid);
-	FILE* fp = fopen(path, "r");
-	if (!fp)
-		return 0;
-	int ok = fgets(comm, sizeof(comm), fp) && strncmp(comm, "rsync\n", 7) == 0;
-	fclose(fp);
-	return ok;
-}
-
 // Ends the daemon a pidfile names and removes the pidfile. Waits up to 1 s for
 // it to exit, so a daemon started next can bind the port.
 static void stop_pidfile_daemon(const char* pid_path) {
-	FILE* fp = fopen(pid_path, "r");
-	if (!fp)
-		return;
-	int pid = 0;
-	if (fscanf(fp, "%d", &pid) == 1 && pid > 0 && pid_is_rsync(pid) && kill(pid, SIGTERM) == 0)
+	pid_t pid = pidfile_read_live(pid_path, "rsync");
+	if (pid > 0 && kill(pid, SIGTERM) == 0) {
 		for (int i = 0; i < 20 && kill(pid, 0) == 0; i++)
 			usleep(50000);
-	fclose(fp);
+	}
 	unlink(pid_path);
 }
 
@@ -47,13 +35,10 @@ int sync_rsyncd_start(const char* conf_path, const char* pid_path) {
 	// daemon (allowing an older peer) would hold the port
 	stop_pidfile_daemon(pid_path);
 
-	// No user data in this command line; quote the binary against spaces all
-	// the same (an escape that doesn't fit leaves '' and the start fails)
-	char bin_q[MAX_PATH * 4];
-	shellEscapeQuotes(bin_q, sizeof(bin_q), sync_rsyncd_bin());
-	char cmd[MAX_PATH * 4 + 128];
-	snprintf(cmd, sizeof(cmd), "'%s' --daemon --config=%s", bin_q, conf_path);
-	if (system(cmd) != 0)
+	char cfg[MAX_PATH + 16];
+	snprintf(cfg, sizeof(cfg), "--config=%s", conf_path);
+	char* argv[] = {(char*)sync_rsyncd_bin(), "--daemon", cfg, NULL};
+	if (!spawn_quiet_wait(argv, false))
 		return -1;
 
 	usleep(500000);
@@ -61,15 +46,11 @@ int sync_rsyncd_start(const char* conf_path, const char* pid_path) {
 }
 
 void sync_rsyncd_stop(const char* pid_path, const char* conf_path) {
-	FILE* fp = fopen(pid_path, "r");
-	if (fp) {
-		int pid = 0;
-		if (fscanf(fp, "%d", &pid) == 1 && pid > 0)
-			kill(pid, SIGTERM);
-		fclose(fp);
-		unlink(pid_path);
-	}
-	system("killall rsync 2>/dev/null");
+	pid_t pid = pidfile_read_live(pid_path, "rsync");
+	if (pid > 0)
+		kill(pid, SIGTERM);
+	unlink(pid_path);
+	(void)proc_signal_all("rsync", SIGTERM);
 	unlink(conf_path);
 }
 

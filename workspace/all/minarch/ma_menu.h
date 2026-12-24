@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <SDL2/SDL_ttf.h>
 #include "ma_save_paths.h"
-#include "ma_alias.h"
+#include "map_alias.h"
 
 // Forward declaration (full def in ma_frontend_opts.h); guarded because C99
 // forbids repeating a typedef and both headers may land in the same TU.

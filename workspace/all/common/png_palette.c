@@ -1,4 +1,6 @@
 #include "png_palette.h"
+#include "file_util.h"
+#include "png_write.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -540,25 +542,6 @@ void PngPalette_free(PngPaletteImage* img) {
 
 // ---- PNG encoding -------------------------------------------------------------
 
-static void putBE32(uint8_t* p, uint32_t v) {
-	p[0] = (uint8_t)(v >> 24);
-	p[1] = (uint8_t)(v >> 16);
-	p[2] = (uint8_t)(v >> 8);
-	p[3] = (uint8_t)v;
-}
-
-// Append one chunk (length, type, data, CRC over type + data) at *pos.
-static void putChunk(uint8_t* buf, size_t* pos, const char* type, const uint8_t* data, uint32_t len) {
-	uint8_t* p = buf + *pos;
-	putBE32(p, len);
-	memcpy(p + 4, type, 4);
-	if (len)
-		memcpy(p + 8, data, len);
-	uint32_t crc = (uint32_t)crc32(0L, p + 4, len + 4);
-	putBE32(p + 8 + len, crc);
-	*pos += 12 + len;
-}
-
 bool PngPalette_encode(const PngPaletteImage* img, uint8_t** out_data, size_t* out_len) {
 	if (!img || !img->indices || img->count < 1 || img->count > PNG_PALETTE_MAX || !out_data || !out_len)
 		return false;
@@ -626,19 +609,18 @@ bool PngPalette_encode(const PngPaletteImage* img, uint8_t** out_data, size_t* o
 		free(idat);
 		return false;
 	}
-	static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
-	memcpy(buf, sig, 8);
-	size_t pos = 8;
+	memcpy(buf, PNG_SIGNATURE, sizeof(PNG_SIGNATURE));
+	size_t pos = sizeof(PNG_SIGNATURE);
 
 	uint8_t ihdr[13];
-	putBE32(ihdr, (uint32_t)w);
-	putBE32(ihdr + 4, (uint32_t)h);
+	PngWrite_putBE32(ihdr, (uint32_t)w);
+	PngWrite_putBE32(ihdr + 4, (uint32_t)h);
 	ihdr[8] = (uint8_t)depth;
 	ihdr[9] = 3;  // colour type: palette
 	ihdr[10] = 0; // deflate
 	ihdr[11] = 0; // adaptive filtering (every row uses filter 0)
 	ihdr[12] = 0; // not interlaced
-	putChunk(buf, &pos, "IHDR", ihdr, 13);
+	PngWrite_putChunkBuf(buf, &pos, "IHDR", ihdr, 13);
 
 	uint8_t plte[3 * PNG_PALETTE_MAX], trns[PNG_PALETTE_MAX];
 	for (int i = 0; i < img->count; i++) {
@@ -647,11 +629,11 @@ bool PngPalette_encode(const PngPaletteImage* img, uint8_t** out_data, size_t* o
 		plte[i * 3 + 2] = img->palette[i].b;
 		trns[i] = img->palette[i].a;
 	}
-	putChunk(buf, &pos, "PLTE", plte, (uint32_t)(3 * img->count));
+	PngWrite_putChunkBuf(buf, &pos, "PLTE", plte, (uint32_t)(3 * img->count));
 	if (trns_len)
-		putChunk(buf, &pos, "tRNS", trns, (uint32_t)trns_len);
-	putChunk(buf, &pos, "IDAT", idat, (uint32_t)idat_len);
-	putChunk(buf, &pos, "IEND", NULL, 0);
+		PngWrite_putChunkBuf(buf, &pos, "tRNS", trns, (uint32_t)trns_len);
+	PngWrite_putChunkBuf(buf, &pos, "IDAT", idat, (uint32_t)idat_len);
+	PngWrite_putChunkBuf(buf, &pos, "IEND", NULL, 0);
 	free(idat);
 
 	*out_data = buf;
@@ -662,43 +644,16 @@ bool PngPalette_encode(const PngPaletteImage* img, uint8_t** out_data, size_t* o
 // ---- files --------------------------------------------------------------------
 
 bool PngPalette_renameIntoPlace(const char* tmp, const char* path) {
-	if (rename(tmp, path) != 0) {
-		// some FAT drivers refuse to rename over an existing file: move the original aside first, and put it back if
-		// the replacement still can't take its place (the original is never lost, only the new copy)
-		char bak[1024];
-		if (snprintf(bak, sizeof(bak), "%s.bak", path) >= (int)sizeof(bak) || rename(path, bak) != 0) {
+	if (!file_rename_into_place(tmp, path)) {
+		if (tmp)
 			remove(tmp);
-			return false;
-		}
-		if (rename(tmp, path) != 0) {
-			rename(bak, path);
-			remove(tmp);
-			return false;
-		}
-		remove(bak);
+		return false;
 	}
 	return true;
 }
 
 bool PngPalette_writeFileAtomic(const char* path, const uint8_t* data, size_t len) {
-	if (!path || !data)
-		return false;
-	char tmp[1024];
-	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
-		return false;
-	FILE* f = fopen(tmp, "wb");
-	if (!f)
-		return false;
-	bool ok = fwrite(data, 1, len, f) == len;
-	ok = fflush(f) == 0 && ok;
-	// on the card the rename must not land before the data does
-	ok = fsync(fileno(f)) == 0 && ok;
-	ok = fclose(f) == 0 && ok;
-	if (!ok) {
-		remove(tmp);
-		return false;
-	}
-	return PngPalette_renameIntoPlace(tmp, path);
+	return file_write_atomic(path, data, len);
 }
 
 bool PngPalette_saveARGB(const uint32_t* argb, int w, int h, int pitch_px, const char* path) {

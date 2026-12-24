@@ -1,9 +1,9 @@
-// Desktop build: host stand-in for workspace/<plat>/platform/platform.c (and the
-// generic_wifi.c / generic_bt.c it #includes; generic_video.c is compiled on its own).
-// Only what api.c has no identical weak fallback for: battery full and not charging,
+// Desktop build: host stand-in for workspace/<plat>/platform/platform.c and common/'s
+// platform_common.c, wifi_wpa.c and bt_linux.c (common/video/ is compiled as it is).
+// Only what plat_fallbacks.c has no identical weak fallback for: battery full and not charging,
 // Wi-Fi on and connected (the Mac's network), power off leaves the same /tmp marker the
 // device does. LEDs, turbo, temperatures, core pinning, deep sleep and Bluetooth are
-// absent through api.c's fallbacks.
+// absent through plat_fallbacks.c.
 // Built per platform; PLATFORM_TG5040 / PLATFORM_TG5050 pick the per-platform parts.
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,0 +1,189 @@
+// The in-game menu's save-state slots: their previews, saving, loading, and the save made on quit.
+
+#include "ma_internal.h"
+#include "ma_menu_states.h"
+#include "ma_menu_internal.h"
+#include "ma_menu.h"
+#include "ma_screenshot.h"
+#include "ma_game.h"
+#include "ma_rewind.h"
+#include "ma_saves.h"
+#include "config.h"
+#include "netplay_helper.h"
+#include "notification.h"
+#include "ra_integration.h"
+#include "utils.h"
+
+void Menu_initState(void) {
+	if (exists(menu.slot_path))
+		menu.slot = getInt(menu.slot_path);
+	// The slot file may point at a hidden slot: RESUME_SLOT_DEFAULT (8) or the
+	// AUTO_RESUME_SLOT (9) that a plain quit writes to. Neither is user-visible
+	// in the Save/Load menu, so snap back to a regular slot (0-7) for the UI.
+	// A corrupt slot file can also yield a negative value.
+	if (menu.slot < 0 || menu.slot >= MENU_SLOT_COUNT)
+		menu.slot = 0;
+
+	menu.save_exists = 0;
+	menu.preview_exists = 0;
+}
+void Menu_updateState(void) {
+	char save_path[MAX_PATH];
+	State_getSlotPath(menu.slot, save_path);
+
+	// always sanitized/outer name, to keep main UI from having to inspect archives
+	snprintf(menu.bmp_path, sizeof(menu.bmp_path), "%s/%s.%d.bmp", menu.minui_dir, game.name, menu.slot);
+	snprintf(menu.txt_path, sizeof(menu.txt_path), "%s/%s.%d.txt", menu.minui_dir, game.name, menu.slot);
+
+	menu.save_exists = exists(save_path);
+	menu.preview_exists = menu.save_exists && exists(menu.bmp_path);
+}
+
+// X on Quit skips the autosave below, so it is only offered when there is one to skip.
+bool Menu_canAutosaveQuit(void) {
+	// Block save states during multiplayer - causes connection breaks
+	if (Multiplayer_isActive())
+		return false;
+	return core.serialize_size && core.serialize_size(); // core cannot save states otherwise
+}
+// Quit with A auto-saves to the hidden auto-resume slot with a switcher
+// screenshot and repoints the .minui slot file at it, so RESUME always returns
+// to the exact quit moment; a bare quit would leave the switcher pointing at a
+// stale (or no) state.
+void Menu_autosaveQuit(void) {
+	if (!Menu_canAutosaveQuit())
+		return;
+	// leaving: the menu's low clock would only slow the save and the teardown
+	PWR_setCPUSpeed(CPU_SPEED_PERFORMANCE);
+
+	// disc path marker for multi-disc games, matching Menu_saveState
+	if (menu.total_discs && menu.disc >= 0) {
+		char txt_path[MAX_PATH];
+		snprintf(txt_path, sizeof(txt_path), "%s/%s.%d.txt", menu.minui_dir, game.name, AUTO_RESUME_SLOT);
+		char* disc_path = menu.disc_paths[menu.disc];
+		putFile(txt_path, disc_path + strlen(menu.base_path));
+	}
+
+	// switcher screenshot for the auto slot; the menu is open, so menu.bitmap
+	// holds the frame the user quit on. Encoded in the background (~0.3 s)
+	// while minarch winds down; main waits for it before exiting
+	if (menu.bitmap) {
+		char bmp_path[MAX_PATH];
+		snprintf(bmp_path, sizeof(bmp_path), "%s/%s.%d.bmp", menu.minui_dir, game.name, AUTO_RESUME_SLOT);
+		Menu_queueSurfaceSave(menu.bitmap, bmp_path);
+	}
+
+	// only repoint RESUME at the auto slot if the state actually wrote —
+	// minarch exits right after this, so state_slot needs no restoring
+	state_slot = AUTO_RESUME_SLOT;
+	if (State_write())
+		putInt(menu.slot_path, AUTO_RESUME_SLOT);
+}
+
+const char* Menu_slotPreviewPath(void) {
+	return menu.bmp_path;
+}
+
+void Menu_saveState(void) {
+	// Block save states during multiplayer - causes connection breaks
+	if (Multiplayer_isActive())
+		return;
+
+	Menu_updateState();
+
+	if (menu.total_discs && menu.disc >= 0) {
+		char* disc_path = menu.disc_paths[menu.disc];
+		putFile(menu.txt_path, disc_path + strlen(menu.base_path));
+	}
+
+	// if already in menu use menu.bitmap instead for saving screenshots otherwise create new one on the fly
+	if (newScreenshot) {
+		Menu_queueScreenshotSave(menu.bmp_path);
+		newScreenshot = 0;
+	} else if (menu.bitmap) {
+		Menu_queueSurfaceSave(menu.bitmap, menu.bmp_path);
+	}
+
+	state_slot = menu.slot;
+	putInt(menu.slot_path, menu.slot);
+	int success = State_write();
+
+	// Show notification if enabled
+	if (CFG_getNotifyManualSave()) {
+		char msg[NOTIFICATION_MAX_MESSAGE];
+		// User-facing slots are 1-8 (internal 0-7)
+		snprintf(msg, sizeof(msg), success ? "State Saved - Slot %d" : "Save Failed - Slot %d", menu.slot + 1);
+		Notification_push(NOTIFICATION_SAVE_STATE, msg, NULL);
+	}
+}
+void Menu_loadState(void) {
+	// Block load states during multiplayer - causes connection breaks
+	if (Multiplayer_isActive())
+		return;
+
+	Menu_updateState();
+
+	if (menu.save_exists) {
+		int disc_changed = 0;
+		if (menu.total_discs && menu.disc >= 0) {
+			char slot_disc_name[MAX_PATH];
+			slot_disc_name[0] = '\0'; // getFile writes nothing if the .txt is missing
+			getFile(menu.txt_path, slot_disc_name, MAX_PATH);
+
+			char slot_disc_path[MAX_PATH];
+			if (slot_disc_name[0] == '/')
+				snprintf(slot_disc_path, sizeof(slot_disc_path), "%s", slot_disc_name);
+			else
+				snprintf(slot_disc_path, sizeof(slot_disc_path), "%s%s", menu.base_path, slot_disc_name);
+
+			char* disc_path = menu.disc_paths[menu.disc];
+			if (!exactMatch(slot_disc_path, disc_path)) {
+				int changed = Game_changeDisc(slot_disc_path);
+				Menu_syncDiscIndex();
+				if (!changed) {
+					// wrong disc and no way to swap it - loading the state
+					// anyway would silently mix disc and save
+					Notification_push(NOTIFICATION_LOAD_STATE, "Load Failed - Wrong Disc", NULL);
+					return;
+				}
+				disc_changed = 1;
+			}
+		}
+
+		state_slot = menu.slot;
+		putInt(menu.slot_path, menu.slot);
+		int success;
+		if (disc_changed) {
+			// The pre-load state belongs to the disc that was just ejected.
+			State_invalidateUndo();
+			success = State_read();
+		} else {
+			success = State_readWithUndo();
+		}
+		// after a failed load the game plays on from where it was, unless its disc changed
+		if (success || disc_changed)
+			Rewind_on_state_change();
+
+		// Show notification if enabled
+		if (CFG_getNotifyLoad()) {
+			char msg[NOTIFICATION_MAX_MESSAGE];
+			// User-facing slots are 1-8 (internal 0-7)
+			snprintf(msg, sizeof(msg), success ? "State Loaded - Slot %d" : "Load Failed - Slot %d", menu.slot + 1);
+			Notification_push(NOTIFICATION_LOAD_STATE, msg, NULL);
+		}
+	}
+}
+
+void Menu_undoLoadState(void) {
+	// Deserializing state during multiplayer breaks the active connection.
+	if (Multiplayer_isActive())
+		return;
+
+	int success = State_undoLoad();
+
+	// Hardcore mode emits its own achievement notification.
+	if (CFG_getNotifyLoad() && !RA_isHardcoreModeActive()) {
+		Notification_push(NOTIFICATION_LOAD_STATE,
+						  success ? "Load State Undone" : "Nothing To Undo", NULL);
+	}
+}

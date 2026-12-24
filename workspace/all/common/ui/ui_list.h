@@ -4,60 +4,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "sdl.h"
-
-// Scrolling text state for marquee animation
-typedef struct {
-	char text[512];		 // Text to display
-	int text_width;		 // Full text width in pixels
-	int max_width;		 // Maximum display width
-	uint32_t start_time; // Animation start time
-	bool needs_scroll;	 // True if text is wider than max_width
-	int scroll_offset;	 // Current pixel offset for smooth scrolling
-	bool use_gpu_scroll; // True = use GPU layer (every caller), False = software
-	int last_x, last_y;	 // Last render position (for animate-only mode)
-	// Last font used (for animate-only mode, which draws with it on later frames): must be a long-lived font
-	// (font.* from api.h), never a UIFont_get / UI_textRole pointer, which a later UIFont_get may evict and close.
-	TTF_Font* last_font;
-	SDL_Color last_color;				// Last color used (for animate-only mode)
-	SDL_Surface* cached_scroll_surface; // ScrollText_renderGPU_NoBg's strip, built on its first draw
-	bool scroll_active;					// True once GPU scroll has actually started (after delay)
-	bool rtl;							// True if the text's base direction is RTL (Arabic) — reverses scroll
-	// The GPU scroll's strip (its opaque accent ground) kept inside this rect, set by the caller before an update:
-	// the selection pill when it is shorter than the font's line (w 0: none).
-	SDL_Rect clip;
-	// the GPU strip draws the text alone over what is under it (a Minimal name), not on the accent pill's opaque
-	// ground; ScrollText_reset and ScrollText_clear set it false
-	bool clear_ground;
-} ScrollTextState;
-
-void ScrollText_reset(ScrollTextState* state, const char* text,
-					  TTF_Font* font, int max_width, bool use_gpu);
-// Free the cached scroll surface and return the state to inactive/empty.
-// Call when the scrolled row leaves the screen (screen switch, list exit).
-void ScrollText_clear(ScrollTextState* state);
-bool ScrollText_isScrolling(ScrollTextState* state);
-bool ScrollText_needsRender(ScrollTextState* state);
-void ScrollText_activateAfterDelay(ScrollTextState* state);
-void ScrollText_animateOnly(ScrollTextState* state);
-void ScrollText_render(ScrollTextState* state, TTF_Font* font,
-					   SDL_Color color, SDL_Surface* screen, int x, int y);
-
-// Unified update: checks for text change, resets if needed, and renders
-// use_gpu: true for lists (GPU layer with pill bg), false for software (no bg); every caller passes true
-void ScrollText_update(ScrollTextState* state, const char* text, TTF_Font* font,
-					   int max_width, SDL_Color color, SDL_Surface* screen, int x, int y, bool use_gpu);
-
-// GPU scroll without background (for player title)
-// Uses PLAT_drawOnLayer to render to GPU layer without pill background
-void ScrollText_renderGPU_NoBg(ScrollTextState* state, TTF_Font* font,
-							   SDL_Color color, int x, int y);
+#include "ui_scrolltext.h"
 
 // ---- List Layout ----
 
 // A list is a block of whole rows with a margin strip of equal height (half a row) directly above
 // the first row and below the last (a list that scrolls shows scroll fades over its first and last rows,
 // UI_renderScrollFades), and the block is centred between the page title's letters (UI_pageTitleBandTop) and the hint
-// bar's icons (UI_buttonHintIconTop). The math is the pure UI_listBlock (common/ui_list_layout.h).
+// bar's icons (UI_buttonHintIconTop). The math is the pure UI_listBlock (ui_list_layout.h).
 typedef struct {
 	int list_y;			// Y of the first row
 	int list_h;			// Height of the rows (items_per_page * item_h)
@@ -67,8 +21,6 @@ typedef struct {
 	int avail_top;		// band the block is centred in (kept so a caller can re-block, see
 	int avail_bottom;	//   UI_listLayoutSetRowHeight)
 	int strip;			// height of each margin strip (0: none, an options page)
-	bool titled;		// the page has a title (true from UI_calcListLayout*); an untitled options page
-						//   (UI_renderSettingsPage) keeps the pill list's top gutter instead of centring
 } ListLayout;
 
 // The standard pill list: SCALE1(PILL_SIZE) rows, as many as fit, under a page title and over a hint bar.
@@ -132,7 +84,7 @@ SDL_Texture* UI_listItemMarqueeHoldSprite(const ScrollTextState* state, TTF_Font
 										  bool selected);
 
 #define UI_LIST_NAME_ALPHA 179 // the frame's List: an unselected name at 70%
-// The frame's List rows (gamelist.c), from Begin to End: every row's text sprite is clipped to `area` as well (a row
+// The frame's List rows (gamelist_list_render.c), from Begin to End: every row's text sprite is clipped to `area` as well (a row
 // partly past the body), and a row's text not under the pill (selected false) is drawn at unlit_alpha, as a sprite
 // (PLAT_spriteAdd's alpha) or blitted (the surface's alpha mod, put back to 255 after). area NULL: no extra clip.
 // Every other list keeps full ink.
@@ -162,65 +114,7 @@ void UI_renderListItemTextDimSuffix(SDL_Surface* screen,
 									TTF_Font* font, int text_x, int text_y,
 									int max_text_width, bool selected);
 
-// ---- Badged Pill Rendering ----
-
-// Position information returned by UI_renderListItemPillBadged
-typedef struct {
-	int pill_width;		// Width of the title (inner) pill
-	int text_x;			// X position for title text
-	int text_y;			// Y position for title text (row 1)
-	int subtitle_x;		// X position for subtitle text (row 2)
-	int subtitle_y;		// Y position for subtitle text (row 2)
-	int badge_x;		// X position for badge content start
-	int badge_y;		// Y position for badge content (centered)
-	int total_width;	// Total width of title pill + badge area
-	int text_max_width; // Max width for text content
-} ListItemBadgedPos;
-
-// Render a two-row list item pill with optional right-side badge area.
-// Item height is layout->item_h when taller than PILL_SIZE (fitted rows), else 1.5x PILL_SIZE.
-// Title (title_font) + subtitle (subtitle_font).
-// When badge_width > 0 and selected: THEME_COLOR2 outer capsule + THEME_COLOR1 inner.
-// When badge_width == 0: single THEME_COLOR1 capsule.
-// Caller renders badge content at badge_x, badge_y.
-ListItemBadgedPos UI_renderListItemPillBadged(
-	SDL_Surface* screen, ListLayout* layout,
-	TTF_Font* title_font, TTF_Font* subtitle_font, TTF_Font* badge_font,
-	const char* text, const char* subtitle, char* truncated,
-	int y, bool selected, int badge_width, int extra_subtitle_width);
-
-// ---- Settings Page Component ----
-
-typedef struct {
-	const char* label; // Left-side text
-	const char* value; // Right-side text (NULL for none)
-	int swatch;		   // Color swatch (-1 for none)
-	int cycleable;	   // Show "< >" arrows when selected
-	const char* desc;  // Description shown when item is selected
-	void (*custom_draw)(SDL_Surface* screen, void* ctx,
-						int x, int y, int w, int h, int selected);
-	void* custom_draw_ctx;
-} UISettingsItem;
-
-// Render a compact settings (options) page. Handles layout calculation, scrolling, item
-// rendering, scroll fades, status message, and description text.
-// Options pages: rows at 0.75 x the pill list pitch (UI_optionsRowHeight); a titled page is
-// top-anchored, its first row UI_optionsTitleGap under the title's letters whether it fits or scrolls, the rows down
-// to the hint icons with no strips (a page that scrolls shows scroll fades, its selection a row clear of them); an
-// untitled page (layout->titled = false) keeps the pill list's first-row y. Reserves 1.5 rows below the list for the selected
-// item's description (two lines). selected -1 draws no selection.
-void UI_renderSettingsPage(SDL_Surface* screen, ListLayout* layout,
-						   UISettingsItem* items, int count,
-						   int selected, int* scroll,
-						   const char* status_msg);
-
-// As above, but `desc_rows` sets how many rows are reserved for the
-// description area (clamped to at least 1). A page with no per-item
-// descriptions passes 1 to fit one more item.
-void UI_renderSettingsPageEx(SDL_Surface* screen, ListLayout* layout,
-							 UISettingsItem* items, int count,
-							 int selected, int* scroll,
-							 const char* status_msg, int desc_rows);
+// ---- Group Label ----
 
 // A group label (an options menu's header): the label upper case in font.tiny, the
 // list text colour at 50% (white by default), drawn at x, centred in the row_h row at y, cut to max_w; no pill.
@@ -230,139 +124,26 @@ int UI_groupLabelWidth(const char* label);
 
 // ---- Scroll Helpers ----
 
-void UI_adjustListScroll(int selected, int* scroll, int items_per_page);
 // Scroll fades: black, 20 dp tall, from alpha 0 on the inner side to 230 (90%) at the edge
 // on a smoothstep-like curve, over the top (top) and bottom (bottom) of the rect (x, y, w, h); each only while content
 // lies beyond that edge. A list that draws them keeps its selection a row clear of them (UI_scrollKeepClear,
 // ListNav_windowKeepClear).
 void UI_renderScrollFades(SDL_Surface* screen, int x, int y, int w, int h, bool top, bool bottom);
+// The same fades toward `bg`, for a list on a surface that is not black (a modal card).
+void UI_renderScrollFadesOver(SDL_Surface* screen, int x, int y, int w, int h, bool top, bool bottom, SDL_Color bg);
 // The fades over a layout's rows (list_y .. list_y + items_per_page * item_h, the screen's width): top when
 // scroll > 0, bottom when rows follow.
 void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, int scroll,
 								 int items_per_page, int total_count);
-
-// ---- Pill Animation (non-threaded, for main-loop driven apps) ----
-
-typedef struct {
-	int current_y;
-	int target_y;
-	int start_y;
-	// Width glides alongside y: a snap to the new row's width while y is still
-	// travelling reads as a jump, not a glide (short -> long titles especially).
-	int current_w;
-	int target_w;
-	int start_w;
-	uint32_t start_time; // SDL_GetTicks() when the current glide began
-	bool active;
-} PillAnimState;
-
-void UI_pillAnimSetTarget(PillAnimState* state, int target_y, int target_w, bool animate);
-int UI_pillAnimTick(PillAnimState* state);
-bool UI_pillAnimIsActive(PillAnimState* state);
-
-// ---- List Selection Glide ----
-// Core wiring for the animated selection pill (PILL_ANIM_MS smoothstep,
-// width morphs with y). Render-only: the caller keeps owning selection and
-// input. List surfaces use the ListView widget (ui_listview.h), which
-// drives this core. Per frame, BEFORE the row loop: call UI_listGlideDrawAtY with
-// the selected row's target y and the band, then render every row with
-// selected=false and tint its text with UI_listGlideRowSelected(&frame,
-// row_y, item_h). Dirty-flag main loops must keep redrawing while
-// UI_listGlideActive(&glide).
-
-typedef struct {
-	PillAnimState anim;	 // y + width glide state
-	const void* list_id; // content identity last drawn (NULL = never)
-	int prev_target_y;	 // last settled target (retarget detection)
-} ListGlide;			 // zero-init = valid initial state
-
-typedef struct {
-	int pill_y;		// interpolated pill top for this frame
-	bool animating; // true while mid-glide
-} ListGlideFrame;
-
-// Core (irregular row geometry, e.g. lists with header rows): glide toward
-// target_y, clipped to the band [band_y, band_y+band_h). Snaps when
-// list_id changes or allow_anim is false. pill_w <= 0 skips the draw.
-ListGlideFrame UI_listGlideDrawAtY(ListGlide* g, SDL_Surface* screen,
-								   const void* list_id, int target_y,
-								   int band_y, int band_h,
-								   int item_h, int pill_w, bool allow_anim);
-// True when the pill covers the majority of the row at row_y — draw that
-// row's text in the selected colour exactly then.
-bool UI_listGlideRowSelected(const ListGlideFrame* f, int row_y, int item_h);
-// For dirty-flag main loops: keep redrawing while true.
-bool UI_listGlideActive(ListGlide* g);
-
-// ---- Rich Pill Rendering ----
-
-// Position information returned by UI_renderListItemPillRich
-typedef struct {
-	int pill_width;				// Width of the rendered pill
-	int title_x, title_y;		// Row 1 position (medium font)
-	int subtitle_x, subtitle_y; // Row 2 position (small font)
-	int image_x, image_y;		// Image position (top-left corner)
-	int image_size;				// Image width & height (square)
-	int text_max_width;			// Max width for text (for scrolling)
-} ListItemRichPos;
-
-// Render a 2-row list item pill with image area on the left
-// Height is layout->item_h when taller than PILL_SIZE (fitted rows), else 1.5x PILL_SIZE. Image is square,
-// vertically centered (item_h - 2 x SCALE1(4)).
-// Row 1: title (medium font), Row 2: subtitle (small font)
-// Caller renders image at image_x/image_y and text via UI_renderListItemText()
-ListItemRichPos UI_renderListItemPillRich(SDL_Surface* screen, ListLayout* layout,
-										  const char* title, const char* subtitle,
-										  char* truncated,
-										  int y, bool selected, bool has_image,
-										  int extra_subtitle_width);
-
-// ---- Rich Row ----
-
-// A thumbnail row: a full-round capsule whose left end holds a circular thumbnail 4 dp in from its left, top and
-// bottom edges, with the thumbnail's left edge on the list text start (UI_listTextX, the page title's x), so the
-// capsule edge sits 4 dp left of that. The text starts 14 dp after the thumbnail and ends half a row before the
-// capsule's right end. Title = the secondary role (0.8 x the list label) capped at row / 2.16, second line 0.8 x
-// the title (the caption role); each line's box is 1.2 x its size, the pair centred in the row (UI_richRowText).
-// Row height: layout->item_h (use UI_listFitRowHeight for whole rows).
-typedef struct {
-	int capsule_x, capsule_w;	// the capsule (drawn when selected)
-	int image_x, image_y;		// thumbnail top-left
-	int image_size;				// thumbnail diameter (row - 2 x 4 dp); load it round (radius image_size / 2)
-	int text_x, text_max_width; // both lines
-	int title_y, second_y;		// glyph tops (the font height centred in its line box)
-	int title_px, second_px;	// font sizes: fetch each with UIFont_getPx(px, false) right where it's drawn (a
-								//   UIFont pointer is only valid until the next UIFont_get)
-} RichRowPos;
-
-// Thumbnail diameter for rows of row_h (load the images at this size).
-int UI_richRowImageSize(int row_h);
-// Draw the capsule when selected and return the positions; the caller blits the thumbnail and draws the text
-// (UI_renderListItemText with UIFont_getPx(pos.title_px), then the second line in UIFont_getPx(pos.second_px)).
-RichRowPos UI_renderRichRow(SDL_Surface* screen, const ListLayout* layout, const char* title,
-							const char* second, int y, bool selected);
-
-// ---- Menu Item Pill Rendering ----
-
-// Position information returned by UI_renderMenuItemPill
-typedef struct {
-	int pill_width; // Width of the rendered pill
-	int text_x;		// X position for text (after padding)
-	int text_y;		// Y position for text (vertically centered in pill)
-	int item_y;		// Y position of this menu item
-} MenuItemPos;
-
-// Render a menu item's pill background and calculate text position
-// Menu items use PILL_SIZE height. index: menu item index (0-based)
-// prefix_width: extra width to account for (e.g., icon)
-MenuItemPos UI_renderMenuItemPill(SDL_Surface* screen, ListLayout* layout,
-								  const char* text, char* truncated,
-								  int index, bool selected, int prefix_width);
 
 // ---- Rounded Rectangle Background ----
 
 // Render a filled rounded rectangle background
 // Works at any height (unlike pill asset which requires PILL_SIZE)
 void UI_renderRoundedRectBg(SDL_Surface* screen, int x, int y, int w, int h, uint32_t color);
+
+// The list's other parts, one component per file; included here so a list user needs only this header.
+#include "ui_list_glide.h"
+#include "ui_list_rich.h"
 
 #endif // UI_LIST_H

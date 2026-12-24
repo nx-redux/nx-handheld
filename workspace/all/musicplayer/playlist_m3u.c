@@ -6,6 +6,8 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include "../common/defines.h"
+#include "../common/file_util.h"
+#include "../common/m3u_ext.h"
 #include "playlist_m3u.h"
 #include "music_format.h"
 
@@ -14,24 +16,18 @@ void M3U_init(void) {
 	mkdir(PLAYLISTS_DIR, 0755);
 }
 
+static bool count_track_cb(const char* uri, const char* extinf, bool has_extinf, void* ctx) {
+	(void)uri;
+	(void)extinf;
+	(void)has_extinf;
+	(*(int*)ctx)++;
+	return true;
+}
+
 // Count non-comment, non-empty lines in an m3u file (= track count)
 static int count_tracks_in_file(const char* path) {
-	FILE* f = fopen(path, "r");
-	if (!f)
-		return 0;
-
 	int count = 0;
-	char line[1024];
-	while (fgets(line, sizeof(line), f)) {
-		// Trim trailing newline
-		int len = strlen(line);
-		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-			line[--len] = '\0';
-		if (len == 0 || line[0] == '#')
-			continue;
-		count++;
-	}
-	fclose(f);
+	(void)M3UExt_parseFile(path, count_track_cb, &count);
 	return count;
 }
 
@@ -266,9 +262,8 @@ int M3U_removeTrack(const char* m3u_path, int index) {
 	// Rewrite atomically: write the new content to a temp file then rename()
 	// over the original, so a power loss or a full card can't leave a
 	// truncated/empty playlist.
-	char tmp_path[600];
-	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", m3u_path);
-	f = fopen(tmp_path, "w");
+	char tmp_path[PATH_MAX + 8];
+	f = file_atomic_open(m3u_path, tmp_path, sizeof(tmp_path));
 	if (!f) {
 		for (int i = 0; i < line_count; i++)
 			free(lines[i]);
@@ -276,6 +271,7 @@ int M3U_removeTrack(const char* m3u_path, int index) {
 		return -1;
 	}
 
+	bool ok = true;
 	for (int i = 0; i < line_count; i++) {
 		// Skip the track path line
 		if (i == remove_line)
@@ -284,21 +280,51 @@ int M3U_removeTrack(const char* m3u_path, int index) {
 		if (i == remove_line - 1 && lines[i][0] == '#' &&
 			strncmp(lines[i], "#EXTINF", 7) == 0)
 			continue;
-		fputs(lines[i], f);
+		if (fputs(lines[i], f) == EOF) {
+			ok = false;
+			break;
+		}
 	}
-	bool ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
-	if (fclose(f) != 0)
-		ok = false;
 
 	for (int i = 0; i < line_count; i++)
 		free(lines[i]);
 	free(lines);
 
-	if (!ok || rename(tmp_path, m3u_path) != 0) {
-		unlink(tmp_path);
-		return -1;
+	return file_atomic_finish(f, tmp_path, m3u_path, ok) ? 0 : -1;
+}
+
+typedef struct {
+	PlaylistTrack* tracks;
+	int max;
+	int* count;
+} LoadTracksCtx;
+
+static bool load_track_cb(const char* uri, const char* extinf, bool has_extinf, void* ctx) {
+	LoadTracksCtx* c = (LoadTracksCtx*)ctx;
+	if (*c->count >= c->max)
+		return false;
+
+	if (access(uri, F_OK) != 0)
+		return true;
+
+	PlaylistTrack* track = &c->tracks[*c->count];
+	// A path cut short would name another file: one that does not fit is left out
+	if (snprintf(track->path, sizeof(track->path), "%s", uri) >= (int)sizeof(track->path))
+		return true;
+
+	char title[256];
+	if (has_extinf && strncmp(extinf, "#EXTINF:", 8) == 0 &&
+		M3UExt_getTitle(extinf, title, sizeof(title))) {
+		snprintf(track->name, sizeof(track->name), "%.*s", (int)sizeof(track->name) - 1, title);
+	} else {
+		const char* slash = strrchr(uri, '/');
+		const char* fname = slash ? slash + 1 : uri;
+		snprintf(track->name, sizeof(track->name), "%.*s", (int)sizeof(track->name) - 1, fname);
 	}
-	return 0;
+
+	track->format = MusicFormat_detect(uri);
+	(*c->count)++;
+	return *c->count < c->max;
 }
 
 int M3U_loadTracks(const char* m3u_path, PlaylistTrack* tracks, int max, int* count) {
@@ -306,90 +332,31 @@ int M3U_loadTracks(const char* m3u_path, PlaylistTrack* tracks, int max, int* co
 		return -1;
 	*count = 0;
 
-	FILE* f = fopen(m3u_path, "r");
-	if (!f)
-		return -1;
+	LoadTracksCtx ctx = {.tracks = tracks, .max = max, .count = count};
+	return M3UExt_parseFile(m3u_path, load_track_cb, &ctx) ? 0 : -1;
+}
 
-	char line[1024];
-	char last_extinf_name[256] = "";
+typedef struct {
+	const char* target;
+	bool found;
+} ContainsTrackCtx;
 
-	while (fgets(line, sizeof(line), f) && *count < max) {
-		// Trim trailing newline
-		int len = strlen(line);
-		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-			line[--len] = '\0';
-
-		if (len == 0)
-			continue;
-
-		// Parse #EXTINF for display name
-		if (strncmp(line, "#EXTINF:", 8) == 0) {
-			char* comma = strchr(line + 8, ',');
-			if (comma) {
-				snprintf(last_extinf_name, sizeof(last_extinf_name), "%s", comma + 1);
-			}
-			continue;
-		}
-
-		// Skip other comment lines
-		if (line[0] == '#')
-			continue;
-
-		// This is a track path — validate it exists
-		if (access(line, F_OK) != 0) {
-			last_extinf_name[0] = '\0';
-			continue;
-		}
-
-		PlaylistTrack* track = &tracks[*count];
-		// a path cut short would name another file: one that does not fit is left out
-		if (snprintf(track->path, sizeof(track->path), "%s", line) >= (int)sizeof(track->path)) {
-			last_extinf_name[0] = '\0';
-			continue;
-		}
-
-		// Use EXTINF name if available, otherwise extract from filename
-		if (last_extinf_name[0]) {
-			snprintf(track->name, sizeof(track->name), "%.*s", (int)sizeof(track->name) - 1, last_extinf_name);
-		} else {
-			// Extract filename from path
-			const char* slash = strrchr(line, '/');
-			const char* fname = slash ? slash + 1 : line;
-			snprintf(track->name, sizeof(track->name), "%.*s", (int)sizeof(track->name) - 1, fname);
-		}
-
-		track->format = MusicFormat_detect(line);
-		last_extinf_name[0] = '\0';
-		(*count)++;
+static bool contains_track_cb(const char* uri, const char* extinf, bool has_extinf, void* ctx) {
+	(void)extinf;
+	(void)has_extinf;
+	ContainsTrackCtx* c = (ContainsTrackCtx*)ctx;
+	if (strcmp(uri, c->target) == 0) {
+		c->found = true;
+		return false;
 	}
-
-	fclose(f);
-	return 0;
+	return true;
 }
 
 bool M3U_containsTrack(const char* m3u_path, const char* track_path) {
 	if (!m3u_path || !track_path)
 		return false;
 
-	FILE* f = fopen(m3u_path, "r");
-	if (!f)
-		return false;
-
-	char line[1024];
-	bool found = false;
-	while (fgets(line, sizeof(line), f)) {
-		int len = strlen(line);
-		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-			line[--len] = '\0';
-		if (len == 0 || line[0] == '#')
-			continue;
-
-		if (strcmp(line, track_path) == 0) {
-			found = true;
-			break;
-		}
-	}
-
-	fclose(f);
-	return found;
+	ContainsTrackCtx ctx = {.target = track_path, .found = false};
+	(void)M3UExt_parseFile(m3u_path, contains_track_cb, &ctx);
+	return ctx.found;
 }

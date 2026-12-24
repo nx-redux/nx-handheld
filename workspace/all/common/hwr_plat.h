@@ -1,6 +1,6 @@
 #ifndef HWR_PLAT_H
 #define HWR_PLAT_H
-// Platform side of minarch's libretro GPU-render path (generic_video.c).
+// Platform side of minarch's libretro GPU-render path (video/vid_hwr.c).
 // Plain C types only so the libretro-side module stays host-testable.
 unsigned PLAT_HWR_create(unsigned w, unsigned h, int depth, int stencil);
 void PLAT_HWR_destroy(void);

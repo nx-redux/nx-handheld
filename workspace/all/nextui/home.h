@@ -38,7 +38,7 @@ Entry* Home_focusedEntry(void);
 int Home_focusWindow(Entry** out, int max_out, int radius);
 // Before Home's layout changes (the Layout panel): the new layout lands on the item focused now.
 void Home_holdFocus(void);
-// Layouts > Home layout: List (home_list_layout.h). With a Continue, Home is one pill list that gamelist.c draws as the
+// Layouts > Home layout: List (home_list_layout.h). With a Continue, Home is one pill list that gamelist_list_render.c draws as the
 // frame's List over Home_listDir (Continue, the pinned games, the shown shelves' games; Home owns the input), its rows
 // under the top row; without one (a fresh install) Home draws the Carousel itself and Home_isList is false.
 bool Home_isList(void);

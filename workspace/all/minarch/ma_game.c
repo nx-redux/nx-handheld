@@ -4,6 +4,7 @@
 #include "ma_game.h"
 #include "ma_saves.h"
 #include "ma_archive_cache.h"
+#include "archive_util.h"
 #include "ma_menu.h"
 #include "ra_integration.h"
 #include <zip.h>
@@ -202,36 +203,7 @@ static int has_room_for(const char* dir, unsigned long long needed) {
 // Unpacked size of every entry of the 7z archive at game.path, read from a
 // `7zzs l -slt` listing; -1 if it can't be listed.
 static long long sevenzip_unpacked_size(const char* sevenzip_bin) {
-	int fds[2];
-	if (pipe(fds) != 0)
-		return -1;
-	char* argv[] = {(char*)sevenzip_bin, "l", "-slt", (char*)game.path, NULL};
-	pid_t pid = fork();
-	if (pid == 0) {
-		dup2(fds[1], STDOUT_FILENO);
-		close(fds[0]);
-		close(fds[1]);
-		execv(argv[0], argv);
-		_exit(127);
-	}
-	close(fds[1]);
-	if (pid < 0) {
-		close(fds[0]);
-		return -1;
-	}
-	long long total = -1;
-	FILE* f = fdopen(fds[0], "r");
-	if (f) {
-		total = ArchiveCache_sum7zListing(f);
-		fclose(f);
-	} else {
-		close(fds[0]);
-	}
-	int status = 0;
-	waitpid(pid, &status, 0);
-	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-		return -1;
-	return total;
+	return Archive_sum7zUnpackedSize(sevenzip_bin, game.path);
 }
 
 int extract_zip(const char* tmp_dirname, char** extensions) {
@@ -383,22 +355,7 @@ int extract_7z(const char* tmp_dirname, char** extensions) {
 		return 0;
 	}
 
-	char out_arg[MAX_PATH + 3];
-	snprintf(out_arg, sizeof(out_arg), "-o%s", staging);
-	char* argv[] = {sevenzip_bin, "e", (char*)game.path, out_arg, "-y", NULL};
-
-	int ok = 0;
-	pid_t pid = fork();
-	if (pid == 0) {
-		freopen("/dev/null", "w", stdout);
-		execv(argv[0], argv);
-		_exit(127);
-	}
-	if (pid > 0) {
-		int status = 0;
-		waitpid(pid, &status, 0);
-		ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
-	}
+	int ok = Archive_extractFlat(sevenzip_bin, game.path, staging, NULL, true) ? 1 : 0;
 	if (!ok)
 		LOG_error("can't extract 7z archive `%s'\n", game.path);
 

@@ -19,12 +19,23 @@
 #include "../common/drm_scanout.h"
 #include "../common/capture_defs.h"
 #include "../common/file_util.h"
+#include "../common/pidfile.h"
+#include "../common/sig_util.h"
 #include "../common/proc_spawn.h"
 
 #define PID_FILE "/tmp/screenrecorder.pid"
 #define FRAME_INTERVAL_NS 33333333LL // ~30fps
 
 static volatile sig_atomic_t quit = 0;
+static int pid_fd = -1;
+
+static void cleanup_pid_file(void) {
+	remove(PID_FILE);
+	if (pid_fd >= 0) {
+		close(pid_fd);
+		pid_fd = -1;
+	}
+}
 
 static void on_term(int sig) {
 	(void)sig;
@@ -191,35 +202,24 @@ int main(int argc, char* argv[]) {
 	}
 
 	// Set up signal handlers (respect an inherited SIG_IGN, e.g. nohup)
-	struct sigaction sa = {0};
-	sa.sa_handler = on_term;
-	sigaction(SIGTERM, &sa, NULL);
-	sigaction(SIGINT, &sa, NULL);
-	struct sigaction old_hup;
-	sigaction(SIGHUP, NULL, &old_hup);
-	if (old_hup.sa_handler != SIG_IGN)
-		sigaction(SIGHUP, &sa, NULL);
 	// The encoder pipe can break if ffmpeg dies; take that as a write error,
 	// not a process kill.
-	signal(SIGPIPE, SIG_IGN);
+	sig_install_term(on_term, SIG_TERM_RESPECT_NOHUP | SIG_TERM_IGNORE_PIPE);
 	struct sigaction fault = {0};
 	fault.sa_handler = on_fault;
 	sigaction(SIGBUS, &fault, NULL);
 	sigaction(SIGSEGV, &fault, NULL);
 
-	// Write PID file
-	FILE* pf = fopen(PID_FILE, "w");
-	if (pf) {
-		fprintf(pf, "%d", getpid());
-		fclose(pf);
-	}
+	pid_fd = pidfile_acquire(PID_FILE, 0644);
+	if (pid_fd < 0 && errno == EWOULDBLOCK)
+		return 0; // another screenrecorder is already running
 
 	mkdir_parent_mode(output_path, 0755); // create parent dirs of the output file
 
 	// Pick a source. DRM scanout (tg5050) and fbdev (tg5040) both record the
 	// real screen for ANY app — including third-party paks — and follow the
-	// display across app switches. The GPU mirror published by
-	// generic_video.c apps stays as a last-resort fallback: wait for it to
+	// display across app switches. The GPU mirror our own
+	// apps publish (vid_capture.c) stays as a last-resort fallback: wait for it to
 	// appear (PLAT_pokeCapture wakes idle apps within ~1.5s of the PID file).
 	enum { SRC_DRM,
 		   SRC_FBDEV,
@@ -244,7 +244,7 @@ int main(int argc, char* argv[]) {
 		if (!found || quit) {
 			fprintf(stderr, "No capture source (no DRM planes, no fbdev, no %s)\n", FB_MIRROR_PATH);
 			mirror_unmap();
-			remove(PID_FILE);
+			cleanup_pid_file();
 			return 1;
 		}
 	}
@@ -255,8 +255,10 @@ int main(int argc, char* argv[]) {
 	if (!frame || !prev) {
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 	int have_prev = 0;
@@ -267,8 +269,10 @@ int main(int argc, char* argv[]) {
 		perror("pipe");
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 
@@ -318,8 +322,10 @@ int main(int argc, char* argv[]) {
 		close(pipe_fds[1]);
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 
@@ -333,8 +339,10 @@ int main(int argc, char* argv[]) {
 		close(pipe_fds[1]);
 		free(frame);
 		free(prev);
+		if (fbdev_fd >= 0)
+			close(fbdev_fd);
 		mirror_unmap();
-		remove(PID_FILE);
+		cleanup_pid_file();
 		return 1;
 	}
 
@@ -390,11 +398,16 @@ int main(int argc, char* argv[]) {
 
 	// Cleanup: close pipe (sends EOF to ffmpeg), wait for it to finish
 	close(pipe_fds[1]);
-	waitpid(ffmpeg_pid, NULL, 0);
+	while (waitpid(ffmpeg_pid, NULL, 0) < 0 && errno == EINTR)
+		;
 
 	free(frame);
 	free(prev);
+	if (fbdev_fd >= 0) {
+		close(fbdev_fd);
+		fbdev_fd = -1;
+	}
 	mirror_unmap();
-	remove(PID_FILE);
+	cleanup_pid_file();
 	return 0;
 }

@@ -2,6 +2,7 @@
 // (common/tests/test_entry_names.c).
 
 #include "entry_names.h"
+#include "map_alias.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -39,34 +40,18 @@ void EntryNames_fileStem(const char* path, char* out) {
 		snprintf(out, MAX_PATH, "%s", base); // stripping ate everything; restore the basename
 }
 
-Hash* EntryNames_readMap(const char* map_path) {
-	FILE* file = fopen(map_path, "r");
-	if (!file)
-		return NULL;
-	Hash* map = Hash_new();
-	char line[MAX_PATH];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		normalizeNewline(line);
-		trimTrailingNewlines(line);
-		if (strlen(line) == 0)
-			continue; // skip empty lines
+static bool read_map_cb(const char* key, const char* val, void* ud) {
+	Hash_set((Hash*)ud, (char*)key, (char*)val);
+	return true;
+}
 
-		char* tmp = strchr(line, '\t');
-		if (tmp) {
-			tmp[0] = '\0';
-			char* key = line;
-			char* value = tmp + 1;
-			// the name ends at the next tab (a stray third column) and loses trailing blanks and a lone CR: the
-			// caches are tab-separated, and a tab in a name made the Consoles cache unreadable (a rescan every boot)
-			value[strcspn(value, "\t")] = '\0';
-			size_t len = strlen(value);
-			while (len > 0 && isspace((unsigned char)value[len - 1]))
-				value[--len] = '\0';
-			if (len > 0) // an empty name would show as a blank row
-				Hash_set(map, key, value);
-		}
-	}
-	fclose(file);
+Hash* EntryNames_readMap(const char* map_path) {
+	FILE* probe = fopen(map_path, "r");
+	if (!probe)
+		return NULL;
+	fclose(probe);
+	Hash* map = Hash_new();
+	MapAlias_readFile(map_path, read_map_cb, map);
 	return map;
 }
 

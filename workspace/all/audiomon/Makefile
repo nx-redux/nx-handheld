@@ -30,7 +30,7 @@ LDFLAGS += $$(pkg-config --libs dbus-1 libudev alsa)
 LDFLAGS += -L$(PREFIX_LOCAL)/lib -lmsettings
 
 SRCS = audiomon.c spk_guard.c
-OBJS = $(addprefix build/$(PLATFORM)/,$(SRCS:.c=.o))
+OBJS = $(addprefix build/$(PLATFORM)/,$(SRCS:.c=.o)) build/$(PLATFORM)/proc_spawn.o
 
 PRODUCT = build/$(PLATFORM)/$(TARGET)
 
@@ -43,9 +43,12 @@ $(PRODUCT): build/$(PLATFORM) $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
 $(PREFIX_LOCAL)/include/msettings.h:
-	cd ../libmsettings && make
+	$(MAKE) -C ../../$(PLATFORM)/libmsettings
 
 build/$(PLATFORM)/%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/$(PLATFORM)/proc_spawn.o: ../common/proc_spawn.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:

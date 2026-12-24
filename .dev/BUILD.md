@@ -126,7 +126,8 @@ Component source lives in `workspace/all/<component>` (shared) and
 - `make clean` in a `workspace/all/<component>` dir typically wipes **all**
   platforms' `build/` — don't clean between the two platform builds of one
   component.
-- **`common/api.c` is statically compiled into every app binary.** A change
+- **The shared drawing and input code (`API_SRCS` in `common/ui/ui.mk`) is
+  statically compiled into every app binary.** A change
   to shared rendering/input code (e.g. `GFX_blitButton`) shows up only in
   binaries that were rebuilt — shipping a UI change means rebuilding every
   pak that draws it, not just nextui.

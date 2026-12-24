@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerate the arcade display-name tables the launcher falls back to when a
-# ROM has no map.txt alias (content.c ArcadeNames). One table per emulator
+# ROM has no map.txt alias (content_arcade.c ArcadeNames). One table per emulator
 # tag, written to skeleton/SYSTEM/res/arcade/<TAG>.txt as
 # "<zip stem>\t<title>[\t<qualifier>]" lines, sorted by stem. BIOS sets are written with a "." title so hide()
 # drops them from game lists, the same way a "."-prefixed map.txt alias does.
@@ -16,10 +16,10 @@
 # and Flycast core sources are only fetched when cores are compiled.
 #
 #   FBN.txt  FinalBurn Neo Arcade + Neo Geo DATs (ClrMame Pro XML), the core
-#            pinned by fbneo_HASH in workspace/tg5040/cores/Makefile
+#            pinned by fbneo_HASH in workspace/all/cores/cores.mk
 #   DC.txt   Flycast's Naomi/Naomi 2/Atomiswave/System SP tables
 #            (core/hw/naomi/naomi_roms.cpp Games[] and BIOS[]), the core
-#            pinned by flycast_HASH in workspace/tg5040/cores/Makefile
+#            pinned by flycast_HASH in workspace/all/cores/cores.mk
 #
 # usage: scripts/gen-arcade-names.sh [fbneo_src_dir] [flycast_src_dir]
 set -eu

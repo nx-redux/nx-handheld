@@ -1,4 +1,3 @@
-#include <signal.h>
 #include <string.h>
 #include <msettings.h>
 #include "api.h"
@@ -16,14 +15,18 @@ void ModuleCommon_init(void) {
 	IndicatorAutoHide_reset();
 }
 
-static volatile sig_atomic_t quit_requested = 0;
+static volatile bool quit_requested = false; // written from the signal handler
 
 void ModuleCommon_requestQuit(void) {
-	quit_requested = 1;
+	quit_requested = true;
 }
 
 bool ModuleCommon_quitRequested(void) {
-	return quit_requested != 0;
+	return quit_requested;
+}
+
+const volatile bool* ModuleCommon_quitFlag(void) {
+	return &quit_requested;
 }
 
 GlobalInputResult ModuleCommon_handleGlobalInput(SDL_Surface* screen, IndicatorType* show_setting,

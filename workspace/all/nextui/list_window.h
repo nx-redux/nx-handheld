@@ -27,7 +27,7 @@ void ListWindow_page(int total, int rows, int dir, int* sel, int* start, int* en
 // The List's scroll fade: the window [start, end) slid the least so `margin` rows stay in view past sel on both sides
 // wherever the list goes on that way, so the selection never rests on a row fading out at an edge. The window keeps its
 // size; one under 3 rows is left as it is (no room for a margin both ways). Applied to the shown List at its render
-// (gamelist.c), whatever set the window (a step, a page, a jump, a reload).
+// (gamelist_list_render.c), whatever set the window (a step, a page, a jump, a reload).
 void ListWindow_keepMargin(int total, int margin, int sel, int* start, int* end);
 
 #endif

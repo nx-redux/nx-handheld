@@ -37,6 +37,33 @@ int main(void) {
 	assert(!folderTag("X (GB)", none, 0, 0) && none[0] == 'x'); // zero-sized: untouched
 	assert(!folderTag("X (GB)", none, 1, 0) && none[0] == '\0');
 
+	// folderStripSortPrefix
+	assert(strcmp(folderStripSortPrefix("01) Game Boy (GB)"), "Game Boy (GB)") == 0);
+	assert(strcmp(folderStripSortPrefix("12)\tSNES"), "SNES") == 0);
+	assert(strcmp(folderStripSortPrefix("Game Boy (GB)"), "Game Boy (GB)") == 0);
+	assert(strcmp(folderStripSortPrefix(") Bad"), ") Bad") == 0);
+
+	// folderConsoleDisplay (strict & non-strict)
+	char disp[64];
+	assert(folderConsoleDisplay("01) Game Boy (GB)", true, disp, sizeof(disp)) && strcmp(disp, "Game Boy") == 0);
+	assert(folderConsoleDisplay("Game Boy Advance (GBA)", true, disp, sizeof(disp)) &&
+		   strcmp(disp, "Game Boy Advance") == 0);
+	assert(!folderConsoleDisplay("No Tag", true, disp, sizeof(disp)));
+	assert(!folderConsoleDisplay("Bad (A(B))", true, disp, sizeof(disp)));
+	assert(folderConsoleDisplay("02) Sega CD (SEGACD)", false, disp, sizeof(disp)) && strcmp(disp, "Sega CD") == 0);
+	assert(folderConsoleDisplay("03) Favorites", false, disp, sizeof(disp)) && strcmp(disp, "Favorites") == 0);
+
+	// folderEntryHidden (case-insensitive map.txt/.disabled, hide_patches toggle)
+	assert(folderEntryHidden(".hidden", false));
+	assert(folderEntryHidden("map.txt", false));
+	assert(folderEntryHidden("MAP.TXT", false));
+	assert(folderEntryHidden("Foo.gba.DISABLED", false));
+	assert(!folderEntryHidden("patch.ips", false));
+	assert(folderEntryHidden("patch.ips", true));
+	assert(folderEntryHidden("patch.BPS", true));
+	assert(folderEntryHidden("patch.xdelta", true));
+	assert(!folderEntryHidden("Super Mario.gba", true));
+
 	printf("test_folder_tag: OK\n");
 	return 0;
 }

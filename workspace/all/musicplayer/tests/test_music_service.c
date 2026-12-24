@@ -3,7 +3,7 @@
 // musicplayerctl. It is not built by tests/run_tests.sh (it needs the ALSA PCM
 // and the launcher environment on the device).
 // Usage: test_music_service <musicplayerd.elf> <musicplayerctl.elf>
-#include "../music_service_client.h"
+#include "music_service_client.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -14,11 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(PLATFORM_TG5040) || defined(PLATFORM_TG5050)
-#if defined(PLATFORM_TG5050)
-#include "../../tg5050/libmsettings/msettings.h"
-#else
-#include "../../tg5040/libmsettings/msettings.h"
-#endif
+#include <msettings.h>
 #include <sys/inotify.h>
 #endif
 #include <sys/socket.h>
@@ -453,7 +449,7 @@ int main(int argc, char** argv) {
 
 	/* A rejected owner must not remove the live owner's published artwork. The
 	 * name matches the daemon's own owner-art-<pid>-<generation>.bmp scheme
-	 * (musicplayerd.c update_artwork/cleanup_owned_artwork), so it is a real
+	 * (daemon_artwork.c update_artwork/cleanup_owned_artwork), so it is a real
 	 * artwork filename the cleanup path recognises rather than one no code
 	 * touches — a broad startup sweep of /tmp/trimui_music would delete it. */
 	mkdir("/tmp/trimui_music", 493);
@@ -943,7 +939,7 @@ int main(int argc, char** argv) {
 		check(shutdown_elapsed < 1000, "shutdown replies before the radio worker join");
 		/* The owner tears the source down after the loop: Radio_stop() sets
 		 * should_stop, which the connect poll checks every 200 ms, so it exits
-		 * well within the 10 s connect timeout (radio.c:459,566). Reap without
+		 * well within the 10 s connect timeout (radio_icy.c, radio_net.c). Reap without
 		 * stop_owner (its blocking SHUTDOWN would sit on the join); bound the
 		 * self-exit window at the connect timeout plus 5 s. */
 		bool owner_exited = false;

@@ -3,6 +3,7 @@
 // also compiled host-side by workspace/all/emu-options/tests/test_opts_schema.c
 // and must link against nothing but cJSON.
 #include "ma_opts_schema.h"
+#include "file_util.h"
 
 #include "cjson/cJSON.h"
 
@@ -123,7 +124,7 @@ static int detect_int_range(const struct retro_core_option_value* values, int co
 	return 1;
 }
 
-// one item in the dialect emu_overlay_cfg.c parses: string-valued "enum" with
+// one item in the dialect emu_overlay_schema.c parses: string-valued "enum" with
 // values[]/labels[] and a string default — or, for long canonical numeric
 // sequences, an "int" range item (min/max/step) that keeps a 100-step slider
 // from rendering as a 100-entry cycle
@@ -154,7 +155,7 @@ static void add_item(cJSON* items_arr, const char* key, const char* label, const
 	}
 
 	// Labeled lists are emitted in FULL, however long — the editor's per-item
-	// value arrays are heap-sized (emu_overlay_cfg.c item_reserve_values), so
+	// value arrays are heap-sized (emu_overlay_cfg_internal.h item_reserve_values), so
 	// there is no cap to truncate against. gambatte's 325-palette enum is the
 	// outlier; a truncated list would make effective values from
 	// lower cfg tiers (e.g. GB.pak default.cfg's TWB64 palette) unrepresentable
@@ -316,52 +317,10 @@ int OptsSchema_writeFile(const char* path, const char* json) {
 	if (!path || !json)
 		return -1;
 
-	size_t json_len = strlen(json);
-
-	// unchanged content: leave the file untouched (preserves mtime, avoids
-	// pointless flash writes on every launch)
-	FILE* file = fopen(path, "rb");
-	if (file) {
-		int same = 0;
-		if (fseek(file, 0, SEEK_END) == 0) {
-			long len = ftell(file);
-			if (len == (long)json_len && fseek(file, 0, SEEK_SET) == 0) {
-				char* buf = malloc(json_len);
-				if (buf) {
-					if (fread(buf, 1, json_len, file) == json_len && memcmp(buf, json, json_len) == 0)
-						same = 1;
-					free(buf);
-				}
-			}
-		}
-		fclose(file);
-		if (same)
-			return 0;
-	}
-
-	// atomic replace: write "<path>.tmp", rename over, then flush to disk
-	size_t tmp_len = strlen(path) + 5; // ".tmp" + NUL
-	char* tmp = malloc(tmp_len);
-	if (!tmp)
+	bool changed = false;
+	if (!file_write_atomic_if_changed(path, json, strlen(json), &changed))
 		return -1;
-	snprintf(tmp, tmp_len, "%s.tmp", path);
-
-	FILE* out = fopen(tmp, "wb");
-	if (!out) {
-		free(tmp);
-		return -1;
-	}
-	int ok = fwrite(json, 1, json_len, out) == json_len;
-	if (fclose(out) != 0)
-		ok = 0;
-	if (ok && rename(tmp, path) != 0)
-		ok = 0;
-	if (!ok) {
-		remove(tmp);
-		free(tmp);
-		return -1;
-	}
-	free(tmp);
-	sync();
+	if (changed)
+		sync();
 	return 0;
 }

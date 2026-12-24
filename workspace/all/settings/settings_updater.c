@@ -17,14 +17,16 @@
 #include <sys/wait.h>
 
 #include "settings_updater.h"
-#include "settings_menu.h"
+#include "proc_spawn.h"
+#include "ui_settings_menu.h"
 #include "defines.h"
 #include "api.h"
 #include "wifi.h"
 #include "ui_buttonhintbar.h"
 #include "ui_list.h"
-#include "ui_downloadprogress.h"
 #include "ui_menubar.h"
+#include "ui_modal.h"
+#include "ui_progressmodal.h"
 #include "wget_fetch.h"
 #include "updater_url.h"
 #include <ctype.h>
@@ -126,21 +128,7 @@ static void read_current_tag(char* tag, size_t tag_size) {
 // ============================================
 
 static int run_command(char* const argv[]) {
-	pid_t pid = fork();
-	if (pid < 0)
-		return -1;
-
-	if (pid == 0) {
-		freopen("/dev/null", "w", stderr);
-		execvp(argv[0], argv);
-		_exit(127);
-	}
-
-	int status;
-	waitpid(pid, &status, 0);
-	if (WIFEXITED(status))
-		return WEXITSTATUS(status);
-	return -1;
+	return spawn_vp_status(argv, -1, -1, true);
 }
 
 // ============================================
@@ -297,46 +285,35 @@ static WgetDownloadJob dl_ctx;
 // Full-screen update page helpers
 // ============================================
 
-static void render_update_page(SDL_Surface* screen, const char* title,
-							   const char* status, int progress_pct,
-							   const char* speed_str, const char* eta_str,
-							   int show_cancel) {
-	GFX_clear(screen);
-	UI_renderMenuBar(screen, title);
-
-	// Build detail string from speed and ETA
-	char detail[128] = "";
-	if ((speed_str && speed_str[0]) || (eta_str && eta_str[0])) {
-		if (speed_str && speed_str[0] && eta_str && eta_str[0])
-			snprintf(detail, sizeof(detail), "%s - %s remaining", speed_str, eta_str);
-		else if (speed_str && speed_str[0])
-			snprintf(detail, sizeof(detail), "%s", speed_str);
-		else if (eta_str && eta_str[0])
-			snprintf(detail, sizeof(detail), "%s remaining", eta_str);
-	}
-
-	UI_renderDownloadProgress(screen, &(UIDownloadProgress){
-										  .status = status,
-										  .detail = detail,
-										  .progress = progress_pct,
-										  .show_bar = (progress_pct >= 0),
-									  });
-
-	if (show_cancel)
-		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", NULL});
-
+// A page with a title and one status line, drawn once.
+static void show_status_page(SDL_Surface* screen, const char* title, const char* status) {
+	UI_renderProgressFrame(screen, &(UIProgressFrame){.tool = title, .status = status, .progress = -1});
 	GFX_flip(screen);
 }
 
+static void message_page_render(SDL_Surface* screen, void* ctx) {
+	UI_renderProgressFrame(screen, (const UIProgressFrame*)ctx);
+}
+
+static int message_page_handle(void* ctx) {
+	(void)ctx;
+	if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
+		return 0;
+	return UI_statusBarChanged() ? UI_MODAL_DIRTY : UI_MODAL_CONTINUE;
+}
+
+// The same page held for 2 seconds; A or B closes it early.
 static void show_message_page(SDL_Surface* screen, const char* title, const char* message) {
-	unsigned long start = SDL_GetTicks();
-	while (SDL_GetTicks() - start < 2000) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
-			break;
-		render_update_page(screen, title, message, -1, NULL, NULL, 0);
-	}
+	UIProgressFrame frame = {.tool = title, .status = message, .progress = -1};
+	UI_ModalOpts opts = {
+		.screen = screen,
+		.render = message_page_render,
+		.handle = message_page_handle,
+		.ctx = &frame,
+		.timeout_ms = 2000,
+		.reset_pad = true,
+	};
+	UI_modalLoop(&opts);
 }
 
 // ============================================
@@ -384,6 +361,40 @@ static void* details_fetch_thread(void* arg) {
 	return NULL;
 }
 
+typedef struct {
+	DetailsFetchContext* fetch; // NULL once handed over, either way
+	char* data;					// the fetched JSON, ours to free
+} DetailsWait;
+
+static bool details_poll(void* vctx, UIProgressFrame* f) {
+	DetailsWait* wait = vctx;
+	if (!wait->fetch) // cancelled
+		return true;
+	if (wait->fetch->state == DETAILS_DONE) {
+		__sync_synchronize();
+		wait->data = wait->fetch->data;
+		free(wait->fetch);
+		wait->fetch = NULL;
+		return true;
+	}
+	f->tool = "Update Available";
+	f->status = "Fetching release info...";
+	f->cancellable = true;
+	return false;
+}
+
+// Leaves the thread to finish (and clean up) alone: the wait ends at once.
+static void details_cancel(void* vctx) {
+	DetailsWait* wait = vctx;
+	if (!__sync_bool_compare_and_swap(&wait->fetch->state, DETAILS_RUNNING, DETAILS_ABANDONED)) {
+		// Thread finished between frames; the context is ours.
+		__sync_synchronize();
+		free(wait->fetch->data);
+		free(wait->fetch);
+	}
+	wait->fetch = NULL;
+}
+
 // Fill `release` (already carrying the tag from the redirect check) with the
 // download URL, notes and digest. Returns 1 to proceed, 0 if the user
 // cancelled, -1 if no download URL could be determined.
@@ -401,31 +412,11 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 		}
 	}
 
-	while (ctx) {
-		GFX_startFrame();
-		PAD_poll();
-
-		if (PAD_justPressed(BTN_B)) {
-			if (!__sync_bool_compare_and_swap(&ctx->state, DETAILS_RUNNING,
-											  DETAILS_ABANDONED)) {
-				// Thread finished between frames; the context is ours.
-				__sync_synchronize();
-				free(ctx->data);
-				free(ctx);
-			}
+	if (ctx) {
+		DetailsWait wait = {.fetch = ctx};
+		if (!UI_runProgressLoop(screen, details_poll, details_cancel, &wait, NULL))
 			return 0;
-		}
-
-		if (ctx->state == DETAILS_DONE) {
-			__sync_synchronize();
-			data = ctx->data;
-			free(ctx);
-			ctx = NULL;
-			break;
-		}
-
-		render_update_page(screen, "Update Available",
-						   "Fetching release info...", -1, NULL, NULL, 1);
+		data = wait.data;
 	}
 
 	if (data) {
@@ -465,51 +456,54 @@ static int fetch_release_details(SDL_Surface* screen, ReleaseInfo* release) {
 	return 1;
 }
 
+static void update_info_render(SDL_Surface* screen, void* ctx) {
+	const ReleaseInfo* release = ctx;
+	GFX_clear(screen);
+	UI_renderMenuBar(screen, "Update Available");
+	UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "INSTALL", NULL});
+
+	int y = BAR_HEIGHT + SCALE1(PADDING * 2);
+
+	SDL_Surface* tag_surf = GFX_renderText(font.large, release->tag_name, COLOR_WHITE);
+	if (tag_surf) {
+		SDL_BlitSurface(tag_surf, NULL, screen,
+						&(SDL_Rect){(screen->w - tag_surf->w) / 2, y});
+		y += tag_surf->h + SCALE1(PADDING);
+		SDL_FreeSurface(tag_surf);
+	}
+
+	int max_w = screen->w - 2 * UI_listTextX(); // margin to margin
+	int max_lines = 8;
+	char notes_copy[2048];
+	snprintf(notes_copy, sizeof(notes_copy), "%s",
+			 release->release_notes[0]
+				 ? release->release_notes
+				 : "Release notes are unavailable right now, but you "
+				   "can still update to the latest version. Press A to install.");
+	GFX_wrapText(font.small, notes_copy, max_w, max_lines);
+	GFX_blitWrappedText(font.small, notes_copy, max_w, max_lines,
+						COLOR_GRAY, screen, y);
+}
+
+static int update_info_handle(void* ctx) {
+	(void)ctx;
+	if (PAD_justPressed(BTN_B))
+		return 0;
+	if (PAD_justPressed(BTN_A))
+		return 1;
+	return UI_statusBarChanged() ? UI_MODAL_DIRTY : UI_MODAL_CONTINUE;
+}
+
 // Show update info (version + release notes) with A to confirm, B to cancel.
 static int show_update_info(SDL_Surface* screen, ReleaseInfo* release) {
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-
-		if (PAD_justPressed(BTN_B))
-			return 0;
-		if (PAD_justPressed(BTN_A))
-			return 1;
-
-		GFX_clear(screen);
-		UI_renderMenuBar(screen, "Update Available");
-		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "INSTALL", NULL});
-
-		int bar_h = BAR_HEIGHT;
-		int y = bar_h + SCALE1(PADDING * 2);
-
-		SDL_Surface* tag_surf = GFX_renderText(font.large, release->tag_name, COLOR_WHITE);
-		if (tag_surf) {
-			SDL_BlitSurface(tag_surf, NULL, screen,
-							&(SDL_Rect){(screen->w - tag_surf->w) / 2, y});
-			y += tag_surf->h + SCALE1(PADDING);
-			SDL_FreeSurface(tag_surf);
-		}
-
-		{
-			int max_w = screen->w - 2 * UI_listTextX(); // margin to margin
-			char notes_copy[2048];
-			strncpy(notes_copy,
-					release->release_notes[0]
-						? release->release_notes
-						: "Release notes are unavailable right now, but you "
-						  "can still update to the latest version. Press A to install.",
-					sizeof(notes_copy) - 1);
-			notes_copy[sizeof(notes_copy) - 1] = '\0';
-
-			int max_lines = 8;
-			GFX_wrapText(font.small, notes_copy, max_w, max_lines);
-			GFX_blitWrappedText(font.small, notes_copy, max_w, max_lines,
-								COLOR_GRAY, screen, y);
-		}
-
-		GFX_flip(screen);
-	}
+	UI_ModalOpts opts = {
+		.screen = screen,
+		.render = update_info_render,
+		.handle = update_info_handle,
+		.ctx = release,
+		.reset_pad = true,
+	};
+	return UI_modalLoop(&opts) == 1;
 }
 
 // Compute the SHA-256 of a file as a lowercase hex string, using the device's
@@ -560,6 +554,54 @@ static int verify_update_hash(const char* zip_path, const char* expected_sha256)
 	return 1;
 }
 
+typedef struct {
+	const char* tag;
+	char status[256];
+	char detail[128];
+} DownloadPage;
+
+static bool download_poll(void* vctx, UIProgressFrame* f) {
+	DownloadPage* page = vctx;
+	if (dl_ctx.done)
+		return true;
+
+	int progress_pct = dl_ctx.progress;
+	if (progress_pct > 0)
+		snprintf(page->status, sizeof(page->status), "%s (%d%%)", page->tag, progress_pct);
+	else
+		snprintf(page->status, sizeof(page->status), "%s - Connecting...", page->tag);
+
+	char speed_str[32] = "";
+	char eta_str[32] = "";
+	wget_format_speed(dl_ctx.speed, speed_str, sizeof(speed_str));
+	wget_format_eta(dl_ctx.eta, eta_str, sizeof(eta_str));
+	if (speed_str[0] && eta_str[0])
+		snprintf(page->detail, sizeof(page->detail), "%s - %s remaining", speed_str, eta_str);
+	else if (eta_str[0])
+		snprintf(page->detail, sizeof(page->detail), "%s remaining", eta_str);
+	else
+		snprintf(page->detail, sizeof(page->detail), "%s", speed_str);
+
+	f->tool = "Downloading Update";
+	f->status = page->status;
+	f->detail = page->detail;
+	f->progress = progress_pct;
+	f->cancellable = true;
+	return false;
+}
+
+static void download_cancel(void* ctx) {
+	(void)ctx;
+	dl_ctx.cancel = true;
+}
+
+static bool extract_poll(void* vctx, UIProgressFrame* f) {
+	const ExtractContext* ex = vctx;
+	f->tool = "Installing Update";
+	f->status = "Please do not power off...";
+	return ex->done;
+}
+
 // Run download + extract + reboot with full-screen progress pages.
 static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	pthread_t tid;
@@ -580,9 +622,9 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	// Running out of space mid-install leaves a half-unpacked update, so
 	// refuse up front (a stale partial download is not counted against it)
 	unlink(DOWNLOAD_PATH);
-	struct statvfs vfs;
-	if (statvfs(EXTRACT_DEST, &vfs) == 0) {
-		unsigned long long free_mb = (unsigned long long)vfs.f_bavail * vfs.f_frsize / (1024 * 1024);
+	uint64_t avail = 0;
+	if (fs_avail_bytes(EXTRACT_DEST, &avail)) {
+		unsigned long long free_mb = (unsigned long long)(avail / (1024 * 1024));
 		if (free_mb < UPDATE_MIN_FREE_MB) {
 			char msg[128];
 			snprintf(msg, sizeof(msg), "Free up %llu MB on the SD card",
@@ -606,49 +648,16 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 		return;
 	}
 
-	int cancelled = 0;
-	int dl_success = 0;
-
-	while (!dl_ctx.done) {
-		GFX_startFrame();
-		PAD_poll();
-
-		if (PAD_justPressed(BTN_B)) {
-			dl_ctx.cancel = true;
-			wget_job_join(&dl_ctx);
-			unlink(DOWNLOAD_PATH);
-			cancelled = 1;
-			break;
-		}
-
-		int progress_pct = dl_ctx.progress;
-		int speed_bps = dl_ctx.speed;
-		int eta_sec = dl_ctx.eta;
-
-		char dl_status[256];
-		if (progress_pct > 0)
-			snprintf(dl_status, sizeof(dl_status), "%s (%d%%)", release->tag_name, progress_pct);
-		else
-			snprintf(dl_status, sizeof(dl_status), "%s - Connecting...", release->tag_name);
-
-		char speed_str[32] = "";
-		char eta_str[32] = "";
-		wget_format_speed(speed_bps, speed_str, sizeof(speed_str));
-		wget_format_eta(eta_sec, eta_str, sizeof(eta_str));
-
-		render_update_page(screen, "Downloading Update",
-						   dl_status, progress_pct, speed_str, eta_str, 1);
-	}
-
-	if (!cancelled) {
-		wget_job_join(&dl_ctx);
-		dl_success = (dl_ctx.result > 0);
-	}
+	DownloadPage dl_page = {.tag = release->tag_name};
+	bool cancelled = !UI_runProgressLoop(screen, download_poll, download_cancel, &dl_page, NULL);
+	wget_job_join(&dl_ctx);
+	bool dl_success = !cancelled && dl_ctx.result > 0;
 
 	// Re-enable WiFi power save after download (keep sleep disabled through extract)
 	system("iw dev wlan0 set power_save on 2>/dev/null");
 
 	if (cancelled) {
+		unlink(DOWNLOAD_PATH);
 		PWR_enableSleep();
 		PWR_enableAutosleep();
 		return;
@@ -667,7 +676,7 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 
 	// --- Verify integrity before extracting over the system partition ---
 	{
-		render_update_page(screen, "Verifying Update", "Checking download...", -1, NULL, NULL, 0);
+		show_status_page(screen, "Verifying Update", "Checking download...");
 		int vr = verify_update_hash(DOWNLOAD_PATH, release->expected_sha256);
 		if (vr < 0) { // -1 = mismatch (corrupted download); 0 = nothing to check
 			unlink(DOWNLOAD_PATH);
@@ -681,21 +690,21 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	// --- Extract phase ---
 	ExtractContext ex = {0};
 
+	// The progress loop runs the power handling: a held Power button must not shut the device down while the
+	// system is half unpacked.
+	PWR_disablePowerOff();
 	if (pthread_create(&tid, NULL, extract_thread, &ex) != 0) {
+		PWR_enablePowerOff();
 		PWR_enableSleep();
 		PWR_enableAutosleep();
 		show_message_page(screen, "Update Error", "Failed to start installation");
 		return;
 	}
 
-	while (!ex.done) {
-		GFX_startFrame();
-		PAD_poll();
-		render_update_page(screen, "Installing Update",
-						   "Please do not power off...", -1, NULL, NULL, 0);
-	}
+	UI_runProgressLoop(screen, extract_poll, NULL, &ex, NULL);
 	__sync_synchronize();
 	pthread_join(tid, NULL);
+	PWR_enablePowerOff();
 
 	if (!ex.success) {
 		PWR_enableSleep();
@@ -707,8 +716,7 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	// --- Reboot ---
 	PWR_enableSleep();
 	PWR_enableAutosleep();
-	render_update_page(screen, "Update Complete",
-					   "Rebooting...", -1, NULL, NULL, 0);
+	show_status_page(screen, "Update Complete", "Rebooting...");
 	sleep(2);
 	system("reboot");
 }

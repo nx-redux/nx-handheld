@@ -22,23 +22,22 @@ SDL?=SDL
 
 TARGET = minarch
 PRODUCT= build/$(PLATFORM)/$(TARGET).elf
-INCDIR = -I. -I./libretro-common/include/ -I../common/ -I../settings/ -I../../$(PLATFORM)/platform/ -I../netplay/ -I../usblink/ -I../cores/sio_lockstep/ -I../cores/gba_wifi_link/ -I../netplay-wizard/
+INCDIR = -I. -I./libretro-common/include/ -I../common/ -I../../$(PLATFORM)/platform/ -I../netplay/ -I../usblink/ -I../cores/sio_lockstep/ -I../cores/gba_wifi_link/ -I../netplay-wizard/
 include ../common/ui/ui.mk
-SOURCE = $(TARGET).c ma_hwrender.c ma_avinfo.c ma_emutime.c ma_game.c ma_cheats.c ma_cheat_parse.c ma_cheat_match.c ma_cheat_mem.c ma_saves.c ma_save_paths.c ma_state_read.c ma_archive_cache.c ma_rewind.c ma_rewind_ring.c ma_rewind_budget.c ma_config.c ma_config_binds.c ma_config_value.c ma_game_preset.c ma_file_list.c ma_shaders.c ma_options.c ma_option_list.c \
-         ma_png.c ma_input.c ma_turbo.c ma_bench.c ma_cpu_profile.c ma_cpu_affinity.c ma_environment.c ma_video.c ma_audio.c ma_core.c ma_menu.c ma_alias.c ma_frontend_opts.c ma_runframe.c ma_present.c ma_core_progress.c \
+SOURCE = $(TARGET).c ma_hwrender.c ma_avinfo.c ma_emutime.c ma_game.c ma_cheats.c ma_cheat_parse.c ma_cheat_match.c ma_cheat_mem.c ma_saves.c ma_save_paths.c ma_state_read.c ma_archive_cache.c ma_rewind.c ma_rewind_ring.c ma_rewind_budget.c ma_config.c ma_config_defaults.c ma_config_netplay.c ma_config_binds.c ../common/minarch_cfg.c ../common/game_preset.c ma_file_list.c ma_shaders.c ma_options.c ma_option_list.c \
+         ../common/png_write.c ma_input.c ma_turbo.c ma_bench.c ma_cpu_profile.c ma_cpu_affinity.c ma_environment.c ma_video.c ma_debug_hud.c ma_pixel_conv.c ma_audio.c ma_core.c ma_menu.c ma_menu_ach.c ma_menu_options.c ma_menu_states.c ma_screenshot.c ../common/map_alias.c ma_frontend_opts.c ma_runframe.c ma_present.c ma_core_progress.c \
          ma_opts_schema.c ma_opts_dump.c ../common/cjson/cJSON.c \
-         ../settings/settings_rows.c ../settings/settings_rows_model.c ../settings/settings_page.c \
-         ../common/utils.c ../common/config.c ../common/api.c ../common/text_shape.c ../common/audio_manager.c ../common/notification.c ../common/emu_shortcuts.c ../common/arcade_names.c ../common/shot_link.c $(UI_COMPONENT_SRCS) $(UI_DIR)/ui_list.c ../../$(PLATFORM)/platform/platform.c ../netplay/netplay.c ../netplay/gbalink.c ../netplay/gblink.c ../netplay/network_common.c ../netplay/netplay_helper.c ../netplay/core_netplay.c ../netplay/netplay_boot.c ../netplay/siolink.c ../netplay/siolink_proto.c ../netplay/gbalink_mode.c ../netplay/netplay_core_rules.c ../cores/gba_wifi_link/gwl_mode.c ../netplay-wizard/wiz_caps.c ../usblink/usblink_state.c
+         ../common/utils.c ../common/file_ops.c ../common/proc_spawn.c ../common/archive_util.c $(CONFIG_SRCS) $(API_SRCS) ../common/text_shape.c ../common/audio_manager.c ../common/notification.c ../common/emu_shortcuts.c ../common/arcade_names.c ../common/shot_link.c $(UI_COMPONENT_SRCS) $(PLATFORM_SRCS) ../netplay/netplay.c ../netplay/gbalink.c ../netplay/gbalink_conn.c ../netplay/gbalink_rfu_joybus.c ../netplay/gbalink_sio_lockstep.c ../netplay/gblink.c ../netplay/network_common.c ../netplay/netplay_helper.c ../netplay/core_netplay.c ../netplay/netplay_boot.c ../netplay/siolink.c ../netplay/siolink_proto.c ../netplay/gbalink_mode.c ../netplay/netplay_core_rules.c ../cores/gba_wifi_link/gwl_mode.c ../netplay-wizard/wiz_caps.c ../usblink/usblink_state.c
 
 # RA support
-ifneq (,$(filter $(PLATFORM),tg5040 tg5050 my355))
+ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 # RA source files
-SOURCE += ../common/http.c ../common/ra_badges.c ../common/ra_badge_path.c ../common/ra_offline.c ../common/ra_offline_net.c ../common/ra_hash_cache.c ../common/ra_hash_cdreader.c ra_integration.c ra_helpers.c chd_reader.c chd_tracks.c
+SOURCE += ../common/http.c ../common/ra_badges.c ../common/ra_badge_path.c ../common/ra_offline.c ../common/ra_offline_net.c ../common/ra_hash_cache.c ../common/ra_hash_cdreader.c ra_integration.c ra_helpers.c ../common/chd_reader.c ../common/chd_tracks.c
 endif
 
 # Netplay WiFi (hotspot/AP) support.
 # wifi_direct.c provides AP hosting and delegates client ops to the platform
-# WiFi stack (common/generic_wifi.c -> PLAT_wifi*), so it only builds on
+# WiFi stack (common/wifi_wpa.c -> PLAT_wifi*), so it only builds on
 # platforms that ship that stack.
 ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 SOURCE += ../netplay/wifi_direct.c
@@ -48,14 +47,14 @@ endif
 # Opt-in Vulkan -> GLES zero-copy DMA-BUF bridge (tg5040 PowerVR & tg5050 Mali).
 # Dormant unless NX_HWR_VULKAN=1 is set in the pak's launch.sh.
 ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
-SOURCE += ma_vulkan.c
+SOURCE += ma_vulkan.c ma_vulkan_slots.c
 CFLAGS += -DNX_VULKAN_BRIDGE
 endif
 
 CC = $(CROSS_COMPILE)gcc
-CFLAGS  += $(OPT)
+CFLAGS  += $(OPT) $(UI_CFLAGS)
 CFLAGS  += $(INCDIR) -I../../$(PLATFORM)/libmsettings -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
-LDFLAGS	 += -L../../$(PLATFORM)/libmsettings -lmsettings -lsamplerate
+LDFLAGS	 += $(UI_LDFLAGS) -L../../$(PLATFORM)/libmsettings -lmsettings -lsamplerate
 
 ifeq ($(PROFILE), 1)
 CFLAGS  += -pg
@@ -75,7 +74,7 @@ LDFLAGS	 +=  -Llibretro-common -lsrm -lzip -lz
 LDFLAGS +=  -lasound
 
 # RA support: rcheevos and libchdr linking
-ifneq (,$(filter $(PLATFORM),tg5040 tg5050 my355))
+ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 LDFLAGS += -lrcheevos -lchdr
 CFLAGS += -DRC_CLIENT_SUPPORTS_HASH -DHAS_CHEEVOS -DHAS_CHDR
 endif
@@ -96,13 +95,6 @@ ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 all: clean libretro-common libsrm.a rcheevos libchdr $(PREFIX_LOCAL)/include/msettings.h
 	mkdir -p build/$(PLATFORM)
 	cp -L $(PREFIX)/lib/libsamplerate.so.* build/$(PLATFORM)
-	# This is a bandaid fix, needs to be cleaned up if/when we expand to other platforms.
-ifeq ($(PLATFORM), my355)
-	cp -L $(PREFIX)/lib/libcrypto.so.3 build/$(PLATFORM)
-	cp -L $(PREFIX)/lib/libsqlite3.so build/$(PLATFORM)
-	cp -L $(PREFIX)/lib/libffi.so.7 build/$(PLATFORM)
-	cp -L $(PREFIX)/lib/libtinyalsa.so.2 build/$(PLATFORM)
-endif
 	cp -L $(PREFIX)/lib/libsamplerate.so.0 build/$(PLATFORM)
 	cp -L $(PREFIX)/lib/libzip.so.5 build/$(PLATFORM)
 	cp -L $(PREFIX)/lib/libbz2.so.1.0 build/$(PLATFORM)

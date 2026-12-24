@@ -8,7 +8,6 @@
 // cached files by name would let "Double Dragon" pick up the extracted
 // "Double Dragon II".
 #include <stddef.h>
-#include <stdio.h>
 
 // Writes <root>/<key> into out, where key identifies archive_path by path,
 // size and mtime. Returns 0, or -1 if the archive can't be stat'ed or the
@@ -38,8 +37,4 @@ int ArchiveCache_fits(unsigned long long available, unsigned long long needed);
 // Free bytes for unprivileged writes on the filesystem holding path, or 0 if
 // it can't be read.
 unsigned long long ArchiveCache_available(const char* path);
-
-// Sums the "Size = N" lines of a `7z l -slt` listing (the unpacked size of
-// every entry). Returns the total, or -1 if the listing has none.
-long long ArchiveCache_sum7zListing(FILE* listing);
 #endif

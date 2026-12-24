@@ -7,7 +7,7 @@
 #include "api.h"
 #include "iv_defines.h"
 #include "iv_gameart.h"
-#include "iv_probe.h"
+#include "image_probe.h"
 #include "shot_link.h"
 #include "ui_confirmdialog.h"
 #include "ui_list.h"
@@ -77,7 +77,7 @@ static bool convert_to_png(const char* src, const char* dst_png) {
 
 static bool too_large(const char* path) {
 	int w = 0, h = 0;
-	if (IvProbe_dimensions(path, &w, &h))
+	if (ImageProbe_dimensions(path, &w, &h))
 		return (long long)w * h > IV_GAMEART_MAX_PIXELS;
 	// an unknown or corrupt header: judge by file size
 	struct stat st;

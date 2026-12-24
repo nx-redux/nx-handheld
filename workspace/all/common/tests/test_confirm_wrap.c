@@ -30,6 +30,13 @@ int main(void) {
 	memset(big, 'x', sizeof(big) - 1);
 	big[sizeof(big) - 1] = '\0';
 	assert(ConfirmWrap_lines(big, 100, measure_10px, NULL, lines, 4) == 1 && strlen(lines[0]) == 255);
+	// '\n' forces a break; an empty line in the middle stays, trailing ones drop
+	assert(ConfirmWrap_lines("aaa\nbbb ccc", 1000, measure_10px, NULL, lines, 4) == 2);
+	assert(strcmp(lines[0], "aaa") == 0 && strcmp(lines[1], "bbb ccc") == 0);
+	assert(ConfirmWrap_lines("a\n\nb\n\n", 1000, measure_10px, NULL, lines, 4) == 3);
+	assert(strcmp(lines[0], "a") == 0 && lines[1][0] == '\0' && strcmp(lines[2], "b") == 0);
+	assert(ConfirmWrap_lines("a\nb\nc", 1000, measure_10px, NULL, lines, 2) == 2 && strcmp(lines[1], "b") == 0);
+	assert(ConfirmWrap_lines("\n\n", 1000, measure_10px, NULL, lines, 4) == 0);
 	printf("test_confirm_wrap: OK\n");
 	return 0;
 }

@@ -2,12 +2,10 @@
 #define __IPTV_CURATED_H__
 
 #include <stdbool.h>
+#include "../common/tz_country.h"
 #include "iptv.h"
 
-typedef struct {
-	char name[64];
-	char code[8];
-} CuratedTVCountry;
+typedef TZCountry CuratedTVCountry;
 
 typedef struct {
 	char name[IPTV_MAX_NAME];

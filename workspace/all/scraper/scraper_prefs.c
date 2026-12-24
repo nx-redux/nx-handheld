@@ -3,7 +3,8 @@
 // without the scraper's API/network stack.
 #include "scraper_prefs.h"
 #include "scraper_core.h" // creds_dir
-#include "utils.h"		  // mkdir_p, writeFileAtomic
+#include "settings_kv.h"
+#include "utils.h" // mkdir_p, writeFileAtomic
 
 #include <stdio.h>
 #include <string.h>
@@ -19,9 +20,12 @@ void ScraperPrefs_loadFrom(const char* path, ScraperPrefs* out) {
 
 	char line[128];
 	while (fgets(line, sizeof(line), f)) {
-		char key[32];
-		int val;
-		if (sscanf(line, "%31[^=]=%d", key, &val) != 2)
+		const char *key, *val_str;
+		if (!settings_kv_split(line, &key, &val_str))
+			continue;
+		char* end = NULL;
+		long val = strtol(val_str, &end, 10);
+		if (end == val_str)
 			continue;
 		bool on = val == 1;
 		if (strcmp(key, "box2d") == 0)

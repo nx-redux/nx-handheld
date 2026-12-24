@@ -23,6 +23,8 @@
 #include "../common/drm_scanout.h"
 #include "../common/capture_defs.h"
 #include "../common/file_util.h"
+#include "../common/pidfile.h"
+#include "../common/sig_util.h"
 #include "../common/proc_spawn.h"
 #include "../common/shot_link.h"
 
@@ -39,15 +41,22 @@
 
 #define COOLDOWN_MS 1000 // minimum ms between screenshots
 
-static int inputs[INPUT_COUNT] = {};
+static int inputs[INPUT_COUNT] = {-1, -1, -1, -1, -1};
+static int pid_fd = -1;
 static volatile int quit = 0;
+
+static uint64_t monotonic_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
 
 static void on_term(int sig) {
 	quit = 1;
 }
 
 static void cleanup(void) {
-	remove(PID_FILE);
+	pidfile_release(&pid_fd, PID_FILE);
 	for (int i = 0; i < INPUT_COUNT; i++) {
 		if (inputs[i] >= 0)
 			close(inputs[i]);
@@ -78,10 +87,7 @@ static void wait_for_input(int timeout_ms) {
 		fds[i] = (struct pollfd){.fd = inputs[i], .events = POLLIN};
 	struct timespec ts = {timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
 	sigset_t stop, before;
-	sigemptyset(&stop);
-	sigaddset(&stop, SIGTERM);
-	sigaddset(&stop, SIGINT);
-	sigaddset(&stop, SIGHUP);
+	sig_term_set(&stop);
 	sigprocmask(SIG_BLOCK, &stop, &before);
 	int ready = quit ? 0 : ppoll(fds, INPUT_COUNT, timeout_ms < 0 ? NULL : &ts, &before);
 	sigprocmask(SIG_SETMASK, &before, NULL);
@@ -138,7 +144,7 @@ static void osd_toast(const char* msg, int duration_ms) {
 }
 
 // A live mirror is one whose writer still holds the advisory flock taken at
-// creation (generic_video.c capture_check). A leftover file from a dead or
+// creation (vid_capture.c VID_captureCheck). A leftover file from a dead or
 // exec'd-away process carries no lock: encoding it would produce a stale
 // frame from the previous app, so treat it as garbage.
 static int mirror_live(void) {
@@ -495,25 +501,15 @@ int main(int argc, char* argv[]) {
 		return strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 ? 0 : 2;
 	}
 
-	struct sigaction sa = {0};
-	sa.sa_handler = on_term;
-	sigaction(SIGTERM, &sa, NULL);
-	sigaction(SIGINT, &sa, NULL);
 	// The OSD toggle launches us with a plain `&`; a controlling-terminal HUP
 	// (e.g. an adb shell exiting) must run cleanup, not kill us mid-flight
 	// leaving a stale PID file that keeps every app mirroring forever.
 	// Respect an inherited SIG_IGN (nohup) instead of overriding it.
-	struct sigaction old_hup;
-	sigaction(SIGHUP, NULL, &old_hup);
-	if (old_hup.sa_handler != SIG_IGN)
-		sigaction(SIGHUP, &sa, NULL);
+	sig_install_term(on_term, SIG_TERM_RESPECT_NOHUP);
 
-	// Write PID file
-	FILE* f = fopen(PID_FILE, "w");
-	if (f) {
-		fprintf(f, "%d", getpid());
-		fclose(f);
-	}
+	pid_fd = pidfile_acquire(PID_FILE, 0644);
+	if (pid_fd < 0 && errno == EWOULDBLOCK)
+		return 0; // another screenshot daemon is already running
 
 	// Open input devices
 	char path[32];
@@ -527,13 +523,12 @@ int main(int argc, char* argv[]) {
 	int l2_pressed = 0;
 	int r2_pressed = 0;
 	int combo_latched = 0; // require both triggers released before the next shot
-	uint32_t last_capture_ms = 0;
+	uint64_t last_capture_ms = 0;
+	int have_captured = 0;
 	struct input_event ev;
-	struct timeval tod;
 
 	while (!quit) {
-		gettimeofday(&tod, NULL);
-		uint32_t now_ms = tod.tv_sec * 1000 + tod.tv_usec / 1000;
+		uint64_t now_ms = monotonic_ms();
 
 		for (int i = 0; i < INPUT_COUNT; i++) {
 			if (inputs[i] < 0)
@@ -550,14 +545,15 @@ int main(int argc, char* argv[]) {
 
 		int timeout_ms = -1;
 		if (l2_pressed && r2_pressed) {
-			uint32_t since_ms = now_ms - last_capture_ms;
+			uint64_t since_ms = have_captured ? (now_ms - last_capture_ms) : (COOLDOWN_MS + 1);
 			if (!combo_latched && since_ms > COOLDOWN_MS) {
 				combo_latched = 1;
 				capture_screenshot(NULL, 1);
-				last_capture_ms = now_ms;
+				last_capture_ms = monotonic_ms();
+				have_captured = 1;
 			} else if (!combo_latched) {
 				// Held through the cooldown: fires when it ends
-				timeout_ms = COOLDOWN_MS - since_ms + 1;
+				timeout_ms = (int)(COOLDOWN_MS - since_ms + 1);
 			}
 		} else {
 			combo_latched = 0;

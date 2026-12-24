@@ -63,7 +63,38 @@ static void SRAM_getPath(char* filename) {
 	}
 }
 
+static uint64_t fnv1a_64(const void* data, size_t size) {
+	const uint8_t* p = (const uint8_t*)data;
+	uint64_t h = 14695981039346656037ULL;
+	for (size_t i = 0; i < size; i++) {
+		h ^= p[i];
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+static bool sram_saved_valid = false;
+static uint64_t sram_saved_hash = 0;
+static size_t sram_saved_size = 0;
+static int sram_saved_format = -1;
+
+static bool rtc_saved_valid = false;
+static uint64_t rtc_saved_hash = 0;
+static size_t rtc_saved_size = 0;
+
+// Whether the save file starts with rzipstream's "#RZIPv" magic (a compressed .srm).
+static bool SRAM_fileIsCompressed(const char* filename) {
+	char magic[6] = {0};
+	FILE* f = fopen(filename, "rb");
+	if (!f)
+		return false;
+	size_t n = fread(magic, 1, sizeof(magic), f);
+	fclose(f);
+	return n == sizeof(magic) && memcmp(magic, "#RZIPv", sizeof(magic)) == 0;
+}
+
 void SRAM_read(void) {
+	sram_saved_valid = false;
 	size_t sram_size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
 	if (!sram_size)
 		return;
@@ -85,8 +116,17 @@ void SRAM_read(void) {
 	if (!sram_file)
 		return;
 
-	if (!sram || rzipstream_read(sram_file, sram, sram_size) < 0)
+	if (!sram || rzipstream_read(sram_file, sram, sram_size) < 0) {
 		LOG_error("rzipstream: Error reading SRAM data\n");
+	} else {
+		sram_saved_hash = fnv1a_64(sram, sram_size);
+		sram_saved_size = sram_size;
+		// The format the file is in, not the setting: a file whose compression differs from what the setting
+		// writes is recorded as no format, so the next SRAM_write converts it even with unchanged data.
+		int fmt = CFG_getSaveFormat();
+		sram_saved_format = SRAM_fileIsCompressed(filename) == (fmt == SAVE_FORMAT_SRM) ? fmt : -1;
+		sram_saved_valid = true;
+	}
 
 	rzipstream_close(sram_file);
 }
@@ -96,15 +136,29 @@ void SRAM_write(void) {
 	if (!sram_size)
 		return;
 
+	void* sram = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+	if (!sram)
+		return;
+
+	int fmt = CFG_getSaveFormat();
+	uint64_t hash = fnv1a_64(sram, sram_size);
+	if (sram_saved_valid && sram_saved_size == sram_size &&
+		sram_saved_hash == hash && sram_saved_format == fmt)
+		return;
+
 	char filename[MAX_PATH];
 	SRAM_getPath(filename);
 	printf("sav path (write): %s\n", filename);
 
-	void* sram = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
-
 	// srm is compressed; the other formats are raw
-	if (!writeSaveFile(filename, sram, sram_size, CFG_getSaveFormat() == SAVE_FORMAT_SRM))
+	if (!writeSaveFile(filename, sram, sram_size, fmt == SAVE_FORMAT_SRM)) {
 		LOG_error("Error writing SRAM data to file: %s (%s)\n", filename, strerror(errno));
+	} else {
+		sram_saved_hash = hash;
+		sram_saved_size = sram_size;
+		sram_saved_format = fmt;
+		sram_saved_valid = true;
+	}
 	sync();
 }
 
@@ -114,6 +168,7 @@ static void RTC_getPath(char* filename) {
 	snprintf(filename, MAX_PATH, "%s/%s.rtc", core.saves_dir, game.alt_name);
 }
 void RTC_read(void) {
+	rtc_saved_valid = false;
 	size_t rtc_size = core.get_memory_size(RETRO_MEMORY_RTC);
 	if (!rtc_size)
 		return;
@@ -128,8 +183,12 @@ void RTC_read(void) {
 
 	void* rtc = core.get_memory_data(RETRO_MEMORY_RTC);
 
-	if (!rtc || !fread(rtc, 1, rtc_size, rtc_file)) {
+	if (!rtc || fread(rtc, 1, rtc_size, rtc_file) != rtc_size) {
 		LOG_error("Error reading RTC data\n");
+	} else {
+		rtc_saved_hash = fnv1a_64(rtc, rtc_size);
+		rtc_saved_size = rtc_size;
+		rtc_saved_valid = true;
 	}
 
 	fclose(rtc_file);
@@ -139,13 +198,25 @@ void RTC_write(void) {
 	if (!rtc_size)
 		return;
 
+	void* rtc = core.get_memory_data(RETRO_MEMORY_RTC);
+	if (!rtc)
+		return;
+
+	uint64_t hash = fnv1a_64(rtc, rtc_size);
+	if (rtc_saved_valid && rtc_saved_size == rtc_size && rtc_saved_hash == hash)
+		return;
+
 	char filename[MAX_PATH];
 	RTC_getPath(filename);
 	printf("rtc path (write) size(%zu): %s\n", rtc_size, filename);
 
-	void* rtc = core.get_memory_data(RETRO_MEMORY_RTC);
-	if (!writeSaveFile(filename, rtc, rtc_size, 0))
+	if (!writeSaveFile(filename, rtc, rtc_size, 0)) {
 		LOG_error("Error writing RTC data to file: %s (%s)\n", filename, strerror(errno));
+	} else {
+		rtc_saved_hash = hash;
+		rtc_saved_size = rtc_size;
+		rtc_saved_valid = true;
+	}
 
 	sync();
 }

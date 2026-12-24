@@ -1,10 +1,10 @@
 #ifndef __BT_ADDR_H__
 #define __BT_ADDR_H__
 
-// Bluetooth address check for generic_bt.c. Addresses are parsed out of
+// Bluetooth address check for bt_linux.c. Addresses are parsed out of
 // `bluetoothctl devices` output, where a remote device's name is printed raw
-// (it may hold a newline and a fake "Device ..." line), and then go into
-// `sh -c` command lines, so only a strict XX:XX:XX:XX:XX:XX is accepted.
+// (it may hold a newline and a fake "Device ..." line), so only a strict
+// XX:XX:XX:XX:XX:XX is accepted.
 // Pure, unit-tested on the host: see tests/test_bt_addr.c.
 
 #include <stdbool.h>

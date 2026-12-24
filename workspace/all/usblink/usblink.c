@@ -39,6 +39,9 @@
 #include "usblink_power.h"
 #include "usblink_sio.h"
 #include "usblink_state.h"
+#include "../common/file_util.h"
+#include "../common/pidfile.h"
+#include "../common/sig_util.h"
 #include "usblink_tun.h"
 
 #define STATE_TMP USBLINK_STATE_PATH ".tmp" // usblink_state_write's temp name
@@ -91,22 +94,15 @@ static void sleep_ms(int ms) {
 
 static void block_signals(sigset_t* old) {
 	sigset_t s;
-	sigemptyset(&s);
-	sigaddset(&s, SIGTERM);
-	sigaddset(&s, SIGINT);
-	sigaddset(&s, SIGHUP);
+	sig_term_set(&s);
 	pthread_sigmask(SIG_BLOCK, &s, old);
 }
 
 // True when the stock gadget is bound to a UDC. Async-signal-safe.
 static int udc_bound(void) {
-	char c = 0;
-	int fd = open(G_UDC, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return 0;
-	int r = (int)read(fd, &c, 1);
-	close(fd);
-	return r == 1 && c != '\n';
+	char buf[4];
+	ssize_t r = sysfs_read_str(G_UDC, buf, sizeof(buf));
+	return r > 0 && buf[0] != '\n';
 }
 
 // The whole teardown, shared by the signal handler and the fatal paths, so it
@@ -483,42 +479,13 @@ static void* sio_rx(void* arg) {
 }
 
 static int write_pid_file(void) {
-	char s[16];
-	int len = snprintf(s, sizeof(s), "%d\n", (int)getpid());
-	int fd = open(USBLINK_PID_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (fd < 0)
-		return -1;
-	int r = (int)write(fd, s, (size_t)len);
-	close(fd);
-	return r == len ? 0 : -1;
+	return pidfile_write(USBLINK_PID_PATH, 0644) ? 0 : -1;
 }
 
 // pid of a live usblink daemon named by the pid file, or 0. The cmdline check
 // keeps a recycled pid (or a zombie) from counting as ours.
 static pid_t running_pid(void) {
-	FILE* f = fopen(USBLINK_PID_PATH, "r");
-	if (!f)
-		return 0;
-	int pid = 0;
-	if (fscanf(f, "%d", &pid) != 1)
-		pid = 0;
-	fclose(f);
-	if (pid <= 0 || pid == getpid() || kill(pid, 0) != 0)
-		return 0;
-	char path[64], cmd[256];
-	snprintf(path, sizeof(path), "/proc/%d/cmdline", pid);
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return 0;
-	int n = (int)read(fd, cmd, sizeof(cmd) - 1);
-	close(fd);
-	if (n <= 0)
-		return 0;
-	cmd[n] = 0;
-	for (int i = 0; i < n; i++)
-		if (!cmd[i])
-			cmd[i] = ' ';
-	return strstr(cmd, "usblink") ? pid : 0;
+	return pidfile_read_live(USBLINK_PID_PATH, "usblink");
 }
 
 static int run_daemon(int foreground) {
@@ -527,19 +494,11 @@ static int run_daemon(int foreground) {
 	// signal cannot land halfway through the configfs relink.
 	sigset_t old;
 	block_signals(&old);
-	struct sigaction sa;
-	memset(&sa, 0, sizeof(sa));
-	sa.sa_handler = on_signal;
-	sigfillset(&sa.sa_mask);
-	sigaction(SIGTERM, &sa, NULL);
-	sigaction(SIGINT, &sa, NULL);
 	// In `run` the controlling terminal is usually an adb shell, which our own
 	// UDC rebind hangs up; that must not take the daemon down with it.
-	if (foreground)
-		signal(SIGHUP, SIG_IGN);
-	else
-		sigaction(SIGHUP, &sa, NULL);
-	signal(SIGPIPE, SIG_IGN);
+	int sig_flags = SIG_TERM_MASK_ALL | SIG_TERM_IGNORE_PIPE |
+					(foreground ? SIG_TERM_IGNORE_HUP : SIG_TERM_RESPECT_NOHUP);
+	sig_install_term(on_signal, sig_flags);
 
 	if (write_pid_file() != 0)
 		fprintf(stderr, "usblink: write %s: %s\n", USBLINK_PID_PATH, strerror(errno));

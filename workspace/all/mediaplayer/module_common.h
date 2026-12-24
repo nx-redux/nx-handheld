@@ -38,6 +38,8 @@ GlobalInputResult ModuleCommon_handleGlobalInput(SDL_Surface* screen, IndicatorT
 // module loops leave through their quit path once quitRequested is true
 void ModuleCommon_requestQuit(void);
 bool ModuleCommon_quitRequested(void);
+// The same flag, as the quit_flag of a blocking modal
+const volatile bool* ModuleCommon_quitFlag(void);
 
 void ModuleCommon_setAutosleepDisabled(bool disabled);
 void ModuleCommon_quit(void);

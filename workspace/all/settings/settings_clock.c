@@ -270,7 +270,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 
 			UI_renderMenuBar(screen, "Settings | Clock");
 
-			UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "SET", "SELECT", show_24hour ? "12 HOUR" : "24 HOUR", NULL});
+			UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "SELECT", show_24hour ? "12 HOUR" : "24 HOUR", "A", "SET", NULL});
 
 			int ox = (screen->w - (show_24hour ? SCALE1(188) : SCALE1(223))) / 2;
 
@@ -332,4 +332,7 @@ void clock_adjustment_run(SDL_Surface* screen) {
 	// The shown time stands still: writing it back unchanged would turn the clock back
 	if (save_changes && edited)
 		PLAT_setDateTime(year_selected, month_selected, day_selected, hour_selected, minute_selected, seconds_selected);
+
+	PAD_poll();
+	PAD_reset();
 }

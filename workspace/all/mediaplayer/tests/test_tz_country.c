@@ -69,7 +69,7 @@ int main(void) {
 	assert(!TZ_zoneFromPath("/usr/share/zoneinfo/Asia/Kuala_Lumpur", zone, 8)); // too long: no partial zone
 
 	// The device wrapper reads the links with no platform init (musicplayerd
-	// never calls GFX_init, so tg5050's PLAT_getCurrentTimezone is NULL there).
+	// never calls GFX_init).
 	mkdir(TZ_DIR, 0755);
 	mkdir(TZ_DIR "/zoneinfo", 0755);
 	mkdir(TZ_DIR "/zoneinfo/Asia", 0755);
@@ -110,6 +110,19 @@ int main(void) {
 	assert(plat_calls == 0);
 	relink(NULL, TZ_DIR "/tmp_localtime");
 	relink(NULL, TZ_DIR "/mid_localtime");
+
+	// The country lists: the home country first, the rest by name whatever the case.
+	TZCountry countries[4] = {
+		{"United States", "US"},
+		{"Japan", "JP"},
+		{"Malaysia", "MY"},
+		{"australia", "AU"},
+	};
+	TZ_sortCountriesHomeFirst(countries, 4, "my");
+	assert(strcmp(countries[0].code, "MY") == 0);
+	assert(strcmp(countries[1].code, "AU") == 0);
+	assert(strcmp(countries[2].code, "JP") == 0);
+	assert(strcmp(countries[3].code, "US") == 0);
 
 	printf("test_tz_country: OK\n");
 	return 0;

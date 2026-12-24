@@ -42,7 +42,7 @@ static const int SSID_CHARSET_LEN = 32;
 // in NET_sendDiscoveryBroadcast. Skips loopback by FLAG, not name, plus
 // interfaces that are down and virtual links (VPN tunnels, VM/container
 // bridges, peer-to-peer). Advertising one of those addresses sends the peer's
-// connect somewhere unreachable; Device Sync's get_own_ip (sync.c) uses it
+// connect somewhere unreachable; Device Sync's get_own_ip (sync_net.c) uses it
 // too. wlan* still wins outright so a device with a
 // second link keeps advertising the radio; otherwise the FIRST real interface
 // is kept.
@@ -243,6 +243,7 @@ int NET_createListenSocket(uint16_t port, char* error_msg, size_t error_size) {
 		}
 		return -1;
 	}
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
 
 	int opt = 1;
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
@@ -274,6 +275,7 @@ int NET_createListenSocket(uint16_t port, char* error_msg, size_t error_size) {
 int NET_createBroadcastSocket(void) {
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
 	if (fd >= 0) {
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
 		int broadcast = 1;
 		setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
 	}
@@ -284,6 +286,7 @@ int NET_createDiscoveryListenSocket(uint16_t port) {
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
 	if (fd < 0)
 		return -1;
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
 
 	int opt = 1;
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));

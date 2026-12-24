@@ -26,7 +26,7 @@ copies in `/tmp`.
 
 Any lockstep core can have options forced for the session
 (`NetplayRules_forcedOptions`, `netplay_core_rules.c`): `Config_forceNetplayOptions`
-(`ma_config.c`) sets and locks them, and the user's own values stay in the
+(`ma_config_netplay.c`) sets and locks them, and the user's own values stay in the
 saved config. PlayStation (pcsx_rearmed) forces the dynarec thread off and
 memory card 2 to none.
 
@@ -52,7 +52,7 @@ actually engaged (e.g. Pokémon FireRed only talks to the adapter once you
 reach the Union Room attendant). With boot-time pairing, that idle stretch
 routinely exceeds `GBALINK_CONNECTION_TIMEOUT_MS` (60 s). The host sends
 `CMD_HEARTBEAT` every 500 ms, which keeps the CLIENT alive; the client echoes
-each one (`gbalink.c`, `CMD_HEARTBEAT` branch) — one echo per 500 ms, no
+each one (`gbalink_rfu_joybus.c`, `CMD_HEARTBEAT` branch) — one echo per 500 ms, no
 amplification. Without the echo nothing flows client→host, and the HOST's
 receive timeout drops the link (back to LISTEN, no UI) before the players
 ever meet in-game. Timeout disconnects are logged.

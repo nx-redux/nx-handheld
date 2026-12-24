@@ -24,6 +24,25 @@ typedef struct {
 	int id; // the selected item's id (-1 if cancelled)
 } ContextMenuResult;
 
+// One context menu's state. Zero-initialise it (static or = {0}). close_guard counts down frames after a close, in
+// which UI_contextMenuIsOpen stays true and input is swallowed, so the button that closed the menu cannot reopen it.
+typedef struct {
+	ContextMenuItem items[CONTEXTMENU_MAX_ITEMS];
+	bool header[CONTEXTMENU_MAX_ITEMS];
+	int count;
+	int split;	  // where column 2 starts; count for one column
+	int selected; // -1 when no row is selectable
+	bool open;
+	int close_guard;
+	SDL_Surface* surf; // the full-screen overlay surface, kept only while the menu is open (about 3.7 MB at 1280x720)
+} ContextMenu;
+
+// The instance API; ContextMenu_* below is the same on one shared menu (an app shows one at a time).
+void UI_contextMenuOpen(ContextMenu* m, const ContextMenuItem* items, int count);
+ContextMenuResult UI_contextMenuHandleInput(ContextMenu* m);
+void UI_contextMenuRender(ContextMenu* m, SDL_Surface* screen);
+bool UI_contextMenuIsOpen(const ContextMenu* m);
+
 // Open the context menu with a list of items.
 // items array is copied internally. Every item's header must be set (false for an action row): zero-initialise an
 // array that is filled by hand, or fill it with ContextMenu_addItem / ContextMenu_addHeader.

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "config.h"
+#include "config_io.h"
 
 static int fails = 0;
 #define CHECK(cond, msg)               \
@@ -31,6 +32,24 @@ static char* slurp(void) {
 	size_t n = fread(buf, 1, sizeof(buf) - 1, f);
 	buf[n] = '\0';
 	fclose(f);
+	return buf;
+}
+
+// What CFG_print writes to stdout.
+static char* printed(void) {
+	static char buf[65536];
+	FILE* out = tmpfile();
+	fflush(stdout);
+	int saved = dup(STDOUT_FILENO);
+	dup2(fileno(out), STDOUT_FILENO);
+	CFG_print();
+	fflush(stdout);
+	dup2(saved, STDOUT_FILENO);
+	close(saved);
+	rewind(out);
+	size_t n = fread(buf, 1, sizeof(buf) - 1, out);
+	buf[n] = '\0';
+	fclose(out);
 	return buf;
 }
 
@@ -437,6 +456,63 @@ int main(void) {
 	merged = slurp();
 	CHECK(count_key(merged, "wifi=1") == 1 && count_key(merged, "bluetooth=1") == 1,
 		  "Batch: our radio toggle wins, one made outside meanwhile is kept");
+
+	CFG_setHaptics(false);
+	CFG_beginBatch();
+	CFG_setHaptics(true);
+	CFG_flushPending();
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=1") == 1, "Batch: a flush writes what is pending");
+	CFG_setHaptics(false);
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=1") == 1, "Batch: a flush leaves the batch open");
+	CFG_endBatch();
+	merged = slurp();
+	CHECK(count_key(merged, "haptics=0") == 1, "Batch: the end after a flush writes the later change");
+	write_settings("untouched=1\n");
+	CFG_flushPending();
+	CHECK(strcmp(slurp(), "untouched=1\n") == 0, "Batch: a flush with nothing pending writes nothing");
+
+	write_settings("raUsername=player\nraPassword=hunter2\nraToken=tok123\n");
+	CFG_init(NULL, NULL);
+	const char* print = printed();
+	CHECK(strstr(print, "\"raUsername\": \"player\""), "CFG_print shows the username");
+	CHECK(!strstr(print, "raPassword") && !strstr(print, "hunter2"), "CFG_print leaves out raPassword");
+	CHECK(!strstr(print, "raToken") && !strstr(print, "tok123"), "CFG_print leaves out raToken");
+
+	// CFG_get: plain keys, JSON escaping, and the disableSleep override
+	write_settings("haptics=0\nemulators=1\nnotifyManualSave=0\nraUsername=a\"b\\c\nsuspendTimeout=120\ndisableSleep=1\n");
+	CFG_init(NULL, NULL);
+	char val[256];
+	CFG_get("haptics", val);
+	CHECK(strcmp(val, "0") == 0, "CFG_get exposes haptics");
+	CFG_get("emulators", val);
+	CHECK(strcmp(val, "1") == 0, "CFG_get exposes emulators");
+	CFG_get("notifyManualSave", val);
+	CHECK(strcmp(val, "0") == 0, "CFG_get exposes notifyManualSave");
+	CFG_get("raUsername", val);
+	CHECK(strcmp(val, "\"a\\\"b\\\\c\"") == 0, "CFG_get JSON-escapes string keys");
+	strcpy(val, "x");
+	CFG_get("raPassword", val);
+	CHECK(val[0] == '\0', "CFG_get(raPassword) gives nothing");
+	strcpy(val, "x");
+	CFG_get("raToken", val);
+	CHECK(val[0] == '\0', "CFG_get(raToken) gives nothing");
+	CFG_get("suspendTimeout", val);
+	CHECK(strcmp(val, "0") == 0, "CFG_get(suspendTimeout) returns 0 when disableSleep=1");
+	CFG_sync();
+	merged = slurp();
+	CHECK(count_key(merged, "suspendTimeout=120") == 1,
+		  "CFG_sync preserves stored suspendTimeout when disableSleep=1");
+
+	// Direct CFG_mergeSerialized check: preserves unknown keys, replaces known keys in place, appends new keys
+	const char* old_txt = "customKey=keep\nfoo=1\nfoo=2\n";
+	char merge_out[256];
+	size_t out_len = 0;
+	bool mok = CFG_mergeSerialized(old_txt, strlen(old_txt), "foo=9\nbar=3\n", merge_out, sizeof(merge_out), &out_len);
+	CHECK(mok && out_len == strlen("customKey=keep\nfoo=9\nbar=3\n") &&
+			  strcmp(merge_out, "customKey=keep\nfoo=9\nbar=3\n") == 0,
+		  "CFG_mergeSerialized keeps unknown keys, deduplicates known keys, and appends new keys");
 
 	free(canon);
 	unlink(path);

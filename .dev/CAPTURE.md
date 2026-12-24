@@ -12,8 +12,8 @@ per-device display topology that forces this design is in
 | `screenshot.elf` | `workspace/all/screenshot` | Daemon armed by the OSD toggle; L2+R2 captures a JPEG to `/mnt/SDCARD/Images/Screenshots`. `--capture [FILE]` = one-shot CLI capture |
 | `screenrecorder.elf` | `workspace/all/screenrecorder` | Records MP4 to `/mnt/SDCARD/Videos/Recordings` while running |
 | `common/drm_scanout.{c,h}` | shared | Standalone DRM plane readback (libc + UAPI only); compiled into both daemons |
-| `capture_check()` / mirror publisher | `common/generic_video.c` (included by both platforms' `platform.c`) | Foreground app publishes RGBA frames to a shm mirror while a capture daemon is active |
-| Status-bar indicators | `common/api.c` (`PWR_captureStatus`, `ASSET_SCREENSHOT`/`ASSET_RECORD`) | Camera icon when the screenshot daemon is armed, red dot while recording |
+| `VID_captureCheck()` / mirror publisher | `common/video/vid_capture.c` | Foreground app publishes RGBA frames to a shm mirror while a capture daemon is active |
+| Status-bar indicators | `common/pwr_vib.c` (`PWR_captureStatus`, `ASSET_SCREENSHOT`/`ASSET_RECORD`) | Camera icon when the screenshot daemon is armed, red dot while recording |
 
 Both daemons are PID-file driven: `/tmp/screenshot.pid` and
 `/tmp/screenrecorder.pid`, started/stopped by the OSD `toggle_screenshot` /
@@ -44,9 +44,9 @@ writes **no file** (a black JPEG with a lying "saved" toast is the failure
 mode this replaced).
 
 1. **Live GPU mirror** — `/tmp/fb_mirror.raw` (RGBA), published by the
-   foreground app's flip path in `generic_video.c` when a capture PID file
+   foreground app's flip path in `vid_capture.c` when a capture PID file
    exists. Vsync'd, exact, but only exists for apps that link the common video
-   layer (not third-party paks) — and **only on tg5050**: `capture_check`
+   layer (not third-party paks) — and **only on tg5050**: `VID_captureCheck`
    early-returns on every other platform, so no tg5040 app ever publishes a
    mirror.
 2. **DRM scanout readback** (`drm_scanout.c`) — opens `/dev/dri/card0` as a
@@ -87,14 +87,14 @@ mirrors surviving app exit (capture inside a third-party pak encoded nextui's
 last frame), and freshness checks based on mtime (mmap stores do **not**
 reliably bump file mtime — mtime freshness is a trap).
 
-Current protocol (`generic_video.c` writer, both daemons as readers):
+Current protocol (`vid_capture.c` writer, both daemons as readers):
 
 - The writer holds an **advisory `flock(LOCK_EX | LOCK_NB)`** on the mirror fd
   for its whole lifetime. The kernel releases the lock on any process death,
   including SIGKILL — so "writer alive" is exactly "lock held". Readers treat
   the mirror as live only if the flock is still held by someone else.
 - The writer's activation-time flock can transiently lose a race against a
-  daemon's liveness probe, so `capture_write()` retries the lock until held.
+  daemon's liveness probe, so `VID_captureWrite()` retries the lock until held.
 - Geometry travels in a sidecar `/tmp/fb_mirror.info` (`WxH`) — never derived
   from fb ioctls (unreliable on tg5050).
 - `PLAT_quitVideo` and capture deactivation unlink both files.
@@ -107,7 +107,7 @@ Current protocol (`generic_video.c` writer, both daemons as readers):
 nextui (and most paks) render only on activity — no input ⇒ no flips ⇒ the
 mirror never publishes. Mitigations:
 
-- `capture_check()` is time-gated (250 ms) off the flip path and stamps the
+- `VID_captureCheck()` is time-gated (250 ms) off the flip path and stamps the
   last flip time.
 - `PLAT_pokeCapture()` (tg5050 only; weak no-op elsewhere, called from
   `PAD_poll` — the single choke point all app main loops pass) re-presents the
@@ -142,7 +142,7 @@ default).
 
 ## Status-bar indicators
 
-`PWR_captureStatus(&screenshot_armed, &recording)` (common/api.c) reads both
+`PWR_captureStatus(&screenshot_armed, &recording)` (common/pwr_vib.c) reads both
 PID files with a 500 ms-TTL cache (`kill(pid, 0)` liveness); `PWR_update` sets
 the dirty flag on a state flip and `GFX_blitHardwareGroup` draws the camera
 glyph (`ASSET_SCREENSHOT`, THEME_COLOR6) and record dot (`ASSET_RECORD`,

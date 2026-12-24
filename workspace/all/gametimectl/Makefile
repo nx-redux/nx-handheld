@@ -1,41 +1,12 @@
-###########################################################
-
-ifeq (,$(PLATFORM))
-PLATFORM=$(UNION_PLATFORM)
-endif
-
-ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
-endif
-
-ifeq (,$(CROSS_COMPILE))
-	$(error missing CROSS_COMPILE for this toolchain)
-endif
-
-###########################################################
-
-include ../../$(PLATFORM)/platform/Makefile.env
-
-SDL?=SDL
-
-###########################################################
-
 TARGET = gametimectl
-INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
-SOURCE = $(TARGET).c ../common/utils.c ../common/api.c ../common/text_shape.c ../common/audio_manager.c ../common/config.c ../../$(PLATFORM)/platform/platform.c
+USE_UI = 0
+USE_MSETTINGS = 0
+EXTRA_LDFLAGS = -lgametimedb -lsqlite3
+APP_PREREQS = $(PREFIX_LOCAL)/include/gametimedb.h
 
-CC = $(CROSS_COMPILE)gcc
-CFLAGS  += $(OPT)
-CFLAGS  += $(INCDIR) -I../../$(PLATFORM)/libmsettings -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
-LDFLAGS	 += -L../../$(PLATFORM)/libmsettings -lmsettings -lgametimedb -lsqlite3
+include ../common/app.mk
 
-PRODUCT= build/$(PLATFORM)/$(TARGET).elf
-
-all: $(PREFIX_LOCAL)/include/gametimedb.h
-	mkdir -p build/$(PLATFORM)
-	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS) $(LDFLAGS)
-clean:
-	rm -f $(PRODUCT)
+SOURCE = $(TARGET).c
 
 $(PREFIX_LOCAL)/include/gametimedb.h:
-	cd ../libgametimedb && make
+	$(MAKE) -C ../libgametimedb

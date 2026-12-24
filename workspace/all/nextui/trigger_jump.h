@@ -1,4 +1,4 @@
-// L2 / R2's letter jump (gamelist.c), SDL-free so it can be host-tested (common/tests/test_trigger_jump.c).
+// L2 / R2's letter jump (gamelist_input.c), SDL-free so it can be host-tested (common/tests/test_trigger_jump.c).
 //
 // L2 + R2 together is the system screenshot combo (screenshot.c reads the trigger axes itself), so a trigger
 // can't jump on its press: the press might be the first half of the combo. Instead:

@@ -10,47 +10,62 @@
 #include "defines.h"
 #include "api.h"
 #include "cheatdb_data.h"
-#include "ui_buttonhintbar.h"
+#include "archive_util.h"
+#include "file_ops.h"
+#include "file_util.h"
 #include "ui_confirmdialog.h"
-#include "ui_downloadprogress.h"
-#include "ui_emptystate.h"
-#include "ui_list.h"
+#include "ui_listview.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
+#include "ui_progressmodal.h"
+#include "ui_quitrequest.h"
+#include "ui_splash.h"
 #include "wget_fetch.h"
 #include "ca_bundle.h"
 
 #define TITLE "Cheat Database"
-// Truncation buffer for a rendered row's text. Matches options.c's row buffer.
-#define ROW_TEXT_MAX 256
 
 static SDL_Surface* screen = NULL;
 static CheatdbPaths P;
 
 // ---- download-with-progress ----------------------------------------------
 static WgetDownloadJob dl;
-static void render_progress(const char* status, int pct, const char* detail, int cancelable) {
-	GFX_clear(screen);
-	UI_renderMenuBar(screen, TITLE);
-	UI_renderDownloadProgress(screen, &(UIDownloadProgress){
-										  .status = status, .detail = detail, .progress = pct, .show_bar = (pct >= 0)});
-	if (cancelable)
-		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", NULL});
+
+// One frame before a step that blocks: nothing polls input until it is over, so no cancel hint.
+static void show_step(const char* status, int pct) {
+	UI_renderProgressFrame(screen, &(UIProgressFrame){.tool = TITLE, .status = status, .progress = pct});
 	GFX_flip(screen);
 }
-static bool enough_space(void) {
-	struct statvfs v;
-	if (statvfs(getenv("SDCARD_PATH") ? getenv("SDCARD_PATH") : "/mnt/SDCARD", &v) != 0)
+
+static bool download_poll(void* ctx, UIProgressFrame* f) {
+	(void)ctx;
+	static char speed[32];
+	if (dl.done)
 		return true;
-	long free_kb = (long)((unsigned long long)v.f_bavail * v.f_frsize / 1024);
-	return free_kb >= CHEATDB_NEED_KB;
+	wget_format_speed(dl.speed, speed, sizeof(speed));
+	f->tool = TITLE;
+	f->status = "Downloading cheat database...";
+	f->detail = speed;
+	f->progress = dl.progress;
+	f->cancellable = true;
+	return false;
+}
+
+static void download_cancel(void* ctx) {
+	(void)ctx;
+	dl.cancel = true;
+}
+
+static bool enough_space(void) {
+	uint64_t avail = 0;
+	if (!fs_avail_bytes(getenv("SDCARD_PATH") ? getenv("SDCARD_PATH") : "/mnt/SDCARD", &avail))
+		return true;
+	return (long)(avail / 1024) >= CHEATDB_NEED_KB;
 }
 
 // The download's scratch folder (the zip and its extraction) goes once the install ends, however it ends.
 static void remove_tmpdir(void) {
-	char rm[600];
-	snprintf(rm, sizeof(rm), "rm -rf '%s'", P.tmpdir);
-	system(rm);
+	FileOps_removeTree(P.tmpdir);
 }
 
 // remote_date: the zip's Last-Modified when the caller already asked for it,
@@ -61,27 +76,15 @@ static bool do_download(const char* remote_date) {
 		UI_showMessage(screen, "Not enough space (need ~256 MB free)", 3000);
 		return false;
 	}
-	char tmpcmd[600];
-	snprintf(tmpcmd, sizeof(tmpcmd), "rm -rf '%s'; mkdir -p '%s'", P.tmpdir, P.tmpdir);
-	system(tmpcmd);
+	FileOps_removeTree(P.tmpdir);
+	mkdir_p_mode(P.tmpdir, 0755);
 
 	if (!wget_job_start(&dl, CHEATDB_URL, P.zip, -1)) {
 		UI_showMessage(screen, "Download failed to start", 3000);
 		return false;
 	}
 
-	bool dirty = true;
-	IndicatorType ind = INDICATOR_NONE;
-	while (!dl.done) {
-		GFX_startFrame();
-		PAD_poll();
-		PWR_update(&dirty, &ind, NULL, NULL);
-		if (PAD_justPressed(BTN_B))
-			dl.cancel = true;
-		char sp[32];
-		wget_format_speed(dl.speed, sp, sizeof(sp));
-		render_progress("Downloading cheat database...", dl.progress, sp, 1);
-	}
+	UI_runProgressLoop(screen, download_poll, download_cancel, NULL, NULL);
 	wget_job_join(&dl);
 	if (dl.cancel || dl.result < 0) {
 		remove_tmpdir();
@@ -90,12 +93,7 @@ static bool do_download(const char* remote_date) {
 		return false;
 	}
 
-	char vcmd[700];
-	if (strstr(P.unzip, "7zzs"))
-		snprintf(vcmd, sizeof(vcmd), "'%s' t '%s' >/dev/null 2>&1", P.unzip, P.zip);
-	else
-		snprintf(vcmd, sizeof(vcmd), "'%s' -tq '%s' >/dev/null 2>&1", P.unzip, P.zip);
-	if (system(vcmd) != 0 || !Cheatdb_listArchive(&P)) {
+	if (!Archive_test(P.unzip, P.zip) || !Cheatdb_listArchive(&P)) {
 		remove_tmpdir();
 		UI_showMessage(screen, "Downloaded archive is corrupt", 3000);
 		return false;
@@ -104,7 +102,7 @@ static bool do_download(const char* remote_date) {
 	// An update starts clean: only the manifest names the old database's files,
 	// so one the new archive no longer has could never be removed later.
 	if (Cheatdb_installed(&P))
-		render_progress("Removing old cheats...", -1, "", 0);
+		show_step("Removing old cheats...", -1);
 	Cheatdb_removeAll(&P);
 
 	for (int i = 0; i < CHEATDB_MAP_COUNT; i++) {
@@ -112,7 +110,7 @@ static bool do_download(const char* remote_date) {
 		snprintf(dest, sizeof(dest), "%s/%s", P.cheats_dir, CHEATDB_MAP[i].tag);
 		char status[128];
 		snprintf(status, sizeof(status), "Installing %s (%d/%d)", CHEATDB_MAP[i].tag, i + 1, CHEATDB_MAP_COUNT);
-		render_progress(status, (i + 1) * 100 / CHEATDB_MAP_COUNT, "", 0);
+		show_step(status, (i + 1) * 100 / CHEATDB_MAP_COUNT);
 		int extracted = Cheatdb_extractFolder(&P, CHEATDB_MAP[i].folder, dest);
 		Cheatdb_appendManifest(&P, CHEATDB_MAP[i].folder, dest);
 		if (extracted != 0) { // no version is written, so the update check offers it again
@@ -134,7 +132,7 @@ static bool do_download(const char* remote_date) {
 }
 
 static void do_update(void) {
-	render_progress("Checking for updates...", -1, "", 0);
+	show_step("Checking for updates...", -1);
 	char remote[128];
 	int n = Cheatdb_remoteLastModified(nx_ca_bundle_path(), remote, sizeof(remote));
 	if (n <= 0) {
@@ -156,82 +154,33 @@ static void do_remove(void) {
 	UI_showMessage(screen, "Cheat database removed", 2000);
 }
 
-// ---- empty state ----------------------------------------------------------
-// Returns true if the user chose Download (A), false to exit (B).
-static bool empty_screen(void) {
-	char* btns[] = {"A", "Download", "B", "EXIT", NULL};
-	bool dirty = true;
-	IndicatorType ind = INDICATOR_NONE;
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		PWR_update(&dirty, &ind, NULL, NULL);
-		if (UI_statusBarChanged())
-			dirty = true;
-		if (PAD_justPressed(BTN_A))
-			return true;
-		if (PAD_justPressed(BTN_B))
-			return false;
-		if (dirty) {
-			GFX_clear(screen);
-			UI_renderMenuBar(screen, TITLE);
-			UI_renderEmptyStateButtons(screen, "No cheat database installed",
-									   "Download it to add cheats for your games.", btns);
-			GFX_flip(screen);
-			dirty = false;
-		} else
-			GFX_sync();
-	}
+// ---- the one screen --------------------------------------------------------
+// The two actions while a database is installed, an empty list offering the download while none is.
+static const char* const actions[] = {"Check for updates", "Remove cheat database"};
+enum { ACTION_UPDATE,
+	   ACTION_REMOVE,
+	   ACTION_COUNT };
+static char* action_hints[] = {"B", "BACK", "A", "OK", NULL};
+static char* empty_btns[] = {"B", "EXIT", "A", "DOWNLOAD", NULL};
+static ListView view;
+static char view_title[128];
+
+static void action_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
+	(void)ctx;
+	(void)selected;
+	out->label = actions[i];
 }
 
-// ---- status screen (installed) --------------------------------------------
-// A small action list; the cheat count is in the menu bar title. Returns when
-// the user backs out (B).
-static void status_screen(void) {
-	const char* labels[] = {"Check for updates", "Remove cheat database"};
-	int count = 2, selected = 0, scroll = 0;
-	int total = Cheatdb_totalCount(&P);
-	bool dirty = true;
-	IndicatorType ind = INDICATOR_NONE;
-	while (1) {
-		GFX_startFrame();
-		PAD_poll();
-		PWR_update(&dirty, &ind, NULL, NULL);
-		if (UI_statusBarChanged())
-			dirty = true;
-		if (PAD_navigateMenu(&selected, count))
-			dirty = true;
-		else if (PAD_justPressed(BTN_B))
-			return;
-		else if (PAD_justPressed(BTN_A)) {
-			if (selected == 0)
-				do_update();
-			else
-				do_remove();
-			if (!Cheatdb_installed(&P))
-				return; // removed -> back to empty state
-			total = Cheatdb_totalCount(&P);
-			dirty = true;
-		}
-		if (dirty) {
-			GFX_clear(screen);
-			char title[128];
-			snprintf(title, sizeof(title), "%s  -  %d cheats", TITLE, total);
-			UI_renderMenuBar(screen, title);
-			ListLayout layout = UI_calcListLayout(screen);
-			UI_adjustListScroll(selected, &scroll, layout.items_per_page);
-			char trunc[ROW_TEXT_MAX];
-			for (int i = 0; i < count; i++) {
-				bool sel = (i == selected);
-				MenuItemPos pos = UI_renderMenuItemPill(screen, &layout, labels[i], trunc, i, sel, 0);
-				UI_renderListItemText(screen, NULL, trunc, font.large, pos.text_x, pos.text_y, layout.max_width, sel);
-			}
-			UI_renderButtonHintBar(screen, (char*[]){"A", "OK", "B", "BACK", NULL});
-			GFX_flip(screen);
-			dirty = false;
-		} else
-			GFX_sync();
-	}
+// Match the list to what is on the card. The cursor stays where it is unless the list came or went.
+static void refresh_view(void) {
+	bool installed = Cheatdb_installed(&P);
+	int count = installed ? ACTION_COUNT : 0;
+	if (count != view.count)
+		UI_listViewReset(&view, count, actions);
+	if (installed)
+		snprintf(view_title, sizeof(view_title), "%s  -  %d cheats", TITLE, Cheatdb_totalCount(&P));
+	else
+		snprintf(view_title, sizeof(view_title), "%s", TITLE);
 }
 
 int main(int argc, char* argv[]) {
@@ -240,6 +189,8 @@ int main(int argc, char* argv[]) {
 	Cheatdb_initPaths(&P);
 
 	screen = GFX_init(MODE_MAIN);
+	UI_showSplashScreen(screen, TITLE);
+
 	PWR_pinToCores(CPU_CORE_EFFICIENCY);
 	InitSettings();
 	PAD_init();
@@ -247,20 +198,53 @@ int main(int argc, char* argv[]) {
 	PWR_disableSleep();
 	PWR_disableAutosleep();
 
-	// Top-level: empty state until installed, then the status screen.
-	while (1) {
-		if (!Cheatdb_installed(&P)) {
-			if (!empty_screen())
-				break;				  // B on empty state exits the app
-			if (!do_download(NULL)) { // A -> download; on cancel/failure,
-				if (!Cheatdb_installed(&P))
-					continue; // stay on empty state
-			}
+	view.title = view_title;
+	view.get_row = action_get_row;
+	view.empty_title = "No cheat database installed";
+	view.empty_subtitle = "Download it to add cheats for your games.";
+	view.empty_btn_pairs = empty_btns;
+	view.hint_pairs = action_hints;
+	view.no_lr_paging = true;
+	UI_listViewReset(&view, 0, actions);
+	refresh_view();
+
+	bool quit = false;
+	bool dirty = true;
+	IndicatorType ind = INDICATOR_NONE;
+	while (!quit) {
+		GFX_startFrame();
+		PAD_poll();
+		// MENU + SELECT exits (same combo as in-game and the other pak tools).
+		UI_handleQuitRequest(screen, &quit, &dirty, "Exit Cheat Database?", NULL);
+		if (quit)
+			break;
+
+		ListViewAction act = UI_listViewHandleInput(&view);
+		if (act.type == LISTVIEW_BACK)
+			break;
+		bool download = act.type == LISTVIEW_BUTTON && act.btn == BTN_A; // A on the empty list
+		if (download || act.type == LISTVIEW_ACTIVATED) {
+			if (download)
+				do_download(NULL);
+			else if (act.index == ACTION_UPDATE)
+				do_update();
+			else
+				do_remove();
+			refresh_view();
+			dirty = true;
+		}
+
+		PWR_update(&dirty, &ind, NULL, NULL);
+		if (UI_statusBarChanged() || UI_listViewBusy(&view))
+			dirty = true;
+		if (dirty) {
+			GFX_clear(screen);
+			UI_listViewRender(&view, screen);
+			GFX_flip(screen);
+			dirty = false;
 		} else {
-			status_screen(); // B returns here
-			if (!Cheatdb_installed(&P))
-				continue; // removed -> empty state
-			break;		  // B on status screen exits the app
+			UI_listViewTickIdle(&view);
+			GFX_sync();
 		}
 	}
 

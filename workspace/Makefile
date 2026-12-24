@@ -19,16 +19,15 @@ ifeq ($(PLATFORM), tg5040)
 	cd ./$(PLATFORM)/rfkill && make all
 	cd ./$(PLATFORM)/nxlayer && make all
 	cd ./$(PLATFORM)/btmanager && make all
-	cd ./$(PLATFORM)/poweroff_next/ && make
 endif
 ifeq ($(PLATFORM), tg5050)
 	cd ./$(PLATFORM)/btmanager && make all
-	cd ./$(PLATFORM)/poweroff_next/ && make
 endif
 	cd ./$(PLATFORM)/libmsettings && make
 	cd ./$(PLATFORM) && make early # eg. other libs
 	cd ./$(PLATFORM)/keymon && make
-	cd ./$(PLATFORM)/sleepmon && make
+	cd ./all/sleepmon && make
+	cd ./all/poweroff_next && make
 	cd ./all/nextui/ && make
 	cd ./all/minarch/ && make
 	cd ./all/libgametimedb/ && make
@@ -77,7 +76,8 @@ endif
 
 clean:
 	cd ./$(PLATFORM)/keymon && make clean
-	cd ./$(PLATFORM)/sleepmon && make clean
+	cd ./all/sleepmon && make clean
+	cd ./all/poweroff_next && make clean
 	cd ./all/syncsettings/ && make clean
 	cd ./all/taskset/ && make clean
 	cd ./all/nxglibc/ && make clean
@@ -86,11 +86,9 @@ ifeq ($(PLATFORM), tg5040)
 	cd ./$(PLATFORM)/rfkill && make clean
 	cd ./$(PLATFORM)/nxlayer && make clean
 	cd ./$(PLATFORM)/btmanager && make clean
-	cd ./$(PLATFORM)/poweroff_next/ && make clean
 endif
 ifeq ($(PLATFORM), tg5050)
 	cd ./$(PLATFORM)/btmanager && make clean
-	cd ./$(PLATFORM)/poweroff_next/ && make clean
 endif
 	cd ./$(PLATFORM)/libmsettings && make clean
 	cd ./all/nextui/ && make clean

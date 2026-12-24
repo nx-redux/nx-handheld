@@ -105,7 +105,7 @@ jobs:
           # - platform-specific patch
           # - shared patches
           FILES="workspace/${{ matrix.toolchain }}/cores/Makefile"
-          FILES="$FILES workspace/all/cores/Makefile"
+          FILES="$FILES workspace/all/cores/cores.mk workspace/all/cores/Makefile"
           if [ -f "workspace/${{ matrix.toolchain }}/cores/patches/${{ matrix.core }}.patch" ]; then
             FILES="$FILES workspace/${{ matrix.toolchain }}/cores/patches/${{ matrix.core }}.patch"
           fi

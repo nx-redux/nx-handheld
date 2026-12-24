@@ -13,7 +13,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -DCART_LABEL_NO_SDL -o /tmp/nx
 /tmp/nx_test_cart_label
 cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_pico8_runtime ../utils.c test_pico8_runtime.c
 /tmp/nx_test_pico8_runtime
-cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_cfg_sync ../config.c ../utils.c test_cfg_sync.c
+cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -o /tmp/nx_test_cfg_sync ../config.c ../config_io.c ../utils.c test_cfg_sync.c
 /tmp/nx_test_cfg_sync
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_text_wrap test_text_wrap.c
 /tmp/nx_test_text_wrap
@@ -33,7 +33,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_scrape_queue .
 /tmp/nx_test_scrape_queue
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_arcade_names ../arcade_names.c test_arcade_names.c
 /tmp/nx_test_arcade_names
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_png_palette ../png_palette.c test_png_palette.c -lz
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_png_palette ../png_palette.c ../png_write.c test_png_palette.c -lz
 /tmp/nx_test_png_palette
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_button_layout test_button_layout.c
 /tmp/nx_test_button_layout
@@ -41,11 +41,11 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_next_cmd test_
 /tmp/nx_test_next_cmd
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_gpu_governor_hold test_gpu_governor_hold.c
 /tmp/nx_test_gpu_governor_hold
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_ui_scale test_ui_scale.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_ui_scale test_ui_scale.c -lm
 /tmp/nx_test_ui_scale
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_layout_profile test_layout_profile.c -lm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_layout_profile test_layout_profile.c -lm
 /tmp/nx_test_layout_profile
-cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_contextmenu_layout ../ui/contextmenu_layout.c test_contextmenu_layout.c
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_contextmenu_layout test_contextmenu_layout.c
 /tmp/nx_test_contextmenu_layout
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_pill_cap test_pill_cap.c -lm
 /tmp/nx_test_pill_cap
@@ -149,7 +149,7 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I../ui -o /tmp/nx_test_menu_t
 /tmp/nx_test_menu_transition
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_romkey ../../nextui/romkey.c test_romkey.c
 /tmp/nx_test_romkey
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_line_rewrite ../../nextui/line_rewrite.c test_line_rewrite.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_line_rewrite ../map_alias.c test_line_rewrite.c
 /tmp/nx_test_line_rewrite
 cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -o /tmp/nx_test_ra_offline test_ra_offline.c ../ra_offline.c
 (cd /tmp && mkdir -p build && /tmp/nx_test_ra_offline)
@@ -169,7 +169,7 @@ if [ -d "$RC/src/rapi" ]; then
 		"$RC/src/rc_version.c" "$RC/src/rhash/md5.c" -lm
 	/tmp/nx_test_ra_offline_net
 else
-	echo "test_ra_offline_net: skipped (rcheevos source not fetched)"
+	echo "SKIP: test_ra_offline_net (rcheevos source not fetched)"
 fi
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_emu_shortcuts ../emu_shortcuts.c test_emu_shortcuts.c
 /tmp/nx_test_emu_shortcuts
@@ -212,13 +212,13 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_list_nav test_
 /tmp/nx_test_list_nav
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_confirm_wrap test_confirm_wrap.c
 /tmp/nx_test_confirm_wrap
-cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -o /tmp/nx_test_emu_ovl_write_ini ../emu_overlay_cfg.c ../cjson/cJSON.c test_emu_ovl_write_ini.c
+cc -std=gnu99 -Wall -Werror -Wno-deprecated-declarations -fsanitize=address -g -I.. -o /tmp/nx_test_emu_ovl_write_ini ../emu_overlay_schema.c ../emu_overlay_ini.c ../cjson/cJSON.c test_emu_ovl_write_ini.c
 /tmp/nx_test_emu_ovl_write_ini
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_path_stack ../../nextui/path_stack.c test_path_stack.c
 /tmp/nx_test_path_stack
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_gamelist_text ../../nextui/gamelist_text.c ../utils.c test_gamelist_text.c
 /tmp/nx_test_gamelist_text
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_entry_names ../../nextui/entry_names.c ../../nextui/types.c ../utils.c test_entry_names.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_entry_names ../../nextui/entry_names.c ../../nextui/types.c ../map_alias.c ../utils.c test_entry_names.c
 /tmp/nx_test_entry_names
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_entry_cache ../../nextui/entry_cache.c ../../nextui/emulist_model.c ../utils.c test_entry_cache.c
 /tmp/nx_test_entry_cache
@@ -240,9 +240,9 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_proc_spaw
 /tmp/nx_test_proc_spawn
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_settings_kv test_settings_kv.c
 /tmp/nx_test_settings_kv
-cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../../settings -o /tmp/nx_test_settings_nav ../../settings/settings_page.c ../../settings/tests/test_settings_nav.c
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../ui -o /tmp/nx_test_settings_nav ../ui/ui_settings_page.c test_settings_nav.c
 /tmp/nx_test_settings_nav
-cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../../settings -o /tmp/nx_test_settings_rows ../../settings/settings_rows_model.c ../../settings/tests/test_settings_rows.c
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I../ui -o /tmp/nx_test_settings_rows ../ui/ui_settings_rows_model.c test_settings_rows.c
 /tmp/nx_test_settings_rows
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_proc_util test_proc_util.c
 /tmp/nx_test_proc_util
@@ -260,3 +260,42 @@ cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_s
 /tmp/nx_test_shot_link
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -o /tmp/nx_test_uci_config test_uci_config.c
 /tmp/nx_test_uci_config
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_file_ops ../file_ops.c test_file_ops.c
+/tmp/nx_test_file_ops
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_pidfile test_pidfile.c
+/tmp/nx_test_pidfile
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_sig_util test_sig_util.c
+/tmp/nx_test_sig_util
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_msettings_shm test_msettings_shm.c
+/tmp/nx_test_msettings_shm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_archive_util ../archive_util.c ../proc_spawn.c test_archive_util.c
+/tmp/nx_test_archive_util
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_png_write ../png_write.c test_png_write.c -lz
+/tmp/nx_test_png_write
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_minarch_cfg ../minarch_cfg.c ../game_preset.c test_minarch_cfg.c -lz
+/tmp/nx_test_minarch_cfg
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_game_preset ../game_preset.c ../minarch_cfg.c test_game_preset.c -lz
+/tmp/nx_test_game_preset
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_map_alias ../map_alias.c test_map_alias.c
+/tmp/nx_test_map_alias
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_ipc_unix ../ipc_unix.c test_ipc_unix.c
+/tmp/nx_test_ipc_unix
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_m3u_ext ../m3u_ext.c test_m3u_ext.c
+/tmp/nx_test_m3u_ext
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_pos_store ../pos_store.c test_pos_store.c
+/tmp/nx_test_pos_store
+cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -fsanitize=address -g -I.. -o /tmp/nx_test_disk_cache ../disk_cache.c test_disk_cache.c
+/tmp/nx_test_disk_cache
+if [ -d ../../minarch/libchdr/include ]; then
+	cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../minarch/libchdr/include -o /tmp/nx_test_chd_tracks ../chd_tracks.c test_chd_tracks.c
+	/tmp/nx_test_chd_tracks
+else
+	echo "SKIP: test_chd_tracks (libchdr headers not fetched)"
+fi
+if [ -d ../../minarch/rcheevos/src/include ]; then
+	mkdir -p /tmp/nx_rcinc && ln -sfn "$(cd ../../minarch/rcheevos/src/include && pwd)" /tmp/nx_rcinc/rcheevos
+	cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I/tmp/nx_rcinc -o /tmp/nx_test_ra_consoles test_ra_consoles.c
+	/tmp/nx_test_ra_consoles
+else
+	echo "SKIP: test_ra_consoles (rcheevos headers not fetched)"
+fi

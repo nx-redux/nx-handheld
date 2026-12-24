@@ -3,7 +3,7 @@
 
 // Pure logic behind the "Button layout" (Nintendo / Xbox) and "Hint labels"
 // settings. Header-only and SDL-free so it can be unit-tested on the host
-// (tests/test_button_layout.c). api.c bridges BTN_ID_* to these faces.
+// (tests/test_button_layout.c). pad.c bridges BTN_ID_* to these faces.
 //
 // Physical layout on every supported device is Nintendo: A right, B bottom,
 // X top, Y left. "Xbox" means the bottom button becomes A and the right one

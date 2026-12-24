@@ -7,7 +7,7 @@
 #include "ui_emptystate.h"
 #include "ui_menubar.h"
 #include "ui_player.h"
-#include "ui_icons.h"
+#include "vp_icons.h"
 #include "ui_list.h"
 #include "ui_listview.h"
 #include "video_browser.h"

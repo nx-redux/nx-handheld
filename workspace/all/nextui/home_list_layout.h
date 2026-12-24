@@ -5,7 +5,7 @@
 
 // Home's List and Minimal rows: Continue (or the Carousel's Pick a game page), the pinned games in pin order, then the
 // shown shelves' games; the outlined reason tag after a row's name; the Minimal's held-key glide. What the rows are,
-// not how they draw (gamelist.c's List, home.c's Minimal on the List's rows). Pure, host-tested
+// not how they draw (gamelist_list_render.c's List, home_minimal.c's Minimal on the List's rows). Pure, host-tested
 // (common/tests/test_home_list_layout.c). Units are screen px.
 
 typedef enum { HOMELIST_CONTINUE,
@@ -14,7 +14,7 @@ typedef enum { HOMELIST_CONTINUE,
 
 typedef struct {
 	HomeListKind kind;
-	int ref; // 0 for Continue, the pinned game's index, the shelf game's index (home.c's shelf_games)
+	int ref; // 0 for Continue, the pinned game's index, the shelf game's index (home_data.c's shelf_games)
 } HomeListItem;
 
 // The rows: Continue (or Pick a game), ngames pins (Continue's own excluded by the caller), nshelf shelf games

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "usblink_host.h"
+#include "../common/file_util.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -16,31 +17,14 @@
 #define NXLINK_SUBCLASS 0x4e
 #define WRITE_TIMEOUT_MS 1000
 
-// Reads one small named sysfs attribute. Only the specific files named by the
-// callers are ever opened: some sysfs nodes on these boards have side effects
-// on read (port role switches), so nothing here sweeps directories.
-static int read_attr(const char* dir, const char* name, char* buf, int size) {
+// Reads one small named sysfs number, -1 when it can't. Only the specific files
+// named by the callers are ever opened: some sysfs nodes on these boards have
+// side effects on read (port role switches), so nothing here sweeps directories.
+static long read_num(const char* dir, const char* name, int base) {
 	char path[512];
 	snprintf(path, sizeof(path), "%s/%s", dir, name);
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-	int r = (int)read(fd, buf, (size_t)size - 1);
-	close(fd);
-	if (r <= 0)
-		return -1;
-	buf[r] = 0;
-	return r;
-}
-
-static long read_num(const char* dir, const char* name, int base) {
-	char b[32];
-	if (read_attr(dir, name, b, sizeof(b)) < 0)
-		return -1;
-	char* end;
-	errno = 0;
-	long v = strtol(b, &end, base);
-	return (end == b || errno) ? -1 : v;
+	long v = -1;
+	return sysfs_read_long(path, base, &v) ? v : -1;
 }
 
 // Endpoint addresses come from the interface's ep_XX subdirectory names

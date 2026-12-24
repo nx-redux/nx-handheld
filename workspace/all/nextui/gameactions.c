@@ -12,7 +12,8 @@
 #include "homeart.h"
 #include "imgloader.h"
 #include "launcher.h"
-#include "mapfile.h"
+#include "map_alias.h"
+#include "file_ops.h"
 #include "menutabs.h"
 #include "recents.h"
 #include "romkey.h"
@@ -107,27 +108,7 @@ static bool renameGame(Entry* entry, int sel) {
 // Depth-first recursive delete. Symlink-safe: lstat, so symlinks are
 // unlinked without ever being followed; files unlink, dirs rmdir last.
 static void removeRecursive(const char* path) {
-	struct stat st;
-	if (lstat(path, &st) != 0)
-		return;
-	if (!S_ISDIR(st.st_mode)) {
-		unlink(path);
-		return;
-	}
-	DIR* dh = opendir(path);
-	if (dh) {
-		struct dirent* dp;
-		while ((dp = readdir(dh)) != NULL) {
-			if (dp->d_name[0] == '.' && (dp->d_name[1] == '\0' ||
-										 (dp->d_name[1] == '.' && dp->d_name[2] == '\0')))
-				continue; // "." / ".."
-			char child[MAX_PATH];
-			snprintf(child, sizeof(child), "%s/%s", path, dp->d_name);
-			removeRecursive(child);
-		}
-		closedir(dh);
-	}
-	rmdir(path);
+	FileOps_removeTree(path);
 }
 
 // Delete: remove the deleted game's art, every picture the scraper writes and the lists read

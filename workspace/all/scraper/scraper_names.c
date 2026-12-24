@@ -12,27 +12,7 @@ void Scraper_extractTag(const char* dirname, char* tag_out, int tag_size) {
 }
 
 void Scraper_extractDisplayName(const char* dirname, char* name_out, int name_size) {
-	const char* open = strrchr(dirname, '(');
-	if (open && open > dirname) {
-		int len = (int)(open - dirname);
-		while (len > 0 && dirname[len - 1] == ' ')
-			len--;
-		if (len > 0 && len < name_size) {
-			strncpy(name_out, dirname, len);
-			name_out[len] = '\0';
-		} else {
-			snprintf(name_out, name_size, "%s", dirname);
-		}
-	} else {
-		snprintf(name_out, name_size, "%s", dirname);
-	}
-
-	// Drop the numeric sort prefix nextui folders use ("1) Game Boy" ->
-	// "Game Boy"), the same way the main menu title does (trimSortingMeta).
-	char* trimmed = name_out;
-	trimSortingMeta(&trimmed);
-	if (trimmed != name_out)
-		memmove(name_out, trimmed, strlen(trimmed) + 1);
+	(void)folderConsoleDisplay(dirname, false, name_out, (size_t)name_size);
 }
 
 void Scraper_mapKeyForGame(const ScanGame* g, char* dir, size_t dir_size,

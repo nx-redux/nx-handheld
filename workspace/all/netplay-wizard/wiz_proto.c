@@ -228,7 +228,7 @@ int wiz_parse_file(const char* line, char* name, size_t name_size) {
 //
 // It has to be this strict because these names are remote input on their way to
 // wiz_sync_pull() (wizard_sync.c), and this repo's idiom for driving an external tool
-// is system() (wizard_wifi.c, wizard_net.c's hotspot ping). A name like
+// is system() (wizard_wifi.c, wizard_net_client.c's hotspot ping). A name like
 // `id`.bin or a;id.bin passes --fetch-files happily (fnmatch("*.bin",
 // "a;id.bin", 0) == 0 — the pattern list is NOT a defence), and would be
 // LAN-triggerable command execution the moment it reached a shell.

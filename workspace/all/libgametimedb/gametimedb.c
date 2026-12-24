@@ -71,14 +71,20 @@ void play_activity_db_close(sqlite3* game_log_db) {
 }
 
 void free_play_activities(PlayActivities* pa_ptr) {
+	if (!pa_ptr)
+		return;
 	for (int i = 0; i < pa_ptr->count; i++) {
+		if (!pa_ptr->play_activity || !pa_ptr->play_activity[i])
+			continue;
 		free(pa_ptr->play_activity[i]->first_played_at);
 		free(pa_ptr->play_activity[i]->last_played_at);
-		free(pa_ptr->play_activity[i]->rom->type);
-		free(pa_ptr->play_activity[i]->rom->name);
-		free(pa_ptr->play_activity[i]->rom->file_path);
-		free(pa_ptr->play_activity[i]->rom->image_path);
-		free(pa_ptr->play_activity[i]->rom);
+		if (pa_ptr->play_activity[i]->rom) {
+			free(pa_ptr->play_activity[i]->rom->type);
+			free(pa_ptr->play_activity[i]->rom->name);
+			free(pa_ptr->play_activity[i]->rom->file_path);
+			free(pa_ptr->play_activity[i]->rom->image_path);
+			free(pa_ptr->play_activity[i]->rom);
+		}
 		free(pa_ptr->play_activity[i]);
 	}
 	free(pa_ptr->play_activity);
@@ -93,6 +99,8 @@ void get_rom_image_path(char* rom_file, char* out_image_path) {
 
 int play_activity_db_execute(char* sql) {
 	sqlite3* game_log_db = play_activity_db_open();
+	if (!game_log_db)
+		return SQLITE_ERROR;
 	int rc = sqlite3_exec(game_log_db, sql, NULL, NULL, NULL);
 	play_activity_db_close(game_log_db);
 	return rc;
@@ -105,7 +113,11 @@ sqlite3_stmt* play_activity_db_prepare(sqlite3* game_log_db, char* sql) {
 	}
 	sqlite3_stmt* stmt = NULL;
 	if (sqlite3_prepare_v2(game_log_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-		printf("%s: %s\n", sqlite3_errmsg(game_log_db), sqlite3_sql(stmt));
+		printf("%s: %s\n", sqlite3_errmsg(game_log_db), sql ? sql : "(null)");
+		if (stmt) {
+			sqlite3_finalize(stmt);
+			stmt = NULL;
+		}
 	}
 	return stmt;
 }
@@ -119,7 +131,13 @@ int play_activity_get_total_play_time(void) {
 	sqlite3_stmt* stmt;
 
 	sqlite3* game_log_db = play_activity_db_open();
+	if (!game_log_db)
+		return 0;
 	stmt = play_activity_db_prepare(game_log_db, sql);
+	if (!stmt) {
+		play_activity_db_close(game_log_db);
+		return 0;
+	}
 
 	if (sqlite3_step(stmt) == SQLITE_ROW) {
 		total_play_time = sqlite3_column_int(stmt, 0);
@@ -132,7 +150,9 @@ int play_activity_get_total_play_time(void) {
 }
 
 PlayActivities* play_activity_find_all(void) {
-	PlayActivities* play_activities = NULL;
+	PlayActivities* play_activities = (PlayActivities*)calloc(1, sizeof(PlayActivities));
+	if (!play_activities)
+		return NULL;
 	char* sql =
 		"SELECT * FROM ("
 		"    SELECT rom.id, rom.type, rom.name, rom.file_path, "
@@ -149,8 +169,14 @@ PlayActivities* play_activity_find_all(void) {
 	sqlite3_stmt* stmt;
 
 	sqlite3* game_log_db = play_activity_db_open();
+	if (!game_log_db)
+		return play_activities;
 
 	stmt = play_activity_db_prepare(game_log_db, sql);
+	if (!stmt) {
+		play_activity_db_close(game_log_db);
+		return play_activities;
+	}
 
 	int play_activity_count = 0;
 	while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -158,10 +184,17 @@ PlayActivities* play_activity_find_all(void) {
 	}
 	sqlite3_reset(stmt);
 
-	play_activities = (PlayActivities*)malloc(sizeof(PlayActivities));
 	play_activities->count = play_activity_count;
 	play_activities->play_time_total = 0;
-	play_activities->play_activity = (PlayActivity**)calloc(play_activities->count, sizeof(PlayActivity*));
+	if (play_activity_count > 0) {
+		play_activities->play_activity = (PlayActivity**)calloc(play_activity_count, sizeof(PlayActivity*));
+		if (!play_activities->play_activity) {
+			play_activities->count = 0;
+			sqlite3_finalize(stmt);
+			play_activity_db_close(game_log_db);
+			return play_activities;
+		}
+	}
 
 	for (int i = 0; i < play_activities->count; i++) {
 		if (sqlite3_step(stmt) != SQLITE_ROW) {
@@ -171,11 +204,16 @@ PlayActivities* play_activity_find_all(void) {
 			break;
 		}
 
-		PlayActivity* entry = play_activities->play_activity[i] = (PlayActivity*)malloc(sizeof(PlayActivity));
-		ROM* rom = play_activities->play_activity[i]->rom = (ROM*)malloc(sizeof(ROM));
-		memset(rom, 0, sizeof(ROM));
-		entry->first_played_at = NULL;
-		entry->last_played_at = NULL;
+		PlayActivity* entry = (PlayActivity*)calloc(1, sizeof(PlayActivity));
+		ROM* rom = (ROM*)calloc(1, sizeof(ROM));
+		if (!entry || !rom) {
+			free(entry);
+			free(rom);
+			play_activities->count = i;
+			break;
+		}
+		play_activities->play_activity[i] = entry;
+		entry->rom = rom;
 
 		rom->id = sqlite3_column_int(stmt, 0);
 		// rows imported from other trackers or edited by hand can hold NULLs
@@ -185,9 +223,9 @@ PlayActivities* play_activity_find_all(void) {
 		rom->name = strdup(name ? name : "");
 		if (sqlite3_column_text(stmt, 3) != NULL) {
 			rom->file_path = strdup((const char*)sqlite3_column_text(stmt, 3));
-			rom->image_path = malloc(STR_MAX * sizeof(char));
-			memset(rom->image_path, 0, STR_MAX);
-			get_rom_image_path(rom->file_path, rom->image_path);
+			rom->image_path = calloc(STR_MAX, sizeof(char));
+			if (rom->file_path && rom->image_path)
+				get_rom_image_path(rom->file_path, rom->image_path);
 		}
 
 		entry->play_count = sqlite3_column_int(stmt, 4);
@@ -387,7 +425,7 @@ void play_activity_start(char* rom_file_path) {
 		return; // not a game
 	int rom_id = play_activity_transaction_rom_find_by_file_path(rom_file_path, true);
 	if (rom_id == ROM_NOT_FOUND) {
-		exit(1);
+		return;
 	}
 	char* sql = sqlite3_mprintf("INSERT INTO play_activity(rom_id) VALUES(%d);", rom_id);
 	play_activity_db_execute(sql);
@@ -396,11 +434,13 @@ void play_activity_start(char* rom_file_path) {
 
 void play_activity_resume(void) {
 	sqlite3* game_log_db = play_activity_db_open();
+	if (!game_log_db)
+		return;
 	int rom_id = __db_get_active_closed_activity(game_log_db);
 	play_activity_db_close(game_log_db);
 	if (rom_id == ROM_NOT_FOUND) {
 		printf("Error: no active rom\n");
-		exit(1);
+		return;
 	}
 	char* sql = sqlite3_mprintf("INSERT INTO play_activity(rom_id) VALUES(%d);", rom_id);
 	play_activity_db_execute(sql);
@@ -410,7 +450,7 @@ void play_activity_resume(void) {
 void play_activity_stop(char* rom_file_path) {
 	int rom_id = play_activity_transaction_rom_find_by_file_path(rom_file_path, false);
 	if (rom_id == ROM_NOT_FOUND) {
-		exit(1);
+		return;
 	}
 	char* sql = sqlite3_mprintf(
 		"UPDATE play_activity SET play_time = (strftime('%%s', 'now')) - created_at, updated_at = (strftime('%%s', 'now')) WHERE rom_id = %d AND play_time IS NULL;"

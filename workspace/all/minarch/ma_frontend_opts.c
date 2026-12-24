@@ -282,9 +282,11 @@ static int OptionBind_pollLoop(MenuItem* item, ButtonMapping* button) {
 	// long-press threshold; the flag tells keymon not to pop the OSD.
 	touch(OSD_SUPPRESS_PATH);
 	int bound = 0;
+	bool dirty = false;
 	while (!bound) {
 		GFX_startFrame();
 		PAD_poll();
+		PWR_update(&dirty, NULL, Menu_beforeSleep, Menu_afterSleep);
 
 		// NOTE: off by one because of the initial NONE value; id 0 is NONE
 		// itself — no button to poll, and 1 << -1 is undefined behavior
@@ -305,6 +307,8 @@ static int OptionBind_pollLoop(MenuItem* item, ButtonMapping* button) {
 		GFX_delay();
 	}
 	unlink(OSD_SUPPRESS_PATH);
+	PAD_poll();
+	PAD_reset();
 	return MENU_CALLBACK_NEXT_ITEM;
 }
 
@@ -545,19 +549,9 @@ int OptionCheats_optionChanged(MenuList* list, int i) {
 	return MENU_CALLBACK_NOP;
 }
 
-int OptionCheats_optionDetail(MenuList* list, int i) {
-	MenuItem* item = &list->items[i];
-	struct Cheat* cheat = &cheatcodes.cheats[i];
-	if (cheat->info)
-		return Menu_message((char*)cheat->info, (char*[]){"B", "BACK", NULL});
-	else
-		return MENU_CALLBACK_NOP;
-}
-
 static MenuList OptionCheats_menu = {
 	.type = MENU_FIXED,
 	.title = "Cheats",
-	.on_confirm = OptionCheats_optionDetail,
 	.on_change = OptionCheats_optionChanged,
 	.items = NULL,
 };

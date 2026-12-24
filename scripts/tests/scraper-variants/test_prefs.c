@@ -12,7 +12,7 @@
 #include "scraper_core.h" // creds_dir
 #include "scraper_prefs.h"
 
-// api.c (the logger) is not linked into this host test.
+// gfx_core.c (the logger) is not linked into this host test.
 void LOG_note(int level, const char* fmt, ...) {
 	(void)level;
 	va_list ap;

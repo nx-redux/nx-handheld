@@ -10,41 +10,32 @@
 #include "ra_offline_net.h"
 #include "ratools_data.h"
 #include "wifi.h"
-#include "ui_buttonhintbar.h"
-#include "ui_downloadprogress.h"
-#include "ui_menubar.h"
-#include "ui_emptystate.h"
+#include "ui_notice.h"
+#include "ui_progressmodal.h"
 
 typedef struct {
 	SDL_Surface* screen;
 	bool cancelled; // B pressed during either phase
 } RATSyncUI;
 
-// Same progress-bar screen "Download all game data" uses (menu bar, status
-// line, bar with percentage, detail line, B CANCEL hint). Blocking flows:
-// each HTTP call is one curl with a 30s cap, so the screen only updates
-// between requests.
+// Same progress page "Download all game data" uses. Blocking flows: each HTTP
+// call is one curl with a 30s cap, so the screen only updates between requests.
 static void rat_sync_render(SDL_Surface* screen, const char* status, const char* detail,
 							int done, int total) {
-	GFX_clear(screen);
-	UI_renderMenuBar(screen, "RetroAchievements | Sync now");
-
 	char detail_buf[192];
 	if (total > 0)
 		snprintf(detail_buf, sizeof(detail_buf), "%s (%d/%d)", detail ? detail : "", done, total);
 	else
 		snprintf(detail_buf, sizeof(detail_buf), "%s", detail ? detail : "");
 
-	UIDownloadProgress info = {
-		.title = NULL, // menu bar drawn above
-		.status = status,
-		.detail = detail_buf,
-		.progress = total > 0 ? (done * 100) / total : 0,
-		.show_bar = true,
-	};
-	UI_renderDownloadProgress(screen, &info);
-
-	UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", NULL});
+	UI_renderProgressFrame(screen, &(UIProgressFrame){
+									   .tool = "RetroAchievements",
+									   .page = "Sync now",
+									   .status = status,
+									   .detail = detail_buf,
+									   .progress = total > 0 ? (done * 100) / total : 0,
+									   .cancellable = true,
+								   });
 	GFX_flip(screen);
 }
 
@@ -71,25 +62,9 @@ static int rat_sync_cancel(void* userdata) {
 	return ui->cancelled ? 1 : 0;
 }
 
-// message modal using the shared empty-state component (icon + message +
-// subtitle + centered B/BACK button, same as the music player library)
 static void rat_sync_message_screen(SDL_Surface* screen, const char* line1, const char* line2) {
-	bool quit = false, dirty = true;
-	while (!quit) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
-			quit = true;
-		PWR_update(&dirty, NULL, NULL, NULL);
-		if (dirty) {
-			GFX_clear(screen);
-			UI_renderEmptyState(screen, line1, line2, NULL);
-			GFX_flip(screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
+	char* hints[] = {"B", "BACK", NULL};
+	UI_noticeModal(screen, line1, line2, hints, 0, NULL);
 }
 
 void RATSync_run(SDL_Surface* screen) {

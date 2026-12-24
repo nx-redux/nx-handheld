@@ -25,7 +25,7 @@
 #include "png_palette.h"
 #include "utils.h" // mkdir_p
 
-// api.c (the logger) is not linked into this host test.
+// gfx_core.c (the logger) is not linked into this host test.
 void LOG_note(int level, const char* fmt, ...) {
 	(void)level;
 	va_list ap;

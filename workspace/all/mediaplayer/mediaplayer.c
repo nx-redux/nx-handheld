@@ -9,7 +9,7 @@
 #include "api.h"
 #include "audio_manager.h"
 
-#include "ui_icons.h"
+#include "vp_icons.h"
 
 #include "ffplay_engine.h"
 #include "module_common.h"
@@ -19,6 +19,7 @@
 #include "display_helper.h"
 #include "iptv.h"
 #include "iptv_curated.h"
+#include "ui_splash.h"
 
 // Global quit flag (volatile sig_atomic_t: written from the signal handler)
 static volatile sig_atomic_t quit = false;
@@ -46,20 +47,7 @@ int main(int argc, char* argv[]) {
 	screen = GFX_init(MODE_MAIN);
 	PWR_pinToCores(CPU_CORE_PERFORMANCE);
 	// Show splash screen immediately while subsystems initialize
-	{
-		GFX_clear(screen);
-		SDL_Surface* title = GFX_renderText(font.title, "Media Player", COLOR_WHITE);
-		if (title) {
-			SDL_BlitSurface(title, NULL, screen, &(SDL_Rect){(screen->w - title->w) / 2, screen->h / 2 - title->h});
-			SDL_FreeSurface(title);
-		}
-		SDL_Surface* loading = GFX_renderText(font.small, "Loading...", COLOR_GRAY);
-		if (loading) {
-			SDL_BlitSurface(loading, NULL, screen, &(SDL_Rect){(screen->w - loading->w) / 2, screen->h / 2 + SCALE1(4)});
-			SDL_FreeSurface(loading);
-		}
-		GFX_flip(screen);
-	}
+	UI_showSplashScreen(screen, "Media Player");
 
 	InitSettings();
 
@@ -70,7 +58,7 @@ int main(int argc, char* argv[]) {
 		SetRawVolume(0);
 		SDL_InitSubSystem(SDL_INIT_AUDIO);
 		SDL_AudioSpec want = {0};
-		want.freq = 44100;
+		want.freq = AudioMgr_pickRate(48000);
 		want.format = AUDIO_S16SYS;
 		want.channels = 2;
 		want.samples = 1024;

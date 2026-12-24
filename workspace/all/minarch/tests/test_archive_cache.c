@@ -1,8 +1,6 @@
 /*
  * Host test for ma_archive_cache.c: per-archive extraction folders (issue #222).
- *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I workspace/all/minarch \
- *      workspace/all/minarch/ma_archive_cache.c workspace/all/minarch/tests/test_archive_cache.c \
- *      -o /tmp/test_archive_cache && /tmp/test_archive_cache
+ * Run by tests/run_tests.sh.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,21 +158,6 @@ int main(void) {
 	CHECK(!ArchiveCache_fits(ARCHIVE_CACHE_RESERVE + 99, 100), "one byte short");
 	CHECK(!ArchiveCache_fits(10, 0), "below the reserve nothing fits");
 	CHECK(ArchiveCache_available(root) > 0, "statvfs reads the free space");
-
-	// 7z listing: only the entries' "Size = " lines count
-	snprintf(f, sizeof(f), "%s/list.txt", root);
-	write_file(f, "Path = x.7z\nType = 7z\nPhysical Size = 999999\n\n----------\n"
-				  "Path = a.nes\nSize = 40960\nPacked Size = 1000\n\n"
-				  "Path = b.txt\nSize = 100\nPacked Size = \n");
-	FILE* lf = fopen(f, "r");
-	CHECK(lf && ArchiveCache_sum7zListing(lf) == 41060, "7z listing sums the unpacked sizes");
-	if (lf)
-		fclose(lf);
-	write_file(f, "garbage\n");
-	lf = fopen(f, "r");
-	CHECK(lf && ArchiveCache_sum7zListing(lf) == -1, "listing without sizes is unknown");
-	if (lf)
-		fclose(lf);
 
 	char cmd[700];
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);

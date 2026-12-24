@@ -17,7 +17,7 @@
 #include "../common/ui/ui_listview.h"
 #include "../common/ui/ui_loadingoverlay.h"
 #include "ui_radio.h"
-#include "ui_album_art.h"
+#include "ui_nowplaying.h"
 #include "ui_main.h"
 #include "../common/ui/ui_toast.h"
 #include "../common/wifi.h"
@@ -39,17 +39,8 @@ static char radio_toast_message[128] = "";
 static uint32_t radio_toast_time = 0;
 
 // Add stations UI state
-static int add_station_selected = 0;
-static int add_station_scroll = 0;
 static const char* add_selected_country_code = NULL;
 static int help_scroll = 0;
-
-// Confirmation dialog state
-static bool show_confirm = false;
-static int confirm_action_type = 0; // 0 = delete from main list, 1 = remove from browse
-static int confirm_target_index = -1;
-static char confirm_station_name[RADIO_MAX_NAME] = "";
-static char confirm_station_url[RADIO_MAX_URL] = "";
 
 // Help screen back-navigation
 static RadioInternalState help_return_state = RADIO_INTERNAL_ADD_COUNTRY;
@@ -86,7 +77,7 @@ static void toggle_radio_playback(void) {
 static bool sync_radio_artwork(const MusicSnapshotWire* snapshot) {
 	if (strcmp(last_artwork_path, snapshot->artwork_path) == 0)
 		return false;
-	cleanup_album_art_background();
+	UI_clearArtworkBackdrop();
 	album_art_clear();
 	if (snapshot->artwork_path[0])
 		album_art_load_path(snapshot->artwork_path);
@@ -109,6 +100,7 @@ static void restore_radio_cursor(void) {
 	}
 }
 
+// Sort the country's stations by name and start its list at the top.
 static void build_sorted_station_indices(const char* country_code) {
 	int sc = 0;
 	const CuratedStation* cs = Radio_getCuratedStations(country_code, &sc);
@@ -125,6 +117,27 @@ static void build_sorted_station_indices(const char* country_code) {
 		}
 		sorted_station_indices[j + 1] = key;
 	}
+	UI_listViewReset(RadioAddStations_view(), sorted_station_count, country_code);
+}
+
+// Ask, then delete a saved station. Content changed: reset the view to the
+// rebuilt array (glide snap + marquee clear), then restore the cursor, clamped
+// to the new count.
+static void confirm_delete_station(SDL_Surface* screen, int index) {
+	RadioStation* stations;
+	int station_count = Radio_getStations(&stations);
+	if (index < 0 || index >= station_count)
+		return;
+	if (!UI_confirmModal(screen, "Remove Station?", stations[index].name, NULL, false, true))
+		return;
+	Radio_removeStation(index);
+	Radio_saveStations();
+	station_count = Radio_getStations(&stations);
+	ListView* lv = RadioList_view();
+	int prev_selected = lv->selected;
+	UI_listViewReset(lv, station_count, stations);
+	if (station_count > 0)
+		lv->selected = (prev_selected < station_count) ? prev_selected : station_count - 1;
 }
 
 // One-time note that stations come from the public radio-browser.info index.
@@ -170,7 +183,6 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 	ModuleCommon_resetScreenOffHint();
 	ModuleCommon_recordInputTime();
 	radio_toast_message[0] = '\0';
-	show_confirm = false;
 
 	// Re-enter playing state using the owner's URL, not the previous UI cursor.
 	// A deleted/unknown station deliberately leaves the cursor at -1 so the UI
@@ -188,47 +200,6 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 	while (1) {
 		GFX_startFrame();
 		PAD_poll();
-
-		// Handle confirmation dialog
-		if (show_confirm) {
-			if (PAD_justPressed(BTN_A)) {
-				if (confirm_action_type == 0) {
-					// Delete from main list. Content changed: reset the view
-					// to the rebuilt array (glide snap + marquee clear), then
-					// restore the cursor, clamped to the new count.
-					Radio_removeStation(confirm_target_index);
-					Radio_saveStations();
-					RadioStation* stations;
-					int station_count = Radio_getStations(&stations);
-					ListView* lv = RadioList_view();
-					int prev_selected = lv->selected;
-					UI_listViewReset(lv, station_count, stations);
-					if (station_count > 0)
-						lv->selected = (prev_selected < station_count)
-										   ? prev_selected
-										   : station_count - 1;
-				} else if (confirm_action_type == 1) {
-					// Remove from browse
-					Radio_removeStationByUrl(confirm_station_url);
-					Radio_saveStations();
-				}
-				show_confirm = false;
-				dirty = 1;
-				GFX_sync();
-				continue;
-			} else if (PAD_justPressed(BTN_B)) {
-				show_confirm = false;
-				dirty = 1;
-				GFX_sync();
-				continue;
-			}
-			ModuleCommon_PWR_update(&dirty, &show_setting);
-			// Render confirmation dialog (covers entire screen)
-			UI_renderConfirmDialog(screen, "Remove Station?", confirm_station_name);
-			GFX_flip(screen);
-			GFX_sync();
-			continue;
-		}
 
 		// Handle global input (skip if screen off or hint active)
 		if (!screen_off && !ModuleCommon_isScreenOffHintActive()) {
@@ -291,20 +262,9 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 				case RADIO_CTX_MANAGE:
 					enter_country_browse(screen, show_setting, &state, false);
 					break;
-				case RADIO_CTX_DELETE: {
-					RadioStation* st;
-					int sc = Radio_getStations(&st);
-					int sel = RadioList_view()->selected;
-					if (sel >= 0 && sel < sc) {
-						GFX_clearLayers(LAYER_SCROLLTEXT);
-						strncpy(confirm_station_name, st[sel].name, RADIO_MAX_NAME - 1);
-						confirm_station_name[RADIO_MAX_NAME - 1] = '\0';
-						confirm_target_index = sel;
-						confirm_action_type = 0;
-						show_confirm = true;
-					}
+				case RADIO_CTX_DELETE:
+					confirm_delete_station(screen, RadioList_view()->selected);
 					break;
-				}
 				case RADIO_CTX_HELP:
 					GFX_clearLayers(LAYER_SCROLLTEXT);
 					help_return_state = state;
@@ -319,8 +279,6 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 						UI_renderLoadingOverlay(screen, "Online Radio", "Loading stations...");
 						GFX_flip(screen);
 						int n = Radio_catalogLoadCountryStations(add_selected_country_code, true);
-						add_station_selected = 0;
-						add_station_scroll = 0;
 						build_sorted_station_indices(add_selected_country_code);
 						if (n <= 0) {
 							snprintf(radio_toast_message, sizeof(radio_toast_message),
@@ -446,7 +404,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 			// START tap: leave the app and keep the station playing (the quit
 			// modal's "Yes"). Polled every frame so Start + Vol is never a tap.
 			if (PAD_tappedStart(SDL_GetTicks())) {
-				cleanup_album_art_background();
+				UI_clearArtworkBackdrop();
 				return MODULE_EXIT_QUIT;
 			}
 
@@ -465,7 +423,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 					dirty = 1;
 				}
 			} else if (PAD_justPressed(BTN_B)) {
-				cleanup_album_art_background();
+				UI_clearArtworkBackdrop();
 				RadioStatus_clear();
 				if (!MusicClient_isRadioActive()) {
 					ModuleCommon_setAutosleepDisabled(false);
@@ -486,7 +444,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 			MusicClient_update();
 			const MusicSnapshotWire* snapshot = MusicClient_snapshot();
 			if (snapshot->source != MUSIC_SOURCE_RADIO) {
-				cleanup_album_art_background();
+				UI_clearArtworkBackdrop();
 				RadioStatus_clear();
 				ModuleCommon_setAutosleepDisabled(false);
 				state = RADIO_INTERNAL_LIST;
@@ -532,8 +490,6 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 				GFX_flip(screen);
 				int n = Radio_catalogLoadCountryStations(add_selected_country_code, false);
 
-				add_station_selected = 0;
-				add_station_scroll = 0;
 				build_sorted_station_indices(add_selected_country_code);
 				if (n <= 0) {
 					snprintf(radio_toast_message, sizeof(radio_toast_message),
@@ -572,20 +528,21 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 			int station_count = 0;
 			const CuratedStation* stations = Radio_getCuratedStations(add_selected_country_code, &station_count);
 
-			if (PAD_navigateMenu(&add_station_selected, sorted_station_count))
-				dirty = 1;
-			else if (PAD_justPressed(BTN_A) && sorted_station_count > 0) {
-				int actual_idx = sorted_station_indices[add_station_selected];
-				const CuratedStation* station = &stations[actual_idx];
+			ListView* v = RadioAddStations_view();
+
+			// The ListView owns navigation; the module switches on actions.
+			ListViewAction act = UI_listViewHandleInput(v);
+			switch (act.type) {
+			case LISTVIEW_ACTIVATED: {
+				if (act.index >= sorted_station_count || sorted_station_indices[act.index] >= station_count)
+					break;
+				const CuratedStation* station = &stations[sorted_station_indices[act.index]];
 				if (Radio_stationExists(station->url)) {
 					// Already subscribed - confirm removal
-					strncpy(confirm_station_name, station->name, RADIO_MAX_NAME - 1);
-					confirm_station_name[RADIO_MAX_NAME - 1] = '\0';
-					strncpy(confirm_station_url, station->url, RADIO_MAX_URL - 1);
-					confirm_station_url[RADIO_MAX_URL - 1] = '\0';
-					confirm_action_type = 1;
-					show_confirm = true;
-					dirty = 1;
+					if (UI_confirmModal(screen, "Remove Station?", station->name, NULL, false, true)) {
+						Radio_removeStationByUrl(station->url);
+						Radio_saveStations();
+					}
 				} else {
 					// Not subscribed - add instantly
 					if (Radio_addStation(station->name, station->url, station->genre, station->slogan) >= 0) {
@@ -596,14 +553,22 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 						snprintf(radio_toast_message, sizeof(radio_toast_message), "Maximum 32 stations reached");
 						radio_toast_time = SDL_GetTicks();
 					}
-					dirty = 1;
 				}
-			} else if (PAD_justPressed(BTN_B)) {
+				dirty = 1;
+				break;
+			}
+			case LISTVIEW_BACK:
+				GFX_clearLayers(LAYER_SCROLLTEXT);
 				radio_toast_message[0] = '\0';
 				UI_clearToast();
 				state = RADIO_INTERNAL_ADD_COUNTRY;
 				dirty = 1;
+				break;
+			default:
+				break;
 			}
+			if (UI_listViewBusy(v))
+				dirty = 1;
 		}
 		// =========================================
 		// HELP STATE
@@ -640,7 +605,8 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 		// render.
 		if ((dirty ||
 			 (state == RADIO_INTERNAL_LIST && UI_listViewBusy(RadioList_view())) ||
-			 (state == RADIO_INTERNAL_ADD_COUNTRY && UI_listViewBusy(RadioCountries_view()))) &&
+			 (state == RADIO_INTERNAL_ADD_COUNTRY && UI_listViewBusy(RadioCountries_view())) ||
+			 (state == RADIO_INTERNAL_ADD_STATIONS && UI_listViewBusy(RadioAddStations_view()))) &&
 			!screen_off) {
 			if (ModuleCommon_isScreenOffHintActive()) {
 				GFX_clear(screen);
@@ -665,7 +631,6 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 					break;
 				case RADIO_INTERNAL_ADD_STATIONS:
 					render_radio_add_stations(screen, show_setting, add_selected_country_code,
-											  add_station_selected, &add_station_scroll,
 											  sorted_station_indices, sorted_station_count,
 											  radio_toast_message, radio_toast_time);
 					break;
@@ -684,6 +649,8 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 				UI_listViewTickIdle(RadioList_view());
 			else if (state == RADIO_INTERNAL_ADD_COUNTRY)
 				UI_listViewTickIdle(RadioCountries_view());
+			else if (state == RADIO_INTERNAL_ADD_STATIONS)
+				UI_listViewTickIdle(RadioAddStations_view());
 			GFX_sync();
 		}
 	}

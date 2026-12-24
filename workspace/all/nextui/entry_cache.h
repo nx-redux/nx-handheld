@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// content.c's "path\tname\n" cache files (the rom index; the Consoles list, whose rows are "path\tname\tcount"),
+// content_cache.c's "path\tname\n" cache files (the rom index; the Consoles list, whose rows are "path\tname\tcount"),
 // headed by an ENTRY_CACHE_FP_PREFIX line carrying the fingerprint of the sources they were built from. SDL-free so
 // they can be host-tested (common/tests/test_entry_cache.c).
 

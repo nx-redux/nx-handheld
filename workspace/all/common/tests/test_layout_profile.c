@@ -1,7 +1,7 @@
 // Host unit test for ui_layout_profile.h (pure, no SDL): each device's layout choices. Run via run_tests.sh.
 #include <assert.h>
 #include <stdio.h>
-#include "../ui_layout_profile.h"
+#include "../ui/ui_layout_profile.h"
 
 static void test_small_screen(void) {
 	assert(UILayout_profile(UI_DEVICE_BRICK).small_screen == true);

@@ -1,4 +1,7 @@
 #include "music_service_server.h"
+#include "ipc_unix.h"
+#include "pidfile.h"
+#include "file_util.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -6,12 +9,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 
 #define MAX_CLIENTS 8
 #define CLIENT_FRAME_TIMEOUT_MS 2000
@@ -56,15 +62,8 @@ static void close_client(Client* client) {
 static int lock_fd = -1;
 
 static int acquire_lock(void) {
-	lock_fd = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-	if (lock_fd < 0)
-		return -1;
-	if (flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
-		close(lock_fd);
-		lock_fd = -1;
-		return -1;
-	}
-	return 0;
+	lock_fd = pidfile_lock(lock_path, 0600);
+	return lock_fd >= 0 ? 0 : -1;
 }
 
 static void release_lock(void) {
@@ -81,50 +80,14 @@ int MusicServiceServer_open(void) {
 		return -1;
 	strcpy(socket_path, configured);
 	snprintf(lock_path, sizeof(lock_path), "%s.lock", socket_path);
-	char parent[sizeof(socket_path)];
-	strcpy(parent, socket_path);
-	char* slash = strrchr(parent, '/');
-	if (slash) {
-		*slash = '\0';
-		if (parent[0])
-			mkdir(parent, 0755);
-	}
+	mkdir_parent_mode(socket_path, 0755);
 	if (acquire_lock() != 0)
 		return -1;
-	listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	listen_fd = IpcUnix_listenStaleSafe(socket_path, MAX_CLIENTS);
 	if (listen_fd < 0) {
 		release_lock();
 		return -1;
 	}
-	struct sockaddr_un address;
-	memset(&address, 0, sizeof(address));
-	address.sun_family = AF_UNIX;
-	strncpy(address.sun_path, socket_path, sizeof(address.sun_path) - 1);
-	if (bind(listen_fd, (struct sockaddr*)&address, sizeof(address)) != 0) {
-		if (errno == EADDRINUSE) {
-			int probe = socket(AF_UNIX, SOCK_STREAM, 0);
-			int alive = probe >= 0 && connect(probe, (struct sockaddr*)&address, sizeof(address)) == 0;
-			if (probe >= 0)
-				close(probe);
-			if (alive) {
-				release_lock();
-				return -1;
-			}
-			unlink(socket_path);
-			if (bind(listen_fd, (struct sockaddr*)&address, sizeof(address)) != 0) {
-				release_lock();
-				return -1;
-			}
-		} else {
-			release_lock();
-			return -1;
-		}
-	}
-	if (listen(listen_fd, MAX_CLIENTS) != 0) {
-		release_lock();
-		return -1;
-	}
-	fcntl(listen_fd, F_SETFL, fcntl(listen_fd, F_GETFL, 0) | O_NONBLOCK);
 	for (int i = 0; i < MAX_CLIENTS; i++)
 		clients[i].fd = -1;
 	return 0;
@@ -218,10 +181,9 @@ static void process_client(Client* client, MusicServiceCommandHandler handler) {
 
 static void accept_clients(void) {
 	for (;;) {
-		int fd = accept(listen_fd, NULL, NULL);
+		int fd = IpcUnix_accept(listen_fd, true);
 		if (fd < 0)
 			return;
-		fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
 		int slot = -1;
 		for (int i = 0; i < MAX_CLIENTS; i++) {
 			if (clients[i].fd < 0) {

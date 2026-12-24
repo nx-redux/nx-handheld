@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "archive_util.h"
 #include "config.h"
 #include "ratools_logic.h"
 #include "ratools_scan.h"
@@ -61,6 +62,12 @@ static FILE* listing(const char* text) {
 	return f;
 }
 
+static bool pick(FILE* f, char* entry, size_t n, long long* size) {
+	Rat7zPickCtx ctx = {.entry = entry, .n = n, .size = size};
+	Archive_parse7zSlt(f, rat_7z_pick_cb, &ctx);
+	return ctx.found;
+}
+
 static void test_7z_listing(void) {
 	char entry[256];
 	long long size = -1;
@@ -69,7 +76,7 @@ static void test_7z_listing(void) {
 	FILE* f = listing("Path = Game\nSize = 0\nAttributes = D_ -rwxr-xr-x\n\n"
 					  "Path = Game/readme.txt\nSize = 10\nAttributes = A_ -rw-r--r--\n\n"
 					  "Path = Game/Game (USA).gba\nSize = 16777216\nAttributes = A_ -rw-r--r--");
-	CHECK(rat_7z_pick_entry(f, entry, sizeof(entry), &size), "7z: last entry without blank line");
+	CHECK(pick(f, entry, sizeof(entry), &size), "7z: last entry without blank line");
 	CHECK(!strcmp(entry, "Game/Game (USA).gba"), "7z: entry path");
 	CHECK(size == 16777216, "7z: size");
 	fclose(f);
@@ -77,26 +84,26 @@ static void test_7z_listing(void) {
 	// the first rom wins; CRLF lines; Size of a skipped entry is not carried over
 	f = listing("Path = a.nes\r\nSize = 40976\r\nAttributes = A\r\n\r\n"
 				"Path = b.nes\r\nSize = 1\r\n\r\n");
-	CHECK(rat_7z_pick_entry(f, entry, sizeof(entry), &size) && !strcmp(entry, "a.nes") && size == 40976,
+	CHECK(pick(f, entry, sizeof(entry), &size) && !strcmp(entry, "a.nes") && size == 40976,
 		  "7z: first rom, CRLF");
 	fclose(f);
 
 	f = listing("Path = x.txt\nSize = 99\n\nPath = y.sfc\n\n");
-	CHECK(rat_7z_pick_entry(f, entry, sizeof(entry), &size) && !strcmp(entry, "y.sfc") && size == 0,
+	CHECK(pick(f, entry, sizeof(entry), &size) && !strcmp(entry, "y.sfc") && size == 0,
 		  "7z: size resets per entry");
 	fclose(f);
 
 	// a path too long for entry is skipped, not truncated
 	f = listing("Path = a-very-long-name.gba\n\nPath = s.gba\n\n");
-	CHECK(rat_7z_pick_entry(f, entry, 8, &size) && !strcmp(entry, "s.gba"), "7z: over-long path skipped");
+	CHECK(pick(f, entry, 8, &size) && !strcmp(entry, "s.gba"), "7z: over-long path skipped");
 	fclose(f);
 
 	f = listing("Path = only.zip\n\nPath = notes.txt\n");
-	CHECK(!rat_7z_pick_entry(f, entry, sizeof(entry), &size), "7z: no rom");
+	CHECK(!pick(f, entry, sizeof(entry), &size), "7z: no rom");
 	fclose(f);
 
 	f = listing("");
-	CHECK(!rat_7z_pick_entry(f, entry, sizeof(entry), &size), "7z: empty listing");
+	CHECK(!pick(f, entry, sizeof(entry), &size), "7z: empty listing");
 	fclose(f);
 }
 

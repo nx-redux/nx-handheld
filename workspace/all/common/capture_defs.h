@@ -10,7 +10,7 @@
 #define FFMPEG_PATH "/usr/bin/ffmpeg"
 #endif
 
-// The frame mirror generic_video.c writes while a capture tool runs: raw
+// The frame mirror video/vid_capture.c writes while a capture tool runs: raw
 // bottom-up RGBA frames, and its "WxH" geometry.
 #define FB_MIRROR_PATH "/tmp/fb_mirror.raw"
 #define FB_MIRROR_INFO_PATH "/tmp/fb_mirror.info"

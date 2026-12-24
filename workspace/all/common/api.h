@@ -362,10 +362,8 @@ int GFX_blitWrappedText(TTF_Font* font, const char* text, int max_width, int max
 #define GFX_initShaders PLAT_initShaders
 
 
-// calls the appropriate scale function based on the enum value.
-// returns the SDL_Rect of the resulting image in screen coordinates.
-SDL_Rect GFX_blitScaled(int scale, SDL_Surface* src, SDL_Surface* dst);
 // blits to the destination while keeping the aspect ratio.
+// returns the SDL_Rect of the resulting image in screen coordinates.
 SDL_Rect GFX_blitScaleAspect(SDL_Surface* src, SDL_Surface* dst);
 
 // NOTE: all dimensions should be pre-scaled
@@ -417,9 +415,6 @@ char** GFX_getHardwareHintPairs(IndicatorType show_setting);
 void GFX_assetRect(int asset, SDL_Rect* dst_rect);
 void GFX_blitText(TTF_Font* font, const char* str, int leading, SDL_Color color, SDL_Surface* dst, SDL_Rect* dst_rect);
 void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size_t pitch, int mode);
-
-// for both ARGB8888 and RGBA8888
-void GFX_ApplyRoundedCorners_8888(SDL_Surface* surface, SDL_Rect* rect, int radius);
 ///////////////////////////////
 
 typedef struct SND_Frame {
@@ -664,7 +659,7 @@ void PLAT_quitVideo(void);
 void PLAT_clearVideo(SDL_Surface* screen);
 void PLAT_clearAll(void);
 void PLAT_setClearImage(SDL_Surface* image); // NULL: back to black
-bool PLAT_holdDisplayOnExit(void);			 // DRM: a child keeps this frame up after exit (see generic_video.c)
+bool PLAT_holdDisplayOnExit(void);			 // DRM: a child keeps this frame up after exit (see video/vid_core.c)
 void PLAT_keepScreenOnQuit(void);			 // GFX_quit leaves the last frame up instead of clearing to black
 void PLAT_drawClearImage(SDL_Surface* screen);
 void PLAT_holdFrames(bool hold); // PLAT_GL_Swap presents nothing while set
@@ -688,6 +683,11 @@ void PLAT_setLayerArt(SDL_Texture* tex, const SDL_Rect* dst);
 // A texture drawn (blended) onto a layer at dst: PLAT_drawOnLayer without making and uploading a texture each call,
 // for a surface drawn again unchanged (keep its texture with PLAT_textureForSurface).
 void PLAT_drawTextureOnLayer(SDL_Texture* tex, const SDL_Rect* dst, int layer);
+// The same with a part of the texture (src in its px; NULL: all of it), drawn with the texture's own blend mode.
+void PLAT_drawTextureRegionOnLayer(SDL_Texture* tex, const SDL_Rect* src, const SDL_Rect* dst, int layer);
+// Counts PLAT_initVideo calls: a texture kept across frames belongs to the renderer of the generation it was made in
+// and is gone (not to be drawn or freed) once the number changes.
+unsigned PLAT_videoGeneration(void);
 SDL_Surface* PLAT_captureRendererToSurface();
 
 // Notification overlay for GL rendering (rendered on top of game during PLAT_GL_Swap)
@@ -850,7 +850,7 @@ void PLAT_setGPUShaderBoost(int on, const char* base_governor);
 bool PLAT_getCPUHwRangeKhz(int* min_khz, int* max_khz);
 // Launcher-only topology hook (nextui/cpu_policy.h): false takes the big core
 // offline while the launcher runs, true brings it back for the boot phase.
-// No-op on single-cluster devices (weak fallback in api.c). Pak launch scripts
+// No-op on single-cluster devices (weak fallback in plat_fallbacks.c). Pak launch scripts
 // never see the core offline: MinUI.pak/launch.sh re-onlines it before eval.
 void PLAT_setBigCoreOnline(bool online);
 // note: this affects the calling thread and every thread spawned from it (after)

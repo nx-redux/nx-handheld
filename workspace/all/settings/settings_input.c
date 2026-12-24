@@ -3,6 +3,7 @@
 #include "api.h"
 #include "utils.h"
 #include "ui_buttonhintbar.h"
+#include "ui_draw.h"
 #include "ui_menubar.h"
 
 #include <stdio.h>
@@ -27,13 +28,6 @@
 #define BUTTON_SPRITE_SIZE 20
 // Offset to center button sprite within a PILL_SIZE pill
 #define BUTTON_INSET ((PILL_SIZE - BUTTON_SPRITE_SIZE) / 2)
-
-static void fillCircle(SDL_Surface* dst, int cx, int cy, int radius, uint32_t color) {
-	for (int dy = -radius; dy <= radius; dy++) {
-		int dx = (int)sqrt((double)radius * radius - (double)dy * dy);
-		SDL_FillRect(dst, &(SDL_Rect){cx - dx, cy + dy, dx * 2, 1}, color);
-	}
-}
 
 static int getButtonWidth(char* label) {
 	int w = 0;
@@ -752,7 +746,7 @@ void input_tester_run(SDL_Surface* screen) {
 					int ay = ji == 0 ? pad.laxis.y : pad.raxis.y;
 
 					int radius = jsz / 2;
-					fillCircle(screen, x + radius, jy + radius, radius, THEME_COLOR3);
+					UI_fillRoundedRect(screen, x, jy, radius * 2, radius * 2, radius, THEME_COLOR3); // a circle
 
 					SDL_FillRect(screen, &(SDL_Rect){x + radius, jy + SCALE1(BUTTON_INSET), SCALE1(1), jsz - SCALE1(BUTTON_INSET) * 2}, RGB_DARK_GRAY);
 					SDL_FillRect(screen, &(SDL_Rect){x + SCALE1(BUTTON_INSET), jy + radius, jsz - SCALE1(BUTTON_INSET) * 2, SCALE1(1)}, RGB_DARK_GRAY);

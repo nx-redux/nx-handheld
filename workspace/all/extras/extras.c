@@ -6,268 +6,38 @@
  * emulator pak installed into Emus/), flagged per-entry via meta.txt's done_msg.
  */
 
-#include <ctype.h>
-#include <dirent.h>
-#include <netdb.h>
 #include <pthread.h> // background latest-release check thread
-#include <signal.h>	 // sig_atomic_t for the thread's done flag
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <strings.h>  // strcasecmp
-#include <sys/stat.h> // mkdir (state dir), stat (latest-cache TTL)
-#include <sys/statvfs.h>
-#include <sys/wait.h> // WIFEXITED/WEXITSTATUS on run_install's pclose() status
-#include <time.h>	  // latest-cache TTL comparison
+#include <sys/stat.h> // mkdir (state dir)
 #include <unistd.h>
 
 #include <msettings.h>
 
 #include "defines.h"
 #include "api.h"
-#include "wget_fetch.h" // latest-release API queries (settings_updater's helper)
-#include "ui_accent.h"
 #include "ui_buttonhintbar.h"
 #include "ui_confirmdialog.h"
-#include "ui_downloadprogress.h"
-#include "ui_draw.h" // UI_renderCenteredButtons (draw_result_dialog)
 #include "ui_list.h"
 #include "ui_listview.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"
-#include "utils.h" // escapeSingleQuotes
-#include "xtras_compat.h"
-#include "xtras_meta.h"
-
-#define MAX_ENTRIES 32
+#include "ui_tabbar.h"
+#include "extras_internal.h"
 
 // wrap_text()'s output buffer
 #define DESC_LINE_MAX 160
 #define DESC_MAX_LINES 16
 
-// Display name of the Roms subfolder installed GAME entries land in (EXTRAS_ROMS_DIR/EXTRAS_DATA_DIR
-// for install.sh/uninstall.sh are built from it). A bare string literal: it is concatenated into
-// longer ones.
-#define EXTRAS_ROMS_DIRNAME "Xtra Games (EXTRAS)"
-
-// Per-entry version state lives OUTSIDE the catalog, in this dir: install.sh records the release tag
-// it actually installed in <id>.version, and the background check thread below caches each repo's
-// latest release tag in <id>.latest. "Update available" is simply installed != latest.
-static void xtras_state_dir(char* buf, size_t n) {
-	snprintf(buf, n, "%s/xtras", SHARED_USERDATA_PATH);
-}
-// Latest-release cache freshness window: within it the check thread skips
-// the GitHub API entirely (rate limit is 60/hr/IP unauthenticated - ample,
-// but re-hitting it on every app open is still pointless).
-#define LATEST_CACHE_TTL_S 3600
-
-static AddonEntry entries[MAX_ENTRIES];
-static int entry_count = 0;
-static SDL_Surface* screen = NULL;
-static char pak_dir[MAX_PATH];
-
-// First line of a small state file -> out (newline stripped). false (and an
-// empty out) when the file is missing/unreadable/empty.
-static bool read_line_file(const char* path, char* out, int out_size) {
-	out[0] = '\0';
-	FILE* f = fopen(path, "r");
-	if (!f)
-		return false;
-	bool ok = fgets(out, out_size, f) != NULL;
-	fclose(f);
-	if (!ok) {
-		out[0] = '\0';
-		return false;
-	}
-	char* nl = strchr(out, '\n');
-	if (nl)
-		*nl = '\0';
-	return out[0] != '\0';
-}
-
-// Installed-version record, written by install.sh to the xtras state dir.
-// Falls back to the legacy marker (.nx_addon_version inside
-// the entry's data dir) and migrates the value forward so cards that only
-// have that one keep reading as installed; the legacy file itself is
-// left for uninstall.sh to clear (and for an older Xtras.pak to read, if
-// the system is ever downgraded).
-static void read_installed(AddonEntry* e) {
-	char state_dir[MAX_PATH];
-	xtras_state_dir(state_dir, sizeof(state_dir));
-	char path[MAX_PATH];
-	snprintf(path, sizeof(path), "%s/%s.version", state_dir, e->id);
-	if (read_line_file(path, e->installed, sizeof(e->installed)))
-		return;
-
-	char legacy[MAX_PATH];
-	snprintf(legacy, sizeof(legacy),
-			 "%s/Roms/" EXTRAS_ROMS_DIRNAME "/.data/%s/.nx_addon_version",
-			 SDCARD_PATH, e->id);
-	if (!read_line_file(legacy, e->installed, sizeof(e->installed)))
-		return;
-
-	// One-time forward migration; best-effort (a read-only card just retries
-	// next launch). SHARED_USERDATA_PATH itself always exists on a booted card.
-	mkdir(state_dir, 0755);
-	FILE* out = fopen(path, "w");
-	if (out) {
-		fprintf(out, "%s\n", e->installed);
-		fclose(out);
-	}
-}
-
-// Latest upstream release tag, cached by the background check thread.
-static void read_latest(AddonEntry* e) {
-	char state_dir[MAX_PATH];
-	xtras_state_dir(state_dir, sizeof(state_dir));
-	char path[MAX_PATH];
-	snprintf(path, sizeof(path), "%s/%s.latest", state_dir, e->id);
-	read_line_file(path, e->latest, sizeof(e->latest));
-}
-
-// Tag comparison ignores a leading v/V: upstream tagging drifts between
-// "v0.2.4" and "0.2.4" (the v is a convention some releases forget), and a
-// spelling-only difference must not read as an update. The guard on [1]
-// keeps a literal "v" tag intact.
-static const char* tag_norm(const char* tag) {
-	return (tag[0] == 'v' || tag[0] == 'V') && tag[1] ? tag + 1 : tag;
-}
-
-// The one predicate behind the "Update Available" group, the row badge and
-// the detail page's UPDATE action: a tracked entry is updatable once both
-// tags are known and differ (plain inequality, no semver parsing, but
-// v-prefix-insensitive: see tag_norm).
-static bool entry_update_available(const AddonEntry* e) {
-	return e->installed[0] && e->latest[0] &&
-		   strcmp(tag_norm(e->installed), tag_norm(e->latest)) != 0;
-}
-
-// --- background latest-release check --------------------------------------
-// One sweep per app open (same worker-thread shape as settings_updater.c's
-// download thread): for every repo-tracked entry whose <id>.latest cache is
-// stale, fetch the repo's latest-release JSON and rewrite the cache with its
-// tag_name. The thread only ever touches the cache FILES - never entries[]
-// - and raises latest_check_done when the sweep ends; run_list's loop sees
-// the flag, re-reads the caches into entries[] and rebuilds its rows. That
-// file-based handoff is the whole synchronization story: no locks, no
-// shared mutable state beyond one sig_atomic_t flag.
-//
-// Offline behaviour: a single getaddrinfo() gate skips the entire sweep
-// (and each wget_fetch failure just leaves that entry's cache alone), so
-// stale-or-missing info degrades to "no update shown" - it never blocks the
-// UI or surfaces an error. The flag is raised on every exit path so nothing
-// waits forever.
-static volatile sig_atomic_t latest_check_done = 0;
-
-// The thread's private snapshot of each tracked entry's id+repo, filled by
-// main() BEFORE the thread starts. entries[] itself is off-limits to the
-// thread: run_detail's post-install path calls catalog_load(), which
-// rewrites entries[] while a slow sweep may still be running.
-static struct {
-	char id[64];
-	char repo[128];
-} check_items[MAX_ENTRIES];
-static int check_count = 0;
-
-static void* latest_check_thread(void* arg) {
-	(void)arg;
-	struct addrinfo* res = NULL;
-	struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
-	if (getaddrinfo("api.github.com", "443", &hints, &res) != 0 || !res) {
-		latest_check_done = 1;
-		return NULL;
-	}
-	freeaddrinfo(res);
-
-	char state_dir[MAX_PATH];
-	xtras_state_dir(state_dir, sizeof(state_dir));
-	mkdir(state_dir, 0755); // best-effort; parent always exists on a booted card
-
-	time_t now = time(NULL);
-	for (int i = 0; i < check_count; i++) {
-		char cache[MAX_PATH];
-		snprintf(cache, sizeof(cache), "%s/%s.latest", state_dir, check_items[i].id);
-		struct stat st;
-		if (stat(cache, &st) == 0 && now - st.st_mtime < LATEST_CACHE_TTL_S)
-			continue;
-
-		char url[256];
-		snprintf(url, sizeof(url), "https://api.github.com/repos/%s/releases/latest",
-				 check_items[i].repo);
-		// 64 KB holds any realistic release JSON (asset lists included);
-		// wget_fetch truncates beyond that, which at worst loses trailing
-		// assets - tag_name sits at the top of the document.
-		static uint8_t buf[64 * 1024];
-		int n = wget_fetch(url, buf, sizeof(buf) - 1);
-		if (n <= 0)
-			continue;
-		buf[n] = '\0';
-
-		char* tag = strstr((char*)buf, "\"tag_name\"");
-		if (!tag)
-			continue;
-		tag = strchr(tag + 10, '"'); // opening quote of the value
-		if (!tag)
-			continue;
-		tag++;
-		char* end = strchr(tag, '"');
-		if (!end || end == tag || end - tag >= 64)
-			continue;
-
-		FILE* f = fopen(cache, "w");
-		if (f) {
-			fprintf(f, "%.*s\n", (int)(end - tag), tag);
-			fclose(f);
-		}
-	}
-	latest_check_done = 1;
-	return NULL;
-}
-
-static void catalog_load(void) {
-	entry_count = 0;
-	char dir[MAX_PATH];
-	snprintf(dir, sizeof(dir), "%s/catalog", pak_dir);
-	DIR* d = opendir(dir);
-	if (!d)
-		return;
-	struct dirent* de;
-	while ((de = readdir(d)) && entry_count < MAX_ENTRIES) {
-		if (de->d_name[0] == '.')
-			continue;
-		char meta[MAX_PATH];
-		snprintf(meta, sizeof(meta), "%s/%s/meta.txt", dir, de->d_name);
-		AddonEntry* e = &entries[entry_count];
-		memset(e, 0, sizeof(*e));
-		snprintf(e->id, sizeof(e->id), "%s", de->d_name);
-		if (!xtras_meta_parse(meta, e))
-			continue;
-		e->compatible = xtras_platform_compatible(e->platforms, PLATFORM);
-		// Resolve version_source default: explicit internal wins; else an entry
-		// with a repo is external; else (no repo) internal.
-		if (!e->version_internal && e->repo[0] == '\0')
-			e->version_internal = true;
-
-		read_installed(e);
-		if (e->version_internal)
-			// Internal entries have no network "latest": our catalog version IS
-			// the latest. Reusing e->latest keeps entry_update_available and the
-			// list grouping unchanged.
-			snprintf(e->latest, sizeof(e->latest), "%s", e->version);
-		else
-			read_latest(e);
-		entry_count++;
-	}
-	closedir(d);
-	qsort(entries, entry_count, sizeof(entries[0]), xtras_entry_cmp);
-}
+SDL_Surface* screen = NULL;
+char pak_dir[MAX_PATH] = {0};
 
 // --- list screen --------------------------------------------------------
 
 // GAMES/TOOLS tabs (D-pad LEFT/RIGHT). TAB_CATEGORY ties each tab back to AddonEntry.category,
-// TAB_LABEL is what gets drawn on the tab pill itself.
+// TAB_LABEL is what gets drawn on the tab strip (UI_renderTabBar).
 typedef enum { TAB_GAMES,
 			   TAB_TOOLS,
 			   TAB_COUNT } AddonTab;
@@ -302,66 +72,6 @@ static void build_tab_rows(AddonTab tab, TabRows* rows) {
 	for (int i = 0; i < entry_count; i++)
 		if (!strcmp(entries[i].category, TAB_CATEGORY[tab]) && entries[i].installed[0] && !entry_update_available(&entries[i]))
 			rows->indices[rows->count++] = i;
-}
-
-// Segmented-control GAMES/TOOLS switcher, drawn directly under the menu bar.
-// One rounded THEME_COLOR2 strip holds both segments, left-aligned and only as
-// wide as they are; the active segment is a smaller accent pill inset within
-// it, the inactive one plain dim text.
-//
-// Both are drawn with UI_renderRoundedRectBg rather than the bitmap pill an
-// entry row uses: the inset pill is well under a full item_h, and a stretched
-// bitmap inside a vector-drawn strip risks mismatched corner curvature.
-//
-// Returns the strip's bottom.
-static int render_tab_bar(SDL_Surface* screen, ListLayout* layout, AddonTab active_tab) {
-	// just under the page title (6 dp below its text), not at the list's own top, which leaves a wide gap at any UI
-	// scale; the list's rows then start right under it (list_anchor_top)
-	int y = UI_pageTitleBandTop() + NX_DP(6);
-	if (y > layout->list_y)
-		y = layout->list_y;
-	int strip_h = (layout->item_h * 3) / 4;
-	int inset = SCALE1(3);
-	int x = UI_listPillX(); // a pill's edge: the first tab's word sits on the side margin
-
-	// Pass 1: measure every segment's cell width up front, so the
-	// container strip (drawn before any segment) can be sized to their sum
-	// - "hugs the tabs", not full list width. UI_calcListPillWidth's own
-	// truncated-text buffer must be 256 bytes however short the label: its
-	// internal strncpy(...,255) always writes the full 255+NUL.
-	int cell_w[TAB_COUNT];
-	char cell_text[TAB_COUNT][256];
-	int total_w = 0;
-	for (int t = 0; t < (int)TAB_COUNT; t++) {
-		cell_w[t] = UI_calcListPillWidth(font.small, TAB_LABEL[t], cell_text[t], layout->max_width, 0);
-		total_w += cell_w[t];
-	}
-
-	UI_renderRoundedRectBg(screen, x, y, total_w, strip_h, THEME_COLOR2);
-
-	int cx = x;
-	for (int t = 0; t < (int)TAB_COUNT; t++) {
-		bool selected = (t == (int)active_tab);
-		if (selected) {
-			UI_renderRoundedRectBg(screen, cx + inset, y + inset,
-								   cell_w[t] - inset * 2, strip_h - inset * 2,
-								   UI_accentMapped(screen->format));
-		}
-
-		// The inactive label is COLOR_GRAY, not UI_getListTextColor(false):
-		// the ordinary list-row color reads as bright as the active one.
-		SDL_Color color = selected ? UI_getListTextColor(true) : COLOR_GRAY;
-		SDL_Surface* surf = GFX_renderText(font.small, cell_text[t], color);
-		if (surf) {
-			int tx = cx + (cell_w[t] - surf->w) / 2;
-			int ty = y + (strip_h - surf->h) / 2;
-			SDL_BlitSurface(surf, NULL, screen, &(SDL_Rect){tx, ty, 0, 0});
-			SDL_FreeSurface(surf);
-		}
-		cx += cell_w[t];
-	}
-
-	return y + strip_h;
 }
 
 // Shared-ListView row model: the widget's rows are the TabRows
@@ -460,14 +170,12 @@ static void render_extras_list(SDL_Surface* screen, AddonTab active_tab, const T
 	extras_view.ctx = &extras_ctx;
 	extras_view.list_id = TAB_LABEL[active_tab];
 	extras_view.empty_title = "Nothing here yet";
-	extras_view.list_y_override = render_tab_bar(screen, &layout, active_tab);
+	extras_view.list_y_override = UI_renderTabBar(screen, &layout, TAB_LABEL, TAB_COUNT, active_tab);
 	extras_view.list_anchor_top = true; // the rows right under the tabs (their top margin strip between)
-	// The tab hint shows even on an empty tab, the one screen with nothing else
-	// to look at.
-	if (rows->count)
-		extras_view.hint_pairs = hints_full;
-	else
-		extras_view.hint_pairs = hints_empty;
+	// On an empty tab the centered empty-state buttons carry the hints and the
+	// bottom hint bar is dropped.
+	extras_view.empty_btn_pairs = rows->count ? NULL : hints_empty;
+	extras_view.hint_pairs = rows->count ? hints_full : NULL;
 	UI_listViewRender(&extras_view, screen);
 }
 
@@ -578,372 +286,6 @@ static void run_list(void) {
 	}
 }
 
-// --- pre-flight -----------------------------------------------------------
-// Checked right before A on the detail screen: install.sh assumes both a
-// working internet connection and enough free space, and fails ugly (partway
-// through a download, or mid-extract) when either is missing. Catch the
-// common cases up front with a friendly message instead.
-static const char* preflight(AddonEntry* e) {
-	if (!e->version_internal) {
-		struct addrinfo* res = NULL;
-		struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
-		if (getaddrinfo("github.com", "443", &hints, &res) != 0 || !res)
-			return "No network - connect WiFi first";
-		freeaddrinfo(res);
-	}
-
-	struct statvfs vfs;
-	if (statvfs(SDCARD_PATH, &vfs) == 0) {
-		long free_mb = (long)((unsigned long long)vfs.f_bavail * vfs.f_frsize / (1024 * 1024));
-		if (free_mb < e->size_mb * 2)
-			return "Not enough free space on SD card";
-	}
-	return NULL;
-}
-
-#define EXTRAS_MESSAGE_MS 2000
-
-// --- entry-script runner: popen install.sh/uninstall.sh, stream lines -----
-// error_line keeps the LAST line that starts with ERROR_LINE_PREFIX, for the
-// on-screen failure subtitle. Not simply the last line: fail() can print a
-// line after its own "ERROR: ..." (a "launcher removed - re-run install"
-// notice), and a script killed by a signal or exiting without an "ERROR: "
-// line leaves an ordinary progress line last, which would read as if it
-// explained the failure - a fixed generic sentence is shown then.
-#define TAIL_LINE_MAX 96
-// Convention shared with install.sh/uninstall.sh's fail() helper: a failure's
-// real explanation is always its own line starting with exactly this prefix.
-#define ERROR_LINE_PREFIX "ERROR: "
-
-static int wrap_text(TTF_Font* f, const char* text, int max_width,
-					 char lines[DESC_MAX_LINES][DESC_LINE_MAX], int max_lines);
-
-#define RESULT_SUB_MAX_LINES 3
-
-// Terminal result dialog: the look of UI_renderConfirmDialog, which has no
-// single-button mode. `subtitle` is centered and word-wrapped; `detail`
-// (optional - NULL/empty to omit) is a dimmer, smaller single line below it.
-static void draw_result_dialog(const char* title, const char* subtitle, const char* detail) {
-	GFX_clear(screen);
-	GFX_clearLayers(LAYER_SCROLLTEXT);
-
-	int padding_x = SCALE1(PADDING * 4);
-	int content_w = screen->w - padding_x * 2;
-
-	char sub_lines[RESULT_SUB_MAX_LINES][DESC_LINE_MAX];
-	int sub_line_count = 0;
-	int sub_line_h = TTF_FontHeight(font.small);
-	if (subtitle && subtitle[0])
-		sub_line_count = wrap_text(font.small, subtitle, content_w, sub_lines, RESULT_SUB_MAX_LINES);
-
-	int detail_h = (detail && detail[0]) ? TTF_FontHeight(font.tiny) : 0;
-	char detail_truncated[256];
-	if (detail_h) {
-		GFX_truncateText(font.tiny, detail, detail_truncated, sizeof(detail_truncated), content_w, 0);
-		detail = detail_truncated;
-	}
-
-	int title_h = TTF_FontHeight(font.large);
-	int btn_sz = SCALE1(BUTTON_SIZE); // the centred button row (UI_renderCenteredButtons)
-
-	int total_h = title_h;
-	if (sub_line_count)
-		total_h += SCALE1(BUTTON_MARGIN) + sub_line_count * sub_line_h;
-	if (detail_h)
-		total_h += SCALE1(BUTTON_MARGIN) + detail_h;
-	total_h += SCALE1(BUTTON_MARGIN) + btn_sz;
-
-	int y = (screen->h - total_h) / 2;
-
-	SDL_Rect title_rect = {padding_x, y, content_w, title_h};
-	GFX_blitMessage(font.large, (char*)title, screen, &title_rect);
-	y += title_h;
-
-	if (sub_line_count) {
-		y += SCALE1(BUTTON_MARGIN);
-		for (int i = 0; i < sub_line_count; i++) {
-			SDL_Surface* s = GFX_renderText(font.small, sub_lines[i], COLOR_WHITE);
-			if (s) {
-				SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){(screen->w - s->w) / 2, y});
-				SDL_FreeSurface(s);
-			}
-			y += sub_line_h;
-		}
-	}
-
-	if (detail_h) {
-		y += SCALE1(BUTTON_MARGIN);
-		SDL_Surface* s = GFX_renderText(font.tiny, detail, COLOR_GRAY);
-		if (s) {
-			SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){(screen->w - s->w) / 2, y});
-			SDL_FreeSurface(s);
-		}
-		y += detail_h;
-	}
-
-	y += SCALE1(BUTTON_MARGIN);
-	UI_renderCenteredButtons(screen, y, (char*[]){"B", "OK", NULL});
-
-	GFX_flip(screen);
-}
-
-// show_bar is always true: install.sh/uninstall.sh emit at least one @NN hint before this is
-// first called, per their contract.
-static void draw_progress_screen(const char* menu_title, const char* status,
-								 const char* detail, int progress) {
-	GFX_clear(screen);
-	UI_renderMenuBarPage(screen, "Xtras", menu_title);
-	UI_renderDownloadProgress(screen, &(UIDownloadProgress){
-										  .status = status,
-										  .detail = detail,
-										  .progress = progress,
-										  .show_bar = true,
-									  });
-	GFX_flip(screen);
-}
-
-// install.sh/uninstall.sh's shared env contract:
-// PLATFORM and SDCARD_PATH are already C-level build/platform constants
-// (defines.h / -DPLATFORM), so they're used directly. LOGS_PATH has no such
-// constant - it only exists as a shell var exported by MinUI.pak's
-// launch.sh and inherited down the process tree that eventually execs
-// extras.elf - so it's read at runtime via getenv(), with a fallback built
-// the same way launch.sh derives it (USERDATA_PATH/logs) in case extras.elf
-// is ever launched with a bare environment.
-//
-// `title` is a verb stem ("Install"/"Uninstall") shared by both callers
-// below; every on-screen string is built from it by plain concatenation -
-// "Installing...", "Installed", "Install failed".
-//
-// The fgets() loop below blocks on the child's stdout with no watchdog of
-// its own; its boundedness is entirely the script's own responsibility per
-// its contract comment - every network command it runs must carry a
-// timeout, or a stalled/half-open connection hangs this whole UI (no
-// redraw, no power button) for as long as the connection stays open.
-// uninstall.sh's contract requires no network access at all, so in practice
-// this only bites install.sh.
-static int run_entry_script(AddonEntry* e, const char* script_name, const char* title) {
-	const char* logs_path = getenv("LOGS_PATH");
-	// "<USERDATA_PATH>/logs", resolved into a local buffer via snprintf.
-	char logs_path_buf[MAX_PATH];
-	if (!logs_path) {
-		snprintf(logs_path_buf, sizeof(logs_path_buf), "%s/logs", USERDATA_PATH);
-		logs_path = logs_path_buf;
-	}
-
-	char state_dir[MAX_PATH];
-	xtras_state_dir(state_dir, sizeof(state_dir));
-
-	// Escape the catalog id before it goes into the single-quoted CATALOG_DIR
-	// and sh-path arguments below (worst case each quote expands to 4 chars).
-	char id_esc[sizeof(e->id) * 4];
-	snprintf(id_esc, sizeof(id_esc), "%s", e->id);
-	escapeSingleQuotes(id_esc, sizeof(id_esc));
-
-	// EXTRAS_DATA_DIR is the per-entry payload root for native standalone games
-	// (e.g. gen1recomp's LOVE engine + saves live in .data/<id>/). Named .data,
-	// not .ports: native entries own their whole runtime and don't touch
-	// PortMaster. A PortMaster-dependent extra is expected to install into the
-	// normal Roms/Ports (PORTS) tree from its own install.sh (as a TOOL entry
-	// may install outside Tools/), so "Xtra Games (EXTRAS)" stays native-only.
-	char cmd[MAX_PATH * 4];
-	snprintf(cmd, sizeof(cmd),
-			 "PLATFORM='%s' SDCARD_PATH='%s' LOGS_PATH='%s' "
-			 "EXTRAS_ROMS_DIR='%s/Roms/" EXTRAS_ROMS_DIRNAME "' "
-			 "EXTRAS_DATA_DIR='%s/Roms/" EXTRAS_ROMS_DIRNAME "/.data' "
-			 "XTRAS_STATE_DIR='%s' "
-			 "CATALOG_DIR='%s/catalog/%s' "
-			 "sh '%s/catalog/%s/%s' 2>&1",
-			 PLATFORM, SDCARD_PATH, logs_path,
-			 SDCARD_PATH, SDCARD_PATH, state_dir, pak_dir, id_esc, pak_dir, id_esc, script_name);
-
-	FILE* p = popen(cmd, "r");
-	if (!p)
-		return -1;
-
-	char progress_title[32];
-	snprintf(progress_title, sizeof(progress_title), "%sing...", title);
-
-	// status/detail/progress: fed by xtras_parse_hint(), this is the exact
-	// state UI_renderDownloadProgress needs each frame. status starts as
-	// progress_title so the bar reads something sane for the brief instant
-	// before the script's first @NN hint line arrives.
-	char status[64];
-	snprintf(status, sizeof(status), "%s", progress_title);
-	char detail[TAIL_LINE_MAX] = "";
-	int progress = 0;
-
-	char error_line[TAIL_LINE_MAX] = "";
-	char buf[512];
-	while (fgets(buf, sizeof(buf), p)) {
-		char* nl = strchr(buf, '\n');
-		if (nl)
-			*nl = '\0';
-		// The child's stdout is only this popen() pipe (consumed line-by-line
-		// below, never touches a file) - the pak's launch.sh redirects
-		// extras.elf's own stderr into $LOGS_PATH/Xtras.txt, so mirroring
-		// every line there is what actually gives the full run a persistent
-		// record on disk, not just the on-screen tail. The RAW line (hint
-		// prefix included, if any) is tee'd unchanged - the on-disk log
-		// keeps full fidelity even though the on-screen UI below strips it.
-		fprintf(stderr, "%s\n", buf);
-		if (!buf[0])
-			continue;
-
-		int pct;
-		const char *status_text, *stripped;
-		const char* display; // hint-stripped text, for error_line below
-		if (xtras_parse_hint(buf, &pct, &status_text, &stripped)) {
-			progress = pct;
-			snprintf(status, sizeof(status), "%s", status_text);
-			display = status_text;
-		} else if (stripped) {
-			// Malformed but digit-leading "@..." syntax: never show the raw
-			// hint token - route whatever's left after stripping it (often
-			// nothing) to the detail line like ordinary output, or drop the
-			// line entirely if nothing's left.
-			if (!stripped[0])
-				continue;
-			snprintf(detail, sizeof(detail), "%s", stripped);
-			display = stripped;
-		} else {
-			snprintf(detail, sizeof(detail), "%s", buf);
-			display = buf;
-		}
-
-		// The LAST "ERROR: " line wins if the script ever prints more than
-		// one (see TAIL_LINE_MAX's comment).
-		if (!strncmp(display, ERROR_LINE_PREFIX, sizeof(ERROR_LINE_PREFIX) - 1))
-			snprintf(error_line, sizeof(error_line), "%s", display);
-		// Non-interactive: B is disabled while the script runs (nothing reads
-		// PAD state here), but PAD_poll() still runs every rendered frame so
-		// the input core doesn't go stale across a long popen read - same as
-		// every other blocking flow in this tree.
-		PAD_poll();
-		draw_progress_screen(e->name, status, detail, progress);
-	}
-	int wstatus = pclose(p);
-	int code = (wstatus >= 0 && WIFEXITED(wstatus)) ? WEXITSTATUS(wstatus) : -1;
-#ifdef NX_DESKTOP
-	// desktop_shell skipped the script (logged; only curl/wget run there) and its
-	// empty pipe exits 0: show that as a failure, not "Installed"
-	code = 1;
-	snprintf(error_line, sizeof(error_line), "ERROR: catalog scripts don't run on the desktop");
-#endif
-
-	if (code == 0) {
-		char ok_title[24];
-		snprintf(ok_title, sizeof(ok_title), "%sed", title); // "Installed"/"Uninstalled"
-		char subtitle[128];
-		if (!strcmp(title, "Install") && e->done_msg[0])
-			// Entry-provided override (meta.txt done_msg) for payloads that
-			// don't land in the category's default folder - see the struct
-			// field's own comment.
-			snprintf(subtitle, sizeof(subtitle), "%s", e->done_msg);
-		else if (!strcmp(title, "Install"))
-			// GAME entries land in EXTRAS_ROMS_DIRNAME ("Xtra Games (EXTRAS)",
-			// shown to the user without the "(EXTRAS)" tag suffix - see that
-			// macro's own comment); TOOL entries land in Tools/ instead
-			// (this file's own header comment). Both are the friendly,
-			// user-facing folder name, not a literal path.
-			snprintf(subtitle, sizeof(subtitle), "Find it in %s.",
-					 !strcmp(e->category, "TOOL") ? "Tools" : "Xtra Games");
-		else
-			snprintf(subtitle, sizeof(subtitle), "Saves and ROMs kept.");
-		draw_result_dialog(ok_title, subtitle, NULL);
-	} else {
-		char fail_title[24];
-		snprintf(fail_title, sizeof(fail_title), "%s failed", title); // "Install failed"/"Uninstall failed"
-		char log_detail[128];
-#ifdef NX_DESKTOP
-		// the app runs the tool with stderr into its log pane: no Xtras.txt
-		snprintf(log_detail, sizeof(log_detail), "Full log: the app's log pane");
-#else
-		snprintf(log_detail, sizeof(log_detail), "Full log: %s/Xtras.txt", logs_path);
-#endif
-		const char* reason;
-		if (error_line[0])
-			reason = error_line;
-		else if (!strcmp(title, "Install"))
-			reason = "The installer stopped unexpectedly.";
-		else
-			reason = "The uninstaller stopped unexpectedly.";
-		draw_result_dialog(fail_title, reason, log_detail);
-	}
-	while (1) {
-		PAD_poll();
-		if (PAD_justPressed(BTN_B))
-			break;
-		GFX_sync();
-	}
-	PAD_poll();
-	PAD_reset(); // swallow the B before the caller's back-check
-	return code;
-}
-
-static int run_install(AddonEntry* e) {
-	return run_entry_script(e, "install.sh", "Install");
-}
-
-// Uninstall fallback for an entry that ships no uninstall.sh (catalog
-// contract: "removes only the launcher + marker (safest possible)").
-// Never touches anything under EXTRAS_DATA_DIR/<id>/ beyond the marker
-// itself, so any user data such an entry might have written there is left
-// completely alone. The installed launcher name(s) are derived from
-// install.sh's own convention rather than hardcoded here: install.sh cp's
-// each file under catalog/<id>/files/ into EXTRAS_ROMS_DIR under the SAME
-// basename (see gen1recomp/install.sh's LAST STEP), so listing that
-// directory recovers exactly what got registered without this app needing
-// its own separate record of it. Best-effort/idempotent like uninstall.sh
-// itself: remove() on an already-missing path is silently ignored, and this
-// always reports success (nothing here can meaningfully fail in a way the
-// user needs to know about).
-static int uninstall_generic(AddonEntry* e) {
-	char files_dir[MAX_PATH];
-	snprintf(files_dir, sizeof(files_dir), "%s/catalog/%s/files", pak_dir, e->id);
-	DIR* d = opendir(files_dir);
-	if (d) {
-		struct dirent* de;
-		while ((de = readdir(d))) {
-			if (de->d_name[0] == '.')
-				continue;
-			char launcher[MAX_PATH];
-			snprintf(launcher, sizeof(launcher), "%s/Roms/" EXTRAS_ROMS_DIRNAME "/%s",
-					 SDCARD_PATH, de->d_name);
-			remove(launcher);
-		}
-		closedir(d);
-	}
-
-	char marker[MAX_PATH];
-	snprintf(marker, sizeof(marker),
-			 "%s/Roms/" EXTRAS_ROMS_DIRNAME "/.data/%s/.nx_addon_version",
-			 SDCARD_PATH, e->id);
-	remove(marker);
-
-	// The update-tracking installed-version record (the legacy marker above
-	// is its pre-migration location; both must go or the entry reads as
-	// still installed).
-	char state_dir[MAX_PATH];
-	xtras_state_dir(state_dir, sizeof(state_dir));
-	snprintf(marker, sizeof(marker), "%s/%s.version", state_dir, e->id);
-	remove(marker);
-
-	UI_showMessage(screen, "Saves and ROMs kept.", EXTRAS_MESSAGE_MS);
-	return 0;
-}
-
-// X on the detail screen: run the entry's own uninstall.sh if it
-// ships one (streamed the same way install.sh is), else fall back to the
-// generic launcher+marker removal above.
-static int run_uninstall(AddonEntry* e) {
-	char script[MAX_PATH];
-	snprintf(script, sizeof(script), "%s/catalog/%s/uninstall.sh", pak_dir, e->id);
-	if (access(script, F_OK) == 0)
-		return run_entry_script(e, "uninstall.sh", "Uninstall");
-	return uninstall_generic(e);
-}
-
 // X on an installed entry: confirm before uninstalling. UI_confirmModal's
 // trailing PAD_poll()+PAD_reset() (reset_pad=true) keeps the confirming A or
 // cancelling B press from leaking into run_detail's own PAD_justPressed
@@ -961,7 +303,7 @@ static bool run_confirm_dialog(const char* title, const char* subtitle) {
 // wider than max_width all by itself is hard-broken character by character
 // instead of being left to overflow the screen edge.
 //
-// Not api.c's GFX_wrapText/GFX_blitWrappedText: neither hard-breaks an
+// Not gfx_text.c's GFX_wrapText/GFX_blitWrappedText: neither hard-breaks an
 // over-width word, and blitWrappedText only center-aligns - this page is
 // left-aligned under the title/metadata lines above it.
 //
@@ -1233,7 +575,7 @@ static int run_detail(AddonEntry* e) {
 			// X/UNINSTALL only once an entry is installed; hint-bar order is
 			// the repo convention (B first, middle buttons next, A last -
 			// matches every other X-hint call site, e.g. minarch's
-			// ma_menu.c "B" "BACK" "X" "CLEAR" "A" "SET"). A's verb tracks
+			// ma_menu_options.c "B" "BACK" "X" "CLEAR" "A" "SET"). A's verb tracks
 			// the update state - UPDATE, REINSTALL and INSTALL all run the
 			// same install.sh (it always installs the latest release); only
 			// the wording differs.
@@ -1303,6 +645,7 @@ int main(int argc, char* argv[]) {
 
 	run_list();
 
+	PWR_enablePowerOff();
 	PWR_enableSleep();
 	PWR_enableAutosleep();
 	QuitSettings();

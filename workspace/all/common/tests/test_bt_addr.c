@@ -1,4 +1,4 @@
-// Host unit test for bt_addr.h (generic_bt.c address check and device-line parser).
+// Host unit test for bt_addr.h (bt_linux.c address check and device-line parser).
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

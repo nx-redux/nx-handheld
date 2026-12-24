@@ -10,7 +10,7 @@
 #include "ui_list.h"
 #include "ui_toast.h"
 #include "../common/nx_edge.h"
-#include "../common/ui_layout_profile.h"
+#include "ui_layout_profile.h"
 #include <math.h>
 #include <stdio.h>
 

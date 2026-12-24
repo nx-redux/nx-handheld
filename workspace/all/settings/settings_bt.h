@@ -1,7 +1,7 @@
 #ifndef SETTINGS_BT_H
 #define SETTINGS_BT_H
 
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 
 // Maximum number of BT device items (static + dynamic)
 #define BT_MAX_ITEMS 64

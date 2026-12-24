@@ -46,7 +46,7 @@ FILE* desktop_popen(const char* cmd, const char* mode);
 // updater's 7zzs child, ...) is skipped: logs and _exit(127)s, as a failed exec would.
 int desktop_execvp(const char* file, char* const argv[]);
 // The other exec family calls (proc_spawn.c's execv of ffmpeg, mediaplayer's ffplay,
-// music_client's execl, generic_bt's execl of /bin/sh, ...): never run a device binary.
+// music_client's execl, ...): never run a device binary.
 // Each call logs "[desktop] skipped: <argv>" on stderr and _exit(127)s, as a failed
 // exec in a forked child would end (every caller execs from a fork child and _exit(127)s
 // itself when exec returns). The execl* forms take the args up to the NULL (execle's envp

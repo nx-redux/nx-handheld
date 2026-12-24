@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include "player.h"
 
-// Mirrors of player.c's stream thread sizes.
+// Mirrors of player_resample_thread.c's stream thread sizes.
 #define CHUNK_FRAMES 24000
 #define OUT_CAP (CHUNK_FRAMES * 3)
 

@@ -12,10 +12,10 @@
 #include "defines.h"
 #include "ui_keyboard.h"
 #include "network_common.h"
-#include "ui_buttonhintbar.h"
 #include "utils.h" // app_quit — a caught signal must unwind the picker/scan loops
 #include "ui_listview.h"
 #include "ui_message.h"
+#include "ui_notice.h"
 #include "wifi_direct.h"
 #include "wizard.h"
 
@@ -51,19 +51,7 @@ static void wiz_status(const char* message) {
 // Every caller returns -1 straight after this, which aborts the wizard and
 // launches the game, so the screen must clear itself for a user who walked away.
 static void wiz_error(const char* message) {
-	GFX_clear(wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"A", "OKAY", NULL});
-	GFX_flip(wiz_screen);
-
-	uint32_t start = SDL_GetTicks();
-	while (SDL_GetTicks() - start < WIZ_ERROR_TIMEOUT_MS) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || app_quit)
-			break;
-		GFX_sync();
-	}
+	UI_noticeModal(wiz_screen, "Netplay", message, (char*[]){"A", "OKAY", NULL}, WIZ_ERROR_TIMEOUT_MS, &app_quit);
 }
 
 // One list screen for both pickers. The ListView owns scroll and draws its
@@ -77,7 +65,10 @@ static void wiz_pick_get_row(void* ctx, int i, bool selected, ListViewRow* out) 
 	(void)selected;
 }
 
-static void wiz_render_list(const char* title, const char** labels, int count) {
+// With nothing found yet (count 0) the page shows empty_title and B BACK
+// instead, so the title bar and the B hint stay put while the (blocking) scan
+// runs.
+static void wiz_render_list(const char* title, const char** labels, int count, const char* empty_title) {
 	GFX_clear(wiz_screen);
 	ListView* v = &wiz_pick_view;
 	v->title = title;
@@ -86,27 +77,9 @@ static void wiz_render_list(const char* title, const char** labels, int count) {
 	v->get_row = wiz_pick_get_row;
 	v->ctx = (void*)labels;
 	v->list_id = (const void*)labels;
+	v->empty_title = empty_title;
 	v->hint_pairs = (char*[]){"B", "BACK", "A", "SELECT", NULL};
 	UI_listViewRender(v, wiz_screen);
-	GFX_flip(wiz_screen);
-}
-
-// Same frame as wiz_render_list but with no items yet, so the title bar and the
-// B hint stay put while the (blocking) scan runs. empty_title stays NULL — the
-// widget draws no empty-state visual and the centered message below is the copy.
-static void wiz_render_empty(const char* title, const char* message) {
-	GFX_clear(wiz_screen);
-	ListView* v = &wiz_pick_view;
-	v->title = title;
-	v->font = font.large;
-	v->count = 0;
-	v->get_row = wiz_pick_get_row;
-	v->ctx = NULL;
-	v->list_id = NULL;
-	v->empty_title = NULL;
-	v->hint_pairs = (char*[]){"B", "BACK", NULL};
-	UI_listViewRender(v, wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
 	GFX_flip(wiz_screen);
 }
 
@@ -328,7 +301,7 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 		// call.
 		if (!scanned || now - last_scan >= WIZ_SCAN_INTERVAL_MS) {
 			if (!scanned)
-				wiz_render_empty("Netplay | Select WiFi Network", "Scanning for networks...");
+				wiz_render_list("Netplay | Select WiFi Network", labels, 0, "Scanning for networks...");
 
 			// The scan reorders the list; the cursor follows the network.
 			char sel_ssid[WIFI_DIRECT_SSID_MAX] = {0};
@@ -361,7 +334,7 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 			// selected network moved: the labels pointer is stable, so a
 			// quiet rescan keeps the view's identity, cursor, glide and
 			// marquee untouched instead of snapping them every 4s —
-			// wizard_net.c's host-picker model. On a change, reset, then put
+			// wizard_net_client.c's host-picker model. On a change, reset, then put
 			// the cursor back — the widget owns it now, but a rescan must not
 			// move it out from under the user.
 			if (count != last_count || (sel_now >= 0 && sel_now != sel)) {
@@ -428,10 +401,7 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 		PWR_update(&dirty, NULL, NULL, NULL);
 
 		if (dirty) {
-			if (count > 0)
-				wiz_render_list("Netplay | Select WiFi Network", labels, count);
-			else
-				wiz_render_empty("Netplay | Select WiFi Network", "No networks found");
+			wiz_render_list("Netplay | Select WiFi Network", labels, count, "No networks found");
 			dirty = false;
 		} else {
 			UI_listViewTickIdle(&wiz_pick_view);
@@ -528,7 +498,7 @@ int wiz_hotspot_join(WizSession* s) {
 
 		if (!scanned || now - last_scan >= WIZ_SCAN_INTERVAL_MS) {
 			if (!scanned)
-				wiz_render_empty("Netplay | Pick Host Code", "Scanning for hosts...");
+				wiz_render_list("Netplay | Pick Host Code", labels, 0, "Scanning for hosts...");
 
 			char sel_ssid[WIFI_DIRECT_SSID_MAX] = {0};
 			int sel = wiz_pick_view.selected;
@@ -557,7 +527,7 @@ int wiz_hotspot_join(WizSession* s) {
 			// Reset only when the count changed since the last scan (the
 			// initial scan — last_count == -1 — always resets) or the
 			// selected host moved: a quiet rescan keeps the view's identity,
-			// cursor, glide and marquee untouched — wizard_net.c's
+			// cursor, glide and marquee untouched — wizard_net_client.c's
 			// host-picker model. On a change, put the cursor back on the
 			// same host, else clamp it to the new count.
 			if (count != last_count || (sel_now >= 0 && sel_now != sel)) {
@@ -590,10 +560,7 @@ int wiz_hotspot_join(WizSession* s) {
 		PWR_update(&dirty, NULL, NULL, NULL);
 
 		if (dirty) {
-			if (count > 0)
-				wiz_render_list("Netplay | Pick Host Code", labels, count);
-			else
-				wiz_render_empty("Netplay | Pick Host Code", "Waiting for a host...");
+			wiz_render_list("Netplay | Pick Host Code", labels, count, "Waiting for a host...");
 			dirty = false;
 		} else {
 			UI_listViewTickIdle(&wiz_pick_view);

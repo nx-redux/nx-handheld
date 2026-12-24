@@ -24,6 +24,8 @@
 #include "audiomon_parse.h"
 #include "audiomon_route.h"
 #include "settings_kv.h"
+#include "file_util.h"
+#include "proc_spawn.h"
 
 #define AUDIO_FILE USERDATA_PATH "/.asoundrc"
 #define UUID_A2DP "0000110b-0000-1000-8000-00805f9b34fb"
@@ -54,7 +56,7 @@ static int game_volume_backoff_s = 0;
 static time_t game_volume_retry_at = 0;
 static int logged_game_volume_error = -1;
 
-// Mirrors what write_audio_file()/clear_audio_file() last routed —
+// Mirrors what write_audio_file()/write_default_audio_file() last routed —
 // publish must reflect actual routing, which is last-event-wins.
 static enum AudiomonRoute current_route = ROUTED_DEFAULT;
 
@@ -102,49 +104,44 @@ static long long now_ms(void) {
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static int spk_pm_fd = -1;
+static int spk_mute_fd = -1;
+
 // 1 = codec output stage powered On, 0 = Off, -1 = read error (treated by the
 // state machine as "no change").
 static int spk_read_pm_on(void) {
-	FILE* f = fopen(SPK_PM_PATH, "r");
-	if (!f)
+	char buf[2048];
+	if (sysfs_pread_cached(&spk_pm_fd, SPK_PM_PATH, buf, sizeof(buf)) <= 0)
 		return -1;
-	int result = -1;
-	char line[256];
-	while (fgets(line, sizeof(line), f)) {
-		char* p = strstr(line, "PM State:");
-		if (p) {
-			result = strstr(p, "On") ? 1 : 0;
-			break;
-		}
-	}
-	fclose(f);
-	return result;
+	char* p = strstr(buf, "PM State:");
+	if (!p)
+		return -1;
+	char* nl = strchr(p, '\n');
+	if (nl)
+		*nl = '\0';
+	return strstr(p, "On") ? 1 : 0;
 }
 
-// The amp gate is a rare-write sysfs node — open/write/close each time.
+// The amp gate is a rare-write sysfs node — keep a persistent O_RDONLY fd for polling.
 // mute=1 forces the amp off, mute=0 enables it.
 static int spk_mute_read(void) {
-	FILE* f = fopen(SPK_MUTE_PATH, "r");
-	if (!f)
+	char buf[32];
+	if (sysfs_pread_cached(&spk_mute_fd, SPK_MUTE_PATH, buf, sizeof(buf)) <= 0)
 		return -1;
 	int v = -1;
-	if (fscanf(f, "%d", &v) != 1)
+	if (sscanf(buf, "%d", &v) != 1)
 		v = -1;
-	fclose(f);
 	return v;
 }
 
 static void spk_mute_write(int mute) {
-	FILE* f = fopen(SPK_MUTE_PATH, "w");
-	if (!f) {
+	if (!sysfs_write_int(SPK_MUTE_PATH, mute ? 1 : 0)) {
 		if (!spk_mute_logged_error) {
 			audiomon_log("Speaker guard: failed to open speaker mute node");
 			spk_mute_logged_error = true;
 		}
 		return;
 	}
-	fprintf(f, "%d", mute ? 1 : 0);
-	fclose(f);
 	spk_mute_logged_error = false;
 }
 
@@ -379,6 +376,42 @@ static int clamp_game_volume(int value) {
 	return value;
 }
 
+static bool prime_game_volume(int rate) {
+	int fds[2];
+	if (pipe(fds) != 0)
+		return false;
+	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	char rate_s[16];
+	snprintf(rate_s, sizeof(rate_s), "%d", rate);
+	char* argv[] = {"aplay", "-q", "-D", "nx_game", "-f", "S16_LE", "-r", rate_s, "-c", "2", NULL};
+	pid_t pid = spawn_quiet_vp(argv, fds[0], false);
+	close(fds[0]);
+	if (pid < 0) {
+		close(fds[1]);
+		return false;
+	}
+	static const unsigned char zeros[4096] = {0};
+	size_t off = 0;
+	// aplay may be gone before the write: a broken pipe must end the write (EPIPE), not this daemon. Ignored only
+	// from here, after the spawn, so aplay keeps the default.
+	void (*old_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);
+	while (off < sizeof(zeros)) {
+		ssize_t n = write(fds[1], zeros + off, sizeof(zeros) - off);
+		if (n <= 0) {
+			if (n < 0 && errno == EINTR)
+				continue;
+			break;
+		}
+		off += (size_t)n;
+	}
+	signal(SIGPIPE, old_sigpipe);
+	close(fds[1]);
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+		;
+	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 // Softvol controls are created lazily by ALSA. Prime only when a route is
 // (re)configured; ordinary volume changes only update the existing control.
 static bool apply_game_volume(const char* card, bool prime) {
@@ -387,11 +420,7 @@ static bool apply_game_volume(const char* card, bool prime) {
 		applied_game_volume = -1;
 		logged_game_volume_error = -1;
 		failed_game_volume = -1; // new route: try right away
-		char prime_command[256];
-		snprintf(prime_command, sizeof(prime_command),
-				 "dd if=/dev/zero bs=4096 count=1 2>/dev/null | aplay -q -D nx_game -f S16_LE -r %d -c 2 2>/dev/null",
-				 active_rate);
-		if (system(prime_command) != 0) {
+		if (!prime_game_volume(active_rate)) {
 			if (logged_game_volume_error != volume) {
 				audiomon_log("Failed to prime Game Volume control");
 				logged_game_volume_error = volume;
@@ -400,13 +429,17 @@ static bool apply_game_volume(const char* card, bool prime) {
 		}
 	}
 
-	char command[256];
-	if (card && card[0])
-		snprintf(command, sizeof(command), "amixer -c %s cset name='Game Volume' %d%% 2>/dev/null", card,
-				 volume * 5);
-	else
-		snprintf(command, sizeof(command), "amixer cset name='Game Volume' %d%% 2>/dev/null", volume * 5);
-	if (system(command) != 0) {
+	char pct_s[16];
+	snprintf(pct_s, sizeof(pct_s), "%d%%", volume * 5);
+	bool ok;
+	if (card && card[0]) {
+		char* argv[] = {"amixer", "-c", (char*)card, "cset", "name=Game Volume", pct_s, NULL};
+		ok = spawn_quiet_vp_wait(argv, false);
+	} else {
+		char* argv[] = {"amixer", "cset", "name=Game Volume", pct_s, NULL};
+		ok = spawn_quiet_vp_wait(argv, false);
+	}
+	if (!ok) {
 		if (logged_game_volume_error != volume) {
 			audiomon_log("Failed to apply Game Volume control");
 			logged_game_volume_error = volume;
@@ -446,45 +479,43 @@ static void apply_game_volume_if_changed(void) {
 	game_volume_retry_at = now + game_volume_backoff_s;
 }
 
-static void write_default_audio_file(void) {
+static bool write_audio_file_atomic(const char* content) {
 	mkdir(USERDATA_PATH, 0755);
-	FILE* f = fopen(AUDIO_FILE, "w");
-	if (!f) {
-		audiomon_log("Failed to write audio config file");
-		return;
+	if (!file_write_atomic(AUDIO_FILE, content, strlen(content))) {
+		audiomon_log("Failed to commit audio config file");
+		return false;
 	}
+	return true;
+}
+
+static void write_default_audio_file(void) {
 	// PlaybackDmix is the firmware's speaker dmix in /etc/asound.conf (48 kHz,
 	// buffer 8192; tg5040: ipc_key 1111, period 2048; tg5050: ipc_key 9394,
 	// period 1024). Reuse it so OSD and NX clients share the existing owner
 	// instead of creating a second hardware mixer.
-	fprintf(f,
-			"pcm.nx_game { type softvol; slave.pcm \"PlaybackDmix\"; control { name \"Game Volume\"; card audiocodec; } }\n"
-			"pcm.nx_music { type plug; slave.pcm \"PlaybackDmix\"; }\n"
-			"pcm.!default { type asym; playback.pcm \"nx_game\"; capture.pcm \"Capture\"; }\n"
-			"ctl.!default { type hw; card audiocodec; }\n");
-	fclose(f);
+	const char* content =
+		"pcm.nx_game { type softvol; slave.pcm \"PlaybackDmix\"; control { name \"Game Volume\"; card audiocodec; } }\n"
+		"pcm.nx_music { type plug; slave.pcm \"PlaybackDmix\"; }\n"
+		"pcm.!default { type asym; playback.pcm \"nx_game\"; capture.pcm \"Capture\"; }\n"
+		"ctl.!default { type hw; card audiocodec; }\n";
+	if (!write_audio_file_atomic(content))
+		return;
 	active_rate = 48000;
 	(void)apply_game_volume("audiocodec", true);
 }
 
 static void write_audio_file(const char* device_identifier, enum DeviceType type) {
-	mkdir(USERDATA_PATH, 0755);
-
-	FILE* f = fopen(AUDIO_FILE, "w");
-	if (!f) {
-		audiomon_log("Failed to write audio config file");
-		return;
-	}
-
+	char content[1024];
 	if (type == DEVICE_BLUETOOTH) {
-		fprintf(f,
-				"defaults.bluealsa.device \"%s\"\n\n"
-				"pcm.nx_bt_base { type plug; slave.pcm { type bluealsa; device \"%s\"; profile \"a2dp\"; delay 0; } }\n"
-				"pcm.nx_music { type plug; slave.pcm \"nx_bt_base\"; }\n"
-				"pcm.!default { type plug; slave.pcm \"nx_bt_base\"; }\n"
-				"ctl.!default { type bluealsa; }\n",
-				device_identifier, device_identifier);
-		fflush(f);
+		snprintf(content, sizeof(content),
+				 "defaults.bluealsa.device \"%s\"\n\n"
+				 "pcm.nx_bt_base { type plug; slave.pcm { type bluealsa; device \"%s\"; profile \"a2dp\"; delay 0; } }\n"
+				 "pcm.nx_music { type plug; slave.pcm \"nx_bt_base\"; }\n"
+				 "pcm.!default { type plug; slave.pcm \"nx_bt_base\"; }\n"
+				 "ctl.!default { type bluealsa; }\n",
+				 device_identifier, device_identifier);
+		if (!write_audio_file_atomic(content))
+			return;
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Updated .asoundrc with Bluetooth device: %s", device_identifier);
 		audiomon_log(log_buf);
@@ -493,53 +524,28 @@ static void write_audio_file(const char* device_identifier, enum DeviceType type
 		 * dmix slave so concurrent music/gameplay streams share one negotiated
 		 * hardware rate instead of racing direct hw opens. BlueALSA is left
 		 * untouched: its one-client limitation cannot be solved with dmix. */
-		fprintf(f,
-				"pcm.nx_usb_dmix {\n"
-				"    type dmix\n"
-				"    ipc_key 0x4e5858\n"
-				"    ipc_perm 0666\n"
-				"    slave { pcm \"hw:%s,0\" rate %d format S16_LE channels 2 period_size 1024 periods 4 }\n"
-				"}\n"
-				"pcm.nx_game { type softvol; slave.pcm \"nx_usb_dmix\"; control { name \"Game Volume\"; card %s; } }\n"
-				"pcm.nx_music { type plug; slave.pcm \"nx_usb_dmix\"; }\n"
-				"pcm.!default { type plug; slave.pcm \"nx_game\"; }\n"
-				"ctl.!default { type hw; card %s; }\n",
-				device_identifier, active_rate, device_identifier, device_identifier);
-		fflush(f);
+		snprintf(content, sizeof(content),
+				 "pcm.nx_usb_dmix {\n"
+				 "    type dmix\n"
+				 "    ipc_key 0x4e5858\n"
+				 "    ipc_perm 0666\n"
+				 "    slave { pcm \"hw:%s,0\" rate %d format S16_LE channels 2 period_size 1024 periods 4 }\n"
+				 "}\n"
+				 "pcm.nx_game { type softvol; slave.pcm \"nx_usb_dmix\"; control { name \"Game Volume\"; card %s; } }\n"
+				 "pcm.nx_music { type plug; slave.pcm \"nx_usb_dmix\"; }\n"
+				 "pcm.!default { type plug; slave.pcm \"nx_game\"; }\n"
+				 "ctl.!default { type hw; card %s; }\n",
+				 device_identifier, active_rate, device_identifier, device_identifier);
+		if (!write_audio_file_atomic(content))
+			return;
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Updated .asoundrc with USB audio device: %s", device_identifier);
 		audiomon_log(log_buf);
-	}
-
-	fclose(f);
-
-	if (type == DEVICE_USB_AUDIO)
 		(void)apply_game_volume(device_identifier, true);
-
-	// Ensure it's flushed to disk
-	int fd = open(AUDIO_FILE, O_WRONLY);
-	if (fd >= 0) {
-		fsync(fd);
-		close(fd);
-	}
-}
-
-static void clear_audio_file(void) {
-	if (unlink(AUDIO_FILE) == 0) {
-		audiomon_log("Removed audio config");
-		// Sync directory to ensure deletion is persisted
-		int dfd = open(USERDATA_PATH, O_DIRECTORY);
-		if (dfd >= 0) {
-			fsync(dfd);
-			close(dfd);
-		}
-	} else if (errno != ENOENT) {
-		audiomon_log("Failed to remove audio config file");
 	}
 }
 
 static void route_to_speaker(void) {
-	clear_audio_file();
 	write_default_audio_file();
 	current_route = ROUTED_DEFAULT;
 	publish_sink_state();
@@ -552,10 +558,25 @@ static void route_to_bluetooth(void) {
 	publish_sink_state();
 	SetAudioSink(AUDIO_SINK_BLUETOOTH);
 
-	// Set BT A2DP mixer to max for software volume control
-	system("amixer scontrols 2>/dev/null | grep -i 'A2DP' | "
-		   "sed \"s/.*'\\([^']*\\)'.*/\\1/\" | "
-		   "while read ctrl; do amixer sset \"$ctrl\" 127 2>/dev/null; done");
+	// Set BT A2DP mixer to max for software volume control (parse control names
+	// in C rather than passing remote BT names through a shell).
+	char scontrols[4096];
+	char* list_argv[] = {"amixer", "scontrols", NULL};
+	if (proc_run_deadline(list_argv, scontrols, sizeof(scontrols), 5) == 0) {
+		char* save = NULL;
+		for (char* line = strtok_r(scontrols, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+			char* q1 = strchr(line, '\'');
+			char* q2 = q1 ? strchr(q1 + 1, '\'') : NULL;
+			if (!q1 || !q2)
+				continue;
+			*q2 = '\0';
+			char* ctrl = q1 + 1;
+			if (!strcasestr(ctrl, "A2DP"))
+				continue;
+			char* set_argv[] = {"amixer", "sset", ctrl, "127", NULL};
+			(void)spawn_quiet_vp_wait(set_argv, false);
+		}
+	}
 	audiomon_log("Set BT A2DP mixer volume to max");
 
 	// Apply user's saved volume immediately
@@ -575,15 +596,11 @@ static void route_to_usb(void) {
 
 	// Set USB DAC mixer controls to 100%
 	const char* card = current_usb_card;
-	char cmd[512];
-	snprintf(cmd, sizeof(cmd),
-			 "amixer -c %s sset PCM 100%% 2>/dev/null; "
-			 "amixer -c %s sset Master 100%% 2>/dev/null; "
-			 "amixer -c %s sset Speaker 100%% 2>/dev/null; "
-			 "amixer -c %s sset Headphone 100%% 2>/dev/null; "
-			 "amixer -c %s sset Headset 100%% 2>/dev/null",
-			 card, card, card, card, card);
-	system(cmd);
+	static const char* const usb_ctls[] = {"PCM", "Master", "Speaker", "Headphone", "Headset"};
+	for (size_t i = 0; i < sizeof(usb_ctls) / sizeof(usb_ctls[0]); i++) {
+		char* argv[] = {"amixer", "-c", (char*)card, "sset", (char*)usb_ctls[i], "100%", NULL};
+		(void)spawn_quiet_vp_wait(argv, false);
+	}
 	audiomon_log("Set USB DAC mixer volume to 100%");
 
 	// Apply user's saved volume to the new DAC immediately
@@ -665,7 +682,12 @@ static bool has_uuid(DBusConnection* conn, const char* path, const char* uuid) {
 		return false;
 
 	DBusMessageIter iter;
-	dbus_message_iter_init(reply, &iter);
+	if (dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_ERROR ||
+		!dbus_message_iter_init(reply, &iter) ||
+		dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_VARIANT) {
+		dbus_message_unref(reply);
+		return false;
+	}
 	DBusMessageIter variant;
 	dbus_message_iter_recurse(&iter, &variant);
 
@@ -901,7 +923,11 @@ static void process_dbus_events(DBusConnection* conn) {
 		}
 
 		DBusMessageIter args;
-		dbus_message_iter_init(msg, &args);
+		if (!dbus_message_iter_init(msg, &args) ||
+			dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_STRING) {
+			dbus_message_unref(msg);
+			continue;
+		}
 
 		const char* iface = NULL;
 		dbus_message_iter_get_basic(&args, &iface);
@@ -910,8 +936,8 @@ static void process_dbus_events(DBusConnection* conn) {
 			continue;
 		}
 
-		dbus_message_iter_next(&args);
-		if (dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_ARRAY) {
+		if (!dbus_message_iter_next(&args) ||
+			dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_ARRAY) {
 			dbus_message_unref(msg);
 			continue;
 		}
@@ -923,14 +949,26 @@ static void process_dbus_events(DBusConnection* conn) {
 			DBusMessageIter dict;
 			dbus_message_iter_recurse(&changed, &dict);
 
-			const char* key;
+			if (dbus_message_iter_get_arg_type(&dict) != DBUS_TYPE_STRING) {
+				dbus_message_iter_next(&changed);
+				continue;
+			}
+			const char* key = NULL;
 			dbus_message_iter_get_basic(&dict, &key);
 
-			if (strcmp(key, "Connected") == 0) {
-				dbus_message_iter_next(&dict);
+			if (key && strcmp(key, "Connected") == 0) {
+				if (!dbus_message_iter_next(&dict) ||
+					dbus_message_iter_get_arg_type(&dict) != DBUS_TYPE_VARIANT) {
+					dbus_message_iter_next(&changed);
+					continue;
+				}
 				DBusMessageIter variant;
 				dbus_message_iter_recurse(&dict, &variant);
-				dbus_bool_t connected;
+				if (dbus_message_iter_get_arg_type(&variant) != DBUS_TYPE_BOOLEAN) {
+					dbus_message_iter_next(&changed);
+					continue;
+				}
+				dbus_bool_t connected = FALSE;
 				dbus_message_iter_get_basic(&variant, &connected);
 
 				if (connected) {

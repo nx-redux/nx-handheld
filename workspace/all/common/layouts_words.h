@@ -1,7 +1,7 @@
 #ifndef LAYOUTS_WORDS_H
 #define LAYOUTS_WORDS_H
 
-// The Layouts rows' values and their words, in the order shown: Settings > Layouts (settings.c) and the in-menu Layout
+// The Layouts rows' values and their words, in the order shown: Settings > Layouts (settings_layouts.c) and the in-menu Layout
 // panel (nextui/layoutpanel_model.c) offer the same choices. Static tables for those two files to include; the values
 // are not const because SettingItem.values takes int*.
 

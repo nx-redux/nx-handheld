@@ -22,6 +22,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <sys/socket.h>
@@ -259,7 +260,15 @@ int Netplay_startHost(const char* hotspot_ip, const char* peer_ip) {
 
 	// Start listen thread
 	np.running = true;
-	pthread_create(&np.listen_thread, NULL, listen_thread_func, NULL);
+	if (pthread_create(&np.listen_thread, NULL, listen_thread_func, NULL) != 0) {
+		np.running = false;
+		np.listen_thread = 0;
+		close(np.listen_fd);
+		np.listen_fd = -1;
+		if (hotspot_ip)
+			np.using_hotspot = false;
+		return -1;
+	}
 
 	np.mode = NETPLAY_HOST;
 	np.state = NETPLAY_STATE_WAITING;
@@ -320,6 +329,7 @@ static void* listen_thread_func(void* arg) {
 
 				int fd = accept(np.listen_fd, (struct sockaddr*)&client_addr, &len);
 				if (fd >= 0) {
+					fcntl(fd, F_SETFD, FD_CLOEXEC);
 					// only the device the wizard paired with may join; anyone else is dropped and we keep listening
 					char client_ip[16] = {0};
 					inet_ntop(AF_INET, &client_addr.sin_addr, client_ip, sizeof(client_ip));
@@ -376,6 +386,7 @@ int Netplay_connectToHost(const char* ip, uint16_t port) {
 	if (np.tcp_fd < 0) {
 		return -1;
 	}
+	fcntl(np.tcp_fd, F_SETFD, FD_CLOEXEC);
 
 	struct sockaddr_in addr = {0};
 	addr.sin_family = AF_INET;

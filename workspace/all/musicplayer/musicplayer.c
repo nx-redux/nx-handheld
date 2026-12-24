@@ -16,7 +16,7 @@ extern int psa_crypto_init(void);
 #include "album_art.h"
 
 // UI modules
-#include "ui_icons.h"
+#include "mp_icons.h"
 #include "ui_podcast.h"
 #include "../common/ui/ui_splash.h"
 #include "../common/ui/ui_buttonhintbar.h"

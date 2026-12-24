@@ -19,7 +19,7 @@
 #define PH_ART_DIM_ALPHA 77 // black at 30% over the abstract plate
 #define PH_SPINE_ALPHA 26	// white at 10%
 #define PH_SPINE_SHARE 0.06f
-#define SHADOW_OFF_DP 4.0f // the box-art shadow (homeart.c bakes the same for real box art)
+#define SHADOW_OFF_DP 4.0f // the box-art shadow (homeart_build.c bakes the same for real box art)
 #define SHADOW_BLUR_DP 8.0f
 #define SHADOW_ALPHA 128 // black at 50%
 

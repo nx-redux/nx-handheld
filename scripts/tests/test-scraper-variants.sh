@@ -49,6 +49,7 @@ for src in \
 	workspace/all/scraper/scraper_scan.c \
 	workspace/all/nextui/area_scale.c \
 	workspace/all/common/png_palette.c \
+	workspace/all/common/png_write.c \
 	workspace/all/common/image_probe.c \
 	workspace/all/common/utils.c; do
 	"$CC" "${CFLAGS[@]}" -w -c -o "$TMP/$(basename "${src%.c}").o" "$src"

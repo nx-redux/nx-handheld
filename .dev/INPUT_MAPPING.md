@@ -200,7 +200,7 @@ at once — the Settings app's own hint bar included (`PAD_reloadHintLabels`).
 
 | Layer | Where the swap happens |
 |---|---|
-| Launcher, Settings, every NX pak, minarch (menus, core input, remap capture) | `workspace/all/common/api.c` `PAD_applyLayout()` after raw→logical translation; hint glyphs via `PAD_buttonLabel()` in `GFX_blitButton`/`GFX_getButtonWidth` (`workspace/all/common/button_layout.h`) |
+| Launcher, Settings, every NX pak, minarch (menus, core input, remap capture) | `workspace/all/common/pad.c` `PAD_applyLayout()` after raw→logical translation; hint glyphs via `PAD_buttonLabel()` in `GFX_blitButton`/`GFX_getButtonWidth` (`workspace/all/common/button_layout.h`) |
 | DraStic (NDS.pak) | hooked libSDL2 reads `NX_BUTTON_LAYOUT` (exported by `launch.sh` via `$SYSTEM_PATH/bin/nx_button_layout.sh`) and, in the event thread, swaps the A/B and X/Y evdev codes in the keypad `input[]` table before the per-event compares, so the keyboard path (`code[]`, DraStic's menu / `controls_a`) follows. The hooked libSDL2 also swaps button indices `0↔1` and `2↔3` in its Linux joystick driver (`src/joystick/linux/SDL_sysjoystick.c`) under Xbox, because on tg5050 DraStic's only input path is SDL's native joystick (`controls_b`) — the hook's event thread does not read the pad there — so this is what makes the game (and its menu on tg5050) follow |
 | mupen64plus-next (N64.pak) | minarch libretro core: handled by minarch like the other cores |
 | flycast (DC.pak) | minarch libretro core: handled by minarch like the other cores. flycast's RetroPad mapping is positional (RetroPad B / bottom = DC A, A / right = B, Y / left = X, X / top = Y; Select = Coin on arcade), so the pak ships no binds |

@@ -11,7 +11,7 @@
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "ui_emptystate.h"
-#include "../ui_list_layout.h"
+#include "ui_list_layout.h"
 
 #define LISTVIEW_ICON_SIZE 24 // logical px, SCALE1'd at draw
 #define LISTVIEW_ICON_SPACING 6
@@ -169,6 +169,31 @@ void UI_listViewTickIdle(ListView* v) {
 		ScrollText_animateOnly(&v->marquee);
 }
 
+// The widest a row's pill may be: the list's, less the room its annotation takes on the right margin, so a long label
+// ends before it. A very long annotation still leaves the label a third of the list.
+static int lv_row_max_width(SDL_Surface* screen, const ListViewRow* row, int max_width) {
+	if (!row->annotation || !row->annotation[0])
+		return max_width;
+	int ann_w = 0;
+	GFX_measureText(font.tiny, row->annotation, &ann_w, NULL);
+	int limit = screen->w - UI_listTextX() - ann_w - SCALE1(BUTTON_PADDING) - UI_listPillX();
+	if (limit < max_width / 3)
+		limit = max_width / 3;
+	return limit < max_width ? limit : max_width;
+}
+
+// A header's or an annotation's text from the text cache (*owned false: the cache's, not to free), else rendered
+// (*owned true): a list redrawn every frame of a glide rasterizes none of them again.
+static SDL_Surface* lv_text(TTF_Font* f, const char* text, SDL_Color c, bool* owned) {
+	SDL_Surface* s = GFX_getCachedText(f, text, c);
+	*owned = false;
+	if (!s) {
+		s = GFX_renderText(f, text, c);
+		*owned = true;
+	}
+	return s;
+}
+
 void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 	// 1. Guards. Defensive twin of UI_listViewReset: clears the marquee and
 	// lets the id change snap the glide, but preserves selected/scroll -
@@ -224,9 +249,9 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 					UI_renderEmptyStateButtons(screen, v->empty_title, v->empty_subtitle,
 											   (char*[]){"B", (char*)b_label, NULL});
 			}
-		}
-		if (v->hint_pairs)
+		} else if (v->hint_pairs) {
 			UI_renderButtonHintBar(screen, v->hint_pairs);
+		}
 		return;
 	}
 
@@ -285,7 +310,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 			sel_prefix += btw + SCALE1(PADDING);
 		}
 		sel_pill_w = UI_calcListPillWidth(row_font(v), sel_row.label, sel_trunc,
-										  layout.max_width, sel_prefix);
+										  lv_row_max_width(screen, &sel_row, layout.max_width), sel_prefix);
 	}
 
 	// Adjacent-step-across-header pre-target: an
@@ -319,13 +344,14 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 		if (row.is_header) {
 			int label_y = y + ListNav_headerTopGap(i, layout.item_h);
 			int h = layout.item_h / 2;
-			SDL_Surface* surf =
-				GFX_renderText(font.small, row.label, COLOR_GRAY);
+			bool owned;
+			SDL_Surface* surf = lv_text(font.small, row.label, COLOR_GRAY, &owned);
 			if (surf) {
 				int x = UI_listTextX();
 				SDL_BlitSurface(surf, NULL, screen,
 								&(SDL_Rect){x, label_y + (h - surf->h) / 2, 0, 0});
-				SDL_FreeSurface(surf);
+				if (owned)
+					SDL_FreeSurface(surf);
 			}
 			continue;
 		}
@@ -340,7 +366,9 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 			prefix += b_tw + SCALE1(PADDING);
 		}
 
-		ListItemPos pos = UI_renderListItemPill(screen, &layout, row_font(v),
+		ListLayout row_layout = layout;
+		row_layout.max_width = lv_row_max_width(screen, &row, layout.max_width);
+		ListItemPos pos = UI_renderListItemPill(screen, &row_layout, row_font(v),
 												row.label, truncated, y,
 												false, prefix);
 
@@ -354,14 +382,6 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 
 		int text_x = pos.text_x + icon_offset;
 		int text_w = pos.pill_width - SCALE1(BUTTON_PADDING * 2) - prefix;
-		// Keep the selected row's marquee band clear of the annotation.
-		if (row.annotation && row.annotation[0] && row_sel) {
-			int ann_w = 0;
-			GFX_measureText(font.tiny, row.annotation, &ann_w, NULL);
-			int ann_x = screen->w - UI_listTextX() - ann_w; // on the side margin
-			if (text_x + text_w > ann_x - SCALE1(BUTTON_PADDING))
-				text_w = ann_x - SCALE1(BUTTON_PADDING) - text_x;
-		}
 		// Marquee only on the settled selected row; one state per widget.
 		// Static rows draw the ellipsis-truncated label.
 		if (row_sel && !gf.animating) {
@@ -371,7 +391,7 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 			// Dimmed-suffix row (e.g. a search result's "(TAG)", or a duplicate
 			// game-list row): name in the list colour, the disambiguating suffix
 			// (e.g. " (TAG)") dimmed in COLOR_DARK_TEXT, exactly as the game
-			// list draws it (gamelist.c). The marquee branch above stays single
+			// list draws it (gamelist_list_render.c). The marquee branch above stays single
 			// colour: the scroll texture is one surface.
 			char name_part[256];
 			int nlen = row.dim_from < 255 ? row.dim_from : 255;
@@ -386,20 +406,21 @@ void UI_listViewRender(ListView* v, SDL_Surface* screen) {
 
 		if (row.annotation && row.annotation[0]) {
 			SDL_Color ann_color = row_sel ? COLOR_GRAY : COLOR_DARK_TEXT;
-			SDL_Surface* ann =
-				GFX_renderText(font.tiny, row.annotation, ann_color);
+			bool owned;
+			SDL_Surface* ann = lv_text(font.tiny, row.annotation, ann_color, &owned);
 			if (ann) {
 				SDL_BlitSurface(
 					ann, NULL, screen,
 					&(SDL_Rect){screen->w - UI_listTextX() - ann->w,
 								y + (layout.item_h - ann->h) / 2, 0, 0});
-				SDL_FreeSurface(ann);
+				if (owned)
+					SDL_FreeSurface(ann);
 			}
 		}
 
 		if (row.badge && row.badge[0]) {
 			// in the pill, right-aligned
-			SDL_Color badge_color = row_sel ? COLOR_BLACK : COLOR_GRAY;
+			SDL_Color badge_color = row_sel ? UI_getListTextColor(true) : COLOR_GRAY;
 			int badge_x = UI_listPillX() + pos.pill_width - SCALE1(PADDING * 2) - b_tw;
 			GFX_blitText(font.tiny, (char*)row.badge, 0, badge_color, screen,
 						 &(SDL_Rect){badge_x, pos.text_y + SCALE1(2), b_tw, b_th});

@@ -30,7 +30,7 @@ TARGET = musicplayer
 SERVICE_TARGET = musicplayerd
 CTL_TARGET = musicplayerctl
 include ../common/ui/ui.mk
-INCDIR = -I. -I./audio -I../common/ -I../../$(PLATFORM)/platform/ -I../minarch/libretro-common/include -I../settings/
+INCDIR = -I. -I./audio -I../common/ -I../../$(PLATFORM)/platform/ -I../minarch/libretro-common/include
 INCDIR += $(UI_INCDIR)
 INCDIR += -I../include -I../include/mbedtls_lib -I./include/yxml
 INCDIR += -I./include/libogg -I./include/libopus/include -I./include/opusfile/include
@@ -53,9 +53,8 @@ include sources.mk
 
 CC = $(CROSS_COMPILE)gcc
 
-# Reset CFLAGS to avoid issues with platform Makefile.env
+# Daemon / service flags (also read by scripts/tests/test-music-service-e2e.sh via `make --eval`)
 MY_CFLAGS = -O2 -fomit-frame-pointer
-# mbedTLS config
 MY_CFLAGS += -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>'
 MY_CFLAGS += -DOPUS_BUILD -DHAVE_LRINTF -DOP_DISABLE_HTTP -DOP_DISABLE_FLOAT_API
 MY_CFLAGS += $(INCDIR) -DPLATFORM=\"$(PLATFORM)\" -DPLATFORM_$(shell echo $(PLATFORM) | tr a-z A-Z) -ffunction-sections -fdata-sections -std=gnu99
@@ -67,6 +66,7 @@ MY_LDFLAGS = -L$(PREFIX)/lib -L$(PREFIX_LOCAL)/lib -L./include/fdk_aac/lib
 MY_LDFLAGS += -L$(PREFIX)/lib/$(CROSS_TRIPLE)
 MY_LDFLAGS += -L../../$(PLATFORM)/libmsettings
 MY_LDFLAGS += -L../minarch/build/$(PLATFORM)
+MY_LDFLAGS += -Wl,--as-needed -Wl,--gc-sections
 MY_LDFLAGS += $(shell pkg-config --libs sdl2 glesv2 2>/dev/null || echo "-lSDL2 -lGLESv2")
 MY_LDFLAGS += -lSDL2_image -lSDL2_ttf
 MY_LDFLAGS += -lmsettings -lsamplerate -lzip -lm -lpthread -ldl -lz
@@ -77,19 +77,33 @@ ifeq ($(PLATFORM), tg5050)
 MY_LDFLAGS += -ltinyalsa
 endif
 
+# UI frontend flags: playback lives in musicplayerd, so musicplayer.elf drops
+# opus, fdk-aac, samplerate, alsa, zip, and the ~2 MB streaming ring buffers.
+UI_APP_CFLAGS = $(MY_CFLAGS) -DMUSIC_UI_BUILD
+UI_APP_LDFLAGS = -L$(PREFIX)/lib -L$(PREFIX_LOCAL)/lib -L$(PREFIX)/lib/$(CROSS_TRIPLE)
+UI_APP_LDFLAGS += -L../../$(PLATFORM)/libmsettings
+UI_APP_LDFLAGS += -Wl,--as-needed -Wl,--gc-sections
+UI_APP_LDFLAGS += $(shell pkg-config --libs sdl2 glesv2 2>/dev/null || echo "-lSDL2 -lGLESv2")
+UI_APP_LDFLAGS += -lSDL2_image -lSDL2_ttf
+UI_APP_LDFLAGS += -lmsettings -lm -lpthread -ldl -lz
+
 PRODUCT = build/$(PLATFORM)/$(TARGET).elf
 SERVICE_PRODUCT = build/$(PLATFORM)/$(SERVICE_TARGET).elf
 CTL_PRODUCT = build/$(PLATFORM)/$(CTL_TARGET).elf
-OPUS_OBJ_DIR = opus_obj
+OPUS_OBJ_DIR = build/$(PLATFORM)/opus_obj
+OPUS_OBJS = $(patsubst %.c,$(OPUS_OBJ_DIR)/%.o,$(OPUS_ALL_SRC))
 
-all:
-	@mkdir -p build/$(PLATFORM) $(OPUS_OBJ_DIR)
-	$(CC) -c $(OPUS_ALL_SRC) $(OPUS_CFLAGS) $(OPUS_INCDIR)
-	@mv *.o $(OPUS_OBJ_DIR)/
-	$(CC) $(SOURCE) $(OPUS_OBJ_DIR)/*.o -o $(PRODUCT) $(MY_CFLAGS) $(MY_LDFLAGS) -Wl,--gc-sections
-	$(CC) $(DAEMON_SOURCE) $(OPUS_OBJ_DIR)/*.o -o $(SERVICE_PRODUCT) $(MY_CFLAGS) $(MY_LDFLAGS)
-	$(CC) musicplayerctl.c music_service_client.c -o $(CTL_PRODUCT) $(MY_CFLAGS)
-	@rm -rf $(OPUS_OBJ_DIR)
+.PHONY: all clean
+
+all: $(OPUS_OBJS)
+	@mkdir -p build/$(PLATFORM)
+	$(CC) $(SOURCE) -o $(PRODUCT) $(UI_APP_CFLAGS) $(UI_APP_LDFLAGS)
+	$(CC) $(DAEMON_SOURCE) $(OPUS_OBJS) -o $(SERVICE_PRODUCT) $(MY_CFLAGS) $(MY_LDFLAGS)
+	$(CC) musicplayerctl.c ../common/music_service_client.c ../common/ipc_unix.c -o $(CTL_PRODUCT) $(MY_CFLAGS) -Wl,--as-needed -Wl,--gc-sections
+
+$(OPUS_OBJ_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $< -o $@ $(OPUS_CFLAGS) $(OPUS_INCDIR)
 
 # Host unit tests live in tests/run_tests.sh (run on this machine, no toolchain).
 # The two device tests (tests/test_music_service.c, tests/test_music_client.c) are
@@ -97,7 +111,4 @@ all:
 # which reads CC/MY_CFLAGS/MY_LDFLAGS from this Makefile with `make --eval`.
 
 clean:
-	rm -f build/tg5040/$(TARGET).elf build/tg5050/$(TARGET).elf \
-		build/tg5040/$(SERVICE_TARGET).elf build/tg5050/$(SERVICE_TARGET).elf \
-		build/tg5040/$(CTL_TARGET).elf build/tg5050/$(CTL_TARGET).elf
-	rm -rf $(OPUS_OBJ_DIR)
+	rm -rf build/$(PLATFORM) opus_obj

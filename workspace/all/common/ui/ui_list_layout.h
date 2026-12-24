@@ -1,0 +1,128 @@
+// List block geometry: header-only, SDL-free, host-tested by
+// tests/test_list_layout.c.
+//
+// A list is a block of whole rows with a margin strip of equal height directly above the first row and below the
+// last one (half a row on pill and rich lists; a list that scrolls shows scroll fades over its first and last rows,
+// UI_renderScrollFades). The block (strips included) is centred between avail_top (under the page title's letters:
+// UI_pageTitleBandTop) and avail_bottom (the hint bar's icons' top), not between the boxes, which would read
+// bottom-heavy.
+#ifndef UI_LIST_LAYOUT_H
+#define UI_LIST_LAYOUT_H
+
+typedef struct {
+	int top;   // y of the first row
+	int rows;  // whole rows in the block (>= 0)
+	int strip; // height of each margin strip
+} UIListBlock;
+
+// The block for rows of row_h with half-row strips, centred in [avail_top, avail_bottom). rows_wanted > 0
+// caps the row count (a page that reserves space for something else); <= 0 means as many as fit.
+static inline UIListBlock UI_listBlock(int avail_top, int avail_bottom, int row_h, int rows_wanted) {
+	UIListBlock b = {avail_top, 0, row_h > 0 ? row_h / 2 : 0};
+	int avail = avail_bottom - avail_top;
+	if (row_h <= 0 || avail <= 0)
+		return b;
+	int rows = (avail - 2 * b.strip) / row_h;
+	if (rows < 0)
+		rows = 0;
+	if (rows_wanted > 0 && rows > rows_wanted)
+		rows = rows_wanted;
+	int block_h = rows * row_h + 2 * b.strip;
+	int block_top = avail_top + (avail - block_h) / 2;
+	b.rows = rows;
+	b.top = block_top + b.strip;
+	return b;
+}
+
+// Rich lists (the pitch is rounded to whole rows): the row height nearest to row_h at which a whole number
+// of rows plus the two half-row strips (one row) fill avail_h exactly; at least one row. Rows drawn with fixed
+// assets (the pill) keep their nominal height instead.
+static inline int UI_listFitRowHeight(int avail_h, int row_h) {
+	if (avail_h <= 0 || row_h <= 0)
+		return row_h;
+	int pitches = (avail_h + row_h / 2) / row_h; // rows + 1 (the strips)
+	if (pitches < 2)
+		pitches = 2;
+	return avail_h / pitches;
+}
+
+// Options pages (the Settings rows, ui_settings_rows.c): rows at 0.75 x the pill list pitch.
+static inline int UI_optionsRowHeight(int list_pitch) {
+	return list_pitch * 3 / 4;
+}
+
+// The gap between a titled options page's title and its first row: unit (SCALE1(6)) plus 2 dp of air above and below
+// it.
+static inline int UI_optionsTitleGap(int unit, int air) {
+	return unit + 2 * air;
+}
+
+// The scroll (first row shown) for a list of `count` rows, per_page a page, that keeps `selected` in view and, from 3
+// rows a page, one row clear of an edge with rows beyond it, where a scroll fade shows (selected - scroll >= 1 while
+// scroll > 0; scroll + per_page - 1 - selected >= 1 while rows lie below). At the list's ends the fade on that side
+// is gone, so the first or last row may sit on the edge. Clamped to [0, max(0, count - per_page)].
+static inline int UI_scrollKeepClear(int selected, int scroll, int per_page, int count) {
+	if (per_page < 1)
+		per_page = 1;
+	int max = count - per_page;
+	if (max < 0)
+		max = 0;
+	int margin = per_page >= 3 ? 1 : 0;
+	int lo = selected - margin; // the first row that must show
+	int hi = selected + margin; // the last
+	if (lo < 0)
+		lo = 0;
+	if (hi > count - 1)
+		hi = count - 1;
+	if (scroll > lo)
+		scroll = lo;
+	if (scroll < hi - per_page + 1)
+		scroll = hi - per_page + 1;
+	if (scroll > max)
+		scroll = max;
+	if (scroll < 0)
+		scroll = 0;
+	return scroll;
+}
+
+// Rich rows (thumbnail rows): the title is the secondary role (0.8 x the list label) capped at
+// row / 2.16 so both lines fit, the second line is 0.8 x the title (the caption role, 0.64 x the label when
+// uncapped). Each line's box is 1.2 x its size; the two boxes are stacked and centred in the row. Offsets are
+// relative to the row's top; glyphs are centred in their box by the caller.
+typedef struct {
+	int title_px, second_px;   // font sizes, px
+	int title_box, second_box; // line box heights, px
+	int title_top, second_top; // line box tops, relative to the row top
+} UIRichRowText;
+
+static inline UIRichRowText UI_richRowText(int row_h, int label_px) {
+	UIRichRowText t;
+	t.title_px = (int)(label_px * 0.8f + 0.5f);
+	int cap = (int)(row_h / 2.16f);
+	if (t.title_px > cap)
+		t.title_px = cap;
+	if (t.title_px < 1)
+		t.title_px = 1;
+	t.second_px = (int)(t.title_px * 0.8f + 0.5f);
+	if (t.second_px < 1)
+		t.second_px = 1;
+	t.title_box = (int)(t.title_px * 1.2f + 0.5f);
+	t.second_box = (int)(t.second_px * 1.2f + 0.5f);
+	t.title_top = (row_h - t.title_box - t.second_box) / 2;
+	t.second_top = t.title_top + t.title_box;
+	return t;
+}
+
+// Achievement detail page: the text keeps its size and the badge takes the height left (avail_h minus
+// the text column's text_h), clamped to [min_px, max_px] (40..96 dp). At min_px the page may not fit, and
+// scrolls.
+static inline int UI_detailBadgeSize(int avail_h, int text_h, int min_px, int max_px) {
+	int s = avail_h - text_h;
+	if (s > max_px)
+		s = max_px;
+	if (s < min_px)
+		s = min_px;
+	return s;
+}
+
+#endif // UI_LIST_LAYOUT_H

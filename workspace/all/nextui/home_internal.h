@@ -1,7 +1,8 @@
 #ifndef HOME_INTERNAL_H
 #define HOME_INTERNAL_H
 
-// Home's state and helpers its parts share: home.c owns the state, home_draw.c the pixel and text helpers (declared in
+// Home's state and helpers its parts share: home_data.c owns the state and builds it, home.c draws the page and
+// answers for the focused item, home_input.c takes the input, home_draw.c the pixel and text helpers (declared in
 // home_draw.h, which other modules share), home_cards.c the card composers and their cache, home_gridview.c the Grid's
 // draw (Home's page and a list's), home_carousel.c the Carousel's draw, its animation and
 // build state and its cached surfaces, home_minimal.c the Minimal's and the reason tags, home_hints.c the bottom row.
@@ -67,7 +68,7 @@ typedef enum { CARD_CONTINUE, // the Grid's Continue, Pick a game, pins, shelf g
 // A Carousel card's look in greyscale as a whole: a cut-out row's side item greying with the boxes (or'd into a look).
 #define CARD_LOOK_GREY 0x10000
 
-// The reason tags' cache (list_tags in home.c, filled by home_minimal.c's tagSurface)
+// The reason tags' cache (list_tags in home_data.c, filled by home_minimal.c's tagSurface)
 #define LIST_TAGS 24 // twice the rows a frame draws (about 12 on the Brick at most, the window's edges included)
 typedef struct {
 	char text[32];
@@ -79,6 +80,30 @@ typedef struct {
 } ListTag;
 
 // home.c
+extern bool pic_shown;
+extern bool focus_can_resume;
+extern bool min_sprites;
+float homeScale(void);
+float homeSp(float sp);
+int homeDp(float dp);
+int px(float bpx);
+bool carousel(void);
+HomeTile carTile(int i);
+bool gridMode(void);
+float currentPos(void);
+bool bottomRow(void);
+const HomeTile* focusedTile(void);
+Entry* tileEntry(const HomeTile* t);
+Entry* carEntry(int i);
+bool plainDir(const HomeTile* t);
+bool opensTracker(const HomeTile* t);
+void readyFocus(void);
+MenuTabId pickGameTab(void);
+bool xResumes(const HomeTile* t);
+bool listMode(void);
+bool minimalMode(void);
+
+// home_data.c
 extern unsigned card_epoch;
 extern Entry* cont;
 extern char cont_preview[MAX_PATH];
@@ -104,10 +129,8 @@ extern bool car_snap;
 extern Tween focus_tw;
 extern char mosaic[4][MAX_PATH];
 extern int nmosaic;
-extern bool pic_shown;
 extern CarSlide home_slide;
 extern HomeMinGlide min_glide;
-extern bool focus_can_resume;
 extern ListTag list_tags[LIST_TAGS];
 extern unsigned list_tags_tick;
 extern int min_sel;
@@ -116,30 +139,23 @@ extern MinNames min_names;
 extern MinMetrics min_m;
 extern bool min_have_m;
 extern MinOpen min_open;
-extern bool min_sprites;
 extern bool stamp_waiting;
-float homeScale(void);
-float homeSp(float sp);
-int homeDp(float dp);
-int px(float bpx);
-bool carousel(void);
-HomeTile carTile(int i);
-bool gridMode(void);
-float currentPos(void);
-bool bottomRow(void);
-const HomeTile* focusedTile(void);
-Entry* tileEntry(const HomeTile* t);
-Entry* carEntry(int i);
-bool plainDir(const HomeTile* t);
+extern bool stats_due; // Home came into view, or the day changed: the stats are asked for again (ensureBuilt)
+extern bool game_plain_dir[HOME_MAX_PINS];
+extern int grid_sel;
+extern int grid_prev;
+extern bool grid_prev_bar;
+extern GridMotion grid_motion;
+extern int built_style;
+extern Directory hl_dir;
+extern Array* hl_entries;
 Entry* gameTracker(void);
-bool opensTracker(const HomeTile* t);
-void readyFocus(void);
-MenuTabId pickGameTab(void);
-bool xResumes(const HomeTile* t);
 bool currentStats(HomeStats* st);
 bool minFonts(void);
 bool infoFor(const char* path, GameInfo* out);
 bool infoAhead(const char* path, GameInfo* out);
+bool mostGone(void);
+void ensureBuilt(void);
 
 // home_cards.c
 int cardRadius(CardKind kind);

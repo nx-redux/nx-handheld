@@ -16,12 +16,15 @@
 #include <linux/input.h>
 #include <signal.h>
 #include <errno.h>
+#include <time.h>
 #include <sys/time.h>
 #include <sys/epoll.h>
 #include <sys/inotify.h>
 #include <sys/wait.h>
 
 #include <msettings.h>
+#include "proc_spawn.h"
+#include "proc_util.h"
 
 #define KEY_POWER 116
 #define POWEROFF_HOLD_MS 1000
@@ -41,16 +44,53 @@ static void on_term(int sig) {
 	quit = 1;
 }
 
-static uint32_t now_ms(void) {
-	struct timeval tod;
-	gettimeofday(&tod, NULL);
-	return tod.tv_sec * 1000 + tod.tv_usec / 1000;
+static uint64_t now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+static uint64_t boottime_ms(void) {
+	struct timespec ts;
+	if (clock_gettime(CLOCK_BOOTTIME, &ts) != 0)
+		return now_ms();
+	return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+static void keep_power_key_only(int fd) {
+#ifdef EVIOCSMASK
+	unsigned long types[1] = {1UL << EV_KEY};
+	unsigned long keys[(KEY_MAX / (8 * sizeof(unsigned long))) + 1];
+	memset(keys, 0, sizeof(keys));
+	keys[KEY_POWER / (8 * sizeof(unsigned long))] |= 1UL << (KEY_POWER % (8 * sizeof(unsigned long)));
+	struct input_mask by_type = {.type = EV_SYN, .codes_size = sizeof(types), .codes_ptr = (uintptr_t)types};
+	struct input_mask by_key = {.type = EV_KEY, .codes_size = sizeof(keys), .codes_ptr = (uintptr_t)keys};
+	ioctl(fd, EVIOCSMASK, &by_key);
+	ioctl(fd, EVIOCSMASK, &by_type);
+#else
+	(void)fd;
+#endif
+}
+
+static int any_power_key_held(void) {
+	unsigned char key_bits[(KEY_MAX / 8) + 1];
+	for (int i = 0; i < input_count; i++) {
+		if (input_fds[i] < 0)
+			continue;
+		memset(key_bits, 0, sizeof(key_bits));
+		if (ioctl(input_fds[i], EVIOCGKEY(sizeof(key_bits)), key_bits) >= 0) {
+			if (key_bits[KEY_POWER / 8] & (1U << (KEY_POWER % 8)))
+				return 1;
+		}
+	}
+	return 0;
 }
 
 static int open_input_device(const char* path, int index) {
 	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0)
 		return -1;
+	keep_power_key_only(fd);
 
 	struct epoll_event ev;
 	ev.events = EPOLLIN;
@@ -87,7 +127,7 @@ static void scan_input_devices(void) {
 }
 
 static void do_suspend(void) {
-	(void)system("musicplayerctl.elf sleep >/dev/null 2>&1");
+	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "sleep", NULL}, false);
 	// Turn off backlight
 	SetRawBrightness(0);
 
@@ -95,28 +135,28 @@ static void do_suspend(void) {
 	SetRawVolume(0);
 
 	// The platform's suspend script, by its full path only when PATH doesn't have
-	// it (the shell's 127): it retries a failed sleep itself, so running it again
+	// it (127): it retries a failed sleep itself, so running it again
 	// would double the wait and stop Wi-Fi while the first run brings it back up.
-	int status = system("suspend");
-	if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
-		system("/mnt/SDCARD/.system/bin/suspend");
+	int rc = spawn_vp_status((char*[]){"suspend", NULL}, -1, -1, false);
+	if (rc == 127)
+		(void)spawn_vp_status((char*[]){"/mnt/SDCARD/.system/bin/suspend", NULL}, -1, -1, false);
 
 	// Restore backlight and volume on wake
-	(void)system("musicplayerctl.elf wake >/dev/null 2>&1");
+	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "wake", NULL}, false);
 	SetBrightness(GetBrightness());
 	SetVolume(GetVolume());
 }
 
 static void do_poweroff(void) {
-	(void)system("musicplayerctl.elf shutdown >/dev/null 2>&1");
+	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "shutdown", NULL}, false);
 	// Signal the main loop to poweroff
 	FILE* f = fopen("/tmp/poweroff", "w");
 	if (f)
 		fclose(f);
 	sync();
 	// Kill the foreground app so the MinUI loop picks up /tmp/poweroff
-	system("killall -TERM minarch.elf 2>/dev/null");
-	system("killall -TERM nextui.elf 2>/dev/null");
+	(void)proc_signal_all("minarch.elf", SIGTERM);
+	(void)proc_signal_all("nextui.elf", SIGTERM);
 	// Ports and NDS run without minarch/nextui, so nothing above reaches the
 	// game. A TERM during the wait means a launcher is already shutting down
 	// and will run poweroff_next itself; a second instance would SIGKILL it.
@@ -125,7 +165,7 @@ static void do_poweroff(void) {
 		return;
 	// poweroff_next TERMs the game, then syncs and unmounts the SD card.
 	execlp("poweroff_next", "poweroff_next", (char*)NULL);
-	system("poweroff");
+	execlp("poweroff", "poweroff", (char*)NULL);
 }
 
 int main(int argc, char* argv[]) {
@@ -157,16 +197,17 @@ int main(int argc, char* argv[]) {
 	memset(input_fds, -1, sizeof(input_fds));
 	scan_input_devices();
 
-	uint32_t power_pressed_at = 0;
+	uint64_t power_pressed_at = 0;
 	int power_held = 0;
-	uint32_t resume_at = 0;
-	uint32_t then = now_ms();
+	uint64_t resume_at = 0;
+	uint64_t then_mono = now_ms();
+	uint64_t then_boot = boottime_ms();
 
 	struct epoll_event events[16];
 	struct input_event input_ev;
 
 	while (!quit) {
-		int timeout_ms = power_held ? 50 : 1000;
+		int timeout_ms = power_held ? 50 : -1;
 
 		int nfds = epoll_wait(epoll_fd, events, 16, timeout_ms);
 		if (nfds < 0) {
@@ -175,10 +216,13 @@ int main(int argc, char* argv[]) {
 			break;
 		}
 
-		uint32_t now = now_ms();
+		uint64_t now = now_ms();
+		uint64_t boot_now = boottime_ms();
+		uint64_t mono_delta = now >= then_mono ? now - then_mono : 0;
+		uint64_t boot_delta = boot_now >= then_boot ? boot_now - then_boot : 0;
 
-		// Ignore stale input after suspend/resume (time jump)
-		if (now - then > 2000) {
+		// Ignore stale input after kernel suspend/resume (CLOCK_BOOTTIME advances during suspend, MONOTONIC does not)
+		if (boot_delta > mono_delta + 1500) {
 			power_pressed_at = 0;
 			power_held = 0;
 			for (int i = 0; i < input_count; i++) {
@@ -187,10 +231,12 @@ int main(int argc, char* argv[]) {
 				while (read(input_fds[i], &input_ev, sizeof(input_ev)) > 0)
 					;
 			}
-			then = now;
+			then_mono = now;
+			then_boot = boot_now;
 			continue;
 		}
-		then = now;
+		then_mono = now;
+		then_boot = boot_now;
 
 		for (int n = 0; n < nfds; n++) {
 			uint32_t tag = events[n].data.u32;
@@ -200,6 +246,10 @@ int main(int argc, char* argv[]) {
 				while (read(inotify_fd, buf, sizeof(buf)) > 0)
 					;
 				scan_input_devices();
+				if (power_held && !any_power_key_held()) {
+					power_pressed_at = 0;
+					power_held = 0;
+				}
 				continue;
 			}
 
@@ -234,7 +284,8 @@ int main(int argc, char* argv[]) {
 								;
 						}
 						resume_at = now_ms();
-						then = resume_at;
+						then_mono = resume_at;
+						then_boot = boottime_ms();
 					}
 					power_pressed_at = 0;
 					power_held = 0;

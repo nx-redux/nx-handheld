@@ -19,7 +19,7 @@ PLATFORMS := tg5040 tg5050
 
 CC := clang
 
-# api.c also needs libsamplerate (<samplerate.h>) and zlib
+# common/ also needs libsamplerate (snd.c) and zlib (png_write.c)
 DESKTOP_PKGS := sdl2 SDL2_image SDL2_ttf sqlite3 samplerate
 DESKTOP_CFLAGS := $(shell pkg-config --cflags $(DESKTOP_PKGS) 2>/dev/null)
 DESKTOP_LIBS := $(shell pkg-config --libs $(DESKTOP_PKGS) 2>/dev/null)
@@ -32,12 +32,29 @@ DESKTOP_LIBS += -lz -lpthread -lm
 # desktop build never creates a GL context), so silence its deprecation notices.
 DESKTOP_CFLAGS += -DGL_SILENCE_DEPRECATION
 DESKTOP_LIBS += -framework OpenGL
-# api.c calls ALSA's snd_config_update_free_global only when present (a weak
+# snd.c calls ALSA's snd_config_update_free_global only when present (a weak
 # reference); leave it undefined, so it is NULL at run time
 DESKTOP_LIBS += -Wl,-U,_snd_config_update_free_global
 
 OPT ?= -O2 -g
 BASE_CFLAGS := $(OPT) -Wall -std=gnu99 -MMD -MP -DUSE_SDL2 -DGL_GLEXT_PROTOTYPES -DNX_DESKTOP
+
+# Device-only platform TUs dropped in desktop builds (replaced by desktop_platform.c).
+DESKTOP_PLATFORM_DROP := \
+	__desktop__/platform/platform.c \
+	all/common/platform_common.c \
+	all/common/wifi_wpa.c \
+	all/common/bt_linux.c \
+	all/common/alsa_config_watcher.c
+
+# Video pipeline TUs: linked into nextui and desktop tools, dropped from musicplayerd.o
+# so the background playback owner binds to the UI thread's single video context.
+DESKTOP_VIDEO_SRCS := \
+	all/common/video/vid_core.c \
+	all/common/video/vid_compositor.c \
+	all/common/video/vid_shaders.c \
+	all/common/video/vid_hwr.c \
+	all/common/video/vid_capture.c
 
 # nextui's SOURCE list (paths relative to workspace/all/nextui), as workspace-relative paths
 TARGET := nextui
@@ -45,12 +62,10 @@ UI_DIR := ../common/ui
 PLATFORM := __desktop__
 include $(NEXTUI_DIR)/../common/ui/ui.mk
 include $(NEXTUI_DIR)/sources.mk
-NEXTUI_SRCS := $(filter-out ../../$(PLATFORM)/platform/platform.c,$(SOURCE))
-NEXTUI_SRCS := $(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(NEXTUI_DIR)/,$(NEXTUI_SRCS))))
+NEXTUI_SRCS := $(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(NEXTUI_DIR)/,$(SOURCE))))
+NEXTUI_SRCS := $(filter-out $(DESKTOP_PLATFORM_DROP),$(NEXTUI_SRCS))
 # straight into the binary instead of the device's libgametimedb.so
 NEXTUI_SRCS += all/libgametimedb/gametimedb.c
-# the device platform.c #includes this; here it is its own translation unit
-NEXTUI_SRCS += all/common/generic_video.c
 
 # what nx_desktop.h redirects to, and the stand-ins for the device platform.c/libmsettings
 DESKTOP_SRCS := desktop/platform/desktop_platform.c desktop/platform/desktop_msettings.c \
@@ -151,9 +166,11 @@ clean:
 # #included .c). Shell tests are tests/<name>.sh, listed in SHELL_TESTS (run with bash;
 # what they need built goes in SHELL_TEST_DEPS).
 ###########################################################
-TESTS := test_desktop_shell test_bridge test_paths test_exec_wrap test_media_probe test_ffplay_stub
+TESTS := test_desktop_shell test_bridge test_paths test_exec_wrap test_media_probe test_ffplay_stub test_desktop_msettings
 SHELL_TESTS := test_sdcard test_paths_inject
 SHELL_TEST_DEPS := $(BUILD)/libnxdesktop_paths.dylib
+test_desktop_msettings_SRCS := desktop/platform/desktop_msettings.c
+test_desktop_msettings_CFLAGS := -DPLATFORM_TG5050 -I$(WORKSPACE)/all/common
 test_desktop_shell_SRCS := desktop/platform/desktop_shell.c
 # desktop_shell.c #includes the pure path mapper
 test_desktop_shell_DEPS := desktop/platform/nxdesktop_paths.c
@@ -174,7 +191,7 @@ test_ffplay_stub_SRCS := desktop/platform/stubs/desktop_ffplay.c desktop/platfor
 test_ffplay_stub_DEPS := all/mediaplayer/ffplay_engine.h
 test_ffplay_stub_CFLAGS := -DUSE_SDL2 -DPLATFORM=\"tg5040\" -I$(DESKTOP)/platform/tg5040 -I$(WORKSPACE)/all/mediaplayer \
 	-I$(WORKSPACE)/all/common -I$(WORKSPACE)/tg5040/platform -I$(WORKSPACE)/all/common/ui \
-	-I$(WORKSPACE)/all/minarch/libretro-common/include -I$(WORKSPACE)/tg5040/libmsettings \
+	-I$(WORKSPACE)/all/minarch/libretro-common/include \
 	-I$(DESKTOP)/platform/stubs $(DESKTOP_CFLAGS) $(DESKTOP_LIBS)
 
 TEST_BIN := $(BUILD)/tests
@@ -273,9 +290,9 @@ define PLATFORM_RULES
 $(1)_OBJ := $(BUILD)/$(1)/obj
 # the wrapper platform.h comes before the real platform dir
 $(1)_INC := -I$(DESKTOP)/platform/$(1) -I$(NEXTUI_DIR) -I$(WORKSPACE)/all/common \
-	-I$(WORKSPACE)/$(1)/platform -I$(WORKSPACE)/all/ratools -I$(WORKSPACE)/all/libgametimedb \
+	-I$(WORKSPACE)/$(1)/platform -I$(WORKSPACE)/all/libgametimedb \
 	-I$(WORKSPACE)/all/minarch/libretro-common/include -I$(WORKSPACE)/all/common/ui \
-	-I$(WORKSPACE)/$(1)/libmsettings -I$(BUILD)/$(1)/include
+	-I$(BUILD)/$(1)/include
 # (ahead of the pkg-config dirs: on a case-insensitive disk "sdl.h" would match SDL2/SDL.h)
 $(1)_CFLAGS := $(BASE_CFLAGS) -DPLATFORM=\"$(1)\" $$($(1)_INC) $(DESKTOP_CFLAGS)
 
@@ -322,9 +339,9 @@ $(foreach p,$(PLATFORMS),$(eval $(call PLATFORM_RULES,$(p))))
 # <dir>/sources.mk (the device Makefile includes the same file), read with TARGET,
 # PLATFORM, COMMON_PATH, PLATFORM_PATH and UI_DIR set the way the device Makefiles set
 # them, so its paths are relative to <dir>. The device platform/platform.c is dropped;
-# the desktop stand-ins and common/generic_video.c (which the device platform.c
-# #includes) are linked instead. <extra -I dirs> are relative to <dir> as well (the
-# device Makefile's INCDIR additions, eg. ../minarch). Optional, set before the call:
+# the desktop stand-ins are linked instead (DESKTOP_PLATFORM_DROP). <extra -I dirs> are
+# relative to <dir> as well (the device Makefile's INCDIR additions, eg. ../minarch).
+# Optional, set before the call:
 #   <name>_TARGET   the device TARGET when it is not <name> (emu-options: options)
 #   <name>_SRCS     more workspace-relative .c files (eg. desktop-only stubs)
 #   <name>_DROP     workspace-relative .c files of the list to leave out
@@ -351,8 +368,7 @@ UI_DIR := ../common/ui
 SOURCE :=
 include $(WORKSPACE)/$(2)/sources.mk
 $(1)_ALL_SRCS := $$(patsubst $(WORKSPACE)/%,%,$$(abspath $$(addprefix $(WORKSPACE)/$(2)/,$$(SOURCE))))
-$(1)_TOOL_SRCS := $$(filter-out __desktop__/platform/platform.c $$($(1)_DROP),$$($(1)_ALL_SRCS)) \
-	all/common/generic_video.c $$($(1)_SRCS)
+$(1)_TOOL_SRCS := $$(filter-out $(DESKTOP_PLATFORM_DROP) $$($(1)_DROP),$$($(1)_ALL_SRCS)) $$($(1)_SRCS)
 $(1)_DIR := $(2)
 $(1)_LIBS := $(3)
 $(1)_INCS := $(addprefix -I$(WORKSPACE)/$(2)/,$(4))
@@ -366,7 +382,7 @@ $(1)_$(2)_OBJ := $(BUILD)/$(2)/tools-obj/$(1)
 $(1)_$(2)_CFLAGS := $(BASE_CFLAGS) -DPLATFORM=\"$(2)\" -I$(DESKTOP)/platform/$(2) -I$(WORKSPACE)/$$($(1)_DIR) \
 	-I$(WORKSPACE)/all/common -I$(WORKSPACE)/$(2)/platform $$($(1)_INCS) \
 	-I$(WORKSPACE)/all/minarch/libretro-common/include -I$(WORKSPACE)/all/common/ui \
-	-I$(WORKSPACE)/$(2)/libmsettings -I$(BUILD)/$(2)/include $$($(1)_CFLAGS) $$($(1)_CFLAGS_$(2)) $(DESKTOP_CFLAGS)
+	-I$(BUILD)/$(2)/include $$($(1)_CFLAGS) $$($(1)_CFLAGS_$(2)) $(DESKTOP_CFLAGS)
 $(1)_$(2)_OBJS := $$(patsubst %.c,$$($(1)_$(2)_OBJ)/%.o,$$($(1)_TOOL_SRCS))
 $(1)_$(2)_RCLIB := $$(if $$($(1)_RC),$(BUILD)/$(2)/librcheevos.a)
 
@@ -395,7 +411,7 @@ $(eval $(call DESKTOP_TOOL,gametime,all/gametime,,../libgametimedb))
 # Emulator Settings.pak (options.elf); the EMU_OVL_* limits are the device Makefile's
 emu-options_TARGET := options
 emu-options_CFLAGS := -DEMU_OVL_MAX_SECTIONS=32 -DEMU_OVL_MAX_ITEMS=64 -DEMU_OVL_MAX_DESC=512
-$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,../settings ../minarch))
+$(eval $(call DESKTOP_TOOL,emu-options,all/emu-options,,))
 
 # RetroAchievements.pak (ratools.elf): the device Makefile's defines and -I dirs;
 # librcheevos as nextui's, libchdr built from the fetched checkout, Homebrew libzip
@@ -403,7 +419,7 @@ ratools_RC := 1
 ratools_CFLAGS := -DRC_CLIENT_SUPPORTS_HASH -DHAS_CHDR -I$(LIBCHDR_DIR)/include $(LIBZIP_CFLAGS) $(VERSION_CFLAGS)
 ratools_ORDER := $(LIBCHDR_STAMP) libzip-check
 ratools_LINK := $(LIBCHDR_LIB)
-$(eval $(call DESKTOP_TOOL,ratools,all/ratools,$(LIBZIP_LIBS),../settings ../minarch))
+$(eval $(call DESKTOP_TOOL,ratools,all/ratools,$(LIBZIP_LIBS),))
 
 # (the recipe, and so the $(error), is only expanded when ratools is built)
 .PHONY: libzip-check
@@ -417,7 +433,7 @@ $(eval $(call DESKTOP_TOOL,extras,all/extras,,))
 # Artwork Manager.pak (scraper.elf); the ScreenScraper dev credentials only when the
 # git-ignored ss_credentials.h is there, as the device Makefile does
 scraper_CFLAGS := $(VERSION_CFLAGS) $(if $(wildcard $(WORKSPACE)/all/scraper/ss_credentials.h),-DHAVE_SS_CREDENTIALS)
-$(eval $(call DESKTOP_TOOL,scraper,all/scraper,,../settings))
+$(eval $(call DESKTOP_TOOL,scraper,all/scraper,,))
 
 # Device Sync.pak (sync.elf)
 $(eval $(call DESKTOP_TOOL,sync,all/sync,,../usblink ../netplay))
@@ -425,7 +441,7 @@ $(eval $(call DESKTOP_TOOL,sync,all/sync,,../usblink ../netplay))
 # Music Player.pak (musicplayer.elf), UI only: no audio output. The playback owner
 # (musicplayerd.elf on the device, its own process) is DAEMON_SOURCE prelinked with
 # `ld -r` into build/<plat>/tools-obj/musicplayerd.o, where every symbol but
-# musicplayerd_main is made local, so its copies of player.c, radio.c, api.c, ... keep
+# musicplayerd_main is made local, so its copies of player.c, radio.c, config.c, ... keep
 # their own state next to the UI's (as two processes would); what it leaves undefined
 # (the desktop platform stand-ins, msettings, SDL, opus, fdk-aac) binds to the UI
 # binary's. platform/stubs/desktop_music.c runs it on a thread (SDL dummy audio
@@ -442,7 +458,7 @@ MUSIC_OPUS_LIB := $(BUILD)/libmusicopus.a
 NXD_OPUS_ROOT := $(MUSIC_DIR)/
 
 # musicplayer_compat.h: st_mtim, pthread_mutex_timedlock (glibc names macOS lacks)
-musicplayer_CFLAGS := -include $(DESKTOP)/platform/stubs/musicplayer_compat.h -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' -DOPUS_BUILD -DHAVE_LRINTF -DOP_DISABLE_HTTP -DOP_DISABLE_FLOAT_API
+musicplayer_CFLAGS := -DMUSIC_UI_BUILD -include $(DESKTOP)/platform/stubs/musicplayer_compat.h -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' -DOPUS_BUILD -DHAVE_LRINTF -DOP_DISABLE_HTTP -DOP_DISABLE_FLOAT_API
 musicplayer_CFLAGS_tg5040 := -DPLATFORM_TG5040
 musicplayer_CFLAGS_tg5050 := -DPLATFORM_TG5050
 musicplayer_SRCS := desktop/platform/stubs/desktop_music.c desktop/platform/stubs/fdk_aac_stub.c
@@ -451,9 +467,9 @@ musicplayer_LINK_tg5040 := $(BUILD)/tg5040/tools-obj/musicplayerd.o
 musicplayer_LINK_tg5050 := $(BUILD)/tg5050/tools-obj/musicplayerd.o
 # -dead_strip: the device links the UI with --gc-sections, which drops radio.c's unused
 # player/decoder paths (Player_*, drmp3dec_* live only in the owner)
-$(eval $(call DESKTOP_TOOL,musicplayer,all/musicplayer,-Wl$(comma)-dead_strip,../settings audio ../include ../include/mbedtls_lib include/yxml include/libogg include/libopus/include include/opusfile/include include/fdk_aac))
+$(eval $(call DESKTOP_TOOL,musicplayer,all/musicplayer,-Wl$(comma)-dead_strip,audio ../include ../include/mbedtls_lib include/yxml include/libogg include/libopus/include include/opusfile/include include/fdk_aac))
 # DAEMON_SOURCE, read by the call above from the same sources.mk
-MUSICD_SRCS := $(filter-out __desktop__/platform/platform.c,$(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(MUSIC_DIR)/,$(DAEMON_SOURCE)))))
+MUSICD_SRCS := $(filter-out $(DESKTOP_PLATFORM_DROP) $(DESKTOP_VIDEO_SRCS),$(patsubst $(WORKSPACE)/%,%,$(abspath $(addprefix $(MUSIC_DIR)/,$(DAEMON_SOURCE)))))
 # OPUS_ALL_SRC, also from sources.mk (absolute through NXD_OPUS_ROOT)
 MUSIC_OPUS_SRCS := $(patsubst $(MUSIC_DIR)/%,%,$(OPUS_ALL_SRC))
 ifeq (,$(filter include/libopus/src/%,$(MUSIC_OPUS_SRCS)))
@@ -471,15 +487,15 @@ $(MUSIC_OPUS_LIB): $(MUSIC_OPUS_OBJS)
 	ar rcs $@ $^
 
 # $(1) = platform: the owner's objects (the UI's flags) and the prelinked object.
-# -fno-common: Apple clang still emits tentative definitions (api.c's `GFX_Fonts font;`,
-# THEME_COLOR*, lights*, ...) as common symbols, which `ld -r -exported_symbol` leaves
-# global, so the final link would merge them with the UI's copies; as real definitions
-# they become local like the rest.
+# -fno-common: Apple clang still emits a tentative definition (a global with no
+# initializer) as a common symbol, which `ld -r -exported_symbol` leaves global, so the
+# final link would merge it with the UI's copy; as a real definition it becomes local
+# like the rest.
 define MUSICD_RULES
 musicd_$(1)_OBJS := $$(patsubst %.c,$(BUILD)/$(1)/tools-obj/musicplayerd/%.o,$(MUSICD_SRCS))
 $$(musicd_$(1)_OBJS): $(BUILD)/$(1)/tools-obj/musicplayerd/%.o: $(WORKSPACE)/%.c | $(LRC_STAMP)
 	@mkdir -p $$(dir $$@)
-	$(CC) $$(musicplayer_$(1)_CFLAGS) -fno-common -include $(DESKTOP)/platform/nx_desktop.h -c -o $$@ $$<
+	$(CC) $$(filter-out -DMUSIC_UI_BUILD,$$(musicplayer_$(1)_CFLAGS)) -fno-common -include $(DESKTOP)/platform/nx_desktop.h -c -o $$@ $$<
 $(BUILD)/$(1)/tools-obj/musicplayerd.o: $$(musicd_$(1)_OBJS)
 	ld -r -arch arm64 -exported_symbol _musicplayerd_main -o $$@ $$^
 	@syms=$$$$(nm -gU $$@) || { echo "$$@: nm failed"; rm -f $$@; exit 1; }; \
@@ -498,10 +514,10 @@ $(foreach p,$(PLATFORMS),$(eval $(call MUSICD_RULES,$(p))))
 # ffplay's OSD (title, time, PAUSED, progress bar), its controls, a real-time clock from
 # the resume position and the container's duration (platform/stubs/desktop_media_probe.c).
 # The flags and -I dirs are the device Makefile's; MBEDTLS_SRC is the one set above.
-mediaplayer_CFLAGS := -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' -I$(DESKTOP)/platform/stubs
+mediaplayer_CFLAGS := -I$(DESKTOP)/platform/stubs
 mediaplayer_DROP := all/mediaplayer/ffplay_engine.c
 mediaplayer_SRCS := desktop/platform/stubs/desktop_ffplay.c desktop/platform/stubs/desktop_media_probe.c
-$(eval $(call DESKTOP_TOOL,mediaplayer,all/mediaplayer,,../include ../include/mbedtls_lib))
+$(eval $(call DESKTOP_TOOL,mediaplayer,all/mediaplayer,,../include))
 
 TOOL_BINS := $(foreach t,$(TOOLS),$(foreach p,$(PLATFORMS),$(BUILD)/$(p)/tools/$(t)))
 tools: $(TOOL_BINS)

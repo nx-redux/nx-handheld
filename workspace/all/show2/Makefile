@@ -23,8 +23,8 @@ TARGET = show2
 PRODUCT = $(TARGET).elf
 
 CXX = $(CROSS_COMPILE)g++
-CXXFLAGS = -Os -Wall -std=c++17
-LDFLAGS = -lSDL2 -lSDL2_image -lSDL2_ttf -lpthread -lrt -ldl -Wl,--gc-sections -s
+CXXFLAGS = -Os -Wall -std=c++17 $$(pkg-config --cflags sdl2)
+LDFLAGS = -Wl,--as-needed -lSDL2 -lSDL2_image -lSDL2_ttf -lpthread -lrt -ldl -Wl,--gc-sections -s
 
 all:
 	mkdir -p build/$(PLATFORM)

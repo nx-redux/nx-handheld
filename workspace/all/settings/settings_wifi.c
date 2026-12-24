@@ -8,7 +8,7 @@
 #include "defines.h"
 #include "api.h"
 #include "ui_list.h"
-#include "settings_rows.h"
+#include "ui_settings_rows.h"
 #include "ui_keyboard.h"
 #include "ui_confirmdialog.h"
 
@@ -311,7 +311,7 @@ static void wifi_network_draw(SDL_Surface* screen, SettingItem* item,
 	int max_text_w = w - NX_DP(SETTINGS_ROW_INSET_DP) * 2 - SCALE1(48); // room for icons
 	GFX_truncateText(f, info->ssid, truncated, sizeof(truncated), max_text_w, 0);
 
-	// No pill: the Settings rows draw the selected row's plate behind this (settings_rows.c)
+	// No pill: the Settings rows draw the selected row's plate behind this (ui_settings_rows.c)
 	(void)selected;
 
 	int text_x = x + NX_DP(SETTINGS_ROW_INSET_DP);

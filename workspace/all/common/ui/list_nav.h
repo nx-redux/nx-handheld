@@ -73,8 +73,8 @@ static inline bool ListNav_adjacent(int a, int b, ListNav_isHeaderFn is_header, 
 
 // Pixel-based scroll windowing for count > 0 rows and a selection in [0, count): walk row heights from scroll until
 // the list_h band is filled; advance scroll until selected is fully visible. Scrolling up brings the section header
-// along when it is the row directly above the selection, so the group reads as one unit. Uniform rows degenerate to
-// UI_adjustListScroll behavior. Returns the new first row; *visible gets how many rows fit (at most max_visible).
+// along when it is the row directly above the selection, so the group reads as one unit. Uniform rows keep
+// the selection just inside the band. Returns the new first row; *visible gets how many rows fit (at most max_visible).
 static inline int ListNav_window(int count, int selected, int scroll, int list_h, int item_h, int max_visible,
 								 ListNav_isHeaderFn is_header, void* ctx, int* visible) {
 	if (scroll < 0)

@@ -6,13 +6,13 @@ set -eu
 cd "$(dirname "$0")"
 # Compile and run on separate lines: set -e ignores a failure on the left of &&, so a test that
 # fails to compile would otherwise be skipped silently.
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_iptv_sort ../iptv_curated_sort.c test_iptv_sort.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -o /tmp/nx_test_iptv_sort ../iptv_curated_sort.c test_iptv_sort.c
 /tmp/nx_test_iptv_sort
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_m3u ../m3u.c test_m3u.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -o /tmp/nx_test_m3u ../m3u.c ../../common/m3u_ext.c test_m3u.c
 /tmp/nx_test_m3u
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -o /tmp/nx_test_net_cache ../../common/net_cache.c test_net_cache.c
 /tmp/nx_test_net_cache
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -DPOSITIONS_DIR='"/tmp/pos-test"' -DPOSITIONS_FILE='"/tmp/pos-test/positions.cfg"' -o /tmp/nx_test_positions ../positions.c test_positions.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -DPOSITIONS_DIR='"/tmp/pos-test"' -DPOSITIONS_FILE='"/tmp/pos-test/positions.cfg"' -o /tmp/nx_test_positions ../positions.c ../../common/pos_store.c test_positions.c
 /tmp/nx_test_positions
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -DTZ_LOCALTIME_LINK='"/tmp/nx_tz_test/tmp_localtime"' -DTZ_ETC_LOCALTIME_LINK='"/tmp/nx_tz_test/etc_localtime"' -DTZ_ZONE_TAB_PATH='"/tmp/nx_tz_test/zone.tab"' -o /tmp/nx_test_tz_country ../../common/tz_country.c test_tz_country.c
 /tmp/nx_test_tz_country

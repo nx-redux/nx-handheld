@@ -14,12 +14,12 @@
 #include "../musicplayer/music_client.h"
 #include "osdmusic_config.h"
 #include "../common/proc_util.h"
+#include "../common/rgba.h"
+#include "../common/pidfile.h"
+#include "../common/png_write.h"
+#include "../common/sig_util.h"
 #include "../common/settings_kv.h"
-#if defined(PLATFORM_TG5050)
-#include "../../tg5050/libmsettings/msettings.h"
-#else
-#include "../../tg5040/libmsettings/msettings.h"
-#endif
+#include <msettings.h>
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -103,12 +104,12 @@ static void load_accent(void) {
 		return;
 	accent_mtime = st.st_mtime;
 	SDL_Color next = {54, 255, 160, 255};
-	unsigned value;
-	if (settings_kv_hex(THEME_SETTINGS_PATH, "color2", &value)) {
+	char raw[64];
+	if (settings_kv_str(THEME_SETTINGS_PATH, "color2", raw, sizeof(raw))) {
+		uint32_t value = RGBA_parseHex(raw);
 		if (value == 0x002222ffU)
 			value = 0x006666ffU;
-		Uint8 r = (value >> 24) & 0xff, g = (value >> 16) & 0xff, b = (value >> 8) & 0xff;
-		next = (SDL_Color){r, g, b, 255};
+		next = (SDL_Color){(Uint8)RGBA_r(value), (Uint8)RGBA_g(value), (Uint8)RGBA_b(value), 255};
 	}
 	accent = next;
 }
@@ -622,11 +623,7 @@ static int open_canvas(Widget* w) {
 }
 
 static void write_ready(void) {
-	FILE* f = fopen(READY_PATH, "w");
-	if (f) {
-		fprintf(f, "%ld\n", (long)getpid());
-		fclose(f);
-	}
+	pidfile_write(READY_PATH, 0644);
 }
 
 // ---- OSD accent tint -----------------------------------------------------
@@ -647,59 +644,6 @@ static const char* const TINT_FILES[] = {
 	"bg_msg_w3.png",
 	"bg_msg_w4.png",
 };
-
-static void png_chunk(FILE* f, const char* type, const unsigned char* data, size_t len) {
-	unsigned char head[8] = {(unsigned char)(len >> 24), (unsigned char)(len >> 16), (unsigned char)(len >> 8),
-							 (unsigned char)len, type[0], type[1], type[2], type[3]};
-	fwrite(head, 1, 8, f);
-	if (len)
-		fwrite(data, 1, len, f);
-	uLong crc = crc32(0L, head + 4, 4);
-	if (len)
-		crc = crc32(crc, data, len);
-	unsigned char tail[4] = {(unsigned char)(crc >> 24), (unsigned char)(crc >> 16), (unsigned char)(crc >> 8),
-							 (unsigned char)crc};
-	fwrite(tail, 1, 4, f);
-}
-
-// Minimal RGBA8 PNG writer.
-static int png_write(const char* path, SDL_Surface* rgba) {
-	const int w = rgba->w, h = rgba->h;
-	size_t raw_len = (size_t)h * (1 + (size_t)w * 4);
-	unsigned char* raw = malloc(raw_len);
-	if (!raw)
-		return -1;
-	for (int y = 0; y < h; y++) {
-		unsigned char* row = raw + (size_t)y * (1 + (size_t)w * 4);
-		row[0] = 0; // filter: none
-		memcpy(row + 1, (const unsigned char*)rgba->pixels + y * rgba->pitch, (size_t)w * 4);
-	}
-	uLongf zlen = compressBound(raw_len);
-	unsigned char* z = malloc(zlen);
-	if (!z || compress2(z, &zlen, raw, raw_len, 6) != Z_OK) {
-		free(raw);
-		free(z);
-		return -1;
-	}
-	FILE* f = fopen(path, "wb");
-	if (!f) {
-		free(raw);
-		free(z);
-		return -1;
-	}
-	static const unsigned char sig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-	fwrite(sig, 1, 8, f);
-	unsigned char ihdr[13] = {(unsigned char)(w >> 24), (unsigned char)(w >> 16), (unsigned char)(w >> 8), (unsigned char)w,
-							  (unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), (unsigned char)h,
-							  8, 6, 0, 0, 0};
-	png_chunk(f, "IHDR", ihdr, 13);
-	png_chunk(f, "IDAT", z, zlen);
-	png_chunk(f, "IEND", NULL, 0);
-	fclose(f);
-	free(raw);
-	free(z);
-	return 0;
-}
 
 static int tint_osd(const char* src_dir, const char* dst_dir) {
 	load_accent();
@@ -732,7 +676,7 @@ static int tint_osd(const char* src_dir, const char* dst_dir) {
 				}
 			}
 		}
-		if (png_write(out, img) != 0)
+		if (!PngWrite_saveRGBA8(out, (const uint8_t*)img->pixels, img->w, img->h, img->pitch, Z_DEFAULT_COMPRESSION))
 			failures++;
 		SDL_FreeSurface(img);
 	}
@@ -750,11 +694,10 @@ int main(int argc, char** argv) {
 	w.cmd_fd = -1;
 	load_geometry();
 	mkdir(MUSIC_DIR, 0700);
-	signal(SIGINT, on_signal);
-	signal(SIGTERM, on_signal);
+	sig_install_term(on_signal, 0);
 
-	int lock_fd = open(LOCK_PATH, O_RDWR | O_CREAT, 0600);
-	if (lock_fd < 0 || flock(lock_fd, LOCK_EX | LOCK_NB) != 0)
+	int lock_fd = pidfile_lock(LOCK_PATH, 0600);
+	if (lock_fd < 0)
 		return 0; // another instance owns the widget
 	unlink(READY_PATH);
 
@@ -789,11 +732,19 @@ int main(int argc, char** argv) {
 	render(&w);
 	write_ready();
 	rc = 0;
+	int osd_inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	int osd_watch = -1;
+	if (osd_inotify_fd >= 0)
+		osd_watch = inotify_add_watch(osd_inotify_fd, "/tmp/trimui_osd",
+									  IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_MOVED_FROM);
 	Uint32 next_probe = SDL_GetTicks() + MUSIC_PROBE_MS;
 	bool panel_visible = false;
 	while (!quit) {
+		if (osd_inotify_fd >= 0 && osd_watch < 0)
+			osd_watch = inotify_add_watch(osd_inotify_fd, "/tmp/trimui_osd",
+										  IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_MOVED_FROM);
 		// Nothing composites the canvas while the OSD panel is hidden, so skip
-		// all render/sync/accent work then and only wait on the command FIFO.
+		// all render/sync/accent work then and only wait on the command FIFO / inotify.
 		bool visible = access(OSD_SHOW_FLAG, F_OK) == 0;
 		// Persist a staged balance change while the socket is still up, before the
 		// panel-hidden path below drops it.
@@ -825,24 +776,40 @@ int main(int argc, char** argv) {
 			usleep(POLL_MS * 1000);
 			continue;
 		}
-		struct pollfd pfd = {.fd = w.cmd_fd, .events = POLLIN};
-		int timeout = POLL_MS;
+		struct pollfd pfds[2];
+		nfds_t nfds = 1;
+		pfds[0] = (struct pollfd){.fd = w.cmd_fd, .events = POLLIN};
+		if (osd_inotify_fd >= 0 && osd_watch >= 0) {
+			pfds[1] = (struct pollfd){.fd = osd_inotify_fd, .events = POLLIN};
+			nfds = 2;
+		}
+		// Block indefinitely while hidden if inotify is watching /tmp/trimui_osd (0 idle wakeups/s).
+		int timeout = (!visible && nfds == 2 && state.balance_pending < 0) ? -1 : POLL_MS;
 		if (state.balance_pending >= 0) {
 			Sint32 remaining = (Sint32)(state.balance_commit_at - SDL_GetTicks());
 			if (remaining < 0)
 				remaining = 0;
-			if (remaining < timeout)
+			if (timeout < 0 || remaining < timeout)
 				timeout = remaining;
 		}
-		if (poll(&pfd, 1, timeout) > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR))) {
-			read_commands(&w);
-			render(&w);
+		if (poll(pfds, nfds, timeout) > 0) {
+			if (nfds == 2 && (pfds[1].revents & POLLIN)) {
+				char ibuf[512] __attribute__((aligned(__alignof__(struct inotify_event))));
+				while (read(osd_inotify_fd, ibuf, sizeof(ibuf)) > 0)
+					;
+			}
+			if (pfds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+				read_commands(&w);
+				render(&w);
+			}
 		}
 		if (state.balance_pending >= 0 && (Sint32)(SDL_GetTicks() - state.balance_commit_at) >= 0) {
 			commit_balance();
 			render(&w);
 		}
 	}
+	if (osd_inotify_fd >= 0)
+		close(osd_inotify_fd);
 
 cleanup:
 	unlink(READY_PATH);

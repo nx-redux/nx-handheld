@@ -1,4 +1,5 @@
 #include "sync_proto.h"
+#include "folder_tag.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -186,38 +187,7 @@ void sync_names_free(SyncNames* l) {
 }
 
 bool sync_console_display(const char* folder, char* out, size_t size) {
-	size_t len = strlen(folder);
-	while (len && isspace((unsigned char)folder[len - 1]))
-		len--;
-	if (!len || folder[len - 1] != ')')
-		return false;
-	const char* open = NULL;
-	for (const char* p = folder; p < folder + len - 1; p++)
-		if (*p == '(')
-			open = p;
-	if (!open)
-		return false;
-	// The tag: something besides spaces, no parentheses.
-	bool tag = false;
-	for (const char* p = open + 1; p < folder + len - 1; p++) {
-		if (*p == ')')
-			return false;
-		if (!isspace((unsigned char)*p))
-			tag = true;
-	}
-	if (!tag)
-		return false;
-	const char* start = folder;
-	const char* end = open;
-	while (start < end && isspace((unsigned char)*start))
-		start++;
-	while (end > start && isspace((unsigned char)end[-1]))
-		end--;
-	if (end == start || (size_t)(end - start) >= size)
-		return false;
-	memcpy(out, start, end - start);
-	out[end - start] = '\0';
-	return true;
+	return folderConsoleDisplay(folder, true, out, size);
 }
 
 bool sync_is_sibling(const char* a, const char* b) {
@@ -227,11 +197,7 @@ bool sync_is_sibling(const char* a, const char* b) {
 }
 
 bool sync_is_game_name(const char* name) {
-	size_t len = strlen(name);
-	size_t dlen = strlen(".disabled");
-	if (!len || name[0] == '.' || !strcasecmp(name, "map.txt"))
-		return false;
-	return !(len >= dlen && !strcmp(name + len - dlen, ".disabled"));
+	return !folderEntryHidden(name, false);
 }
 
 // Advances *p past one run of non-space characters; its length.

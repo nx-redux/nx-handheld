@@ -2,7 +2,7 @@
 #define __AUDIO_DOWNMIX_H__
 
 // Interleaved s16 PCM of any channel count -> interleaved stereo, for the
-// WAV/FLAC stream decoders (player.c), which hand back as many channels as
+// WAV/FLAC stream decoders (player_decoders.c), which hand back as many channels as
 // the file has. Pure, so it is unit-tested on the host: see
 // tests/test_audio_downmix.c.
 //

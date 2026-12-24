@@ -8,15 +8,14 @@
 #include "defines.h"
 #include "api.h"
 #include "config.h"
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 #include "ui_list.h"
 #include "ui_listview.h"
 #include "ui_splash.h"
 #include "ui_quitrequest.h"
 #include "ui_confirmdialog.h"
 #include "ui_menubar.h"
-#include "ui_buttonhintbar.h"
-#include "ui_font.h"
+#include "ui_detailcard.h"
 #include "ra_auth.h"
 #include "ra_offline.h"
 #include "ra_offline_net.h"
@@ -339,7 +338,6 @@ static void main_list_get_row(void* ctx, int i, bool selected, ListViewRow* out)
 	out->label = main_item_labels[i];
 }
 
-static const SDL_Color col_header_title = {255, 255, 255, 255};
 static const SDL_Color col_header_gray = {180, 180, 180, 255};
 static const SDL_Color col_header_pending = {255, 200, 80, 255};
 
@@ -347,66 +345,49 @@ static bool ra_is_authenticated(void) {
 	return CFG_getRAAuthenticated() && *CFG_getRAToken();
 }
 
-// One header line at x, y in the font just fetched (UIFont pointers are only valid until the next
-// UIFont_get). Returns the line's height.
-static int header_line(SDL_Surface* screen, TTF_Font* f, const char* text, SDL_Color color, int x, int y) {
-	if (!f)
-		return 0;
-	if (text && text[0]) {
-		SDL_Surface* s = GFX_renderText(f, text, color);
-		if (s) {
-			SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){x, y});
-			SDL_FreeSurface(s);
-		}
-	}
-	return TTF_FontHeight(f);
-}
+static bool hdr_cache_valid = false;
+static char hdr_line1[128];
+static char hdr_line2[64];
+static int hdr_pending_count = 0;
+static char hdr_line3[96];
+static char hdr_line4[96];
 
-// Non-selectable status header below the menu bar (LIST-LAYOUT §10.3): the headline (username) bold at
-// 1.15 x the list label, then the grey detail lines at 0.8 x (secondary), 2 dp apart, starting 8 dp under the
-// title strip. Recomputed every call so it always reflects the latest auth/sync/pending state. Returns the y
-// (screen px) where the list's area starts; the list's block (rows + margin strips) centres itself below it.
-static int render_main_header(SDL_Surface* screen) {
-	int x = UI_listTextX(); // under the page title and the rows' text (the side margin, nx_edge.h NX_EDGE_DP)
-	int y = UI_menuBarHeight() + NX_DP(8);
-	int gap = NX_DP(2);
+static void refresh_main_header_cache(void) {
 	bool auth = ra_is_authenticated();
+	snprintf(hdr_line1, sizeof(hdr_line1), "%s", auth ? get_user_display() : "Not authenticated");
 
-	// Line 1: username, or "Not authenticated"
-	const char* line1 = auth ? get_user_display() : "Not authenticated";
-	y += header_line(screen, UI_textRole(UI_TEXT_HEADLINE, true), line1, col_header_title, x, y);
-
-	// Line 2: cached score, prompt to authenticate, or omitted (no cached
-	// login yet). Slot height is reserved either way so line 3 never shifts.
-	char line2_buf[64];
-	const char* line2 = NULL;
+	hdr_line2[0] = '\0';
 	if (!auth) {
-		line2 = "Set credentials in Settings";
+		snprintf(hdr_line2, sizeof(hdr_line2), "Set credentials in Settings");
 	} else {
 		uint32_t score = 0, soft = 0;
 		if (RAT_getCachedScore(&score, &soft)) {
 			// nx-redux is softcore-only (hardcore removed), so the hardcore
 			// total would read 0 forever - show the real (softcore) points
-			snprintf(line2_buf, sizeof(line2_buf), "%u point%s", soft, soft == 1 ? "" : "s");
-			line2 = line2_buf;
+			snprintf(hdr_line2, sizeof(hdr_line2), "%u point%s", soft, soft == 1 ? "" : "s");
 		}
 	}
-	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), line2, col_header_gray, x, y);
 
-	// Line 3: pending unlocks, highlighted yellow when unlocks are waiting.
-	int n = RA_Offline_pendingCount();
-	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), get_pending_display(),
-					 n > 0 ? col_header_pending : col_header_gray, x, y);
+	hdr_pending_count = RA_Offline_pendingCount();
+	snprintf(hdr_line3, sizeof(hdr_line3), "%s", get_pending_display());
+	snprintf(hdr_line4, sizeof(hdr_line4), "Last sync: %s", get_lastsync_display());
+	hdr_cache_valid = true;
+}
 
-	// Line 4: last sync time.
-	char line4_buf[96];
-	snprintf(line4_buf, sizeof(line4_buf), "Last sync: %s", get_lastsync_display());
-	y += gap;
-	y += header_line(screen, UI_textRole(UI_TEXT_SECONDARY, false), line4_buf, col_header_gray, x, y);
+// Non-selectable status header below the menu bar (LIST-LAYOUT §10.3): the username and the grey status lines.
+// Values are cached on startup and refreshed after returning from sub-screens so scrolling the
+// main list does not re-read score/pending/sync files from the SD card on every frame. Returns the y
+// (screen px) where the list's area starts; the list's block (rows + margin strips) centres itself below it.
+static int render_main_header(SDL_Surface* screen) {
+	if (!hdr_cache_valid)
+		refresh_main_header_cache();
 
-	return y;
+	const UIHeaderLine lines[] = {
+		{hdr_line2, col_header_gray}, // points, or the prompt to authenticate; empty without a cached login
+		{hdr_line3, hdr_pending_count > 0 ? col_header_pending : col_header_gray},
+		{hdr_line4, col_header_gray},
+	};
+	return UI_renderStatusHeader(screen, hdr_line1, lines, 3);
 }
 
 // Selectable list of the 4 main actions, drawn by the shared ListView widget
@@ -422,42 +403,14 @@ static void render_main_screen(SDL_Surface* screen) {
 	main_view.get_row = main_list_get_row;
 	main_view.list_id = (const void*)main_item_labels;
 	main_view.list_y_override = list_top;
-	main_view.hint_pairs = (char*[]){"B", "EXIT", "A", "OPEN", NULL};
+	static char* main_hints[] = {"B", "EXIT", "A", "OPEN", NULL};
+	main_view.hint_pairs = main_hints;
 	UI_listViewRender(&main_view, screen);
 }
 
-// Run the settings_menu framework for ra_settings_page only, then return to
-// the custom main screen (does NOT exit the app). settings_menu_handle_input
-// pops the page and reports *quit=true once stack depth reaches 0 — since
-// ra_settings_page has no submenu items, a single B press at depth 1 always
-// triggers exactly that. We feed it a *local* quit flag so that report only
-// breaks this sub-loop instead of the whole app.
+// The settings page until B, then back to the custom main screen (does not exit the app).
 static void run_settings_menu(SDL_Surface* screen) {
-	settings_menu_push(&ra_settings_page);
-
-	bool sub_quit = false;
-	bool dirty = true;
-	IndicatorType show_setting = INDICATOR_NONE;
-
-	while (!sub_quit) {
-		GFX_startFrame();
-		PAD_poll();
-
-		settings_menu_handle_input(&sub_quit, &dirty);
-
-		PWR_update(&dirty, &show_setting, NULL, NULL);
-
-		if (UI_statusBarChanged())
-			dirty = true;
-
-		if (dirty) {
-			settings_menu_render(screen);
-			GFX_flip(screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
+	UI_settingsMenuRunModal(screen, &ra_settings_page, NULL);
 }
 
 // ============================================
@@ -486,6 +439,7 @@ int main(int argc, char* argv[]) {
 	IndicatorType show_setting = INDICATOR_NONE;
 
 	UI_listViewReset(&main_view, MAIN_ITEM_COUNT, main_item_labels);
+	refresh_main_header_cache();
 
 	while (!quit) {
 		GFX_startFrame();
@@ -519,6 +473,7 @@ int main(int argc, char* argv[]) {
 				// it so it isn't misread this frame — same convention as
 				// settings.c/settings_wifi.c after modal transitions.
 				PAD_reset();
+				refresh_main_header_cache();
 				dirty = true;
 			}
 

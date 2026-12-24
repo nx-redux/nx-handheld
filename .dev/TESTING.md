@@ -287,7 +287,7 @@ way to run `stop` there (e.g. relaunch the wizard on-device).
   direct SD mount; both must serve the SD tree, the tint layer and the
   rootfs-only font through the merged view.
 - Device Sync on FAT32: `scripts/tests/test-sync-rsync-fat32.sh` runs the
-  exact `rsync_opts` string from `sync/sync.c` (plus the junk excludes from
+  exact `rsync_opts` string from `sync/sync_engine.c` (plus the junk excludes from
   `sync_proto.h`) with the container's rsync against a vfat loop image
   (docker, privileged) — a file with an odd-second mtime must copy once and
   then not be re-sent after vfat rounds the timestamp to 2-second resolution
@@ -302,7 +302,7 @@ way to run `stop` there (e.g. relaunch the wizard on-device).
   daemons' pulse trains; `scripts/tests/turbo/inject.c` documents the Brick
   on-device replay recipe (1942, FBN).
 - Menu animations setting: `scripts/tests/test-menu-animations.sh` compiles
-  `common/ui/ui_list.c` on the host (SDL2 headers + the tg5040 platform
+  `common/ui/ui_list_glide.c` on the host (SDL2 headers + the tg5040 platform
   header via `scripts/tests/hostplat/`; unused symbols left
   unresolved on purpose) and checks that the shared selection-pill glide
   snaps when "Show menu animations" is off and still glides when it is on.

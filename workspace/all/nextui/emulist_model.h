@@ -6,7 +6,7 @@
 
 // The Consoles list cache (EMULIST_CACHE_PATH) after its "#fp=" header: one row per console,
 // "path\tname\tcount\n", where count is how many games opening the row lists (its rom-index rows over
-// every folder the row collates). No SDL, no file I/O: content.c does the reading and writing.
+// every folder the row collates). No SDL, no file I/O: content_cache.c does the reading and writing.
 
 // The collation rule shared by the console listing, the rom index and the counts: a console row merges
 // every Roms folder whose path starts with its own path cut after the last '(' ("Roms/Game Boy (GB)" ->

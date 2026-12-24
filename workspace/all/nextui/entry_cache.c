@@ -1,4 +1,4 @@
-// The "path\tname\n" cache files content.c keeps (the rom index and the Consoles list), SDL-free so they can be
+// The "path\tname\n" cache files content_cache.c keeps (the rom index and the Consoles list), SDL-free so they can be
 // host-tested (common/tests/test_entry_cache.c).
 
 #include "entry_cache.h"

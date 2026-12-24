@@ -14,11 +14,11 @@ CFLAGS=(-std=gnu99 -O1 -DUSE_SDL2 -DPLATFORM=\"tg5040\" -DHOSTTEST_SDCARD=\"$TMP
     -I workspace/all/common -I workspace/all/common/ui
     -I scripts/tests/hostplat -I workspace/tg5040/platform -I workspace/tg5040/libmsettings
     -I "$PREFIX/include" -I "$PREFIX/include/SDL2")
-for src in config utils; do
+for src in config config_io utils; do
     cc "${CFLAGS[@]}" -w -c -o "$TMP/$src.o" "workspace/all/common/$src.c"
 done
 cc "${CFLAGS[@]}" -Wall -Wextra -Werror -c -o "$TMP/test.o" \
     scripts/tests/searchhint/search_hint_cfg_test.c
-cc -o "$TMP/search_hint_cfg_test" "$TMP"/config.o "$TMP"/utils.o "$TMP/test.o"
+cc -o "$TMP/search_hint_cfg_test" "$TMP"/config.o "$TMP"/config_io.o "$TMP"/utils.o "$TMP/test.o"
 mkdir -p "$TMP/sd/.userdata/shared"
 "$TMP/search_hint_cfg_test" "$TMP/sd/.userdata/shared"

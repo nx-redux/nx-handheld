@@ -2,7 +2,7 @@
 #define __HTTP_LOCATION_H__
 
 // Resolving an HTTP redirect's Location header against the URL that was
-// requested (radio_net.c, radio.c), split out so it can be unit-tested on
+// requested (radio_net.c, radio_icy.c), split out so it can be unit-tested on
 // the host: see tests/test_http_location.c.
 
 #include <stdio.h>

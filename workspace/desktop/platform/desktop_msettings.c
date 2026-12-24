@@ -146,24 +146,36 @@ void SetRawVolume(int value) {
 }
 
 void SetBrightness(int value) {
+	if (s.fn_mode && s.fn_brightness != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return;
 	s.brightness = clampi(value, 0, 10);
 }
 int scaleBrightness(int value) {
 	return value;
 }
 void SetColortemp(int value) {
+	if (s.fn_mode && s.fn_colortemp != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return;
 	s.colortemp = clampi(value, 0, 40);
 }
 void SetContrast(int value) {
+	if (s.fn_mode && s.fn_contrast != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return;
 	s.contrast = clampi(value, -4, 5);
 }
 void SetSaturation(int value) {
+	if (s.fn_mode && s.fn_saturation != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return;
 	s.saturation = clampi(value, -5, 5);
 }
 void SetExposure(int value) {
+	if (s.fn_mode && s.fn_exposure != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return;
 	s.exposure = clampi(value, -4, 5);
 }
 void SetVolume(int value) {
+	if (s.fn_mode && s.fn_volume != SETTINGS_DEFAULT_FN_NO_CHANGE)
+		return;
 	value = clampi(value, 0, 20);
 	pthread_mutex_lock(&settings_lock);
 	if (s.jack || s.audiosink != AUDIO_SINK_DEFAULT)
@@ -216,18 +228,23 @@ void SetRumbleStrength(int level) {
 	s.rumble_strength = clampi(level, 0, 2);
 }
 
-#ifdef PLATFORM_TG5050
-// tg5050 has a fan (tg5040's header has inline no-op GetFanSpeed/SetFanSpeed)
 int GetFanSpeed(void) {
+#ifdef PLATFORM_TG5050
 	return s.fan_speed;
+#else
+	return 0;
+#endif
 }
 void SetRawFanSpeed(int value) {
 	(void)value;
 }
 void SetFanSpeed(int value) {
+#ifdef PLATFORM_TG5050
 	s.fan_speed = value;
-}
+#else
+	(void)value;
 #endif
+}
 
 int GetFnBrightness(void) {
 	return s.fn_brightness;

@@ -6,12 +6,11 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "ma_game_preset.h"
+#include "game_preset.h"
+#include "minarch_cfg.h"
 #include "utils.h"
 
-// Longest line we can parse; anything longer passes through writes verbatim
-// (a schema "key = value" line never gets near this).
-#define LINE_MAX_LEN 1024
+#define LINE_MAX_LEN MINARCH_CFG_LINE_MAX
 
 // Linear scan of ALL sections by item->key: minarch cfg files carry no INI
 // sections, so emu_ovl_cfg_find_item (which matches on resolved section
@@ -31,51 +30,17 @@ static EmuOvlItem* find_schema_item(EmuOvlConfig* cfg, const char* key, int* out
 	return NULL;
 }
 
-// Split a mutable line copy into key/value on the exact " = " separator
-// (Config_getValue's contract in minarch's ma_config.c: key anchored at line start,
-// optionally behind a '-' lock marker, immediately followed by " = ").
-// Leading whitespace is deliberately NOT skipped — minarch would not match
-// such a line either. Like Config_getValue, only the line ending ("\n",
-// "\r\n") is cut from the value; other trailing whitespace is part of it.
-// Returns false for non-matching lines ("bind Up = UP" parses fine but fails
-// the schema-key lookup downstream).
 static bool parse_cfg_line(char* line, char** key, char** val, bool* locked) {
-	size_t len = strlen(line);
-	while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-		line[--len] = '\0';
-	char* p = line;
-	bool lock = false;
-	if (*p == '-') {
-		lock = true;
-		p++;
-	}
-	char* sep = strstr(p, " = ");
-	if (!sep || sep == p)
-		return false;
-	*sep = '\0';
-	*key = p;
-	*val = sep + 3;
-	*locked = lock;
-	return true;
+	return MinarchCfg_parseLine(line, key, val, locked);
 }
 
-// Copy the line at *cursor into buf (NUL-terminated, truncated when huge) and
-// return its raw length including the '\n' when present. Advancing is the
-// caller's job so it can also copy the raw bytes.
 static size_t peek_line(const char* cursor, char* buf, size_t buf_size) {
-	const char* eol = strchr(cursor, '\n');
-	size_t raw_len = eol ? (size_t)(eol - cursor + 1) : strlen(cursor);
-	size_t copy_len = raw_len;
-	if (copy_len >= buf_size)
-		copy_len = buf_size - 1;
-	memcpy(buf, cursor, copy_len);
-	buf[copy_len] = '\0';
-	return raw_len;
+	return MinarchCfg_peekLine(cursor, buf, buf_size);
 }
 
 // A key can occur more than once in one cfg (hand edits, old tools).
-// minarch's Config_getValue reads the FIRST line for a key in each layer (its
-// lock marker included) and ignores the rest, so both passes below do too.
+// MinarchCfg_getValue, minarch's reader, takes the FIRST line for a key in each
+// layer (its lock marker included) and ignores the rest, so both passes below do too.
 
 // One pass over one layer's content marking locked schema keys. Indices are
 // pre-prune: only prune_locked below consumes this map.
@@ -140,27 +105,6 @@ static void apply_tier_locks(EmuOvlConfig* cfg, const char* base_content, const 
 		for (int i = 0; i < cfg->sections[s].item_count; i++)
 			if (tier_locked[s][i])
 				locked[s][i] = true;
-}
-
-// When options.sh passes .../default-<device>.cfg or .../system-<device>.cfg,
-// load the sibling .../default.cfg or .../system.cfg underneath it so device
-// files act as overlays rather than wholesale replacements (matching Config_load).
-static char* load_base_sibling_cfg(const char* cfg_path, const char* stem) {
-	if (!cfg_path)
-		return NULL;
-	const char* slash = strrchr(cfg_path, '/');
-	const char* base = slash ? slash + 1 : cfg_path;
-	size_t stem_len = strlen(stem);
-	size_t base_len = strlen(base);
-	if (base_len <= stem_len + 5 || strncmp(base, stem, stem_len) != 0 || base[stem_len] != '-' ||
-		strcmp(base + base_len - 4, ".cfg") != 0)
-		return NULL;
-	char sibling[1024];
-	int dir_len = slash ? (int)(slash - cfg_path + 1) : 0;
-	int n = snprintf(sibling, sizeof(sibling), "%.*s%s.cfg", dir_len, cfg_path, stem);
-	if (n < 0 || n >= (int)sizeof(sibling))
-		return NULL;
-	return allocFile(sibling);
 }
 
 // One pass over one layer's content filling vals[s][i] for every parseable,
@@ -343,20 +287,12 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 	memset(st, 0, sizeof(*st));
 	memset(ost, 0, sizeof(*ost));
 
-	// Empty-string DEVICE counts as unset, matching minarch (config.device_tag
-	// is only ever set to a non-empty tag).
-	const char* dev = getenv("DEVICE");
-	if (dev && !*dev)
-		dev = NULL;
-	int n = snprintf(st->console_path, sizeof(st->console_path), "%s/minarch%s%s.cfg",
-					 config_dir, dev ? "-" : "", dev ? dev : "");
-	if (n < 0 || n >= (int)sizeof(st->console_path))
+	const char* dev = MinarchCfg_deviceTag();
+	if (!MinarchCfg_userPath(config_dir, NULL, dev, st->console_path, sizeof(st->console_path)))
 		return -1;
 	st->per_game = (alt_name != NULL);
 	if (st->per_game) {
-		n = snprintf(st->game_path, sizeof(st->game_path), "%s/%s%s%s.cfg",
-					 config_dir, alt_name, dev ? "-" : "", dev ? dev : "");
-		if (n < 0 || n >= (int)sizeof(st->game_path))
+		if (!MinarchCfg_userPath(config_dir, alt_name, dev, st->game_path, sizeof(st->game_path)))
 			return -1;
 	}
 
@@ -364,25 +300,14 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 	// missing file is simply an empty layer. When a device-suffixed file is
 	// passed (e.g. default-brickpro.cfg), load sibling default.cfg underneath
 	// so device files overlay rather than replace pak defaults.
-	char* base_system_content = load_base_sibling_cfg(system_cfg_path, "system");
-	char* system_content = system_cfg_path ? allocFile((char*)system_cfg_path) : NULL;
-	char* base_default_content = load_base_sibling_cfg(default_cfg_path, "default");
-	char* default_content = default_cfg_path ? allocFile((char*)default_cfg_path) : NULL;
-	char* base_preset_content = NULL;
-	char* preset_content = NULL;
+	MinarchCfgTier sys_tier = {0}, def_tier = {0}, preset_tier = {0};
+	MinarchCfgTier_loadResolved(&sys_tier, system_cfg_path, "system");
+	MinarchCfgTier_loadResolved(&def_tier, default_cfg_path, "default");
 	if (st->per_game && preset_cfg_path && rom_path && core_tag) {
 		char game_id[32];
 		if (GamePreset_detectId(rom_path, core_tag, game_id, sizeof(game_id))) {
-			char* base_raw = load_base_sibling_cfg(preset_cfg_path, "presets");
-			char* dev_raw = allocFile((char*)preset_cfg_path);
-			if (base_raw) {
-				base_preset_content = GamePreset_extract(base_raw, game_id);
-				free(base_raw);
-			}
-			if (dev_raw) {
-				preset_content = GamePreset_extract(dev_raw, game_id);
-				free(dev_raw);
-			}
+			MinarchCfgTier_loadResolved(&preset_tier, preset_cfg_path, "presets");
+			MinarchCfgTier_extractPreset(&preset_tier, game_id);
 		}
 	}
 	st->console_content = allocFile((char*)st->console_path);
@@ -393,10 +318,10 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 	// snapshot below uses stable post-prune indices. A pruned key's lines
 	// simply stop matching schema items and pass through writes untouched.
 	bool locked[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS] = {{false}};
-	apply_tier_locks(cfg, base_system_content, system_content, locked);
-	apply_tier_locks(cfg, base_default_content, default_content, locked);
+	apply_tier_locks(cfg, sys_tier.base, sys_tier.dev, locked);
+	apply_tier_locks(cfg, def_tier.base, def_tier.dev, locked);
 	apply_locks(cfg, st->console_content, locked);
-	apply_tier_locks(cfg, base_preset_content, preset_content, locked);
+	apply_tier_locks(cfg, preset_tier.base, preset_tier.dev, locked);
 	apply_locks(cfg, st->game_content, locked);
 	prune_locked(cfg, locked);
 
@@ -408,10 +333,10 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 	for (int s = 0; s < cfg->section_count; s++)
 		for (int i = 0; i < cfg->sections[s].item_count; i++)
 			base[s][i] = cfg->sections[s].items[i].default_value;
-	apply_values(cfg, base_system_content, base);
-	apply_values(cfg, system_content, base);
-	apply_values(cfg, base_default_content, base);
-	apply_values(cfg, default_content, base);
+	apply_values(cfg, sys_tier.base, base);
+	apply_values(cfg, sys_tier.dev, base);
+	apply_values(cfg, def_tier.base, base);
+	apply_values(cfg, def_tier.dev, base);
 	// "Reset to default" stages default_value: it has to be the pak's tuning, not the core's own default
 	for (int s = 0; s < cfg->section_count; s++)
 		for (int i = 0; i < cfg->sections[s].item_count; i++)
@@ -419,14 +344,14 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 
 	memcpy(st->console_value, base, sizeof(st->console_value));
 	apply_values(cfg, st->console_content, st->console_value);
-	apply_values(cfg, base_preset_content, st->console_value);
-	apply_values(cfg, preset_content, st->console_value);
+	apply_values(cfg, preset_tier.base, st->console_value);
+	apply_values(cfg, preset_tier.dev, st->console_value);
 
 	int eff[EMU_OVL_MAX_SECTIONS][EMU_OVL_MAX_ITEMS];
 	if (st->per_game && st->game_existed) {
 		memcpy(eff, base, sizeof(eff));
-		apply_values(cfg, base_preset_content, eff);
-		apply_values(cfg, preset_content, eff);
+		apply_values(cfg, preset_tier.base, eff);
+		apply_values(cfg, preset_tier.dev, eff);
 		apply_values(cfg, st->game_content, eff);
 	} else {
 		memcpy(eff, st->console_value, sizeof(eff));
@@ -444,12 +369,9 @@ int opts_minarch_load_with_preset(EmuOvlConfig* cfg, OptsMinarchState* st, OptsO
 		}
 	}
 
-	free(base_system_content);
-	free(system_content);
-	free(base_default_content);
-	free(default_content);
-	free(base_preset_content);
-	free(preset_content);
+	MinarchCfgTier_free(&sys_tier);
+	MinarchCfgTier_free(&def_tier);
+	MinarchCfgTier_free(&preset_tier);
 	return 0;
 }
 

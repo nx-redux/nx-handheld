@@ -36,12 +36,6 @@ static int current_playlist_index = -1; // Index into playlists[] for current de
 static char playlist_toast_message[128] = "";
 static uint32_t playlist_toast_time = 0;
 
-// Confirmation dialog state
-static bool show_confirm = false;
-static char confirm_name[256] = "";
-static int confirm_action = 0; // 0 = delete playlist, 1 = remove track
-static int confirm_target = -1;
-
 // Controls help state IDs (for render_controls_help)
 #define PLAYLIST_LIST_HELP_STATE 50
 #define PLAYLIST_DETAIL_HELP_STATE 51
@@ -118,6 +112,45 @@ static void rename_playlist(int idx) {
 	free(name);
 }
 
+// Ask, then delete the playlist. Content changed: reset the view to the
+// rebuilt array (glide snap + marquee clear), then restore the cursor, clamped
+// to the new count.
+static void confirm_delete_playlist(SDL_Surface* screen, int idx) {
+	if (idx < 0 || idx >= playlist_count)
+		return;
+	if (!UI_confirmModal(screen, "Delete Playlist?", playlists[idx].name, NULL, false, true))
+		return;
+	M3U_delete(playlists[idx].path);
+	refresh_playlists();
+	ListView* lv = PlaylistList_view();
+	int prev_selected = lv->selected;
+	UI_listViewReset(lv, playlist_count, playlists);
+	if (playlist_count > 0)
+		lv->selected = (prev_selected < playlist_count) ? prev_selected : playlist_count - 1;
+	show_toast("Playlist deleted");
+}
+
+// Ask, then remove the track from the open playlist. Same Reset-then-assign:
+// the tracks buffer is refilled in place, keyed by the playlist's name.
+static void confirm_remove_track(SDL_Surface* screen, int idx) {
+	if (idx < 0 || idx >= detail_track_count)
+		return;
+	if (!UI_confirmModal(screen, "Remove Track?", detail_tracks[idx].name, NULL, false, true))
+		return;
+	if (current_playlist_index < 0 || current_playlist_index >= playlist_count)
+		return;
+	M3U_removeTrack(playlists[current_playlist_index].path, idx);
+	refresh_detail();
+	// Update parent count
+	playlists[current_playlist_index].track_count = detail_track_count;
+	ListView* dv = PlaylistDetail_view();
+	int prev_selected = dv->selected;
+	UI_listViewReset(dv, detail_track_count, playlists[current_playlist_index].name);
+	if (detail_track_count > 0)
+		dv->selected = (prev_selected < detail_track_count) ? prev_selected : detail_track_count - 1;
+	show_toast("Track removed");
+}
+
 ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 	M3U_init();
 	refresh_playlists();
@@ -129,64 +162,6 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 	while (1) {
 		GFX_startFrame();
 		PAD_poll();
-
-		// Handle confirmation dialog
-		if (show_confirm) {
-			if (PAD_justPressed(BTN_A)) {
-				if (confirm_action == 0) {
-					// Delete playlist. Content changed: reset the view to the
-					// rebuilt array (glide snap + marquee clear), then restore
-					// the cursor, clamped to the new count.
-					int idx = confirm_target;
-					if (idx >= 0 && idx < playlist_count) {
-						M3U_delete(playlists[idx].path);
-						refresh_playlists();
-						ListView* lv = PlaylistList_view();
-						int prev_selected = lv->selected;
-						UI_listViewReset(lv, playlist_count, playlists);
-						if (playlist_count > 0)
-							lv->selected = (prev_selected < playlist_count)
-											   ? prev_selected
-											   : playlist_count - 1;
-						show_toast("Playlist deleted");
-					}
-				} else if (confirm_action == 1) {
-					// Remove track. Same Reset-then-assign: the tracks buffer
-					// was refilled in place, keyed by the playlist's name.
-					int idx = confirm_target;
-					if (current_playlist_index >= 0 && current_playlist_index < playlist_count) {
-						M3U_removeTrack(playlists[current_playlist_index].path, idx);
-						refresh_detail();
-						// Update parent count
-						playlists[current_playlist_index].track_count = detail_track_count;
-						ListView* dv = PlaylistDetail_view();
-						int prev_selected = dv->selected;
-						UI_listViewReset(dv, detail_track_count,
-										 playlists[current_playlist_index].name);
-						if (detail_track_count > 0)
-							dv->selected = (prev_selected < detail_track_count)
-											   ? prev_selected
-											   : detail_track_count - 1;
-						show_toast("Track removed");
-					}
-				}
-				show_confirm = false;
-				dirty = 1;
-				continue;
-			}
-			if (PAD_justPressed(BTN_B)) {
-				show_confirm = false;
-				dirty = 1;
-				continue;
-			}
-			ModuleCommon_PWR_update(&dirty, &show_setting);
-			// Render confirmation (dialog covers entire screen)
-			const char* confirm_title = (confirm_action == 0) ? "Delete Playlist?" : "Remove Track?";
-			UI_renderConfirmDialog(screen, confirm_title, confirm_name);
-			GFX_flip(screen);
-			GFX_sync();
-			continue;
-		}
 
 		// Context menu for the current page
 		ContextMenuItem ctx_items[4];
@@ -215,28 +190,12 @@ ModuleExitReason PlaylistModule_run(SDL_Surface* screen) {
 			case PLAYLIST_CTX_RENAME:
 				rename_playlist(PlaylistList_view()->selected);
 				break;
-			case PLAYLIST_CTX_DELETE: {
-				int idx = PlaylistList_view()->selected;
-				if (idx >= 0 && idx < playlist_count) {
-					snprintf(confirm_name, sizeof(confirm_name), "%s", playlists[idx].name);
-					confirm_action = 0;
-					confirm_target = idx;
-					show_confirm = true;
-					GFX_clearLayers(LAYER_SCROLLTEXT);
-				}
+			case PLAYLIST_CTX_DELETE:
+				confirm_delete_playlist(screen, PlaylistList_view()->selected);
 				break;
-			}
-			case PLAYLIST_CTX_REMOVE_TRACK: {
-				int idx = PlaylistDetail_view()->selected;
-				if (idx >= 0 && idx < detail_track_count) {
-					snprintf(confirm_name, sizeof(confirm_name), "%s", detail_tracks[idx].name);
-					confirm_action = 1;
-					confirm_target = idx;
-					show_confirm = true;
-					GFX_clearLayers(LAYER_SCROLLTEXT);
-				}
+			case PLAYLIST_CTX_REMOVE_TRACK:
+				confirm_remove_track(screen, PlaylistDetail_view()->selected);
 				break;
-			}
 			}
 			dirty = 1;
 		}

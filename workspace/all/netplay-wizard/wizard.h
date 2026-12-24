@@ -49,6 +49,7 @@ typedef struct {
 // Owned by wizard.c's main(); the ported wifi/net/sync code draws on it.
 extern SDL_Surface* wiz_screen;
 
+// wizard_session.c
 // caps: our --caps token (NULL = none), written as NETPLAY_CAPS beside the
 // peer's NETPLAY_PEER_CAPS so minarch sees both.
 int wizard_write_session(const char* path, const WizSession* s, const char* game, const char* caps);
@@ -62,8 +63,9 @@ extern char wiz_hotspot_code[8];
 int wiz_wifi_ensure_connected(WizSession* s); // WiFi mode, both roles
 int wiz_hotspot_start(WizSession* s);		  // hotspot host
 int wiz_hotspot_join(WizSession* s);		  // hotspot client
-// wizard_net.c
+// wizard_net_host.c
 int wiz_host_rendezvous(const WizArgs* a, WizSession* s); // wait+handshake(+sync serve)
+// wizard_net_client.c
 int wiz_client_rendezvous(const WizArgs* a, WizSession* s);
 // wizard_usb.c
 int wiz_usb_link_up(WizSession* s); // 0 linked (s->peer_ip set), -1 error (message drawn), -2 cancelled

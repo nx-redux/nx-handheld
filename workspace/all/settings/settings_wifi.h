@@ -1,7 +1,7 @@
 #ifndef SETTINGS_WIFI_H
 #define SETTINGS_WIFI_H
 
-#include "settings_menu.h"
+#include "ui_settings_menu.h"
 
 // Maximum number of WiFi network items (static + dynamic)
 #define WIFI_MAX_ITEMS 64

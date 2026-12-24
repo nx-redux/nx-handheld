@@ -1,7 +1,7 @@
 #ifndef MA_HWRENDER_H
 #define MA_HWRENDER_H
 // libretro hardware-render (GPU core) support: the libretro side. GL work goes
-// through PLAT_HWR_* (hwr_plat.h, implemented in generic_video.c).
+// through PLAT_HWR_* (hwr_plat.h, implemented in video/vid_hwr.c).
 #include <stdbool.h>
 #include <stddef.h>
 #include "libretro.h"

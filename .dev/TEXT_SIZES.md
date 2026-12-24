@@ -39,5 +39,5 @@ Sizes are TTF point sizes in screen px unless noted otherwise.
 - **Top row & button hints**: tab words, game-list titles (all caps), and button hint labels share `font.hint` (11 dp); hint glyphs are 14 dp discs (`HINT_DISC_DP`) at 38% alpha with labels at 55% of the hint info colour.
 - **Game Switcher Full screen**: subtitle (`<console>   i / n`) is `GS_SUBTITLE_SP = 14 sp` under the 18 sp title.
 - **Carousels (Home, game lists, tabs)**: card, cut-out, and caption sizes are computed in dp per layout profile (`carousel_place.h`, `cutout_place.h`, `ui_layout_profile.h`).
-- **Options pages (Settings, Wi-Fi, Bluetooth)**: rows are top-aligned (`UI_optionsBlock`) with descriptions above the hint bar and true-capsule selection pills (`GFX_blitPillColor`).
+- **Options pages (Settings, Wi-Fi, Bluetooth)**: top-aligned rows (`ui_settings_rows.c`), the description under the label, a soft accent plate on the selected row.
 - **Vertical lists**: smoothstep scroll fades at overflowing edges (no scroll arrows).

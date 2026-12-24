@@ -325,7 +325,7 @@ void UI_dimRect(SDL_Surface* dst, const SDL_Rect* r, Uint8 alpha) {
 
 void UI_blitOpaque(SDL_Surface* src, SDL_Surface* under, int sx, int sy, int w, int h, SDL_Surface* dst, int dx,
 				   int dy, int alpha) {
-	if (!src || !dst || alpha <= 0)
+	if (!src || !dst || alpha <= 0 || w <= 0 || h <= 0)
 		return;
 	if (!isArgb(src) || !isArgb(dst) || (under && !isArgb(under))) {
 		if (under) {
@@ -346,7 +346,20 @@ void UI_blitOpaque(SDL_Surface* src, SDL_Surface* under, int sx, int sy, int w, 
 		SDL_SetSurfaceBlendMode(src, bm);
 		return;
 	}
-	SDL_Rect out = {dx, dy, w, h}, c;
+	SDL_Rect sr = {sx, sy, w, h};
+	SDL_Rect src_bounds = {0, 0, src->w, src->h};
+	if (!SDL_IntersectRect(&sr, &src_bounds, &sr))
+		return;
+	if (under) {
+		SDL_Rect under_bounds = {0, 0, under->w, under->h};
+		if (!SDL_IntersectRect(&sr, &under_bounds, &sr))
+			return;
+	}
+	dx += sr.x - sx;
+	dy += sr.y - sy;
+	sx = sr.x;
+	sy = sr.y;
+	SDL_Rect out = {dx, dy, sr.w, sr.h}, c;
 	if (!SDL_IntersectRect(&out, &dst->clip_rect, &c))
 		return;
 	sx += c.x - dx;

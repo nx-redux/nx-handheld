@@ -1,34 +1,10 @@
-###########################################################
-ifeq (,$(PLATFORM))
-PLATFORM=$(UNION_PLATFORM)
-endif
-ifeq (,$(PLATFORM))
-	$(error please specify PLATFORM, eg. PLATFORM=tg5040 make)
-endif
-ifeq (,$(CROSS_COMPILE))
-	$(error missing CROSS_COMPILE for this toolchain)
-endif
-###########################################################
-include ../../$(PLATFORM)/platform/Makefile.env
-SDL?=SDL
-###########################################################
 TARGET = cheatdb
-INCDIR = -I. -I../common/ -I../../$(PLATFORM)/platform/
-include ../common/ui/ui.mk
+USE_UI = 1
+
+include ../common/app.mk
+
 SOURCE = cheatdb.c cheatdb_data.c \
-         ../common/utils.c ../common/api.c ../common/text_shape.c ../common/audio_manager.c \
-         ../common/config.c ../common/wget_fetch.c \
-         $(UI_COMPONENT_SRCS) $(UI_DIR)/ui_list.c \
-         ../../$(PLATFORM)/platform/platform.c
-
-CC = $(CROSS_COMPILE)gcc
-CFLAGS  += $(OPT)
-CFLAGS  += $(INCDIR) -I../../$(PLATFORM)/libmsettings -DPLATFORM=\"$(PLATFORM)\" -std=gnu99
-LDFLAGS	 += -L../../$(PLATFORM)/libmsettings -lmsettings -lSDL2_image -lSDL2_ttf -lm -ldl -lz -lpthread
-PRODUCT= build/$(PLATFORM)/$(TARGET).elf
-
-all:
-	mkdir -p build/$(PLATFORM)
-	$(CC) $(SOURCE) -o $(PRODUCT) $(CFLAGS) $(LDFLAGS)
-clean:
-	rm -rf build/
+         ../common/utils.c ../common/file_ops.c ../common/proc_spawn.c ../common/archive_util.c $(API_SRCS) ../common/text_shape.c ../common/audio_manager.c \
+         $(CONFIG_SRCS) ../common/wget_fetch.c \
+         $(UI_COMPONENT_SRCS) \
+         $(PLATFORM_SRCS)

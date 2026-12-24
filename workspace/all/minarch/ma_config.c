@@ -3,361 +3,15 @@
 #include "ma_internal.h"
 #include "utils.h"
 #include "ma_config.h"
+#include "ma_config_netplay.h"
 #include "ma_input.h"
 #include "ma_options.h"
 #include "ma_rewind.h"
 #include "ma_shaders.h"
 #include "ma_cpu_profile.h"
-#include "ma_config_value.h"
-#include "ma_game_preset.h"
-#include "netplay_core_rules.h"
-#include "wiz_caps.h" // WizCaps_sessionPad
+#include "minarch_cfg.h"
+#include "game_preset.h"
 
-char* onoff_labels[] = {
-	"Off",
-	"On",
-	NULL};
-char* scaling_labels[] = {
-	"Native",
-	"Aspect",
-	"Aspect Screen",
-	"Fullscreen",
-	NULL};
-static char* resample_labels[] = {
-	"Low",
-	"Medium",
-	"High",
-	"Max",
-	NULL};
-static char* rewind_buffer_labels[] = {
-	"8",
-	"16",
-	"32",
-	"64",
-	"128",
-	"256",
-	NULL};
-static char* rewind_granularity_values[] = {
-	"16",
-	"22",
-	"25",
-	"33",
-	"50",
-	"66",
-	"100",
-	"150",
-	"200",
-	"300",
-	"450",
-	"600",
-	NULL};
-static char* rewind_granularity_labels[] = {
-	"16 ms (~60 fps)",
-	"22 ms (~45 fps)",
-	"25 ms (~40 fps)",
-	"33 ms (~30 fps)",
-	"50 ms (~20 fps)",
-	"66 ms (~15 fps)",
-	"100 ms (~10 fps)",
-	"150 ms (~7 fps)",
-	"200 ms (~5 fps)",
-	"300 ms",
-	"450 ms",
-	"600 ms",
-	NULL};
-static char* rewind_compression_accel_values[] = {
-	"1",
-	"2",
-	"4",
-	"8",
-	"12",
-	NULL};
-static char* rewind_compression_accel_labels[] = {
-	"1 (best ratio)",
-	"2 (default)",
-	"4 (fast)",
-	"8 (faster)",
-	"12 (fastest)",
-	NULL};
-static char* ambient_labels[] = {
-	"Off",
-	"All",
-	"Top",
-	"FN",
-	"LR",
-	"Top/LR",
-	NULL};
-
-static char* effect_labels[] = {
-	"None",
-	"Line",
-	"Grid",
-	NULL};
-static char* overlay_labels[] = {
-	"None",
-	NULL};
-static char* filter_labels[] = {
-	"NEAREST",
-	"LINEAR",
-	NULL};
-char* sync_ref_labels[] = {
-	"Auto",
-	"Screen",
-	"Native",
-	"Emulated",
-	NULL};
-static char* max_ff_labels[] = {
-	"None",
-	"2x",
-	"3x",
-	"4x",
-	"5x",
-	"6x",
-	"7x",
-	"8x",
-	NULL,
-};
-static char* offset_labels[] = {
-	"-64",
-	"-63",
-	"-62",
-	"-61",
-	"-60",
-	"-59",
-	"-58",
-	"-57",
-	"-56",
-	"-55",
-	"-54",
-	"-53",
-	"-52",
-	"-51",
-	"-50",
-	"-49",
-	"-48",
-	"-47",
-	"-46",
-	"-45",
-	"-44",
-	"-43",
-	"-42",
-	"-41",
-	"-40",
-	"-39",
-	"-38",
-	"-37",
-	"-36",
-	"-35",
-	"-34",
-	"-33",
-	"-32",
-	"-31",
-	"-30",
-	"-29",
-	"-28",
-	"-27",
-	"-26",
-	"-25",
-	"-24",
-	"-23",
-	"-22",
-	"-21",
-	"-20",
-	"-19",
-	"-18",
-	"-17",
-	"-16",
-	"-15",
-	"-14",
-	"-13",
-	"-12",
-	"-11",
-	"-10",
-	"-9",
-	"-8",
-	"-7",
-	"-6",
-	"-5",
-	"-4",
-	"-3",
-	"-2",
-	"-1",
-	"0",
-	"1",
-	"2",
-	"3",
-	"4",
-	"5",
-	"6",
-	"7",
-	"8",
-	"9",
-	"10",
-	"11",
-	"12",
-	"13",
-	"14",
-	"15",
-	"16",
-	"17",
-	"18",
-	"19",
-	"20",
-	"21",
-	"22",
-	"23",
-	"24",
-	"25",
-	"26",
-	"27",
-	"28",
-	"29",
-	"30",
-	"31",
-	"32",
-	"33",
-	"34",
-	"35",
-	"36",
-	"37",
-	"38",
-	"39",
-	"40",
-	"41",
-	"42",
-	"43",
-	"44",
-	"45",
-	"46",
-	"47",
-	"48",
-	"49",
-	"50",
-	"51",
-	"52",
-	"53",
-	"54",
-	"55",
-	"56",
-	"57",
-	"58",
-	"59",
-	"60",
-	"61",
-	"62",
-	"63",
-	"64",
-	NULL,
-};
-static char* nrofshaders_labels[] = {
-	"off",
-	"1",
-	"2",
-	"3",
-	NULL};
-static char* shupscale_labels[] = {
-	"1",
-	"2",
-	"3",
-	"4",
-	"5",
-	"6",
-	"7",
-	"8",
-	"screen",
-	NULL};
-static char* shscaletype_labels[] = {
-	"source",
-	"relative",
-	NULL};
-
-///////////////////////////////
-
-// clang-format off
-ButtonMapping default_button_mapping[] = { // used if pak.cfg doesn't exist or doesn't have bindings
-	{"Up", RETRO_DEVICE_ID_JOYPAD_UP, BTN_ID_DPAD_UP},
-	{"Down", RETRO_DEVICE_ID_JOYPAD_DOWN, BTN_ID_DPAD_DOWN},
-	{"Left", RETRO_DEVICE_ID_JOYPAD_LEFT, BTN_ID_DPAD_LEFT},
-	{"Right", RETRO_DEVICE_ID_JOYPAD_RIGHT, BTN_ID_DPAD_RIGHT},
-	{"A Button", RETRO_DEVICE_ID_JOYPAD_A, BTN_ID_A},
-	{"B Button", RETRO_DEVICE_ID_JOYPAD_B, BTN_ID_B},
-	{"X Button", RETRO_DEVICE_ID_JOYPAD_X, BTN_ID_X},
-	{"Y Button", RETRO_DEVICE_ID_JOYPAD_Y, BTN_ID_Y},
-	{"Start", RETRO_DEVICE_ID_JOYPAD_START, BTN_ID_START},
-	{"Select", RETRO_DEVICE_ID_JOYPAD_SELECT, BTN_ID_SELECT},
-	{"L1 Button", RETRO_DEVICE_ID_JOYPAD_L, BTN_ID_L1},
-	{"R1 Button", RETRO_DEVICE_ID_JOYPAD_R, BTN_ID_R1},
-	{"L2 Button", RETRO_DEVICE_ID_JOYPAD_L2, BTN_ID_L2},
-	{"R2 Button", RETRO_DEVICE_ID_JOYPAD_R2, BTN_ID_R2},
-	{"L3 Button", RETRO_DEVICE_ID_JOYPAD_L3, BTN_ID_L3},
-	{"R3 Button", RETRO_DEVICE_ID_JOYPAD_R3, BTN_ID_R3},
-	{NULL, 0, 0}};
-ButtonMapping button_label_mapping[] = { // used to lookup the retro_id and local btn_id from button name
-	{"NONE", -1, BTN_ID_NONE},
-	{"UP", RETRO_DEVICE_ID_JOYPAD_UP, BTN_ID_DPAD_UP},
-	{"DOWN", RETRO_DEVICE_ID_JOYPAD_DOWN, BTN_ID_DPAD_DOWN},
-	{"LEFT", RETRO_DEVICE_ID_JOYPAD_LEFT, BTN_ID_DPAD_LEFT},
-	{"RIGHT", RETRO_DEVICE_ID_JOYPAD_RIGHT, BTN_ID_DPAD_RIGHT},
-	{"A", RETRO_DEVICE_ID_JOYPAD_A, BTN_ID_A},
-	{"B", RETRO_DEVICE_ID_JOYPAD_B, BTN_ID_B},
-	{"X", RETRO_DEVICE_ID_JOYPAD_X, BTN_ID_X},
-	{"Y", RETRO_DEVICE_ID_JOYPAD_Y, BTN_ID_Y},
-	{"START", RETRO_DEVICE_ID_JOYPAD_START, BTN_ID_START},
-	{"SELECT", RETRO_DEVICE_ID_JOYPAD_SELECT, BTN_ID_SELECT},
-	{"L1", RETRO_DEVICE_ID_JOYPAD_L, BTN_ID_L1},
-	{"R1", RETRO_DEVICE_ID_JOYPAD_R, BTN_ID_R1},
-	{"L2", RETRO_DEVICE_ID_JOYPAD_L2, BTN_ID_L2},
-	{"R2", RETRO_DEVICE_ID_JOYPAD_R2, BTN_ID_R2},
-	{"L3", RETRO_DEVICE_ID_JOYPAD_L3, BTN_ID_L3},
-	{"R3", RETRO_DEVICE_ID_JOYPAD_R3, BTN_ID_R3},
-	{NULL, 0, 0}};
-// clang-format on
-ButtonMapping core_button_mapping[RETRO_BUTTON_COUNT + 1] = {0};
-
-const char* device_button_names[LOCAL_BUTTON_COUNT] = {
-	[BTN_ID_DPAD_UP] = "UP",
-	[BTN_ID_DPAD_DOWN] = "DOWN",
-	[BTN_ID_DPAD_LEFT] = "LEFT",
-	[BTN_ID_DPAD_RIGHT] = "RIGHT",
-	[BTN_ID_SELECT] = "SELECT",
-	[BTN_ID_START] = "START",
-	[BTN_ID_Y] = "Y",
-	[BTN_ID_X] = "X",
-	[BTN_ID_B] = "B",
-	[BTN_ID_A] = "A",
-	[BTN_ID_L1] = "L1",
-	[BTN_ID_R1] = "R1",
-	[BTN_ID_L2] = "L2",
-	[BTN_ID_R2] = "R2",
-	[BTN_ID_L3] = "L3",
-	[BTN_ID_R3] = "R3",
-	[BTN_ID_L4] = "L4",
-	[BTN_ID_R4] = "R4",
-};
-
-static char* overclock_labels[] = {
-	"Powersave",
-	"Normal",
-	"Performance",
-	"Auto",
-	NULL,
-};
-
-// PlayStation's by default; Config_useMegaDrivePads swaps in picodrive's 3/6-button
-// pads, Config_useGenesisPads Genesis Plus GX's Auto/3/6. NULL-terminated, with a
-// spare slot for the third row.
-char* gamepad_labels[] = {
-	"Standard",
-	"DualShock",
-	NULL,
-	NULL,
-};
-char* gamepad_values[] = {
-	"1",
-	"517",
-	NULL,
-	NULL,
-};
 // The core's Controller rows: a cfg's minarch_gamepad_type indexes them
 static int Config_gamepadTypeCount(void) {
 	int count = 0;
@@ -365,370 +19,6 @@ static int Config_gamepadTypeCount(void) {
 		count++;
 	return count;
 }
-
-struct Config config = {
-	.frontend = {// (OptionList)
-				 .count = FE_OPT_COUNT,
-				 .options = (Option[]){
-					 [FE_OPT_SCALING] = {
-						 .key = "minarch_screen_scaling",
-						 .name = "Screen Scaling",
-						 .desc = "Native uses integer scaling.\nAspect uses core reported aspect ratio.\nAspect screen uses screen aspect ratio\nFullscreen has non-square pixels.",
-						 .default_value = 1,
-						 .value = 1,
-						 .values = scaling_labels,
-						 .labels = scaling_labels,
-					 },
-					 [FE_OPT_RESAMPLING] = {
-						 .key = "minarch__resampling_quality",
-						 .name = "Audio Resampling Quality",
-						 .desc = "Resampling quality higher takes more CPU",
-						 .default_value = 2,
-						 .value = 2,
-						 .values = resample_labels,
-						 .labels = resample_labels,
-					 },
-					 [FE_OPT_AMBIENT] = {
-						 .key = "minarch_ambient",
-						 .name = "Ambient Mode",
-						 .desc = "Makes your leds follow on screen colors",
-						 .default_value = 0,
-						 .value = 0,
-						 .values = ambient_labels,
-						 .labels = ambient_labels,
-					 },
-					 [FE_OPT_EFFECT] = {
-						 .key = "minarch_screen_effect",
-						 .name = "Screen Effect",
-						 .desc = "Grid simulates an LCD grid.\nLine simulates CRT scanlines.\nEffects usually look best at native scaling.",
-						 .default_value = 0,
-						 .value = 0,
-						 .values = effect_labels,
-						 .labels = effect_labels,
-					 },
-					 [FE_OPT_OVERLAY] = {
-						 .key = "minarch_overlay",
-						 .name = "Overlay",
-						 .desc = "Choose a custom overlay png from the Overlays folder",
-						 .default_value = 0,
-						 .value = 0,
-						 .values = overlay_labels,
-						 .labels = overlay_labels,
-					 },
-					 [FE_OPT_SCREENX] = {
-						 .key = "minarch_screen_offsetx",
-						 .name = "Offset screen X",
-						 .desc = "Offset X pixels",
-						 .default_value = 64,
-						 .value = 64,
-						 .values = offset_labels,
-						 .labels = offset_labels,
-					 },
-					 [FE_OPT_SCREENY] = {
-						 .key = "minarch_screen_offsety",
-						 .name = "Offset screen Y",
-						 .desc = "Offset Y pixels",
-						 .default_value = 64,
-						 .value = 64,
-						 .values = offset_labels,
-						 .labels = offset_labels,
-					 },
-					 [FE_OPT_SHARPNESS] = {
-						 .key = "minarch_scale_filter",
-						 .name = "Screen Sharpness",
-						 .desc = "LINEAR smooths lines, but works better when final image is at higher resolution, so either core that outputs higher resolution or upscaling with shaders",
-						 .default_value = 1,
-						 .value = 1,
-						 .values = filter_labels,
-						 .labels = filter_labels,
-					 },
-					 [FE_OPT_SYNC_REFERENCE] = {
-						 .key = "minarch_sync_reference",
-						 .name = "Core Sync",
-						 .desc = "Choose what should be used as a\nreference for the frame rate.\n\"Native\" uses the emulator frame rate,\n\"Screen\" uses the frame rate of the screen,\n\"Emulated\" follows the game's own timing\n(GPU cores).",
-						 .default_value = SYNC_SRC_AUTO,
-						 .value = SYNC_SRC_AUTO,
-						 .values = sync_ref_labels,
-						 .labels = sync_ref_labels,
-					 },
-					 [FE_OPT_OVERCLOCK] = {
-						 .key = "minarch_cpu_speed",
-						 .name = "CPU Speed",
-						 .desc = "Over- or underclock the CPU to prioritize\npure performance or power savings.",
-						 .default_value = 3,
-						 .value = 3,
-						 .values = overclock_labels,
-						 .labels = overclock_labels,
-					 },
-					 [FE_OPT_DEBUG] = {
-						 .key = "minarch_debug_hud",
-						 .name = "Debug HUD",
-						 .desc = "Show frames per second, cpu load,\nresolution, and scaler information.",
-						 .default_value = 0,
-						 .value = 0,
-						 .values = onoff_labels,
-						 .labels = onoff_labels,
-					 },
-					 [FE_OPT_MAXFF] = {
-						 .key = "minarch_max_ff_speed",
-						 .name = "Max FF Speed",
-						 .desc = "Fast forward will not exceed the\nselected speed (but may be less\ndepending on game and emulator).",
-						 .default_value = 3, // 4x
-						 .value = 3,		 // 4x
-						 .values = max_ff_labels,
-						 .labels = max_ff_labels,
-					 },
-					 [FE_OPT_FF_AUDIO] = {
-						 .key = "minarch__ff_audio",
-						 .name = "Fast forward audio",
-						 .desc = "Play or mute audio when fast forwarding.",
-						 .default_value = 0,
-						 .value = 0,
-						 .values = onoff_labels,
-						 .labels = onoff_labels,
-					 },
-					 [FE_OPT_REWIND_ENABLE] = {
-						 .key = "minarch_rewind_enable",
-						 .name = "Rewind",
-						 .desc = "Enable in-memory rewind buffer.\nMust set a shortcut to access rewind during gameplay.\nUses extra CPU and memory.",
-						 .default_value = MINARCH_DEFAULT_REWIND_ENABLE ? 1 : 0,
-						 .value = MINARCH_DEFAULT_REWIND_ENABLE ? 1 : 0,
-						 .values = onoff_labels,
-						 .labels = onoff_labels,
-					 },
-					 [FE_OPT_REWIND_BUFFER] = {
-						 .key = "minarch_rewind_buffer_mb",
-						 .name = "Rewind Buffer (MB)",
-						 .desc = "Memory reserved for rewind snapshots.\nIncrease for longer rewind times.",
-						 .default_value = 3, // 64MB
-						 .value = 3,
-						 .values = rewind_buffer_labels,
-						 .labels = rewind_buffer_labels,
-					 },
-					 [FE_OPT_REWIND_GRANULARITY] = {
-						 .key = "minarch_rewind_granularity",
-						 .name = "Rewind Interval",
-						 .desc = "Interval between rewind snapshots.\nShorter intervals improve smoothness during rewind,\nbut increase CPU and memory usage.",
-						 .default_value = 0, // 16ms
-						 .value = 0,
-						 .values = rewind_granularity_values,
-						 .labels = rewind_granularity_labels,
-					 },
-					 [FE_OPT_REWIND_COMPRESSION] = {
-						 .key = "minarch_rewind_compression",
-						 .name = "Rewind Compression",
-						 .desc = "Compress rewind snapshots to save memory at the cost of CPU.",
-						 .default_value = 1,
-						 .value = 1,
-						 .values = onoff_labels,
-						 .labels = onoff_labels,
-					 },
-					 [FE_OPT_REWIND_COMPRESSION_ACCEL] = {
-						 .key = "minarch_rewind_compression_speed",
-						 .name = "Rewind Compression Speed",
-						 .desc = "LZ4 acceleration used for rewind snapshots.\nLower values compress more but use more CPU.",
-						 .default_value = 1, // value 2
-						 .value = 1,
-						 .values = rewind_compression_accel_values,
-						 .labels = rewind_compression_accel_labels,
-					 },
-					 [FE_OPT_REWIND_AUDIO] = {
-						 .key = "minarch_rewind_audio",
-						 .name = "Rewind audio",
-						 .desc = "Play or mute audio when rewinding.",
-						 .default_value = MINARCH_DEFAULT_REWIND_AUDIO ? 1 : 0,
-						 .value = MINARCH_DEFAULT_REWIND_AUDIO ? 1 : 0,
-						 .values = onoff_labels,
-						 .labels = onoff_labels,
-					 },
-					 [FE_OPT_COUNT] = {NULL}}},
-	.core = {
-		// (OptionList)
-		.count = 0,
-		.options = (Option[]){
-			{NULL},
-		},
-	},
-	.shaders = {
-		// (OptionList)
-		.count = 18,
-		.options = (Option[]){[SH_EXTRASETTINGS] = {
-								  .key = "minarch_shaders_settings",
-								  .name = "Shader settings",
-								  .desc = "The settings of the shaders in use.",
-								  .default_value = 1,
-								  .value = 1,
-								  .values = NULL,
-								  .labels = NULL,
-							  },
-							  [SH_SHADERS_PRESET] = {
-								  .key = "minarch_shaders_preset",
-								  .name = "Shaders preset",
-								  .desc = "A premade set of shaders and their settings; None turns the shaders off. To try one out, leave the game without saving settings.",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = NULL,
-								  .labels = NULL,
-							  },
-							  [SH_NROFSHADERS] = {
-								  .key = "minarch_nrofshaders",
-								  .name = "Number of Shaders",
-								  .desc = "Number of shaders 1 to 3",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = nrofshaders_labels,
-								  .labels = nrofshaders_labels,
-							  },
-
-							  [SH_SHADER1] = {
-								  .key = "minarch_shader1",
-								  .name = "Shader 1",
-								  .desc = "Shader 1 program to run",
-								  .default_value = 1,
-								  .value = 1,
-								  .values = NULL,
-								  .labels = NULL,
-							  },
-							  [SH_SHADER1_FILTER] = {
-								  .key = "minarch_shader1_filter",
-								  .name = "Shader 1 Filter",
-								  .desc = "Method of upscaling, NEAREST or LINEAR",
-								  .default_value = 1,
-								  .value = 1,
-								  .values = filter_labels,
-								  .labels = filter_labels,
-							  },
-							  [SH_SRCTYPE1] = {
-								  .key = "minarch_shader1_srctype",
-								  .name = "Shader 1 Source type",
-								  .desc = "This will choose resolution source to scale from",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = shscaletype_labels,
-								  .labels = shscaletype_labels,
-							  },
-							  [SH_SCALETYPE1] = {
-								  .key = "minarch_shader1_scaletype",
-								  .name = "Shader 1 Texture Type",
-								  .desc = "This will choose resolution source to scale from",
-								  .default_value = 1,
-								  .value = 1,
-								  .values = shscaletype_labels,
-								  .labels = shscaletype_labels,
-							  },
-							  [SH_UPSCALE1] = {
-								  .key = "minarch_shader1_upscale",
-								  .name = "Shader 1 Scale",
-								  .desc = "This will scale images x times,\nscreen scales to screens resolution (can hit performance)",
-								  .default_value = 1,
-								  .value = 1,
-								  .values = shupscale_labels,
-								  .labels = shupscale_labels,
-							  },
-							  [SH_SHADER2] = {
-								  .key = "minarch_shader2",
-								  .name = "Shader 2",
-								  .desc = "Shader 2 program to run",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = NULL,
-								  .labels = NULL,
-
-							  },
-							  [SH_SHADER2_FILTER] = {
-								  .key = "minarch_shader2_filter",
-								  .name = "Shader 2 Filter",
-								  .desc = "Method of upscaling, NEAREST or LINEAR",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = filter_labels,
-								  .labels = filter_labels,
-							  },
-							  [SH_SRCTYPE2] = {
-								  .key = "minarch_shader2_srctype",
-								  .name = "Shader 2 Source type",
-								  .desc = "This will choose resolution source to scale from",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = shscaletype_labels,
-								  .labels = shscaletype_labels,
-							  },
-							  [SH_SCALETYPE2] = {
-								  .key = "minarch_shader2_scaletype",
-								  .name = "Shader 2 Texture Type",
-								  .desc = "This will choose resolution source to scale from",
-								  .default_value = 1,
-								  .value = 1,
-								  .values = shscaletype_labels,
-								  .labels = shscaletype_labels,
-							  },
-							  [SH_UPSCALE2] = {
-								  .key = "minarch_shader2_upscale",
-								  .name = "Shader 2 Scale",
-								  .desc = "This will scale images x times,\nscreen scales to screens resolution (can hit performance)",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = shupscale_labels,
-								  .labels = shupscale_labels,
-							  },
-							  [SH_SHADER3] = {
-								  .key = "minarch_shader3",
-								  .name = "Shader 3",
-								  .desc = "Shader 3 program to run",
-								  .default_value = 2,
-								  .value = 2,
-								  .values = NULL,
-								  .labels = NULL,
-
-							  },
-							  [SH_SHADER3_FILTER] = {
-								  .key = "minarch_shader3_filter",
-								  .name = "Shader 3 Filter",
-								  .desc = "Method of upscaling, NEAREST or LINEAR",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = filter_labels,
-								  .labels = filter_labels,
-							  },
-							  [SH_SRCTYPE3] = {
-								  .key = "minarch_shader3_srctype",
-								  .name = "Shader 3 Source type",
-								  .desc = "This will choose resolution source to scale from",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = shscaletype_labels,
-								  .labels = shscaletype_labels,
-							  },
-							  [SH_SCALETYPE3] = {
-								  .key = "minarch_shader3_scaletype",
-								  .name = "Shader 3 Texture Type",
-								  .desc = "This will choose resolution source to scale from",
-								  .default_value = 1,
-								  .value = 1,
-								  .values = shscaletype_labels,
-								  .labels = shscaletype_labels,
-							  },
-							  [SH_UPSCALE3] = {
-								  .key = "minarch_shader3_upscale",
-								  .name = "Shader 3 Scale",
-								  .desc = "This will scale images x times,\nscreen scales to screens resolution (can hit performance)",
-								  .default_value = 0,
-								  .value = 0,
-								  .values = shupscale_labels,
-								  .labels = shupscale_labels,
-							  },
-							  {NULL}},
-	},
-	.shaderpragmas = {{
-		.count = 0,
-		.options = NULL,
-	}},
-	.controls = default_button_mapping,
-#define SHORTCUT_MAPPING_(id, name) [SHORTCUT_##id] = {name, -1, BTN_ID_NONE, 0},
-	.shortcuts = (ButtonMapping[]){SHORTCUT_LIST(SHORTCUT_MAPPING_){NULL}},
-#undef SHORTCUT_MAPPING_
-};
-
 
 void setOverclock(int i) {
 	overclock = i;
@@ -899,13 +189,8 @@ void Config_syncFrontend(char* key, int value) {
 
 void Config_getPath(char* filename, int override) {
 	// filename is a MAX_PATH buffer in every caller
-	char device_tag[64] = {0};
-	if (config.device_tag)
-		snprintf(device_tag, sizeof(device_tag), "-%s", config.device_tag);
-	if (override)
-		snprintf(filename, MAX_PATH, "%s/%s%s.cfg", core.config_dir, game.alt_name, device_tag);
-	else
-		snprintf(filename, MAX_PATH, "%s/minarch%s.cfg", core.config_dir, device_tag);
+	(void)MinarchCfg_userPath(core.config_dir, override ? game.alt_name : NULL,
+							  config.device_tag, filename, MAX_PATH);
 }
 static int Config_isShortcut(const char* name) {
 	return EmuShortcuts_find(name) >= 0;
@@ -985,7 +270,7 @@ static void Config_readControlsString(char* cfg) {
 		snprintf(key, sizeof(key), "bind %s", mapping->name); // name can be a core-supplied descriptor
 		sprintf(value, "NONE");
 
-		if (!Config_getValue(cfg, key, value, NULL))
+		if (!MinarchCfg_getValue(cfg, key, value, sizeof(value), NULL))
 			continue;
 		if ((tmp = strrchr(value, ':')))
 			*tmp = '\0'; // this is a binding artifact in default.cfg, ignore
@@ -1010,38 +295,23 @@ static void Config_readControlsString(char* cfg) {
 }
 void Config_load(void) {
 	config.released = 0;
-	config.device_tag = getenv("DEVICE");
+	config.device_tag = (char*)MinarchCfg_deviceTag();
 
-	char system_path[MAX_PATH];
-	snprintf(system_path, sizeof(system_path), "%s/system.cfg", SYSTEM_PATH);
+	MinarchCfgTier sys_tier = {0};
+	MinarchCfgTier_loadDir(&sys_tier, SYSTEM_PATH, "system", config.device_tag);
+	config.system_cfg = sys_tier.base;
+	config.device_system_cfg = sys_tier.dev;
 
-	char device_system_path[MAX_PATH] = {0};
-	if (config.device_tag)
-		snprintf(device_system_path, sizeof(device_system_path), "%s/system-%s.cfg", SYSTEM_PATH, config.device_tag);
+	char pak_dir[MAX_PATH];
+	getEmuPath((char*)core.tag, pak_dir);
+	char* tmp = strrchr(pak_dir, '/');
+	if (tmp)
+		*tmp = '\0';
 
-	config.system_cfg = exists(system_path) ? allocFile(system_path) : NULL;
-	config.device_system_cfg = (config.device_tag && exists(device_system_path))
-								   ? allocFile(device_system_path)
-								   : NULL;
-
-	char default_path[MAX_PATH];
-	getEmuPath((char*)core.tag, default_path);
-	char* tmp = strrchr(default_path, '/');
-	strcpy(tmp, "/default.cfg");
-
-	char device_default_path[MAX_PATH] = {0};
-	if (config.device_tag) {
-		getEmuPath((char*)core.tag, device_default_path);
-		tmp = strrchr(device_default_path, '/');
-		char filename[64];
-		snprintf(filename, sizeof(filename), "/default-%s.cfg", config.device_tag); // DEVICE env value, unbounded
-		strcpy(tmp, filename);
-	}
-
-	config.default_cfg = exists(default_path) ? allocFile(default_path) : NULL;
-	config.device_default_cfg = (config.device_tag && exists(device_default_path))
-									? allocFile(device_default_path)
-									: NULL;
+	MinarchCfgTier def_tier = {0};
+	MinarchCfgTier_loadDir(&def_tier, pak_dir, "default", config.device_tag);
+	config.default_cfg = def_tier.base;
+	config.device_default_cfg = def_tier.dev;
 
 	// Per-game shipped presets: <pak>/presets.cfg (+ optional presets-<DEVICE>.cfg),
 	// matched by canonical game/disc ID extracted from the ROM image.
@@ -1051,32 +321,11 @@ void Config_load(void) {
 			LOG_info("Config: detected game ID %s\n", config.game_id);
 	}
 	if (config.game_id[0]) {
-		char preset_path[MAX_PATH];
-		getEmuPath((char*)core.tag, preset_path);
-		tmp = strrchr(preset_path, '/');
-		strcpy(tmp, "/presets.cfg");
-		if (exists(preset_path)) {
-			char* raw = allocFile(preset_path);
-			if (raw) {
-				config.preset_cfg = GamePreset_extract(raw, config.game_id);
-				free(raw);
-			}
-		}
-		if (config.device_tag) {
-			char device_preset_path[MAX_PATH];
-			getEmuPath((char*)core.tag, device_preset_path);
-			tmp = strrchr(device_preset_path, '/');
-			char filename[64];
-			snprintf(filename, sizeof(filename), "/presets-%s.cfg", config.device_tag);
-			strcpy(tmp, filename);
-			if (exists(device_preset_path)) {
-				char* raw = allocFile(device_preset_path);
-				if (raw) {
-					config.device_preset_cfg = GamePreset_extract(raw, config.game_id);
-					free(raw);
-				}
-			}
-		}
+		MinarchCfgTier preset_tier = {0};
+		MinarchCfgTier_loadDir(&preset_tier, pak_dir, "presets", config.device_tag);
+		MinarchCfgTier_extractPreset(&preset_tier, config.game_id);
+		config.preset_cfg = preset_tier.base;
+		config.device_preset_cfg = preset_tier.dev;
 		if (config.preset_cfg || config.device_preset_cfg)
 			LOG_info("Config: applied per-game preset for %s\n", config.game_id);
 	}
@@ -1115,18 +364,6 @@ void Config_free(void) {
 	config.user_cfg = NULL;
 	config.released = 1;
 }
-// Netplay pads: a lockstep session gives the game the same pad on every device,
-// so a game that probes the pad takes one path on both sides; a 6-button probe
-// against a 3-button pad desyncs (SF2' SCE, MK3, Comix Zone) and the state-size
-// check can't catch it. A Mega Drive / Sega CD / 32X session whose two sides
-// traded their Controller Type (pad=) plays the host's on both ports. Any other
-// session plays the fixed pad: picodrive's 3-button (Controller "3-Button", the
-// RETRO_DEVICE_JOYPAD it takes as its 3BTN), genesis_plus_gx's Auto (JOYPAD, the
-// core's pick from the cart header). NX Redux Mobile does the same
-// (NetplayPads.kt). Single player keeps the user's choice, and Config_write
-// saves that choice, not the forced one.
-static int np_gamepad_user = -1; // the user's Controller while a session forces one
-
 void Config_useMegaDrivePads(unsigned six_button_id) {
 	static char six_id[12];
 	snprintf(six_id, sizeof(six_id), "%u", six_button_id);
@@ -1161,133 +398,6 @@ void Config_setGamepadType(int type) {
 	core.set_controller_port_device(1, device); // player 2 (netplay) gets the same pad
 }
 
-// Session option: a netplay joiner runs the host's link mode (gpsp_serial) for
-// the session only, as NX Redux Mobile does (NetplayLinkOptions.forSession).
-// Its own choice stays in its cfg, so the next launch is back on it.
-static char session_key[64];
-static char session_value[64];
-static int session_user_value = -1; // the user's value of session_key while forced
-
-// 1 + the user's value of each netplay_core_rules.c forced option, by its index
-// there; 0 while that option is not forced
-#define NP_FORCED_MAX 32
-static int np_forced_user[NP_FORCED_MAX];
-
-// The value Config_write saves for `option`: the user's own while a session
-// forces it; -1 for a locked option, whose value belongs to its pak
-static int Config_writeValue(Option* option) {
-	if (session_user_value >= 0 && exactMatch(option->key, session_key))
-		return session_user_value;
-	size_t n = 0;
-	const NetplayForcedOption* forced = NetplayRules_forcedOptions(core.name, &n);
-	for (size_t i = 0; i < n && i < NP_FORCED_MAX; i++)
-		if (np_forced_user[i] && exactMatch(option->key, (char*)forced[i].key))
-			return np_forced_user[i] - 1;
-	return option->lock ? -1 : option->value;
-}
-void Config_setSessionOption(const char* key, const char* value) {
-	Option* option = OptionList_getOption(&config.core, key);
-	if (!option)
-		return;
-	if (session_user_value < 0 || !exactMatch(session_key, (char*)key)) {
-		snprintf(session_key, sizeof(session_key), "%s", key);
-		session_user_value = option->value;
-	}
-	snprintf(session_value, sizeof(session_value), "%s", value);
-	LOG_info("Netplay: %s = %s for the session (user: %s)\n", key, value,
-			 option->values[session_user_value]);
-	OptionList_setOptionValue(&config.core, key, value);
-	option->lock = 1; // hidden from the menu: a change would need a reload and break the link
-}
-static void Config_forceSessionOption(void) {
-	if (session_user_value < 0)
-		return;
-	Option* option = OptionList_getOption(&config.core, session_key);
-	if (!option)
-		return;
-	// session_user_value stays as Config_setSessionOption recorded it: a re-read
-	// leaves the forced value on a key no cfg names
-	OptionList_setOptionValue(&config.core, session_key, session_value);
-	option->lock = 1;
-}
-// Restore Defaults during a session: the defaults become the user's choice that
-// Config_write saves, and the forced values stay on (the running core has them)
-static void Config_restoreNetplayValues(void) {
-	if (np_gamepad_user >= 0)
-		np_gamepad_user = 0;
-	Option* option = session_user_value >= 0 ? OptionList_getOption(&config.core, session_key) : NULL;
-	if (option) {
-		session_user_value = option->default_value;
-		OptionList_setOptionValue(&config.core, session_key, session_value);
-	}
-	size_t n = 0;
-	const NetplayForcedOption* forced = NetplayRules_forcedOptions(core.name, &n);
-	for (size_t i = 0; i < n && i < NP_FORCED_MAX; i++) {
-		option = np_forced_user[i] ? OptionList_getOption(&config.core, forced[i].key) : NULL;
-		if (!option)
-			continue;
-		np_forced_user[i] = option->default_value + 1;
-		OptionList_setOptionValue(&config.core, forced[i].key, forced[i].value);
-	}
-}
-// A session's Controller row for "auto"/"3"/"6" on this core; -1 when it has none.
-static int Config_sessionPadType(const char* pad) {
-	int picodrive = exactMatch((char*)core.name, "picodrive");
-	if (exactMatch((char*)pad, "6"))
-		return picodrive ? 1 : 2;
-	if (exactMatch((char*)pad, "3"))
-		return picodrive ? 0 : 1;
-	// picodrive has no Auto: NX Redux Mobile's host settles it into 3 or 6
-	return picodrive ? -1 : 0;
-}
-// netplay: the session's pad on both ports (see np_gamepad_user)
-static void Config_forceNetplayPads(void) {
-	const char* role = getenv("NETPLAY_ROLE"); // a wizard-launched session (minarch's boot-time engine)
-	if (!role || !role[0] || !has_custom_controllers)
-		return;
-	if (!exactMatch((char*)core.name, "picodrive") && !exactMatch((char*)core.name, "genesis_plus_gx"))
-		return;
-	int type = 0;
-	char pad[8];
-	if (WizCaps_sessionPad(exactMatch((char*)role, "host"), getenv("NETPLAY_CAPS"), getenv("NETPLAY_PEER_CAPS"), pad,
-						   sizeof(pad))) {
-		int host_type = Config_sessionPadType(pad);
-		if (host_type >= 0)
-			type = host_type;
-		else
-			LOG_info("Netplay pads: the host's pad=%s has no row here; fixed pad\n", pad);
-	}
-	// the user's choice is what this read just left, when it read the user's cfg
-	if (config.user_cfg || np_gamepad_user < 0) {
-		if (gamepad_type != type)
-			LOG_info("Netplay pads: Controller = %s for the session (user: %s)\n", gamepad_labels[type],
-					 gamepad_labels[gamepad_type]);
-		np_gamepad_user = gamepad_type;
-	}
-	Config_setGamepadType(type);
-}
-
-// netplay: the core's session options (netplay_core_rules.c), locked; Config_write
-// keeps saving the user's values (np_forced_user)
-static void Config_forceNetplayOptions(void) {
-	const char* role = getenv("NETPLAY_ROLE");
-	if (!role || !role[0])
-		return;
-	size_t n = 0;
-	const NetplayForcedOption* forced = NetplayRules_forcedOptions(core.name, &n);
-	for (size_t i = 0; i < n; i++) {
-		Option* option = OptionList_getOption(&config.core, forced[i].key);
-		if (!option)
-			continue;
-		// recorded once: a re-read leaves the forced value on a key no cfg names,
-		// and the user cannot change a forced option (Restore Defaults resets it)
-		if (i < NP_FORCED_MAX && !np_forced_user[i])
-			np_forced_user[i] = option->value + 1;
-		OptionList_setOptionValue(&config.core, forced[i].key, forced[i].value);
-		option->lock = 1;
-	}
-}
-
 // Apply a (base, device-override) cfg pair as one tier: keys absent from
 // dev_cfg inherit both value and lock from base_cfg, while a key explicitly set
 // without '-' in dev_cfg unlocks a base_cfg '-' lock (e.g. VB.pak unlocking
@@ -1295,22 +405,19 @@ static void Config_forceNetplayOptions(void) {
 static void Config_readOptionListTier(OptionList* list, const char* base_cfg, const char* dev_cfg, bool sync_fe) {
 	if (!list->options) // the core has no options
 		return;
+	MinarchCfgTier tier = {.base = (char*)base_cfg, .dev = (char*)dev_cfg};
 	char value[256];
 	for (int i = 0; list->options[i].key; i++) {
 		Option* option = &list->options[i];
-		int tier_lock = 0;
-		bool matched = false;
-		if (base_cfg && Config_getValue(base_cfg, option->key, value, &tier_lock)) {
+		bool tier_lock = false;
+		if (MinarchCfg_getTierValue(&tier, option->key, value, sizeof(value), &tier_lock)) {
+			// The base value first, then the tier's (the device's when it has one): a device value this core
+			// build does not know is ignored by the setter, and the base value must then still apply.
+			char base_value[256];
+			int base_lock = 0;
+			if (base_cfg && MinarchCfg_getValue(base_cfg, option->key, base_value, sizeof(base_value), &base_lock))
+				OptionList_setOptionValue(list, option->key, base_value);
 			OptionList_setOptionValue(list, option->key, value);
-			matched = true;
-		}
-		int dev_lock = 0;
-		if (dev_cfg && Config_getValue(dev_cfg, option->key, value, &dev_lock)) {
-			OptionList_setOptionValue(list, option->key, value);
-			tier_lock = dev_lock;
-			matched = true;
-		}
-		if (matched) {
 			if (tier_lock)
 				option->lock = 1;
 			if (sync_fe)
@@ -1319,39 +426,26 @@ static void Config_readOptionListTier(OptionList* list, const char* base_cfg, co
 	}
 }
 static void Config_readTierScalarExtras(const char* base_cfg, const char* dev_cfg) {
+	MinarchCfgTier tier = {.base = (char*)base_cfg, .dev = (char*)dev_cfg};
 	char value[256];
-	const char* layers[2] = {base_cfg, dev_cfg};
-	int gp_tier_lock = 0;
-	bool gp_seen = false;
-	for (int l = 0; l < 2; l++) {
-		const char* cfg = layers[l];
-		if (!cfg)
-			continue;
-		int locked = 0;
-		if (has_custom_controllers && Config_getValue(cfg, "minarch_gamepad_type", value, &locked)) {
-			// An index into gamepad_values[] from a user-editable file: clamp it
-			int type = strtol(value, NULL, 0);
-			Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
-			gp_tier_lock = locked;
-			gp_seen = true;
-		}
-		// Per-pak CPU range (ma_cpu_profile.h). Plain integers in MHz; a user's
-		// minarch.cfg may override the pak's default.cfg like any other key.
-		if (Config_getValue(cfg, "minarch_cpu_min", value, NULL))
-			cpu_profile_min_mhz = atoi(value);
-		if (Config_getValue(cfg, "minarch_cpu_max", value, NULL))
-			cpu_profile_max_mhz = atoi(value);
-		if (Config_getValue(cfg, "minarch_cpu_affinity", value, NULL))
-			cpu_profile_affinity = CpuProfile_parseAffinity(value);
-		// Per-pak face-button positions (ma_input.h)
-		if (Config_getValue(cfg, "minarch_face_buttons", value, NULL))
-			input_positional_faces = strcmp(value, "positional") == 0;
-		// Per-pak left stick as D-pad (ma_input.h)
-		if (Config_getValue(cfg, "minarch_stick_dpad", value, NULL))
-			input_stick_dpad = strcmp(value, "off") != 0;
+	bool gp_tier_lock = false;
+	if (has_custom_controllers &&
+		MinarchCfg_getTierValue(&tier, "minarch_gamepad_type", value, sizeof(value), &gp_tier_lock)) {
+		int type = strtol(value, NULL, 0);
+		Config_setGamepadType((type >= 0 && type < Config_gamepadTypeCount()) ? type : 0);
+		if (gp_tier_lock)
+			gamepad_type_locked = 1;
 	}
-	if (gp_seen && gp_tier_lock)
-		gamepad_type_locked = 1;
+	if (MinarchCfg_getTierValue(&tier, "minarch_cpu_min", value, sizeof(value), NULL))
+		cpu_profile_min_mhz = atoi(value);
+	if (MinarchCfg_getTierValue(&tier, "minarch_cpu_max", value, sizeof(value), NULL))
+		cpu_profile_max_mhz = atoi(value);
+	if (MinarchCfg_getTierValue(&tier, "minarch_cpu_affinity", value, sizeof(value), NULL))
+		cpu_profile_affinity = CpuProfile_parseAffinity(value);
+	if (MinarchCfg_getTierValue(&tier, "minarch_face_buttons", value, sizeof(value), NULL))
+		input_positional_faces = strcmp(value, "positional") == 0;
+	if (MinarchCfg_getTierValue(&tier, "minarch_stick_dpad", value, sizeof(value), NULL))
+		input_stick_dpad = strcmp(value, "off") != 0;
 }
 static void Config_readTierOptions(char* base_cfg, char* dev_cfg) {
 	if (!base_cfg && !dev_cfg)
@@ -1439,9 +533,8 @@ int Config_write(int override) {
 
 	// write "<path>.tmp" and rename it over, so a full card or a power cut
 	// leaves the old cfg in place
-	char tmp[MAX_PATH + 8];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-	FILE* file = fopen(tmp, "wb");
+	char tmp[PATH_MAX + 8];
+	FILE* file = file_atomic_open(path, tmp, sizeof(tmp));
 	if (!file)
 		return -1;
 
@@ -1476,15 +569,8 @@ int Config_write(int override) {
 			fprintf(file, "bind %s = %s\n", shortcut_names[i], button_labels[shortcut_override[i]]);
 
 	// on the card before the rename, or a power cut can leave an empty cfg (vfat)
-	int ok = !ferror(file) && fflush(file) == 0 && fsync(fileno(file)) == 0;
-	if (fclose(file) != 0)
-		ok = 0;
-	if (ok && rename(tmp, path) != 0)
-		ok = 0;
-	if (!ok) {
-		remove(tmp);
+	if (!file_atomic_finish(file, tmp, path, true))
 		return -1;
-	}
 	// a console save replaces the game cfg only once it is on the card
 	if (!override && config.loaded == CONFIG_GAME) {
 		Config_getPath(path, CONFIG_WRITE_GAME);

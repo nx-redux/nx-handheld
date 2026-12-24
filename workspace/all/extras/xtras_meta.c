@@ -1,4 +1,5 @@
 #include "xtras_meta.h"
+#include "../common/settings_kv.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -35,14 +36,10 @@ bool xtras_meta_parse(const char* path, AddonEntry* e) {
 		return false;
 	char line[1200];
 	while (fgets(line, sizeof(line), f)) {
-		char* nl = strchr(line, '\n');
-		if (nl)
-			*nl = '\0';
-		char* eq = strchr(line, '=');
-		if (!eq || eq == line)
+		const char *key, *val;
+		if (!settings_kv_split(line, &key, &val))
 			continue;
-		*eq = '\0';
-		meta_set(e, line, eq + 1);
+		meta_set(e, key, val);
 	}
 	fclose(f);
 	return e->name[0] && e->category[0];

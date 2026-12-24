@@ -2,10 +2,10 @@
  * Wizard save sync — rsyncd on the host, one-shot pull on the client.
  *
  * The host publishes exactly one module, [sync] over serve_dir, on
- * WIZ_RSYNC_PORT, and only for the length of one handshake: wizard_net.c starts
+ * WIZ_RSYNC_PORT, and only for the length of one handshake: wizard_net_host.c starts
  * it after the HELLO exchange and stops it the moment the client reports back
  * (wiz_host_serve()). Two lines of its config are the whole security posture
- * (Device Sync's write_rsync_config() in sync.c also limits hosts, but makes
+ * (Device Sync's write_rsync_config() in sync_engine.c also limits hosts, but makes
  * every module writable):
  *
  *     read only = true     the client pulls; nothing on the wire may write here
@@ -17,9 +17,9 @@
  * never a licence to interpolate, so the pull runs posix_spawn(sync_rsyncd_bin(), argv)
  * with NO SHELL ANYWHERE. There is no command string to quote and therefore
  * nothing for a quote, space, semicolon or backtick in a name to break out of;
- * the whitelist and the spawn each stand on their own. sync.c uses popen()
+ * the whitelist and the spawn each stand on their own. sync_engine.c uses popen()
  * (which is a shell) for the same job, and this file deliberately parts company
- * with it there — that is the one pattern from sync.c not copied.
+ * with it there — that is the one pattern from sync_engine.c not copied.
  *
  * The two system() calls that remain — starting the daemon and killall rsync,
  * both in sync/sync_rsyncd.c — carry no remote data at all: their command strings are compile-time
@@ -62,10 +62,8 @@
 #include "api.h"
 #include "utils.h"
 #include "defines.h"
-#include "ui_buttonhintbar.h"
-#include "ui_font.h"
-#include "ui_list.h"
-#include "ui_message.h"
+#include "ui_notice.h"
+#include "ui_progressmodal.h"
 #include "wizard.h"
 #include "wiz_sync_util.h"
 #include "sync_rsyncd.h"
@@ -78,7 +76,7 @@ extern char** environ;
 //
 // CROSS-FILE INVARIANT. The client must reach its SYNC-FAIL before the host
 // stops listening, and FOUR constants in this file govern that, not one. Every
-// step between the deadline firing and wiz_client_sync() (wizard_net.c) sending the line:
+// step between the deadline firing and wiz_client_sync() (wizard_net_client.c) sending the line:
 //
 //     WIZ_SYNC_TOTAL_TIMEOUT_MS    23000   the budget itself
 //   + WIZ_SYNC_POLL_US as ms         100   deadline is read once per poll
@@ -91,10 +89,10 @@ extern char** environ;
 // it sends SYNC-READY, while the client starts this budget only after reading
 // the n FILE lines that follow, so that difference is charged here too.
 //
-// All four are load-bearing. Raising the error hold to wizard_net.c's 5 s idiom
+// All four are load-bearing. Raising the error hold to wizard_net_io.c's 5 s idiom
 // inverts the ordering just as surely as raising TOTAL would, and the reap grace
 // joined the sum the moment wiz_reap() replaced a bare waitpid(). The 30 s on
-// the other side is wizard_net.c's, not this file's to move; the margin is
+// the other side is wizard_net_host.c's, not this file's to move; the margin is
 // kept from here.
 #define WIZ_SYNC_FILE_TIMEOUT_MS 15000
 #define WIZ_SYNC_TOTAL_TIMEOUT_MS 23000
@@ -108,7 +106,7 @@ extern char** environ;
 // Progress poll cadence, and so also the longest the read loop can go without
 // noticing its own deadline.
 #define WIZ_SYNC_POLL_US 100000
-// Deliberately shorter than wizard_net.c's 5 s: it is inside the SYNC-FAIL
+// Deliberately shorter than wizard_net_io.c's 5 s: it is inside the SYNC-FAIL
 // budget above, and see wiz_sync_error().
 #define WIZ_SYNC_ERROR_TIMEOUT_MS 2000
 
@@ -126,27 +124,15 @@ extern char** environ;
 // Screens
 //////////////////////////////////
 
-// Terminal message, the twin of wizard_net.c's wiz_net_error() and
+// Terminal message, the twin of wizard_net_io.c's wiz_net_error() and
 // wizard_wifi.c's wiz_error(): same frame, same dismissal, file-local to this
 // stage of the wizard. One deliberate difference — the hold is shorter, because
 // every caller of the functions below draws its own error straight after a -1
-// (wiz_host_serve() and wiz_client_sync() in wizard_net.c), and two five-second screens back to back read as
+// (wiz_host_serve() and wiz_client_sync()), and two five-second screens back to back read as
 // a hang. This one names what broke; the caller's names what it means for the
 // game.
 static void wiz_sync_error(const char* message) {
-	GFX_clear(wiz_screen);
-	UI_renderCenteredMessage(wiz_screen, message);
-	UI_renderButtonHintBar(wiz_screen, (char*[]){"A", "OKAY", NULL});
-	GFX_flip(wiz_screen);
-
-	uint32_t start = SDL_GetTicks();
-	while (SDL_GetTicks() - start < WIZ_SYNC_ERROR_TIMEOUT_MS) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || app_quit)
-			break;
-		GFX_sync();
-	}
+	UI_noticeModal(wiz_screen, "Netplay", message, (char*[]){"A", "OKAY", NULL}, WIZ_SYNC_ERROR_TIMEOUT_MS, &app_quit);
 }
 
 // Caption counts files, bar counts bytes of the file in flight. Drawn straight
@@ -155,40 +141,8 @@ static void wiz_sync_error(const char* message) {
 // the host spends inside wiz_wait_line() with B disabled.
 static void wiz_sync_render_progress(int index, int count, int percent) {
 	char message[64];
-	int bar_w = wiz_screen->w - SCALE1(PADDING * 8);
-	int bar_h = SCALE1(12);
-	int bar_x = SCALE1(PADDING * 4);
-	int fill_w;
-	// a progress page (LIST-LAYOUT §10.6): the status line at the secondary size, bold for the semi-bold
-	// weight, then the bar 1.0 x the status size under it; the pair is centred on the screen (no title or hints)
-	int status_px = UI_textRolePx(UI_TEXT_SECONDARY);
-	TTF_Font* status_font = UI_textRole(UI_TEXT_SECONDARY, true);
-	if (!status_font)
-		status_font = font.medium; // never drop the status line
-	int status_h = TTF_FontHeight(status_font);
-	int status_y = (wiz_screen->h - (status_h + status_px + bar_h)) / 2;
-	int bar_y = status_y + status_h + status_px;
-
-	if (percent < 0)
-		percent = 0;
-	if (percent > 100)
-		percent = 100;
-	fill_w = (bar_w * percent) / 100;
-
 	snprintf(message, sizeof(message), "Copying saves... (%d/%d)", index + 1, count);
-
-	GFX_clear(wiz_screen);
-	// GFX_blitText centres inside dst_rect, so a full-width rect is a centred
-	// line (wizard_net.c's wiz_net_blit() does the same).
-	GFX_blitText(status_font, message, 0, COLOR_WHITE, wiz_screen,
-				 &(SDL_Rect){0, status_y, wiz_screen->w, status_h});
-
-	UI_renderRoundedRectBg(wiz_screen, bar_x, bar_y, bar_w, bar_h, RGB_DARK_GRAY);
-	// UI_fillRoundedRect clamps its radius to w/2, so a fill narrower than the
-	// corner radius still draws; no minimum width needed.
-	if (fill_w > 0)
-		UI_renderRoundedRectBg(wiz_screen, bar_x, bar_y, fill_w, bar_h, THEME_COLOR1);
-
+	UI_renderProgressFrame(wiz_screen, &(UIProgressFrame){.status = message, .progress = percent < 0 ? 0 : percent});
 	GFX_flip(wiz_screen);
 }
 
@@ -201,7 +155,7 @@ static void wiz_sync_render_progress(int index, int count, int percent) {
 // wiz_proto.c for the wire protocol); these two need wizard.h's rsync constants.
 
 // The host's rsyncd.conf, written to an already-open stream so the exact file
-// can be checked without starting a daemon. Diverges from sync.c's
+// can be checked without starting a daemon. Diverges from sync_engine.c's
 // write_rsync_config() in three ways, all of them the security posture: one
 // module instead of five, read only = true instead of no, and list = false.
 //
@@ -467,8 +421,8 @@ static int wiz_pull_one(const char* host_ip, const char* stage_dir, const char* 
 	// file, so there is no directory to walk and no symlink to preserve. A host
 	// that offers a symlink under a whitelisted name gets "skipping non-regular
 	// file" out of rsync itself instead of planting a link that points into the
-	// client's filesystem. -t keeps the mtime, --inplace matches sync.c and
-	// avoids a second copy on a small tmpfs, --no-perms keeps the host's mode
+	// client's filesystem. -t keeps the mtime, --inplace avoids a second copy
+	// on a small tmpfs (Device Sync's sync_engine.c leaves it out on purpose), --no-perms keeps the host's mode
 	// bits off our files.
 	//
 	// argv, not a command string: the only element carrying remote input is url,
@@ -575,7 +529,7 @@ int wiz_sync_pull(const char* host_ip, const char* fetch_to,
 	// SYNC-READY 0 is a legal offer — the host had files when it listed them and
 	// none when it served them, or a later protocol version says "nothing this
 	// round". Nothing to copy is not a failure, and standing up a transfer for
-	// zero files would only be waste. (wizard_net.c bounds n to 0..32 before it
+	// zero files would only be waste. (wizard_net_client.c bounds n to 0..32 before it
 	// gets here, so a negative count is unreachable; reading it as "nothing to
 	// do" is still the safe way to read it.)
 	if (name_count <= 0)
@@ -615,7 +569,7 @@ int wiz_sync_pull(const char* host_ip, const char* fetch_to,
 	// by two identical lines on the wire.
 	//
 	// Refused rather than skipped. A host that read its own directory cannot
-	// produce a repeat (wizard_net.c's wiz_collect_serve_files() lists dirents), so a set containing one
+	// produce a repeat (wizard_net_host.c's wiz_collect_serve_files() lists dirents), so a set containing one
 	// comes from a peer that is buggy or hostile, and this file has no way to
 	// tell which of the two copies it was meant to keep. Refusing costs a
 	// conforming host nothing and leaves fetch_to untouched, which silently

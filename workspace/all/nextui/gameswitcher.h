@@ -29,7 +29,7 @@ void GameSwitcher_setHeldFrame(bool held);
 int GameSwitcher_headerBottom(void);
 
 // Layouts > Game Switcher layout: List. nextui.c says each frame whether the switcher is the screen shown; while it is
-// and the layout is List with games in it, the switcher is a game list's List (gamelist.c draws it over
+// and the layout is List with games in it, the switcher is a game list's List (gamelist_list_render.c draws it over
 // GameSwitcher_listDir, as Home's List over Home_listDir) and the rest of the launcher reads as it would under a game
 // list (Home, Grid and the rows inactive).
 void GameSwitcher_setShown(bool shown);

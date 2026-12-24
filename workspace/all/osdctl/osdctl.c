@@ -7,40 +7,15 @@
 #include <errno.h>
 #include "msettings.h"
 #include "msettings_shm.h"
+#include "proc_util.h"
 
 #define SHM_KEY MSETTINGS_SHM_KEY
-
-static SettingsShm* shm_open_rw(void) {
-	int fd = shm_open(SHM_KEY, O_RDWR, 0644);
-	if (fd == -1)
-		return NULL;
-	SettingsShm* s = mmap(NULL, sizeof(SettingsShm), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	close(fd);
-	if (s == MAP_FAILED)
-		return NULL;
-	return s;
-}
-
-static int get_volume(SettingsShm* s) {
-	if (s->fn_mode && s->fn_volume != SETTINGS_DEFAULT_FN_NO_CHANGE)
-		return s->fn_volume;
-	if (s->jack || s->audiosink != 0)
-		return s->headphones;
-	return s->speaker;
-}
 
 static void save_settings(SettingsShm* s) {
 	const char* userdata = getenv("USERDATA_PATH");
 	if (!userdata)
 		userdata = "/mnt/SDCARD/.userdata/" PLATFORM;
-	char path[256];
-	snprintf(path, sizeof(path), "%s/msettings.bin", userdata);
-	int fd = open(path, O_CREAT | O_WRONLY, 420);
-	if (fd >= 0) {
-		write(fd, s, sizeof(SettingsShm));
-		fsync(fd);
-		close(fd);
-	}
+	msettings_shm_save(s, userdata);
 }
 
 static void usage(void) {
@@ -66,7 +41,7 @@ int main(int argc, char* argv[]) {
 	const char* cmd = argv[1];
 	const char* prop = argv[2];
 
-	SettingsShm* s = shm_open_rw();
+	SettingsShm* s = msettings_shm_open_rw();
 	if (!s) {
 		fprintf(stderr, "osdctl: shared memory not available\n");
 		return 1;
@@ -85,22 +60,12 @@ int main(int argc, char* argv[]) {
 
 	if (strcmp(cmd, "get") == 0) {
 		if (strcmp(prop, "volume") == 0)
-			printf("%d\n", get_volume(s));
-		else if (strcmp(prop, "gamevolume") == 0) {
-			int value = s->game_volume > 0 ? s->game_volume - 1 : 20;
-			if (value < 0)
-				value = 0;
-			if (value > 20)
-				value = 20;
-			printf("%d\n", value);
-		} else if (strcmp(prop, "musicvolume") == 0) {
-			int value = s->music_volume > 0 ? s->music_volume - 1 : 20;
-			if (value < 0)
-				value = 0;
-			if (value > 20)
-				value = 20;
-			printf("%d\n", value);
-		} else if (strcmp(prop, "brightness") == 0)
+			printf("%d\n", msettings_shm_effective_volume(s, SETTINGS_DEFAULT_FN_NO_CHANGE));
+		else if (strcmp(prop, "gamevolume") == 0)
+			printf("%d\n", msettings_shm_decode_softvol(s->game_volume, 20));
+		else if (strcmp(prop, "musicvolume") == 0)
+			printf("%d\n", msettings_shm_decode_softvol(s->music_volume, 20));
+		else if (strcmp(prop, "brightness") == 0)
 			printf("%d\n", s->brightness);
 #ifdef HAS_FAN
 		else if (strcmp(prop, "fanspeed") == 0)
@@ -138,7 +103,7 @@ int main(int argc, char* argv[]) {
 				save_settings(s);
 				// audiomon owns the route and applies the softvol control. The
 				// signal wakes its bounded settings poll immediately.
-				system("killall -USR1 audiomon.elf 2>/dev/null");
+				(void)proc_signal_all("audiomon.elf", SIGUSR1);
 			} else {
 				s->music_volume = value + 1;
 				save_settings(s);
@@ -181,6 +146,6 @@ int main(int argc, char* argv[]) {
 
 	if (settings_initialized)
 		QuitSettings();
-	munmap(s, sizeof(SettingsShm));
+	msettings_shm_close(s);
 	return 0;
 }

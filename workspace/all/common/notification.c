@@ -77,7 +77,7 @@ static ProgressIndicatorState progress_state = {0};
 ///////////////////////////////
 
 // Draw a filled rounded rectangle directly to RGBA pixel buffer.
-// This is separate from GFX_blitPill* functions in api.c because:
+// This is separate from GFX_blitPill* functions in gfx_assets.c because:
 // 1. Notifications render to an RGBA surface for GL overlay compositing
 // 2. GFX_blitPill* use pre-made theme assets requiring screen format surfaces
 // 3. Direct pixel manipulation avoids format conversion overhead during animation

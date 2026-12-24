@@ -17,6 +17,7 @@
 
 extern uint32_t SDL_GetTicks(void);
 #include "module_common.h"
+#include "file_ops.h"
 #include "ui_toast.h"
 #include "module_player.h"
 #include "music_client.h"
@@ -25,7 +26,7 @@ extern uint32_t SDL_GetTicks(void);
 #include "playlist.h"
 #include "ui_music.h"
 #include "../common/ui/ui_listview.h"
-#include "ui_album_art.h"
+#include "ui_nowplaying.h"
 #include "ui_main.h"
 #include "../common/ui/ui_confirmdialog.h"
 #include "lyrics.h"
@@ -60,12 +61,6 @@ static bool initialized = false;
 #define PLAYER_CTX_DELETE 2 // delete selected file/folder (confirm)
 #define PLAYER_CTX_ADD 3	// add selected file/folder to a playlist
 
-// Delete confirmation state
-static bool show_delete_confirm = false;
-static bool delete_target_is_dir = false;
-static char delete_target_path[512] = "";
-static char delete_target_name[256] = "";
-
 // Browser action toast (rename/delete feedback)
 static char player_toast_message[128] = "";
 static uint32_t player_toast_time = 0;
@@ -87,7 +82,7 @@ static char presentation_identity[MUSIC_SERVICE_MAX_PATH * 3 + MUSIC_SERVICE_MAX
 static SDL_Surface* presentation_artwork;
 
 static void clear_owner_presentation(void) {
-	cleanup_album_art_background();
+	UI_clearArtworkBackdrop();
 	album_art_clear();
 	presentation_artwork = NULL;
 	loaded_artwork_path[0] = '\0';
@@ -117,7 +112,7 @@ static bool sync_owner_presentation(const MusicSnapshotWire* snapshot) {
 		album_art_fetch(snapshot->artist, snapshot->title);
 	SDL_Surface* artwork = album_art_get();
 	if (artwork != presentation_artwork) {
-		cleanup_album_art_background();
+		UI_clearArtworkBackdrop();
 		presentation_artwork = artwork;
 		changed = true;
 	}
@@ -295,46 +290,27 @@ static bool build_and_start_playlist(const char* dir_path, const char* start_fil
 	return true;
 }
 
-// Render delete confirmation dialog
-static void render_delete_dialog(SDL_Surface* screen) {
-	UI_renderConfirmDialog(screen, delete_target_is_dir ? "Delete Folder?" : "Delete File?",
-						   delete_target_name);
-	GFX_flip(screen);
-}
-
-// Recursively delete a file or directory tree. Returns 0 on success.
-#define REMOVE_MAX_DEPTH 32
-static int remove_recursive(const char* path, int depth) {
-	if (depth > REMOVE_MAX_DEPTH) // guard against a pathological/looping tree
-		return -1;
-
-	struct stat st;
-	if (lstat(path, &st) != 0)
-		return -1;
-	if (!S_ISDIR(st.st_mode))
-		return unlink(path);
-
-	DIR* d = opendir(path);
-	if (!d)
-		return -1;
-	int rc = 0;
-	struct dirent* ent;
-	while ((ent = readdir(d)) != NULL) {
-		if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
-			continue;
-		char p[1024];
-		int n = snprintf(p, sizeof(p), "%s/%s", path, ent->d_name);
-		if (n < 0 || n >= (int)sizeof(p)) {
-			rc = -1;
-			continue;
-		}
-		if (remove_recursive(p, depth + 1) != 0)
-			rc = -1;
+// Ask, then delete the selected browser entry.
+static void confirm_delete_entry(SDL_Surface* screen, const FileEntry* entry) {
+	bool is_dir = entry->is_dir; // load_directory below frees the entry
+	if (!UI_confirmModal(screen, is_dir ? "Delete Folder?" : "Delete File?", entry->name, NULL, false, true))
+		return;
+	bool ok = is_dir ? FileOps_deleteTree(entry->path) : FileOps_deleteFile(entry->path);
+	if (!ok) {
+		player_show_toast("Delete failed");
+		return;
 	}
-	closedir(d);
-	if (rmdir(path) != 0)
-		rc = -1;
-	return rc;
+	player_show_toast(is_dir ? "Folder deleted" : "File deleted");
+	// Capture the cursor BEFORE load_directory (it resets selection to 0),
+	// then keep it near the deleted row: the next entry has shifted into that
+	// slot.
+	ListView* v = MusicBrowser_view();
+	int prev_selected = v->selected;
+	load_directory(browser.current_path);
+	if (browser.entry_count > 0)
+		v->selected = prev_selected < browser.entry_count ? prev_selected : browser.entry_count - 1;
+	else
+		v->selected = 0;
 }
 
 // Rename the selected browser entry via the on-screen keyboard. Files keep
@@ -350,19 +326,11 @@ static void rename_browser_entry(FileEntry* entry) {
 		return;
 	}
 
-	const char* ext = entry->is_dir ? NULL : strrchr(entry->name, '.');
-	if (!ext)
-		ext = "";
-	size_t nl = strlen(newname), el = strlen(ext);
-	bool has_ext = el > 0 && nl >= el && strcasecmp(newname + nl - el, ext) == 0;
-
-	char new_path[1024];
-	snprintf(new_path, sizeof(new_path), "%s/%s%s", browser.current_path,
-			 newname, has_ext ? "" : ext);
-
-	if (access(new_path, F_OK) == 0) {
-		player_show_toast("Already exists");
-	} else if (rename(entry->path, new_path) == 0) {
+	char new_path[1024] = "";
+	bool ok = entry->is_dir
+				  ? FileOps_renameDir(entry->path, newname, new_path, sizeof(new_path))
+				  : FileOps_renameFileKeepExt(entry->path, newname, new_path, sizeof(new_path));
+	if (ok) {
 		player_show_toast(entry->is_dir ? "Folder renamed" : "File renamed");
 		load_directory(browser.current_path);
 		ListView* v = MusicBrowser_view();
@@ -372,6 +340,8 @@ static void rename_browser_entry(FileEntry* entry) {
 				break;
 			}
 		}
+	} else if (new_path[0] && access(new_path, F_OK) == 0) {
+		player_show_toast("Already exists");
 	} else {
 		player_show_toast("Rename failed");
 	}
@@ -480,7 +450,7 @@ static bool handle_playing_input(SDL_Surface* screen, PlayerInternalState* state
 		MusicClient_toggle();
 		*dirty = 1;
 	} else if (PAD_justPressed(BTN_B)) {
-		cleanup_album_art_background();
+		UI_clearArtworkBackdrop();
 		cleanup_playback_ui();
 		*state = PLAYER_INTERNAL_BROWSER;
 		*dirty = 1;
@@ -617,44 +587,6 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 			continue;
 		}
 
-		// Handle delete confirmation dialog (module-specific)
-		if (show_delete_confirm) {
-			if (PAD_justPressed(BTN_A)) {
-				int ok = delete_target_is_dir ? remove_recursive(delete_target_path, 0)
-											  : unlink(delete_target_path);
-				if (ok == 0) {
-					player_show_toast(delete_target_is_dir ? "Folder deleted" : "File deleted");
-					// Capture the cursor BEFORE load_directory (it resets
-					// selection to 0), then keep it near the deleted row — the
-					// next entry has shifted into that slot.
-					ListView* v = MusicBrowser_view();
-					int prev_selected = v->selected;
-					load_directory(browser.current_path);
-					if (browser.entry_count > 0)
-						v->selected = prev_selected < browser.entry_count
-										  ? prev_selected
-										  : browser.entry_count - 1;
-					else
-						v->selected = 0;
-				} else {
-					player_show_toast("Delete failed");
-				}
-			}
-			if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B)) {
-				delete_target_path[0] = '\0';
-				delete_target_name[0] = '\0';
-				delete_target_is_dir = false;
-				show_delete_confirm = false;
-				dirty = 1;
-				continue;
-			}
-			ModuleCommon_PWR_update(&dirty, &show_setting);
-			// Render delete dialog
-			render_delete_dialog(screen);
-			GFX_sync();
-			continue;
-		}
-
 		// Handle global input (skip if screen off or hint active)
 		if (!screen_off && !ModuleCommon_isScreenOffHintActive()) {
 			int app_state_for_help = (state == PLAYER_INTERNAL_BROWSER) ? 1 : 2; // STATE_BROWSER=1, STATE_PLAYING=2
@@ -696,11 +628,7 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 						rename_browser_entry(entry);
 						break;
 					case PLAYER_CTX_DELETE:
-						snprintf(delete_target_path, sizeof(delete_target_path), "%s", entry->path);
-						snprintf(delete_target_name, sizeof(delete_target_name), "%s", entry->name);
-						delete_target_is_dir = entry->is_dir;
-						show_delete_confirm = true;
-						GFX_clearLayers(LAYER_SCROLLTEXT);
+						confirm_delete_entry(screen, entry);
 						break;
 					case PLAYER_CTX_ADD:
 						if (entry->is_dir)
@@ -735,7 +663,7 @@ ModuleExitReason PlayerModule_run(SDL_Surface* screen) {
 			if (handle_playing_input(screen, &state, &dirty)) {
 				if (exit_to_background) {
 					exit_to_background = false;
-					cleanup_album_art_background();
+					UI_clearArtworkBackdrop();
 					cleanup_playback(true);
 					Browser_freeEntries(&browser);
 					return MODULE_EXIT_QUIT;
@@ -868,7 +796,7 @@ ModuleExitReason PlayerModule_runWithPlaylist(SDL_Surface* screen,
 		if (!screen_off && !ModuleCommon_isScreenOffHintActive()) {
 			GlobalInputResult global = ModuleCommon_handleGlobalInput(screen, &show_setting, 2, NULL, 0); // STATE_PLAYING=2
 			if (global.should_quit) {
-				cleanup_album_art_background();
+				UI_clearArtworkBackdrop();
 				cleanup_playback(true);
 				return MODULE_EXIT_QUIT;
 			}
@@ -907,7 +835,7 @@ ModuleExitReason PlayerModule_runWithPlaylist(SDL_Surface* screen,
 
 		// Polled every frame so a Start + Vol color-temp combo is never a tap.
 		if (PAD_tappedStart(SDL_GetTicks())) {
-			cleanup_album_art_background();
+			UI_clearArtworkBackdrop();
 			cleanup_playback(true);
 			return MODULE_EXIT_QUIT;
 		}
@@ -916,7 +844,7 @@ ModuleExitReason PlayerModule_runWithPlaylist(SDL_Surface* screen,
 			MusicClient_toggle();
 			dirty = 1;
 		} else if (PAD_justPressed(BTN_B)) {
-			cleanup_album_art_background();
+			UI_clearArtworkBackdrop();
 			cleanup_playback_ui();
 			return MODULE_EXIT_TO_MENU;
 		} else if (PAD_justRepeated(BTN_LEFT)) {
@@ -1099,7 +1027,7 @@ ModuleExitReason PlayerModule_runResume(SDL_Surface* screen, const ResumeState* 
 			if (!screen_off && !ModuleCommon_isScreenOffHintActive()) {
 				GlobalInputResult global = ModuleCommon_handleGlobalInput(screen, &show_setting, 2, NULL, 0);
 				if (global.should_quit) {
-					cleanup_album_art_background();
+					UI_clearArtworkBackdrop();
 					cleanup_playback(true);
 					return MODULE_EXIT_QUIT;
 				}
@@ -1115,7 +1043,7 @@ ModuleExitReason PlayerModule_runResume(SDL_Surface* screen, const ResumeState* 
 			if (handle_playing_input(screen, &state, &dirty)) {
 				if (exit_to_background) {
 					exit_to_background = false;
-					cleanup_album_art_background();
+					UI_clearArtworkBackdrop();
 					cleanup_playback(true);
 					return MODULE_EXIT_QUIT;
 				}

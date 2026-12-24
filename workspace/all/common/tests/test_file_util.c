@@ -59,6 +59,51 @@ int main(void) {
 	assert(s && len == 3 && s[0] == 'a' && s[1] == '\0' && s[2] == 'b' && s[3] == '\0');
 	free(s);
 
+	// Atomic writes & write-if-changed
+	assert(file_write_atomic(DIR_ "/atom.txt", "first", 5));
+	s = allocFileCapped(DIR_ "/atom.txt", 64, &len);
+	assert(s && len == 5 && strcmp(s, "first") == 0);
+	free(s);
+
+	bool changed = true;
+	assert(file_write_atomic_if_changed(DIR_ "/atom.txt", "first", 5, &changed));
+	assert(!changed);
+	assert(file_write_atomic_if_changed(DIR_ "/atom.txt", "second", 6, &changed));
+	assert(changed);
+	s = allocFileCapped(DIR_ "/atom.txt", 64, &len);
+	assert(s && len == 6 && strcmp(s, "second") == 0);
+	free(s);
+
+	// Sysfs raw I/O (against pre-existing regular files, since sysfs_write uses O_WRONLY without O_CREAT)
+	write_file(DIR_ "/sys_attr", "", 0);
+	assert(sysfs_write_str(DIR_ "/sys_attr", "  hello world \r\n"));
+	char buf[64];
+	assert(sysfs_read_str(DIR_ "/sys_attr", buf, sizeof(buf)) > 0 && strstr(buf, "hello world") != NULL);
+	assert(sysfs_read_line(DIR_ "/sys_attr", buf, sizeof(buf)) == 13 && strcmp(buf, "  hello world") == 0);
+
+	assert(sysfs_write_int(DIR_ "/sys_attr", -42));
+	long lv = 0;
+	assert(sysfs_read_long(DIR_ "/sys_attr", 10, &lv) && lv == -42);
+	assert(sysfs_read_int_or(DIR_ "/sys_attr", 99) == -42);
+	assert(sysfs_read_int_or(DIR_ "/no_such_attr", 99) == 99);
+
+	write_file(DIR_ "/sys_hex", "0x2a\n", 5);
+	assert(sysfs_read_long(DIR_ "/sys_hex", 0, &lv) && lv == 42);
+	assert(sysfs_read_int_or(DIR_ "/sys_hex", -1) == 42);
+
+	int cached_fd = -1;
+	assert(sysfs_pread_cached(&cached_fd, DIR_ "/sys_hex", buf, sizeof(buf)) == 5 && cached_fd >= 0);
+	assert(strcmp(buf, "0x2a\n") == 0);
+	assert(sysfs_pread_cached(&cached_fd, DIR_ "/sys_hex", buf, sizeof(buf)) == 5 && strcmp(buf, "0x2a\n") == 0);
+	close(cached_fd);
+	cached_fd = -1;
+	assert(sysfs_pread_cached(&cached_fd, DIR_ "/missing_sysfs", buf, sizeof(buf)) == -1 && cached_fd == -1);
+
+	// Filesystem free space
+	uint64_t avail = 0;
+	assert(fs_avail_bytes(DIR_, &avail) && avail > 0);
+	assert(!fs_avail_bytes(DIR_ "/does_not_exist", &avail));
+
 	assert(system("rm -rf " DIR_) == 0);
 	printf("test_file_util: OK\n");
 	return 0;

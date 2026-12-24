@@ -85,79 +85,7 @@ typedef struct SettingsV2 {
 	int fanSpeed; // 0-100, -1..-3 for auto
 } SettingsV2;
 
-typedef struct SettingsV3 {
-	int version; // future proofing
-	int brightness;
-	int colortemperature;
-	int headphones;
-	int speaker;
-	int fn_mode;
-	int contrast;
-	int saturation;
-	int exposure;
-	int fn_brightness;
-	int fn_colortemperature;
-	int fn_contrast;
-	int fn_saturation;
-	int fn_exposure;
-	int fn_volume;
-	// Unused since the FN switch no longer drives input; kept for the file layout.
-	int turbo_a;
-	int turbo_b;
-	int turbo_x;
-	int turbo_y;
-	int turbo_l1;
-	int turbo_l2;
-	int turbo_r1;
-	int turbo_r2;
-	int rumble_off;		 // OSD motor switch, stored inverted so pre-existing files read as ON
-	int rumble_strength; // Settings "Vibration strength": 0 Normal (default), 1 Light, 2 Strong
-	int game_volume;
-	int music_volume;
-	int speaker_mute; // OSD output mute, silences output only, independent of the FN switch
-	// NOTE: doesn't really need to be persisted but still needs to be shared
-	int jack;
-	int audiosink;
-	int fanSpeed; // 0-100, -1..-3 for auto
-} SettingsV3;
-
-// When incrementing SETTINGS_VERSION, update the Settings typedef and add
-// backwards compatibility to migrateSettings!
-// Keep all/common/msettings_shm.h (linkless mirror for osdctl/poweroff_next) in sync.
-#define SETTINGS_VERSION 3
-typedef SettingsV3 Settings;
-static Settings DefaultSettings = {
-	.version = SETTINGS_VERSION,
-	.brightness = SETTINGS_DEFAULT_BRIGHTNESS,
-	.colortemperature = SETTINGS_DEFAULT_COLORTEMP,
-	.headphones = SETTINGS_DEFAULT_HEADPHONE_VOLUME,
-	.speaker = SETTINGS_DEFAULT_VOLUME,
-	.fn_mode = 0,
-	.contrast = SETTINGS_DEFAULT_CONTRAST,
-	.saturation = SETTINGS_DEFAULT_SATURATION,
-	.exposure = SETTINGS_DEFAULT_EXPOSURE,
-	.fn_brightness = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_colortemperature = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_contrast = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_saturation = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_exposure = SETTINGS_DEFAULT_FN_NO_CHANGE,
-	.fn_volume = 0, // silent by default
-	.turbo_a = 0,
-	.turbo_b = 0,
-	.turbo_x = 0,
-	.turbo_y = 0,
-	.turbo_l1 = 0,
-	.turbo_l2 = 0,
-	.turbo_r1 = 0,
-	.turbo_r2 = 0,
-	.jack = 0,
-	.audiosink = AUDIO_SINK_DEFAULT,
-	.fanSpeed = SETTINGS_DEFAULT_FAN_SPEED,
-	.game_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1,
-	.music_volume = SETTINGS_DEFAULT_SOFTWARE_VOLUME + 1,
-	.speaker_mute = 0,
-};
-
+#define HAS_FAN 1
 #define DISP_ATTR_DIR "/sys/devices/virtual/disp/disp/attr"
 #define FN_MODE_REAPPLIES_VOLUME 0
 #include "../../all/common/generic_msettings.c"
@@ -306,21 +234,6 @@ static void setCodecVolume(int val) {
 	// mutes the amp at volume 0 (hiss); libmsettings drives DAC Volume only.
 }
 
-// Not in msettings.h: the FN switch drives neither turbo nor the D-pad. Kept only
-// as targets of the compatibility aliases at the bottom of generic_msettings.c.
-int GetFnDpadDisabled(void) {
-	return 0;
-}
-int GetFnDpadJoystick(void) {
-	return 0;
-}
-void SetFnDpadDisabled(int value) {
-	//
-}
-void SetFnDpadJoystick(int value) {
-	//
-}
-
 ///////// Platform specific scaling
 
 int scaleBrightness(int value) {
@@ -346,12 +259,7 @@ int scaleFanSpeed(int value) {
 void SetRawBrightness(int val) { // 0 - 255 - stock clamps to 10-220
 	printf("SetRawBrightness(%i)\n", val);
 	fflush(stdout);
-
-	FILE* fd = fopen("/sys/class/backlight/backlight0/brightness", "w");
-	if (fd) {
-		fprintf(fd, "%i", val);
-		fclose(fd);
-	}
+	sysfs_write_int("/sys/class/backlight/backlight0/brightness", val);
 }
 
 #define FAN_SPEED_CONTROL "/mnt/SDCARD/.system/bin/fancontrol"

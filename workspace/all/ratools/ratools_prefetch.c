@@ -20,6 +20,7 @@
 #include <rcheevos/rc_consoles.h>
 
 #include "api.h"
+#include "archive_util.h"
 #include "config.h"
 #include "defines.h"
 #include "http.h"
@@ -31,9 +32,9 @@
 #include "ra_badge_path.h"
 #include "ra_hash_cache.h"
 #include "ra_paths.h"
-#include "ui_buttonhintbar.h"
 #include "utils.h"
-#include "ui_downloadprogress.h"
+#include "ui_notice.h"
+#include "ui_progressmodal.h"
 #include "ui_menubar.h"
 #include "ui_listview.h"
 #include "ui_loadingoverlay.h"
@@ -106,39 +107,13 @@ static bool rat_zip_entry(const char* path, char* entry, size_t n, long long* si
 	return found;
 }
 
-// Runs 7zzs with argv[1..]; its stdout goes to out_fd (-1: /dev/null).
-static bool rat_run_7z(char** argv, int out_fd) {
-	static char bin[512];
-	snprintf(bin, sizeof(bin), "%s/7zzs.aarch64", SHARED_BIN_PATH);
-	argv[0] = bin;
-	pid_t pid = fork();
-	if (pid == 0) {
-		int fd = out_fd >= 0 ? out_fd : open("/dev/null", O_WRONLY);
-		if (fd >= 0)
-			dup2(fd, STDOUT_FILENO);
-		execv(argv[0], argv);
-		_exit(127);
-	}
-	if (pid < 0)
-		return false;
-	int status = 0;
-	waitpid(pid, &status, 0);
-	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-
 // rat_zip_entry for a .7z, from 7zzs' technical listing.
 static bool rat_7z_entry(const char* path, char* entry, size_t n, long long* size) {
-	FILE* tmp = tmpfile();
-	if (!tmp)
-		return false;
-	char* argv[] = {NULL, "l", "-ba", "-slt", "-sccUTF-8", "--", (char*)path, NULL};
-	bool found = false;
-	if (rat_run_7z(argv, fileno(tmp))) {
-		rewind(tmp);
-		found = rat_7z_pick_entry(tmp, entry, n, size);
-	}
-	fclose(tmp);
-	return found;
+	char bin[512];
+	Archive_7zPath(bin, sizeof(bin));
+	Rat7zPickCtx ctx = {.entry = entry, .n = n, .size = size, .found = false};
+	Archive_list7zEntries(bin, path, rat_7z_pick_cb, &ctx);
+	return ctx.found;
 }
 
 static bool rat_archive_entry(const char* path, char* entry, size_t n, long long* out_size) {
@@ -175,9 +150,9 @@ static void rat_unpack_cleanup(void) {
 static bool rat_unpack(const RAT_RomFile* rom, char* out, size_t n) {
 	rat_unpack_cleanup();
 	// /tmp is RAM: skip a rom that would leave too little of it free
-	struct statvfs sv;
-	if (statvfs("/tmp", &sv) == 0) {
-		long long avail = (long long)sv.f_bavail * (long long)sv.f_frsize;
+	uint64_t avail_u64 = 0;
+	if (fs_avail_bytes("/tmp", &avail_u64)) {
+		long long avail = (long long)avail_u64;
 		if (avail < rom->entry_size + RAT_UNPACK_RESERVE) {
 			fprintf(stderr, "[prefetch] %s: not enough room in /tmp (%lld needed, %lld free)\n",
 					rom->path, rom->entry_size, avail);
@@ -191,13 +166,9 @@ static bool rat_unpack(const RAT_RomFile* rom, char* out, size_t n) {
 
 	const char* ext = strrchr(rom->path, '.');
 	if (strcasecmp(ext, ".zip") != 0) {
-		// -spd: the entry name is literal, not a wildcard. --: switches end
-		// there, so an archive or entry name starting with '-' or '@' is a
-		// name, not an option or a list file.
-		char out_arg[512];
-		snprintf(out_arg, sizeof(out_arg), "-o%s", RAT_UNPACK_DIR);
-		char* argv[] = {NULL, "e", "-y", "-spd", out_arg, "--", (char*)rom->path, (char*)rom->entry, NULL};
-		return rat_run_7z(argv, -1) && exists(out);
+		char bin[512];
+		Archive_7zPath(bin, sizeof(bin));
+		return Archive_extractFlat(bin, rom->path, RAT_UNPACK_DIR, rom->entry, true) && exists(out);
 	}
 
 	static char buf[65536];
@@ -398,57 +369,23 @@ static bool rat_download_badge(const char* game_dir, const char* url, const char
 
 static void rat_pf_render(SDL_Surface* screen, const char* line1, const char* line2,
 						  int done, int total) {
-	GFX_clear(screen);
-	UI_renderMenuBar(screen, "RetroAchievements | Game Data");
-
 	char detail[192];
 	snprintf(detail, sizeof(detail), "%s (%d/%d)", line2 ? line2 : "", done, total);
 
-	UIDownloadProgress info = {
-		.title = NULL, // menu bar drawn above
-		.status = line1,
-		.detail = detail,
-		.progress = total > 0 ? (done * 100) / total : 0,
-		.show_bar = true,
-	};
-	UI_renderDownloadProgress(screen, &info);
-
-	UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", NULL});
+	UI_renderProgressFrame(screen, &(UIProgressFrame){
+									   .tool = "RetroAchievements",
+									   .page = "Game Data",
+									   .status = line1,
+									   .detail = detail,
+									   .progress = total > 0 ? (done * 100) / total : 0,
+									   .cancellable = true,
+								   });
 	GFX_flip(screen);
 }
 
 static void rat_pf_message(SDL_Surface* screen, const char* line1, const char* line2) {
-	bool quit = false, dirty = true;
-	while (!quit) {
-		GFX_startFrame();
-		PAD_poll();
-		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B))
-			quit = true;
-		PWR_update(&dirty, NULL, NULL, NULL);
-		if (dirty) {
-			GFX_clear(screen);
-			SDL_Color white = {255, 255, 255, 255};
-			SDL_Surface* s = GFX_renderText(font.medium, line1, white);
-			if (s) {
-				SDL_BlitSurface(s, NULL, screen,
-								&(SDL_Rect){(screen->w - s->w) / 2, screen->h / 2 - SCALE1(30), s->w, s->h});
-				SDL_FreeSurface(s);
-			}
-			if (line2) {
-				s = GFX_renderText(font.small, line2, (SDL_Color){180, 180, 180, 255});
-				if (s) {
-					SDL_BlitSurface(s, NULL, screen,
-									&(SDL_Rect){(screen->w - s->w) / 2, screen->h / 2, s->w, s->h});
-					SDL_FreeSurface(s);
-				}
-			}
-			UI_renderButtonHintBar(screen, (char*[]){"A", "OK", NULL});
-			GFX_flip(screen);
-			dirty = false;
-		} else {
-			GFX_sync();
-		}
-	}
+	char* hints[] = {"A", "OK", NULL};
+	UI_noticeModal(screen, line1, line2, hints, 0, NULL);
 }
 
 // Download any badge files still missing for a parsed sets response into
@@ -904,7 +841,6 @@ void RATPrefetch_runLibrary(SDL_Surface* screen) {
 			free(consoles);
 			count = rat_collect_consoles(&consoles);
 			view.selected = keep < count ? keep : (count > 0 ? count - 1 : 0);
-			PAD_reset(); // the A/B that closed the summary is still latched
 			dirty = true;
 		}
 		if (UI_listViewBusy(&view))

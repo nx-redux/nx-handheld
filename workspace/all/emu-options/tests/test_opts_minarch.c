@@ -3,9 +3,10 @@
  * Build+run (NOTE the -D limits: must match workspace/all/emu-options/Makefile):
  *   cd workspace/all/emu-options/tests && mkdir -p build && \
  *   cc -std=gnu99 -Wall -DEMU_OVL_MAX_SECTIONS=32 -DEMU_OVL_MAX_ITEMS=64 \
- *      -DEMU_OVL_MAX_DESC=512 \
+ *      -DEMU_OVL_MAX_DESC=512 -DPLATFORM=\"tg5040\" -I.. -I../../common -I../../../tg5040/platform \
  *      -o build/test_opts_minarch test_opts_minarch.c ../opts_minarch.c ../opts_override.c \
- *      ../../common/emu_overlay_cfg.c ../../common/cjson/cJSON.c -I.. -I../../common && \
+ *      ../../common/game_preset.c ../../common/minarch_cfg.c ../../common/utils.c \
+ *      ../../common/emu_overlay_schema.c ../../common/emu_overlay_ini.c ../../common/cjson/cJSON.c -lz && \
  *   ./build/test_opts_minarch
  * The EmuOvlConfig test locals are static: at these -D limits the struct is
  * ~2 MB (value lists live on the heap), close to the 8 MB default stack
@@ -250,9 +251,8 @@ static void test_unknown_value_roundtrip(void) {
 	emu_ovl_cfg_free(&cfg);
 }
 
-// 9. Duplicate keys in one layer: the FIRST line wins, as in minarch's
-//    Config_getValue (the editor used to show the last one while the game ran
-//    with the first). A lock marker only counts on the first line too.
+// 9. Duplicate keys in one layer: the FIRST line wins, as in MinarchCfg_getValue.
+//    A lock marker only counts on the first line too.
 static void test_duplicate_first_wins(void) {
 	reset_root();
 	write_file(ROOT "/cfgdir/minarch.cfg",
