@@ -6,7 +6,7 @@ Wars link-cable protocol emulation) are from gpSP (gameplaySP),
 https://github.com/libretro/gpsp, written by David Guillen Fandos
 <david@davidgf.net>, copyright (C) 2023 and (C) 2025. They are unchanged from
 the gpSP commit the gpSP core is pinned to (gpsp_HASH in
-workspace/tg5040/cores/Makefile) with workspace/all/cores/patches/gpsp/
+workspace/all/cores/cores.mk) with workspace/all/cores/patches/gpsp/
 001-rfu_disconnect_fix.patch, 002-rfu_queue_size.patch,
 007-rfu-net-bounds.patch and 009-link-buffer-bounds.patch applied, except that
 each includes gwl_shim.h instead of gpSP's common.h.

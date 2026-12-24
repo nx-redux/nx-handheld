@@ -9,8 +9,8 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 CORES=$(cd "$D/.." && pwd)
 WS=$(cd "$CORES/../.." && pwd)
 # Same commit the gpSP core builds from, so a pin bump re-checks this port.
-HASH=$(sed -n 's/^gpsp_HASH *= *//p' "$WS/tg5040/cores/Makefile")
-[ -n "$HASH" ] || { echo "error: gpsp_HASH not found in tg5040/cores/Makefile" >&2; exit 1; }
+HASH=$(sed -n 's/^gpsp_HASH *= *//p' "$WS/all/cores/cores.mk")
+[ -n "$HASH" ] || { echo "error: gpsp_HASH not found in all/cores/cores.mk" >&2; exit 1; }
 PATCHES=""
 for N in 001-rfu_disconnect_fix 002-rfu_queue_size 007-rfu-net-bounds 009-link-buffer-bounds; do
 	PATCHES="$PATCHES $CORES/patches/gpsp/$N.patch"
