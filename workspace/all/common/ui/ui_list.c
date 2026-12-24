@@ -13,6 +13,7 @@
 #include "ui_font.h"
 #include "ui_accent.h"
 #include "ui_fade.h"
+#include "ui_ease.h"
 
 // ============================================
 // List Layout
@@ -452,6 +453,37 @@ void UI_renderScrollFades(SDL_Surface* screen, int x, int y, int w, int h, bool 
 		UI_blitFade(UI_easedFadeSurface(w, fh, edge, UI_SCROLL_FADE_POWER, true), NULL, screen, x, y);
 	if (bottom)
 		UI_blitFade(UI_easedFadeSurface(w, fh, edge, UI_SCROLL_FADE_POWER, false), NULL, screen, x, y + h - fh);
+}
+
+// One fade in `bg` instead of black: built for the call (a modal draws only on input), rows of the same curve.
+static void scroll_fade_over(SDL_Surface* screen, int x, int y, int w, int fh, bool dark_at_top, SDL_Color bg) {
+	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, fh, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s)
+		return;
+	SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_BLEND);
+	float edge = UI_SCROLL_FADE_ALPHA / 255.0f;
+	int span = fh > 1 ? fh - 1 : 1;
+	for (int row = 0; row < fh; row++) {
+		int dist = dark_at_top ? row : fh - 1 - row;
+		float a = UI_easedFadeAlpha(edge, (float)dist / span, UI_SCROLL_FADE_POWER);
+		SDL_FillRect(s, &(SDL_Rect){0, row, w, 1}, SDL_MapRGBA(s->format, bg.r, bg.g, bg.b, (Uint8)(a * 255 + 0.5f)));
+	}
+	SDL_BlitSurface(s, NULL, screen, &(SDL_Rect){x, y});
+	SDL_FreeSurface(s);
+}
+
+void UI_renderScrollFadesOver(SDL_Surface* screen, int x, int y, int w, int h, bool top, bool bottom, SDL_Color bg) {
+	if (!screen || w <= 0 || h <= 0 || (!top && !bottom))
+		return;
+	int fh = NX_DP(UI_SCROLL_FADE_DP);
+	if (fh > h / 2)
+		fh = h / 2;
+	if (fh <= 0)
+		return;
+	if (top)
+		scroll_fade_over(screen, x, y, w, fh, true, bg);
+	if (bottom)
+		scroll_fade_over(screen, x, y + h - fh, w, fh, false, bg);
 }
 
 void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, int scroll, int items_per_page,

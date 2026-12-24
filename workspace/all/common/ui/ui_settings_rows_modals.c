@@ -208,7 +208,8 @@ int SettingsRows_pick(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, co
 						 0, c);
 		}
 		SDL_SetClipRect(screen, &old_clip);
-		UI_renderScrollFades(screen, card_x, list_y, card_w, list_h, scroll > 0, scroll + rows < count);
+		UI_renderScrollFadesOver(screen, card_x, list_y, card_w, list_h, scroll > 0, scroll + rows < count,
+								 (SDL_Color){SR_PICK_CARD_RGB, 255});
 
 		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "SELECT", NULL});
 		GFX_flip(screen);

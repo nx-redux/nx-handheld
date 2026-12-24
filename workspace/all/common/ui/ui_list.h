@@ -129,6 +129,8 @@ int UI_groupLabelWidth(const char* label);
 // lies beyond that edge. A list that draws them keeps its selection a row clear of them (UI_scrollKeepClear,
 // ListNav_windowKeepClear).
 void UI_renderScrollFades(SDL_Surface* screen, int x, int y, int w, int h, bool top, bool bottom);
+// The same fades toward `bg`, for a list on a surface that is not black (a modal card).
+void UI_renderScrollFadesOver(SDL_Surface* screen, int x, int y, int w, int h, bool top, bool bottom, SDL_Color bg);
 // The fades over a layout's rows (list_y .. list_y + items_per_page * item_h, the screen's width): top when
 // scroll > 0, bottom when rows follow.
 void UI_renderScrollIndicatorsAt(SDL_Surface* screen, const ListLayout* layout, int scroll,
