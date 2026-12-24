@@ -14,7 +14,7 @@ include ../../$(PLATFORM)/platform/Makefile.env
 
 TARGET = poweroff_next
 INCDIR = -I. -I../common -I../../$(PLATFORM)/platform
-SOURCE = $(TARGET).c ../common/utils.c ../common/config.c ../common/config_io.c
+SOURCE = $(TARGET).c ../common/utils.c
 
 CC = $(CROSS_COMPILE)gcc
 CFLAGS = $(OPT) -g -std=gnu11 -Wall -Wextra -ffunction-sections -fdata-sections

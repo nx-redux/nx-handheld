@@ -230,6 +230,13 @@ Busybox differs per platform; scripts must target the intersection:
   (`/tmp/poweroff` flag). SDL2 converts the shutdown SIGTERM into `SDL_QUIT`,
   which `PAD_poll` maps to `PWR_powerOff` — the graceful path for nextui and
   minarch both.
+- `poweroff_next` unmounts the SD card for real (no lazy detach), so a FAT32
+  card gets its clean state written before the power cut. Three things make
+  that possible: it copies itself to `/tmp` and runs from there (its own
+  executable on the card would keep the mount busy), it stops every process
+  before unmounting, and on tg5050 it spares the exFAT FUSE helper in that
+  sweep and unmounts the OSD overlay (which has the card as a layer) first.
+  It reads its settings read-only and never links `config.c`.
 - USB gadget state sysfs (`/sys/class/udc/*/state`) **latches** at
   `configured` forever after the first host connection on tg5050 (clears
   correctly on tg5040). `axp2202-usb/online` tracks VBUS instantly on both;
