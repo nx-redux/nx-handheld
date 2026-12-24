@@ -9,7 +9,6 @@
 #include <linux/i2c-dev.h>
 #endif
 #include <linux/reboot.h>
-#include <mntent.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -27,7 +26,7 @@
 #include <unistd.h>
 
 #include "platform.h"
-#include "config.h"
+#include "settings_kv.h"
 #include "utils.h"
 #include "msettings_shm.h"
 #include "vib_levels.h"
@@ -49,6 +48,12 @@ static void resolve_sdcard_path(void) {
 	char resolved[PATH_MAX];
 	if (realpath(SDCARD_PATH, resolved))
 		snprintf(sdcard_path, sizeof(sdcard_path), "%s", resolved);
+}
+
+// True when path is the SD card mount point or lies under it.
+static bool path_on_sdcard(const char* path) {
+	size_t n = strlen(sdcard_path);
+	return strncmp(path, sdcard_path, n) == 0 && (path[n] == '/' || path[n] == '\0');
 }
 
 static void log_msg(const char* format, ...) {
@@ -83,7 +88,51 @@ static pid_t next_other_pid(DIR* proc) {
 	return 0;
 }
 
-static void kill_processes(int sig) {
+// Target of a /proc symlink (fd, cwd, exe); false when it cannot be read.
+static bool read_proc_link(const char* path, char* out, size_t cap) {
+	ssize_t len = readlink(path, out, cap - 1);
+	if (len <= 0)
+		return false;
+	out[len] = '\0';
+	return true;
+}
+
+// True when one of pid's open files satisfies match.
+static bool pid_has_open_file(pid_t pid, bool (*match)(const char*)) {
+	char fd_dir_path[64];
+	snprintf(fd_dir_path, sizeof(fd_dir_path), "/proc/%d/fd", (int)pid);
+	DIR* fd_dir = opendir(fd_dir_path);
+	if (!fd_dir)
+		return false;
+
+	bool found = false;
+	char fd_path[sizeof(fd_dir_path) + NAME_MAX + 2];
+	char target[PATH_MAX];
+	struct dirent* fd_entry;
+	while (!found && (fd_entry = readdir(fd_dir)) != NULL) {
+		if (fd_entry->d_name[0] == '.')
+			continue;
+		snprintf(fd_path, sizeof(fd_path), "%s/%s", fd_dir_path, fd_entry->d_name);
+		found = read_proc_link(fd_path, target, sizeof(target)) && match(target);
+	}
+
+	closedir(fd_dir);
+	return found;
+}
+
+static bool is_fuse_device(const char* path) {
+	return strcmp(path, "/dev/fuse") == 0;
+}
+
+// A FUSE filesystem helper. On tg5050 an exFAT card is mounted through one:
+// it has to outlive every other process, or their last writes (a game saving
+// on SIGTERM) never reach the card. Unmounting the card makes it flush and
+// exit by itself.
+static bool is_fuse_daemon(pid_t pid) {
+	return pid_has_open_file(pid, is_fuse_device);
+}
+
+static void kill_processes(int sig, bool spare_fuse) {
 	DIR* proc = opendir("/proc");
 	if (!proc) {
 		log_msg("poweroff_next: opendir(/proc): %s\n", strerror(errno));
@@ -91,6 +140,8 @@ static void kill_processes(int sig) {
 	}
 	pid_t pid;
 	while ((pid = next_other_pid(proc)) != 0) {
+		if (spare_fuse && is_fuse_daemon(pid))
+			continue;
 		if (kill(pid, sig) != 0 && errno != ESRCH) {
 			int err = errno;
 			log_msg("poweroff_next: failed to send signal %d to %d: %s\n",
@@ -103,7 +154,8 @@ static void kill_processes(int sig) {
 
 // Userspace processes only: kernel threads and zombies have an empty
 // /proc/<pid>/cmdline and ignore SIGTERM/SIGKILL, so they never count.
-static int count_userspace_processes(void) {
+// fuse_only counts the FUSE helpers alone; otherwise they are left out.
+static int count_userspace_processes(bool fuse_only) {
 	DIR* proc = opendir("/proc");
 	if (!proc)
 		return -1;
@@ -120,7 +172,7 @@ static int count_userspace_processes(void) {
 		char c;
 		ssize_t n = read(fd, &c, 1);
 		close(fd);
-		if (n > 0)
+		if (n > 0 && is_fuse_daemon(pid) == fuse_only)
 			count++;
 	}
 
@@ -128,19 +180,28 @@ static int count_userspace_processes(void) {
 	return count;
 }
 
+// Poll every 50ms, up to `steps` times, until no such process is left.
+static void wait_for_processes_gone(bool fuse_only, int steps) {
+	struct timespec step = {.tv_sec = 0, .tv_nsec = 50000000};
+	for (int i = 0; i < steps; ++i) {
+		if (count_userspace_processes(fuse_only) == 0)
+			break;
+		nanosleep(&step, NULL);
+	}
+}
+
+// Stops everything except the FUSE helpers (see is_fuse_daemon).
 static void kill_all_processes(void) {
-	kill_processes(SIGTERM);
+	kill_processes(SIGTERM, true);
 
 	// Give processes up to 2s to exit, but move on as soon as they're gone —
 	// on a typical shutdown everything is dead within a few hundred ms.
-	struct timespec step = {.tv_sec = 0, .tv_nsec = 50000000}; // 50ms
-	for (int i = 0; i < 40; ++i) {
-		nanosleep(&step, NULL);
-		if (count_userspace_processes() == 0)
-			break;
-	}
+	wait_for_processes_gone(false, 40);
 
-	kill_processes(SIGKILL);
+	// A killed process keeps its files, cwd and executable (all of which pin
+	// the SD card mount) until it is really gone, so wait for that too.
+	kill_processes(SIGKILL, true);
+	wait_for_processes_gone(false, 10);
 }
 
 static void swapoff_device(const char* path) {
@@ -185,12 +246,13 @@ static void safe_umount(const char* path, int flags) {
 // cut, so the user knows the device can be put down. Runs after every other
 // process is dead, so it drives the sysfs motor controls directly (the
 // SDL-backed VIB_ layer is not linked here). Honours the Haptic feedback
-// setting, read by CFG_init before the card was unmounted.
+// setting, read by read_settings before the card was unmounted.
 #define SHUTDOWN_PULSE_MS 120
 
 // OSD "Motor" master switch, persisted by libmsettings in msettings.bin on
 // the SD card. Read once at startup (before the card is unmounted) without
 // linking libmsettings: a version mismatch or missing file means "on".
+static bool haptics_enabled = true;
 static int motor_enabled = 1;
 static int motor_level = VIB_LEVEL_NORMAL;
 
@@ -236,7 +298,7 @@ static void motor_drive(int on) {
 }
 
 static void shutdown_pulse(void) {
-	if (!CFG_getHaptics())
+	if (!haptics_enabled)
 		return;
 	if (!motor_enabled) {
 		log_msg("poweroff_next: motor switch off, skipping shutdown pulse\n");
@@ -269,6 +331,8 @@ static void finalize_poweroff(void) {
 	log_msg("poweroff_next: All poweroff methods failed: %s\n", strerror(errno));
 }
 
+// Anything still using the card after the kill sweep (a service respawned by
+// init, for one): open files, working directory or executable on it.
 static void kill_sdcard_users(void) {
 	DIR* proc = opendir("/proc");
 	if (!proc) {
@@ -276,83 +340,52 @@ static void kill_sdcard_users(void) {
 		return;
 	}
 
-	char fd_dir_path[PATH_MAX];
-	char fd_path[PATH_MAX + NAME_MAX + 1];
-	char target[PATH_MAX];
-
 	pid_t pid;
 	while ((pid = next_other_pid(proc)) != 0) {
-		snprintf(fd_dir_path, sizeof(fd_dir_path), "/proc/%d/fd", (int)pid);
-		DIR* fd_dir = opendir(fd_dir_path);
-		if (!fd_dir)
-			continue;
-
-		struct dirent* fd_entry;
-		while ((fd_entry = readdir(fd_dir)) != NULL) {
-			if (fd_entry->d_name[0] == '.')
-				continue;
-
-			snprintf(fd_path, sizeof(fd_path), "%s/%s", fd_dir_path, fd_entry->d_name);
-			ssize_t len = readlink(fd_path, target, sizeof(target) - 1);
-			if (len <= 0)
-				continue;
-
-			target[len] = '\0';
-			if (strncmp(target, sdcard_path, strlen(sdcard_path)) == 0) {
-				kill(pid, SIGKILL);
-				break;
-			}
-		}
-
-		closedir(fd_dir);
+		char link[64];
+		char target[PATH_MAX];
+		bool uses_card = pid_has_open_file(pid, path_on_sdcard);
+		snprintf(link, sizeof(link), "/proc/%d/cwd", (int)pid);
+		uses_card = uses_card || (read_proc_link(link, target, sizeof(target)) && path_on_sdcard(target));
+		snprintf(link, sizeof(link), "/proc/%d/exe", (int)pid);
+		uses_card = uses_card || (read_proc_link(link, target, sizeof(target)) && path_on_sdcard(target));
+		if (uses_card)
+			kill(pid, SIGKILL);
 	}
 
 	closedir(proc);
 }
 
-static bool is_sdcard_mounted(void) {
-	bool mounted = false;
-	FILE* fp = setmntent("/proc/mounts", "r");
-	if (!fp) {
-		log_msg("poweroff_next: is_sdcard_mounted: Failed to open /proc/mounts\n");
-		return false;
-	}
+// trimui_osdd's directory. On tg5050 with an exFAT card the overlay mounted
+// there has the card's OSD tree as a layer, which keeps the card busy.
+#define OSD_OVERLAY_PATH "/usr/trimui/osd"
 
-	struct mntent* ent;
-	while ((ent = getmntent(fp)) != NULL) {
-		if (strcmp(ent->mnt_dir, sdcard_path) == 0) {
-			mounted = true;
-			break;
+// A real (not lazy) unmount, so the kernel writes the filesystem's clean
+// state to the card before the power is cut: a FAT32 card otherwise stays
+// marked "not properly unmounted". Call with every other process stopped.
+// Returns false when the card stayed busy and was only detached; its data is
+// on disk either way (the caller syncs before and after).
+static bool unmount_sdcard(void) {
+	int err = 0;
+	struct timespec step = {.tv_sec = 0, .tv_nsec = 100000000}; // 100ms
+	for (int attempt = 0; attempt < 15; ++attempt) {
+		// The overlay goes first, on every attempt: a process killed a moment
+		// ago can hold it (and the card) until it has finished exiting.
+		umount2(OSD_OVERLAY_PATH, 0);
+
+		// EINVAL / ENOENT: not a mount point, i.e. already unmounted
+		if (umount2(sdcard_path, 0) == 0 || errno == EINVAL || errno == ENOENT) {
+			log_msg("poweroff_next: %s unmounted (attempt %d)\n", sdcard_path, attempt + 1);
+			return true;
 		}
-	}
-
-	endmntent(fp);
-	return mounted;
-}
-
-static bool unmount_sdcard_with_retries(void) {
-	for (int attempt = 0; attempt < 3; ++attempt) {
-		safe_umount(sdcard_path, MNT_FORCE | MNT_DETACH);
-
-		// MNT_DETACH usually takes effect immediately — check right away and
-		// poll up to 800ms rather than sleeping the full window every time.
-		struct timespec step = {.tv_sec = 0, .tv_nsec = 100000000}; // 100ms
-		for (int i = 0; i < 8; ++i) {
-			if (!is_sdcard_mounted())
-				return true;
-			nanosleep(&step, NULL);
-		}
-
+		err = errno;
 		kill_sdcard_users();
-		sync();
+		nanosleep(&step, NULL);
 	}
 
-	if (is_sdcard_mounted()) {
-		log_msg("poweroff_next: Failed to unmount %s after retries.\n", sdcard_path);
-		return false;
-	}
-
-	return true;
+	log_msg("poweroff_next: %s still busy (%s), detaching instead\n", sdcard_path, strerror(err));
+	safe_umount(sdcard_path, MNT_DETACH);
+	return false;
 }
 
 #ifdef HAS_AXP2202_POWEROFF
@@ -402,52 +435,97 @@ static int execute_axp2202_poweroff(void) {
 }
 #endif // HAS_AXP2202_POWEROFF
 
-static int run_poweroff_protection(void) {
-	kill_sdcard_users();
+// Stops every process, then unmounts the SD card for real. The order matters:
+// a running process (its files, working directory or executable) keeps the
+// mount busy, and apps get their SIGTERM, and time to save, before anything
+// is taken away from them.
+static void stop_processes_and_unmount(void) {
+	sync();
+	kill_all_processes();
 	sync();
 	swapoff_all();
 	safe_umount("/etc/profile", MNT_FORCE);
 
-	bool unmounted = unmount_sdcard_with_retries();
-	if (!unmounted)
-		log_msg("poweroff_next: SD card remained mounted after retries.\n");
+	unmount_sdcard();
 
-	kill_all_processes();
-
+	// The unmount tells a FUSE helper to flush and exit; give it up to 2s,
+	// then stop whatever is left (the helper, anything init respawned).
+	wait_for_processes_gone(true, 40);
+	kill_processes(SIGKILL, false);
 	sync();
-
-	// sync() above is synchronous; the pulse (or a short settle when
-	// haptics are off) before the power cut is plenty.
-	shutdown_pulse();
-	struct timespec pre_pmic_wait = {.tv_sec = 0, .tv_nsec = 100000000};
-	nanosleep(&pre_pmic_wait, NULL);
-
-#ifdef HAS_AXP2202_POWEROFF
-	// tg5040: cut power at the PMIC directly — the kernel poweroff path is
-	// what causes the "limbo bug" there.
-	if (execute_axp2202_poweroff() != 0) {
-		log_msg("poweroff_next: PMIC shutdown sequence failed.\n");
-		return -1;
-	}
-#endif
-
-	// Other platforms power off cleanly via the reboot syscall (the same
-	// call busybox poweroff ends in, minus its slow init teardown).
-	finalize_poweroff();
-
-	return 0;
 }
 
-static void run_standard_shutdown(void) {
-	kill_all_processes();
-	sync();
-	swapoff_all();
+// The three settings this program needs, read straight from the settings file
+// while the card is still mounted. Read-only on purpose: loading them through
+// CFG_init could rewrite the file in the middle of a shutdown.
+static bool debug_logging = false;
+static bool protection_enabled = true;
 
-	safe_umount("/etc/profile", MNT_FORCE);
-	safe_umount(sdcard_path, MNT_DETACH);
+static void read_settings(void) {
+	char path[PATH_MAX];
+	const char* shared = getenv("SHARED_USERDATA_PATH");
+	if (!shared || !shared[0])
+		shared = SDCARD_PATH "/.userdata/shared";
+	snprintf(path, sizeof(path), "%s/minuisettings.txt", shared);
 
-	shutdown_pulse();
-	finalize_poweroff();
+	debug_logging = settings_kv_int(path, "debugLogging", 0) != 0;
+	protection_enabled = settings_kv_int(path, "powerOffProtection", 1) != 0;
+	haptics_enabled = settings_kv_int(path, "haptics", 1) != 0;
+}
+
+// Started from the SD card (launch.sh and sleepmon find it in .system/bin),
+// this program's own executable would keep the card mounted. Copy it to /tmp
+// (RAM) and run that copy instead. On any failure, carry on in place: the
+// card is then detached rather than unmounted, as it always used to be.
+static void rerun_from_tmp(void) {
+	char exe[PATH_MAX];
+	if (!read_proc_link("/proc/self/exe", exe, sizeof(exe)) || !path_on_sdcard(exe))
+		return;
+
+	char copy[64];
+	snprintf(copy, sizeof(copy), "/tmp/poweroff_next.%d", (int)getpid());
+	int in = open(exe, O_RDONLY | O_CLOEXEC);
+	int out = open(copy, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755);
+	bool copied = in >= 0 && out >= 0;
+	char buf[16384];
+	ssize_t n = 0;
+	while (copied && (n = read(in, buf, sizeof(buf))) > 0)
+		copied = write(out, buf, (size_t)n) == n;
+	copied = copied && n == 0;
+	if (in >= 0)
+		close(in);
+	if (out >= 0)
+		close(out);
+
+	if (copied) {
+		// launch.sh puts the card's lib folders first; the copy must load
+		// its libraries from the rootfs or they pin the mount instead.
+		unsetenv("LD_LIBRARY_PATH");
+		unsetenv("LD_PRELOAD");
+		execl(copy, "poweroff_next", (char*)NULL);
+	}
+	unlink(copy);
+}
+
+// Working directory and stdio off the card: launch.sh runs from .system/bin,
+// and its output may go to a log file there.
+static void leave_sdcard(void) {
+	if (chdir("/") != 0)
+		log_msg("poweroff_next: chdir(/): %s\n", strerror(errno));
+
+	for (int fd = 0; fd <= 2; ++fd) {
+		char link[32];
+		char target[PATH_MAX];
+		snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+		if (!read_proc_link(link, target, sizeof(target)) || !path_on_sdcard(target))
+			continue;
+		int null_fd = open("/dev/null", O_RDWR);
+		if (null_fd < 0)
+			continue;
+		dup2(null_fd, fd);
+		if (null_fd > 2)
+			close(null_fd);
+	}
 }
 
 int main(void) {
@@ -458,6 +536,14 @@ int main(void) {
 	sigaddset(&block_set, SIGINT);
 	sigaddset(&block_set, SIGHUP);
 	sigprocmask(SIG_BLOCK, &block_set, NULL);
+	// stdout may be a pipe or terminal whose other end dies in the kill sweep
+	signal(SIGPIPE, SIG_IGN);
+
+	// Must happen before anything unmounts the SD card (realpath needs the
+	// live symlink), and before anything compares a path against it.
+	resolve_sdcard_path();
+
+	rerun_from_tmp();
 
 	// Two instances would SIGKILL each other in the kill sweep and leave the
 	// device on with nothing running. flock, not O_EXCL: the kernel drops the
@@ -466,16 +552,12 @@ int main(void) {
 	if (lock_fd >= 0 && flock(lock_fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
 		return 0;
 
-	// Must happen before anything unmounts the SD card (realpath needs the
-	// live symlink), and before CFG_init reads settings off it.
-	resolve_sdcard_path();
-
-	CFG_init(NULL, NULL);
+	read_settings();
 
 	// Shutdown trace lives on the internal flash (/tmp is gone by the time
 	// anyone could read it). Only write it when the Developer "Debug logging"
 	// setting is on; otherwise every shutdown rewrites a file on the rootfs.
-	if (CFG_getDebugLogging()) {
+	if (debug_logging) {
 		log_fp = fopen(LOG_FILE, "w");
 		if (log_fp) {
 			// Make unbuffered so we don't lose messages if we crash/poweroff
@@ -484,20 +566,28 @@ int main(void) {
 	}
 
 	read_motor_switch();
+	leave_sdcard();
 
-	bool protection_enabled = CFG_getPowerOffProtection();
 	log_msg("poweroff_next: [DEBUG] main: Power-off protection = %s\n", protection_enabled ? "enabled" : "disabled");
 
+	stop_processes_and_unmount();
+	shutdown_pulse();
+
+#ifdef HAS_AXP2202_POWEROFF
+	// tg5040 with power-off protection: cut power at the PMIC directly — the
+	// kernel poweroff path is what causes the "limbo bug" there. sync() above
+	// is synchronous; a short settle before the cut is plenty.
 	if (protection_enabled) {
-		if (run_poweroff_protection() == 0) {
-			CFG_quit();
+		struct timespec pre_pmic_wait = {.tv_sec = 0, .tv_nsec = 100000000};
+		nanosleep(&pre_pmic_wait, NULL);
+		if (execute_axp2202_poweroff() == 0)
 			return 0;
-		}
-
-		log_msg("poweroff_next: Falling back to standard shutdown.\n");
+		log_msg("poweroff_next: PMIC shutdown sequence failed, using the kernel power-off.\n");
 	}
+#endif
 
-	run_standard_shutdown();
-	CFG_quit();
+	// Everything else powers off through the reboot syscall (the same call
+	// busybox poweroff ends in, minus its slow init teardown).
+	finalize_poweroff();
 	return 0;
 }
