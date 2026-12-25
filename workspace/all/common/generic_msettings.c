@@ -734,24 +734,29 @@ void SetRawVolume(int val) { // in: 0-100
 			return;
 		}
 
+		// A headset can list its mic sidetone before the music volume, even under the same name (Apple's USB-C
+		// EarPods have two "Headset Playback Volume"). The sidetone is mono, so take the control with the most channels.
+		struct mixer_ctl* volume_ctl = NULL;
+		unsigned int num_values = 0;
 		const unsigned int num_controls = mixer_get_num_ctls(mixer);
 		for (unsigned int i = 0; i < num_controls; i++) {
 			struct mixer_ctl* ctl = mixer_get_ctl(mixer, i);
 			const char* name = mixer_ctl_get_name(ctl);
-			if (!name)
+			if (!name || strstr(name, "Capture"))
 				continue;
 
-			if ((strstr(name, "PCM") || strstr(name, "Playback")) && (strstr(name, "Volume") || strstr(name, "volume"))) {
-				if (mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_INT) {
-					int min = mixer_ctl_get_range_min(ctl);
-					int max = mixer_ctl_get_range_max(ctl);
-					int volume = min + (val * (max - min)) / 100;
-					unsigned int num_values = mixer_ctl_get_num_values(ctl);
-					for (unsigned int i = 0; i < num_values; i++)
-						mixer_ctl_set_value(ctl, i, volume);
-				}
-				break;
+			if ((strstr(name, "PCM") || strstr(name, "Playback")) && (strstr(name, "Volume") || strstr(name, "volume")) &&
+				mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_INT && mixer_ctl_get_num_values(ctl) > num_values) {
+				volume_ctl = ctl;
+				num_values = mixer_ctl_get_num_values(ctl);
 			}
+		}
+		if (volume_ctl) {
+			int min = mixer_ctl_get_range_min(volume_ctl);
+			int max = mixer_ctl_get_range_max(volume_ctl);
+			int volume = min + (val * (max - min)) / 100;
+			for (unsigned int i = 0; i < num_values; i++)
+				mixer_ctl_set_value(volume_ctl, i, volume);
 		}
 		mixer_close(mixer);
 	} else {
