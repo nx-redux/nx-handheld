@@ -18,8 +18,13 @@ when the app exits.
   (`workspace/all/poweroff_next`, shared source, AXP2202 PMIC poke gated to
   tg5040): SIGTERM→poll `/proc`→SIGKILL, unmount the SD (realpath'd — see
   [DEVICES.md](DEVICES.md)), then cut power.
+- `/tmp/nx_poweroff_blocked` holds the pid of an app inside
+  `PWR_beginCritical`/`PWR_endCritical` (an update being unpacked, Device Sync);
+  the OSD power tile refuses while that process is alive.
 - SDL2 turns a SIGTERM into `SDL_QUIT`; `PAD_poll` maps `SDL_QUIT` to
-  `PWR_powerOff` — that's the graceful teardown path for nextui and minarch.
+  `PWR_terminate`, which powers off — that's the graceful teardown path for nextui
+  and minarch. minarch sets a handler that writes the battery save and clock first
+  (`Input_armTerminate`), after the core's frame has returned.
   Note the OSD input gate in `PLAT_pollInput` drains events while the OSD
   panel is up and must (and does) still honor `SDL_QUIT` from that drain —
   discarding it once made shutdown hang for the 10 s watchdog.

@@ -228,7 +228,7 @@ Busybox differs per platform; scripts must target the intersection:
   and ends shutdown in the plain `reboot(POWER_OFF)` syscall.
 - Both platforms run `poweroff_next` from the launch loop on shutdown
   (`/tmp/poweroff` flag). SDL2 converts the shutdown SIGTERM into `SDL_QUIT`,
-  which `PAD_poll` maps to `PWR_powerOff` — the graceful path for nextui and
+  which `PAD_poll` maps to `PWR_terminate` — the graceful path for nextui and
   minarch both.
 - `poweroff_next` unmounts the SD card for real (no lazy detach), so a FAT32
   card gets its clean state written before the power cut. Three things make
