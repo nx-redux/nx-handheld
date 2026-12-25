@@ -280,7 +280,7 @@ static void* discovery_thread_func(void* arg) {
 void allow_power(void) {
 	PWR_enableSleep();
 	PWR_enableAutosleep();
-	PWR_enablePowerOff();
+	PWR_endCritical();
 }
 
 void start_discovery(void) {
@@ -297,7 +297,7 @@ void start_discovery(void) {
 	// Prevent sleep and power off during discovery and sync
 	PWR_disableSleep();
 	PWR_disableAutosleep();
-	PWR_disablePowerOff();
+	PWR_beginCritical();
 
 	udp_sock = create_recv_socket();
 	if (udp_sock < 0) {
