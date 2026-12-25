@@ -543,6 +543,11 @@ void PWR_quit(void);
 int PWR_ignoreSettingInput(int btn, IndicatorType show_setting);
 IndicatorType PWR_getShowSetting(void);
 void PWR_update(bool* dirty, IndicatorType* show_setting, PWR_callback_t before_sleep, PWR_callback_t after_sleep);
+// PWR_update for a caller that must not sleep or power off where it stands
+// (minarch polls from inside the core): the action is only recorded, and
+// PWR_runDeferred runs it, once.
+void PWR_updateDeferred(bool* dirty, IndicatorType* show_setting);
+void PWR_runDeferred(PWR_callback_t before_sleep, PWR_callback_t after_sleep);
 // whether the OSD screenshot daemon (armed) / screen recorder (recording) are
 // alive, for the menu-bar indicators; cached ~500ms internally
 void PWR_captureStatus(int* screenshot_armed, int* recording);
@@ -550,7 +555,16 @@ void PWR_updateFrequency(int secs, int updateWifi);
 
 void PWR_disablePowerOff(void);
 void PWR_enablePowerOff(void);
+// Around work a power cut would damage: blocks power-off like
+// PWR_disablePowerOff, and makes the OSD power tile refuse as well. Ending is
+// safe when not begun, and more than once.
+void PWR_beginCritical(void);
+void PWR_endCritical(void);
 void PWR_powerOff(int reboot);
+// SIGTERM reaches an app as SDL_QUIT and means "power off". An app with
+// something to save first sets a handler, which then does the power-off itself.
+void PWR_setTerminateHandler(PWR_callback_t handler);
+void PWR_terminate(void);
 
 void PWR_sleep(void);
 int PWR_deepSleep(void);

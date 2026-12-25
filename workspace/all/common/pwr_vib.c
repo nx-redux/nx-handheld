@@ -25,7 +25,8 @@ static struct PWR_Context {
 	int requested_sleep;
 	int requested_wake;
 	int resume_tick;
-	int (*screen_off_check)(void); // see PWR_setScreenOffCheck
+	int (*screen_off_check)(void);	  // see PWR_setScreenOffCheck
+	PWR_callback_t terminate_handler; // see PWR_setTerminateHandler
 
 	pthread_t battery_pt;
 	SDL_atomic_t is_charging;
@@ -378,14 +379,38 @@ static bool PWR_screenOff(void) {
 	return sleep_now;
 }
 
-void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t before_sleep, PWR_callback_t after_sleep) {
+static uint32_t last_input_at = 0;	  // timestamp of last input (autosleep)
+static uint32_t power_pressed_at = 0; // timestamp when power button was just pressed
+
+// Set by PWR_updateDeferred, possibly on a thread of the core's own; run by
+// PWR_runDeferred on the main thread.
+static volatile enum {
+	DEFERRED_NONE,
+	DEFERRED_SLEEP,
+	DEFERRED_POWEROFF,
+} deferred_action = DEFERRED_NONE;
+
+static void PWR_doPowerOff(PWR_callback_t before_sleep) {
+	if (before_sleep)
+		before_sleep();
+	system("gametimectl.elf stop_all");
+	PWR_powerOff(0);
+}
+
+static void PWR_doSleep(PWR_callback_t before_sleep, PWR_callback_t after_sleep) {
+	if (before_sleep)
+		before_sleep();
+	PWR_sleep();
+	if (after_sleep)
+		after_sleep();
+}
+
+static void PWR_updateImpl(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t before_sleep, PWR_callback_t after_sleep, bool defer) {
 	bool dirty = _dirty ? *_dirty : false;
 	IndicatorType show_setting = _show_setting ? *_show_setting : INDICATOR_NONE;
 
-	static uint32_t last_input_at = 0;		  // timestamp of last input (autosleep)
 	static uint32_t checked_charge_at = 0;	  // timestamp of last time checking charge
 	static uint32_t setting_shown_at = 0;	  // timestamp when settings started being shown
-	static uint32_t power_pressed_at = 0;	  // timestamp when power button was just pressed
 	static uint32_t mod_unpressed_at = 0;	  // timestamp of last time brightness modifier was NOT held
 	static uint32_t colortemp_pressed_at = 0; // timestamp of the color-temperature modifier's press edge
 	static int was_fn_on = -1;
@@ -440,10 +465,10 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 		// cleared so a hold where power-off is disabled fires once, not every frame
 		power_pressed_at = 0;
 		if (pwr.can_poweroff) {
-			if (before_sleep)
-				before_sleep();
-			system("gametimectl.elf stop_all");
-			PWR_powerOff(0);
+			if (defer)
+				deferred_action = DEFERRED_POWEROFF;
+			else
+				PWR_doPowerOff(before_sleep);
 		}
 	}
 
@@ -464,7 +489,7 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 	const bool power_tap = pwr.can_sleep && PAD_justReleased(BTN_SLEEP) && power_pressed_at;
 	bool sleep_now = pwr.requested_sleep || power_tap || autosleep_expired;
 
-	if (power_tap && pwr.screen_off_check && pwr.screen_off_check()) {
+	if (!defer && power_tap && pwr.screen_off_check && pwr.screen_off_check()) {
 		sleep_now = PWR_screenOff();
 		last_input_at = now = SDL_GetTicks();
 		power_pressed_at = 0;
@@ -473,11 +498,10 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 
 	if (sleep_now) {
 		pwr.requested_sleep = 0;
-		if (before_sleep)
-			before_sleep();
-		PWR_sleep();
-		if (after_sleep)
-			after_sleep();
+		if (!defer)
+			PWR_doSleep(before_sleep, after_sleep);
+		else if (deferred_action != DEFERRED_POWEROFF)
+			deferred_action = DEFERRED_SLEEP;
 		last_input_at = now = SDL_GetTicks();
 		power_pressed_at = 0;
 		dirty = true;
@@ -566,6 +590,29 @@ void PWR_update(bool* _dirty, IndicatorType* _show_setting, PWR_callback_t befor
 		*_show_setting = show_setting;
 }
 
+void PWR_update(bool* dirty, IndicatorType* show_setting, PWR_callback_t before_sleep, PWR_callback_t after_sleep) {
+	PWR_updateImpl(dirty, show_setting, before_sleep, after_sleep, false);
+}
+
+void PWR_updateDeferred(bool* dirty, IndicatorType* show_setting) {
+	PWR_updateImpl(dirty, show_setting, NULL, NULL, true);
+}
+
+void PWR_runDeferred(PWR_callback_t before_sleep, PWR_callback_t after_sleep) {
+	int action = deferred_action;
+	if (action == DEFERRED_NONE)
+		return;
+	deferred_action = DEFERRED_NONE;
+	if (action == DEFERRED_POWEROFF) {
+		if (pwr.can_poweroff)
+			PWR_doPowerOff(before_sleep);
+		return;
+	}
+	PWR_doSleep(before_sleep, after_sleep);
+	last_input_at = SDL_GetTicks();
+	power_pressed_at = 0;
+}
+
 // Whether the sleep button puts the device to sleep
 void PWR_disableSleep(void) {
 	pwr.can_sleep = 0;
@@ -583,6 +630,27 @@ void PWR_disablePowerOff(void) {
 }
 void PWR_enablePowerOff(void) {
 	pwr.can_poweroff = 1;
+}
+void PWR_beginCritical(void) {
+	PWR_disablePowerOff();
+	putInt(POWEROFF_BLOCKED_PATH, (int)getpid());
+}
+void PWR_endCritical(void) {
+	PWR_enablePowerOff();
+	if (getInt(POWEROFF_BLOCKED_PATH) == (int)getpid()) // another app's marker is left alone
+		unlink(POWEROFF_BLOCKED_PATH);
+}
+
+void PWR_setTerminateHandler(PWR_callback_t handler) {
+	pwr.terminate_handler = handler;
+}
+void PWR_terminate(void) {
+	if (!pwr.can_poweroff)
+		return;
+	if (pwr.terminate_handler)
+		pwr.terminate_handler();
+	else
+		PWR_doPowerOff(NULL);
 }
 void PWR_powerOff(int reboot) {
 	if (pwr.can_poweroff) {

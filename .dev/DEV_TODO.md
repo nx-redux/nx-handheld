@@ -292,6 +292,12 @@ Other:
 - [ ] tg5050: FN mode on the display settings and full-strength rumble; brightness, colour
       temperature, contrast, saturation and exposure look the same at every step; a debug HUD
       turned off on a Vulkan core clears; the fan tile shows auto with the fan on Performance.
+- [ ] tg5050: in an N64 game a power tap sleeps and wakes, and a power hold powers off with a
+      quicksave that resumes.
+- [ ] tg5050: Power off in the OSD during a game (N64, and one with a battery save such as GB)
+      shuts down cleanly and keeps a save just made inside the game.
+- [ ] Power off in the OSD does nothing while an update is being unpacked and during a Device Sync,
+      and works again afterwards.
 - [ ] Brick Pro: a failed stick calibration (sticks not moved) keeps the previous calibration.
 - [ ] An in-app update (the download path) replaces a stock overlay on the card.
 - [ ] Long-press power-off during a port and during an NDS game: one clean shutdown, saves

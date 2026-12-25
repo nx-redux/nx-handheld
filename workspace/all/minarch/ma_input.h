@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "libretro.h"
 
@@ -7,8 +8,12 @@ int setFastForward(int enable);
 void input_poll_callback(void);
 // Called before each core frame (ma_core.c run wrapper); see input_state_callback.
 void Input_beginFrame(void);
-// Runs a save/load/reset shortcut the input callback queued; call after core.run().
-void Input_runDeferredShortcut(void);
+// Runs what the input callback queued (power-off, sleep, a save/load/reset
+// shortcut); call after core.run().
+void Input_runDeferred(void);
+// While armed, a SIGTERM (the OSD's power tile) writes the battery save before
+// powering off. Only with a game loaded, from the main thread.
+void Input_armTerminate(bool on);
 int16_t input_state_callback(unsigned port, unsigned device, unsigned index, unsigned id);
 void Input_init(const struct retro_input_descriptor* vars);
 

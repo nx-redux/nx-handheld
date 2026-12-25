@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdbool.h>
+
 struct Cheats;
 
 void Core_open(const char* core_path, const char* tag_name);
@@ -13,3 +15,4 @@ void Core_load(void);
 void Core_reset(void);
 void Core_quit(void);
 void Core_close(void);
+bool Core_inRun(void); // the core is inside retro_run

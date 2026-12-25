@@ -173,10 +173,10 @@ FALLBACK_IMPLEMENTATION void PLAT_pollInput(void) {
 			// SDL_QUIT must not be swallowed by the drain: SDL synthesizes it
 			// from SIGTERM exactly once, and the OSD's power widget kills us
 			// while its show-flag still exists (the hide is asynchronous).
-			// Dropping it here strands the app until the widget's 10s
-			// poweroff fallback fires.
+			// Dropping it here leaves the app running until the widget's
+			// 10 s fallback kills it, with nothing saved.
 			if (drain.type == SDL_QUIT)
-				PWR_powerOff(0);
+				PWR_terminate();
 		return;
 	}
 
@@ -400,7 +400,7 @@ FALLBACK_IMPLEMENTATION void PLAT_pollInput(void) {
 				btn = BTN_NONE;
 			}
 		} else if (event.type == SDL_QUIT) {
-			PWR_powerOff(0);
+			PWR_terminate();
 		} else if (event.type == SDL_JOYDEVICEADDED || event.type == SDL_JOYDEVICEREMOVED) {
 			PAD_update(&event);
 		}
