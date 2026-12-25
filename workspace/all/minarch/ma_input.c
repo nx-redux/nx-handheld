@@ -3,6 +3,7 @@
 #include "netplay.h"
 #include "ma_input.h"
 #include "ma_core.h"
+#include "ma_saves.h"
 #include "ma_menu.h"
 #include "ma_rewind.h"
 #include "ma_config.h"
@@ -12,6 +13,8 @@
 #include "ma_present.h"
 #include "button_layout.h"
 #include "notification.h"
+
+#include <pthread.h>
 
 int setFastForward(int enable) {
 	int val = enable ? 1 : 0;
@@ -85,14 +88,48 @@ static int Input_positionalBtn(int btn) {
 	}
 }
 
-// Shortcuts that save, load or reset the core run after core.run() returns,
-// not from the input callback: mupen64plus-next polls input on its emulation
-// coroutine, and its retro_serialize() co_switches to that same coroutine
-// until the save is done, so a save from in here never returns.
+// Shortcuts that save, load or reset the core, and sleep and power-off (which
+// save first), run after core.run() returns, not from the input callback:
+// mupen64plus-next polls input on its emulation coroutine, and its
+// retro_serialize() co_switches to that same coroutine until the save is done,
+// so a save from in here never returns. With its threaded renderer it polls on
+// another thread, which must not draw the power-off screen.
 #define DEFERRED_MENU_SELECT SHORTCUT_COUNT // the built-in MENU+SELECT Game Switcher combo
 static int deferred_shortcut = -1;
+static volatile bool deferred_terminate = false;
+static pthread_t main_thread; // set by Input_armTerminate
 
-void Input_runDeferredShortcut(void) {
+// No quicksave and no auto-resume, only what the game itself saved.
+static void Input_terminateNow(void) {
+	Present_stop(); // the power-off screen draws on this thread
+	if (!core.game_lost) {
+		SRAM_write();
+		RTC_write();
+	}
+	system("gametimectl.elf stop_all");
+	PWR_powerOff(0);
+}
+
+// A core's own thread can poll at any time, even after core.run() has returned.
+static void Input_onTerminate(void) {
+	if (!pthread_equal(pthread_self(), main_thread) || Core_inRun())
+		deferred_terminate = true;
+	else
+		Input_terminateNow();
+}
+
+void Input_armTerminate(bool on) {
+	main_thread = pthread_self();
+	PWR_setTerminateHandler(on ? Input_onTerminate : NULL);
+}
+
+void Input_runDeferred(void) {
+	if (deferred_terminate) {
+		deferred_terminate = false;
+		Input_terminateNow();
+	}
+	PWR_runDeferred(Menu_beforeSleep, Menu_afterSleep);
+
 	int i = deferred_shortcut;
 	if (i < 0)
 		return;
@@ -145,7 +182,7 @@ void input_poll_callback(void) {
 	PAD_poll();
 
 	IndicatorType show_setting = INDICATOR_NONE;
-	PWR_update(NULL, &show_setting, Menu_beforeSleep, Menu_afterSleep);
+	PWR_updateDeferred(NULL, &show_setting); // acted on in Input_runDeferred
 
 	if (PAD_justPressed(BTN_MENU)) {
 		ignore_menu = 0;
@@ -277,7 +314,7 @@ void input_poll_callback(void) {
 				case SHORTCUT_SAVE_QUIT:
 				case SHORTCUT_GAMESWITCHER:
 					if (deferred_shortcut < 0) // the first request wins (MENU+SELECT included)
-						deferred_shortcut = i; // Input_runDeferredShortcut, after core.run()
+						deferred_shortcut = i; // Input_runDeferred, after core.run()
 					break;
 				case SHORTCUT_SCREENSHOT:
 					Menu_screenshot();

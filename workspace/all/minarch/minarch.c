@@ -358,6 +358,7 @@ int main(int argc, char* argv[]) {
 	// release config when all is loaded
 	Config_free();
 
+	Input_armTerminate(true);
 	while (!quit) {
 		GFX_startFrame();
 		Bench_tick(SDL_GetTicks());
@@ -382,6 +383,7 @@ int main(int argc, char* argv[]) {
 		if (!Multiplayer_isActive() && PLAT_isOSDShown()) {
 			osd_paused = true;
 			input_poll_callback(); // drains SDL events: the OSD's power widget quits us
+			Input_runDeferred();
 			SDL_Delay(10);
 			continue;
 		}
@@ -398,7 +400,7 @@ int main(int argc, char* argv[]) {
 		Netplay_setLocalAnalog(sticks);
 		if (!Netplay_update((uint16_t)Input_getButtons(), core.serialize_size, core.serialize, core.unserialize)) {
 			input_poll_callback();
-			Input_runDeferredShortcut();
+			Input_runDeferred();
 			if (show_menu)
 				has_pending_opt_change = runMenu();
 			continue;
@@ -409,7 +411,7 @@ int main(int argc, char* argv[]) {
 		updateLinkCpuBoost();
 		if (GBALink_peerPaused()) { // the other player's menu is open: wait with them (frozen frame)
 			input_poll_callback();
-			Input_runDeferredShortcut();
+			Input_runDeferred();
 			SDL_Delay(10);
 			continue;
 		}
@@ -428,7 +430,7 @@ int main(int argc, char* argv[]) {
 			Cheats_applyMemory(); // never in netplay/link: the peer's RAM would differ
 			run_frame();
 		}
-		Input_runDeferredShortcut(); // save/load/reset shortcuts: never from inside core.run()
+		Input_runDeferred(); // power, save/load/reset shortcuts: never from inside core.run()
 		if (resume_preview) {
 			// a state the core takes late (mupen64plus-next): its boot frames stay
 			// behind the screenshot. Then it stays the clear image a little longer,
@@ -508,6 +510,7 @@ int main(int argc, char* argv[]) {
 		AudioMgr_pollEvents(); // checks msettings for sink change, invokes callback
 		Audio_checkAndResetIfNeeded();
 	}
+	Input_armTerminate(false); // from here Core_quit writes the save
 	Present_stop();
 	// leaving (menu, quit shortcut, power): tell the other player right away
 	if (CoreNetplay_isActive())

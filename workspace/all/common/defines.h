@@ -70,6 +70,10 @@
 // popping the OSD; minarch holds it during button-bind capture. keymon
 // doesn't include this header — its copy of the literal must match.
 #define OSD_SUPPRESS_PATH "/tmp/osd_suppress" // transient
+// Holds the pid of an app doing work a power cut would damage (PWR_beginCritical).
+// The OSD power tile (osd/common/widgets/toggle_power/set.sh) refuses while that
+// process is alive; its copy of the literal must match.
+#define POWEROFF_BLOCKED_PATH "/tmp/nx_poweroff_blocked" // transient
 
 #define TRIAD_WHITE 0xff, 0xff, 0xff
 #define TRIAD_BLACK 0x00, 0x00, 0x00

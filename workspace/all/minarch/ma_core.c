@@ -37,10 +37,16 @@ static void Core_getName(char* in_name, char* out_name, size_t out_size) {
 // left the device stuck until a power cycle. input_state_callback polls
 // lazily when this frame has not been polled yet.
 static void (*core_run_real)(void);
+static bool in_run = false;
 static void core_run_wrapped(void) {
 	HWR_beforeRun();
 	Input_beginFrame();
+	in_run = true;
 	core_run_real();
+	in_run = false;
+}
+bool Core_inRun(void) {
+	return in_run;
 }
 
 // GPU cores may touch GL in any entry point, not only retro_run, and the
