@@ -227,6 +227,9 @@ void PLAT_powerOff(int reboot) {
 	else
 		touch("/tmp/poweroff");
 	sync();
+	// exit() runs the core's destructors, and mupen64plus-next's wait forever for its emulation thread.
+	// All is saved by now: the alarm ends the process if that happens.
+	alarm(2);
 	exit(0);
 }
 
