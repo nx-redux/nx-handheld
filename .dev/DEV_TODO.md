@@ -298,6 +298,15 @@ Other:
       shuts down cleanly and keeps a save just made inside the game.
 - [ ] Power off in the OSD does nothing while an update is being unpacked and during a Device Sync,
       and works again afterwards.
+- [ ] tg5050: an update whose boot files (`.tmp_update`) changed installs through the staged
+      swap on the FUSE mount, and the next boot starts with the new ones and no
+      `.tmp_update.new`.
+- [ ] tg5050: the free-space check before an update gives a sensible answer on the FUSE mount
+      (`du` sizes there): a normal update is not refused, and a nearly full card is.
+- [ ] A first install on a device that is not set up yet (either platform): the stock start
+      script is kept as `runtrimui-original.sh` and the device boots into the launcher.
+- [ ] The Bluetooth upgrade on a device not yet upgraded (either platform):
+      `/usr/lib/libsbc.so.1.3.1` is in place afterwards and Bluetooth works.
 - [ ] Brick Pro: a failed stick calibration (sticks not moved) keeps the previous calibration.
 - [ ] An in-app update (the download path) replaces a stock overlay on the card.
 - [ ] Long-press power-off during a port and during an NDS game: one clean shutdown, saves
