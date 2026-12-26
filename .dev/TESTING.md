@@ -297,6 +297,24 @@ way to run `stop` there (e.g. relaunch the wizard on-device).
   `.system/bin/install.sh`, executed once per MinUI.zip install, never on a
   plain boot) against a fake card in a container and checks the old bluez
   `btmgr_<date>.tar` backups are removed while unrelated files survive.
+- MinUI.zip install: `scripts/tests/test-boot-update-zip-check.sh` cuts the
+  install block out of each platform's `workspace/<plat>/install/boot.sh` (and
+  fails if the two differ) and runs it under `sh` against a fake card, with the
+  host `unzip` or a failing stand-in and a stub `df`. A corrupt zip, another
+  platform's zip, a full card and a damaged `unzip` must each leave the system
+  alone; a failed unpack must keep the zip and not run `install.sh`; changed boot
+  files are renamed into `.tmp_update` and unchanged ones not touched. The
+  `.pakz` package loop is cut out and run the same way. Do not
+  export a variable named `UNZIP`, `UNZIPOPT` or `ZIPINFO` in it: Info-ZIP reads
+  them as options.
+- First install: `scripts/tests/test-boot-mainui.sh` runs
+  `skeleton/BOOT/trimui/app/MainUI` with its paths moved into a fake root: the
+  stock start script is backed up before ours replaces it, and after any failed
+  or cut copy the next start runs the installer again.
+- Bluetooth upgrade: `scripts/tests/test-upgrade-bluez.sh` runs each platform's
+  `btmanager/support/upgrade_bluez.sh` in a fake root and checks that
+  `libsbc.so.1.3.1`, which marks a device as upgraded, goes in last and whole,
+  with `/usr/lib64` as a link to `lib` (the stock firmware) and as a folder.
 - Turbo fire cadence: `scripts/tests/test-turbo-shaper.sh` compiles
   `minarch/ma_turbo.c` on the host against a model of both TrimUI input
   daemons' pulse trains; `scripts/tests/turbo/inject.c` documents the Brick

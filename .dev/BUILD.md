@@ -147,6 +147,11 @@ Component source lives in `workspace/all/<component>` (shared) and
   `rm -f $SDCARD_PATH/tg5040-brick tg5040-brickpro tg5040-smartpro tg5050-smartpros`
   is hardcoded in two places (`workspace/tg5040/install/boot.sh`,
   `workspace/tg5050/install/boot.sh`) and must match the Makefile `DEVICES` list.
+  The same marker is how `boot.sh` refuses another platform's `MinUI.zip`
+  (`OTHER_PLATFORM`, set at the top of each file: a zip holding
+  `$OTHER_PLATFORM-*` is not installed), so a new platform needs its own value
+  there and the check extended to more than one name. The install block, from
+  `# install/update` to `LAUNCH_PATH=`, must stay identical in the two files.
 
 ## IDE setup (clangd)
 

@@ -2,6 +2,17 @@
 
 SDCARD_PATH=/mnt/SDCARD
 
+# An update started by an older boot script has already deleted MinUI.zip, so
+# flush the new system to the card before the one-time steps below.
+sync
+
+# Shows a line on the install splash. show2 reads /tmp/show2.fifo; a write to a
+# fifo with no reader never returns, so write only while show2 is running.
+# Fails when nothing was shown.
+say() {
+	[ -p /tmp/show2.fifo ] && pidof show2.elf > /dev/null 2>&1 && echo "TEXT:$1" > /tmp/show2.fifo
+}
+
 # --------------------------------------
 # Firmware validation - same single system-level gate as tg5040's update.sh
 # (see the comment there). The Smart Pro S
@@ -15,8 +26,7 @@ if [ -n "$MIN_FW" ] && [ -n "$FW" ] && [ "$FW" != "$MIN_FW" ]; then
 	OLDEST="$(printf '%s\n%s\n' "$FW" "$MIN_FW" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)"
 	if [ "$OLDEST" = "$FW" ]; then
 		echo "firmware $FW older than supported $MIN_FW"
-		if [ -p /tmp/show2.fifo ]; then
-			echo "TEXT:TrimUI firmware $FW is too old (need $MIN_FW+). Some features will not work - update the stock firmware, then reinstall NX Redux." > /tmp/show2.fifo
+		if say "TrimUI firmware too old - update to $MIN_FW+"; then
 			sleep 12
 		fi
 	fi
@@ -29,6 +39,9 @@ fi
 # "the last disk of the multi-volume set" on that broken zip. A successful
 # OTA deletes it before rebooting, so anything left here is stale.
 rm -f "$SDCARD_PATH/.tmp_update.zip" "$SDCARD_PATH/.tmp_update.zip.done" "$SDCARD_PATH/.tmp_update.zip.headers" 2>/dev/null
+# A MinUI.zip that was refused or found corrupt is set aside under this name
+# (about 240 MB); a good update makes it useless.
+rm -f "$SDCARD_PATH/MinUI.zip.failed" 2>/dev/null
 
 # --------------------------------------
 # --- psp-standalone-cleanup-begin
