@@ -5,20 +5,48 @@
 SDCARD_PATH=/mnt/SDCARD
 cd "$SDCARD_PATH/trimui/app"
 
+RUN=/usr/trimui/bin/runtrimui.sh
+ORIG=/usr/trimui/bin/runtrimui-original.sh
+
+# Writes $1 to $2 whole: copied beside it, flushed, renamed.
+put() {
+	cp -p "$1" "$2.new" && sync && mv -f "$2.new" "$2" && sync
+}
+
 # smart pro/brick/smart pro s
-if [ -f /usr/trimui/bin/runtrimui.sh ] && [ ! -f /usr/trimui/bin/runtrimui-original.sh ]; then
-	mv /usr/trimui/bin/runtrimui.sh /usr/trimui/bin/runtrimui-original.sh
-	cp ./runtrimui.sh /usr/trimui/bin/
+if [ -f "$RUN" ]; then
+	# Ours names the backup it falls back to. Anything else is the stock script
+	# (a first install, or a firmware update put it back): keep it as the
+	# backup, then install ours. In that order, so a power cut between the two
+	# leaves the stock script running and the next start repeats this.
+	if ! grep -q runtrimui-original.sh "$RUN"; then
+		put "$RUN" "$ORIG" && put ./runtrimui.sh "$RUN"
+	fi
 # smart
-elif [ ! -f /etc/main.original ]; then
+elif [ -f /etc/main ] && [ ! -f /etc/main.original ]; then
 	cp /etc/main /etc/main.original
 	cp ./main.sh /etc/main
 fi
 
-# .tmp_update/updater does the actual installation (and later, updating)
-cp -rf .tmp_update $SDCARD_PATH/
-rm -rf "$SDCARD_PATH/trimui"
-sync
-$SDCARD_PATH/.tmp_update/updater
+# .tmp_update/updater does the actual installation (and later, updating).
+# The folder is copied beside its final name and renamed, so every boot file
+# appears in one step, and only once the start script that runs the updater is
+# in place. A power cut or a failure before that leaves no updater, so the next
+# start falls back to the stock script, which runs this installer again.
+COPY="$SDCARD_PATH/.tmp_update.copy"
+rm -rf "${COPY:?}"
+if cp -rf .tmp_update "$COPY" &&
+	{ [ ! -f "$RUN" ] || grep -q runtrimui-original.sh "$RUN"; } &&
+	sync && rm -rf "${SDCARD_PATH:?}/.tmp_update" &&
+	mv "$COPY" "$SDCARD_PATH/.tmp_update"; then
+	sync
+	rm -rf "${SDCARD_PATH:?}/trimui"
+	sync
+	$SDCARD_PATH/.tmp_update/updater
+else
+	rm -rf "${COPY:?}"
+	rm -f "$SDCARD_PATH/.tmp_update/updater"
+	sync
+fi
 
 poweroff # under no circumstances should stock be allowed to touch this card
