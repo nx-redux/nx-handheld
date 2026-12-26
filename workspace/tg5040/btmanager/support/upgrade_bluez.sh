@@ -58,11 +58,23 @@ mv ./etc/dbus-1/system.d/bluealsa.conf /etc/dbus-1/system.d/
 mv ./usr/share/alsa/alsa.conf.d/20-bluealsa.conf /usr/share/alsa/alsa.conf.d/
 
 # sbc
-mv ./usr/lib/libsbc.so.1.3.1 /usr/lib/
-mv ./usr/lib64/libsbc.so.1.3.1 /usr/lib64/
 mv ./usr/bin/sbcinfo /usr/bin/
 mv ./usr/bin/sbcdec /usr/bin/
 mv ./usr/bin/sbcenc /usr/bin/
+
+# /usr/lib64 is a link to /usr/lib on the stock firmware, so either copy of
+# libsbc.so.1.3.1 is the file the test at the top takes as "already upgraded".
+# Both go in last and whole: copied beside the final name and flushed here,
+# renamed after the links below. A power cut before the rename leaves none and
+# the next package repeats the upgrade.
+SBC_STAGED=no
+if cp "$BLUEZ_PATH/usr/lib64/libsbc.so.1.3.1" /usr/lib64/libsbc.so.1.3.1.new64 &&
+	cp "$BLUEZ_PATH/usr/lib/libsbc.so.1.3.1" /usr/lib/libsbc.so.1.3.1.new; then
+	sync
+	SBC_STAGED=yes
+else
+	rm -f /usr/lib64/libsbc.so.1.3.1.new64 /usr/lib/libsbc.so.1.3.1.new
+fi
 
 # symlinks
 cd /usr/lib/ && ln -s -f libbluetooth.so.3.19.15 libbluetooth.so.3
@@ -73,6 +85,12 @@ cd /usr/lib/ && ln -s -f libsbc.so.1.3.1 libsbc.so.1
 cd /usr/lib/ && ln -s -f libsbc.so.1.3.1 libsbc.so
 cd /usr/lib64/ && ln -s -f libsbc.so.1.3.1 libsbc.so.1
 cd /usr/lib64/ && ln -s -f libsbc.so.1.3.1 libsbc.so
+
+if [ "$SBC_STAGED" = yes ]; then
+	mv -f /usr/lib64/libsbc.so.1.3.1.new64 /usr/lib64/libsbc.so.1.3.1
+	mv -f /usr/lib/libsbc.so.1.3.1.new /usr/lib/libsbc.so.1.3.1
+fi
+sync
 
 # clean up
 rm -rf $BLUEZ_PATH
