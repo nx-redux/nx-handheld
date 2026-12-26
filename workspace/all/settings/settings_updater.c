@@ -620,8 +620,10 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	}
 
 	// Running out of space mid-install leaves a half-unpacked update, so
-	// refuse up front (a stale partial download is not counted against it)
+	// refuse up front (a stale partial download and a MinUI.zip that a boot
+	// set aside are deleted first, so neither is counted against it)
 	unlink(DOWNLOAD_PATH);
+	unlink(EXTRACT_DEST "MinUI.zip.failed");
 	uint64_t avail = 0;
 	if (fs_avail_bytes(EXTRACT_DEST, &avail)) {
 		unsigned long long free_mb = (unsigned long long)(avail / (1024 * 1024));
