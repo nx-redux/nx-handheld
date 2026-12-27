@@ -490,31 +490,26 @@ void File_utils::diskUsed(const std::vector<std::string> &p_files)
     std::string l_line("");
     // Waiting message
     SDL_utils::pleaseWait();
-    // Build and execute command
+    // Run du without a shell: file names are passed as arguments, so nothing
+    // in a name is interpreted. The total is the first field of the last line.
     {
-        std::string l_command("du -csh");
-        for (std::vector<std::string>::const_iterator l_it = p_files.begin();
-             l_it != p_files.end(); ++l_it)
-            l_command = l_command + " \"" + *l_it + "\"";
-        char l_buffer[256];
-        FILE *l_pipe = popen(l_command.c_str(), "r");
-        if (l_pipe == NULL)
-        {
-            ErrorDialog("Error getting file size", std::strerror(errno));
+        std::vector<const char *> l_argv { "du", "-csh", "--" };
+        for (const std::string &l_file : p_files)
+            l_argv.push_back(l_file.c_str());
+        l_argv.push_back(nullptr);
+        std::string l_output;
+        SpawnAndWait(l_argv.data(), &l_output);
+        std::istringstream l_lines(l_output);
+        std::string l_last;
+        for (std::string l_cur; std::getline(l_lines, l_cur);)
+            if (!l_cur.empty()) l_last = l_cur;
+        std::istringstream l_fields(l_last);
+        l_line.clear();
+        l_fields >> l_line;
+        if (l_line.empty()) {
+            ErrorDialog("Error getting file size", "du returned nothing");
             return;
         }
-        while (fgets(l_buffer, sizeof(l_buffer), l_pipe) != NULL) { }
-        l_line = l_buffer;
-        pclose(l_pipe);
-    }
-    // Separate line by spaces
-    {
-        std::istringstream l_iss(l_line);
-        std::vector<std::string> l_tokens;
-        std::copy(std::istream_iterator<std::string>(l_iss),
-            std::istream_iterator<std::string>(),
-            std::back_inserter<std::vector<std::string>>(l_tokens));
-        l_line = l_tokens[0];
     }
     // Dialog
     std::ostringstream l_stream;
