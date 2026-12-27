@@ -10,6 +10,8 @@
 #   handed to the shim (which swaps for Xbox; with printed-cap hint labels the
 #   quit dialog shows the caps); favourites are copied after it exits, and its
 #   exit status is logged
+# - sleepmon.elf (the power button) runs while Splore does and is stopped after it;
+#   once it is powering off, or the script is signalled, nothing more is written
 # - P8.pak given a cart runs pico8native with the PICO-8 files, fake08 without;
 #   a .splore/Splore.p8 left from the old minarch Splore is just a cart now
 # - Splore.pak whose PICO-8 files went missing shows its message and runs nothing
@@ -51,6 +53,14 @@ for PLAT in tg5040 tg5050; do
 	CATALOG="$REPO/skeleton/SYSTEM/$PLAT/paks/Tools/Xtras.pak/catalog/splore"
 	printf '#!/bin/sh\necho "minarch splore=${P8NATIVE_SPLORE:-} $*" >>"%s/calls"\n' "$T" >"$T/bin/minarch.elf"
 	printf '#!/bin/sh\necho "show2 $*" >>"%s/calls"\n' "$T" >"$T/bin/show2.elf"
+	# notes its start, whether pico8_64 found it running, and the TERM that stops it
+	cat >"$T/bin/sleepmon.elf" <<-EOF
+		#!/bin/sh
+		trap 'echo stopped >>"$T/sleepmon"; exit 0' TERM
+		echo "started libs=\${LD_LIBRARY_PATH:-}" >>"$T/sleepmon"
+		while :; do sleep 0.1; done
+	EOF
+	chmod +x "$T/bin/sleepmon.elf"
 	chmod +x "$T/bin/minarch.elf" "$T/bin/show2.elf" "$T/bin/nextval.elf"
 	printf '|a-1 |a |1 |x | |a game\n' >"$SD/.userdata/shared/P8-native/home/favourites.txt"
 	printf 'cart' >"$SD/.userdata/shared/P8-native/home/bbs/carts/a-1.p8.png"
@@ -67,6 +77,8 @@ for PLAT in tg5040 tg5050; do
 			NX_GPU_GOVERNOR_PATH="$T/no-governor" sh "$_l" "$@"
 		i=0
 		while [ ! -s "$T/calls" ] && [ $i -lt 50 ]; do sleep 0.1 2>/dev/null || sleep 1; i=$((i + 1)); done
+		# sleepmon is told to stop as the script exits: let it, or its last line lands in the next run's log
+		while [ "$(grep -c started "$T/sleepmon" 2>/dev/null)" != "$(grep -c stopped "$T/sleepmon" 2>/dev/null)" ] && [ $i -lt 50 ]; do sleep 0.1 2>/dev/null || sleep 1; i=$((i + 1)); done
 	}
 	xtras() { # <install.sh|uninstall.sh>: as extras.elf runs it, output in $T/xtras
 		env -i PATH="$PATH" SDCARD_PATH="$SD" PLATFORM="$PLAT" LOGS_PATH="$SD/.userdata/$PLAT/logs" \
@@ -95,6 +107,11 @@ for PLAT in tg5040 tg5050; do
 		#!/bin/sh
 		[ -e "$SD/Roms/Pico-8 (P8)/a game.p8.png" ] && copied=yes || copied=no
 		echo "pico8_64 standalone=\${P8SHIM_STANDALONE:-} preload=\${LD_PRELOAD:-} caps=\${P8SHIM_CAP_LABELS:-} layout=\${NX_BUTTON_LAYOUT:-} home=\${P8NATIVE_HOME:-} cdata=\${P8NATIVE_CDATA:-} libs=\${LD_LIBRARY_PATH:-} cwd=\$(pwd) copied=\$copied \$*" >>"$T/calls"
+		i=0
+		while [ ! -s "$T/sleepmon" ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done
+		echo "pico8_64 ran" >>"$T/sleepmon"
+		[ ! -e "$T/hold" ] || : >"$T/poweroff"
+		[ ! -e "$T/signal" ] || kill -TERM \$PPID
 		exit 7
 	EOF
 	chmod +x "$SD/Bios/P8/pico8_64"
@@ -142,6 +159,31 @@ for PLAT in tg5040 tg5050; do
 	check "$PLAT splore again runs pico8_64" count 1
 	for c in $CACHES; do check "$PLAT nothing copied keeps $(basename "$c")" test -e "$c"; done
 	check "$PLAT the pad mapping is added once" test "$(grep -c '^030003f05e0400008e02000014010000,' "$PADS")" -eq 1
+
+	# the power button: sleepmon runs for as long as pico8_64 does, on the libraries Splore got
+	stopped() {
+		[ "$(cat "$T/sleepmon")" = "started libs=/usr/trimui/lib
+pico8_64 ran
+stopped" ]
+	}
+	sed "s#/tmp/poweroff#$T/poweroff#g" "$SPLORE" >"$T/splore.sh"
+	CART_COPY="$SD/Roms/Pico-8 (P8)/a game.p8.png"
+	fresh() { # a copy that is on record is not made again
+		rm -f "$T/sleepmon" "$CART_COPY" "$SD/Roms/Pico-8 (P8)/.splore/copied.txt"
+	}
+	fresh
+	run "$T/splore.sh"
+	check "$PLAT sleepmon runs while pico8_64 does, then stops" stopped
+	check "$PLAT favourites are copied without a power-off" test -e "$CART_COPY"
+	for how in hold signal; do # a hold leaves /tmp/poweroff; poweroff_next then signals the script
+		fresh
+		: >"$T/$how"
+		run "$T/splore.sh"
+		check "$PLAT $how: sleepmon is stopped" stopped
+		check "$PLAT $how: no favourites are copied" test ! -e "$CART_COPY"
+		rm -f "$T/$how" "$T/poweroff"
+	done
+	run "$SPLORE"
 
 	# a mapping file of the user's own, its last line without a newline: kept, the pad's on a line of its own
 	rm -f "$T/calls"

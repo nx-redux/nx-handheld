@@ -34,12 +34,14 @@ int M3U_delete(const char* m3u_path);
 // with errno EEXIST when the name is taken.
 int M3U_rename(const char* m3u_path, const char* new_name);
 
-// Append a track to an .m3u file. Returns 0 on success.
+// Append a track to an .m3u file. Returns 0 on success; else -1, with the file
+// unchanged: already in it (see M3U_containsTrack) or the write failed.
 int M3U_addTrack(const char* m3u_path, const char* track_path, const char* display_name);
 
 // Append multiple tracks in one pass, reading the existing paths ONCE for the
 // duplicate check (per-track M3U_addTrack re-reads the whole file each call —
-// O(n*m) for a folder add). Returns the number of tracks actually appended.
+// O(n*m) for a folder add). Returns the number of tracks actually appended (0:
+// all already there), or -1 with the file unchanged when the write failed.
 int M3U_addTracks(const char* m3u_path, const PlaylistTrack* tracks, int count);
 
 // Rewrite the .m3u file without the track at the given index. Returns 0 on success.

@@ -3,45 +3,20 @@
 #include "config.h"
 #include "ma_saves.h"
 #include "ma_save_paths.h"
+#include "ma_save_write.h"
 #include "ma_state_read.h"
 #include "notification.h"
 #include "ra_integration.h"
 #include <SDL2/SDL_image.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <string.h>
-#include <unistd.h>
 #include "ma_rewind.h"
 #include "ma_emutime.h"
 #include "streams/rzip_stream.h"
-#include "streams/file_stream.h"
 
-// Saves, RTC data and states are staged to a sibling .tmp, fsynced and renamed
-// over the old file, so a full card, a power cut or a kill mid-write keeps the
-// previous save instead of leaving it empty or cut short. Returns 1 on success.
-static int writeSaveFile(const char* path, const void* data, size_t size, int compressed) {
-	if (!data)
-		return 0;
-	if (compressed) {
-		char tmp[MAX_PATH + 16];
-		snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-		int ok = rzipstream_write_file(tmp, data, size);
-		if (ok) {
-			// rzipstream closes without syncing; flush the data before the
-			// rename makes it the live file
-			int fd = open(tmp, O_RDONLY);
-			ok = fd >= 0 && fsync(fd) == 0;
-			if (fd >= 0)
-				close(fd);
-		}
-		if (!ok || rename(tmp, path) != 0) {
-			remove(tmp);
-			return 0;
-		}
-		return 1;
-	}
-	return writeFileAtomic(path, (const char*)data, size);
-}
+// Where a save that could not be read is copied before the game writes over it.
+// Outside Saves/, which Device Sync carries to the other device.
+#define SAVE_BACKUP_PATH USERDATA_PATH "/save-backup"
 
 // filename must be a MAX_PATH-sized buffer
 static void formatSavePath(char* work_name, char* filename, const char* suffix) {
@@ -93,6 +68,17 @@ static bool SRAM_fileIsCompressed(const char* filename) {
 	return n == sizeof(magic) && memcmp(magic, "#RZIPv", sizeof(magic)) == 0;
 }
 
+// The next SRAM_write may replace the file, so its copy is made on load.
+static void SRAM_keepDamaged(const char* filename) {
+	if (!prefixMatch(SDCARD_PATH "/", core.saves_dir))
+		return; // a netplay client's copy of the host's save
+	const char* tag = strrchr(core.saves_dir, '/') + 1;
+	if (SaveWrite_keepCopy(filename, SAVE_BACKUP_PATH, tag))
+		LOG_info("Kept a copy of the unreadable save in %s/%s\n", SAVE_BACKUP_PATH, tag);
+	else
+		LOG_error("Could not copy the unreadable save: %s (%s)\n", filename, strerror(errno));
+}
+
 void SRAM_read(void) {
 	sram_saved_valid = false;
 	size_t sram_size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
@@ -104,31 +90,27 @@ void SRAM_read(void) {
 	printf("sav path (read): %s\n", filename);
 
 	void* sram = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
-
-	// Always read through rzipstream, regardless of the save-format setting: it
-	// detects the #RZIPv# magic and falls back to a raw read when absent, so it
-	// handles both compressed and uncompressed .srm files. Both share the same
-	// filename, so a reader picked from the *setting* would load a compressed
-	// save as raw data, and SRAM_write() would then destroy the original. The
-	// write side is setting-driven on purpose: the first save after a format
-	// switch converts the file losslessly.
-	rzipstream_t* sram_file = rzipstream_open(filename, RETRO_VFS_FILE_ACCESS_READ);
-	if (!sram_file)
+	if (!sram) {
+		LOG_error("No SRAM to read the save into\n");
 		return;
-
-	if (!sram || rzipstream_read(sram_file, sram, sram_size) < 0) {
-		LOG_error("rzipstream: Error reading SRAM data\n");
-	} else {
-		sram_saved_hash = fnv1a_64(sram, sram_size);
-		sram_saved_size = sram_size;
-		// The format the file is in, not the setting: a file whose compression differs from what the setting
-		// writes is recorded as no format, so the next SRAM_write converts it even with unchanged data.
-		int fmt = CFG_getSaveFormat();
-		sram_saved_format = SRAM_fileIsCompressed(filename) == (fmt == SAVE_FORMAT_SRM) ? fmt : -1;
-		sram_saved_valid = true;
 	}
 
-	rzipstream_close(sram_file);
+	bool damaged;
+	int64_t got = SaveWrite_load(filename, sram, sram_size, &damaged);
+	if (damaged) {
+		LOG_error("Error reading SRAM data from file: %s\n", filename);
+		SRAM_keepDamaged(filename);
+	}
+	if (got < 0)
+		return;
+
+	sram_saved_hash = fnv1a_64(sram, sram_size);
+	sram_saved_size = sram_size;
+	// The format the file is in, not the setting: a file whose compression differs from what the setting
+	// writes is recorded as no format, so the next SRAM_write converts it even with unchanged data.
+	int fmt = CFG_getSaveFormat();
+	sram_saved_format = SRAM_fileIsCompressed(filename) == (fmt == SAVE_FORMAT_SRM) ? fmt : -1;
+	sram_saved_valid = true;
 }
 
 void SRAM_write(void) {
@@ -151,7 +133,7 @@ void SRAM_write(void) {
 	printf("sav path (write): %s\n", filename);
 
 	// srm is compressed; the other formats are raw
-	if (!writeSaveFile(filename, sram, sram_size, fmt == SAVE_FORMAT_SRM)) {
+	if (!SaveWrite_file(filename, sram, sram_size, fmt == SAVE_FORMAT_SRM)) {
 		LOG_error("Error writing SRAM data to file: %s (%s)\n", filename, strerror(errno));
 	} else {
 		sram_saved_hash = hash;
@@ -210,7 +192,7 @@ void RTC_write(void) {
 	RTC_getPath(filename);
 	printf("rtc path (write) size(%zu): %s\n", rtc_size, filename);
 
-	if (!writeSaveFile(filename, rtc, rtc_size, 0)) {
+	if (!SaveWrite_file(filename, rtc, rtc_size, 0)) {
 		LOG_error("Error writing RTC data to file: %s (%s)\n", filename, strerror(errno));
 	} else {
 		rtc_saved_hash = hash;
@@ -358,8 +340,8 @@ int State_write(void) { // from picoarch
 		goto error;
 	}
 
-	if (!writeSaveFile(filename, state, state_size,
-					   CFG_getStateFormat() == STATE_FORMAT_SRM || CFG_getStateFormat() == STATE_FORMAT_SRM_EXTRADOT)) {
+	if (!SaveWrite_file(filename, state, state_size,
+						CFG_getStateFormat() == STATE_FORMAT_SRM || CFG_getStateFormat() == STATE_FORMAT_SRM_EXTRADOT)) {
 		LOG_error("Error writing state data to file: %s (%s)\n", filename, strerror(errno));
 		goto error;
 	}
@@ -484,11 +466,12 @@ void State_freeUndo(void) {
 
 ///////////////////////////////////////
 
-void State_autosave(void) {
+int State_autosave(void) {
 	int last_state_slot = state_slot;
 	state_slot = AUTO_RESUME_SLOT;
-	State_write();
+	int saved = State_write();
 	state_slot = last_state_slot;
+	return saved;
 }
 // A resume the core refused before its first frame (mupen64plus-next only
 // accepts states once its emulation thread runs): retried from run_frame,

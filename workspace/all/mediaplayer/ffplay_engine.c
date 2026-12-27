@@ -15,6 +15,7 @@
 #include "display_helper.h"
 #include "ffplay_engine.h"
 #include "ffplay_parse.h"
+#include "power_reader.h"
 
 // PID of the currently running ffplay child process (0 = none).
 // volatile sig_atomic_t: read by FfplayEngine_signalStop() from the app's
@@ -62,6 +63,22 @@ static bool ffplay_stderr_has_fatal(const char* url) {
 	}
 	fclose(f);
 	return fatal;
+}
+
+// ffplay_exec's results for a tap and a hold of the power button, next to
+// FFPLAY_EXIT_AUDIO_CHANGED; FfplayEngine_play() acts on both and returns neither
+#define FFPLAY_EXIT_POWER_SLEEP 201
+#define FFPLAY_EXIT_POWER_OFF 202
+
+// Stop ffplay and reap it. Its SIGTERM handler only exits, without writing the
+// position file, so a longer wait would not make the last position any fresher.
+static void stop_child(pid_t child) {
+	kill(child, SIGTERM);
+	usleep(100000);
+	kill(child, SIGKILL);
+	ffplay_pid = 0; // clear before reaping so the handler never signals a reaped pid
+	waitpid(child, NULL, 0);
+	AudioMgr_setCallback(NULL);
 }
 
 // Build argv for ffplay and exec in a forked child. Returns exit status.
@@ -309,13 +326,14 @@ static int ffplay_exec(FfplayConfig* config, int use_subs) {
 		if (audio_device_changed) {
 			// Audio output changed — kill ffplay so it can be restarted
 			// with the new ALSA device (audiomon has updated .asoundrc)
-			kill(child, SIGTERM);
-			usleep(100000);
-			kill(child, SIGKILL);
-			ffplay_pid = 0; // clear before reaping so the handler never signals a reaped pid
-			waitpid(child, NULL, 0);
-			AudioMgr_setCallback(NULL);
+			stop_child(child);
 			return FFPLAY_EXIT_AUDIO_CHANGED;
+		}
+
+		PowerKeyAction power = ffplay_stop ? POWER_ACTION_NONE : PowerReader_poll();
+		if (power != POWER_ACTION_NONE) {
+			stop_child(child);
+			return power == POWER_ACTION_TAP ? FFPLAY_EXIT_POWER_SLEEP : FFPLAY_EXIT_POWER_OFF;
 		}
 
 		usleep(100000); // 100ms between polls
@@ -349,6 +367,70 @@ void FfplayEngine_signalStop(void) {
 	}
 }
 
+// Nothing reads SDL's events during playback, but on tg5040 they still queue up:
+// without this a power tap made during the video would act after it. SDL_QUIT stays.
+static void drop_queued_input(void) {
+	SDL_PumpEvents();
+	SDL_FlushEvents(SDL_FIRSTEVENT, SDL_QUIT - 1);
+	SDL_FlushEvents(SDL_QUIT + 1, SDL_LASTEVENT);
+}
+
+// Hand the screen and the pad to ffplay
+static void release_screen_and_pad(void) {
+	// A wake from sleep opens an audio device this app never plays on; a
+	// Bluetooth or USB output takes only one, and ffplay needs it
+	SND_quit();
+	PAD_quit();
+	// TG5050: release display before ffplay so only one process uses KMSDRM
+	DisplayHelper_prepareForExternal();
+}
+
+static void take_screen_and_pad(void) {
+	// TG5050: restore display after ffplay exits
+	DisplayHelper_recoverDisplay();
+
+	// Re-initialize input and clear stale button states
+	PAD_init();
+	drop_queued_input();
+	PAD_reset();
+}
+
+// Point the next run near where the last one stopped (local files only).
+// Prefer the position ffplay reported (at most 5 s old) - correct across
+// pause/seek - and fall back to elapsed wall-clock time since run_start.
+static void continue_from_last_position(FfplayConfig* config, const struct timespec* run_start) {
+	if (config->is_stream)
+		return;
+	int pos_sec, dur_sec;
+	if (FfplayEngine_getLastPosition(&pos_sec, &dur_sec)) {
+		config->start_position_sec = pos_sec;
+	} else {
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		config->start_position_sec += (int)(now.tv_sec - run_start->tv_sec);
+	}
+}
+
+static void sleep_between_runs(bool is_stream) {
+	take_screen_and_pad();
+	bool was_online = is_stream && PLAT_wifiConnected();
+	PWR_sleep();
+	if (was_online) {
+		// A deep sleep stops Wi-Fi and brings it back in the background: a
+		// stream opened before that fails. Up to about 15 s.
+		int polls = 0;
+		while (polls < 30 && !ffplay_stop && !PLAT_wifiConnected()) {
+			usleep(500000);
+			polls++;
+		}
+		if (polls)
+			sleep(2); // connected; the address follows
+	}
+	release_screen_and_pad();
+	// the press that woke the device is not a tap
+	PowerReader_open(1000);
+}
+
 int FfplayEngine_play(FfplayConfig* config) {
 	if (!config || config->path[0] == '\0') {
 		return -1;
@@ -364,47 +446,38 @@ int FfplayEngine_play(FfplayConfig* config) {
 
 	last_playback_failed = false;
 
-	// Release joysticks so ffplay can use them for input.
-	PAD_quit();
-
-	// TG5050: release display before ffplay so only one process uses KMSDRM
-	DisplayHelper_prepareForExternal();
+	release_screen_and_pad();
+	PowerReader_open(0);
 
 	int has_subs = (config->subtitle_path[0] != '\0') || (config->subtitle_count > 0);
 	int exit_code;
 
-	// Track playback time so we can approximate seek position on restart
-	struct timespec play_start;
-	clock_gettime(CLOCK_MONOTONIC, &play_start);
 	int original_start = config->start_position_sec;
 
 	// Remove any stale position report from a previous playback
 	unlink(FFPLAY_POS_FILE);
 
 	do {
+		struct timespec run_start;
+		clock_gettime(CLOCK_MONOTONIC, &run_start);
 		exit_code = ffplay_exec(config, has_subs);
 
 		if (exit_code == FFPLAY_EXIT_AUDIO_CHANGED) {
-			// Resume near where we left off (local files only). Prefer the
-			// exact position ffplay reported — correct across pause/seek —
-			// and fall back to elapsed wall-clock time.
-			if (!config->is_stream) {
-				int pos_sec, dur_sec;
-				if (FfplayEngine_getLastPosition(&pos_sec, &dur_sec)) {
-					config->start_position_sec = pos_sec;
-				} else {
-					struct timespec now;
-					clock_gettime(CLOCK_MONOTONIC, &now);
-					int elapsed = (int)(now.tv_sec - play_start.tv_sec);
-					config->start_position_sec = original_start + elapsed;
-				}
-			}
+			continue_from_last_position(config, &run_start);
 
 			// Brief pause for new audio device to settle
 			usleep(500000);
 			LOG_info("ffplay: restarting for audio device change\n");
+		} else if (exit_code == FFPLAY_EXIT_POWER_SLEEP) {
+			continue_from_last_position(config, &run_start);
+			// a sleep can end in a power-off
+			if (config->save_position)
+				config->save_position(config->path);
+			sleep_between_runs(config->is_stream);
 		}
-	} while (exit_code == FFPLAY_EXIT_AUDIO_CHANGED && !ffplay_stop);
+	} while ((exit_code == FFPLAY_EXIT_AUDIO_CHANGED || exit_code == FFPLAY_EXIT_POWER_SLEEP) && !ffplay_stop);
+
+	PowerReader_close();
 
 	// Restore original start position
 	config->start_position_sec = original_start;
@@ -414,12 +487,15 @@ int FfplayEngine_play(FfplayConfig* config) {
 	if (ffplay_stderr_has_fatal(config->path))
 		last_playback_failed = true;
 
-	// TG5050: restore display after ffplay exits
-	DisplayHelper_recoverDisplay();
+	take_screen_and_pad();
 
-	// Re-initialize input and clear stale button states
-	PAD_init();
-	PAD_reset();
+	if (exit_code == FFPLAY_EXIT_POWER_OFF) {
+		if (config->save_position)
+			config->save_position(config->path);
+		PWR_powerOff(0); // returns only while powering off is disabled
+	}
+	if (exit_code == FFPLAY_EXIT_POWER_OFF || exit_code == FFPLAY_EXIT_POWER_SLEEP)
+		exit_code = 0;
 
 	return exit_code;
 }

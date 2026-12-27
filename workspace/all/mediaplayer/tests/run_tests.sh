@@ -18,6 +18,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -DTZ_LOCAL
 /tmp/nx_test_tz_country
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_ffplay_parse test_ffplay_parse.c
 /tmp/nx_test_ffplay_parse
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_power_key ../power_key.c test_power_key.c
+/tmp/nx_test_power_key
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_iptv_text test_iptv_text.c
 /tmp/nx_test_iptv_text
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -I../../include -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -DIPTV_CHANNELS_DIR='"/tmp/nx_test_iptv_user"' -o /tmp/nx_test_iptv_user ../iptv.c ../../include/parson/parson.c test_iptv_user.c

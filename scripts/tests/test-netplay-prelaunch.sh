@@ -20,7 +20,8 @@ OUT="$TMP/out"
 
 # Stub wizard: records argv; parses --fetch-to; optionally writes a session file
 # (role = $NPELF_ROLE, peer caps = $NPELF_PEER_CAPS) and, for a client fetch,
-# drops the host's save into --fetch-to under the fixed staged name. Exits
+# drops the host's save into --fetch-to under the fixed staged names (extensions
+# in $NPELF_FETCH, content HOSTSAVE.<ext>). Exits
 # NPELF_RC. --cleanup is logged to $NPELF_CLEANUP_OUT and removes the session.
 # --gba-link-mode prints $NPELF_WL (logged to $NPELF_PROBE_OUT) and writes no
 # session. Like the real wizard, the session carries our --caps as NETPLAY_CAPS.
@@ -56,7 +57,9 @@ SESH
 fi
 if [ -n "${NPELF_FETCH:-}" ] && [ -n "$fetchto" ]; then
 	mkdir -p "$fetchto"
-	printf 'HOSTSAVE' > "$fetchto/nxsave.srm"
+	for ext in $NPELF_FETCH; do
+		printf 'HOSTSAVE.%s' "$ext" > "$fetchto/nxsave.$ext"
+	done
 fi
 exit "${NPELF_RC:-0}"
 EOF
@@ -78,7 +81,7 @@ run() { # $1 = rom path; env: NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETC
 	PATH="$TMP/bin:$PATH" LOGS_PATH="$TMP/logs" \
 	NETPLAY_LAUNCH_FLAG="$FLAG" NETPLAY_SESSION_FILE="$SESSION" \
 	NETPLAY_SAVE_STAGE_DIR="$TMP/stage" NETPLAY_SAVE_DATA_DIR="$TMP/data" \
-	SAVES_PATH="$TMP/Saves" USERDATA_PATH="$TMP/Userdata" DEVICE="${DEVICE:-}" EMU_TAG="${EMU_TAG:-SFC}" EMU_EXE="${EMU_EXE:-snes9x}" \
+	SAVES_PATH="$TMP/Saves" USERDATA_PATH="$TMP/Userdata" SHARED_USERDATA_PATH="$TMP/Shared" DEVICE="${DEVICE:-}" EMU_TAG="${EMU_TAG:-SFC}" EMU_EXE="${EMU_EXE:-snes9x}" \
 	NPELF_ARGS_OUT="$ARGS" NPELF_SESSION_OUT="$SESSION" NPELF_CLEANUP_OUT="$CLEANUP" \
 	NPELF_PEER_CAPS="${NPELF_PEER_CAPS:-}" NPELF_WL="${NPELF_WL-none}" NPELF_PROBE_OUT="$PROBE" \
 	NPELF_RC="${NPELF_RC:-0}" NPELF_WRITE_SESSION="${NPELF_WRITE_SESSION:-}" \
@@ -134,12 +137,67 @@ grep -q 'MYSAVE' "$TMP/Saves/SFC/Mario Kart.srm" || fail "host: real save was al
 #    redirected, and the player's real save left untouched.
 printf 'MYSAVE' > "$TMP/Saves/SFC/Mario Kart.srm"
 touch "$FLAG"; rm -f "$SESSION"
-NPELF_WRITE_SESSION=1 NPELF_ROLE=client NPELF_FETCH=1 run "/Roms/SFC/Mario Kart.sfc"
+NPELF_WRITE_SESSION=1 NPELF_ROLE=client NPELF_FETCH=srm run "/Roms/SFC/Mario Kart.sfc"
 grep -q "^MINARCH role=client .* saves=$TMP/data$" "$OUT" || fail "client: saves not redirected: $(cat "$OUT")"
 [ -f "$TMP/data/Mario Kart.srm" ] || fail "client: fetched save not renamed for minarch"
 grep -q 'HOSTSAVE' "$TMP/data/Mario Kart.srm" || fail "client: isolated save has wrong content"
 grep -q 'MYSAVE' "$TMP/Saves/SFC/Mario Kart.srm" || fail "client: real save was overwritten"
 [ ! -f "$TMP/Saves/SFC/nxsave.srm" ] || fail "client: staged name leaked into real Saves"
+
+# 7b. A multi-disc folder game launches a disc, but its save is named after the
+#     folder's .m3u. --game keeps the disc's name (the peers compare it).
+save_format() { # $1 = saveFormat value; none = setting never written
+	mkdir -p "$TMP/Shared"
+	if [ -n "${1:-}" ]; then printf 'wifi=1\nsaveFormat=%s\nstateFormat=3\n' "$1" > "$TMP/Shared/minuisettings.txt"
+	else rm -f "$TMP/Shared/minuisettings.txt"; fi
+}
+host_case() { # $1 = saveFormat, $2 = rom, $3 = the only staged file, $4 = its content
+	save_format "$1"; touch "$FLAG"; rm -f "$SESSION"
+	EMU_EXE=pcsx_rearmed EMU_TAG=PS NPELF_WRITE_SESSION=1 NPELF_ROLE=host run "$2"
+	[ "$(ls "$TMP/stage")" = "$3" ] || fail "host format '$1' $2: staged '$(ls "$TMP/stage")', expected '$3'"
+	[ "$(cat "$TMP/stage/$3")" = "$4" ] || fail "host format '$1' $2: staged '$(cat "$TMP/stage/$3")', expected '$4'"
+}
+client_case() { # $1 = saveFormat, $2 = rom, $3 = extensions the host sent, $4 = save name, $5 = its content
+	save_format "$1"; touch "$FLAG"; rm -f "$SESSION"
+	EMU_EXE=pcsx_rearmed EMU_TAG=PS NPELF_WRITE_SESSION=1 NPELF_ROLE=client NPELF_FETCH="$3" run "$2"
+	[ -f "$TMP/data/$4" ] || fail "client format '$1' $2: no '$4' in: $(ls "$TMP/data")"
+	[ "$(cat "$TMP/data/$4")" = "$5" ] || fail "client format '$1' $2: '$4' holds '$(cat "$TMP/data/$4")', expected '$5'"
+}
+PS_DIR="$TMP/Roms/PS/FF7"; PS_SAVES="$TMP/Saves/PS"
+mkdir -p "$PS_DIR" "$PS_SAVES"; : > "$PS_DIR/FF7.m3u"
+printf 'M3USRM' > "$PS_SAVES/FF7.srm"
+host_case "" "$PS_DIR/FF7 (Disc 1).chd" nxsave.srm M3USRM
+grep -q -- '--game FF7 (Disc 1) --session-file' "$ARGS" || fail "multi-disc: --game changed: $(cat "$ARGS")"
+client_case "" "$PS_DIR/FF7 (Disc 1).chd" srm FF7.srm HOSTSAVE.srm
+
+# 7c. MinUI format keeps the ROM's extension; the .sav format (2) does not.
+printf 'MINUI' > "$PS_SAVES/Tekken 3.cue.sav"
+printf 'GENERIC' > "$PS_SAVES/Tekken 3.sav"
+printf 'SRM' > "$PS_SAVES/Tekken 3.srm"
+printf 'M3UMINUI' > "$PS_SAVES/FF7.m3u.sav"
+host_case 0 "/Roms/PS/Tekken 3.cue" nxsave.sav MINUI
+host_case 0 "$PS_DIR/FF7 (Disc 1).chd" nxsave.sav M3UMINUI
+client_case 0 "/Roms/PS/Tekken 3.cue" sav "Tekken 3.cue.sav" HOSTSAVE.sav
+client_case 0 "$PS_DIR/FF7 (Disc 1).chd" sav FF7.m3u.sav HOSTSAVE.sav
+
+# 7d. Only the save of the host's own setting is staged.
+host_case 2 "/Roms/PS/Tekken 3.cue" nxsave.sav GENERIC
+host_case 1 "/Roms/PS/Tekken 3.cue" nxsave.srm SRM
+host_case 3 "/Roms/PS/Tekken 3.cue" nxsave.srm SRM
+
+# 7e. Host and client with different formats: stored as the client's own reads it.
+client_case 2 "/Roms/PS/Tekken 3.cue" srm "Tekken 3.sav" HOSTSAVE.srm
+client_case 0 "/Roms/PS/Tekken 3.cue" srm "Tekken 3.cue.sav" HOSTSAVE.srm
+client_case 3 "/Roms/PS/Tekken 3.cue" sav "Tekken 3.srm" HOSTSAVE.sav
+
+# 7f. A host that sent both: the one in the client's own format.
+client_case 0 "/Roms/PS/Tekken 3.cue" "srm sav" "Tekken 3.cue.sav" HOSTSAVE.sav
+client_case 3 "$PS_DIR/FF7 (Disc 1).chd" "srm sav" FF7.srm HOSTSAVE.srm
+
+# 7g. Only a 2 to 4 character extension is dropped from the save name.
+printf 'LONGEXT' > "$PS_SAVES/Homebrew.v1 final.srm"
+host_case "" "/Roms/PS/Homebrew.v1 final" nxsave.srm LONGEXT
+save_format ""
 
 # 8. Link core (gambatte): NO save sync -- link-cable play needs distinct saves.
 touch "$FLAG"; rm -f "$SESSION"

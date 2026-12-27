@@ -129,10 +129,15 @@ void Menu_beforeSleep() {
 			quit = 1;
 		}
 	} else {
-		State_autosave();
+		int resume = State_autosave();
+		if (!resume) {
+			char state_path[MAX_PATH]; // truncated, it cannot be checked: assume a state is there
+			int old_state = State_getSlotPath(AUTO_RESUME_SLOT, state_path) != 0 || exists(state_path);
+			resume = SavePaths_markersAfterSave(0, core.serialize_size() != 0, old_state);
+		}
 		// a netplay client's autosave holds the host's data in /tmp: nothing
 		// NextUI should resume into
-		if (prefixMatch(SDCARD_PATH, game.path) && Menu_netplaySavesMode() != NETPLAY_SAVES_COPY)
+		if (resume && prefixMatch(SDCARD_PATH, game.path) && Menu_netplaySavesMode() != NETPLAY_SAVES_COPY)
 			putFile(AUTO_RESUME_PATH, game.path + strlen(SDCARD_PATH));
 	}
 

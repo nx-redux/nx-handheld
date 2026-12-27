@@ -18,6 +18,8 @@ if [ ! -f "$EMU_DIR/libs/libjson-c.so.4" ] && [ -f /usr/lib/libjson-c.so.5 ]; th
 fi
 
 export PATH="$EMU_DIR:$PATH"
+# Original path for sleepmon.elf: the libraries below must not reach the system tools it runs
+NX_ORIG_LDLP="${LD_LIBRARY_PATH:-}"
 # NDS.pak libs first (hook-patched SDL2), then shared libs, then /usr/lib for libudev
 export LD_LIBRARY_PATH="$PAK_DIR/libs:$EMU_DIR/libs:/usr/lib:$LD_LIBRARY_PATH"
 
@@ -166,7 +168,7 @@ main() {
     SYNC_PID=$!
 
     # Start power button sleep/poweroff handler
-    sleepmon.elf &
+    LD_LIBRARY_PATH="$NX_ORIG_LDLP" sleepmon.elf &
 
     "$EMU_DIR/drastic" "$*"
 }

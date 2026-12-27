@@ -31,7 +31,7 @@ static bool parse_text(const char* text, AddonEntry* e) {
 static void test_meta(void) {
 	AddonEntry e;
 	CHECK(parse_text("name=Celeste Classic\ncategory=GAME\ndesc=A=B climb\nrepo=o/r\nsize_mb=12\n"
-					 "done_msg=Find it in Emus.\nplatforms=tg5040 tg5050\nversion=1.2\n"
+					 "done_msg=Find it in Emus.\nuninstall_msg=Mods are removed.\nplatforms=tg5040 tg5050\nversion=1.2\n"
 					 "version_source=internal\nasset=x.zip\nfuture_key=1\n=novalue\nno equals\n",
 					 &e),
 		  "meta: parses");
@@ -40,6 +40,7 @@ static void test_meta(void) {
 	CHECK(!strcmp(e.repo, "o/r") && e.size_mb == 12, "meta: repo, size_mb");
 	CHECK(!strcmp(e.done_msg, "Find it in Emus.") && !strcmp(e.platforms, "tg5040 tg5050"),
 		  "meta: done_msg, platforms");
+	CHECK(!strcmp(e.uninstall_msg, "Mods are removed."), "meta: uninstall_msg");
 	CHECK(!strcmp(e.version, "1.2") && e.version_internal, "meta: internal version");
 
 	CHECK(parse_text("name=T\ncategory=TOOL\nversion_source=upstream", &e) && !e.version_internal,

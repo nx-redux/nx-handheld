@@ -222,7 +222,8 @@ static int run_entry_script(AddonEntry* e, const char* script_name, const char* 
 			snprintf(subtitle, sizeof(subtitle), "Find it in %s.",
 					 !strcmp(e->category, "TOOL") ? "Tools" : "Xtra Games");
 		else
-			snprintf(subtitle, sizeof(subtitle), "Saves and ROMs kept.");
+			snprintf(subtitle, sizeof(subtitle), "%s",
+					 e->uninstall_msg[0] ? e->uninstall_msg : "Saves and ROMs kept.");
 		show_result(ok_title, subtitle, NULL);
 	} else {
 		char fail_title[24];

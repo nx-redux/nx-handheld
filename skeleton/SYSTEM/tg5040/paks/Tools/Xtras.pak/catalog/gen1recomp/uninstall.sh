@@ -5,7 +5,8 @@
 # then the version marker, then the engine/runtime payload. PRESERVES user
 # data: lovegame/red|blue|yellow (ROM save caches), the user's own *.gb/
 # *.gbc ROMs, lovegame/options.lua, and conf/ - none of those paths are
-# touched below. Idempotent (safe on an already-uninstalled, partially
+# touched below. Mods the player added in lovegame/mods go with the bundled
+# ones. Idempotent (safe on an already-uninstalled, partially
 # uninstalled, or never-installed entry - every removal is a no-op-safe
 # rm -f/-rf). Exit code is the verdict; every step prints a progress line.
 # Needs no network access at all, so (unlike install.sh) no command here
@@ -22,21 +23,6 @@ echo "@10 Removing launcher..."
 echo "Removing launcher..."
 rm -f "$EXTRAS_ROMS_DIR/Gen1recomp.sh"
 
-# Drop only this entry's display-alias line from the shared map.txt (see
-# install.sh: filename<TAB>alias); other entries' lines are kept, and the
-# file itself is removed once nothing is left in it. Idempotent: a missing
-# map.txt or an already-removed line is a no-op.
-MAP="$EXTRAS_ROMS_DIR/map.txt"
-TAB="$(printf '\t')"
-if [ -f "$MAP" ]; then
-    grep -v "^Gen1recomp\.sh$TAB" "$MAP" > "$MAP.tmp"
-    if [ -s "$MAP.tmp" ]; then
-        mv "$MAP.tmp" "$MAP"
-    else
-        rm -f "$MAP.tmp" "$MAP"
-    fi
-fi
-
 echo "@30 Removing version marker..."
 echo "Removing version marker..."
 rm -f "$TARGET/.nx_addon_version"
@@ -51,6 +37,32 @@ echo "Removing game runtime..."
 rm -rf "${LOVE:?}/src" "${LOVE:?}/data" "${LOVE:?}/assets" "${LOVE:?}/libs" "${LOVE:?}/tools" "${LOVE:?}/mods"
 rm -f "$LOVE/main.lua" "$LOVE/conf.lua" "$LOVE/portable.txt"
 
+# Drop only this entry's display-alias line from the shared map.txt (see
+# install.sh: filename<TAB>alias); other entries' lines are kept, and the
+# file itself is removed once nothing is left in it.
+# After the payload removal, which frees the space the new file needs. On a
+# full card busybox grep writes nothing and still exits 0, so the line count
+# decides whether the new file is complete.
+MAP="$EXTRAS_ROMS_DIR/map.txt"
+TAB="$(printf '\t')"
+if [ -f "$MAP" ]; then
+    kept="$(grep -vc "^Gen1recomp\.sh$TAB" "$MAP")"
+    if [ "$kept" = 0 ]; then
+        # a file that cannot be read also counts 0 lines, and is left alone
+        if [ ! -s "$MAP" ] || grep -q "^Gen1recomp\.sh$TAB" "$MAP"; then
+            rm -f "$MAP"
+        fi
+    else
+        grep -v "^Gen1recomp\.sh$TAB" "$MAP" > "$MAP.tmp"
+        if [ "$(wc -l < "$MAP.tmp" | tr -d ' ')" = "$kept" ]; then
+            sync
+            mv "$MAP.tmp" "$MAP"
+        else
+            rm -f "$MAP.tmp"
+        fi
+    fi
+fi
+
 # Legacy swapfile cleanup: older launchers created an eMMC swapfile of up to
 # 2GB (/swapfile, later /mnt/UDISK/swapfile[.new]) that the game does not
 # need. Non-fatal throughout.
@@ -64,5 +76,5 @@ for _sf in "${NX_SWAP_ROOT:-}/swapfile" "${NX_SWAP_ROOT:-}/mnt/UDISK/swapfile" "
 done
 
 echo "@100 Done"
-echo "Done. Saves and ROMs kept - reinstall to play again."
+echo "Done. Saves and ROMs kept, added mods removed - reinstall to play again."
 exit 0

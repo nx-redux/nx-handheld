@@ -74,6 +74,12 @@ int main(void) {
 	CHECK(SavePaths_discIndex(discs, 2, "/r/PS/FF7/FF7 (Disc 3).chd") == -1, "disc past the count");
 	CHECK(SavePaths_discIndex(NULL, 0, "/r/a.chd") == -1, "no disc list");
 
+	CHECK(SavePaths_markersAfterSave(1, 1, 1), "saved: markers follow");
+	CHECK(!SavePaths_markersAfterSave(0, 1, 1), "failed save, older state in the slot: no markers");
+	CHECK(!SavePaths_markersAfterSave(0, 1, 0), "failed save, empty slot: no markers");
+	CHECK(SavePaths_markersAfterSave(0, 0, 0), "core without states, empty slot: markers still written");
+	CHECK(!SavePaths_markersAfterSave(0, 0, 1), "core without states now, older state in the slot: no markers");
+
 	printf(fails ? "%d FAILED\n" : "all passed\n", fails);
 	return fails ? 1 : 0;
 }

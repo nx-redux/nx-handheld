@@ -134,11 +134,14 @@ void bootlogo_run(SDL_Surface* screen) {
 						 "mkdir -p %s && mount -t vfat /dev/mmcblk0p1 %s && "
 						 "{ cp '%s' %s/bootlogo.bmp && sync; rc=$?; umount %s; exit $rc; }",
 						 boot_path, boot_path, logo_path, boot_path, boot_path);
-				if (system(cmd) == 0)
-					system("reboot");
-				else
+				if (system(cmd) == 0) {
+					sync();
+					PWR_powerOff(1);  // through the launch loop, which unmounts the card first
+					system("reboot"); // only reached while power-off is disabled
+				} else {
 					UI_confirmModalHints(screen, "Could not set the boot logo", "The boot partition could not be written.", (char*[]){"A", "OK", NULL},
 										 &app_quit, false, true);
+				}
 			}
 			dirty = true;
 		} else if (PAD_justPressed(BTN_B)) {

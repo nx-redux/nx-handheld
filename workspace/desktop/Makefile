@@ -515,7 +515,7 @@ $(foreach p,$(PLATFORMS),$(eval $(call MUSICD_RULES,$(p))))
 # the resume position and the container's duration (platform/stubs/desktop_media_probe.c).
 # The flags and -I dirs are the device Makefile's; MBEDTLS_SRC is the one set above.
 mediaplayer_CFLAGS := -I$(DESKTOP)/platform/stubs
-mediaplayer_DROP := all/mediaplayer/ffplay_engine.c
+mediaplayer_DROP := all/mediaplayer/ffplay_engine.c all/mediaplayer/power_reader.c
 mediaplayer_SRCS := desktop/platform/stubs/desktop_ffplay.c desktop/platform/stubs/desktop_media_probe.c
 $(eval $(call DESKTOP_TOOL,mediaplayer,all/mediaplayer,,../include))
 

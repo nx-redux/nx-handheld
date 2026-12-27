@@ -56,6 +56,13 @@ void Menu_autosaveQuit(void) {
 	// leaving: the menu's low clock would only slow the save and the teardown
 	PWR_setCPUSpeed(CPU_SPEED_PERFORMANCE);
 
+	// the marker, picture and slot file only go with a state that was written: on
+	// a failure they would describe the older one still in the slot. minarch
+	// exits right after this, so state_slot needs no restoring
+	state_slot = AUTO_RESUME_SLOT;
+	if (!State_write())
+		return;
+
 	// disc path marker for multi-disc games, matching Menu_saveState
 	if (menu.total_discs && menu.disc >= 0) {
 		char txt_path[MAX_PATH];
@@ -73,40 +80,46 @@ void Menu_autosaveQuit(void) {
 		Menu_queueSurfaceSave(menu.bitmap, bmp_path);
 	}
 
-	// only repoint RESUME at the auto slot if the state actually wrote —
-	// minarch exits right after this, so state_slot needs no restoring
-	state_slot = AUTO_RESUME_SLOT;
-	if (State_write())
-		putInt(menu.slot_path, AUTO_RESUME_SLOT);
+	putInt(menu.slot_path, AUTO_RESUME_SLOT);
+	sync(); // State_write's own flush came before the markers
 }
 
 const char* Menu_slotPreviewPath(void) {
 	return menu.bmp_path;
 }
 
-void Menu_saveState(void) {
+int Menu_saveState(void) {
 	// Block save states during multiplayer - causes connection breaks
 	if (Multiplayer_isActive())
-		return;
+		return 0;
 
 	Menu_updateState();
 
-	if (menu.total_discs && menu.disc >= 0) {
-		char* disc_path = menu.disc_paths[menu.disc];
-		putFile(menu.txt_path, disc_path + strlen(menu.base_path));
-	}
-
-	// if already in menu use menu.bitmap instead for saving screenshots otherwise create new one on the fly
+	// if already in menu use menu.bitmap for the picture, otherwise capture one now, before the
+	// save takes its time
+	SDL_Surface* shot = NULL;
 	if (newScreenshot) {
-		Menu_queueScreenshotSave(menu.bmp_path);
+		shot = Menu_captureScreenSurface(SDL_PIXELFORMAT_ARGB8888);
 		newScreenshot = 0;
-	} else if (menu.bitmap) {
-		Menu_queueSurfaceSave(menu.bitmap, menu.bmp_path);
 	}
+	SDL_Surface* picture = shot ? shot : menu.bitmap;
 
 	state_slot = menu.slot;
-	putInt(menu.slot_path, menu.slot);
 	int success = State_write();
+
+	// on a failure the slot keeps its older state, so also that one's marker and picture
+	int marked = success || SavePaths_markersAfterSave(0, core.serialize_size() != 0, menu.save_exists);
+	if (marked) {
+		if (menu.total_discs && menu.disc >= 0) {
+			char* disc_path = menu.disc_paths[menu.disc];
+			putFile(menu.txt_path, disc_path + strlen(menu.base_path));
+		}
+		if (picture)
+			Menu_queueSurfaceSave(picture, menu.bmp_path);
+		putInt(menu.slot_path, menu.slot);
+		sync(); // State_write's own flush came before the markers
+	}
+	SDL_FreeSurface(shot);
 
 	// Show notification if enabled
 	if (CFG_getNotifyManualSave()) {
@@ -115,6 +128,7 @@ void Menu_saveState(void) {
 		snprintf(msg, sizeof(msg), success ? "State Saved - Slot %d" : "Save Failed - Slot %d", menu.slot + 1);
 		Notification_push(NOTIFICATION_SAVE_STATE, msg, NULL);
 	}
+	return marked;
 }
 void Menu_loadState(void) {
 	// Block load states during multiplayer - causes connection breaks

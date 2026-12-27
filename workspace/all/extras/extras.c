@@ -480,7 +480,8 @@ static int run_detail(AddonEntry* e) {
 		// this assumption is relied on.
 		if (PAD_justPressed(BTN_X) && e->installed[0]) {
 			if (run_confirm_dialog("Uninstall?",
-								   "Saves and ROMs are kept - reinstall to play again.")) {
+								   e->uninstall_msg[0] ? e->uninstall_msg
+													   : "Saves and ROMs are kept - reinstall to play again.")) {
 				if (run_uninstall(e) == 0) {
 					changed = true;
 					// Same refresh as the install path above: a successful

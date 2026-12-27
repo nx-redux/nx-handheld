@@ -54,10 +54,22 @@ fi
 
 echo "splore: pico8_64 -splore from $RUNTIME, roms in $ROMS" >"$LOG"
 cd "$RUNTIME" || exit 1
+
+# PICO-8 ignores the power button: sleepmon handles it.
+# A tap sleeps, a hold powers off. The signal trap has to exit, or the script
+# would carry on after its program while the card is being unmounted.
+sleepmon.elf &
+SLEEPMON_PID=$!
+trap 'kill "$SLEEPMON_PID" 2>/dev/null' EXIT
+trap 'exit 143' INT TERM HUP QUIT
+
 P8SHIM_STANDALONE=1 P8SHIM_CAP_LABELS=$CAPS P8NATIVE_HOME="$P8_HOME" P8NATIVE_CDATA="$SAVES_PATH/P8/cdata" LD_PRELOAD="$P8_PAK/pico8shim.so" \
     "$RUNTIME/pico8_64" -home "$P8_HOME" -joystick 0 -desktop "$SDCARD_PATH/Screenshots" -root_path "$ROMS" -splore \
     >>"$LOG" 2>&1
 echo "splore: pico8_64 exited with status $?" >>"$LOG"
+
+# sleepmon is powering off: no card writes from here on
+[ -f /tmp/poweroff ] && exit 0
 
 # The script prints how many carts it copied or updated
 COPIED=$(sh "$SHARED_SYSTEM_PATH/bin/pico8_copy_favourites.sh" "$P8_HOME" "$ROMS")

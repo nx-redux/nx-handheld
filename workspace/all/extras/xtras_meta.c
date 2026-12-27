@@ -21,6 +21,8 @@ static void meta_set(AddonEntry* e, const char* key, const char* val) {
 		e->size_mb = atoi(val);
 	else if (!strcmp(key, "done_msg"))
 		snprintf(e->done_msg, sizeof(e->done_msg), "%s", val);
+	else if (!strcmp(key, "uninstall_msg"))
+		snprintf(e->uninstall_msg, sizeof(e->uninstall_msg), "%s", val);
 	else if (!strcmp(key, "platforms"))
 		snprintf(e->platforms, sizeof(e->platforms), "%s", val);
 	else if (!strcmp(key, "version"))

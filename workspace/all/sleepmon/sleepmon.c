@@ -134,6 +134,9 @@ static void do_suspend(void) {
 	// Mute volume
 	SetRawVolume(0);
 
+	// Close the play row, or the time asleep counts as play time
+	(void)spawn_quiet_vp_wait((char*[]){"gametimectl.elf", "stop_all", NULL}, false);
+
 	// The platform's suspend script, by its full path only when PATH doesn't have
 	// it (127): it retries a failed sleep itself, so running it again
 	// would double the wait and stop Wi-Fi while the first run brings it back up.
@@ -145,10 +148,12 @@ static void do_suspend(void) {
 	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "wake", NULL}, false);
 	SetBrightness(GetBrightness());
 	SetVolume(GetVolume());
+	(void)spawn_quiet_vp_wait((char*[]){"gametimectl.elf", "resume", NULL}, false);
 }
 
 static void do_poweroff(void) {
 	(void)spawn_quiet_vp_wait((char*[]){"musicplayerctl.elf", "shutdown", NULL}, false);
+	(void)spawn_quiet_vp_wait((char*[]){"gametimectl.elf", "stop_all", NULL}, false);
 	// Signal the main loop to poweroff
 	FILE* f = fopen("/tmp/poweroff", "w");
 	if (f)

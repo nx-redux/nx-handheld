@@ -48,6 +48,15 @@ if [ -d ../libretro-common/include ]; then
 	/tmp/nx_test_emutime
 	$CC -I.. -I../../common -I../libretro-common/include -o /tmp/nx_test_hwrender ../ma_hwrender.c ../ma_emutime.c test_hwrender.c
 	/tmp/nx_test_hwrender
+	# rzip_stream.c and what it needs, as in the Makefile's OBJECTS; not our code, so no -Wall -Werror
+	LRC_O=/tmp/nx_test_lrc
+	rm -rf $LRC_O && mkdir -p $LRC_O
+	for src in $(sed -n 's/^OBJECTS = //p' ../Makefile); do
+		src=${src%.o}.c
+		cc -std=gnu99 -w -g -DHAVE_ZLIB -I../libretro-common/include -c -o "$LRC_O/$(basename "$src" .c).o" "../libretro-common/$src"
+	done
+	$CC -I.. -I../../common -I../libretro-common/include -o /tmp/nx_test_save_write ../ma_save_write.c test_save_write.c $LRC_O/*.o -lz
+	/tmp/nx_test_save_write
 else
-	echo "SKIP: test_avinfo, test_emutime, test_hwrender (libretro-common not fetched)"
+	echo "SKIP: test_avinfo, test_emutime, test_hwrender, test_save_write (libretro-common not fetched)"
 fi

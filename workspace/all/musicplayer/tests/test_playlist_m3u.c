@@ -1,7 +1,7 @@
 /*
  * Host-compiled unit test for the .m3u playlist file helpers in
  * playlist_m3u.c: load (EXTINF names, missing files skipped), add (dedup,
- * batch dedup), contains, and remove (EXTINF pair, index into the loaded list).
+ * batch dedup, last line without a newline, failed write), contains, and remove (EXTINF pair, index into the loaded list).
  * Build & run (from workspace/all/musicplayer):
  *   cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I. -I../common -I../../tg5040/platform \
  *      -DPLATFORM='"tg5040"' playlist_m3u.c music_format.c tests/test_playlist_m3u.c -o /tmp/t && /tmp/t
@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "../playlist_m3u.h"
@@ -112,6 +113,39 @@ static void test_add_and_contains(void) {
 	CHECK(M3U_addTrack(NULL, DIR_ "/a.mp3", NULL) == -1);
 }
 
+// A playlist made on a computer may not end in a newline: the new entry must
+// not join its last track's line.
+static void test_add_after_unended_line(void) {
+	const char* old = "#EXTM3U\n#EXTINF:0,A\n" DIR_ "/a.mp3";
+	setup();
+	write_file(M3U, old);
+	CHECK(M3U_addTrack(M3U, DIR_ "/b.flac", "B") == 0);
+	CHECK(strcmp(read_file(M3U), "#EXTM3U\n#EXTINF:0,A\n" DIR_ "/a.mp3\n#EXTINF:0,B\n" DIR_ "/b.flac\n") == 0);
+
+	write_file(M3U, old);
+	PlaylistTrack batch = {0};
+	snprintf(batch.path, sizeof(batch.path), "%s", DIR_ "/c.ogg");
+	snprintf(batch.name, sizeof(batch.name), "C");
+	CHECK(M3U_addTracks(M3U, &batch, 1) == 1);
+	CHECK(strcmp(read_file(M3U), "#EXTM3U\n#EXTINF:0,A\n" DIR_ "/a.mp3\n#EXTINF:0,C\n" DIR_ "/c.ogg\n") == 0);
+}
+
+// A failed write is reported and leaves the playlist alone; duplicates are not
+// a failure.
+static void test_add_write_failure(void) {
+	const char* old = "#EXTM3U\n#EXTINF:0,A\n" DIR_ "/a.mp3\n";
+	setup();
+	write_file(M3U, old);
+	mkdir(M3U ".tmp", 0755); // the temp file can't be created, even by root
+	PlaylistTrack batch = {0};
+	snprintf(batch.path, sizeof(batch.path), "%s", DIR_ "/b.flac");
+	CHECK(M3U_addTrack(M3U, DIR_ "/b.flac", "B") == -1);
+	CHECK(M3U_addTracks(M3U, &batch, 1) == -1);
+	CHECK(strcmp(read_file(M3U), old) == 0);
+	snprintf(batch.path, sizeof(batch.path), "%s", DIR_ "/a.mp3");
+	CHECK(M3U_addTracks(M3U, &batch, 1) == 0);
+}
+
 static void test_remove(void) {
 	setup();
 	write_file(M3U, "#EXTM3U\n"
@@ -151,6 +185,8 @@ static void test_remove_skips_missing_files(void) {
 int main(void) {
 	test_load();
 	test_add_and_contains();
+	test_add_after_unended_line();
+	test_add_write_failure();
 	test_remove();
 	test_remove_skips_missing_files();
 	system("rm -rf " DIR_);

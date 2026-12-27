@@ -745,7 +745,7 @@ grep -q "^Other\.sh${TAB}Other Game\$" "$MAPFILE" 2>/dev/null \
 [ -f "$G/lovegame/Pokemon Red.gb" ]             \
   && pass "uninstall: copied ROM kept"          || fail "uninstall: copied ROM lost"
 
-grep -qi 'saves and ROMs kept' "$TMP/log6.txt" \
+grep -qi 'saves and ROMs kept.*mods removed' "$TMP/log6.txt" \
   && pass "uninstall: kept-message printed"     || fail "uninstall: kept-message missing"
 # uninstall.sh's own "@NN status text" progress hints.
 grep -q '@100 ' "$TMP/log6.txt"                 \
@@ -757,6 +757,28 @@ if run_uninstall > "$TMP/log6b.txt" 2>&1; then pass "uninstall: second run exits
 else fail "uninstall: second run exited non-zero: $(tail -3 "$TMP/log6b.txt")"; fi
 [ "$(cat "$G/lovegame/red/cache.bin" 2>/dev/null)" = "save" ] \
   && pass "uninstall: idempotent run didn't touch saves either" || fail "uninstall: second run touched saves"
+
+# map.txt on a full card: busybox grep writes nothing and still exits 0. The
+# other entries' names must survive that.
+printf 'Gen1recomp.sh\tPokemon Gen1Recomp++\nOther.sh\tOther Game\n' > "$MAPFILE"
+cp "$MAPFILE" "$TMP/map.before"
+REAL_GREP="$(command -v grep)"
+cat > "$BIN/grep" <<EOF
+#!/bin/sh
+[ "\$1" = -v ] && exit 0
+exec "$REAL_GREP" "\$@"
+EOF
+chmod +x "$BIN/grep"
+run_uninstall > "$TMP/log6c.txt" 2>&1
+rm -f "$BIN/grep"
+cmp -s "$TMP/map.before" "$MAPFILE" \
+  && pass "uninstall: map.txt untouched when the new one can't be written" || fail "uninstall: map.txt lost on a full card"
+[ ! -e "$MAPFILE.tmp" ] \
+  && pass "uninstall: no temp map left behind" || fail "uninstall: temp map left behind"
+printf 'Gen1recomp.sh\tPokemon Gen1Recomp++\n' > "$MAPFILE"
+run_uninstall > "$TMP/log6d.txt" 2>&1
+[ ! -e "$MAPFILE" ] \
+  && pass "uninstall: map.txt removed when nothing is left in it" || fail "uninstall: empty map.txt left behind"
 
 # ---- 7. reinstall after uninstall fully restores the entry -------------
 # uninstall.sh cleared BOTH version records, so this run is a fresh install

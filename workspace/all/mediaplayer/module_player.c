@@ -30,6 +30,18 @@ static void load_video_directory(VideoBrowserContext* browser, const char* path)
 // Context-menu item ids
 #define PLAYER_CTX_PLAY_START 1 // play the selected video from 0:00 (A resumes)
 
+// Record where playback of path got to: mid-video -> save for resume;
+// barely started or near the end -> clear
+static void save_position(const char* path) {
+	int pos = 0, dur = 0;
+	if (FfplayEngine_getLastPosition(&pos, &dur)) {
+		if (pos < RESUME_MIN_SEC || (dur > 0 && pos >= dur - RESUME_END_WINDOW_SEC))
+			Positions_remove(path);
+		else
+			Positions_set(path, pos);
+	}
+}
+
 // Launch ffplay for a file entry at start_sec, then record where playback
 // ended. Returns the (possibly re-created) screen surface.
 static SDL_Surface* play_video_file(SDL_Surface* screen, VideoFileEntry* entry, int start_sec) {
@@ -38,6 +50,7 @@ static SDL_Surface* play_video_file(SDL_Surface* screen, VideoFileEntry* entry, 
 	config.is_stream = false;
 	config.start_position_sec = start_sec;
 	config.screen_width = screen->w;
+	config.save_position = save_position;
 	strncpy(config.path, entry->path, sizeof(config.path) - 1);
 	config.path[sizeof(config.path) - 1] = '\0';
 	VideoBrowser_getDisplayName(entry->name, config.title, sizeof(config.title));
@@ -76,15 +89,7 @@ static SDL_Surface* play_video_file(SDL_Surface* screen, VideoFileEntry* entry, 
 	// back in the browser: auto-sleep applies again
 	ModuleCommon_setAutosleepDisabled(false);
 
-	// Record where playback ended: mid-video -> save for resume;
-	// barely started or near the end -> clear
-	int pos = 0, dur = 0;
-	if (FfplayEngine_getLastPosition(&pos, &dur)) {
-		if (pos < RESUME_MIN_SEC || (dur > 0 && pos >= dur - RESUME_END_WINDOW_SEC))
-			Positions_remove(entry->path);
-		else
-			Positions_set(entry->path, pos);
-	}
+	save_position(entry->path);
 
 	// TG5050: display recovery creates a new screen surface
 	return DisplayHelper_currentScreen(screen);

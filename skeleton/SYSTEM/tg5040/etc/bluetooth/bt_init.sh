@@ -33,7 +33,8 @@ start_hci_attach() {
 		usleep 100000
 	fi
 	echo 1 > /proc/bluetooth/sleep/btwrite
-	[ -n "$paused_input" ] && rm -f /tmp/system_suspend
+	# A suspend that started meanwhile needs the flag, and removes it itself
+	[ -n "$paused_input" ] && [ ! -e /tmp/nx_suspending ] && rm -f /tmp/system_suspend
 	reset_bluetooth_power
 
 	"$bt_hciattach" -n ttyS1 xradio >/dev/null 2>&1 &

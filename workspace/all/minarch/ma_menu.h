@@ -23,7 +23,7 @@ NetplaySavesMode Menu_netplaySavesMode(void);
 void Menu_dropAutoResumeForSession(void);
 int Menu_options(MenuList* list);
 void Menu_screenshot(void);
-void Menu_saveState(void);
+int Menu_saveState(void);				// 1 when the slot's markers were written
 const char* Menu_slotPreviewPath(void); // the current slot's screenshot, as Menu_saveState writes it
 void Menu_loadState(void);
 void Menu_undoLoadState(void);
@@ -37,5 +37,4 @@ void Options_updateVisibility(void);
 void OptionSaveChanges_updateDesc(void);
 void OptionAchievements_updateDesc(void);
 SDL_Surface* Menu_captureScreenSurface(Uint32 pixel_format);
-bool Menu_queueScreenshotSave(const char* png_path); // false: nothing captured
 void Menu_waitScreenshotSave(void);

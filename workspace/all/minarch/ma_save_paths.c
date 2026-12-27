@@ -56,6 +56,10 @@ int SavePaths_autoResumeIsGame(const char* marker, const char* game_path, const 
 	return strcmp(marker, game_path + sd_len) == 0;
 }
 
+int SavePaths_markersAfterSave(int saved, int core_has_states, int old_state_exists) {
+	return saved || (!core_has_states && !old_state_exists);
+}
+
 int SavePaths_discIndex(char* const* disc_paths, int total_discs, const char* game_path) {
 	if (!disc_paths || !game_path)
 		return -1;

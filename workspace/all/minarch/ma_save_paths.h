@@ -4,7 +4,7 @@
 // globals so the host tests (tests/test_save_paths.c) can cover them.
 #include <stddef.h>
 
-// strip a 1-4 letter extension (plus dot), matching getDisplayName's rule
+// strip a 2-4 letter extension (plus dot), matching getDisplayName's rule
 void SavePaths_stripExtension(char* name);
 
 // Writes the state file path for `slot` (AUTO_RESUME_SLOT = the auto-resume
@@ -23,6 +23,13 @@ NetplaySavesMode SavePaths_netplayMode(const char* netplay_role, const char* net
 // Whether the auto-resume marker (AUTO_RESUME_PATH: the game path below the
 // SD card root) names game_path.
 int SavePaths_autoResumeIsGame(const char* marker, const char* game_path, const char* sdcard_path);
+
+// Whether a slot's markers (the auto-resume marker, or a slot's picture, disc
+// marker and slot file) may be written after a save into it. Not after a failed
+// one: they would describe the older state still in the slot. A core without
+// states still gets them (its game restarts at boot, the switcher has a
+// picture), unless an older state is in the slot.
+int SavePaths_markersAfterSave(int saved, int core_has_states, int old_state_exists);
 
 // Index of game_path in a multi-disc game's disc list, or -1. After a disc
 // swap the menu's disc index must follow the running disc, or the next save

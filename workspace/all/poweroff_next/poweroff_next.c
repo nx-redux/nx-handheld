@@ -312,6 +312,21 @@ static void shutdown_pulse(void) {
 	motor_drive(0);
 }
 
+static void finalize_reboot(void) {
+	sync();
+
+	if (syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+				LINUX_REBOOT_CMD_RESTART, NULL) != 0) {
+		log_msg("poweroff_next: syscall(SYS_reboot, RESTART) failed: %s\n", strerror(errno));
+	}
+
+	execlp("busybox", "busybox", "reboot", NULL);
+	execlp("reboot", "reboot", NULL);
+
+	reboot(RB_AUTOBOOT);
+	log_msg("poweroff_next: All reboot methods failed: %s\n", strerror(errno));
+}
+
 static void finalize_poweroff(void) {
 	sync();
 
@@ -428,7 +443,9 @@ static int execute_axp2202_poweroff(void) {
 	int ret = axp2202_write_reg(fd, 0x27, 0x01);
 	close(fd);
 
-	struct timespec latch = {.tv_sec = 1, .tv_nsec = 0};
+	// A cut that works ends here. After an accepted write give it longer: the
+	// caller then falls back to the kernel power-off, which can hang.
+	struct timespec latch = {.tv_sec = ret == 0 ? 5 : 1, .tv_nsec = 0};
 	nanosleep(&latch, NULL);
 
 	return ret;
@@ -477,7 +494,7 @@ static void read_settings(void) {
 // this program's own executable would keep the card mounted. Copy it to /tmp
 // (RAM) and run that copy instead. On any failure, carry on in place: the
 // card is then detached rather than unmounted, as it always used to be.
-static void rerun_from_tmp(void) {
+static void rerun_from_tmp(bool reboot_mode) {
 	char exe[PATH_MAX];
 	if (!read_proc_link("/proc/self/exe", exe, sizeof(exe)) || !path_on_sdcard(exe))
 		return;
@@ -502,7 +519,7 @@ static void rerun_from_tmp(void) {
 		// its libraries from the rootfs or they pin the mount instead.
 		unsetenv("LD_LIBRARY_PATH");
 		unsetenv("LD_PRELOAD");
-		execl(copy, "poweroff_next", (char*)NULL);
+		execl(copy, "poweroff_next", reboot_mode ? "--reboot" : (char*)NULL, (char*)NULL);
 	}
 	unlink(copy);
 }
@@ -528,7 +545,9 @@ static void leave_sdcard(void) {
 	}
 }
 
-int main(void) {
+int main(int argc, char* argv[]) {
+	bool reboot_mode = argc > 1 && strcmp(argv[1], "--reboot") == 0;
+
 	// Block SIGTERM, SIGINT and SIGHUP so the kill sweep can't stop this process
 	sigset_t block_set;
 	sigemptyset(&block_set);
@@ -543,7 +562,7 @@ int main(void) {
 	// live symlink), and before anything compares a path against it.
 	resolve_sdcard_path();
 
-	rerun_from_tmp();
+	rerun_from_tmp(reboot_mode);
 
 	// Two instances would SIGKILL each other in the kill sweep and leave the
 	// device on with nothing running. flock, not O_EXCL: the kernel drops the
@@ -571,6 +590,10 @@ int main(void) {
 	log_msg("poweroff_next: [DEBUG] main: Power-off protection = %s\n", protection_enabled ? "enabled" : "disabled");
 
 	stop_processes_and_unmount();
+	if (reboot_mode) {
+		finalize_reboot();
+		return 0;
+	}
 	shutdown_pulse();
 
 #ifdef HAS_AXP2202_POWEROFF
@@ -581,8 +604,9 @@ int main(void) {
 		struct timespec pre_pmic_wait = {.tv_sec = 0, .tv_nsec = 100000000};
 		nanosleep(&pre_pmic_wait, NULL);
 		if (execute_axp2202_poweroff() == 0)
-			return 0;
-		log_msg("poweroff_next: PMIC shutdown sequence failed, using the kernel power-off.\n");
+			log_msg("poweroff_next: the PMIC accepted the power-off but power is still on, using the kernel power-off.\n");
+		else
+			log_msg("poweroff_next: PMIC shutdown sequence failed, using the kernel power-off.\n");
 	}
 #endif
 
