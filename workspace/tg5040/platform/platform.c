@@ -37,6 +37,12 @@ void PLAT_initPlatform(void) {
 	char* device = getenv("DEVICE");
 	is_brick = exactMatch("brick", device);
 	is_brickpro = exactMatch("brickpro", device);
+
+	// SDL's udev enumeration took ~100 ms of every app launch; its fallback
+	// scans /dev/input itself (~30 ms) and watches it with inotify for
+	// hotplugged controllers. Env only: SDL reads no hint for it.
+	// tg5050 keeps SDL's default: the fallback was never tried there.
+	setenv("SDL_JOYSTICK_DISABLE_UDEV", "1", 0);
 }
 
 void PLAT_getCPUSpeed() {
