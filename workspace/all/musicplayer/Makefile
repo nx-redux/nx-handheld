@@ -70,7 +70,9 @@ MY_LDFLAGS += -Wl,--as-needed -Wl,--gc-sections
 MY_LDFLAGS += $(shell pkg-config --libs sdl2 glesv2 2>/dev/null || echo "-lSDL2 -lGLESv2")
 MY_LDFLAGS += -lSDL2_image -lSDL2_ttf
 MY_LDFLAGS += -lmsettings -lsamplerate -lzip -lm -lpthread -ldl -lz
-MY_LDFLAGS += -lasound -lfdk-aac
+# The daemon's only use of ALSA is the weak snd_config_update_free_global in common/snd.c. --as-needed drops a
+# library that only a weak name asks for, and SND_flushALSAConfig would then do nothing.
+MY_LDFLAGS += -Wl,--no-as-needed -lasound -Wl,--as-needed -lfdk-aac
 
 # Platform-specific dependencies
 ifeq ($(PLATFORM), tg5050)

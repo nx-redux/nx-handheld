@@ -182,6 +182,28 @@ static void test_remove_skips_missing_files(void) {
 	CHECK(M3U_containsTrack(M3U, DIR_ "/missing.mp3"));
 }
 
+// The list trims spaces off a line's end, so the index must count such a line
+// too; the lines that stay are written back as they were.
+static void test_remove_trailing_space(void) {
+	const char* list = "#EXTM3U\n" DIR_ "/a.mp3 \n" DIR_ "/b.flac\n" DIR_ "/c.ogg\n";
+	setup();
+	write_file(M3U, list);
+	int count = 0;
+	M3U_loadTracks(M3U, tracks, PLAYLIST_MAX_TRACKS, &count);
+	CHECK(count == 3 && strcmp(tracks[0].path, DIR_ "/a.mp3") == 0);
+
+	CHECK(M3U_removeTrack(M3U, 0) == 0);
+	CHECK(strcmp(read_file(M3U), "#EXTM3U\n" DIR_ "/b.flac\n" DIR_ "/c.ogg\n") == 0);
+
+	write_file(M3U, list);
+	CHECK(M3U_removeTrack(M3U, 1) == 0);
+	CHECK(strcmp(read_file(M3U), "#EXTM3U\n" DIR_ "/a.mp3 \n" DIR_ "/c.ogg\n") == 0);
+
+	write_file(M3U, list);
+	CHECK(M3U_removeTrack(M3U, 2) == 0);
+	CHECK(strcmp(read_file(M3U), "#EXTM3U\n" DIR_ "/a.mp3 \n" DIR_ "/b.flac\n") == 0);
+}
+
 int main(void) {
 	test_load();
 	test_add_and_contains();
@@ -189,6 +211,7 @@ int main(void) {
 	test_add_write_failure();
 	test_remove();
 	test_remove_skips_missing_files();
+	test_remove_trailing_space();
 	system("rm -rf " DIR_);
 	if (failures) {
 		fprintf(stderr, "test_playlist_m3u: %d failure(s)\n", failures);

@@ -52,6 +52,7 @@ void update_artwork(const PlayerSnapshot* snapshot) {
 		return;
 	if (!art) {
 		retire_artwork();
+		artwork_source[0] = '\0'; // nothing is published: the same track coming back must be written again
 		return;
 	}
 

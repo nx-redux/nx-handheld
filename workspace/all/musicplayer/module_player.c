@@ -90,6 +90,10 @@ static void clear_owner_presentation(void) {
 	Lyrics_clear();
 }
 
+void PlayerModule_forgetArtwork(void) {
+	presentation_identity[0] = '\0'; // the next sync sees a new track and reloads
+}
+
 static bool sync_owner_presentation(const MusicSnapshotWire* snapshot) {
 	char identity[sizeof(presentation_identity)];
 	bool changed;

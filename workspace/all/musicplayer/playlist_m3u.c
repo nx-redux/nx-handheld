@@ -268,13 +268,14 @@ int M3U_removeTrack(const char* m3u_path, int index) {
 	// Find the track line at the given index (skip # and empty lines). The
 	// index is one into M3U_loadTracks' list, which leaves out tracks whose
 	// file is missing: skip those here too, or a missing track before it
-	// shifts the count and the wrong track is removed.
+	// shifts the count and the wrong track is removed. Line ends are trimmed
+	// as M3UExt_parseFile does (spaces too), so both find the same files.
 	int track_idx = 0;
 	int remove_line = -1;
 	for (int i = 0; i < line_count; i++) {
 		char* line = lines[i];
 		int len = strlen(line);
-		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' '))
 			len--;
 		if (len == 0 || line[0] == '#')
 			continue;
