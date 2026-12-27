@@ -263,6 +263,13 @@ A paired Bluetooth accessory:
       hides a device whose name matches a paired one, because 8BitDo pads advertise one pad
       under two addresses; fixing it needs such a pad in hand to see how the two addresses
       relate.
+- [ ] Bluetooth headphones or a USB DAC, with a song playing in Music Player: connect them
+      and the sound moves to them; disconnect them and it comes back to the speaker, without
+      restarting the player (the music daemon reloads the audio settings; seen on the Brick
+      only that it starts with the ALSA library loaded).
+- [ ] Bluetooth headphones connected: Settings > Audio > "Bluetooth max sample rate" changes
+      the "Output" row and `/tmp/nx_audio_sink` at once (checked on the Brick only that the
+      value is in the settings file when `audiomon` is signalled).
 
 A Wi-Fi network (check before changing any code; the finding is unverified):
 
@@ -341,3 +348,10 @@ Other:
   save (N64, PlayStation memory card), and on a full card (the old save must stay).
 - [ ] Rewind held across an in-game save, and Load State right after one: no save is written until
   the game saves again or the menu opens.
+- [ ] tg5050: the built-in buttons and sticks work, and a USB controller and a Bluetooth controller
+  are found when connected while the launcher and a game are open (SDL looks for joysticks its
+  default way there; the udev switch is set on tg5040 only).
+- [ ] tg5050: the speaker plays after boot and after a game starts (the speaker guard reads the
+  whole codec power file). For the record, `wc -c` on the codec's `dapm_widget` file.
+- [ ] A full card: the sound output still switches when Bluetooth or USB audio connects and
+  disconnects, and an LED Color or Brightness change stays on the LEDs and in its row.
