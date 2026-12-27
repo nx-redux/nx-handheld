@@ -8,6 +8,7 @@
 #include "module_common.h"
 #include "ui_toast.h"
 #include "../common/sdl.h"
+#include "module_player.h"
 #include "module_radio.h"
 #include "music_client.h"
 #include "radio.h"
@@ -74,11 +75,20 @@ static void toggle_radio_playback(void) {
 	}
 }
 
+// Empties the cover slot, which Now Playing shares. A station starts this way:
+// the cover on show belongs to the last song or station, and a station that
+// sends no titles would keep it.
+static void clear_radio_artwork(void) {
+	UI_clearArtworkBackdrop();
+	album_art_clear();
+	last_artwork_path[0] = '\0';
+	PlayerModule_forgetArtwork();
+}
+
 static bool sync_radio_artwork(const MusicSnapshotWire* snapshot) {
 	if (strcmp(last_artwork_path, snapshot->artwork_path) == 0)
 		return false;
-	UI_clearArtworkBackdrop();
-	album_art_clear();
+	clear_radio_artwork();
 	if (snapshot->artwork_path[0])
 		album_art_load_path(snapshot->artwork_path);
 	snprintf(last_artwork_path, sizeof(last_artwork_path), "%s", snapshot->artwork_path);
@@ -342,6 +352,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 								ModuleCommon_recordInputTime();
 								last_rendered_artist[0] = '\0';
 								last_rendered_title[0] = '\0';
+								clear_radio_artwork();
 								state = RADIO_INTERNAL_PLAYING;
 								dirty = 1;
 							}
@@ -413,6 +424,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 					lv->selected = (lv->selected + 1) % station_count;
 					MusicClient_pause();
 					MusicClient_loadRadio(stations[lv->selected].url);
+					clear_radio_artwork();
 					dirty = 1;
 				}
 			} else if (PAD_justPressed(BTN_DOWN) || PAD_justPressed(BTN_L1)) {
@@ -420,6 +432,7 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 					lv->selected = (lv->selected - 1 + station_count) % station_count;
 					MusicClient_pause();
 					MusicClient_loadRadio(stations[lv->selected].url);
+					clear_radio_artwork();
 					dirty = 1;
 				}
 			} else if (PAD_justPressed(BTN_B)) {

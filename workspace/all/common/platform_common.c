@@ -45,10 +45,6 @@ static void initJoysticks(void) {
 
 void PLAT_initInput(void) {
 	PLAT_initPlatform();
-	// SDL's udev enumeration took ~100 ms of every app launch; its fallback
-	// scans /dev/input itself (~30 ms) and watches it with inotify for
-	// hotplugged controllers. Env only: SDL reads no hint for it.
-	setenv("SDL_JOYSTICK_DISABLE_UDEV", "1", 0);
 	initJoysticks();
 }
 

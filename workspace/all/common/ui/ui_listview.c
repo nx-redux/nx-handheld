@@ -119,12 +119,13 @@ ListViewAction UI_listViewHandleInput(ListView* v) {
 	return a;
 }
 
-// First letter of row i's label, uppercased ('a'-'z' -> 'A'-'Z'); leading
-// spaces skipped. Used only by the initial-jump navigation below.
+// First letter of row i's label (its jump_label when set), uppercased
+// ('a'-'z' -> 'A'-'Z'); leading spaces skipped. Used only by the initial-jump
+// navigation below.
 static char row_initial(void* ctx, int i) {
 	ListViewRow row;
 	get_row_safe((ListView*)ctx, i, false, &row);
-	return InitialJump_labelInitial(row.label);
+	return InitialJump_labelInitial(row.jump_label ? row.jump_label : row.label);
 }
 
 bool UI_listViewJumpInitial(ListView* v, int dir) {

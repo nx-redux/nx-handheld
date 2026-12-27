@@ -23,6 +23,7 @@
 extern bool gl_simple_mode;
 extern ScrollTextState list_scroll;
 extern int list_scroll_font_px;
+extern bool list_scroll_font_bold;
 extern SDL_Texture* list_hold_tex;
 bool bottomRowShown(void);
 bool atRoot(void);

@@ -7,6 +7,7 @@
 #include "defines.h"
 #include "api.h"
 #include "config.h"
+#include "utils.h"
 #include "ui_buttonhintbar.h"
 #include "ui_menubar.h"
 #include "ui_list.h"
@@ -165,7 +166,7 @@ void settings_run_async(SDL_Surface* screen, const char* title,
 
 	bool dirty = true;
 	IndicatorType show_setting = INDICATOR_NONE;
-	while (!*done) {
+	while (!*done && !app_quit) {
 		GFX_startFrame();
 		PAD_poll();
 		if (PAD_justPressed(BTN_B))

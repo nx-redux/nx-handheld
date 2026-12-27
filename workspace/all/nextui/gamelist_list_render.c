@@ -773,6 +773,7 @@ static void renderListRows(SDL_Surface* screen, ListFrame* f) {
 	// itself (ScrollText -> PLAT_GPU_Flip), and by then every row's sprite must be in (no rows missing below it)
 	if (f->marquee.on) {
 		list_scroll_font_px = UIFont_pxFor(f->font);
+		list_scroll_font_bold = false;
 		UI_renderListItemText(screen, &list_scroll, f->marquee.text, f->font, f->marquee.x, f->marquee.y, f->marquee.w,
 							  f->marquee.over);
 		// held still (the pre-scroll delay, or nothing to scroll), the title it blitted into the screen sits under

@@ -54,9 +54,16 @@ static void iptv_channels_get_row(void* ctx, int i, bool selected,
 	(void)ctx;
 	(void)selected;
 	const CuratedTVChannel* channel = &iptv_channel_rows.channels[iptv_channel_rows.sorted_indices[i]];
-	out->label = channel->name;
+	// "[+]" marks a channel already in the user's list; L1/R1 still go by its name
+	static char label[IPTV_MAX_NAME + 8];
+	if (IPTV_userChannelExists(channel->url)) {
+		snprintf(label, sizeof(label), "[+] %s", channel->name);
+		out->label = label;
+		out->jump_label = channel->name;
+	} else {
+		out->label = channel->name;
+	}
 	out->annotation = channel->category;
-	out->badge = IPTV_userChannelExists(channel->url) ? "[+]" : NULL; // already saved
 }
 
 void IPTVCuratedChannels_setRows(const CuratedTVChannel* channels, const int* sorted_indices, int count) {

@@ -27,6 +27,10 @@ void PlayerModule_setResumePlaylistPath(const char* m3u_path);
 // Check if music player module is active (playing/paused)
 bool PlayerModule_isActive(void);
 
+// Forget which cover this page loaded: another page has taken the shared cover
+// slot, so the next Now Playing sync loads the track's own again
+void PlayerModule_forgetArtwork(void);
+
 // Play the next / previous track (asks the daemon, then resyncs the UI)
 void PlayerModule_nextTrack(void);
 void PlayerModule_prevTrack(void);

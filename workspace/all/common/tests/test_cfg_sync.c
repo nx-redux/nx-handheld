@@ -476,12 +476,14 @@ int main(void) {
 	write_settings("raUsername=player\nraPassword=hunter2\nraToken=tok123\n");
 	CFG_init(NULL, NULL);
 	const char* print = printed();
-	CHECK(strstr(print, "\"raUsername\": \"player\""), "CFG_print shows the username");
+	CHECK(strstr(print, "\"haptics\": "), "CFG_print shows the other settings");
+	CHECK(!strstr(print, "raUsername") && !strstr(print, "player"), "CFG_print leaves out raUsername");
 	CHECK(!strstr(print, "raPassword") && !strstr(print, "hunter2"), "CFG_print leaves out raPassword");
 	CHECK(!strstr(print, "raToken") && !strstr(print, "tok123"), "CFG_print leaves out raToken");
+	CHECK(strcmp(CFG_getRAUsername(), "player") == 0, "CFG_getRAUsername still gives the username");
 
 	// CFG_get: plain keys, JSON escaping, and the disableSleep override
-	write_settings("haptics=0\nemulators=1\nnotifyManualSave=0\nraUsername=a\"b\\c\nsuspendTimeout=120\ndisableSleep=1\n");
+	write_settings("haptics=0\nemulators=1\nnotifyManualSave=0\nraUsername=player\nfn1Tool=a\"b\\c\nsuspendTimeout=120\ndisableSleep=1\n");
 	CFG_init(NULL, NULL);
 	char val[256];
 	CFG_get("haptics", val);
@@ -490,8 +492,11 @@ int main(void) {
 	CHECK(strcmp(val, "1") == 0, "CFG_get exposes emulators");
 	CFG_get("notifyManualSave", val);
 	CHECK(strcmp(val, "0") == 0, "CFG_get exposes notifyManualSave");
-	CFG_get("raUsername", val);
+	CFG_get("fn1Tool", val);
 	CHECK(strcmp(val, "\"a\\\"b\\\\c\"") == 0, "CFG_get JSON-escapes string keys");
+	strcpy(val, "x");
+	CFG_get("raUsername", val);
+	CHECK(val[0] == '\0', "CFG_get(raUsername) gives nothing");
 	strcpy(val, "x");
 	CFG_get("raPassword", val);
 	CHECK(val[0] == '\0', "CFG_get(raPassword) gives nothing");

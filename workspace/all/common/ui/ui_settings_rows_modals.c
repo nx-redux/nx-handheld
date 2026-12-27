@@ -6,6 +6,7 @@
 #include "ui_settings_rows_internal.h"
 #include "defines.h"
 #include "api.h"
+#include "utils.h"
 #include "ui_accent.h"
 #include "ui_buttonhintbar.h"
 #include "ui_draw.h"
@@ -141,6 +142,8 @@ int SettingsRows_pick(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, co
 	bool dirty = true;
 	PAD_reset();
 	while (1) {
+		if (app_quit) // a caught SIGTERM: back to the app's loop, which saves on its way out
+			break;
 		GFX_startFrame();
 		PAD_poll();
 		if (PAD_justPressed(BTN_B))
@@ -294,6 +297,8 @@ void SettingsRows_help(SDL_Surface* screen, SRDrawUnder draw_under, void* ctx, c
 	SDL_Rect scrim_rect = {0, 0, 0, 0};
 	PAD_reset();
 	while (1) {
+		if (app_quit) // a caught SIGTERM: back to the app's loop, which saves on its way out
+			break;
 		GFX_startFrame();
 		PAD_poll();
 		if (PAD_justPressed(BTN_A) || PAD_justPressed(BTN_B) || PAD_justPressed(BTN_X) || PAD_justPressed(BTN_MENU))
