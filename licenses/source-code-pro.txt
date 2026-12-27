@@ -1,7 +1,7 @@
 Source Code Pro (fonts: SourceCodePro-Regular.ttf, SourceCodePro-Semibold.ttf)
 Source: https://github.com/adobe-fonts/source-code-pro (license fetched from https://raw.githubusercontent.com/adobe-fonts/source-code-pro/2.038R-ro%2F1.058R-it%2F1.018R-VAR/LICENSE.md)
 Version: 2.038 (name table: "Version 2.038;hotconv 1.0.116;makeotfexe 2.5.65601"; font copyright "© 2010 - 2020 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name 'Source'.")
-Shipped as: SYSTEM/{tg5040,tg5050}/paks/Tools/Files.pak/res/SourceCodePro-Regular.ttf, SourceCodePro-Semibold.ttf (from the NextCommander checkout's res/)
+Shipped as: SYSTEM/{tg5040,tg5050}/paks/Tools/Files.pak/res/SourceCodePro-Regular.ttf, SourceCodePro-Semibold.ttf (committed under workspace/all/files/res/)
 License: OFL-1.1
 
 Copyright 2010-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.

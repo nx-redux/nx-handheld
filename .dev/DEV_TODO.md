@@ -169,42 +169,16 @@ Fallback if this stalls: faad2 (GPL-2.0-or-later, API close to fdk's, no USAC).
 
 ---
 
-## Files tool: replace NextCommander with our own copy of od-contrib/commander (MIT)
+## Files tool: device test of the in-tree file manager
 
-The Files tool is `LoveRetro/NextCommander` (cloned `--depth 1`, unpinned, in `workspace/<plat>/Makefile`, plus
-`workspace/all/other/NextCommander.patch`). Nothing in its lineage has a license — LoveRetro ←
-OnionUI ← gcwnow ← the original DinguxCommander — so strictly it is all-rights-reserved and we
-can't redistribute it. Forking the *original* DinguxCommander doesn't help: it was published
-without a license too.
+The Files tool is now built from `workspace/all/files/`, our own copy of od-contrib/commander
+(MIT) at `a6ef30eb`, instead of the unlicensed LoveRetro/NextCommander. It was built for both
+platforms. Tested on a Brick on 2026-12-26 with injected button presses: browsing, copy, delete,
+rename with the keyboard, text and image viewers, MENU, held D-pad, L1/R1 paging, theme-coloured
+icons and cursor, and the Xbox button layout.
 
-`od-contrib/commander` (OD Commander, Gleb Mazovetskiy) forked DinguxCommander, rewrote most of
-the code, replaced all icons, and added an **MIT** `LICENSE.txt` (commit 6023665431: "The
-original code and icons were published without a license. Since then, most of the code has
-been rewritten and all of the icons have been replaced"). It supports SDL2 and has
-controller-button handling.
-
-**Copy, don't GitHub-fork:** make our own standalone repo (e.g.
-`nx-commander` under the owner's account) — `git clone` od-contrib/commander and push it to a new
-empty repo, so the history comes along but the repo is **outside their fork network**. A
-GitHub "Fork" survives the owner deleting or privatising their repo, but a DMCA notice that
-claims the whole fork network can take every fork down at once; a standalone copy is only hit if
-it is named itself. The MIT grant we received can't be revoked either way. The remaining risk is
-a claim by the original DinguxCommander author over leftover unlicensed code — that hits any copy
-that is named, so the more of it we rewrite, the smaller it gets.
-
-- [ ] Create the standalone repo from od-contrib/commander; keep its MIT `LICENSE.txt` and
-      copyright line, and say in its README it is based on od-contrib/commander (Gleb Mazovetskiy).
-- [ ] Port what NextCommander adds for us (diff NextCommander against its DinguxCommander base +
-      our `NextCommander.patch`: SDL2/TrimUI input, NextUI theming/fonts, screen size) as commits
-      in our repo.
-- [ ] Build from **our** repo at a pinned full commit hash, never from upstream (swap the
-      unpinned `--depth 1` clone in `workspace/<plat>/Makefile`, and the copy in
-      `workspace/<plat>/platform/Makefile.copy`); keep `Files.pak` paths/behaviour unchanged.
-      Optionally attach its source tarball to each GitHub release so shipped code always has its
-      source beside it.
-- [ ] Replace `licenses/nextcommander.txt` with the OD Commander MIT text; update the README
-      credit line (`skeleton/BASE/README.txt`, "Licenses and credits").
-- [ ] Device-test on Brick + Smart Pro S (browse, copy/move, text/image viewer, keyboard).
+- [ ] Brick, by hand: move, the text editor, left stick repeat.
+- [ ] Smart Pro S: the same run (no device available).
 
 ---
 
