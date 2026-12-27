@@ -69,12 +69,25 @@ sleep_max_tries=5
 for i in $(seq 1 $sleep_max_tries); do
 	>&2 echo "Deep sleep attempt $i of $sleep_max_tries"
 
+	sleep_time=$(date +%s)
 	echo mem >/sys/power/state
 	sleep_retval=$?
 
 	>&2 echo "Deep sleep: kernel returned $sleep_retval"
 	if [ $sleep_retval -eq 0 ]; then
 	    break
+	fi
+
+	wake_time=$(date +%s)
+	time_asleep=$(($wake_time-$sleep_time))
+
+	# The kernel can sleep properly and still return non-zero. Sleeping again
+	# would put the device back to sleep right after the user woke it, so a
+	# long enough sleep counts as a success.
+	if [ $time_asleep -gt 5 ]; then
+		>&2 echo "Deep sleep: averting false negative retval - (sleep for $time_asleep secs)"
+		sleep_retval=0
+		break
 	fi
 
 	>&2 echo "Deep sleep failed: retrying in 3 seconds"

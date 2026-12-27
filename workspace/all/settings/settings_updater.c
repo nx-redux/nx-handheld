@@ -720,7 +720,9 @@ static void do_install(SDL_Surface* screen, ReleaseInfo* release) {
 	PWR_enableAutosleep();
 	show_status_page(screen, "Update Complete", "Rebooting...");
 	sleep(2);
-	system("reboot");
+	sync();
+	PWR_powerOff(1);  // through the launch loop, which unmounts the card first
+	system("reboot"); // only reached while power-off is disabled
 }
 
 // ============================================

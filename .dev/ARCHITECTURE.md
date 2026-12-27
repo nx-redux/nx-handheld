@@ -18,6 +18,10 @@ when the app exits.
   (`workspace/all/poweroff_next`, shared source, AXP2202 PMIC poke gated to
   tg5040): SIGTERM→poll `/proc`→SIGKILL, unmount the SD (realpath'd — see
   [DEVICES.md](DEVICES.md)), then cut power.
+- `/tmp/reboot` (`PWR_powerOff(1)`) routes a restart through
+  `poweroff_next --reboot`: the same stop and unmount, then the reboot syscall.
+- `/tmp/nx_suspending` (tg5040) exists while `bin/suspend` runs; `bt_init.sh`
+  then leaves `/tmp/system_suspend` for it to remove.
 - `/tmp/nx_poweroff_blocked` holds the pid of an app inside
   `PWR_beginCritical`/`PWR_endCritical` (an update being unpacked, Device Sync);
   the OSD power tile refuses while that process is alive.

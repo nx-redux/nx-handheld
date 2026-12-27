@@ -22,7 +22,7 @@ if [ -f "/tmp/poweroff" ]; then
 	exit 0
 fi
 if [ -f "/tmp/reboot" ]; then
-	reboot
+	poweroff_next --reboot || reboot
 	exit 0
 fi
 
@@ -369,7 +369,7 @@ while [ -f $EXEC_PATH ]; do
 	fi
 	if [ -f "/tmp/reboot" ]; then
 		musicplayerctl.elf shutdown >/dev/null 2>&1 || true
-		reboot
+		poweroff_next --reboot || reboot
 		exit 0
 	fi
 done

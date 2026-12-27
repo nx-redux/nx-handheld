@@ -17,6 +17,10 @@ typedef struct {
 	char subtitle_paths[MAX_SUBTITLE_FILES][512];
 
 	int screen_width; // Device screen width for resolution cap (0 = no cap)
+
+	// Called before the device sleeps or powers off mid-playback, as the app may
+	// not run again: store FfplayEngine_getLastPosition() for path (NULL = nothing to store)
+	void (*save_position)(const char* path);
 } FfplayConfig;
 
 // Exit code returned when playback was interrupted by an audio device change
@@ -27,6 +31,8 @@ typedef struct {
 // On TG5050, recovers the display pipeline after ffplay exits.
 // Automatically restarts ffplay if the audio output device changes mid-playback
 // (e.g., Bluetooth headphones connected/disconnected).
+// The power button works during playback: a tap sleeps and playback goes on after
+// the wake, a hold powers off.
 // Returns the ffplay exit code (0 = normal exit, non-zero = error)
 int FfplayEngine_play(FfplayConfig* config);
 

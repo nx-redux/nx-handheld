@@ -10,6 +10,12 @@ sleep_retval=
 
 asound_state_dir=/tmp/asound-suspend
 
+# Up while this script runs: a Bluetooth start left over from the last wake
+# (bt_init.sh) must not remove the flag before() raises.
+suspending_marker=/tmp/nx_suspending
+trap 'rm -f "$suspending_marker"' EXIT
+trap 'exit 143' INT TERM HUP
+
 before() {
 	>&2 echo "Preparing for suspend..."
 
@@ -21,9 +27,17 @@ before() {
 	# entry and resume, and the Brick Pro never wakes from deep sleep.
 	# inputd also drops a stale flag by itself once it sees input with the
 	# LCD lit, so a missed cleanup can't leave the buttons dead for good.
+	# The marker goes first, so bt_init.sh never sees our flag without it.
+	touch "$suspending_marker"
 	touch /tmp/system_suspend
 	# inputd re-checks the flag every ~16 ms; let an in-flight read finish
 	sleep 0.2
+	# a bt_init.sh that looked for the marker just before it went up has removed
+	# the flag by now
+	if [ ! -e /tmp/system_suspend ]; then
+		touch /tmp/system_suspend
+		sleep 0.2
+	fi
 
 	>&2 echo "Saving mixer state..."
 	mkdir -p "$asound_state_dir"
@@ -94,7 +108,11 @@ for i in $(seq 1 $sleep_max_tries); do
 done
 
 # Let inputd resume its input threads (see before())
+# The flag goes first: without the marker bt_init.sh would take it for its own
 rm -f /tmp/system_suspend
+rm -f "$suspending_marker"
+# From here bt_init.sh, or a new suspend, may raise its own
+trap - EXIT INT TERM HUP
 
 # Resume services in background to reduce UI latency
 after &

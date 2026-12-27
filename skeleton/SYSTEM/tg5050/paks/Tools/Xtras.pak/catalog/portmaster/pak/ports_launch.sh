@@ -31,6 +31,8 @@ for lib_pair in "libffi.so.7 libffi.so.8" "libncurses.so.5 libncurses.so.6" "lib
         cp "/usr/lib/$new" "$EMU_DIR/lib/$old"
 done
 
+# Original path for sleepmon.elf: the libraries below must not reach the system tools it runs
+NX_ORIG_LDLP="${LD_LIBRARY_PATH:-}"
 export LD_LIBRARY_PATH="$EMU_DIR/lib/compat:$EMU_DIR/lib:/usr/trimui/lib:$LD_LIBRARY_PATH"
 export SSL_CERT_FILE="$EMU_DIR/ssl/certs/ca-certificates.crt"
 export SDL_GAMECONTROLLERCONFIG_FILE="$EMU_DIR/gamecontrollerdb.txt"
@@ -329,7 +331,7 @@ main() {
     run_port_fixes pre
 
     # Start power button sleep/poweroff handler
-    sleepmon.elf &
+    LD_LIBRARY_PATH="$NX_ORIG_LDLP" sleepmon.elf &
 
     echo "Starting port: $ROM_PATH"
     cd "$ROM_DIR"

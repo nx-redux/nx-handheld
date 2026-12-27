@@ -80,6 +80,10 @@ case "\$1" in
     if [ -f "$TMP/simulate_reboot" ]; then
       rm -f "$TMP/simulate_reboot"; touch "$PM/.pugwash-reboot"
     fi
+    for _ in \$(seq 50); do [ -s "$TMP/sleepmon" ] && break; sleep 0.1; done
+    echo "pugwash \$n" >> "$TMP/sleepmon"
+    [ -f "$TMP/simulate_hold" ] && touch "$TMP/poweroff"
+    [ -f "$TMP/simulate_signal" ] && kill -TERM \$PPID
     echo "pugwash run \$n"; exit 0 ;;
 esac
 exit 1
@@ -93,6 +97,14 @@ cat > "$BIN/killall" <<EOF
 [ "\$1" = show2.elf ] && { pkill -9 -f "$BIN/show2.elf"; exit 0; }
 exit 1
 EOF
+# sleepmon.elf: the power button; notes its library path and the TERM that stops it.
+cat > "$BIN/sleepmon.elf" <<EOF
+#!/usr/bin/env bash
+trap 'echo stopped >> "$TMP/sleepmon"; exit 0' TERM
+echo "started libs=\${LD_LIBRARY_PATH:-}" >> "$TMP/sleepmon"
+while :; do sleep 0.1; done
+EOF
+chmod +x "$BIN/sleepmon.elf"
 chmod +x "$BIN/show2.elf" "$BIN/nextval.elf" "$BIN/killall" "$PM/bin/python3"
 
 # ---- runtime fixtures (upstream shapes the patches key on) ---------------
@@ -147,7 +159,7 @@ EOF
   echo 'cache' > "$SD/.userdata/tg5040/romindex_cache.txt"
   rm -rf "$SD/.userdata/shared/xtras"
   rm -f "$TMP/runs" "$TMP/show2.log" "$TMP"/db_seen_by_pugwash.* "$TMP"/env_seen_by_pugwash.*
-  rm -f "$PM/.pugwash-reboot"
+  rm -f "$PM/.pugwash-reboot" "$TMP/sleepmon"
 }
 
 run_launcher() {
@@ -159,7 +171,14 @@ run_launcher() {
   USERDATA_PATH="$SD/.userdata/tg5040" \
   SHARED_USERDATA_PATH="$SD/.userdata/shared" \
   LOGS_PATH="$LOGS" \
-  sh "$L40" "$@"
+  LD_LIBRARY_PATH=/started/with \
+  sh "${LAUNCHER:-$L40}" "$@" || return
+  sleepmon_settle
+}
+# It is told to stop as the launcher exits: let it, or its last line lands in the next run's log.
+sleepmon_settle() {
+  [ -f "$TMP/sleepmon" ] || return 0
+  for _ in $(seq 50); do grep -q stopped "$TMP/sleepmon" && break; sleep 0.1; done
 }
 
 # ---- 1. not installed -----------------------------------------------------
@@ -255,6 +274,32 @@ seed_pkg; touch "$TMP/simulate_first_run_pkg"
 run_launcher >/dev/null 2>&1
 [ "$(cat "$TMP/runs")" = 2 ] && grep -q "\"$ROMS\"" "$T" && pass "package: retry re-patches a fresh trimui.py" || fail "package: retry ran $(cat "$TMP/runs") times"
 
+# ---- 6c. the power button: sleepmon.elf runs while the app does ------------
+sleepmon_log() {
+  tr '\n' ' ' < "$TMP/sleepmon"
+}
+for plat in tg5040 tg5050; do
+  LAUNCHER="$TMP/launch.$plat.sh"
+  sed "s#/tmp/poweroff#$TMP/poweroff#g" "$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/launch.sh" > "$LAUNCHER"
+  seed_runtime; touch "$TMP/simulate_reboot"
+  run_launcher >/dev/null 2>&1
+  got="$(sleepmon_log)"
+  [ "$got" = "started libs=/started/with pugwash 1 pugwash 2 stopped " ] \
+    && pass "power $plat: one sleepmon across pugwash restarts, on the launcher's own libraries, stopped after" || fail "power $plat: sleepmon log '$got'"
+  # A hold leaves /tmp/poweroff, then poweroff_next signals the launcher:
+  # either way nothing after pugwash may touch the card.
+  for how in hold signal; do
+    seed_runtime; touch "$TMP/simulate_$how"
+    rc=0; run_launcher >/dev/null 2>&1 || rc=$?
+    sleepmon_settle
+    got="$(sleepmon_log)"
+    [ "$got" = "started libs=/started/with pugwash 1 stopped " ] && [ -e "$SD/.userdata/tg5040/emulist_cache.txt" ] && [ ! -e "$ROMS/.media" ] \
+      && pass "power $plat: $how leaves the card alone (exit $rc)" || fail "power $plat: $how: post-run steps ran, or sleepmon log '$got'"
+    rm -f "$TMP/simulate_$how" "$TMP/poweroff"
+  done
+done
+unset LAUNCHER
+
 # ---- 7. --patch-only (ports_launch.sh after an install / self-update) -----
 # PortMaster's install and self-update put back the stock control.txt; the Ports launcher runs the tool's patch-only
 # mode before a port when control.txt isn't the patched one.
@@ -275,6 +320,7 @@ grep -q 'portmaster_install disabled' "$PM/pylibs/harbourmaster/platform.py" \
 printf '%s' "$out" | grep -q 'not found' && fail "patch-only: called an undefined function: $(printf '%s' "$out" | grep 'not found')" \
   || pass "patch-only: every patch step defined before use"
 [ ! -f "$TMP/runs" ] && pass "patch-only: pugwash not run" || fail "patch-only: pugwash ran"
+[ ! -f "$TMP/sleepmon" ] && pass "patch-only: no sleepmon" || fail "patch-only: sleepmon started"
 [ ! -f "$TMP/show2.log" ] && pass "patch-only: no splash" || fail "patch-only: splash shown"
 [ ! -f "$LOGS/portmaster.txt" ] && printf '%s' "$out" | grep -q 'NxRedux patches applied' \
   && pass "patch-only: output to the caller, not portmaster.txt" || fail "patch-only: log redirected"

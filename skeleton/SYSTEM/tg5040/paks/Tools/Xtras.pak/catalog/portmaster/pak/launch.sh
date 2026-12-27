@@ -579,6 +579,15 @@ else
     PUGWASH_LAYOUT=xbox
 fi
 
+# pugwash ignores the power button: sleepmon handles it.
+# A tap sleeps, a hold powers off. The signal trap has to exit, or the script
+# would carry on after its program while the card is being unmounted.
+# Started before the exports below: PortMaster's libraries must not reach it.
+sleepmon.elf &
+SLEEPMON_PID=$!
+trap 'kill "$SLEEPMON_PID" 2>/dev/null' EXIT
+trap 'exit 143' INT TERM HUP QUIT
+
 export LD_LIBRARY_PATH="$SYSTEM_PATH/lib:$PM_DIR/lib:/usr/trimui/lib:/usr/lib:$LD_LIBRARY_PATH"
 export PATH="$SYSTEM_PATH/bin:$PM_DIR/bin:$SHARED_SYSTEM_PATH/bin:/usr/trimui/bin:$PATH"
 export PYSDL2_DLL_PATH="/usr/trimui/lib:/usr/lib"
@@ -604,6 +613,8 @@ while true; do
     # -9: show2 never drains SDL events, so SIGTERM is swallowed (see MinUI.pak/launch.sh)
     killall -9 show2.elf >/dev/null 2>&1
     "$PY" pugwash 2>&1 | tee "$LOGS_PATH/portmaster_pugwash.txt"
+    # sleepmon is powering off: no card writes from here on
+    [ -f /tmp/poweroff ] && exit 0
     if [ -f .pugwash-reboot ]; then
         rm -f .pugwash-reboot
         continue

@@ -315,3 +315,13 @@ Other:
   on the result screen (the confirm dialog was checked on the Brick).
 - [ ] tg5050: the OSD Wi-Fi and Bluetooth tiles still switch the radio and keep `minuisettings.txt`
   whole (the Smart Pro S has its own Bluetooth tile script; run on the Brick only).
+- [ ] tg5050: sleep and wake through `bin/suspend` (the "slept longer than 5 s" guard), a reboot from
+  Settings (boot logo) through `poweroff_next --reboot`, a DS game's and a port's play time across
+  sleep, and the power button in a video, Splore and the PortMaster app. None of it has run on a
+  Smart Pro S.
+- [ ] Brick Pro: sleep again while Bluetooth is still restarting from the last wake (the
+  `/tmp/nx_suspending` marker); the sticks must work after the wake.
+- [ ] Brick: change the boot logo in Settings and install an update from Settings; both must end in a
+  clean restart (the reboot path itself was run, not these two screens).
+- [ ] Video: sleep during playback with Bluetooth audio (sound comes back), and leave a video longer
+  than the screen timeout on battery (the screen stays on).

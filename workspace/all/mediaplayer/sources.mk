@@ -2,7 +2,7 @@
 # workspace/desktop/Makefile (macOS desktop build). Paths are relative to
 # workspace/all/mediaplayer; needs PLATFORM, TARGET, MBEDTLS_SRC and ui.mk's UI_*
 # variables.
-SOURCE = $(TARGET).c ffplay_engine.c video_browser.c ../common/dir_list.c positions.c ../common/pos_store.c \
+SOURCE = $(TARGET).c ffplay_engine.c power_key.c power_reader.c video_browser.c ../common/dir_list.c positions.c ../common/pos_store.c \
          iptv.c iptv_curated.c iptv_curated_sort.c \
          m3u.c ../common/m3u_ext.c \
          module_common.c module_menu.c module_player.c module_iptv.c \

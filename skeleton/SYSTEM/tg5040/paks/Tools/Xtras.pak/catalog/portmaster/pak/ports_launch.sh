@@ -30,6 +30,8 @@ fi
 NX_SDL_LINK="/tmp/nx_ports_lib"
 [ -e "$NX_SDL_LINK/libSDL2.so" ] ||
     { mkdir -p "$NX_SDL_LINK" && ln -sf /usr/trimui/lib/libSDL2-2.0.so.0 "$NX_SDL_LINK/libSDL2.so"; }
+# Original path for sleepmon.elf: the libraries below must not reach the system tools it runs
+NX_ORIG_LDLP="${LD_LIBRARY_PATH:-}"
 # portslib: libraries newer than this firmware's that only ports get: SQLite
 # 3.46 (firmware 3.12; Dusklight needs 3.24+, tg5050's own 3.38 is enough).
 # A port's own bundled copy, prepended by its script, still wins.
@@ -360,7 +362,7 @@ main() {
     run_port_fixes pre
 
     # Start power button sleep/poweroff handler
-    sleepmon.elf &
+    LD_LIBRARY_PATH="$NX_ORIG_LDLP" sleepmon.elf &
 
     echo "Starting port: $ROM_PATH"
     cd "$ROM_DIR"

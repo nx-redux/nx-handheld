@@ -697,6 +697,8 @@ static void PWR_enterSleep(void) {
 	PLAT_enableBacklight(0);
 	SetRawVolume(MUTE_VOLUME_RAW);
 	system("killall -STOP keymon.elf");
+	// keymon stopped in the middle of a buzz leaves the motor on
+	PLAT_setRumble(0);
 	system("killall -STOP audiomon.elf");
 
 	PWR_updateFrequency(-1, false);
@@ -806,6 +808,9 @@ void PWR_disableAutosleep(void) {
 	pwr.can_autosleep = 0;
 }
 void PWR_enableAutosleep(void) {
+	// the time spent with it off is not idle time: a video leaves no input behind
+	if (!pwr.can_autosleep)
+		last_input_at = SDL_GetTicks();
 	pwr.can_autosleep = 1;
 }
 int PWR_preventAutosleep(void) {
