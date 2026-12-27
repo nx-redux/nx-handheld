@@ -139,4 +139,4 @@ Licenses and credits
 
 NX Redux is free software under the GNU GPL v3. It bundles emulator cores, tools and libraries from other projects, each under its own license. Their license texts are in "/.system/licenses/", and each emulator's license is also next to its core in its pak folder.
 
-The interface font is MiSans by Xiaomi (font1.ttf, font1-arabic.ttf), used under the MiSans Font Intellectual Property License Agreement. The boot screen, the DraStic menus and N64 on-screen messages use Rounded M+ 1c (SIL Open Font License 1.1). Button prompts are from Kenney's Input Prompts pack (CC0). The Files tool is NextCommander (https://github.com/LoveRetro/NextCommander), a DinguxCommander fork.
+The interface font is MiSans by Xiaomi (font1.ttf, font1-arabic.ttf), used under the MiSans Font Intellectual Property License Agreement. The boot screen, the DraStic menus and N64 on-screen messages use Rounded M+ 1c (SIL Open Font License 1.1). Button prompts are from Kenney's Input Prompts pack (CC0). The Files tool is based on OD Commander by Gleb Mazovetskiy (https://github.com/od-contrib/commander), used under the MIT license.

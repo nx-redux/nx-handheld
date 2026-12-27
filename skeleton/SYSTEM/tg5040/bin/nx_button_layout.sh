@@ -5,7 +5,7 @@
 # lives in $SYSTEM_PATH/bin — on PATH for every pak). Anything unexpected
 # (nextval missing, empty output) means nintendo, the physical layout.
 # Consumers: DraStic's SDL hook (NDS.pak), PortMaster's gamecontrollerdb
-# selection and pugwash pad map, Gen1recomp, the Files pak (NextCommander key
+# selection and pugwash pad map, Gen1recomp, the Files pak (file manager key
 # overrides).
 # The `|| _nxbl=` keeps a failed command substitution (nextval missing or
 # crashing) from aborting a consumer sourced under `set -e`/`pipefail`.

@@ -1,0 +1,59 @@
+OD Commander (file manager behind the Files tool; our own copy, maintained in this repo)
+Source: workspace/all/files/, copied from https://github.com/od-contrib/commander (OD Commander by Gleb Mazovetskiy, a rewrite of DinguxCommander)
+Version: a6ef30eb3bd6ef80a031744aae0f5b9cd974c182 (2025-10-25) plus NX Redux changes made in place (joystick input, MENU key, dark colours, fonts, screen sizing); not tracked against upstream since
+Shipped as: SYSTEM/{tg5040,tg5050}/paks/Tools/Files.pak/files.elf and Files.pak/res/*.png (built from workspace/all/files, copied by workspace/<platform>/platform/Makefile.copy)
+License: MIT (program and icons). Upstream added LICENSE.txt in commit 6023665431029ea63a7c83fdf215a9d14c2f6c1c (2021-06-29): "I've made multiple failed attempts to contact the author of the original code about the intended license. The original code and icons were published without a license. Since then, most of the code has been rewritten and all of the icons have been replaced". The statically built SDL2_gfx rotozoom code (workspace/all/files/third_party/SDL2_gfx-1.0.4) is Zlib, reproduced below. Fonts in Files.pak/res/ are covered by source-code-pro.txt. Until 2026-12 the Files tool was built from LoveRetro/NextCommander, a fork of this same code from before the license commit that declared no license. Its icons and its own source files are no longer shipped; a few small behaviours it had (joystick input, window sized to the display, text colours) were written again here on top of the MIT code.
+
+==== LICENSE.txt ====
+Copyright (c) 2021 Gleb Mazovetskiy
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==== third_party/SDL2_gfx-1.0.4/SDL2_rotozoom.c (license header) ====
+/*  
+
+SDL2_rotozoom.c: rotozoomer, zoomer and shrinker for 32bit or 8bit surfaces
+
+Copyright (C) 2012-2014  Andreas Schiffler
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+claim that you wrote the original software. If you use this software
+in a product, an acknowledgment in the product documentation would be
+appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be
+misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source
+distribution.
+
+Andreas Schiffler -- aschiffler at ferzkopp dot net
+
+*/
