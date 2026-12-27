@@ -30,7 +30,8 @@ namespace File_utils
 
     const unsigned long int getFileSize(const std::string &p_file);
 
-    void formatSize(std::string &p_size);
+    // 532 -> "532 B", 1536 -> "1.5 KB", 734003200 -> "700 MB"
+    std::string formatSize(unsigned long long p_size);
 
     const std::string getFileName(const std::string &p_path);
 

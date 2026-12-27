@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -522,13 +523,24 @@ void File_utils::diskUsed(const std::vector<std::string> &p_files)
     l_dialog.execute();
 }
 
-void File_utils::formatSize(std::string &p_size)
+std::string File_utils::formatSize(unsigned long long p_size)
 {
-    // Format 123456789 to 123,456,789
-    int l_i = p_size.size() - 3;
-    while (l_i > 0)
-    {
-        p_size.insert(l_i, ",");
-        l_i -= 3;
+    static const char *const kUnits[] = {"B", "KB", "MB", "GB", "TB"};
+    const int kLastUnit = sizeof(kUnits) / sizeof(kUnits[0]) - 1;
+    char l_buf[32];
+    if (p_size < 1024) {
+        snprintf(l_buf, sizeof(l_buf), "%llu B", p_size);
+        return l_buf;
     }
+    double l_value = static_cast<double>(p_size);
+    int l_unit = 0;
+    // 1023.5 and up would print as "1024": show it in the next unit instead.
+    while (l_value >= 1023.5 && l_unit < kLastUnit) {
+        l_value /= 1024.0;
+        ++l_unit;
+    }
+    // One decimal for small values (1.5 KB), none from 100 up (700 MB).
+    snprintf(l_buf, sizeof(l_buf), l_value < 99.95 ? "%.1f %s" : "%.0f %s",
+        l_value, kUnits[l_unit]);
+    return l_buf;
 }

@@ -25,8 +25,9 @@ class CPanel
     void render(const bool p_active) const;
 
     // Move cursor
-    const bool moveCursorUp(unsigned char p_step);
-    const bool moveCursorDown(unsigned char p_step);
+    // p_loop: from the first line go to the last one, and the other way.
+    const bool moveCursorUp(unsigned char p_step, const bool p_loop = false);
+    const bool moveCursorDown(unsigned char p_step, const bool p_loop = false);
     void moveCursorToVisibleLineIndex(int index);
 
     // Returns the viewport line index at the given coordinates or -1.

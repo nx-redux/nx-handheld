@@ -107,8 +107,11 @@ bool CCommander::keyPress(
         if (openSystemMenu()) m_panelSource->refresh();
         return true;
     }
-    if (key == c.key_up || button == c.gamepad_up) return actionUp();
-    if (key == c.key_down || button == c.gamepad_down) return actionDown();
+    // A press wraps around the list; a held repeat stops at its end.
+    if (key == c.key_up || button == c.gamepad_up)
+        return m_panelSource->moveCursorUp(1, /*p_loop=*/true);
+    if (key == c.key_down || button == c.gamepad_down)
+        return m_panelSource->moveCursorDown(1, /*p_loop=*/true);
     if (key == c.key_pageup || button == c.gamepad_pageup)
         return actionPageUp();
     if (key == c.key_pagedown || button == c.gamepad_pagedown)

@@ -232,12 +232,8 @@ void CPanel::render(const bool p_active) const
     // Footer
     std::string l_footer("-");
     if (!m_fileLister.isDirectory(m_highlightedLine))
-    {
-        std::ostringstream l_s;
-        l_s << m_fileLister[m_highlightedLine].m_size;
-        l_footer = l_s.str();
-        File_utils::formatSize(l_footer);
-    }
+        l_footer = File_utils::formatSize(
+            m_fileLister[m_highlightedLine].m_size);
     SDL_utils::applyPpuScaledText(m_x + static_cast<int>(2 * screen.ppu_x),
         footer_y() + footer_padding_top(), screen.surface, m_fonts,
         "Size:", Theme::get().hint, { COLOR_TITLE_BG });
@@ -248,8 +244,15 @@ void CPanel::render(const bool p_active) const
         SDL_utils::T_TEXT_ALIGN_RIGHT);
 }
 
-const bool CPanel::moveCursorUp(unsigned char p_step)
+const bool CPanel::moveCursorUp(unsigned char p_step, const bool p_loop)
 {
+    const unsigned int l_nb = m_fileLister.getNbTotal();
+    if (p_loop && m_highlightedLine == 0 && l_nb > 1)
+    {
+        m_highlightedLine = l_nb - 1;
+        adjustCamera();
+        return true;
+    }
     if (m_highlightedLine)
     {
         // Move cursor
@@ -265,9 +268,15 @@ const bool CPanel::moveCursorUp(unsigned char p_step)
     return false;
 }
 
-const bool CPanel::moveCursorDown(unsigned char p_step)
+const bool CPanel::moveCursorDown(unsigned char p_step, const bool p_loop)
 {
     const unsigned int l_nb = m_fileLister.getNbTotal();
+    if (p_loop && l_nb > 1 && m_highlightedLine == l_nb - 1)
+    {
+        m_highlightedLine = 0;
+        adjustCamera();
+        return true;
+    }
     if (m_highlightedLine < l_nb - 1)
     {
         // Move cursor
