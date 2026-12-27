@@ -733,10 +733,10 @@ void CFG_setButtonLayout(int layout) {
 
 // ---- Query, Serialization, Sync, Print --------------------------------------
 
-// The RetroAchievements password and token: never handed out by key or printed (nextval's output gets pasted into
-// bug reports).
+// The RetroAchievements user name, password and token: never handed out by key or printed (nextval's output gets
+// pasted into bug reports).
 static bool cfg_key_is_secret(const char* key) {
-	return strcmp(key, "raPassword") == 0 || strcmp(key, "raToken") == 0;
+	return strcmp(key, "raUsername") == 0 || strcmp(key, "raPassword") == 0 || strcmp(key, "raToken") == 0;
 }
 
 void CFG_get(const char* key, char* value) {
