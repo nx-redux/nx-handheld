@@ -1,6 +1,8 @@
 // audiomon.c
 // Monitors Bluetooth device connections and USB-C DAC connections, updating .asoundrc for audio sinks
 
+#define _GNU_SOURCE // strcasestr
+
 #include <dbus/dbus.h>
 #include <libudev.h>
 #include <alsa/asoundlib.h>
@@ -13,6 +15,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/select.h>
+#include <sys/wait.h>
 #include <syslog.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -110,7 +113,7 @@ static int spk_mute_fd = -1;
 // 1 = codec output stage powered On, 0 = Off, -1 = read error (treated by the
 // state machine as "no change").
 static int spk_read_pm_on(void) {
-	char buf[2048];
+	char buf[4097]; // a sysfs file is at most one page: this holds all of it
 	if (sysfs_pread_cached(&spk_pm_fd, SPK_PM_PATH, buf, sizeof(buf)) <= 0)
 		return -1;
 	char* p = strstr(buf, "PM State:");
@@ -479,9 +482,24 @@ static void apply_game_volume_if_changed(void) {
 	game_volume_retry_at = now + game_volume_backoff_s;
 }
 
+// Writes over the existing file, which needs no free space. Not truncated first,
+// so a failed write leaves the old text.
+static bool overwrite_audio_file(const char* content, size_t len) {
+	int fd = open(AUDIO_FILE, O_WRONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	bool ok = write(fd, content, len) == (ssize_t)len && ftruncate(fd, (off_t)len) == 0;
+	(void)fsync(fd); // the apps already read the new text, whatever this returns
+	close(fd);
+	return ok;
+}
+
+// Running apps watch this file, so the atomic write comes first; writing in place
+// is for a full card, where the temp file does not fit.
 static bool write_audio_file_atomic(const char* content) {
+	size_t len = strlen(content);
 	mkdir(USERDATA_PATH, 0755);
-	if (!file_write_atomic(AUDIO_FILE, content, strlen(content))) {
+	if (!file_write_atomic(AUDIO_FILE, content, len) && !overwrite_audio_file(content, len)) {
 		audiomon_log("Failed to commit audio config file");
 		return false;
 	}
@@ -498,13 +516,19 @@ static void write_default_audio_file(void) {
 		"pcm.nx_music { type plug; slave.pcm \"PlaybackDmix\"; }\n"
 		"pcm.!default { type asym; playback.pcm \"nx_game\"; capture.pcm \"Capture\"; }\n"
 		"ctl.!default { type hw; card audiocodec; }\n";
-	if (!write_audio_file_atomic(content))
+	if (!write_audio_file_atomic(content)) {
+		// Without the file the firmware's own default plays on the speaker; the
+		// old one may name a sink that is gone.
+		if (remove(AUDIO_FILE) != 0 && errno != ENOENT)
+			audiomon_log("Failed to remove the old audio config file");
 		return;
+	}
 	active_rate = 48000;
 	(void)apply_game_volume("audiocodec", true);
 }
 
-static void write_audio_file(const char* device_identifier, enum DeviceType type) {
+// False when the file could not be written: it still names the old route.
+static bool write_audio_file(const char* device_identifier, enum DeviceType type) {
 	char content[1024];
 	if (type == DEVICE_BLUETOOTH) {
 		snprintf(content, sizeof(content),
@@ -515,7 +539,7 @@ static void write_audio_file(const char* device_identifier, enum DeviceType type
 				 "ctl.!default { type bluealsa; }\n",
 				 device_identifier, device_identifier);
 		if (!write_audio_file_atomic(content))
-			return;
+			return false;
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Updated .asoundrc with Bluetooth device: %s", device_identifier);
 		audiomon_log(log_buf);
@@ -537,12 +561,13 @@ static void write_audio_file(const char* device_identifier, enum DeviceType type
 				 "ctl.!default { type hw; card %s; }\n",
 				 device_identifier, active_rate, device_identifier, device_identifier);
 		if (!write_audio_file_atomic(content))
-			return;
+			return false;
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Updated .asoundrc with USB audio device: %s", device_identifier);
 		audiomon_log(log_buf);
 		(void)apply_game_volume(device_identifier, true);
 	}
+	return true;
 }
 
 static void route_to_speaker(void) {
@@ -552,8 +577,13 @@ static void route_to_speaker(void) {
 	SetAudioSink(AUDIO_SINK_DEFAULT);
 }
 
-static void route_to_bluetooth(void) {
-	write_audio_file(current_bt_mac, DEVICE_BLUETOOTH);
+// False when the audio config could not be written: nothing has switched, so the
+// published sink and the volume keys stay on the output still in use.
+static bool route_to_bluetooth(void) {
+	if (!write_audio_file(current_bt_mac, DEVICE_BLUETOOTH)) {
+		audiomon_log("Not routed to Bluetooth");
+		return false;
+	}
 	current_route = ROUTED_BLUETOOTH;
 	publish_sink_state();
 	SetAudioSink(AUDIO_SINK_BLUETOOTH);
@@ -581,15 +611,22 @@ static void route_to_bluetooth(void) {
 
 	// Apply user's saved volume immediately
 	SetVolume(GetVolume());
+	return true;
 }
 
-static void route_to_usb(void) {
+// False as for route_to_bluetooth().
+static bool route_to_usb(void) {
 	// The shared hardware rate must be chosen before the dmix slave is written
 	int rates[8];
 	int rate_count = probe_usb_rates(current_usb_card, rates, 8);
+	int old_rate = active_rate;
 	active_rate = rate_count > 0 ? rates[0] : 48000;
 
-	write_audio_file(current_usb_card, DEVICE_USB_AUDIO);
+	if (!write_audio_file(current_usb_card, DEVICE_USB_AUDIO)) {
+		active_rate = old_rate;
+		audiomon_log("Not routed to USB audio");
+		return false;
+	}
 	current_route = ROUTED_USB;
 	publish_sink_state();
 	SetAudioSink(AUDIO_SINK_USBDAC);
@@ -605,6 +642,7 @@ static void route_to_usb(void) {
 
 	// Apply user's saved volume to the new DAC immediately
 	SetVolume(GetVolume());
+	return true;
 }
 
 // Call after forgetting the sink that went away.
@@ -613,12 +651,13 @@ static void reroute_after_disconnect(enum AudiomonRoute gone) {
 															  current_usb_card[0] != '\0');
 	if (next == current_route)
 		return;
-	if (next == ROUTED_USB)
-		route_to_usb();
-	else if (next == ROUTED_BLUETOOTH)
-		route_to_bluetooth();
-	else
-		route_to_speaker();
+	// The routed sink is gone, so staying on it is no option: the speaker when
+	// the other sink can't be routed
+	if (next == ROUTED_USB && route_to_usb())
+		return;
+	if (next == ROUTED_BLUETOOTH && route_to_bluetooth())
+		return;
+	route_to_speaker();
 }
 
 // Extract MAC address from D-Bus object path (see audiomon_parse.h)
@@ -726,8 +765,13 @@ static void handle_bt_connected(DBusConnection* conn, const char* path) {
 		char log_buf[256];
 		snprintf(log_buf, sizeof(log_buf), "Audio device connected: %s", mac);
 		audiomon_log(log_buf);
+		char old_mac[sizeof(current_bt_mac)];
+		snprintf(old_mac, sizeof(old_mac), "%s", current_bt_mac);
 		snprintf(current_bt_mac, sizeof(current_bt_mac), "%s", mac);
-		route_to_bluetooth();
+		// Still playing on another headset: keep that one's address, or its
+		// disconnect would go unnoticed
+		if (!route_to_bluetooth() && current_route == ROUTED_BLUETOOTH)
+			snprintf(current_bt_mac, sizeof(current_bt_mac), "%s", old_mac);
 	}
 }
 
@@ -842,7 +886,10 @@ static void handle_usb_audio_connected(struct udev_device* dev) {
 	snprintf(log_buf, sizeof(log_buf), "USB audio device connected: card %s", card);
 	audiomon_log(log_buf);
 	snprintf(current_usb_card, sizeof(current_usb_card), "%s", card);
-	route_to_usb();
+	// Usually a replug, whose old card is gone and may have had another number:
+	// don't stay routed to it
+	if (!route_to_usb() && current_route == ROUTED_USB)
+		route_to_speaker();
 }
 
 static void handle_usb_audio_disconnected(void) {
