@@ -30,9 +30,13 @@
 # excluded on purpose - link play (Pokemon trading) needs DISTINCT saves.
 #
 # The wizard's transfer only accepts filenames matching [A-Za-z0-9._-], but a
-# libretro .srm is named after the ROM (spaces, brackets), so the real file is
-# staged under a fixed safe name to be served, and the client renames the fetch
-# back to what minarch expects.
+# save is named after the game (spaces, brackets), so the real file is staged
+# under a fixed safe name to be served (nxsave.srm or nxsave.sav, by its
+# extension; the phone app uses them too), and the client renames the fetch to
+# what its own minarch reads. That name depends on the device's Save format
+# setting, which the two players need not share, and on the folder's .m3u for a
+# multi-disc game (see NP_LOCAL_SAVE). With "Use extracted file name" minarch
+# names the save after the file inside the archive, which is not covered here.
 #
 # Core check: every pak tells the wizard its core and folder (--caps
 # core=<EMU_EXE>,tag=<EMU_TAG>). The wizards trade it in their handshake and
@@ -50,6 +54,11 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 	rm -f "$NETPLAY_LAUNCH_FLAG"
 	NETPLAY_GAME_NAME=$(basename "$ROM")
 	NETPLAY_GAME_NAME="${NETPLAY_GAME_NAME%.*}"
+
+	# minarch names a multi-disc folder game's files after the folder's .m3u
+	NP_GAME="${ROM##*/}"
+	NP_ROM_DIR="${ROM%/*}"
+	[ -f "$NP_ROM_DIR/${NP_ROM_DIR##*/}.m3u" ] && NP_GAME="${NP_ROM_DIR##*/}.m3u"
 
 	# Lockstep cores sync saves; the two link-cable cores never do.
 	case "${EMU_EXE:-}" in
@@ -88,10 +97,6 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 		MD | SEGACD | 32X | GPGX)
 			NP_DEV="${DEVICE:+-$DEVICE}"
 			NP_PAK_DIR=$(dirname "$0")
-			# a multi-disc folder game's config is named after the folder's .m3u
-			NP_GAME="${ROM##*/}"
-			NP_ROM_DIR="${ROM%/*}"
-			[ -f "$NP_ROM_DIR/${NP_ROM_DIR##*/}.m3u" ] && NP_GAME="${NP_ROM_DIR##*/}.m3u"
 			NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/$NP_GAME$NP_DEV.cfg"
 			[ -f "$NP_USER_CFG" ] || NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/minarch$NP_DEV.cfg"
 			NP_PAD_TYPE=""
@@ -124,6 +129,24 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 		fi
 	fi
 
+	# The save file this device's minarch uses (SRAM_getPath in ma_saves.c):
+	# saveFormat 1 and 3 (the default) are .srm, 2 is .sav, both without the ROM's
+	# extension (2 to 4 characters, SavePaths_stripExtension); 0 (MinUI) is .sav
+	# after the full file name.
+	NP_SAVE_STEM="$NP_GAME"
+	case "$NP_GAME" in
+		*.*)
+			NP_EXT="${NP_GAME##*.}"
+			if [ ${#NP_EXT} -ge 2 ] && [ ${#NP_EXT} -le 4 ]; then NP_SAVE_STEM="${NP_GAME%.*}"; fi ;;
+	esac
+	NP_SAVE_FORMAT=$(sed -n 's/^saveFormat=\([0-9][0-9]*\).*$/\1/p' "${SHARED_USERDATA_PATH:-}/minuisettings.txt" 2>/dev/null | tail -n 1)
+	case "${NP_SAVE_FORMAT:-3}" in
+		1 | 3) NP_LOCAL_SAVE="$NP_SAVE_STEM.srm" ;;
+		2)     NP_LOCAL_SAVE="$NP_SAVE_STEM.sav" ;;
+		*)     NP_LOCAL_SAVE="$NP_GAME.sav" ;;
+	esac
+	NP_SAVE_EXT="${NP_LOCAL_SAVE##*.}"
+
 	# Stage the local save under a safe name so it can be served if we host, and
 	# give the client a clean dir to fetch into. Both dirs live in /tmp (thrown
 	# away next reboot); rebuilt each session so a stale copy never leaks in.
@@ -134,12 +157,11 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 		NP_REAL_SAVES="$SAVES_PATH/$EMU_TAG"
 		rm -rf "$NETPLAY_SAVE_STAGE_DIR" "$NETPLAY_SAVE_DATA_DIR"
 		mkdir -p "$NETPLAY_SAVE_STAGE_DIR" "$NETPLAY_SAVE_DATA_DIR"
-		for ext in srm sav; do
-			if [ -f "$NP_REAL_SAVES/$NETPLAY_GAME_NAME.$ext" ]; then
-				cp -f "$NP_REAL_SAVES/$NETPLAY_GAME_NAME.$ext" \
-					"$NETPLAY_SAVE_STAGE_DIR/nxsave.$ext"
-			fi
-		done
+		# only the one minarch plays on: a leftover from another Save format
+		# would reach the client as a second save
+		if [ -f "$NP_REAL_SAVES/$NP_LOCAL_SAVE" ]; then
+			cp -f "$NP_REAL_SAVES/$NP_LOCAL_SAVE" "$NETPLAY_SAVE_STAGE_DIR/nxsave.$NP_SAVE_EXT"
+		fi
 		NP_WIZ_SYNC_ARGS="--serve-dir $NETPLAY_SAVE_STAGE_DIR --fetch-to $NETPLAY_SAVE_DATA_DIR --fetch-files nxsave.srm,nxsave.sav"
 	fi
 
@@ -154,14 +176,16 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 	export NETPLAY_ROLE NETPLAY_PEER_IP NETPLAY_MODE NETPLAY_CAPS NETPLAY_PEER_CAPS
 
 	# Client: the wizard fetched the host's save under the fixed staged name.
-	# Rename it to what minarch derives (<rom>.<ext>) and point minarch's save
-	# path at the isolated dir, so the player's own Saves/<tag> is never read or
-	# written. The host plays on its real save (it "brings the save").
+	# Rename it to the one our minarch reads and point minarch's save path at the
+	# isolated dir, so the player's own Saves/<tag> is never read or written. The
+	# host plays on its real save (it "brings the save"). minarch tells a
+	# compressed save from a raw one by its content, so either extension will do;
+	# a host that sent both gets the one in our format.
 	if [ "$NETPLAY_SYNC_SAVES" = "1" ] && [ "$NETPLAY_ROLE" = "client" ]; then
-		for ext in srm sav; do
+		for ext in "$NP_SAVE_EXT" srm sav; do
 			if [ -f "$NETPLAY_SAVE_DATA_DIR/nxsave.$ext" ]; then
-				mv -f "$NETPLAY_SAVE_DATA_DIR/nxsave.$ext" \
-					"$NETPLAY_SAVE_DATA_DIR/$NETPLAY_GAME_NAME.$ext"
+				mv -f "$NETPLAY_SAVE_DATA_DIR/nxsave.$ext" "$NETPLAY_SAVE_DATA_DIR/$NP_LOCAL_SAVE"
+				break
 			fi
 		done
 		export NETPLAY_SAVES_DIR="$NETPLAY_SAVE_DATA_DIR"

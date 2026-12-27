@@ -156,20 +156,22 @@ void Input_runDeferred(void) {
 		Menu_saveState();
 		break;
 	case SHORTCUT_GAMESWITCHER:
-	case DEFERRED_MENU_SELECT:
+	case DEFERRED_MENU_SELECT: {
 		Netplay_quitAll();
 		newScreenshot = 1;
 		quit = 1;
 		if (i == DEFERRED_MENU_SELECT)
 			Present_stop(); // the save state reads the frame back
-		Menu_saveState();
+		int marked = Menu_saveState();
 		if (prefixMatch(SDCARD_PATH, game.path)) {
 			putFile(GAME_SWITCHER_PERSIST_PATH, game.path + strlen(SDCARD_PATH));
-			putFile(HELD_FRAME_PATH, (char*)Menu_slotPreviewPath());
+			if (marked) // else the slot's picture is an older one: fade out instead
+				putFile(HELD_FRAME_PATH, (char*)Menu_slotPreviewPath());
 		}
 		if (i == DEFERRED_MENU_SELECT)
 			GFX_clear(screen);
 		break;
+	}
 	}
 }
 

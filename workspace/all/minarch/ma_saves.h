@@ -16,7 +16,7 @@ int State_hasUndo(void);
 int State_undoLoad(void);
 void State_invalidateUndo(void);
 void State_freeUndo(void);
-void State_autosave(void);
+int State_autosave(void); // to the auto-resume slot; 1 when the state was written
 void State_resume(void);
 // The screenshot of the state this launch resumes (nextui's resume slot),
 // converted for the screen; NULL for a fresh start, netplay, or no picture.

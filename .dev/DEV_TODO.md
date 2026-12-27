@@ -307,3 +307,7 @@ Other:
   zone after the move to the shared `generic_{keymon,msettings,platform}.c`.
 - [ ] tg5050: calibrating a stick that sends nothing ends in "Calibration failed".
 - [ ] Unsubscribing from a podcast and subscribing again brings back its episodes and artwork.
+- [ ] Two handhelds, netplay with a lockstep core: the host of a multi-disc game (save named after the
+  folder's `.m3u`), and a host or joiner with Save format = MinUI, both start from the host's save.
+- [ ] tg5050: a failed auto-save on a full card boots to the game list, and an unreadable save is copied
+  to `.userdata/tg5050/save-backup/` (run on the Brick only).

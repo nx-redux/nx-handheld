@@ -92,7 +92,7 @@ SDL_Surface* Menu_captureScreenSurface(Uint32 pixel_format) {
 }
 // GL-captures the current frame, without notifications, and hands it to the background PNG-save
 // worker at `png_path`; waits for any previous save to finish first.
-bool Menu_queueScreenshotSave(const char* png_path) {
+static bool Menu_queueScreenshotSave(const char* png_path) {
 	Present_stop();
 	int cw, ch;
 	unsigned char* pixels = GFX_GL_screenCaptureClean(&cw, &ch);
