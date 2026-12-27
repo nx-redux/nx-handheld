@@ -89,8 +89,9 @@ bool Archive_writePathList(const char* tool_bin, const char* archive_path, const
 // Flat extract (`7zzs e` / `unzip -j`) into `destdir`. `entry_or_glob` may be
 // NULL (extract all). When `literal_entry` is true, 7zzs passes `-spd` and
 // requires exit 0; when false, archive wildcards are enabled and 7zzs exit 0/1
-// or unzip exit 0/1/11 are accepted.
+// or unzip exit 0/1/11 are accepted. A file already in `destdir` is replaced,
+// or left as it is when `keep_existing` is true (not a failure).
 bool Archive_extractFlat(const char* tool_bin, const char* archive_path, const char* destdir,
-						 const char* entry_or_glob, bool literal_entry);
+						 const char* entry_or_glob, bool literal_entry, bool keep_existing);
 
 #endif // ARCHIVE_UTIL_H

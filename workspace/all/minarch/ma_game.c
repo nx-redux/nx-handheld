@@ -355,7 +355,7 @@ int extract_7z(const char* tmp_dirname, char** extensions) {
 		return 0;
 	}
 
-	int ok = Archive_extractFlat(sevenzip_bin, game.path, staging, NULL, true) ? 1 : 0;
+	int ok = Archive_extractFlat(sevenzip_bin, game.path, staging, NULL, true, false) ? 1 : 0;
 	if (!ok)
 		LOG_error("can't extract 7z archive `%s'\n", game.path);
 

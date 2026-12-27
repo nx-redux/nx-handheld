@@ -1,5 +1,6 @@
 #include "cheatdb_data.h"
 #include "archive_util.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,12 +125,12 @@ void Cheatdb_writeDbVersion(const CheatdbPaths* p, const char* lastmod) {
 	}
 }
 
-// Extract a folder's *.cht FLAT into destdir via 7zzs (or unzip fallback).
+// Extract a folder's *.cht FLAT into destdir via 7zzs (or unzip fallback), keeping files already there.
 int Cheatdb_extractFolder(const CheatdbPaths* p, const char* folder, const char* destdir) {
 	mkdir(destdir, 0755);
 	char glob[512];
 	snprintf(glob, sizeof(glob), "%s/*.cht", folder);
-	return Archive_extractFlat(p->unzip, p->zip, destdir, glob, false) ? 0 : -1;
+	return Archive_extractFlat(p->unzip, p->zip, destdir, glob, false, true) ? 0 : -1;
 }
 
 bool Cheatdb_listArchive(const CheatdbPaths* p) {
@@ -137,7 +138,7 @@ bool Cheatdb_listArchive(const CheatdbPaths* p) {
 	return Archive_writePathList(p->unzip, p->zip, p->list);
 }
 
-// Append the folder's *.cht basenames from the ARCHIVE INDEX to the manifest.
+// Append the folder's *.cht basenames from the ARCHIVE INDEX to the manifest, without those on the card.
 int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char* destdir) {
 	FILE* in = fopen(p->list, "r");
 	if (!in)
@@ -148,20 +149,37 @@ int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char
 		return -1;
 	}
 	size_t folder_len = strlen(folder);
+	bool ok = true;
 	char line[1024];
-	while (fgets(line, sizeof(line), in)) {
+	while (ok && fgets(line, sizeof(line), in)) {
 		line[strcspn(line, "\r\n")] = '\0';
 		if (strncmp(line, folder, folder_len) != 0 || line[folder_len] != '/')
 			continue;
 		const char* name = line + folder_len + 1;
 		size_t len = strlen(name);
 		// Directly in the folder only, as Cheatdb_extractFolder extracts
-		if (!strchr(name, '/') && len >= 4 && strcmp(name + len - 4, ".cht") == 0)
-			fprintf(man, "%s/%s\n", destdir, name);
+		if (strchr(name, '/') || len < 4 || strcmp(name + len - 4, ".cht") != 0)
+			continue;
+		char path[2048];
+		int n = snprintf(path, sizeof(path), "%s/%s", destdir, name);
+		struct stat st;
+		if (n < 0 || (size_t)n >= sizeof(path))
+			ok = false;
+		else if (lstat(path, &st) == 0) // the card ignores case, so this match does too
+			continue;
+		else if (errno == ENOENT || errno == ENOTDIR)
+			ok = fprintf(man, "%s\n", path) > 0;
+		else // can't tell whether it is there: listing it could remove the user's file later
+			ok = false;
 	}
-	fclose(man);
+	if (ferror(in))
+		ok = false;
 	fclose(in);
-	return 0;
+	if (fflush(man) != 0 || fsync(fileno(man)) != 0)
+		ok = false;
+	if (fclose(man) != 0)
+		ok = false;
+	return ok ? 0 : -1;
 }
 
 // A damaged manifest must never remove anything but a cheat file.

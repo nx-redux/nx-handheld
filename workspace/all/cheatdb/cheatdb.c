@@ -111,9 +111,9 @@ static bool do_download(const char* remote_date) {
 		char status[128];
 		snprintf(status, sizeof(status), "Installing %s (%d/%d)", CHEATDB_MAP[i].tag, i + 1, CHEATDB_MAP_COUNT);
 		show_step(status, (i + 1) * 100 / CHEATDB_MAP_COUNT);
-		int extracted = Cheatdb_extractFolder(&P, CHEATDB_MAP[i].folder, dest);
-		Cheatdb_appendManifest(&P, CHEATDB_MAP[i].folder, dest);
-		if (extracted != 0) { // no version is written, so the update check offers it again
+		// The manifest first: it lists only what the card doesn't hold yet, so hand-made cheats stay out.
+		if (Cheatdb_appendManifest(&P, CHEATDB_MAP[i].folder, dest) != 0 ||
+			Cheatdb_extractFolder(&P, CHEATDB_MAP[i].folder, dest) != 0) { // no version is written, so the update check offers it again
 			remove_tmpdir();
 			UI_showMessage(screen, "Install failed (is the card full?)", 3000);
 			return false;
