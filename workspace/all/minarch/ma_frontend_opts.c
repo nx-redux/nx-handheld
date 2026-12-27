@@ -308,7 +308,10 @@ static int OptionBind_pollLoop(MenuItem* item, ButtonMapping* button) {
 	}
 	unlink(OSD_SUPPRESS_PATH);
 	PAD_poll();
+	bool menu_held = PAD_isPressed(BTN_MENU);
 	PAD_reset();
+	if (menu_held) // a held button sends no new press: without this the next bind would miss MENU
+		pad.is_pressed |= BTN_MENU;
 	return MENU_CALLBACK_NEXT_ITEM;
 }
 
