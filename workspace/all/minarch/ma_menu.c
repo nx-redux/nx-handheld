@@ -129,12 +129,7 @@ void Menu_beforeSleep() {
 			quit = 1;
 		}
 	} else {
-		int resume = State_autosave();
-		if (!resume) {
-			char state_path[MAX_PATH]; // truncated, it cannot be checked: assume a state is there
-			int old_state = State_getSlotPath(AUTO_RESUME_SLOT, state_path) != 0 || exists(state_path);
-			resume = SavePaths_markersAfterSave(0, core.serialize_size() != 0, old_state);
-		}
+		int resume = Menu_saveAutoState();
 		// a netplay client's autosave holds the host's data in /tmp: nothing
 		// NextUI should resume into
 		if (resume && prefixMatch(SDCARD_PATH, game.path) && Menu_netplaySavesMode() != NETPLAY_SAVES_COPY)
@@ -163,8 +158,7 @@ void Menu_dropAutoResumeForSession(void) {
 		LOG_error("Netplay: auto-resume state path too long for %s, state kept\n", game.name);
 	else if (unlink(path) == 0)
 		strcat(removed, " state");
-	snprintf(path, sizeof(path), "%s/%s.%d.bmp", menu.minui_dir, game.name, AUTO_RESUME_SLOT);
-	if (unlink(path) == 0)
+	if (unlink(Menu_autoSlotPreviewPath()) == 0)
 		strcat(removed, " preview");
 	snprintf(path, sizeof(path), "%s/%s.%d.txt", menu.minui_dir, game.name, AUTO_RESUME_SLOT);
 	if (unlink(path) == 0)
@@ -301,11 +295,27 @@ static bool Menu_leaveNetplay(void) {
 	return UI_modalLoop(&opts) != 0;
 }
 
-void Menu_notice(const char* title, const char* subtitle, int hold_ms) {
+// The game's screen, ready for a dialog outside the menu.
+static void Menu_takeScreen(void) {
 	Present_stop();
 	if (screen->w != DEVICE_WIDTH || screen->h != DEVICE_HEIGHT)
 		screen = GFX_resize(DEVICE_WIDTH, DEVICE_HEIGHT, DEVICE_PITCH);
 	GFX_clearShaders();
+}
+
+bool Menu_askOlderSave(void) {
+	Menu_takeScreen();
+	// presses made while the game loaded are not an answer
+	PAD_poll();
+	PAD_reset();
+	// A keeps the game's save: a reflex confirm must not replace it
+	return !UI_confirmModalHints(screen, "Older save in the resume point",
+								 "This resume point holds an older save than the game's own. Start from the game's save, or resume anyway and replace it.",
+								 (char*[]){"B", "RESUME ANYWAY", "A", "GAME'S SAVE", NULL}, NULL, true, true);
+}
+
+void Menu_notice(const char* title, const char* subtitle, int hold_ms) {
+	Menu_takeScreen();
 	// the leave dialog's look, as a notice: no button row
 	UI_renderConfirmDialogHints(screen, title, subtitle, (char*[]){NULL});
 	GFX_flip(screen);

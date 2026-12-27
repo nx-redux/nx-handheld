@@ -60,6 +60,10 @@ int SavePaths_markersAfterSave(int saved, int core_has_states, int old_state_exi
 	return saved || (!core_has_states && !old_state_exists);
 }
 
+int SavePaths_resumeReplacesSave(int file_read, size_t file_size, uint64_t file_hash, size_t now_size, uint64_t now_hash) {
+	return file_read && file_size == now_size && file_hash != now_hash;
+}
+
 int SavePaths_discIndex(char* const* disc_paths, int total_discs, const char* game_path) {
 	if (!disc_paths || !game_path)
 		return -1;

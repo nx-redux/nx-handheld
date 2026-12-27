@@ -10,6 +10,7 @@
 #include <SDL2/SDL_image.h>
 #include <errno.h>
 #include <string.h>
+#include "ma_core.h"
 #include "ma_rewind.h"
 #include "ma_emutime.h"
 #include "streams/rzip_stream.h"
@@ -528,32 +529,49 @@ static void State_dropRefused(void) {
 	refused_state = NULL;
 }
 
-void State_resume(void) {
+int State_resume(void) {
 	if (!exists(RESUME_SLOT_PATH))
-		return;
+		return 0;
 
 	int slot = getInt(RESUME_SLOT_PATH);
 	unlink(RESUME_SLOT_PATH);
 	if (slot < 0 || slot > AUTO_RESUME_SLOT)
-		return; // corrupt slot file
+		return 0; // corrupt slot file
 
 	keep_refused_state = 1;
 	int resumed = State_readSlot(slot);
 	keep_refused_state = 0;
 	if (resumed || RA_isHardcoreModeActive()) {
 		State_dropRefused();
-		return;
+		return resumed;
 	}
 	char filename[MAX_PATH];
 	State_getSlotPath(slot, filename);
 	if (!exists(filename)) {
 		State_dropRefused();
-		return;
+		return 0;
 	}
 	pending_resume_slot = slot;
 	pending_resume_wait = RESUME_RETRY_EVERY;
 	pending_resume_tries = 0;
 	LOG_info("Resume state not accepted yet, retrying once the core runs\n");
+	return 0;
+}
+
+bool State_resumeReplacesSave(void) {
+	if (!prefixMatch(SDCARD_PATH "/", core.saves_dir))
+		return false; // a netplay client's copy of the host's save
+	size_t sram_size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+	void* sram = sram_size ? core.get_memory_data(RETRO_MEMORY_SAVE_RAM) : NULL;
+	if (!sram)
+		return false;
+	return SavePaths_resumeReplacesSave(sram_saved_valid, sram_saved_size, sram_saved_hash, sram_size, fnv1a_64(sram, sram_size));
+}
+
+void State_startFromSave(void) {
+	Core_reset(); // first: a reset keeps the save memory, which still holds the state's save
+	SRAM_read();
+	RTC_read();
 }
 
 int State_isResumePending(void) {

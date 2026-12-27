@@ -150,23 +150,21 @@ void Input_runDeferred(void) {
 			Core_reset();
 		break;
 	case SHORTCUT_SAVE_QUIT:
-		Netplay_quitAll();
-		newScreenshot = 1;
 		quit = 1;
-		Menu_saveState();
+		Menu_autosaveShortcut(); // before the link closes: a session is never saved
+		Netplay_quitAll();
 		break;
 	case SHORTCUT_GAMESWITCHER:
 	case DEFERRED_MENU_SELECT: {
-		Netplay_quitAll();
-		newScreenshot = 1;
 		quit = 1;
 		if (i == DEFERRED_MENU_SELECT)
-			Present_stop(); // the save state reads the frame back
-		int marked = Menu_saveState();
+			Present_stop();					// the save state reads the frame back
+		int held = Menu_autosaveShortcut(); // before the link closes: a session is never saved
+		Netplay_quitAll();
 		if (prefixMatch(SDCARD_PATH, game.path)) {
 			putFile(GAME_SWITCHER_PERSIST_PATH, game.path + strlen(SDCARD_PATH));
-			if (marked) // else the slot's picture is an older one: fade out instead
-				putFile(HELD_FRAME_PATH, (char*)Menu_slotPreviewPath());
+			if (held) // else the slot's picture is an older one: fade out instead
+				putFile(HELD_FRAME_PATH, (char*)Menu_autoSlotPreviewPath());
 		}
 		if (i == DEFERRED_MENU_SELECT)
 			GFX_clear(screen);
