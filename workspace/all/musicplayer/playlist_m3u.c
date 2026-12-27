@@ -115,6 +115,42 @@ int M3U_rename(const char* m3u_path, const char* new_name) {
 	return rename(m3u_path, new_path);
 }
 
+// Start a rewrite of the playlist (file_atomic_open) with its current content,
+// the last line ended, ready for new lines. A missing playlist counts as empty.
+// Close with file_atomic_finish. NULL on failure, with the playlist untouched.
+static FILE* append_begin(const char* m3u_path, char* tmp_path, size_t tmp_size) {
+	FILE* in = fopen(m3u_path, "rb");
+	if (!in && errno != ENOENT)
+		return NULL;
+	FILE* out = file_atomic_open(m3u_path, tmp_path, tmp_size);
+	if (!out) {
+		if (in)
+			fclose(in);
+		return NULL;
+	}
+
+	bool ok = true;
+	if (in) {
+		char buf[4096];
+		size_t n;
+		char last = '\n';
+		while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0) {
+			ok = fwrite(buf, 1, n, out) == n;
+			last = buf[n - 1];
+		}
+		if (ferror(in))
+			ok = false;
+		fclose(in);
+		if (ok && last != '\n')
+			ok = fputc('\n', out) != EOF;
+	}
+	if (!ok) {
+		(void)file_atomic_finish(out, tmp_path, m3u_path, false);
+		return NULL;
+	}
+	return out;
+}
+
 int M3U_addTrack(const char* m3u_path, const char* track_path, const char* display_name) {
 	if (!m3u_path || !track_path)
 		return -1;
@@ -123,14 +159,14 @@ int M3U_addTrack(const char* m3u_path, const char* track_path, const char* displ
 	if (M3U_containsTrack(m3u_path, track_path))
 		return -1;
 
-	FILE* f = fopen(m3u_path, "a");
+	char tmp_path[PATH_MAX + 8];
+	FILE* f = append_begin(m3u_path, tmp_path, sizeof(tmp_path));
 	if (!f)
 		return -1;
 
 	const char* name = display_name ? display_name : track_path;
-	fprintf(f, "#EXTINF:0,%s\n%s\n", name, track_path);
-	fclose(f);
-	return 0;
+	bool ok = fprintf(f, "#EXTINF:0,%s\n%s\n", name, track_path) > 0;
+	return file_atomic_finish(f, tmp_path, m3u_path, ok) ? 0 : -1;
 }
 
 int M3U_addTracks(const char* m3u_path, const PlaylistTrack* tracks, int count) {
@@ -144,14 +180,11 @@ int M3U_addTracks(const char* m3u_path, const PlaylistTrack* tracks, int count) 
 	int existing_count = 0;
 	M3U_loadTracks(m3u_path, existing, PLAYLIST_MAX_TRACKS, &existing_count);
 
-	FILE* f = fopen(m3u_path, "a");
-	if (!f) {
-		free(existing);
-		return -1;
-	}
-
+	char tmp_path[PATH_MAX + 8];
+	FILE* f = NULL; // opened at the first new track: only duplicates means no write
+	bool ok = true;
 	int added = 0;
-	for (int i = 0; i < count; i++) {
+	for (int i = 0; ok && i < count; i++) {
 		const char* path = tracks[i].path;
 		if (!path[0])
 			continue;
@@ -166,8 +199,12 @@ int M3U_addTracks(const char* m3u_path, const PlaylistTrack* tracks, int count) 
 		if (dup)
 			continue;
 
+		if (!f && !(f = append_begin(m3u_path, tmp_path, sizeof(tmp_path)))) {
+			ok = false;
+			break;
+		}
 		const char* name = tracks[i].name[0] ? tracks[i].name : path;
-		fprintf(f, "#EXTINF:0,%s\n%s\n", name, path);
+		ok = fprintf(f, "#EXTINF:0,%s\n%s\n", name, path) > 0;
 		added++;
 
 		// Record so later tracks in this batch dedup against it too.
@@ -176,9 +213,10 @@ int M3U_addTracks(const char* m3u_path, const PlaylistTrack* tracks, int count) 
 			existing_count++;
 		}
 	}
-	fclose(f);
 	free(existing);
-	return added;
+	if (f)
+		ok = file_atomic_finish(f, tmp_path, m3u_path, ok);
+	return ok ? added : -1;
 }
 
 int M3U_removeTrack(const char* m3u_path, int index) {

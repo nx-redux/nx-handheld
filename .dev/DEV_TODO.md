@@ -311,3 +311,7 @@ Other:
   folder's `.m3u`), and a host or joiner with Save format = MinUI, both start from the host's save.
 - [ ] tg5050: a failed auto-save on a full card boots to the game list, and an unreadable save is copied
   to `.userdata/tg5050/save-backup/` (run on the Brick only).
+- [ ] Xtras > Gen1Recomp: a real uninstall shows "Saves and ROMs are kept. Mods you added are removed."
+  on the result screen (the confirm dialog was checked on the Brick).
+- [ ] tg5050: the OSD Wi-Fi and Bluetooth tiles still switch the radio and keep `minuisettings.txt`
+  whole (the Smart Pro S has its own Bluetooth tile script; run on the Brick only).

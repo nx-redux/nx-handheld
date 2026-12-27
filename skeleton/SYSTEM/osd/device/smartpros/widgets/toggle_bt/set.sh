@@ -15,8 +15,18 @@ bt_daemon_alive() {
 
 update_config() {
     # Update bluetooth= line in minuisettings.txt for reboot persistence
-    if [ -f "$SETTINGS_FILE" ]; then
-        sed -i "s/^bluetooth=.*/bluetooth=$1/" "$SETTINGS_FILE"
+    # Staged, checked and flushed before the rename. sed -i on a full card
+    # leaves an empty file, and so can an unflushed rename on a power cut: every
+    # setting lost either way. Not the C writer's .tmp name.
+    [ -f "$SETTINGS_FILE" ] || return
+    staged="$SETTINGS_FILE.osd"
+    if sed "s/^bluetooth=.*/bluetooth=$1/" "$SETTINGS_FILE" > "$staged" &&
+        [ "$(grep -c '' "$staged")" = "$(grep -c '' "$SETTINGS_FILE")" ]; then
+        sync
+        mv "$staged" "$SETTINGS_FILE"
+        sync > /dev/null 2>&1 &
+    else
+        rm -f "$staged"
     fi
 }
 

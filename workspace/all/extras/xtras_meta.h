@@ -24,6 +24,9 @@ typedef struct {
 						// Tools/, so "Find it in Tools." would mislead)
 	char platforms[64]; // meta.txt "platforms=" verbatim ("" = compatible everywhere)
 	bool compatible;	// computed in catalog_load via xtras_platform_compatible
+	// optional: what an uninstall keeps and removes, for entries where
+	// "Saves and ROMs are kept" is not the whole story
+	char uninstall_msg[128];
 } AddonEntry;
 
 // meta.txt: flat key=value, unknown keys ignored. Fills e (callers zero it first); true when the

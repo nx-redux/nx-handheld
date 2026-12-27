@@ -199,7 +199,7 @@ static void set_simple_mode(int v) {
 				break;
 			error = "PINs did not match. Try again.";
 		}
-		putFile((char*)SIMPLE_MODE_PATH, pin);
+		writeFileAtomic(SIMPLE_MODE_PATH, pin, strlen(pin)); // an empty file would open Settings without a PIN
 	} else {
 		unlink(SIMPLE_MODE_PATH);
 	}

@@ -380,8 +380,13 @@ static void ra_off_unlocks_append(RA_OffPathFn path_fn, const char* user, uint32
 	if (!ra_off_unlocks_contain_locked(path_fn, user, aid, hash)) {
 		char path[RA_OFFLINE_MAX_PATH];
 		path_fn(path, sizeof(path));
-		FILE* f = fopen(path, "a");
+		FILE* f = fopen(path, "a+");
 		if (f) {
+			// a line cut short by a power loss must not swallow this one
+			bool cut = fseek(f, -1, SEEK_END) == 0 && fgetc(f) != '\n';
+			fseek(f, 0, SEEK_END); // C wants a seek between a read and a write
+			if (cut)
+				fputc('\n', f);
 			fprintf(f, "{\"u\":\"%s\",\"a\":%u,\"m\":\"%s\",\"t\":%lld}\n",
 					user, aid, hash, (long long)when);
 			fflush(f);

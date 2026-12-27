@@ -790,6 +790,32 @@ static void test_long_journal_line(void) {
 	printf("ok test_long_journal_line\n");
 }
 
+// A journal line cut short by a power loss must not swallow the next unlock.
+static void test_append_after_cut_line(void) {
+	reset_root();
+	assert(RA_Offline_journalAward("r=awardachievement&u=bob&t=tok&a=777&h=0&m=aaaa1111&v=x"));
+	const char* cut = "{\"u\":\"bob\",\"a\":555,\"m\":\"aaaa";
+	FILE* f = fopen(ROOT "/pending/unlocks.jsonl", "a");
+	assert(f);
+	fputs(cut, f);
+	fclose(f);
+	assert(RA_Offline_journalAward("r=awardachievement&u=bob&t=tok&a=888&h=0&m=aaaa1111&v=x"));
+	assert(RA_Offline_journalAward("r=awardachievement&u=bob&t=tok&a=999&h=0&m=aaaa1111&v=x"));
+
+	RA_PendingUnlock e[4];
+	assert(RA_Offline_readJournal(e, 4) == 3);
+	assert(e[0].achievement_id == 777 && e[1].achievement_id == 888 && e[2].achievement_id == 999);
+	char* body = NULL;
+	size_t len = 0;
+	assert(RA_Offline_readCacheFile("pending/unlocks.jsonl", &body, &len));
+	assert(body[0] == '{' && !strstr(body, "\n\n")); // no blank line where none was needed
+	char want[64];
+	snprintf(want, sizeof(want), "\n%s\n{", cut);
+	assert(strstr(body, want));
+	free(body);
+	printf("ok test_append_after_cut_line\n");
+}
+
 int main(void) {
 	test_get_param();
 	test_cache_classification();
@@ -807,6 +833,7 @@ int main(void) {
 	test_online_session_merge();
 	test_merge_no_unlocks_array();
 	test_long_journal_line();
+	test_append_after_cut_line();
 	printf("ALL TESTS PASSED\n");
 	return 0;
 }

@@ -70,7 +70,8 @@ void AddToPlaylist_openFolder(const char* dir_path, const char* display_name) {
 }
 
 // Add every audio file under track_path (a directory) to the playlist.
-// Returns the number of tracks actually added (duplicates skipped).
+// Returns the number of tracks actually added (duplicates skipped), -1 when the
+// playlist could not be written.
 static int add_folder_tracks(const char* m3u_path) {
 	PlaylistContext ctx = {0};
 	int n = Playlist_buildFromDirectory(&ctx, track_path, "");
@@ -88,13 +89,16 @@ static void add_to(const char* m3u_path, const char* name) {
 		if (added > 0)
 			snprintf(toast_msg, sizeof(toast_msg), "Added %d track%s to %s",
 					 added, added == 1 ? "" : "s", name);
+		else if (added < 0)
+			snprintf(toast_msg, sizeof(toast_msg), "Could not add to %s", name);
 		else
 			snprintf(toast_msg, sizeof(toast_msg), "Already in %s", name);
 	} else if (M3U_containsTrack(m3u_path, track_path)) {
 		snprintf(toast_msg, sizeof(toast_msg), "Already in %s", name);
-	} else {
-		M3U_addTrack(m3u_path, track_path, track_display_name);
+	} else if (M3U_addTrack(m3u_path, track_path, track_display_name) == 0) {
 		snprintf(toast_msg, sizeof(toast_msg), "Added to %s", name);
+	} else {
+		snprintf(toast_msg, sizeof(toast_msg), "Could not add to %s", name);
 	}
 	toast_time = SDL_GetTicks();
 }

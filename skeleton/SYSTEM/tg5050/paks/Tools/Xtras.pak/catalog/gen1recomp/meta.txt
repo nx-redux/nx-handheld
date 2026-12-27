@@ -7,3 +7,4 @@ desc=Native LOVE2D recreation of Pokemon Red, Blue, Yellow, Gold, Silver and Cry
 size_mb=60
 repo=bryanthaboi/gen1recomp
 asset=*rg34xxsp-stockos64-mod.zip
+uninstall_msg=Saves and ROMs are kept. Mods you added are removed.
