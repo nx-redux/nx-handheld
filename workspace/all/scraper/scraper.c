@@ -174,12 +174,15 @@ static void renderSystemList(void) {
 // SCREEN_ROMS
 // ============================================
 
-// A row's status is a walk through the queue; the list asks only for the rows it draws.
+static int roms_reach = 0; // one screen of rows
+
+// A row's status is a walk through the queue. The list also asks for rows it only passes over (a wrap, a letter
+// jump), so only those within a screen of the selection, which any drawn row is, get theirs.
 static void roms_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
 	(void)ctx;
 	(void)selected;
 	out->label = roms[i].label;
-	out->annotation = romStatusLabel(&roms[i]);
+	out->annotation = abs(i - roms_view.selected) <= roms_reach ? romStatusLabel(&roms[i]) : NULL;
 }
 
 static void renderROMList(void) {
@@ -200,6 +203,7 @@ static void renderROMList(void) {
 	v->list_id = (const void*)sys;
 	v->empty_title = "No ROMs found";
 	v->hint_pairs = rom_count > 0 ? hints_full : hints_empty;
+	roms_reach = UI_calcListLayout(screen).items_per_page;
 	UI_listViewRender(v, screen);
 	GFX_flip(screen);
 }
