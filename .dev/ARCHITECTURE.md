@@ -35,9 +35,11 @@ when the app exits.
 
 Games: emu paks run `minarch.elf <core> <rom>`. Resume-slot files
 (`.userdata/shared/.minui/<EMU>/<rom>.txt`) are written only by minarch's
-save/load-state paths — MENU+SELECT quit-to-switcher saves, and in-menu Quit
-with A auto-saves to the hidden auto-resume slot (X on Quit skips that save;
-`Menu_autosaveQuit` in `ma_menu_states.c`). `/tmp/resume_slot.txt` carries the slot to load into the next launch
+save/load-state paths — in-menu Quit with A (X on Quit skips that save),
+MENU+SELECT, the game switcher shortcut and Save & Quit all auto-save to the
+hidden auto-resume slot, never a manual one (`Menu_writeAutoSlot` in
+`ma_menu_states.c`). The save is tried before the link is closed, so a netplay
+or link session is never saved. `/tmp/resume_slot.txt` carries the slot to load into the next launch
 (minarch consumes it in `ma_saves.c`).
 
 ## Rendering model: dirty-flag

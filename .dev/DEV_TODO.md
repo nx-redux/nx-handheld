@@ -325,3 +325,13 @@ Other:
   clean restart (the reboot path itself was run, not these two screens).
 - [ ] Video: sleep during playback with Bluetooth audio (sound comes back), and leave a video longer
   than the screen timeout on battery (the screen stays on).
+- [ ] Two handhelds: leave a link or lockstep game with MENU+SELECT, the Game Switcher shortcut and
+  Save & Quit; no state is saved, and the game's slot markers and switcher picture stay as they were.
+- [ ] tg5050: the "Older save in the resume point" question (text fits at 1280x720, both answers),
+  and MENU+SELECT, the Game Switcher shortcut and Save & Quit saving to the auto slot without
+  touching a manual slot (run on the Brick only).
+- [ ] A multi-disc game: MENU+SELECT on disc 2 writes the auto slot's disc marker, and a resume opens
+  disc 2.
+- [ ] A core without save states: MENU+SELECT still gives the game switcher a picture.
+- [ ] The "Older save" question after a sleep that was followed by a hard power cut, and its "game's
+  save" answer on a game other than the three run (Pokemon Red, Donkey Kong Country, Zelda).

@@ -23,8 +23,12 @@ NetplaySavesMode Menu_netplaySavesMode(void);
 void Menu_dropAutoResumeForSession(void);
 int Menu_options(MenuList* list);
 void Menu_screenshot(void);
-int Menu_saveState(void);				// 1 when the slot's markers were written
-const char* Menu_slotPreviewPath(void); // the current slot's screenshot, as Menu_saveState writes it
+void Menu_saveState(void); // to the menu's current slot
+// The shortcuts that leave the game: saves to the auto-resume slot as Quit in
+// the menu does. Call before the link is closed: a session is never saved.
+// 1 when the slot's picture was written with its markers.
+int Menu_autosaveShortcut(void);
+const char* Menu_autoSlotPreviewPath(void); // the auto-resume slot's screenshot
 void Menu_loadState(void);
 void Menu_undoLoadState(void);
 void Menu_initState(void);
@@ -33,6 +37,9 @@ void Menu_loop(void);
 // "Netplay ended", a core's progress before its first real frame); shown for
 // hold_ms (0 = just drawn).
 void Menu_notice(const char* title, const char* subtitle, int hold_ms);
+// Before the first frame, when the resumed state holds another cartridge save
+// than the card (State_resumeReplacesSave): true = resume anyway.
+bool Menu_askOlderSave(void);
 void Options_updateVisibility(void);
 void OptionSaveChanges_updateDesc(void);
 void OptionAchievements_updateDesc(void);

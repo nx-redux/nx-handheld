@@ -46,22 +46,25 @@ bool Menu_canAutosaveQuit(void) {
 		return false;
 	return core.serialize_size && core.serialize_size(); // core cannot save states otherwise
 }
-// Quit with A auto-saves to the hidden auto-resume slot with a switcher
-// screenshot and repoints the .minui slot file at it, so RESUME always returns
-// to the exact quit moment; a bare quit would leave the switcher pointing at a
-// stale (or no) state.
-void Menu_autosaveQuit(void) {
-	if (!Menu_canAutosaveQuit())
-		return;
-	// leaving: the menu's low clock would only slow the save and the teardown
-	PWR_setCPUSpeed(CPU_SPEED_PERFORMANCE);
-
-	// the marker, picture and slot file only go with a state that was written: on
-	// a failure they would describe the older one still in the slot. minarch
-	// exits right after this, so state_slot needs no restoring
-	state_slot = AUTO_RESUME_SLOT;
-	if (!State_write())
-		return;
+int Menu_saveAutoState(void) {
+	if (State_autosave())
+		return 1;
+	char state_path[MAX_PATH]; // truncated, it cannot be checked: assume a state is there
+	int old_state = State_getSlotPath(AUTO_RESUME_SLOT, state_path) != 0 || exists(state_path);
+	return SavePaths_markersAfterSave(0, core.serialize_size() != 0, old_state);
+}
+const char* Menu_autoSlotPreviewPath(void) {
+	static char path[MAX_PATH];
+	snprintf(path, sizeof(path), "%s/%s.%d.bmp", menu.minui_dir, game.name, AUTO_RESUME_SLOT);
+	return path;
+}
+// Leaving a game saves to the hidden auto-resume slot, with a switcher
+// screenshot, and repoints the .minui slot file at it, so RESUME always returns
+// to the exact quit moment and no manual slot is replaced. Returns whether the
+// markers were written.
+static int Menu_writeAutoSlot(SDL_Surface* picture) {
+	if (!Menu_saveAutoState())
+		return 0;
 
 	// disc path marker for multi-disc games, matching Menu_saveState
 	if (menu.total_discs && menu.disc >= 0) {
@@ -71,29 +74,48 @@ void Menu_autosaveQuit(void) {
 		putFile(txt_path, disc_path + strlen(menu.base_path));
 	}
 
-	// switcher screenshot for the auto slot; the menu is open, so menu.bitmap
-	// holds the frame the user quit on. Encoded in the background (~0.3 s)
-	// while minarch winds down; main waits for it before exiting
-	if (menu.bitmap) {
-		char bmp_path[MAX_PATH];
-		snprintf(bmp_path, sizeof(bmp_path), "%s/%s.%d.bmp", menu.minui_dir, game.name, AUTO_RESUME_SLOT);
-		Menu_queueSurfaceSave(menu.bitmap, bmp_path);
-	}
+	// encoded in the background (~0.3 s) while minarch winds down; main waits
+	// for it before exiting
+	if (picture)
+		Menu_queueSurfaceSave(picture, Menu_autoSlotPreviewPath());
 
 	putInt(menu.slot_path, AUTO_RESUME_SLOT);
 	sync(); // State_write's own flush came before the markers
+	return 1;
 }
-
-const char* Menu_slotPreviewPath(void) {
-	return menu.bmp_path;
+void Menu_autosaveQuit(void) {
+	if (!Menu_canAutosaveQuit())
+		return;
+	// leaving: the menu's low clock would only slow the save and the teardown
+	PWR_setCPUSpeed(CPU_SPEED_PERFORMANCE);
+	Menu_writeAutoSlot(menu.bitmap); // the menu is open: the frame the user quit on
 }
-
-int Menu_saveState(void) {
+int Menu_autosaveShortcut(void) {
 	// Block save states during multiplayer - causes connection breaks
 	if (Multiplayer_isActive())
 		return 0;
+	// the game's save first, as the menu and sleep do: a resume state always
+	// holds the save that is on the card, so one that differs is an older one
+	SRAM_write();
+	RTC_write();
+	// the frame the player left on, before the save moves on from it
+	SDL_Surface* shot = Menu_captureScreenSurface(SDL_PIXELFORMAT_ARGB8888);
+	// without a picture the launcher would open on an older one
+	int pictured = Menu_writeAutoSlot(shot) && shot;
+	SDL_FreeSurface(shot);
+	return pictured;
+}
+
+void Menu_saveState(void) {
+	// Block save states during multiplayer - causes connection breaks
+	if (Multiplayer_isActive())
+		return;
 
 	Menu_updateState();
+
+	// the game's save first (see Menu_autosaveShortcut); already on the card from the menu
+	SRAM_write();
+	RTC_write();
 
 	// if already in menu use menu.bitmap for the picture, otherwise capture one now, before the
 	// save takes its time
@@ -128,7 +150,6 @@ int Menu_saveState(void) {
 		snprintf(msg, sizeof(msg), success ? "State Saved - Slot %d" : "Save Failed - Slot %d", menu.slot + 1);
 		Notification_push(NOTIFICATION_SAVE_STATE, msg, NULL);
 	}
-	return marked;
 }
 void Menu_loadState(void) {
 	// Block load states during multiplayer - causes connection breaks

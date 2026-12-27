@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <SDL2/SDL.h>
 
 extern int state_slot;
@@ -17,7 +18,12 @@ int State_undoLoad(void);
 void State_invalidateUndo(void);
 void State_freeUndo(void);
 int State_autosave(void); // to the auto-resume slot; 1 when the state was written
-void State_resume(void);
+// 1 when the state was loaded now; 0 also when it is left to State_resumePending
+int State_resume(void);
+// After State_resume loaded a state: whether its cartridge save differs from the
+// file SRAM_read read, which the next SRAM_write would then replace.
+bool State_resumeReplacesSave(void);
+void State_startFromSave(void); // drop the resumed state: restart the game on the card's save
 // The screenshot of the state this launch resumes (nextui's resume slot),
 // converted for the screen; NULL for a fresh start, netplay, or no picture.
 SDL_Surface* State_loadResumePreview(const char* rom_path, const char* tag_name);

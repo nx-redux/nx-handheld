@@ -3,6 +3,7 @@
 // Pure path and session-mode helpers for save states, kept free of minarch
 // globals so the host tests (tests/test_save_paths.c) can cover them.
 #include <stddef.h>
+#include <stdint.h>
 
 // strip a 2-4 letter extension (plus dot), matching getDisplayName's rule
 void SavePaths_stripExtension(char* name);
@@ -30,6 +31,12 @@ int SavePaths_autoResumeIsGame(const char* marker, const char* game_path, const 
 // states still gets them (its game restarts at boot, the switcher has a
 // picture), unless an older state is in the slot.
 int SavePaths_markersAfterSave(int saved, int core_has_states, int old_state_exists);
+
+// Whether a resumed state brought in a cartridge save other than the one read
+// from the card, which the next save write would then replace. Not when no file
+// was read (nothing to lose) or the core changed the size of its save memory
+// (the two cannot be compared).
+int SavePaths_resumeReplacesSave(int file_read, size_t file_size, uint64_t file_hash, size_t now_size, uint64_t now_hash);
 
 // Index of game_path in a multi-disc game's disc list, or -1. After a disc
 // swap the menu's disc index must follow the running disc, or the next save

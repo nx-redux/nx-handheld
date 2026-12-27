@@ -306,8 +306,17 @@ int main(int argc, char* argv[]) {
 	}
 
 	// a netplay session starts from a clean boot on both sides
-	if (!CoreNetplay_isActive())
-		State_resume();
+	if (!CoreNetplay_isActive() && State_resume() && State_resumeReplacesSave()) {
+		bool resume = Menu_askOlderSave();
+		LOG_info("Resume state holds another save than the card: %s\n", resume ? "resumed" : "started from the card's save");
+		if (!resume) {
+			State_startFromSave();
+			// not the picture of the state just dropped
+			PLAT_setClearImage(NULL);
+			SDL_FreeSurface(resume_preview);
+			resume_preview = NULL;
+		}
+	}
 	Menu_initState(); // make ready for state shortcuts
 
 	PWR_disableAutosleep();

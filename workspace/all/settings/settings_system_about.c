@@ -427,13 +427,13 @@ void build_system_page(const DeviceInfo* dev) {
 		"A resumes", "A resumes a game with a save state. Off: A starts it fresh.",
 		on_off_labels, 2, on_off_values, get_a_resumes, set_a_resumes, reset_a_resumes);
 	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Save format", "MinUI's own, or RetroArch's to share saves with it.",
+		"Save format", "MinUI's own or RetroArch's. Earlier saves keep their old name.",
 		save_format_labels, SAVE_FORMAT_COUNT, save_format_values, get_save_format, set_save_format, reset_save_format);
 	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Save state format", "MinUI's own, or RetroArch's to share save states with it.",
 		state_format_labels, STATE_FORMAT_COUNT, state_format_values, get_state_format, set_state_format, reset_state_format);
 	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Use extracted file name", "A zipped game's saves and cheats take the name of the file inside the zip.",
+		"Use extracted file name", "A zipped game's saves and cheats take the name of the file inside the zip. Earlier saves keep their old name.",
 		on_off_labels, 2, on_off_values, get_use_extracted_filename, set_use_extracted_filename, reset_use_extracted_filename);
 
 	system_items[idx++] = (SettingItem)ITEM_SECTION_INIT("Maintenance");

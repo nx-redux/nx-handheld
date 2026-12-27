@@ -80,6 +80,11 @@ int main(void) {
 	CHECK(SavePaths_markersAfterSave(0, 0, 0), "core without states, empty slot: markers still written");
 	CHECK(!SavePaths_markersAfterSave(0, 0, 1), "core without states now, older state in the slot: no markers");
 
+	CHECK(!SavePaths_resumeReplacesSave(0, 0, 0, 8192, 2), "no save file read: a resume replaces nothing");
+	CHECK(!SavePaths_resumeReplacesSave(1, 8192, 1, 8192, 1), "resumed state holds the card's save");
+	CHECK(SavePaths_resumeReplacesSave(1, 8192, 1, 8192, 2), "resumed state holds another save");
+	CHECK(!SavePaths_resumeReplacesSave(1, 8192, 1, 32768, 2), "save memory changed size: not compared");
+
 	printf(fails ? "%d FAILED\n" : "all passed\n", fails);
 	return fails ? 1 : 0;
 }
