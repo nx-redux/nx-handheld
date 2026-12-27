@@ -440,6 +440,8 @@ int main(int argc, char* argv[]) {
 			run_frame();
 		}
 		Input_runDeferred(); // power, save/load/reset shortcuts: never from inside core.run()
+		if (!quit && !Multiplayer_isActive())
+			SRAM_flushTick();
 		if (resume_preview) {
 			// a state the core takes late (mupen64plus-next): its boot frames stay
 			// behind the screenshot. Then it stays the clear image a little longer,

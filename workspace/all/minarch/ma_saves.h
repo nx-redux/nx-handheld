@@ -7,6 +7,13 @@ extern int state_slot;
 
 void SRAM_read(void);
 void SRAM_write(void);
+// Writes the save RAM to the card in the background once the game has changed it.
+// Call every frame on the main thread, never from inside core.run().
+void SRAM_flushTick(void);
+// Around a state load, which may bring its own save RAM: only a change by the game
+// may start a background write. Pass SRAM_hash() from before the load.
+uint64_t SRAM_hash(void); // 0 when the core has no save RAM
+void SRAM_afterStateLoad(uint64_t before);
 void RTC_read(void);
 void RTC_write(void);
 int State_getSlotPath(int slot, char* filename);

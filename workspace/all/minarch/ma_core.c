@@ -70,7 +70,10 @@ static bool core_serialize_wrapped(void* data, size_t size) {
 static bool (*core_unserialize_real)(const void* data, size_t size);
 static bool core_unserialize_wrapped(const void* data, size_t size) {
 	HWR_makeCurrent();
-	return core_unserialize_real(data, size);
+	uint64_t save = SRAM_hash();
+	bool ok = core_unserialize_real(data, size);
+	SRAM_afterStateLoad(save); // a refused state may have been loaded in part
+	return ok;
 }
 void Core_open(const char* core_path, const char* tag_name) {
 	core.handle = dlopen(core_path, RTLD_LAZY);
