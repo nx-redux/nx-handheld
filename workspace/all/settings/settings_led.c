@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "defines.h"
 #include "api.h"
@@ -93,9 +94,20 @@ static void led_init_labels(void) {
 // Save settings
 // ============================================
 
-static bool led_dirty = false;
+// Writes over the existing file, which needs no free space. Cut to the new length only after the write, so a failed
+// one leaves the old text.
+static bool led_write_in_place(const char* path, const char* buf, size_t len) {
+	FILE* f = fopen(path, "r+");
+	if (!f)
+		return false;
+	bool ok = fwrite(buf, 1, len, f) == len && fflush(f) == 0 && ftruncate(fileno(f), (off_t)len) == 0;
+	if (fclose(f) != 0)
+		ok = false;
+	return ok;
+}
 
-static void led_save_settings(void) {
+// True when the file holds the current values.
+static bool led_save_settings(void) {
 	char diskfilename[256];
 	if (led_is_brickpro) {
 		snprintf(diskfilename, sizeof(diskfilename), "%s/ledsettings_brickpro.txt", SHARED_USERDATA_PATH);
@@ -129,46 +141,28 @@ static void led_save_settings(void) {
 						 lightsDefault[i].inbrightness);
 		if (n < 0 || (size_t)n >= sizeof(buf) - off) {
 			LOG_error("LED settings buffer overflow\n");
-			return;
+			return false;
 		}
 		off += (size_t)n;
 	}
 
-	if (!writeFileAtomic(diskfilename, buf, off))
-		LOG_error("Unable to write LED settings file: %s\n", diskfilename);
+	// a full card has no room for the atomic write's second file, but the old one's space can be used again
+	if (writeFileAtomic(diskfilename, buf, off) || led_write_in_place(diskfilename, buf, off))
+		return true;
+	LOG_error("Unable to write LED settings file: %s\n", diskfilename);
+	return false;
 }
 
-static void led_flush_settings(void) {
-	if (!led_dirty)
-		return;
-	led_dirty = false;
-	led_save_settings();
-	LEDS_initLeds();
+// Every step is saved: the zone's other profiles (sleep, charging, low battery) are copies LEDS_initLeds makes from
+// the file, and a held Power button leaves the page without closing it.
+static void led_apply_and_save(void) {
+	// Not when the save failed: it would read the old file back over the values the rows show.
+	if (led_save_settings())
+		LEDS_initLeds();
 	// Push updated values to hardware so changes are visible immediately.
 	// Don't use LEDS_setProfile here — that would clobber the active
 	// operational profile (charging, low-battery, etc.).
 	LEDS_updateLeds();
-}
-
-static void led_apply_and_save(void) {
-	led_dirty = true;
-	// Push live updates immediately while stepping sliders without rewriting
-	// ledsettings*.txt at 10 Hz; persist atomically once editing ends or the
-	// zone page closes.
-	LEDS_updateLeds();
-	if (!settings_menu_is_editing())
-		led_flush_settings();
-}
-
-static void led_zone_on_tick(SettingsPage* page) {
-	(void)page;
-	if (led_dirty && !settings_menu_is_editing())
-		led_flush_settings();
-}
-
-static void led_zone_on_hide(SettingsPage* page) {
-	(void)page;
-	led_flush_settings();
 }
 
 // ============================================
@@ -235,47 +229,43 @@ static void led_sync_coupled_inbrightness(int source_zone) {
 // Per-zone callbacks (macro-generated)
 // ============================================
 
-#define LED_ZONE_CALLBACKS(Z)                                                                                    \
-	static int led_get_effect_##Z(void) {                                                                        \
-		return lightsDefault[Z].effect;                                                                          \
-	}                                                                                                            \
-	static void led_set_effect_##Z(int val) {                                                                    \
-		lightsDefault[Z].effect = val;                                                                           \
-		led_apply_and_save();                                                                                    \
-	}                                                                                                            \
-	static int led_get_color_##Z(void) {                                                                         \
-		return (int)lightsDefault[Z].color1;                                                                     \
-	}                                                                                                            \
-	static void led_set_color_##Z(int val) {                                                                     \
-		lightsDefault[Z].color1 = (uint32_t)val;                                                                 \
-		led_apply_and_save();                                                                                    \
-	}                                                                                                            \
-	static int led_get_speed_##Z(void) {                                                                         \
-		return lightsDefault[Z].speed;                                                                           \
-	}                                                                                                            \
-	static void led_set_speed_##Z(int val) {                                                                     \
-		lightsDefault[Z].speed = val;                                                                            \
-		led_apply_and_save();                                                                                    \
-		led_flush_settings();                                                                                    \
-	}                                                                                                            \
-	static int led_get_brightness_##Z(void) {                                                                    \
-		return lightsDefault[Z].brightness;                                                                      \
-	}                                                                                                            \
-	static void led_set_brightness_##Z(int val) {                                                                \
-		lightsDefault[Z].brightness = val;                                                                       \
-		led_sync_coupled_brightness(Z);                                                                          \
-		led_apply_and_save();                                                                                    \
-	}                                                                                                            \
-	static int led_get_inbrightness_##Z(void) {                                                                  \
-		return lightsDefault[Z].inbrightness;                                                                    \
-	}                                                                                                            \
-	static void led_set_inbrightness_##Z(int val) {                                                              \
-		lightsDefault[Z].inbrightness = val;                                                                     \
-		led_sync_coupled_inbrightness(Z);                                                                        \
-		led_apply_and_save();                                                                                    \
-		/* only the charging / low-battery profiles show this value, and they are copies LEDS_initLeds makes: */ \
-		/* save and rebuild them on every step so the LEDs follow while the row is edited */                     \
-		led_flush_settings();                                                                                    \
+#define LED_ZONE_CALLBACKS(Z)                       \
+	static int led_get_effect_##Z(void) {           \
+		return lightsDefault[Z].effect;             \
+	}                                               \
+	static void led_set_effect_##Z(int val) {       \
+		lightsDefault[Z].effect = val;              \
+		led_apply_and_save();                       \
+	}                                               \
+	static int led_get_color_##Z(void) {            \
+		return (int)lightsDefault[Z].color1;        \
+	}                                               \
+	static void led_set_color_##Z(int val) {        \
+		lightsDefault[Z].color1 = (uint32_t)val;    \
+		led_apply_and_save();                       \
+	}                                               \
+	static int led_get_speed_##Z(void) {            \
+		return lightsDefault[Z].speed;              \
+	}                                               \
+	static void led_set_speed_##Z(int val) {        \
+		lightsDefault[Z].speed = val;               \
+		led_apply_and_save();                       \
+	}                                               \
+	static int led_get_brightness_##Z(void) {       \
+		return lightsDefault[Z].brightness;         \
+	}                                               \
+	static void led_set_brightness_##Z(int val) {   \
+		lightsDefault[Z].brightness = val;          \
+		led_sync_coupled_brightness(Z);             \
+		led_apply_and_save();                       \
+	}                                               \
+	static int led_get_inbrightness_##Z(void) {     \
+		return lightsDefault[Z].inbrightness;       \
+	}                                               \
+	static void led_set_inbrightness_##Z(int val) { \
+		lightsDefault[Z].inbrightness = val;        \
+		led_sync_coupled_inbrightness(Z);           \
+		led_apply_and_save();                       \
 	}
 
 LED_ZONE_CALLBACKS(0)
@@ -354,8 +344,6 @@ static void led_build_zone_page(int zone_idx, const char* title) {
 	zone_pages[zone_idx].item_count = idx;
 	zone_pages[zone_idx].dynamic_start = -1;
 	zone_pages[zone_idx].max_items = idx;
-	zone_pages[zone_idx].on_tick = led_zone_on_tick;
-	zone_pages[zone_idx].on_hide = led_zone_on_hide;
 }
 
 // ============================================

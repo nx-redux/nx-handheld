@@ -2,6 +2,7 @@
 #include "ui_confirmdialog.h"
 #include "api.h"
 #include "defines.h"
+#include "utils.h"
 
 void UI_handleQuitRequest(SDL_Surface* screen, bool* quit, bool* dirty,
 						  const char* title, const char* subtitle) {
@@ -16,8 +17,10 @@ void UI_handleQuitRequest(SDL_Surface* screen, bool* quit, bool* dirty,
 	PAD_reset();
 
 	// UI_confirmModal keeps PWR_update running, so auto-sleep and the power
-	// button still work while the prompt is up
-	if (UI_confirmModal(screen, title, subtitle, NULL, false, true))
+	// button still work while the prompt is up. In an app that catches SIGTERM
+	// with setup_signal_handlers (app_quit) the signal ends it as "no", and the
+	// app's own loop then ends on the same flag.
+	if (UI_confirmModal(screen, title, subtitle, &app_quit, false, true))
 		*quit = true;
 	*dirty = true;
 }

@@ -25,6 +25,7 @@ const char* volume_labels[VOLUME_LABEL_COUNT] = {
 // Ask audiomon to re-probe and republish /tmp/nx_audio_sink with the new
 // policy immediately, instead of waiting for the next hotplug event.
 static void poke_audiomon(void) {
+	CFG_flushPending(); // audiomon reads the settings file on the signal: a value mid-edit must be in it first
 	(void)proc_signal_all("audiomon.elf", SIGUSR1);
 }
 

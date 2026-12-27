@@ -688,6 +688,7 @@ void PWR_powerOff(int reboot) {
 }
 
 static void PWR_enterSleep(void) {
+	CFG_flushPending(); // a Settings value mid-edit is only in memory until its edit ends
 	system("musicplayerctl.elf sleep >/dev/null 2>&1");
 	SND_pauseAudio(true);
 	LEDS_pushProfileOverride(LIGHT_PROFILE_SLEEP);
