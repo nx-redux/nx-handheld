@@ -4,12 +4,16 @@
 #include "ma_saves.h"
 #include "ma_save_paths.h"
 #include "ma_save_write.h"
+#include "ma_save_settle.h"
 #include "ma_state_read.h"
 #include "notification.h"
 #include "ra_integration.h"
 #include <SDL2/SDL_image.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <string.h>
+#include <unistd.h>
 #include "ma_core.h"
 #include "ma_rewind.h"
 #include "ma_emutime.h"
@@ -54,6 +58,19 @@ static uint64_t sram_saved_hash = 0;
 static size_t sram_saved_size = 0;
 static int sram_saved_format = -1;
 
+// Whether the save file already holds this content in this format.
+static bool SRAM_onCard(uint64_t hash, size_t size, int fmt) {
+	return sram_saved_valid && sram_saved_size == size &&
+		   sram_saved_hash == hash && sram_saved_format == fmt;
+}
+
+static void SRAM_setSaved(uint64_t hash, size_t size, int fmt) {
+	sram_saved_hash = hash;
+	sram_saved_size = size;
+	sram_saved_format = fmt;
+	sram_saved_valid = true;
+}
+
 static bool rtc_saved_valid = false;
 static uint64_t rtc_saved_hash = 0;
 static size_t rtc_saved_size = 0;
@@ -80,7 +97,137 @@ static void SRAM_keepDamaged(const char* filename) {
 		LOG_error("Could not copy the unreadable save: %s (%s)\n", filename, strerror(errno));
 }
 
+// NULL when the core has no save RAM, or none yet: PicoDrive reports a size of 0
+// until the game has written something to it.
+static void* SRAM_get(size_t* size) {
+	*size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+	return *size ? core.get_memory_data(RETRO_MEMORY_SAVE_RAM) : NULL;
+}
+
+// Hashing the save RAM every frame would cost more than the delay it saves.
+#define SAVE_FLUSH_CHECK_MS 2000
+
+static SaveSettle sram_settle;
+
+// The background write. Between pthread_create and pthread_join the worker owns
+// everything but `done`; it reads nothing else, as the core keeps running.
+static struct {
+	char path[MAX_PATH];
+	void* data; // a copy of the save RAM
+	size_t size;
+	uint64_t hash;
+	int fmt;
+	int ok;
+	int error; // errno of a failed write
+	SDL_atomic_t done;
+} sram_job;
+static pthread_t sram_job_thread;
+static bool sram_job_running = false; // main thread only
+
+static void* SRAM_jobMain(void* arg) {
+	(void)arg;
+	PWR_pinHelperThread(); // minarch_cpu_affinity=big -> SLOW set (no-op otherwise)
+	// srm is compressed; the other formats are raw
+	sram_job.ok = SaveWrite_file(sram_job.path, sram_job.data, sram_job.size, sram_job.fmt == SAVE_FORMAT_SRM);
+	sram_job.error = errno;
+	if (sram_job.ok) {
+		// The rename itself to the card too (best effort: not every file system
+		// syncs a folder). Not sync(), which would also flush everybody else's
+		// writes and stall the running game.
+		char* slash = strrchr(sram_job.path, '/');
+		*slash = '\0';
+		int fd = open(sram_job.path, O_RDONLY);
+		*slash = '/';
+		if (fd >= 0) {
+			fsync(fd);
+			close(fd);
+		}
+	}
+	SDL_AtomicSet(&sram_job.done, 1);
+	return NULL;
+}
+
+// Waits for a running background write and records its result.
+static void SRAM_finishJob(void) {
+	if (!sram_job_running)
+		return;
+	pthread_join(sram_job_thread, NULL);
+	sram_job_running = false;
+	free(sram_job.data);
+	sram_job.data = NULL;
+	if (sram_job.ok) {
+		SRAM_setSaved(sram_job.hash, sram_job.size, sram_job.fmt);
+		LOG_info("Game save written: %s\n", sram_job.path);
+	} else {
+		SaveSettle_failed(&sram_settle, sram_job.hash);
+		LOG_error("Error writing SRAM data to file: %s (%s)\n", sram_job.path, strerror(sram_job.error));
+	}
+}
+
+static bool SRAM_startJob(const void* sram, size_t size, uint64_t hash, int fmt) {
+	sram_job.data = malloc(size);
+	if (!sram_job.data)
+		return false;
+	memcpy(sram_job.data, sram, size);
+	SRAM_getPath(sram_job.path);
+	sram_job.size = size;
+	sram_job.hash = hash;
+	sram_job.fmt = fmt;
+	SDL_AtomicSet(&sram_job.done, 0);
+	if (pthread_create(&sram_job_thread, NULL, SRAM_jobMain, NULL) != 0) {
+		free(sram_job.data);
+		sram_job.data = NULL;
+		return false;
+	}
+	sram_job_running = true;
+	return true;
+}
+
+uint64_t SRAM_hash(void) {
+	size_t size;
+	void* sram = SRAM_get(&size);
+	return sram ? fnv1a_64(sram, size) : 0;
+}
+
+void SRAM_afterStateLoad(uint64_t before) {
+	uint64_t hash = SRAM_hash();
+	// a core whose states leave the save alone keeps the game's pending save pending
+	if (hash != before)
+		SaveSettle_rebase(&sram_settle, hash, SDL_GetTicks());
+}
+
+void SRAM_flushTick(void) {
+	static uint32_t last_check = 0;
+	uint32_t now = SDL_GetTicks();
+	if (now - last_check < SAVE_FLUSH_CHECK_MS)
+		return;
+	SaveSettle_gap(&sram_settle, now - last_check, now);
+	last_check = now;
+
+	if (sram_job_running) {
+		if (!SDL_AtomicGet(&sram_job.done))
+			return;
+		SRAM_finishJob();
+	}
+	// a netplay client plays on a temporary copy of the host's save
+	if (core.game_lost || !prefixMatch(SDCARD_PATH "/", core.saves_dir))
+		return;
+	size_t size;
+	void* sram = SRAM_get(&size);
+	int fmt = CFG_getSaveFormat();
+	// no save RAM is a baseline too, so one that appears later is the game's change
+	uint64_t hash = sram ? fnv1a_64(sram, size) : 0;
+	bool on_card = !sram || SRAM_onCard(hash, size, fmt); // nothing to write without one
+	if (SaveSettle_due(&sram_settle, hash, now, on_card) &&
+		!SRAM_startJob(sram, size, hash, fmt)) {
+		SaveSettle_failed(&sram_settle, hash);
+		LOG_error("Could not start writing the game save\n");
+	}
+}
+
 void SRAM_read(void) {
+	SRAM_finishJob();
+	sram_settle = (SaveSettle){0}; // the loaded game starts from its own save
 	sram_saved_valid = false;
 	size_t sram_size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
 	if (!sram_size)
@@ -105,28 +252,23 @@ void SRAM_read(void) {
 	if (got < 0)
 		return;
 
-	sram_saved_hash = fnv1a_64(sram, sram_size);
-	sram_saved_size = sram_size;
 	// The format the file is in, not the setting: a file whose compression differs from what the setting
 	// writes is recorded as no format, so the next SRAM_write converts it even with unchanged data.
 	int fmt = CFG_getSaveFormat();
-	sram_saved_format = SRAM_fileIsCompressed(filename) == (fmt == SAVE_FORMAT_SRM) ? fmt : -1;
-	sram_saved_valid = true;
+	bool as_set = SRAM_fileIsCompressed(filename) == (fmt == SAVE_FORMAT_SRM);
+	SRAM_setSaved(fnv1a_64(sram, sram_size), sram_size, as_set ? fmt : -1);
 }
 
 void SRAM_write(void) {
-	size_t sram_size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
-	if (!sram_size)
-		return;
-
-	void* sram = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+	SRAM_finishJob(); // it writes the same .tmp file
+	size_t sram_size;
+	void* sram = SRAM_get(&sram_size);
 	if (!sram)
 		return;
 
 	int fmt = CFG_getSaveFormat();
 	uint64_t hash = fnv1a_64(sram, sram_size);
-	if (sram_saved_valid && sram_saved_size == sram_size &&
-		sram_saved_hash == hash && sram_saved_format == fmt)
+	if (SRAM_onCard(hash, sram_size, fmt))
 		return;
 
 	char filename[MAX_PATH];
@@ -137,10 +279,7 @@ void SRAM_write(void) {
 	if (!SaveWrite_file(filename, sram, sram_size, fmt == SAVE_FORMAT_SRM)) {
 		LOG_error("Error writing SRAM data to file: %s (%s)\n", filename, strerror(errno));
 	} else {
-		sram_saved_hash = hash;
-		sram_saved_size = sram_size;
-		sram_saved_format = fmt;
-		sram_saved_valid = true;
+		SRAM_setSaved(hash, sram_size, fmt);
 	}
 	sync();
 }

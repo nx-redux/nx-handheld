@@ -335,3 +335,9 @@ Other:
 - [ ] A core without save states: MENU+SELECT still gives the game switcher a picture.
 - [ ] The "Older save" question after a sleep that was followed by a hard power cut, and its "game's
   save" answer on a game other than the three run (Pokemon Red, Donkey Kong Country, Zelda).
+- [ ] tg5050: an in-game save reaches the card about 10 s later with no menu opened, and the game
+  does not stutter when it is written (run on the Brick only, frame times not measured).
+- [ ] The background save write with a compressed save format (Save format = Retroarch), with a large
+  save (N64, PlayStation memory card), and on a full card (the old save must stay).
+- [ ] Rewind held across an in-game save, and Load State right after one: no save is written until
+  the game saves again or the menu opens.
