@@ -23,6 +23,7 @@
 #include "bt_addr.h"
 #include "proc_spawn.h"
 #include "proc_util.h"
+#include "str_trim.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,23 +105,54 @@ static bool bt_daemon_alive(void) {
 	return proc_running("bluetoothd");
 }
 
-static int bt_run_argv_deadline(char* const argv[], char* output, size_t output_len, int timeout_s) {
-	return proc_run_deadline(argv, output, output_len, timeout_s);
+// argv as one line for the log (cut when it doesn't fit). Returns buf.
+#define BT_CMD_LOG_LEN 256
+static const char* bt_join_argv(char* const argv[], char* buf, size_t len) {
+	size_t off = 0;
+	buf[0] = '\0';
+	for (int i = 0; argv[i] && off < len; i++) {
+		int n = snprintf(buf + off, len - off, "%s%s", i ? " " : "", argv[i]);
+		if (n < 0)
+			break;
+		off += (size_t)n;
+	}
+	return buf;
 }
 
-// Run a bluetoothctl argv with no output capture, guarded by a bluetoothd
-// liveness check.
+static int bt_run_argv_deadline(char* const argv[], char* output, size_t output_len, int timeout_s) {
+	char cmd[BT_CMD_LOG_LEN];
+	bt_join_argv(argv, cmd, sizeof(cmd));
+	btlog("Running command: %s\n", cmd); // the scan page runs several every few seconds: diagnostics only
+	int ret = proc_run_deadline(argv, output, output_len, timeout_s);
+	if (ret < 0 || ret == 127) // 127: the child could not run the program
+		LOG_warn("command timed out or could not start: %s\n", cmd);
+	return ret;
+}
+
+// Run a bluetoothctl argv for its effect, guarded by a bluetoothd liveness
+// check. Its answer goes to the log: always when it failed, else as a diagnostic.
 static int bt_system_argv(char* const argv[]) {
 	if (!bt_daemon_alive()) {
-		LOG_warn("bluetoothd not running, skipping command: %s\n", argv[0]);
+		char cmd[BT_CMD_LOG_LEN];
+		LOG_warn("bluetoothd not running, skipping command: %s\n", bt_join_argv(argv, cmd, sizeof(cmd)));
 		return -1;
 	}
-	return bt_run_argv_deadline(argv, NULL, 0, 30);
+	char output[1000]; // a log line holds 1024
+	int ret = bt_run_argv_deadline(argv, output, sizeof(output), 30);
+	if (strTrimRight(output, "\r\n\t ") > 0) {
+		if (ret != 0)
+			LOG_info("%s\n", output);
+		else
+			btlog("%s\n", output);
+	}
+	return ret;
 }
 
 static void bt_run_init_script(const char* action) {
 	char* argv[] = {SYSTEM_PATH "/etc/bluetooth/bt_init.sh", (char*)action, NULL};
-	(void)spawn_quiet_vp_wait(argv, false);
+	// Its messages go to the app's log. No pipe or deadline: bluealsa stays
+	// running with the script's output open, so a pipe would never close.
+	(void)spawn_vp_status(argv, -1, -1, false);
 }
 
 // Stock firmware ships bluetoothctl 5.54 (paired-devices) until the BlueZ
@@ -181,7 +213,8 @@ static pid_t bt_scan_pid = -1;
 // Helper to run a bluetoothctl argv and capture output (5s deadline).
 static int bt_run_argv(char* const argv[], char* output, size_t output_len) {
 	if (!bt_daemon_alive()) {
-		LOG_warn("bluetoothd not running, skipping command: %s\n", argv[0]);
+		char cmd[BT_CMD_LOG_LEN];
+		LOG_warn("bluetoothd not running, skipping command: %s\n", bt_join_argv(argv, cmd, sizeof(cmd)));
 		if (output && output_len > 0)
 			output[0] = '\0';
 		return -1;
@@ -194,7 +227,8 @@ static int bt_run_argv(char* const argv[], char* output, size_t output_len) {
 // one timeout, not one per remaining command.
 static int bt_batch_argv(bool* alive, char* const argv[], char* output, size_t output_len) {
 	if (!*alive) {
-		LOG_warn("bluetoothd not running, skipping command: %s\n", argv[0]);
+		char cmd[BT_CMD_LOG_LEN];
+		LOG_warn("bluetoothd not running, skipping command: %s\n", bt_join_argv(argv, cmd, sizeof(cmd)));
 		if (output && output_len > 0)
 			output[0] = '\0';
 		return -1;
