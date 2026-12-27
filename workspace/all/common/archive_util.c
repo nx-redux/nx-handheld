@@ -205,7 +205,7 @@ bool Archive_writePathList(const char* tool_bin, const char* archive_path, const
 }
 
 bool Archive_extractFlat(const char* tool_bin, const char* archive_path, const char* destdir,
-						 const char* entry_or_glob, bool literal_entry) {
+						 const char* entry_or_glob, bool literal_entry, bool keep_existing) {
 	if (!tool_bin || !tool_bin[0] || !archive_path || !archive_path[0] || !destdir || !destdir[0])
 		return false;
 
@@ -217,11 +217,13 @@ bool Archive_extractFlat(const char* tool_bin, const char* archive_path, const c
 		char out_arg[1040];
 		int n = snprintf(out_arg, sizeof(out_arg), "-o%s", destdir);
 		if (n > 0 && (size_t)n < sizeof(out_arg)) {
-			char* argv[9];
+			char* argv[10];
 			int idx = 0;
 			argv[idx++] = (char*)tool_bin;
 			argv[idx++] = "e";
 			argv[idx++] = "-y";
+			if (keep_existing)
+				argv[idx++] = "-aos";
 			if (literal_entry)
 				argv[idx++] = "-spd";
 			argv[idx++] = out_arg;
@@ -244,7 +246,7 @@ bool Archive_extractFlat(const char* tool_bin, const char* archive_path, const c
 	int idx = 0;
 	argv[idx++] = (char*)tool_bin;
 	argv[idx++] = "-j";
-	argv[idx++] = "-o";
+	argv[idx++] = keep_existing ? "-n" : "-o";
 	argv[idx++] = "-q";
 	argv[idx++] = (char*)archive_path;
 	if (entry_or_glob && entry_or_glob[0])

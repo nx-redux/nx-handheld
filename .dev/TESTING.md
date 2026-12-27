@@ -287,11 +287,22 @@ way to run `stop` there (e.g. relaunch the wizard on-device).
   direct SD mount; both must serve the SD tree, the tint layer and the
   rootfs-only font through the merged view.
 - Device Sync on FAT32: `scripts/tests/test-sync-rsync-fat32.sh` runs the
-  exact `rsync_opts` string from `sync/sync_engine.c` (plus the junk excludes from
+  exact `rsync_opts` string from `sync/sync_client.c` (plus the junk excludes from
   `sync_proto.h`) with the container's rsync against a vfat loop image
   (docker, privileged) — a file with an odd-second mtime must copy once and
   then not be re-sent after vfat rounds the timestamp to 2-second resolution
   (`--modify-window=1`). It also fails if the options use `--inplace`.
+- Device Sync's client: `scripts/tests/test-sync-client-daemon.sh` builds a small
+  harness from `sync/sync_client.c`, `sync_maps.c`, `sync_backup.c` and
+  `sync_collections.c` in a container (docker, needs the network) and runs whole
+  syncs against a real rsync daemon, whose config comes from `sync_engine.c`'s own
+  `write_rsync_config`. It checks the alias map (`map.txt`) merge on both sides, the
+  copies of replaced saves and states (also with names a shell or rsync reads as
+  more), that a copy that can't be made (also on a full card: a small tmpfs) stops
+  the sync before anything is replaced and leaves no useless copies, and the backup
+  folder's limit. A link to the peer's folder stands in for a card that ignores the
+  case of non-ASCII letters. Not covered: the thread, the UDP messages and the flush
+  in `sync_engine.c`, a cancel, and the server role.
 - tg5050 post-update cleanup: `scripts/tests/test-update-btmgr-cleanup.sh`
   runs `workspace/tg5050/install/update.sh` (shipped as
   `.system/bin/install.sh`, executed once per MinUI.zip install, never on a

@@ -28,11 +28,18 @@ bool Cheatdb_installed(const CheatdbPaths* p);
 int Cheatdb_totalCount(const CheatdbPaths* p);
 bool Cheatdb_readDbVersion(const CheatdbPaths* p, char* out, size_t n);
 void Cheatdb_writeDbVersion(const CheatdbPaths* p, const char* lastmod);
-// -1 when the files could not be written (a full card); a folder the archive doesn't have is not a failure.
+// Extracts the folder's cheats into destdir, after Cheatdb_appendManifest has listed them. A file
+// already there is kept. -1 when the files could not be written (a full card); a folder the archive
+// doesn't have is not a failure.
 int Cheatdb_extractFolder(const CheatdbPaths* p, const char* folder, const char* destdir);
 // Writes the zip's entry names to p->list, which every Cheatdb_appendManifest
 // call reads. False when the zip can't be listed.
 bool Cheatdb_listArchive(const CheatdbPaths* p);
+// Lists the folder's cheats that destdir doesn't hold yet, and flushes the list to the card. Call it
+// BEFORE Cheatdb_extractFolder: a file on the card at that point is the user's (or one an earlier
+// folder with the same destdir wrote and listed), and listing it would make Cheatdb_removeAll delete
+// it. An install cut short leaves no extracted file unlisted. -1 when the names can't be read or the
+// manifest can't be written.
 int Cheatdb_appendManifest(const CheatdbPaths* p, const char* folder, const char* destdir);
 void Cheatdb_removeAll(const CheatdbPaths* p);
 // ca_bundle: CA bundle to verify TLS against (nx_ca_bundle_path()), or NULL

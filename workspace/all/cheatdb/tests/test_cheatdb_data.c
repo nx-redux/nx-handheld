@@ -3,6 +3,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "archive_util.h"
 #include "cheatdb_data.h"
 
 static int fails = 0;
@@ -16,32 +17,56 @@ static int fails = 0;
 		}                            \
 	} while (0)
 
+static void write_file(const char* path, const char* text) {
+	FILE* f = fopen(path, "w");
+	if (f) {
+		fputs(text, f);
+		fclose(f);
+	}
+}
+
+static bool file_is(const char* path, const char* text) {
+	char buf[64] = {0};
+	FILE* f = fopen(path, "r");
+	if (!f)
+		return false;
+	size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+	fclose(f);
+	return n == strlen(text) && strcmp(buf, text) == 0;
+}
+
 int main(void) {
 	CheatdbPaths p;
 	Cheatdb_initPaths(&p);
 
 	CHECK(!Cheatdb_installed(&p), "not installed when no manifest");
 
-	// Extract two mapped systems from the fixture zip (env CHEATDB_TEST_ZIP)
-	// into their Cheats/<TAG> dirs, building the manifest from the archive index.
+	// Install two mapped systems from the fixture zip (env CHEATDB_TEST_ZIP) into
+	// their Cheats/<TAG> dirs: each folder's manifest lines first, then its files.
 	char mkfix[2600];
 	snprintf(mkfix, sizeof(mkfix),
-			 "set -e; F='%s/fix'; mkdir -p \"$F/Nintendo - Game Boy\" \"$F/Nintendo - Game Boy Color\"; cd \"$F\"; "
+			 "set -e; F='%s/fix'; mkdir -p \"$F/Nintendo - Game Boy\" \"$F/Nintendo - Game Boy Color\" "
+			 "\"$F/Microsoft - MSX\" \"$F/Microsoft - MSX2\"; cd \"$F\"; "
 			 "echo x >'Nintendo - Game Boy/Wario [J] [DMG-01] (GameShark).cht'; "
 			 "echo x >'Nintendo - Game Boy/Tom & Jerry.cht'; echo x >'Nintendo - Game Boy/readme.txt'; "
+			 "echo msx >'Microsoft - MSX/Both.cht'; echo msx2 >'Microsoft - MSX2/Both.cht'; "
+			 "echo msx2 >'Microsoft - MSX2/Second.cht'; "
 			 "echo x >'Nintendo - Game Boy Color/Zelda.cht'; zip -qr '%s' .; rm -rf \"$F\"",
 			 p.state_dir, p.zip);
 	CHECK(system(mkfix) == 0, "fixture zip extended");
-	CHECK(Cheatdb_listArchive(&p), "archive listed");
 	char dest[600];
 	snprintf(dest, sizeof(dest), "%s/GBA", p.cheats_dir);
+	CHECK(Cheatdb_appendManifest(&p, "Nintendo - Game Boy Advance", dest) == -1, "no archive list: manifest failure");
+	CHECK(Cheatdb_listArchive(&p), "archive listed");
+	CHECK(Cheatdb_appendManifest(&p, "Nintendo - Game Boy Advance", dest) == 0, "manifest written");
+	CHECK(Cheatdb_totalCount(&p) == 1 && access(dest, F_OK) != 0, "a folder is listed before it is extracted");
 	CHECK(Cheatdb_extractFolder(&p, "Nintendo - Game Boy Advance", dest) == 0, "folder extracted");
-	CHECK(Cheatdb_extractFolder(&p, "No Such Folder", dest) == 0, "folder missing from the archive: not a failure");
+	CHECK(Cheatdb_appendManifest(&p, "No Such Folder", dest) == 0 && Cheatdb_extractFolder(&p, "No Such Folder", dest) == 0,
+		  "folder missing from the archive: not a failure");
 	CHECK(Cheatdb_extractFolder(&p, "Nintendo - Game Boy", p.zip) == -1, "destination is a file: failure");
-	Cheatdb_appendManifest(&p, "Nintendo - Game Boy Advance", dest);
 	snprintf(dest, sizeof(dest), "%s/MD", p.cheats_dir);
-	Cheatdb_extractFolder(&p, "Sega - Mega Drive - Genesis", dest);
 	Cheatdb_appendManifest(&p, "Sega - Mega Drive - Genesis", dest);
+	Cheatdb_extractFolder(&p, "Sega - Mega Drive - Genesis", dest);
 
 	CHECK(Cheatdb_installed(&p), "installed after extract");
 	CHECK(Cheatdb_totalCount(&p) == 2, "total count = 2 pack files");
@@ -49,19 +74,14 @@ int main(void) {
 	// Hand-made file present, NOT in the manifest.
 	char handmade[700];
 	snprintf(handmade, sizeof(handmade), "%s/GBA/MyHomebrew.cht", p.cheats_dir);
-	FILE* f = fopen(handmade, "w");
-	if (f) {
-		fputs("user cheat\n", f);
-		fclose(f);
-	}
+	write_file(handmade, "user cheat\n");
 
 	// The names go to the manifest exactly as extracted; a folder's prefix twin
 	// (Game Boy Color) and other files stay out.
 	snprintf(dest, sizeof(dest), "%s/GB", p.cheats_dir);
-	Cheatdb_extractFolder(&p, "Nintendo - Game Boy", dest);
-	remove(p.manifest);
 	Cheatdb_appendManifest(&p, "Nintendo - Game Boy", dest);
-	CHECK(Cheatdb_totalCount(&p) == 2, "only the folder's own .cht files are listed");
+	Cheatdb_extractFolder(&p, "Nintendo - Game Boy", dest);
+	CHECK(Cheatdb_totalCount(&p) == 4, "only the folder's own .cht files are listed");
 	FILE* mf = fopen(p.manifest, "r");
 	char entry[700];
 	int present = 0;
@@ -71,13 +91,7 @@ int main(void) {
 	}
 	if (mf)
 		fclose(mf);
-	CHECK(present == 2, "listed names match the extracted files");
-	Cheatdb_removeAll(&p);
-	CHECK(access(dest, F_OK) != 0, "removeAll leaves nothing of a fully listed folder");
-	snprintf(dest, sizeof(dest), "%s/GBA", p.cheats_dir);
-	Cheatdb_appendManifest(&p, "Nintendo - Game Boy Advance", dest);
-	snprintf(dest, sizeof(dest), "%s/MD", p.cheats_dir);
-	Cheatdb_appendManifest(&p, "Sega - Mega Drive - Genesis", dest);
+	CHECK(present == 4, "listed names match the extracted files");
 
 	Cheatdb_writeDbVersion(&p, "Mon, 14 Sep 2026 18:05:15 GMT");
 	char v[128] = {0};
@@ -85,16 +99,46 @@ int main(void) {
 
 	Cheatdb_removeAll(&p);
 	CHECK(!Cheatdb_installed(&p), "not installed after removeAll");
-	f = fopen(handmade, "r");
-	CHECK(f != NULL, "hand-made cheat preserved by removeAll");
-	if (f)
-		fclose(f);
+	CHECK(access(dest, F_OK) != 0, "removeAll leaves nothing of a fully listed folder");
+	CHECK(file_is(handmade, "user cheat\n"), "hand-made cheat preserved by removeAll");
+
+	// A hand-made cheat with a database file's name, on the card before the install.
+	char same_name[700], beside[700];
+	snprintf(same_name, sizeof(same_name), "%s/Tom & Jerry.cht", dest);
+	snprintf(beside, sizeof(beside), "%s/Wario [J] [DMG-01] (GameShark).cht", dest);
+	mkdir(dest, 0755);
+	write_file(same_name, "user cheat\n");
+	CHECK(Cheatdb_appendManifest(&p, "Nintendo - Game Boy", dest) == 0 && Cheatdb_totalCount(&p) == 1,
+		  "hand-made cheat with a database name is not listed");
+	CHECK(Cheatdb_extractFolder(&p, "Nintendo - Game Boy", dest) == 0, "keeping a file is not a failure");
+	CHECK(file_is(same_name, "user cheat\n"), "hand-made cheat with a database name is not replaced");
+	CHECK(file_is(beside, "x\n"), "the rest of its folder is extracted");
+	Cheatdb_removeAll(&p);
+	CHECK(file_is(same_name, "user cheat\n") && access(beside, F_OK) != 0,
+		  "removeAll keeps the hand-made cheat and removes the rest");
+
+	// Without keep_existing a file already there is replaced.
+	CHECK(Archive_extractFlat(p.unzip, p.zip, dest, "Nintendo - Game Boy/*.cht", false, false) && file_is(same_name, "x\n"),
+		  "extracting without keep_existing replaces a file");
+
+	// Two archive folders with one destination and a name in both.
+	char both[700];
+	snprintf(dest, sizeof(dest), "%s/MSX", p.cheats_dir);
+	snprintf(both, sizeof(both), "%s/Both.cht", dest);
+	Cheatdb_appendManifest(&p, "Microsoft - MSX", dest);
+	Cheatdb_extractFolder(&p, "Microsoft - MSX", dest);
+	Cheatdb_appendManifest(&p, "Microsoft - MSX2", dest);
+	Cheatdb_extractFolder(&p, "Microsoft - MSX2", dest);
+	CHECK(Cheatdb_totalCount(&p) == 2, "a name in two folders with one destination is listed once");
+	CHECK(file_is(both, "msx\n"), "the first folder's file is kept");
+	Cheatdb_removeAll(&p);
+	CHECK(access(dest, F_OK) != 0, "removeAll removes both folders' files");
 
 	// A manifest naming more than 64 folders, plus a line longer than removeAll's 600-byte read
 	// buffer whose tail is the path of a file that is not in the manifest.
 	char sentinel[700];
 	snprintf(sentinel, sizeof(sentinel), "%s/keep-me.cht", p.cheats_dir);
-	f = fopen(sentinel, "w");
+	FILE* f = fopen(sentinel, "w");
 	if (f)
 		fclose(f);
 	FILE* man = fopen(p.manifest, "w");

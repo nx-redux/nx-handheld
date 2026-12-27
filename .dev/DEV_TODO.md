@@ -266,6 +266,16 @@ Two devices in Device Sync:
 - [ ] A client pulled mid-transfer still ends in a timeout on the server.
 - [ ] The server cancels (B or quit) while the client waits: the client shows that the other
       device cancelled, and the server's screen does not freeze.
+- [ ] Handheld to handheld with ROMs on, a different game renamed on each: both devices show
+      both names after one sync.
+- [ ] Handheld to handheld, a save replaced on the client and another on the server: both old
+      files are in `.userdata/<platform>/sync-backup/` on the client (the higher IP).
+- [ ] As client and as server, "Writing to the card..." shows before the result, and
+      `/proc/meminfo`'s `Dirty` is near zero once the result shows. B during it returns at once.
+- [ ] The confirm screen's clock lines fit on 1280x720 (tg5050), set and not set; the sync
+      itself on tg5050.
+- [ ] The Syncing, Done and Error pages as the client (step and file count lines) and on
+      1280x720: the heading and the rows fit, the last row fades.
 
 A paired Bluetooth accessory:
 

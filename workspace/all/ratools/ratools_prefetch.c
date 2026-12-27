@@ -168,7 +168,7 @@ static bool rat_unpack(const RAT_RomFile* rom, char* out, size_t n) {
 	if (strcasecmp(ext, ".zip") != 0) {
 		char bin[512];
 		Archive_7zPath(bin, sizeof(bin));
-		return Archive_extractFlat(bin, rom->path, RAT_UNPACK_DIR, rom->entry, true) && exists(out);
+		return Archive_extractFlat(bin, rom->path, RAT_UNPACK_DIR, rom->entry, true, false) && exists(out);
 	}
 
 	static char buf[65536];

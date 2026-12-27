@@ -267,8 +267,7 @@ static void test_bios_skip(void) {
 // A list from a NULL-terminated array.
 static SyncNames names_of(const char* const* items) {
 	SyncNames l = {0};
-	for (int i = 0; items[i]; i++)
-		assert(sync_names_add(&l, items[i]));
+	add_names(&l, items);
 	return l;
 }
 
@@ -545,6 +544,202 @@ static void test_tail_line(void) {
 	remove(path);
 }
 
+#define L(...) ((const char* const[]){__VA_ARGS__, NULL})
+#define NO_LINES ((const char* const[]){NULL})
+
+static void expect_names(SyncNames* got, const char* const* want) {
+	int n = 0;
+	for (; want[n]; n++)
+		assert(n < got->count && !strcmp(got->items[n], want[n]));
+	assert(n == got->count);
+	sync_names_free(got);
+}
+
+static void test_map_names(void) {
+	assert(sync_is_map_name("map.txt") && sync_is_map_name("MAP.TXT") && sync_is_map_name("Map.txt"));
+	assert(!sync_is_map_name("map.txt.bak") && !sync_is_map_name("xmap.txt") && !sync_is_map_name(""));
+	assert(sync_is_ports_folder("Ports (PORTS)") && sync_is_ports_folder("1) My Ports (PORTS)"));
+	assert(!sync_is_ports_folder("Ports") && !sync_is_ports_folder("PlayStation (PS)") &&
+		   !sync_is_ports_folder("Ports (PORTS2)"));
+	SyncNames folders = names_of(L("Ports (PORTS)", "GB (GB)", "B (PORTS)")), out = {0};
+	assert(sync_ports_folders(&folders, &out) && sync_ports_folders(&folders, &out)); // both sides' folders
+	expect_names(&out, L("Ports (PORTS)", "B (PORTS)"));
+	sync_names_free(&folders);
+}
+
+static void check_map_merge(const char* const* newer, const char* const* older, int added, const char* const* want) {
+	SyncNames n = names_of(newer), o = names_of(older), out = {0};
+	assert(sync_map_merge(&n, &o, &out) == added);
+	expect_names(&out, want);
+	sync_names_free(&n);
+	sync_names_free(&o);
+}
+
+static void test_map_merge(void) {
+	// No clash: both keep all their names.
+	check_map_merge(L("a.gba\tAlpha"), L("b.gba\tBeta"), 1, L("a.gba\tAlpha", "b.gba\tBeta"));
+	// Both renamed one game: the newer file's line only.
+	check_map_merge(L("a.gba\tNew", "c.gba\tC"), L("a.gba\tOld", "b.gba\tB"), 1,
+					L("a.gba\tNew", "c.gba\tC", "b.gba\tB"));
+	// A key that begins like another is a different key.
+	check_map_merge(L("a.gba2\tX"), L("a.gba\tY"), 1, L("a.gba2\tX", "a.gba\tY"));
+	// Twice in newer: kept as it is. Twice in older: the first line.
+	check_map_merge(L("a\t1", "a\t2"), L("a\t3"), 0, L("a\t1", "a\t2"));
+	check_map_merge(L("x\tX"), L("a\t1", "a\t2"), 1, L("x\tX", "a\t1"));
+	// Lines without a key: newer's stay, older's are not added.
+	check_map_merge(L("note", "", "a\tA"), L("other note", "", "\tno key", "b\tB"), 1,
+					L("note", "", "a\tA", "b\tB"));
+	// The key ends at the first tab; the rest of the line travels whole.
+	check_map_merge(L("a\tA\tx"), L("a\tA\ty", "b\tB\tz"), 1, L("a\tA\tx", "b\tB\tz"));
+	// A blank name names nothing: newer's hides no line of older's, older's is
+	// not added.
+	check_map_merge(L("a\t", "b\t  ", "c\t\tx"), L("a\tA", "b\tB", "c\tC"), 3,
+					L("a\t", "b\t  ", "c\t\tx", "a\tA", "b\tB", "c\tC"));
+	check_map_merge(L("x\tX"), L("a\t", "b\t  ", "c\t\tx", "a\tA"), 1, L("x\tX", "a\tA"));
+	check_map_merge(NO_LINES, L("a\tA"), 1, L("a\tA"));
+	check_map_merge(L("a\tA"), NO_LINES, 0, L("a\tA"));
+}
+
+static void test_lines_equal(void) {
+	SyncNames a = names_of(L("x", "y")), b = names_of(L("x", "y")), c = names_of(L("x", "z")), d = names_of(L("x"));
+	assert(sync_lines_equal(&a, &b) && !sync_lines_equal(&a, &c) && !sync_lines_equal(&a, &d) &&
+		   !sync_lines_equal(&d, &a));
+	sync_names_free(&a);
+	sync_names_free(&b);
+	sync_names_free(&c);
+	sync_names_free(&d);
+}
+
+#define MAP "[mM][aA][pP].[tT][xX][tT]"
+
+static void check_map_rules(const char* const* folders, const char* const* roms, const char* const* pull) {
+	SyncNames ports = names_of(folders), out = {0};
+	assert(sync_roms_map_rules(&ports, &out) == 0);
+	expect_names(&out, roms);
+	assert(sync_maps_pull_rules(&ports, &out) == 0);
+	expect_names(&out, pull);
+	sync_names_free(&ports);
+}
+
+static void test_map_rules(void) {
+	check_map_rules(NO_LINES, L("- " MAP), L("- /*/.media/", "+ */", "+ " MAP, "- *"));
+	check_map_rules(L("Ports (PORTS)"),
+					L("+ /Ports (PORTS)/*/" MAP, "+ /Ports (PORTS)/*/**/" MAP, "- " MAP),
+					L("- /*/.media/", "- /Ports (PORTS)/*/", "+ */", "+ " MAP, "- *"));
+	check_map_rules(L("A (PORTS)", "B (PORTS)"),
+					L("+ /A (PORTS)/*/" MAP, "+ /B (PORTS)/*/" MAP, "+ /A (PORTS)/*/**/" MAP,
+					  "+ /B (PORTS)/*/**/" MAP, "- " MAP),
+					L("- /*/.media/", "- /A (PORTS)/*/", "- /B (PORTS)/*/", "+ */", "+ " MAP, "- *"));
+	// Made literal, also a lone backslash: the rule itself holds a wildcard.
+	check_map_rules(L("[x]* (PORTS)", "a\\b (PORTS)", "line\nbreak (PORTS)"),
+					L("+ /\\[x]\\* (PORTS)/*/" MAP, "+ /a\\\\b (PORTS)/*/" MAP, "+ /\\[x]\\* (PORTS)/*/**/" MAP,
+					  "+ /a\\\\b (PORTS)/*/**/" MAP, "- " MAP),
+					L("- /*/.media/", "- /\\[x]\\* (PORTS)/*/", "- /a\\\\b (PORTS)/*/", "+ */", "+ " MAP, "- *"));
+}
+
+static void test_itemize(void) {
+	char name[64];
+	assert(sync_itemize_replaced("<f..t...... GBA/Game's save.srm", name, sizeof(name)) &&
+		   !strcmp(name, "GBA/Game's save.srm"));
+	assert(sync_itemize_replaced("<f.st...... two\\#012lines.srm", name, sizeof(name)) &&
+		   !strcmp(name, "two\nlines.srm"));
+	assert(sync_itemize_replaced("<f.st...... a\\#99\\b \\#134#012", name, sizeof(name)) &&
+		   !strcmp(name, "a\\#99\\b \\#012"));
+	assert(!sync_itemize_replaced("<f+++++++++ GBA/new.srm", name, sizeof(name)));
+	assert(!sync_itemize_replaced("cd+++++++++ GBA/", name, sizeof(name)));
+	assert(!sync_itemize_replaced(".d..t...... GBA/", name, sizeof(name)));
+	assert(!sync_itemize_replaced(".f..t...... GBA/a.srm", name, sizeof(name)));
+	assert(!sync_itemize_replaced(">f..t...... GBA/a.srm", name, sizeof(name)));
+	assert(!sync_itemize_replaced("", name, sizeof(name)));
+	assert(!sync_itemize_replaced("<f..t......", name, sizeof(name)));
+	assert(!sync_itemize_replaced("<f..t...... ", name, sizeof(name)));
+	assert(!sync_itemize_replaced("rsync error: some files", name, sizeof(name)));
+	assert(!sync_itemize_replaced("<f..t...... abcd", name, 4));
+	assert(sync_itemize_replaced("<f..t...... abc", name, 4) && !strcmp(name, "abc"));
+}
+
+static void test_clock(void) {
+	assert(sync_clock_is_set(SYNC_CLOCK_FLOOR) && !sync_clock_is_set(SYNC_CLOCK_FLOOR - 1) && !sync_clock_is_set(0));
+	time_t floor = SYNC_CLOCK_FLOOR;
+	struct tm* utc = gmtime(&floor);
+	assert(utc->tm_year == 126 && utc->tm_mon == 11 && utc->tm_mday == 1 && utc->tm_hour == 0);
+	char buf[160];
+	struct tm t = {.tm_year = 126, .tm_mon = 11, .tm_mday = 26, .tm_hour = 19, .tm_min = 49};
+	int n = sync_clock_text(buf, sizeof(buf), &t, true);
+	assert(n == (int)strlen(buf) && !strcmp(buf, "Time here: 26 Dec 2026, 19:49\nThe save with the later time wins."));
+	struct tm old = {.tm_year = 70, .tm_mon = 0, .tm_mday = 1, .tm_hour = 8, .tm_min = 3};
+	n = sync_clock_text(buf, sizeof(buf), &old, false);
+	assert(n == (int)strlen(buf) && !strcmp(buf, "Time here: 1 Jan 1970, 08:03\n"
+												 "This clock is not set: an older save can\n"
+												 "replace a newer one. Set the date first."));
+	// Each line fits the Brick's screen at the small font.
+	for (char* line = strtok(buf, "\n"); line; line = strtok(NULL, "\n"))
+		assert(strlen(line) <= 40);
+	assert(sync_clock_text(buf, 20, &t, true) == -1);
+}
+
+static void test_backup_sessions(void) {
+	long long sizes[] = {50, 30, 20, 200};
+	assert(sync_backup_prune_count(sizes, 4, 300) == 0);
+	assert(sync_backup_prune_count(sizes, 4, 299) == 1);
+	assert(sync_backup_prune_count(sizes, 4, 220) == 2);
+	assert(sync_backup_prune_count(sizes, 4, 10) == 3); // the newest stays, over the limit alone
+	assert(sync_backup_prune_count(sizes, 1, 10) == 0 && sync_backup_prune_count(sizes, 0, 10) == 0);
+
+	struct tm t = {.tm_year = 126, .tm_mon = 11, .tm_mday = 26, .tm_hour = 19, .tm_min = 49};
+	char buf[64];
+	assert(sync_backup_session_name(buf, sizeof(buf), 7, &t) == 20 && !strcmp(buf, "0007_2026-12-26_1949"));
+	assert(sync_backup_session_number(buf) == 7);
+	assert(sync_backup_session_name(buf, sizeof(buf), 12345, &t) > 0 && sync_backup_session_number(buf) == 12345);
+	assert(sync_backup_session_name(buf, 10, 7, &t) == -1);
+	const char* const other[] = {"", "7", "0007", "0007_", "007_2026-12-26_1949", "0007_2026-12-26_1949x",
+								 "0007_2026-12-26", "x0007_2026-12-26_1949", "0007_my own saves", "9999999999_2026-12-26_1949"};
+	for (size_t i = 0; i < sizeof(other) / sizeof(*other); i++)
+		assert(sync_backup_session_number(other[i]) == -1);
+}
+
+static void test_daemon_log_shown(void) {
+	char send[] = "send GBA-gpsp/Pokemon - Emerald.state (425984 bytes)";
+	assert(strcmp(sync_daemon_log_shown(send), "GBA-gpsp/Pokemon - Emerald.state") == 0);
+	char recv[] = "recv PSP/Game (USA) (v1.01).srm (512 bytes)";
+	assert(strcmp(sync_daemon_log_shown(recv), "PSP/Game (USA) (v1.01).srm") == 0);
+	char no_tail[] = "send Castlevania.txt";
+	assert(strcmp(sync_daemon_log_shown(no_tail), "Castlevania.txt") == 0);
+	char paren[] = "recv GB/Game (USA)";
+	assert(strcmp(sync_daemon_log_shown(paren), "GB/Game (USA)") == 0);
+
+	char err[] = "rsync error: error in file IO (code 11) at receiver.c(380) [receiver=3.4.1]";
+	assert(sync_daemon_log_shown(err) == err);
+	char cause[] = "rsync: [receiver] mkstemp \"/mnt/SDCARD/Saves/GB/.x.srm.a1B2\" failed: Permission denied (13)";
+	assert(sync_daemon_log_shown(cause) == cause);
+	char module[] = "@ERROR: Unknown module 'bios'";
+	assert(sync_daemon_log_shown(module) == module);
+	char denied[] = "rsync denied on module saves from UNDETERMINED (192.168.1.99)";
+	assert(sync_daemon_log_shown(denied) == denied);
+	char full[] = "rsync: [receiver] write failed on \"/mnt/SDCARD/Saves/x\": No space left on device (28)";
+	assert(strcmp(sync_daemon_log_shown(full), "ERROR: SD card is full") == 0);
+
+	// A listing of a folder that isn't there (the client asks to find out): no rows.
+	char probe[] = "rsync: [sender] change_dir \"/Game Boy (GB)\" (in roms) failed: No such file or directory (2)";
+	assert(sync_daemon_log_shown(probe) == NULL);
+	char partial[] = "rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1338) "
+					 "[sender=3.4.1]";
+	assert(sync_daemon_log_shown(partial) == NULL);
+
+	char chatter[][96] = {
+		"connect from UNDETERMINED (192.168.1.13)",
+		"rsync allowed access on module roms from UNDETERMINED (192.168.1.13)",
+		"rsync on bios/PSP/ from UNDETERMINED (192.168.1.13)",
+		"rsync to saves/ from UNDETERMINED (192.168.1.13)",
+		"building file list",
+		"sent 1234 bytes  received 56 bytes  total size 7890",
+		"send ",
+		"rsync on roms/TERROR: The Game (X)/ from UNDETERMINED (192.168.1.13)",
+	};
+	for (size_t i = 0; i < sizeof(chatter) / sizeof(chatter[0]); i++)
+		assert(sync_daemon_log_shown(chatter[i]) == NULL);
+}
+
 int main(void) {
 	// BIOS never carries Dreamcast memory cards (they live in Saves/DC*).
 	assert(!strcmp(SYNC_BIOS_EXCLUDE_PATTERN, "vmu_save_*.bin"));
@@ -577,6 +772,14 @@ int main(void) {
 	test_progress2();
 	test_read_line_cr();
 	test_tail_line();
+	test_daemon_log_shown();
+	test_map_names();
+	test_map_merge();
+	test_lines_equal();
+	test_map_rules();
+	test_itemize();
+	test_clock();
+	test_backup_sessions();
 	printf("sync_proto: all tests passed\n");
 	return 0;
 }
