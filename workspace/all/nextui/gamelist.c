@@ -36,6 +36,8 @@ bool gl_simple_mode = false;
 
 ScrollTextState list_scroll = {0};
 int list_scroll_font_px = 0; // non-zero when list_scroll.last_font came from UIFont_getPx (re-fetched before idle tick)
+// that font was fetched bold: part of the font cache key, so the re-fetch needs it too
+bool list_scroll_font_bold = false;
 
 // the selected row's held marquee title as a sprite over the sprite pill (UI_listItemMarqueeHoldSprite), from the last
 // List render: dropped when its GPU scroll starts between full frames, or the static and the scrolling title would both
@@ -66,7 +68,7 @@ bool bottomRowShown(void) {
 
 void GameList_scrollTickIdle(void) {
 	if (list_scroll_font_px > 0 && list_scroll.text[0]) {
-		TTF_Font* f = UIFont_getPx(list_scroll_font_px, false);
+		TTF_Font* f = UIFont_getPx(list_scroll_font_px, list_scroll_font_bold);
 		if (f)
 			list_scroll.last_font = f;
 	}
@@ -103,6 +105,7 @@ bool GameList_minimalMarquee(const char* text, TTF_Font* f, int x, int y, int w,
 	// the idle tick draws from these between full frames: this frame's, whether or not the scroll has started
 	list_scroll.last_font = f;
 	list_scroll_font_px = UIFont_pxFor(f);
+	list_scroll_font_bold = true; // the Minimal pages fetch their fonts bold
 	list_scroll.last_x = x;
 	list_scroll.last_y = y;
 	list_scroll.last_color = c;
