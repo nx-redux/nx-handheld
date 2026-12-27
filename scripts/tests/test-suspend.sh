@@ -61,7 +61,8 @@ run "$SYS/tg5050/bin/suspend"; rc=$?
 check "tg5050: a long sleep that returned an error is not repeated" [ "$rc $(retries)" = "0 0" ]
 begin
 run "$SYS/tg5050/bin/suspend"; rc=$?
-check "tg5050: a sleep that failed at once is retried, then reported" [ "$rc $(retries)" = "1 5" ]
+failed_after_retries() { [ "$rc" != 0 ] && [ "$(retries)" = 5 ]; } # the failing write's status differs between shells
+check "tg5050: a sleep that failed at once is retried, then reported" failed_after_retries
 
 # The fake Bluetooth start raises the flag, as the real one does, and lets the
 # suspend script end first.
