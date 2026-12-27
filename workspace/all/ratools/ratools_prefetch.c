@@ -811,6 +811,8 @@ void RATPrefetch_runLibrary(SDL_Surface* screen) {
 	view.title = "RetroAchievements | Library";
 	view.font = font.large;
 	view.get_row = rat_console_row;
+	view.ctx = consoles; // input reads rows before the first draw
+	view.count = count;
 	view.list_id = (const void*)&view;
 	view.empty_title = "No consoles found";
 	view.empty_subtitle = "No installed system with roms has achievements.";
@@ -840,6 +842,8 @@ void RATPrefetch_runLibrary(SDL_Surface* screen) {
 			rat_library_loading(screen);
 			free(consoles);
 			count = rat_collect_consoles(&consoles);
+			view.ctx = consoles;
+			view.count = count;
 			view.selected = keep < count ? keep : (count > 0 ? count - 1 : 0);
 			dirty = true;
 		}
