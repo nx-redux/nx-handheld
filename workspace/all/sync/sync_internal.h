@@ -1,7 +1,7 @@
 #ifndef SYNC_INTERNAL_H
 #define SYNC_INTERNAL_H
 // What Device Sync's own files (sync.c, sync_net.c, sync_engine.c,
-// sync_collections.c) share.
+// sync_client.c, sync_collections.c, sync_maps.c, sync_backup.c) share.
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -19,6 +19,14 @@ enum SyncState {
 	STATE_ERROR,
 	STATE_DONE,
 };
+
+#define SYNC_RSYNC_PORT 18730
+
+// Paths to sync (ROMS_PATH is in defines.h)
+#define SAVES_PATH SDCARD_PATH "/Saves"
+#define SHARED_DATA_PATH SHARED_USERDATA_PATH
+// The card's BIOS folder (Bios/<TAG>/, as minarch's core.bios_dir).
+#define BIOS_PATH SDCARD_PATH "/Bios"
 
 // ---- sync.c ----
 
@@ -92,21 +100,86 @@ extern volatile bool client_connected;
 // This session's: the toggle, or on because the peer has it on.
 extern volatile bool sync_roms;
 
+void log_clear(void);
+void log_add(const char* line);
+void stop_rsync_daemon(void);
+void start_sync(void);
+void cancel_sync(void);
+
+// ---- sync_client.c ----
+
 // Progress of the current phase
 extern volatile int phase_files_done;
 extern volatile int phase_files_total;
 extern volatile int phase_files_transferred;
 extern bool phase_unknown_module;
 
-void log_clear(void);
-void log_add(const char* line);
+// Copy the contents of dir to (push) or from the peer's daemon module. opts,
+// extra: rsync options, already shell-quoted; extra may be "". rsync's exit
+// code, or -1 when it didn't run.
 int run_rsync_copy(bool push, const char* module, const char* dir, const char* opts, const char* extra);
-void stop_rsync_daemon(void);
-void start_sync(void);
-void cancel_sync(void);
+// The same, with each output line handed to fn instead of the log (rsync's
+// errors go to both). A line of SYNC_LINE_MAX - 1 bytes was cut there.
+#define SYNC_LINE_MAX 4096
+typedef void (*SyncLineFn)(const char* line, void* ctx);
+int run_rsync_copy_lines(bool push, const char* module, const char* dir, const char* opts, const char* extra,
+						 SyncLineFn fn, void* ctx);
+bool sync_peer_entries(const char* folder, bool dirs_only, SyncNames* out);
+// Whether the peer has roms/<folder>: 1, 0, or -1 when it can't be asked.
+// *has_map: the folder holds an alias map (map.txt in any case).
+int sync_peer_has_folder(const char* folder, bool* has_map);
+// One client phase, as the sync thread runs them in order. 0, or the failing
+// exit code; 0 too when sync_cancel stopped it before its transfer. *skipped:
+// an older peer lacks the module (BIOS, collections).
+int sync_client_phase(int phase, int* transferred, int* scanned, bool* skipped);
 
 // ---- sync_collections.c ----
 
 int sync_collections(int* changed, int* scanned);
+
+// Line files (collections, alias maps), shared with sync_maps.c.
+
+enum SyncRead {
+	SYNC_READ_OK,
+	SYNC_READ_ABSENT, // no such file (gone since the listing)
+	SYNC_READ_NUL,	  // holds a NUL byte (sync_text_is_lines)
+	SYNC_READ_BIG,	  // over SYNC_COLLECTION_MAX_BYTES
+	SYNC_READ_FAIL,
+};
+// dir/name's lines (sync_text_lines).
+enum SyncRead sync_read_lines(const char* dir, const char* name, SyncNames* out);
+// Writes lines to dir/name, one per line, through a temp file in the same
+// folder renamed over it: a cut write never leaves a truncated file.
+bool sync_write_lines(const char* dir, const char* name, const SyncNames* lines);
+// The entry of dir named name in any case (FAT and exFAT match names that way,
+// so it is the file a write under name would replace): 1 with its name in
+// found, 0 when there's none, -1 when the folder can't be read.
+int sync_find_ci(const char* dir, const char* name, char* found, size_t size);
+
+// ---- sync_maps.c ----
+
+// With ROMs on, after both ROM runs: merges the alias maps (map.txt in any
+// case: Roms/, each console folder and its subfolders, the top of Ports) with
+// the peer's, both ways. Never deletes a name, and never creates a folder for a
+// map. Returns 0, rsync's exit code, or -1. *changed: maps written on either
+// side; *scanned: all seen.
+int sync_maps(int* changed, int* scanned);
+
+// ---- sync_backup.c ----
+
+// Starts this sync's session: deletes the oldest ones over the limit and picks
+// the next name. The folder is created with the first copy.
+void sync_backup_begin(void);
+// The full path of this sync's folder for module, <backup root>/<session>/<module>,
+// for rsync's --backup-dir. NULL outside a session or when buf is too small.
+const char* sync_backup_dir(const char* module, char* buf, size_t size);
+// Before a push of dir to module with opts and extra: fetches the peer's files
+// it would replace into the session. 0, or non-zero when a copy can't be made
+// or the sync was cancelled: then the push must not run, and this fetch's copies
+// are deleted.
+int sync_backup_keep_peer(const char* module, const char* dir, const char* opts, const char* extra);
+// Ends the session: logs how many files were kept and where, and deletes the
+// oldest sessions over the limit. The count.
+int sync_backup_end(void);
 
 #endif

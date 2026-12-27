@@ -15,7 +15,7 @@ DEVICE="artfetch-cli deep-sleep-e2e music-service-e2e n64-core-device rumble-swi
 # Need Linux: run in a container they start themselves (DOCKER), on Linux or in
 # docker off it (LINUX: pico8native's process-shared semaphores), or on Linux
 # only (HOST_LINUX: osdmusic-launch's /proc).
-DOCKER="osd-overlay-tg5050 sync-rsync-fat32 update-btmgr-cleanup"
+DOCKER="osd-overlay-tg5050 sync-client-daemon sync-rsync-fat32 update-btmgr-cleanup"
 LINUX="pico8native"
 HOST_LINUX="osdmusic-launch"
 

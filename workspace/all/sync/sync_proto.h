@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <time.h>
 
 // The USB cable link (usblink.elf) is the /30 10.99.0.0: host 10.99.0.1,
 // device 10.99.0.2.
@@ -37,6 +38,14 @@ SyncMsg sync_msg_kind(const char* buf);
 // transfers: the user checks the other device's address against the one that
 // device shows as its own. Length, or -1 when out is too small.
 int sync_confirm_text(char* out, size_t size, const char* peer_ip, const char* own_ip);
+// 2026-12-01 UTC. A clock before this was never set (the RTC lost power, no
+// network time since).
+#define SYNC_CLOCK_FLOOR ((time_t)1796083200)
+bool sync_clock_is_set(time_t now);
+// The confirm screen's clock lines: "Time here: 26 Dec 2026, 19:49", then the
+// rule in one line, or the warning in two when the clock is not set. Length,
+// or -1 when out is too small.
+int sync_clock_text(char* out, size_t size, const struct tm* local, bool set);
 #define SYNC_PEER_CANCELLED_TEXT "The other device\ncancelled the sync."
 
 // Discovery payload, after the HELLO/ACK prefix: "<ip>" or "<ip>:<flag>".
@@ -170,7 +179,8 @@ bool sync_is_roms_phase(int phase);
 // case). The daemon's [collections] keeps the alias map out for every client.
 #define SYNC_COLLECTIONS_RSYNC_OPTS \
 	"-rtv --no-perms --omit-dir-times --modify-window=1 --info=progress2 " SYNC_RSYNC_TIMEOUT_ARGS " " SYNC_JUNK_CLIENT_ARGS
-#define SYNC_MAP_PATTERN "/[mM][aA][pP].[tT][xX][tT]"
+#define SYNC_MAP_NAME_PATTERN "[mM][aA][pP].[tT][xX][tT]"
+#define SYNC_MAP_PATTERN "/" SYNC_MAP_NAME_PATTERN
 #define SYNC_COLLECTIONS_PULL_ARGS "--exclude='" SYNC_MAP_PATTERN "' --exclude='*/' --include='/*.[tT][xX][tT]' --exclude='*'"
 
 // A collection is read whole into RAM and merged line by line against the
@@ -204,6 +214,62 @@ bool sync_text_is_lines(const char* text, size_t len);
 // memory.
 int sync_merge_lines(const SyncNames* mine, const SyncNames* theirs, SyncNames* out);
 
+// Alias maps (map.txt, one "<file name>\t<shown name>" line per renamed game;
+// in Roms/, each console folder and its subfolders) merge name by name with
+// ROMs on: each device keeps its names and gains the other's. The ROM runs
+// leave them out. A port's own folder may hold a map.txt of the game's: that
+// one is a plain file, so of a Ports folder only the top map is merged.
+
+// The pull keeps the peer's times (they decide a clash), so no --update; no -v:
+// the folder names would fill the log.
+#define SYNC_MAPS_RSYNC_OPTS \
+	"-rt --no-perms --omit-dir-times --info=progress2 " SYNC_RSYNC_TIMEOUT_ARGS " " SYNC_JUNK_CLIENT_ARGS
+
+bool sync_is_map_name(const char* name);	   // "map.txt" in any case
+bool sync_is_ports_folder(const char* folder); // tagged (PORTS)
+// Appends the Ports folders of folders to out, each once. False when out of memory.
+bool sync_ports_folders(const SyncNames* folders, SyncNames* out);
+
+// newer and older: a map's lines. out = newer's lines as they are, then each
+// line of older whose key (the text before the first tab) newer lacks, once
+// per key, in older's order. A line without a key, or with a blank name (which the
+// launcher ignores), counts as none: newer's stays but hides no line of older's,
+// older's is not added.
+// Returns the number added, -1 when out of memory.
+int sync_map_merge(const SyncNames* newer, const SyncNames* older, SyncNames* out);
+bool sync_lines_equal(const SyncNames* a, const SyncNames* b);
+
+// The ROM run's rules that keep alias maps out: for each Ports folder in ports,
+// two "+ " lines that let the maps inside a port's own folder through, then one
+// "- " line for every other map. For an --exclude-from file. Appends to out; -1
+// on failure. Folder names are made literal; one with a line break is skipped.
+int sync_roms_map_rules(const SyncNames* ports, SyncNames* out);
+// The pull filter that takes only the alias maps to merge. Same contract.
+int sync_maps_pull_rules(const SyncNames* ports, SyncNames* out);
+
+// Copies of the saves and states a sync replaces, on either device, stay on the
+// client in .userdata/<platform>/sync-backup/: one session folder per sync that
+// replaced something.
+
+// One line of a push's dry run printed with SYNC_ITEMIZE_ARGS: true, with the
+// name (rsync's \#ooo escapes undone), when it is a file the push would
+// replace; false for a new file, a folder, another line, or a name that
+// doesn't fit (a buffer as long as the line always fits).
+#define SYNC_ITEMIZE_ARGS "-n --8-bit-output --info=progress0 --out-format='%i %n'"
+bool sync_itemize_replaced(const char* line, char* name, size_t size);
+
+// The backup folder's limit; a test build lowers it.
+#ifndef SYNC_BACKUP_MAX_BYTES
+#define SYNC_BACKUP_MAX_BYTES (512LL * 1024 * 1024)
+#endif
+// sizes: the sessions' sizes, oldest first. How many of the oldest to delete so
+// the rest fits max; the newest is never counted.
+int sync_backup_prune_count(const long long* sizes, int count, long long max);
+// A session folder's number ("0007_2026-12-26_1949" -> 7), -1 for another name.
+int sync_backup_session_number(const char* name);
+// The folder name for a session. Length, or -1 when out is too small.
+int sync_backup_session_name(char* out, size_t size, int number, const struct tm* local);
+
 // Against an older peer without the [bios] (or [collections]) module, rsync
 // prints "@ERROR: Unknown module 'bios'" and exits 5 (couldn't start the
 // protocol). Only then is a BIOS or collections phase skipped rather than a
@@ -214,6 +280,15 @@ int sync_merge_lines(const SyncNames* mine, const SyncNames* theirs, SyncNames* 
 bool sync_line_is_unknown_module(const char* line);
 // unknown_module: the phase's output had a sync_line_is_unknown_module line.
 bool sync_phase_skippable(int phase, int exit_code, bool unknown_module);
+
+// What the server's screen shows of one rsync daemon log line (the text after
+// "date time [pid] "): a sent or received file's path, without "send "/"recv "
+// and the " (N bytes)" tail (cut in place); "ERROR: SD card is full" for a write
+// that found no room; another error line as it is. NULL for the rest:
+// connections, module access, file lists, byte totals, and the errors of a
+// listing of a folder that isn't there (exit 23), which a client uses as a
+// question.
+const char* sync_daemon_log_shown(char* msg);
 
 // The rules as client options ("--filter='- /music-player/' ...") and as an
 // rsyncd.conf filter value ("- /music-player/ + ..."). -1 when out is too small.

@@ -4,13 +4,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <msettings.h>
 
 #include "defines.h"
 #include "api.h"
 #include "ui_buttonhintbar.h"
+#include "ui_detailcard.h"
+#include "ui_font.h"
 #include "ui_list.h"
+#include "ui_list_layout.h"
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "ui_splash.h"
@@ -30,50 +34,96 @@ volatile bool via_cable = true;
 static int dot_count = 0;
 static uint32_t last_dot_time = 0;
 
-static void render_log(int top_y, int bottom_y) {
+// The log from top down to the hint bar: the settings pages' rows, newest first,
+// whole rows only, with the lists' fade over the last one when older lines follow.
+static void render_log(int top) {
+	ListLayout layout = UI_calcListLayoutEx(screen, top, UI_buttonHintBarTop(screen->h),
+											UI_optionsRowHeight(SCALE1(PILL_SIZE)), 0);
+	// Right under the header, as on the phone, instead of centred with margin strips.
+	layout.list_y = top + NX_DP(8);
+	layout.items_per_page = (layout.avail_bottom - layout.list_y) / layout.item_h;
+
 	pthread_mutex_lock(&log_mutex);
+	for (int row = 0; row < layout.items_per_page && row < log_count; row++) {
+		char fitted[UI_LIST_TRUNC_SIZE];
+		ListItemPos pos = UI_renderListItemPill(screen, &layout, font.small, log_lines[log_count - 1 - row], fitted,
+												layout.list_y + row * layout.item_h, false, 0);
+		UI_renderListItemText(screen, NULL, fitted, font.small, pos.text_x, pos.text_y,
+							  pos.pill_width - SCALE1(BUTTON_PADDING * 2), false);
+	}
+	UI_renderScrollIndicatorsAt(screen, &layout, 0, layout.items_per_page, log_count);
+	pthread_mutex_unlock(&log_mutex);
+}
 
-	int line_h = SCALE1(FONT_SMALL + 2);
-	int x = UI_listTextX(); // the side margin, both sides
-	int max_w = screen->w - 2 * x;
-	int avail_h = bottom_y - top_y;
-	int max_visible = avail_h / line_h;
+// The heading, the grey detail lines under it, then the log.
+static void render_log_page(const char* heading, const UIHeaderLine* details, int count) {
+	char fitted[160];
+	GFX_truncateText(UI_textRole(UI_TEXT_HEADLINE, true), heading, fitted, sizeof(fitted),
+					 screen->w - 2 * UI_listTextX(), 0);
+	render_log(UI_renderStatusHeader(screen, fitted, details, count));
+}
 
-	// Clip to padded area so long lines are truncated
-	SDL_Rect clip = {x, top_y, max_w, avail_h};
-	SDL_SetClipRect(screen, &clip);
+static void render_syncing(void) {
+	static const char* phase_labels[] = {
+		"",
+		"Pushing states",
+		"Pushing saves",
+		"Pulling states",
+		"Pulling saves",
+		"Sending BIOS",
+		"Receiving BIOS",
+		"Syncing collections",
+		"Pushing ROMs",
+		"Pulling ROMs",
+	};
+	char heading[128], step[64] = "", files[64] = "";
+	// Without the link: with it the heading doesn't fit the Brick's screen.
+	snprintf(heading, sizeof(heading), "Syncing with %s", peer_ip);
 
-	// Show the most recent lines that fit
-	int start_idx = 0;
-	if (log_count > max_visible)
-		start_idx = log_count - max_visible;
-
-	int y = top_y;
-	for (int i = start_idx; i < log_count; i++) {
-		GFX_blitText(font.small, log_lines[i], 0, COLOR_WHITE, screen,
-					 &(SDL_Rect){x, y, max_w, line_h});
-		y += line_h;
+	if (is_server) {
+		// The other device runs the steps and shows the counts.
+		UIHeaderLine line = {client_connected ? "Progress shows on the other device." : "Waiting for the other device...",
+							 COLOR_GRAY};
+		render_log_page(heading, &line, 1);
+		return;
 	}
 
-	SDL_SetClipRect(screen, NULL);
-
-	pthread_mutex_unlock(&log_mutex);
+	int phases = sync_phase_count(sync_roms);
+	int p = sync_phase;
+	if (p >= 1 && p <= phases) {
+		snprintf(step, sizeof(step), "%d/%d %s", p, phases, phase_labels[p]);
+		int total = phase_files_total;
+		if (total > 0)
+			snprintf(files, sizeof(files), "%d/%d files (%d changed)", phase_files_done, total,
+					 phase_files_transferred);
+	}
+	// Always both lines, empty or not, so the log doesn't jump between phases.
+	UIHeaderLine details[] = {{step, COLOR_GRAY}, {files, COLOR_GRAY}};
+	render_log_page(heading, details, 2);
 }
 
 // True when the sync thread changed something the syncing screen shows since the
 // last call. Read before drawing, so a change made meanwhile shows next frame.
 static bool sync_view_changed(void) {
-	static int shown[5];
-	int now[5] = {sync_phase, phase_files_done, phase_files_total, phase_files_transferred, (int)log_changes};
+	static int shown[6];
+	int now[6] = {sync_phase, phase_files_done, phase_files_total, phase_files_transferred, client_connected,
+				  (int)log_changes};
 	if (memcmp(now, shown, sizeof(now)) == 0)
 		return false;
 	memcpy(shown, now, sizeof(now));
 	return true;
 }
 
+static int count_lines(const char* text) {
+	int n = 1;
+	for (; *text; text++)
+		n += *text == '\n';
+	return n;
+}
+
 static void render_screen(void) {
 	GFX_clear(screen);
-	int menu_h = UI_renderMenuBar(screen, "Device Sync");
+	UI_renderMenuBar(screen, "Device Sync");
 
 	switch (state) {
 	case STATE_NO_WIFI:
@@ -145,13 +195,26 @@ static void render_screen(void) {
 		break;
 
 	case STATE_CONFIRM: {
-		int large_leading = TTF_FontLineSkip(font.large);
-		char msg[160];
+		int ll = TTF_FontLineSkip(font.large);
+		int sl = TTF_FontLineSkip(font.small);
+		int gap = SCALE1(PADDING * 2);
+		int max_w = screen->w - 2 * UI_listTextX();
+		char msg[160], clock[160];
 		if (sync_confirm_text(msg, sizeof(msg), peer_ip, own_ip) < 0)
 			msg[0] = '\0';
-		int y = screen->h / 2 - large_leading * 2;
-		GFX_blitText(font.large, msg, large_leading, COLOR_WHITE, screen,
-					 &(SDL_Rect){UI_listTextX(), y, screen->w - 2 * UI_listTextX(), screen->h});
+		// The user compares this with the other device's: the later time wins.
+		time_t now = time(NULL);
+		struct tm local = {0};
+		localtime_r(&now, &local);
+		if (sync_clock_text(clock, sizeof(clock), &local, sync_clock_is_set(now)) < 0)
+			clock[0] = '\0';
+		int msg_h = ll * count_lines(msg);
+		int clock_h = sl * count_lines(clock);
+		int y = (screen->h - (msg_h + gap + clock_h)) / 2;
+		GFX_blitText(font.large, msg, ll, COLOR_WHITE, screen,
+					 &(SDL_Rect){UI_listTextX(), y, max_w, msg_h});
+		GFX_blitText(font.small, clock, sl, COLOR_WHITE, screen,
+					 &(SDL_Rect){UI_listTextX(), y + msg_h + gap, max_w, clock_h});
 	}
 		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", "A", "SYNC", NULL});
 		break;
@@ -161,80 +224,18 @@ static void render_screen(void) {
 		UI_renderButtonHintBar(screen, (char*[]){"B", "BACK", NULL});
 		break;
 
-	case STATE_SYNCING: {
+	case STATE_SYNCING:
+		render_syncing();
 		UI_renderButtonHintBar(screen, (char*[]){"B", "CANCEL", NULL});
-
-		int top_y = menu_h + SCALE1(PADDING);
-		int bottom_y = screen->h - SCALE1(PILL_SIZE + PADDING);
-
-		{
-			int total_phases = sync_phase_count(sync_roms);
-			const char* phase_labels[] = {
-				"",
-				"Pushing states",
-				"Pushing saves",
-				"Pulling states",
-				"Pulling saves",
-				"Sending BIOS",
-				"Receiving BIOS",
-				"Syncing collections",
-				"Pushing ROMs",
-				"Pulling ROMs",
-			};
-			int p = sync_phase;
-			if (p >= 1 && p <= total_phases) {
-				char hdr[128];
-				snprintf(hdr, sizeof(hdr), "[%d/%d] %s", p, total_phases, phase_labels[p]);
-				GFX_blitText(font.large, hdr, 0, COLOR_WHITE, screen,
-							 &(SDL_Rect){UI_listTextX(), top_y,
-										 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
-				// The counts get their own line: beside the phase they don't fit the screen.
-				top_y += TTF_FontLineSkip(font.large);
-				int total = phase_files_total;
-				if (total > 0) {
-					snprintf(hdr, sizeof(hdr), "%d/%d files (%d changed)", phase_files_done, total,
-							 phase_files_transferred);
-					GFX_blitText(font.small, hdr, 0, COLOR_WHITE, screen,
-								 &(SDL_Rect){UI_listTextX(), top_y,
-											 screen->w - 2 * UI_listTextX(), SCALE1(FONT_SMALL)});
-				}
-				top_y += TTF_FontLineSkip(font.small) + SCALE1(PADDING);
-			} else {
-				if (is_server)
-					GFX_blitText(font.large, client_connected ? "Syncing..." : "Waiting for client...", 0, COLOR_WHITE, screen,
-								 &(SDL_Rect){UI_listTextX(), top_y,
-											 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
-				top_y += TTF_FontLineSkip(font.large) + SCALE1(PADDING);
-			}
-		}
-
-		render_log(top_y, bottom_y);
 		break;
-	}
 
-	case STATE_ERROR: {
-		int top_y = menu_h + SCALE1(PADDING);
-		int bottom_y = screen->h - SCALE1(PILL_SIZE + PADDING * 3 + FONT_LARGE);
-
-		render_log(top_y, bottom_y);
-
-		GFX_blitText(font.large, sync_cancel ? "Sync cancelled. Press A to retry." : "Sync failed. Press A to retry.", 0, COLOR_WHITE, screen,
-					 &(SDL_Rect){UI_listTextX(), bottom_y + SCALE1(PADDING),
-								 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
-	}
+	case STATE_ERROR:
+		render_log_page(sync_cancel ? "Sync cancelled. Press A to retry." : "Sync failed. Press A to retry.", NULL, 0);
 		UI_renderButtonHintBar(screen, (char*[]){"B", "EXIT", "A", "RETRY", NULL});
 		break;
 
-	case STATE_DONE: {
-		int top_y = menu_h + SCALE1(PADDING);
-		int bottom_y = screen->h - SCALE1(PILL_SIZE + PADDING * 3 + FONT_LARGE);
-
-		render_log(top_y, bottom_y);
-
-		GFX_blitText(font.large, "Sync complete!", 0, COLOR_WHITE, screen,
-					 &(SDL_Rect){UI_listTextX(), bottom_y + SCALE1(PADDING),
-								 screen->w - 2 * UI_listTextX(), SCALE1(FONT_LARGE)});
-	}
+	case STATE_DONE:
+		render_log_page("Sync complete!", NULL, 0);
 		UI_renderButtonHintBar(screen, (char*[]){"B", "EXIT", "A", "SYNC AGAIN", NULL});
 		break;
 	}
@@ -325,7 +326,13 @@ int main(int argc, char* argv[]) {
 
 		// No time limit: the peer's waits restart on the ACKs the confirm
 		// thread sends.
-		case STATE_CONFIRM:
+		case STATE_CONFIRM: {
+			static time_t shown_minute = 0;
+			time_t minute = time(NULL) / 60; // the screen shows the clock
+			if (minute != shown_minute) {
+				shown_minute = minute;
+				dirty = true;
+			}
 			if (peer_cancelled) {
 				stop_confirm();
 				cable_link_stop();
@@ -345,7 +352,7 @@ int main(int argc, char* argv[]) {
 				state = STATE_READY;
 				dirty = true;
 			}
-			break;
+		} break;
 
 		case STATE_PEER_CANCELLED:
 			if (PAD_justPressed(BTN_B) || PAD_justPressed(BTN_A)) {

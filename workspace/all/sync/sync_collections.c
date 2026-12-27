@@ -12,28 +12,11 @@
 #include <unistd.h>
 
 #include "defines.h"
+#include "file_ops.h"
 #include "sync_internal.h"
 
 // mkdtemp() templates: the peer's collections in, the peer's merged ones out.
 #define COLLECTIONS_TMP_TEMPLATE "/tmp/sync-collections-XXXXXX"
-
-// Empties and removes a collections temp folder (it only ever holds files).
-static void remove_temp_dir(const char* dir) {
-	DIR* d = opendir(dir);
-	if (d) {
-		struct dirent* e;
-		while ((e = readdir(d)) != NULL) {
-			if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
-				continue;
-			char path[MAX_PATH * 2];
-			snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-			if (unlink(path) != 0)
-				rmdir(path);
-		}
-		closedir(d);
-	}
-	rmdir(dir);
-}
 
 // The collection files in dir (sync_is_collection_name, regular files). A
 // file gone since readdir is skipped; any other failure (the folder can't be
@@ -66,11 +49,8 @@ static bool collection_files(const char* dir, SyncNames* out) {
 	return ok;
 }
 
-// The entry of Collections/ named name in any case (FAT and exFAT match names
-// that way, so it is the file a write under name would replace): 1 with its
-// name in found, 0 when there's none, -1 when the folder can't be read.
-static int find_local_ci(const char* name, char* found, size_t size) {
-	DIR* d = opendir(COLLECTIONS_PATH);
+int sync_find_ci(const char* dir, const char* name, char* found, size_t size) {
+	DIR* d = opendir(dir);
 	if (!d)
 		return -1;
 	int ret = 0;
@@ -92,42 +72,35 @@ static int find_local_ci(const char* name, char* found, size_t size) {
 	return ret;
 }
 
-enum CollectionRead {
-	COLL_READ_OK,
-	COLL_READ_ABSENT, // no such file (gone since the listing)
-	COLL_READ_NUL,	  // holds a NUL byte (sync_text_is_lines)
-	COLL_READ_BIG,	  // over SYNC_COLLECTION_MAX_BYTES
-	COLL_READ_FAIL,
-};
-
-// dir/name's lines (sync_text_lines).
-static enum CollectionRead read_collection(const char* dir, const char* name, SyncNames* out) {
+enum SyncRead sync_read_lines(const char* dir, const char* name, SyncNames* out) {
 	char path[MAX_PATH * 2];
-	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	int n = snprintf(path, sizeof(path), "%s/%s", dir, name);
+	if (n < 0 || (size_t)n >= sizeof(path))
+		return SYNC_READ_FAIL;
 	FILE* fp = fopen(path, "rb");
 	if (!fp)
-		return errno == ENOENT ? COLL_READ_ABSENT : COLL_READ_FAIL;
+		return errno == ENOENT ? SYNC_READ_ABSENT : SYNC_READ_FAIL;
 	char* buf = NULL;
 	size_t len = 0;
 	int r = sync_read_capped(fp, SYNC_COLLECTION_MAX_BYTES, &buf, &len);
 	fclose(fp);
-	enum CollectionRead ret = COLL_READ_OK;
+	enum SyncRead ret = SYNC_READ_OK;
 	if (r != 0)
-		ret = r == 1 ? COLL_READ_BIG : COLL_READ_FAIL;
-	if (ret == COLL_READ_OK && !sync_text_is_lines(buf, len))
-		ret = COLL_READ_NUL;
-	if (ret == COLL_READ_OK && !sync_text_lines(buf, len, out))
-		ret = COLL_READ_FAIL;
+		ret = r == 1 ? SYNC_READ_BIG : SYNC_READ_FAIL;
+	if (ret == SYNC_READ_OK && !sync_text_is_lines(buf, len))
+		ret = SYNC_READ_NUL;
+	if (ret == SYNC_READ_OK && !sync_text_lines(buf, len, out))
+		ret = SYNC_READ_FAIL;
 	free(buf);
 	return ret;
 }
 
-// Writes lines to dir/name, one per line, through a temp file in the same
-// folder renamed over it: a cut write never leaves a truncated collection.
-static bool write_collection(const char* dir, const char* name, const SyncNames* lines) {
+bool sync_write_lines(const char* dir, const char* name, const SyncNames* lines) {
 	char path[MAX_PATH * 2];
 	char tmp[MAX_PATH * 2 + 16];
-	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	int n = snprintf(path, sizeof(path), "%s/%s", dir, name);
+	if (n < 0 || (size_t)n >= sizeof(path))
+		return false;
 	snprintf(tmp, sizeof(tmp), "%s/.%s.sync-tmp", dir, name);
 	FILE* fp = fopen(tmp, "w");
 	if (!fp)
@@ -164,16 +137,16 @@ static bool write_collection(const char* dir, const char* name, const SyncNames*
 static bool merge_collection(const char* local, const char* peer, const char* in_dir, const char* out_dir,
 							 int* touched, int* pushed) {
 	SyncNames a = {0}, b = {0}, merged = {0};
-	enum CollectionRead ra = COLL_READ_ABSENT, rb = COLL_READ_ABSENT;
+	enum SyncRead ra = SYNC_READ_ABSENT, rb = SYNC_READ_ABSENT;
 	char found[MAX_PATH] = "";
 	char msg[LOG_LINE_LEN];
 	bool ok = false;
-	if (peer && (rb = read_collection(in_dir, peer, &b)) == COLL_READ_ABSENT)
+	if (peer && (rb = sync_read_lines(in_dir, peer, &b)) == SYNC_READ_ABSENT)
 		peer = NULL;
-	if (local && (ra = read_collection(COLLECTIONS_PATH, local, &a)) == COLL_READ_ABSENT)
+	if (local && (ra = sync_read_lines(COLLECTIONS_PATH, local, &a)) == SYNC_READ_ABSENT)
 		local = NULL; // gone since the listing
 	if (!local && peer) {
-		int f = find_local_ci(peer, found, sizeof(found));
+		int f = sync_find_ci(COLLECTIONS_PATH, peer, found, sizeof(found));
 		struct stat st;
 		char path[MAX_PATH * 2];
 		snprintf(path, sizeof(path), "%s/%s", COLLECTIONS_PATH, found);
@@ -186,7 +159,7 @@ static bool merge_collection(const char* local, const char* peer, const char* in
 			log_add(msg);
 			ok = true;
 			goto done;
-		} else if (f > 0 && (ra = read_collection(COLLECTIONS_PATH, found, &a)) != COLL_READ_ABSENT) {
+		} else if (f > 0 && (ra = sync_read_lines(COLLECTIONS_PATH, found, &a)) != SYNC_READ_ABSENT) {
 			local = found;
 		}
 	}
@@ -195,18 +168,18 @@ static bool merge_collection(const char* local, const char* peer, const char* in
 		ok = true;
 		goto done;
 	}
-	if (ra == COLL_READ_FAIL || rb == COLL_READ_FAIL) {
+	if (ra == SYNC_READ_FAIL || rb == SYNC_READ_FAIL) {
 		snprintf(msg, sizeof(msg), "ERROR: Couldn't read %s", shown);
 		log_add(msg);
 		goto done;
 	}
-	if (ra == COLL_READ_NUL || rb == COLL_READ_NUL) {
+	if (ra == SYNC_READ_NUL || rb == SYNC_READ_NUL) {
 		snprintf(msg, sizeof(msg), "  %s: skipped (a NUL byte in it)", shown);
 		log_add(msg);
 		ok = true;
 		goto done;
 	}
-	if (ra == COLL_READ_BIG || rb == COLL_READ_BIG) {
+	if (ra == SYNC_READ_BIG || rb == SYNC_READ_BIG) {
 		snprintf(msg, sizeof(msg), "  %s: skipped (over 1 MB)", shown);
 		log_add(msg);
 		ok = true;
@@ -219,7 +192,7 @@ static bool merge_collection(const char* local, const char* peer, const char* in
 		goto done;
 	bool here_changed = !local || added > 0;
 	if (here_changed) {
-		if (!write_collection(COLLECTIONS_PATH, local ? local : peer, &merged)) {
+		if (!sync_write_lines(COLLECTIONS_PATH, local ? local : peer, &merged)) {
 			snprintf(msg, sizeof(msg), "ERROR: Couldn't write %s", shown);
 			log_add(msg);
 			goto done;
@@ -238,7 +211,7 @@ static bool merge_collection(const char* local, const char* peer, const char* in
 		goto done;
 	bool there_changed = !peer || added > 0;
 	if (there_changed) {
-		if (!write_collection(out_dir, peer ? peer : local, &merged)) {
+		if (!sync_write_lines(out_dir, peer ? peer : local, &merged)) {
 			snprintf(msg, sizeof(msg), "ERROR: Couldn't stage %s", shown);
 			log_add(msg);
 			goto done;
@@ -329,8 +302,8 @@ done:
 	sync_names_free(&mine);
 	sync_names_free(&theirs);
 	if (have_in)
-		remove_temp_dir(in_dir);
+		FileOps_removeTree(in_dir);
 	if (have_out)
-		remove_temp_dir(out_dir);
+		FileOps_removeTree(out_dir);
 	return ret;
 }

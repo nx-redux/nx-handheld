@@ -114,6 +114,20 @@ int sync_confirm_text(char* out, size_t size, const char* peer_ip, const char* o
 	return n < 0 || (size_t)n >= size ? -1 : n;
 }
 
+bool sync_clock_is_set(time_t now) {
+	return now >= SYNC_CLOCK_FLOOR;
+}
+
+int sync_clock_text(char* out, size_t size, const struct tm* local, bool set) {
+	static const char* const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+										 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+	int n = snprintf(out, size, "Time here: %d %s %d, %02d:%02d\n%s", local->tm_mday, months[local->tm_mon % 12],
+					 local->tm_year + 1900, local->tm_hour, local->tm_min,
+					 set ? "The save with the later time wins."
+						 : "This clock is not set: an older save can\nreplace a newer one. Set the date first.");
+	return n < 0 || (size_t)n >= size ? -1 : n;
+}
+
 bool sync_ip_is_cable(const char* ip) {
 	struct in_addr a;
 	if (inet_pton(AF_INET, ip, &a) != 1)
@@ -240,8 +254,8 @@ bool sync_list_line_name(const char* line, char* out, size_t size, bool* is_dir)
 	return true;
 }
 
-int sync_escape_pattern(const char* pattern, char* out, size_t size) {
-	bool wild = strpbrk(pattern, "*?[") != NULL;
+// wild: a backslash before each of \ * ? [; false copies pattern as it is.
+static int escape_pattern(const char* pattern, bool wild, char* out, size_t size) {
 	size_t used = 0;
 	for (const char* p = pattern; *p; p++) {
 		bool esc = wild && strchr("\\*?[", *p);
@@ -253,6 +267,10 @@ int sync_escape_pattern(const char* pattern, char* out, size_t size) {
 	}
 	out[used] = '\0';
 	return (int)used;
+}
+
+int sync_escape_pattern(const char* pattern, char* out, size_t size) {
+	return escape_pattern(pattern, strpbrk(pattern, "*?[") != NULL, out, size);
 }
 
 int sync_sibling_excludes(const char* folder, const SyncNames* sender_x, const SyncNames* receiver_x,
@@ -394,6 +412,164 @@ int sync_merge_lines(const SyncNames* mine, const SyncNames* theirs, SyncNames* 
 	return added;
 }
 
+bool sync_is_map_name(const char* name) {
+	return !strcasecmp(name, "map.txt");
+}
+
+bool sync_is_ports_folder(const char* folder) {
+	char tag[16];
+	return folderTag(folder, tag, sizeof(tag), 0) && !strcasecmp(tag, "PORTS");
+}
+
+bool sync_ports_folders(const SyncNames* folders, SyncNames* out) {
+	for (int i = 0; i < folders->count; i++)
+		if (sync_is_ports_folder(folders->items[i]) && sync_names_find(out, folders->items[i]) < 0 &&
+			!sync_names_add(out, folders->items[i]))
+			return false;
+	return true;
+}
+
+// The length of a map line's key, 0 when the line names nothing. The rule is
+// MapAlias_parseLine's (common/map_alias.c), so a line the launcher ignores
+// has no key: a tab that isn't the first character, then a name (up to a second
+// tab) that isn't blank.
+static size_t map_key_len(const char* line) {
+	const char* tab = strchr(line, '\t');
+	if (!tab)
+		return 0;
+	for (const char* p = tab + 1; *p && *p != '\t'; p++)
+		if (!isspace((unsigned char)*p))
+			return (size_t)(tab - line);
+	return 0;
+}
+
+static bool map_has_key(const SyncNames* lines, const char* key, size_t len) {
+	for (int i = 0; i < lines->count; i++)
+		if (!strncmp(lines->items[i], key, len) && map_key_len(lines->items[i]) == len)
+			return true;
+	return false;
+}
+
+int sync_map_merge(const SyncNames* newer, const SyncNames* older, SyncNames* out) {
+	for (int i = 0; i < newer->count; i++)
+		if (!sync_names_add(out, newer->items[i]))
+			return -1;
+	int added = 0;
+	for (int i = 0; i < older->count; i++) {
+		const char* line = older->items[i];
+		size_t len = map_key_len(line);
+		// out holds newer and what was added so far: a key goes in once.
+		if (!len || map_has_key(out, line, len))
+			continue;
+		if (!sync_names_add(out, line))
+			return -1;
+		added++;
+	}
+	return added;
+}
+
+bool sync_lines_equal(const SyncNames* a, const SyncNames* b) {
+	if (a->count != b->count)
+		return false;
+	for (int i = 0; i < a->count; i++)
+		if (strcmp(a->items[i], b->items[i]))
+			return false;
+	return true;
+}
+
+// Appends "<before>/<folder><after>" for each Ports folder. The folder is always
+// escaped: rsync reads a backslash as an escape in any pattern with a wildcard,
+// and after holds one.
+static int add_ports_rules(const SyncNames* ports, const char* before, const char* after, SyncNames* out) {
+	for (int i = 0; i < ports->count; i++) {
+		char folder[1024], rule[1200];
+		if (strpbrk(ports->items[i], "\r\n"))
+			continue;
+		if (escape_pattern(ports->items[i], true, folder, sizeof(folder)) < 0)
+			return -1;
+		int n = snprintf(rule, sizeof(rule), "%s/%s%s", before, folder, after);
+		if (n < 0 || (size_t)n >= sizeof(rule) || !sync_names_add(out, rule))
+			return -1;
+	}
+	return 0;
+}
+
+int sync_roms_map_rules(const SyncNames* ports, SyncNames* out) {
+	if (add_ports_rules(ports, "+ ", "/*/" SYNC_MAP_NAME_PATTERN, out) < 0 ||
+		add_ports_rules(ports, "+ ", "/*/**/" SYNC_MAP_NAME_PATTERN, out) < 0)
+		return -1;
+	return sync_names_add(out, "- " SYNC_MAP_NAME_PATTERN) ? 0 : -1;
+}
+
+int sync_maps_pull_rules(const SyncNames* ports, SyncNames* out) {
+	if (!sync_names_add(out, "- /*/.media/") || add_ports_rules(ports, "- ", "/*/", out) < 0)
+		return -1;
+	return sync_names_add(out, "+ */") && sync_names_add(out, "+ " SYNC_MAP_NAME_PATTERN) &&
+				   sync_names_add(out, "- *")
+			   ? 0
+			   : -1;
+}
+
+// One of rsync's \#ooo escapes (a byte as three octal digits) at p: its value,
+// or -1.
+static int octal_escape(const char* p) {
+	if (p[0] != '\\' || p[1] != '#')
+		return -1;
+	int v = 0;
+	for (int i = 2; i < 5; i++) {
+		if (p[i] < '0' || p[i] > '7')
+			return -1;
+		v = v * 8 + (p[i] - '0');
+	}
+	return v > 0 && v < 256 ? v : -1;
+}
+
+bool sync_itemize_replaced(const char* line, char* name, size_t size) {
+	// "%i" is 11 characters: "<" sent, "f" a file, then what differs ("+" in
+	// all nine places for a file the other side lacks).
+	if (strncmp(line, "<f", 2) || line[2] == '+' || strcspn(line, " ") != 11 || line[11] != ' ' || !line[12])
+		return false;
+	size_t used = 0;
+	for (const char* p = line + 12; *p;) {
+		int c = octal_escape(p);
+		if (used + 1 >= size)
+			return false;
+		name[used++] = (char)(c >= 0 ? c : (unsigned char)*p);
+		p += c >= 0 ? 5 : 1;
+	}
+	name[used] = '\0';
+	return true;
+}
+
+int sync_backup_prune_count(const long long* sizes, int count, long long max) {
+	long long total = 0;
+	for (int i = 0; i < count; i++)
+		total += sizes[i];
+	int n = 0;
+	while (n < count - 1 && total > max)
+		total -= sizes[n++];
+	return n;
+}
+
+int sync_backup_session_number(const char* name) {
+	// Digits (at least four), then "_YYYY-MM-DD_HHMM".
+	size_t digits = strspn(name, "0123456789");
+	if (digits < 4 || digits > 9)
+		return -1;
+	const char* shape = "_dddd-dd-dd_dddd";
+	const char* p = name + digits;
+	for (; *shape; shape++, p++)
+		if (*shape == 'd' ? !isdigit((unsigned char)*p) : *p != *shape)
+			return -1;
+	return *p ? -1 : atoi(name);
+}
+
+int sync_backup_session_name(char* out, size_t size, int number, const struct tm* local) {
+	int n = snprintf(out, size, "%04d_%04d-%02d-%02d_%02d%02d", number, local->tm_year + 1900, local->tm_mon + 1,
+					 local->tm_mday, local->tm_hour, local->tm_min);
+	return n < 0 || (size_t)n >= size ? -1 : n;
+}
+
 int sync_parse_progress2(const char* line, int* transferred, int* done, int* total) {
 	int got = 0;
 	// xfr#N: files actually transferred
@@ -425,6 +601,32 @@ int sync_parse_progress2(const char* line, int* transferred, int* done, int* tot
 		got |= SYNC_PROGRESS_CHK;
 	}
 	return got;
+}
+
+const char* sync_daemon_log_shown(char* msg) {
+	if (strncmp(msg, "send ", 5) == 0 || strncmp(msg, "recv ", 5) == 0) {
+		char* path = msg + 5;
+		char* tail = strrchr(path, '(');
+		if (tail && tail > path && tail[-1] == ' ') {
+			const char* p = tail + 1;
+			while (*p >= '0' && *p <= '9')
+				p++;
+			if (p > tail + 1 && strcmp(p, " bytes)") == 0)
+				tail[-1] = '\0';
+		}
+		return *path ? path : NULL;
+	}
+	// The reason sits at the end of a long line, past what a row shows.
+	if (strstr(msg, "No space left on device"))
+		return "ERROR: SD card is full";
+	// A client lists a folder to learn whether it is there: a missing one is no error.
+	if (strncmp(msg, "rsync: ", 7) == 0)
+		return strstr(msg, "No such file or directory") ? NULL : msg;
+	if (strncmp(msg, "rsync error: ", 13) == 0)
+		return strstr(msg, "(code 23)") ? NULL : msg; // its cause has its own "rsync: " line
+	if (strncmp(msg, "ERROR: ", 7) == 0 || strncmp(msg, "@ERROR", 6) == 0 || strncmp(msg, "rsync denied ", 13) == 0)
+		return msg;
+	return NULL;
 }
 
 char* sync_read_line_cr(char* buf, int size, FILE* fp) {
