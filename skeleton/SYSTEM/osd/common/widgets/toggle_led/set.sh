@@ -1,9 +1,8 @@
 #!/bin/sh
 # Every model has several brightness nodes that must all be controlled
 # together: Smart Pro/S and Brick have max_scale/_lr/_f1f2, Brick Pro adds
-# _rear. Writing a node the device doesn't have is harmless (the file simply
-# isn't there), and the settings-file probe below covers every model's name,
-# so one script serves all four devices.
+# _rear. A node the device doesn't have is skipped, and the settings-file probe
+# below covers every model's name, so one script serves all four devices.
 LED_MAIN="/sys/class/led_anim/max_scale"
 LED_LR="/sys/class/led_anim/max_scale_lr"
 LED_F1F2="/sys/class/led_anim/max_scale_f1f2"
@@ -18,10 +17,13 @@ LED_REAR="/sys/class/led_anim/max_scale_rear"
 # at 1024 px wide; everything else uses the plain file.
 if [ -e "$LED_REAR" ]; then
     LED_SETTINGS="/mnt/SDCARD/.userdata/shared/ledsettings_brickpro.txt"
+    LED_PER_ZONE=1
 elif [ "$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null)" = "1024" ]; then
     LED_SETTINGS="/mnt/SDCARD/.userdata/shared/ledsettings_brick.txt"
+    LED_PER_ZONE=1
 else
     LED_SETTINGS="/mnt/SDCARD/.userdata/shared/ledsettings.txt"
+    LED_PER_ZONE=0
 fi
 
 # Read configured brightness from this model's ledsettings (first zone's value)
@@ -33,17 +35,100 @@ get_configured_brightness() {
     echo "50"
 }
 
+# The Bricks have one node per zone, and max_scale is the top bar alone.
+# Keep in step with update.sh.
 led_is_on() {
+    if [ "$LED_PER_ZONE" = 1 ]; then
+        [ -e /tmp/leds_disabled ] && return 1
+        for node in $LED_MAIN $LED_LR $LED_F1F2 $LED_REAR; do
+            value=$(cat $node 2>/dev/null)
+            [ "$value" != "0" ] && [ -n "$value" ] && return 0
+        done
+        return 1
+    fi
     value=$(cat $LED_MAIN 2>/dev/null)
     [ "$value" != "0" ] && [ -n "$value" ] && return 0
     return 1
 }
 
 set_all_leds() {
-    echo $1 > $LED_MAIN 2>/dev/null
-    echo $1 > $LED_LR 2>/dev/null
-    echo $1 > $LED_F1F2 2>/dev/null
-    echo $1 > $LED_REAR 2>/dev/null
+    for node in $LED_MAIN $LED_LR $LED_F1F2 $LED_REAR; do
+        [ -e "$node" ] && echo "$1" > "$node"
+    done
+}
+
+LED_ANIM="/sys/class/led_anim"
+
+# Brightness 0 does not stop a running effect: the zone keeps showing its
+# colour. An NX app stops the effects itself when the flag appears; with none
+# running (a port, DraStic) the tile has to.
+stop_led_effects() {
+    [ "$LED_PER_ZONE" = 1 ] || return
+    for zone in f1 f2 m lr rear; do
+        [ -e "$LED_ANIM/effect_$zone" ] && echo 0 > "$LED_ANIM/effect_$zone"
+    done
+}
+
+# With nothing usable in the settings file: every zone at one brightness. On
+# the Bricks "off" stopped the effects, so start the apps' default one again
+# (static), and give a colour where no file ever set one ($2).
+light_all_leds() {
+    set_all_leds "$1"
+    [ "$LED_PER_ZONE" = 1 ] || return
+    for zone in f1 f2 m lr rear; do
+        [ -n "$2" ] && [ -e "$LED_ANIM/effect_rgb_hex_$zone" ] && echo "$2" > "$LED_ANIM/effect_rgb_hex_$zone"
+        [ -e "$LED_ANIM/effect_$zone" ] && echo 4 > "$LED_ANIM/effect_$zone"
+    done
+}
+
+# One zone of the settings file to its nodes, in the order the apps write them:
+# brightness, colour, effect (none at brightness 0). f1 and f2 share a
+# brightness node.
+apply_zone() {
+    case "$zone" in
+        m) node=$LED_MAIN ;;
+        f1 | f2) node=$LED_F1F2 ;;
+        lr) node=$LED_LR ;;
+        rear) node=$LED_REAR ;;
+        *) return ;;
+    esac
+    [ -e "$node" ] && echo "$brightness" > "$node"
+    # older builds saved effects the driver rejects; the apps read them as static
+    [ "$effect" -gt 7 ] 2>/dev/null && effect=4
+    [ "$brightness" = 0 ] && effect=0 || lit=1
+    [ -e "$LED_ANIM/effect_rgb_hex_$zone" ] && echo "$color" > "$LED_ANIM/effect_rgb_hex_$zone"
+    [ -e "$LED_ANIM/effect_$zone" ] && echo "$effect" > "$LED_ANIM/effect_$zone"
+}
+
+# Each zone's own brightness, colour and effect, as Settings saved them. The
+# zone is named by filename=, the last of these keys in its section.
+set_configured_leds() {
+    if [ "$LED_PER_ZONE" != 1 ] || ! grep -q "^filename=" "$LED_SETTINGS" 2>/dev/null; then
+        light_all_leds "$(get_configured_brightness)" FFFFFF
+        return
+    fi
+    zone=""
+    lit=0
+    cr=$(printf '\r')
+    while IFS= read -r line; do
+        line=${line%"$cr"}
+        case "$line" in
+            \[*\])
+                apply_zone
+                zone=""
+                brightness=0
+                effect=0
+                color=FFFFFF
+                ;;
+            filename=*) zone=${line#filename=} ;;
+            brightness=*) brightness=${line#brightness=} ;;
+            effect=*) effect=${line#effect=} ;;
+            color1=0x*) color=${line#color1=0x} ;;
+        esac
+    done < "$LED_SETTINGS"
+    apply_zone
+    # every zone is set to 0: the old fallback, in the zones' own colours
+    [ "$lit" = 1 ] || light_all_leds 50
 }
 
 mkdir -p /tmp/trimui_osd/toggle_led/
@@ -62,12 +147,12 @@ else
         # change would reapply ledsettings and relight the LEDs.
         touch /tmp/leds_disabled
         set_all_leds 0
+        stop_led_effects
         echo 0 > /tmp/trimui_osd/toggle_led/status
     else
         # Currently off, turn on at configured brightness
         rm -f /tmp/leds_disabled
-        brightness=$(get_configured_brightness)
-        set_all_leds $brightness
+        set_configured_leds
         echo 1 > /tmp/trimui_osd/toggle_led/status
     fi
 fi

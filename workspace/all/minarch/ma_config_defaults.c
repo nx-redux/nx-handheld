@@ -77,6 +77,17 @@ static char* ambient_labels[] = {
 	"LR",
 	"Top/LR",
 	NULL};
+// The Brick Pro has stick rings as well as trigger LEDs. The index is the mode leds.c gets.
+char* ambient_labels_brickpro[] = {
+	"Off",
+	"All",
+	"Top",
+	"FN",
+	"LR",
+	"Top/LR",
+	"Sticks",
+	"Sticks/LR",
+	NULL};
 
 static char* effect_labels[] = {
 	"None",

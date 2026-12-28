@@ -137,12 +137,39 @@ static uint32_t GFX_extract_average_color(const void* data, unsigned width, unsi
 	return average_color;
 }
 
-static void setAmbientLight(LightSettings* light, uint32_t color) {
-	if (light->color1 == color && light->effect == 4)
+static void setAmbientLight(LightSettings* light, uint32_t color, int effect) {
+	if (light->color1 == color && light->effect == effect)
 		return;
 	light->color1 = color;
-	light->effect = 4;
+	light->effect = effect;
 	ambient_changed = true;
+}
+
+// By the zone's file name: the zones and their order differ per device. `mode` is the index in minarch's ambient
+// labels. "lr" is the triggers on a Brick but the stick rings on a Brick Pro, whose triggers are "rear"; "l" and "r"
+// are the stick rings of the Smart Pro family, which has no trigger LEDs.
+static bool ambientModeHasZone(int mode, const char* zone, bool has_fn_zones, bool has_rear) {
+	bool top = exactMatch(zone, "m");
+	bool single_stick = exactMatch(zone, "l") || exactMatch(zone, "r");
+	bool sticks = single_stick || (has_rear && exactMatch(zone, "lr"));
+	bool lr = has_rear ? exactMatch(zone, "rear") : (single_stick || exactMatch(zone, "lr"));
+	switch (mode) {
+	case 1: // All
+		return true;
+	case 2: // Top
+		return top;
+	case 3: // FN: the sticks on a device without F keys, where saved settings rely on it
+		return has_fn_zones ? exactMatch(zone, "f1") || exactMatch(zone, "f2") : single_stick;
+	case 4: // LR
+		return lr;
+	case 5: // Top/LR
+		return top || lr;
+	case 6: // Sticks (offered on the Brick Pro)
+		return sticks;
+	case 7: // Sticks/LR (offered on the Brick Pro)
+		return sticks || lr;
+	}
+	return false;
 }
 
 void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size_t pitch, int mode) {
@@ -152,15 +179,16 @@ void GFX_setAmbientColor(const void* data, unsigned width, unsigned height, size
 	uint32_t dominant_color = GFX_extract_average_color(data, width, height, pitch);
 
 	int cancel_state = leds_lock();
-	if (mode == 1 || mode == 2 || mode == 5) {
-		setAmbientLight(&lightsAmbient[2], dominant_color);
+	bool has_fn_zones = false, has_rear = false;
+	for (int i = 0; i < MAX_LIGHTS; i++) {
+		has_fn_zones |= exactMatch(lightsAmbient[i].filename, "f1");
+		has_rear |= exactMatch(lightsAmbient[i].filename, "rear");
 	}
-	if (mode == 1 || mode == 3) {
-		setAmbientLight(&lightsAmbient[0], dominant_color);
-		setAmbientLight(&lightsAmbient[1], dominant_color);
-	}
-	if (mode == 1 || mode == 4 || mode == 5) {
-		setAmbientLight(&lightsAmbient[3], dominant_color);
+	for (int i = 0; i < MAX_LIGHTS; i++) {
+		if (ambientModeHasZone(mode, lightsAmbient[i].filename, has_fn_zones, has_rear))
+			setAmbientLight(&lightsAmbient[i], dominant_color, LED_EFFECT_STATIC);
+		else // may still hold the game's colour from another mode
+			setAmbientLight(&lightsAmbient[i], lightsDefault[i].color1, lightsDefault[i].effect);
 	}
 	leds_unlock(cancel_state);
 }

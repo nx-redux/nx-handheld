@@ -268,6 +268,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_sig_util 
 /tmp/nx_test_sig_util
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_msettings_shm test_msettings_shm.c
 /tmp/nx_test_msettings_shm
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_leds_ambient ../utils.c test_leds_ambient.c -lpthread
+/tmp/nx_test_leds_ambient
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_archive_util ../archive_util.c ../proc_spawn.c test_archive_util.c
 /tmp/nx_test_archive_util
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_png_write ../png_write.c test_png_write.c -lz

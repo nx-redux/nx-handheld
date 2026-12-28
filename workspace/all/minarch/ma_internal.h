@@ -201,6 +201,7 @@ extern const char* device_button_names[];
 extern char* gamepad_labels[];
 extern char* gamepad_values[];
 extern char* onoff_labels[];
+extern char* ambient_labels_brickpro[];
 extern char* scaling_labels[];
 extern char* sync_ref_labels[];
 
