@@ -55,7 +55,9 @@ after() {
 		# Mirror boot (MinUI.pak/launch.sh): keep the stack up so bluetoothctl
 		# works, but leave the adapter powered off when Bluetooth is off in
 		# settings instead of switching it on behind the user's back.
-		if [ "$bluetooth_setting" = "0" ]; then
+		# Read again: the user may have switched it meanwhile. No value: as before sleep.
+		bluetooth_now=$(sed -n 's/^bluetooth=\([01]\).*/\1/p' "$settings_file" 2>/dev/null)
+		if [ "${bluetooth_now:-$bluetooth_setting}" = "0" ]; then
 			>&2 echo "Bluetooth is off in settings, powering the adapter back off..."
 			bluetoothctl power off >/dev/null 2>&1 || true
 		fi

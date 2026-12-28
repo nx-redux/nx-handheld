@@ -18,9 +18,9 @@ export NX_PPSSPP_ASSETS="$CORES_PATH/PPSSPP"
 # Players can still pick OpenGL per game via Emulator Options -> Backend.
 export NX_HWR_VULKAN=1
 
-# Bring cpu5 (big cluster) online. PPSSPP's threads are left unpinned
-# (default.cfg sets no minarch_cpu_affinity): pinning them to the big cluster
-# measured slower.
+# Bring cpu5 (big cluster) online. PPSSPP's threads run on cpu4-7, inherited
+# from minarch's main thread. default.cfg sets no minarch_cpu_affinity: setting
+# it measured slower.
 echo 1 >/sys/devices/system/cpu/cpu5/online 2>/dev/null
 
 # GPU: lock to performance for PPSSPP rendering

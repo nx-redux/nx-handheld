@@ -47,6 +47,12 @@ SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long
 			g->phase = SPK_PHASE_IDLE;
 			return SPK_GUARD_DAC_RESTORE;
 		}
+		// A volume change made the DAC live again: mute it before the amp comes
+		// on. Time-limited, so a mute write that fails cannot keep the amp off.
+		if (dac_now > 0 && now_ms - g->t_mute_ms < SPK_GUARD_SETTLE_MS + SPK_GUARD_REMUTE_MS) {
+			g->saved_dac = dac_now;
+			return SPK_GUARD_DAC_MUTE;
+		}
 		if (now_ms - g->t_mute_ms >= SPK_GUARD_SETTLE_MS) {
 			g->amp_on = 1;
 			g->phase = SPK_PHASE_AMP_ON_WAIT;

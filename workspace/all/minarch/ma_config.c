@@ -296,6 +296,10 @@ static void Config_readControlsString(char* cfg) {
 void Config_load(void) {
 	config.released = 0;
 	config.device_tag = (char*)MinarchCfg_deviceTag();
+	if (exactMatch(config.device_tag, "brickpro")) {
+		config.frontend.options[FE_OPT_AMBIENT].values = ambient_labels_brickpro;
+		config.frontend.options[FE_OPT_AMBIENT].labels = ambient_labels_brickpro;
+	}
 
 	MinarchCfgTier sys_tier = {0};
 	MinarchCfgTier_loadDir(&sys_tier, SYSTEM_PATH, "system", config.device_tag);

@@ -23,7 +23,7 @@ cuphead_pre() {
 # ---- NX Redux: Cuphead 512-frame speaker dmix ----
 pcm.nx_cup_dmix { type plug; slave.pcm { type dmix; ipc_key 0x4e5843; ipc_perm 0666; slave { pcm "hw:audiocodec,0"; format S16_LE; rate 48000; period_size 512; buffer_size 4096; } } }
 pcm.nx_cup_game { type softvol; slave.pcm "nx_cup_dmix"; control { name "Game Volume"; card audiocodec; } }
-pcm.!default { type asym; playback.pcm "nx_cup_game"; capture.pcm "Capture"; }
+pcm.!default { type asym; playback.pcm "nx_cup_game"; capture.pcm "CaptureMIC"; }
 CONF
     } > "$NX_ASOUND.cup" || { rm -f "$NX_ASOUND.cup"; return 0; }
     # Moved before the umount, so a failed mv leaves the bound session copy in use.
@@ -35,5 +35,5 @@ CONF
     # shared dmix: repeat the default in it. It's re-copied at every launch
     # and removed at exit.
     [ -f "$HOME/.asoundrc" ] &&
-        echo 'pcm.!default { type asym; playback.pcm "nx_cup_game"; capture.pcm "Capture"; }' >> "$HOME/.asoundrc"
+        echo 'pcm.!default { type asym; playback.pcm "nx_cup_game"; capture.pcm "CaptureMIC"; }' >> "$HOME/.asoundrc"
 }

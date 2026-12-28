@@ -10,7 +10,7 @@
 // Powering DOWN, and enabling the amp into a MUTED DAC, are both silent. So per
 // power-up we run: DAC_MUTE ("DAC Volume" 0, after saving it) -> wait 350 ms for
 // the codec power-up to settle -> AMP_ON (node 0, into silence) -> wait 150 ms
-// for the amp to settle -> DAC_RESTORE (write the saved volume back in one step)
+// for the amp to settle -> DAC_RESTORE (write the user's volume back in one step)
 // -> ACTIVE. On power-down the amp is forced off (node 1) and the DAC restored,
 // both silent. At user volume 0 the amp is left muted (kills the idle hiss).
 #ifndef SPK_GUARD_H
@@ -20,7 +20,7 @@ typedef enum {
 	SPK_GUARD_NONE = 0,
 	SPK_GUARD_DAC_MUTE,	   // write "DAC Volume" 0 (value already saved by the step)
 	SPK_GUARD_AMP_ON,	   // /sys/class/speaker/mute <- 0 (amp on, into the muted DAC)
-	SPK_GUARD_DAC_RESTORE, // write the saved "DAC Volume" back
+	SPK_GUARD_DAC_RESTORE, // write the user's volume back (saved_dac if it is not known)
 	SPK_GUARD_AMP_OFF	   // /sys/class/speaker/mute <- 1 (amp forced off)
 } SpkGuardAction;
 
@@ -35,7 +35,7 @@ typedef struct {
 	int amp_on;			 // wanted amp gate: 1 on (node 0), 0 off (node 1), -1 unknown
 	SpkGuardPhase phase; // sequencer phase
 	int dac_muted;		 // 1 while the DAC is held at 0 (a restore is owed)
-	int saved_dac;		 // user "DAC Volume" captured before muting
+	int saved_dac;		 // last user "DAC Volume" seen before a mute
 	long long t_mute_ms; // monotonic ms when MUTING began (codec power-up)
 	long long t_amp_ms;	 // monotonic ms when the amp was enabled
 } SpkGuard;
@@ -43,6 +43,9 @@ typedef struct {
 // Proven silent by listening test with a game playing.
 #define SPK_GUARD_SETTLE_MS 350 // codec power-up -> amp on
 #define SPK_GUARD_UNMUTE_MS 150 // amp on -> DAC volume restored
+// Past the settle, how long a live DAC is still re-muted before the amp comes on
+// anyway. A limit for a mute write that fails, not a tuned value.
+#define SPK_GUARD_REMUTE_MS 250
 
 void spk_guard_init(SpkGuard* g);
 
@@ -50,7 +53,8 @@ void spk_guard_init(SpkGuard* g);
 // and the current "DAC Volume" (>=0, or -1 on read error) every poll. A step
 // returns at most one action; the caller applies it and steps again next poll,
 // so the sequence unfolds across polls. While MUTING/AMP_ON_WAIT the DAC reads 0
-// (we muted it) — the step never mistakes that for the user's volume.
+// (we muted it) — the step never mistakes that for the user's volume. Above 0 there
+// is a volume change: re-muted while MUTING, left audible in AMP_ON_WAIT.
 SpkGuardAction spk_guard_step(SpkGuard* g, int pm_on_now, int dac_now, long long now_ms);
 
 #endif // SPK_GUARD_H

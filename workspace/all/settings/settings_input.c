@@ -489,6 +489,7 @@ void input_tester_run(SDL_Surface* screen) {
 	int has_home = HAS_HOME_BUTTON;
 	int has_analog = (AXIS_LX != AXIS_NA);
 	int has_joystick = (has_analog && HAS_JOYSTICK);
+	int can_calibrate = (has_joystick && has_L3 && has_R3); // the Smart Pro has sticks without L3 and R3
 
 	int oy = SCALE1(PADDING);
 	if (!has_L3 && !has_R3)
@@ -520,7 +521,7 @@ void input_tester_run(SDL_Surface* screen) {
 		if (PAD_isPressed(BTN_SELECT) && PAD_isPressed(BTN_START))
 			quit = true;
 
-		if (has_joystick &&
+		if (can_calibrate &&
 			((PAD_justPressed(BTN_L3) && PAD_isPressed(BTN_R3)) ||
 			 (PAD_justPressed(BTN_R3) && PAD_isPressed(BTN_L3)))) {
 			cal_run(screen);
@@ -777,7 +778,7 @@ void input_tester_run(SDL_Surface* screen) {
 				}
 			}
 
-			if (has_joystick)
+			if (can_calibrate)
 				UI_renderButtonHintBar(screen, (char*[]){"SELECT+START", "QUIT", "L3+R3", "CALIBRATE", NULL});
 			else
 				UI_renderButtonHintBar(screen, (char*[]){"SELECT+START", "QUIT", NULL});

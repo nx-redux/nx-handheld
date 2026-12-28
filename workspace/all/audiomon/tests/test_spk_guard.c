@@ -7,7 +7,133 @@
 
 #define DAC 34 // a representative user "DAC Volume" level
 
+// The guard with a 50 ms poll and a DAC, applied as audiomon.c does.
+typedef struct {
+	SpkGuard g;
+	int dac;			// "DAC Volume"
+	int user;			// the user's level
+	int external;		// sink is Bluetooth/USB: the restore writes saved_dac
+	int mute_fails;		// the write of 0 is refused
+	int live_amp_on;	// amp switched on into a live DAC
+	int muted_after_on; // DAC muted again once the amp was on
+	long long t_amp_on;
+} Sim;
+
+static void sim_init(Sim* s, int user) {
+	*s = (Sim){.dac = user, .user = user, .t_amp_on = -1};
+	spk_guard_init(&s->g);
+	assert(spk_guard_step(&s->g, 0, s->dac, -50) == SPK_GUARD_AMP_OFF);
+}
+
+static void sim_key(Sim* s, int level) {
+	s->user = s->dac = level;
+}
+
+static void sim_poll(Sim* s, int pm, long long t) {
+	switch (spk_guard_step(&s->g, pm, s->dac, t)) {
+	case SPK_GUARD_DAC_MUTE:
+		if (s->g.amp_on == 1)
+			s->muted_after_on = 1;
+		if (!s->mute_fails)
+			s->dac = 0;
+		break;
+	case SPK_GUARD_AMP_ON:
+		s->t_amp_on = t;
+		if (s->dac > 0)
+			s->live_amp_on = 1;
+		break;
+	case SPK_GUARD_DAC_RESTORE:
+		s->dac = s->external ? s->g.saved_dac : s->user;
+		break;
+	default:
+		break;
+	}
+}
+
+// Codec on from 0 to t_off, keys[i] pressed at t_key + i * gap, polls every 50 ms
+// starting at `phase`. Ends well after the sequence.
+static void sim_run(Sim* s, int phase, const int* keys, int nkeys, int t_key, int gap, int t_off) {
+	int k = 0;
+	for (int t = 0; t < 2000; t++) {
+		if (k < nkeys && t == t_key + k * gap)
+			sim_key(s, keys[k++]);
+		if (t % 50 == phase)
+			sim_poll(s, t < t_off, t);
+	}
+	assert(k == nkeys);
+}
+
+#define ALWAYS_ON 100000
+
+static void test_volume_change_in_window(void) {
+	for (int phase = 0; phase < 50; phase += 7) {
+		Sim s;
+
+		// Three quick steps up from 0 end on the last level.
+		for (int gap = 60; gap <= 240; gap += 20) {
+			sim_init(&s, 0);
+			sim_run(&s, phase, (const int[]){9, 19, 28}, 3, 100, gap, ALWAYS_ON);
+			assert(s.dac == 28 && s.g.amp_on == 1);
+			assert(!s.live_amp_on && !s.muted_after_on);
+		}
+
+		for (int t = phase + 1; t < phase + 500; t += 9) {
+			// One change anywhere in the window.
+			sim_init(&s, DAC);
+			sim_run(&s, phase, (const int[]){20}, 1, t, 0, ALWAYS_ON);
+			assert(s.dac == 20 && s.g.amp_on == 1);
+			assert(!s.live_amp_on && !s.muted_after_on);
+
+			// Down to 0, or an OSD mute: stays silent, amp off.
+			sim_init(&s, DAC);
+			sim_run(&s, phase, (const int[]){0}, 1, t, 0, ALWAYS_ON);
+			assert(s.dac == 0 && s.g.amp_on == 0);
+
+			// A change, then the codec powers down inside the window.
+			sim_init(&s, DAC);
+			sim_run(&s, phase, (const int[]){20}, 1, t, 0, t + 60);
+			assert(s.dac == 20 && s.g.amp_on == 0);
+		}
+	}
+}
+
+static void test_remute_while_muting(void) {
+	// A re-mute does not restart the settle timer.
+	SpkGuard g;
+	spk_guard_init(&g);
+	assert(spk_guard_step(&g, 0, DAC, 0) == SPK_GUARD_AMP_OFF);
+	assert(spk_guard_step(&g, 1, DAC, 100) == SPK_GUARD_DAC_MUTE);
+	assert(spk_guard_step(&g, 1, 20, 100 + 300) == SPK_GUARD_DAC_MUTE);
+	// Settle reached with a live DAC: mute first, amp on at the next poll.
+	assert(spk_guard_step(&g, 1, 25, 100 + 350) == SPK_GUARD_DAC_MUTE);
+	assert(spk_guard_step(&g, 1, 0, 100 + 400) == SPK_GUARD_AMP_ON);
+	// The amp is on: a new level is audible at once, not muted again.
+	assert(spk_guard_step(&g, 1, 30, 100 + 450) == SPK_GUARD_NONE);
+	assert(spk_guard_step(&g, 1, 30, 100 + 550) == SPK_GUARD_DAC_RESTORE);
+
+	// On Bluetooth/USB the restore uses the level saved by the re-mute.
+	Sim s;
+	sim_init(&s, DAC);
+	s.external = 1;
+	sim_run(&s, 0, (const int[]){20}, 1, 120, 0, ALWAYS_ON);
+	assert(s.dac == 20 && s.g.amp_on == 1);
+}
+
+static void test_mute_write_fails(void) {
+	// The DAC never reads 0: the amp still comes on, when the limit is reached.
+	Sim s;
+	sim_init(&s, DAC);
+	s.mute_fails = 1;
+	sim_run(&s, 0, NULL, 0, 0, 0, ALWAYS_ON);
+	assert(s.g.amp_on == 1 && s.dac == DAC);
+	assert(s.t_amp_on == SPK_GUARD_SETTLE_MS + SPK_GUARD_REMUTE_MS);
+}
+
 int main(void) {
+	test_volume_change_in_window();
+	test_remute_while_muting();
+	test_mute_write_fails();
+
 	// --- initial: force the amp muted, don't touch the DAC ---
 	{
 		SpkGuard g;

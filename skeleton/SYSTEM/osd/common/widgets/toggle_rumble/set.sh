@@ -22,7 +22,16 @@ elif [ "$value" -eq 1 ] ; then
     echo 0 > /tmp/trimui_osd/toggle_rumble/status
 else
     $OSDCTL set rumble 1
-    # brief buzz so the user feels the motor come back
+    # brief buzz so the user feels the motor come back. The motor may have been
+    # off since boot, so no app has set this model's drive voltage yet: Brick
+    # Pro 1.7 V (its cap in platform.h), Brick 3.3 V, Smart Pro 1.5 V.
+    voltage=1500000
+    if [ -e /sys/class/led_anim/max_scale_rear ]; then
+        voltage=1700000
+    elif [ "$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null)" = "1024" ]; then
+        voltage=3300000
+    fi
+    echo $voltage > /sys/class/motor/voltage 2>/dev/null
     echo 1 > $RUMBLE_GPIO 2>/dev/null
     sleep 0.1
     echo 0 > $RUMBLE_GPIO 2>/dev/null

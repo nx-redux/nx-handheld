@@ -214,6 +214,28 @@ fi
 # --- cheatdb-refresh-end
 
 # --------------------------------------
+# --- splore-refresh-begin
+# Splore (an internal Xtras entry) is installed the same way: only its
+# launch.sh is ours, PICO-8 itself is the user's (Bios/P8). Re-copy it whenever
+# Splore is installed ($XTRAS_STATE_DIR/splore.version exists), then refresh the
+# marker; a failed copy keeps the old one, so Xtras still offers the update.
+# One-shot per update; must never fail the update.
+SP_CATALOG="$SDCARD_PATH/.system/paks/Tools/Xtras.pak/catalog/splore"
+SP_TOOLS="$SDCARD_PATH/Tools/Splore.pak"
+SP_MARK="$SDCARD_PATH/.userdata/shared/xtras/splore.version"
+if [ -f "$SP_CATALOG/pak/launch.sh" ] && [ -f "$SP_MARK" ]; then
+	if mkdir -p "$SP_TOOLS" 2>/dev/null && cp -f "$SP_CATALOG/pak/launch.sh" "$SP_TOOLS/launch.sh" 2>/dev/null; then
+		chmod +x "$SP_TOOLS/launch.sh" 2>/dev/null
+		echo "refreshed $SP_TOOLS from the Xtras catalog"
+		SP_VER="$(sed -n 's/^version=//p' "$SP_CATALOG/meta.txt" 2>/dev/null | head -1 | tr -d '\r')"
+		if [ -n "$SP_VER" ]; then # an if, not &&: a missing version must not fail the block
+			printf '%s\n' "$SP_VER" > "$SP_MARK" 2>/dev/null
+		fi
+	fi
+fi
+# --- splore-refresh-end
+
+# --------------------------------------
 # --- dc-standalone-cleanup-begin
 # Dreamcast moved from standalone flycast to the flycast libretro core on
 # minarch. The install replaces .system/paks/Emus wholesale, so only the
@@ -298,13 +320,32 @@ true
 # Stock /etc/init.d/S49ntp starts ntpd on every boot, and Network Time Sync
 # Off used to stop it only until the next reboot. Settings now keeps Off in
 # /etc/default/ntpd (sourced by S49ntp: a boot-time "start" returns early);
-# this writes or removes that file once from the saved setting (ntp=1 is on;
-# 0 or missing is the default, off). One-shot per update; must never fail
-# the update.
+# this writes or removes that file from the saved setting (ntp=0 is off; a
+# missing key or file is the default, on). Older releases saved ntp=0 for
+# everyone who never touched the setting, so it is turned on once per card; the
+# marker keeps a later Off. One-shot per update; must never fail the update.
 if [ -f /etc/init.d/S49ntp ]; then
-	NTP_ON="$(sed -n 's/^ntp=//p' "$SDCARD_PATH/.userdata/shared/minuisettings.txt" 2>/dev/null | head -1 | tr -d '\r')"
-	if [ "$NTP_ON" = 1 ]; then
+	NTP_CFG="$SDCARD_PATH/.userdata/shared/minuisettings.txt"
+	NTP_MARK="$SDCARD_PATH/.userdata/tg5050/.ntp-default-on"
+	if [ ! -f "$NTP_MARK" ]; then
+		NTP_OK=1
+		if grep -q '^ntp=0' "$NTP_CFG" 2>/dev/null; then
+			# the size check catches a copy cut short by a full card
+			if sed 's/^ntp=0/ntp=1/' "$NTP_CFG" > "$NTP_CFG.ntp" 2>/dev/null \
+				&& [ "$(wc -c < "$NTP_CFG.ntp")" -eq "$(wc -c < "$NTP_CFG")" ] \
+				&& sync && mv -f "$NTP_CFG.ntp" "$NTP_CFG" 2>/dev/null; then
+				echo "network time sync: turned on once"
+			else
+				rm -f "$NTP_CFG.ntp" 2>/dev/null
+				NTP_OK=
+			fi
+		fi
+		[ -n "$NTP_OK" ] && mkdir -p "${NTP_MARK%/*}" 2>/dev/null && touch "$NTP_MARK" 2>/dev/null
+	fi
+	NTP_ON="$(sed -n 's/^ntp=//p' "$NTP_CFG" 2>/dev/null | head -1 | tr -d '\r')"
+	if [ "$NTP_ON" != 0 ]; then
 		rm -f /etc/default/ntpd 2>/dev/null
+		/etc/init.d/S49ntp restart >/dev/null 2>&1 &
 		echo "network time sync: on"
 	else
 		mkdir -p /etc/default 2>/dev/null

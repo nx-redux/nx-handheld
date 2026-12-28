@@ -40,11 +40,10 @@ elif recording; then
             kill -9 "$pid" 2>/dev/null
             rm -f $PID_FILE
         fi
-        # only take cpu2 back offline if the start path brought it up
-        # (tg5050 parks it when idle; tg5040 keeps all cores online)
-        if [ -f $STATUS_DIR/cpu2_onlined ]; then
+        # tg5050 parks cpu2 when idle; a pak that is running may need it, and
+        # the launch loop parks it after the pak. tg5040 keeps all cores on.
+        if [ "$PLATFORM" = tg5050 ] && [ ! -f /tmp/next ] && ! recording; then
             echo 0 > $CPU2 2>/dev/null
-            rm -f $STATUS_DIR/cpu2_onlined
         fi
     ) &
     echo 0 > $STATUS_DIR/status
@@ -52,7 +51,6 @@ else
     # Give the encoder a dedicated core where one is parked (tg5050)
     if [ "$(cat $CPU2 2>/dev/null)" = "0" ]; then
         echo 1 > $CPU2 2>/dev/null
-        touch $STATUS_DIR/cpu2_onlined
     fi
     mkdir -p $OUTPUT_DIR
     # mp4: the recorder writes variable-frame-rate (wallclock-stamped) video

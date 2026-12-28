@@ -110,7 +110,10 @@ cleanup() {
     # Mounts the port left under HOME or the ports dir (bind_directories,
     # control.txt's ln fallback, runtime squashfs), deepest first. Left mounted, the next run's
     # `rm -rf ~/.config/<game>` would empty the save folder through them.
-    awk -v h="$HOME/" -v t="$TEMP_DATA_DIR/ports/" '
+    # On tg5050 /mnt/SDCARD is a symlink and /proc/mounts lists the real path.
+    card="$(cd "$SDCARD_PATH" 2>/dev/null && pwd -P)"
+    [ -n "$card" ] || card="$SDCARD_PATH"
+    awk -v h="$card${HOME#"$SDCARD_PATH"}/" -v t="$card${TEMP_DATA_DIR#"$SDCARD_PATH"}/ports/" '
         { gsub(/\\040/, " ", $2) }
         index($2, h) == 1 || index($2, t) == 1 { print $2 }
     ' /proc/mounts 2>/dev/null | sort -r | while IFS= read -r m; do

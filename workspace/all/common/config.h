@@ -386,7 +386,7 @@ typedef struct
 #define CFG_DEFAULT_BLUETOOTH_DIAG false
 #define CFG_DEFAULT_BLUETOOTH_MAXRATE 48000
 #define CFG_DEFAULT_AUDIO_RATE_NEGOTIATION true
-#define CFG_DEFAULT_NTP false
+#define CFG_DEFAULT_NTP true
 #define CFG_DEFAULT_TIMEZONE 320 // Europe/Berlin
 
 // Notification defaults

@@ -2,6 +2,7 @@
 #include "defines.h"
 #include "api.h"
 #include "config.h"
+#include "image_probe.h"
 #include "ui_buttonhintbar.h"
 #include "ui_confirmdialog.h"
 #include "ui_menubar.h"
@@ -28,7 +29,13 @@ static int count = 0;
 // Image loading
 // ============================================
 
-static void listImages(void) {
+// A file whose size can't be read gives false.
+static bool isLargerThanScreen(const char* path, SDL_Surface* screen) {
+	int w = 0, h = 0;
+	return ImageProbe_dimensions(path, &w, &h) && (w > screen->w || h > screen->h);
+}
+
+static void listImages(SDL_Surface* screen) {
 	char* device = getenv("DEVICE");
 	char basepath[MAX_PATH];
 	if (device && (exactMatch("brick", device) || exactMatch("brickpro", device) || exactMatch("smartpros", device))) {
@@ -46,6 +53,8 @@ static void listImages(void) {
 			{
 				char path[MAX_PATH];
 				snprintf(path, sizeof(path), "%s%s", basepath, ent->d_name);
+				if (isLargerThanScreen(path, screen))
+					continue;
 				char** new_paths = realloc(image_paths, sizeof(char*) * (count + 1));
 				if (!new_paths)
 					break;
@@ -102,7 +111,7 @@ static void unloadImages(void) {
 // ============================================
 
 void bootlogo_run(SDL_Surface* screen) {
-	listImages();
+	listImages(screen);
 	selectImage(0, 1);
 
 	bool quit = false;

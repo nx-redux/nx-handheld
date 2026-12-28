@@ -20,6 +20,11 @@ static int has_active_cooling(const DeviceInfo* dev) {
 	return dev->platform == PLAT_TG5050;
 }
 
+// Only tg5040's poweroff_next reads the setting
+static int has_safe_poweroff(const DeviceInfo* dev) {
+	return dev->platform == PLAT_TG5040;
+}
+
 static int has_stock_osd_restore(void) {
 	const char* device = getenv("DEVICE");
 	if (!device)
@@ -157,7 +162,7 @@ static void reset_rumble_strength(void) {
 	VIB_previewStrength();
 }
 
-BOOL_CALLBACKS(ntp, TIME_getNetworkTimeSync, TIME_setNetworkTimeSync, false, 0)
+BOOL_CALLBACKS(ntp, TIME_getNetworkTimeSync, TIME_setNetworkTimeSync, CFG_DEFAULT_NTP, 0)
 
 static int get_timezone(void) {
 	char* current = TIME_getCurrentTimezone();
@@ -382,9 +387,11 @@ void build_system_page(const DeviceInfo* dev) {
 	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 		"Suspend timeout", "How long after the screen turns off the device sleeps.",
 		sleep_timeout_labels, SLEEP_TIMEOUT_COUNT, sleep_timeout_values, get_suspend_timeout, set_suspend_timeout, reset_suspend_timeout);
-	system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
-		"Safe poweroff", "Bypasses the stock shutdown procedure to avoid the \"limbo bug\".",
-		on_off_labels, 2, on_off_values, get_power_off_protection, set_power_off_protection, reset_power_off_protection);
+	if (has_safe_poweroff(dev)) {
+		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
+			"Safe poweroff", "Bypasses the stock shutdown procedure to avoid the \"limbo bug\".",
+			on_off_labels, 2, on_off_values, get_power_off_protection, set_power_off_protection, reset_power_off_protection);
+	}
 	if (has_active_cooling(dev)) {
 		system_items[idx++] = (SettingItem)ITEM_CYCLE_INIT(
 			"Fan speed", "",

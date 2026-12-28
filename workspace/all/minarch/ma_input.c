@@ -93,7 +93,8 @@ static int Input_positionalBtn(int btn) {
 // mupen64plus-next polls input on its emulation coroutine, and its
 // retro_serialize() co_switches to that same coroutine until the save is done,
 // so a save from in here never returns. With its threaded renderer it polls on
-// another thread, which must not draw the power-off screen.
+// another thread, which must not draw the power-off screen and has no GL context
+// to capture a screenshot with.
 #define DEFERRED_MENU_SELECT SHORTCUT_COUNT // the built-in MENU+SELECT Game Switcher combo
 static int deferred_shortcut = -1;
 static volatile bool deferred_terminate = false;
@@ -148,6 +149,15 @@ void Input_runDeferred(void) {
 	case SHORTCUT_RESET_GAME:
 		if (!Multiplayer_isActive()) // a reset on one side desyncs the session
 			Core_reset();
+		break;
+	case SHORTCUT_SCREENSHOT:
+		Menu_screenshot();
+		break;
+	case SHORTCUT_TOGGLE_DPAD_JOYSTICK:
+		if (!PLAT_canDpadJoystick())
+			break;
+		dpad_joystick = !dpad_joystick;
+		Notification_push(NOTIFICATION_SETTING, dpad_joystick ? "D-pad: Joystick" : "D-pad: D-pad", NULL);
 		break;
 	case SHORTCUT_SAVE_QUIT:
 		quit = 1;
@@ -313,11 +323,10 @@ void input_poll_callback(void) {
 				case SHORTCUT_RESET_GAME:
 				case SHORTCUT_SAVE_QUIT:
 				case SHORTCUT_GAMESWITCHER:
+				case SHORTCUT_SCREENSHOT:
+				case SHORTCUT_TOGGLE_DPAD_JOYSTICK:
 					if (deferred_shortcut < 0) // the first request wins (MENU+SELECT included)
 						deferred_shortcut = i; // Input_runDeferred, after core.run()
-					break;
-				case SHORTCUT_SCREENSHOT:
-					Menu_screenshot();
 					break;
 				case SHORTCUT_CYCLE_SCALE:
 					screen_scaling = (screen_scaling + 1) % Option_valueCount(&config.frontend.options[FE_OPT_SCALING]);
@@ -326,12 +335,6 @@ void input_poll_callback(void) {
 				case SHORTCUT_CYCLE_EFFECT:
 					screen_effect = (screen_effect + 1) % Option_valueCount(&config.frontend.options[FE_OPT_EFFECT]);
 					Config_syncFrontend(config.frontend.options[FE_OPT_EFFECT].key, screen_effect);
-					break;
-				case SHORTCUT_TOGGLE_DPAD_JOYSTICK:
-					if (!PLAT_canDpadJoystick())
-						break;
-					dpad_joystick = !dpad_joystick;
-					Notification_push(NOTIFICATION_SETTING, dpad_joystick ? "D-pad: Joystick" : "D-pad: D-pad", NULL);
 					break;
 				default:
 					break;

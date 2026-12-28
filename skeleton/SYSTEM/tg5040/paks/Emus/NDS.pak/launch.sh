@@ -122,7 +122,13 @@ main() {
     # and cannot save without it; the release ships only the default, so an
     # update never resets the player's copy
     if [ ! -f "$EMU_DIR/resources/settings.json" ]; then
-        cp "$EMU_DIR/resources/settings.default.json" "$EMU_DIR/resources/settings.json" 2>/dev/null || true
+        # The default's layout number means one screen only at 1280x720, so the
+        # Smart Pro brings its own file
+        if [ -f "$DEVICE_PAK_DIR/settings.json" ]; then
+            cp "$DEVICE_PAK_DIR/settings.json" "$EMU_DIR/resources/" 2>/dev/null || true
+        else
+            cp "$EMU_DIR/resources/settings.default.json" "$EMU_DIR/resources/settings.json" 2>/dev/null || true
+        fi
     fi
 
     # Move any leftover cheats to centralized location

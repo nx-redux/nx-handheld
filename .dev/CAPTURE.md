@@ -135,10 +135,11 @@ hardware encoder**: ffmpeg 6.1 has `h264_v4l2m2m` but the kernel exposes no
 `/dev/videoN` (CedarX not wired up). 30 fps is an opportunistic ceiling; the
 Brick sustains ~14 fps at 1024×768.
 
-The record toggle onlines cpu2 on tg5050 for encoding headroom, tracked via a
-`cpu2_onlined` flag file so it only offlines a core it brought up itself
-(the Brick must never get cpu2 offlined — all its cores are online by
-default).
+The record toggle onlines cpu2 on tg5050 for encoding headroom. At the stop it
+takes cpu2 offline again only on tg5050 and only in the launcher: a running pak
+may need the core, and the launch loop parks it after the pak, unless a
+recording is still running (the Brick must never get cpu2 offlined — all its
+cores are online by default).
 
 ## Status-bar indicators
 

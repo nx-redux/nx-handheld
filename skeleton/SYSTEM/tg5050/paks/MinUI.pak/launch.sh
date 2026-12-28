@@ -288,7 +288,9 @@ cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
 # afterwards.
 (
 	/etc/bluetooth/bt_init.sh start
-	if [ "$bluetoothon" -ne 1 ]; then
+	# Read again: the user may have switched it meanwhile. No value: as at boot.
+	bt_now="$(sed -n 's/^bluetooth=\([0-9]\).*/\1/p' "$SHARED_USERDATA_PATH/minuisettings.txt" 2>/dev/null | head -n 1)"
+	if [ "${bt_now:-$bluetoothon}" -eq 0 ]; then
 		bluetoothctl power off
 	fi
 ) > /dev/null 2>&1 &
@@ -349,7 +351,11 @@ while [ -f $EXEC_PATH ]; do
 		eval "$CMD"
 		rm -f $NEXT_PATH
 		# Restore CPU state (games/tools may change governor, freq, and cores)
-		echo 0 > /sys/devices/system/cpu/cpu2/online 2>/dev/null
+		# a screen recording still running keeps cpu2; its toggle parks it at the stop
+		RECORDER_PID="$(cat /tmp/screenrecorder.pid 2>/dev/null)"
+		if [ -z "$RECORDER_PID" ] || ! kill -0 "$RECORDER_PID" 2>/dev/null; then
+			echo 0 > /sys/devices/system/cpu/cpu2/online 2>/dev/null
+		fi
 		echo 0 > /sys/devices/system/cpu/cpu3/online 2>/dev/null
 		echo 0 > /sys/devices/system/cpu/cpu5/online 2>/dev/null
 		echo 0 > /sys/devices/system/cpu/cpu6/online 2>/dev/null

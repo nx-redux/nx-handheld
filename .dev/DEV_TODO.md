@@ -355,3 +355,69 @@ Other:
   whole codec power file). For the record, `wc -c` on the codec's `dapm_widget` file.
 - [ ] A full card: the sound output still switches when Bluetooth or USB audio connects and
   disconnects, and an LED Color or Brightness change stays on the LEDs and in its row.
+
+Smart Pro S, the platform differences found by the parity review (none of it has run on a Smart
+Pro S; "Smart Pro" lines need that device):
+
+- [ ] Vulkan: start one PSP, one PlayStation (SwanStation), one Dreamcast and one Dreamcast Lite game
+  with untouched options; in each open and close the menu, save and load a state, fast-forward and
+  quit; then once more with OpenGL picked in Emulator options. With `NX_VK_FAIL=start` and
+  `NX_VK_FAIL=frames` in minarch's environment the "Vulkan could not start" notice shows and the
+  launcher comes back, also in Simple mode (its own wording).
+- [ ] The Vulkan present thread now runs on the helper cores in the paks that set
+  `minarch_cpu_affinity` and use Vulkan (Dreamcast, Dreamcast Lite, PlayStation on SwanStation): the same scene with and without
+  `PWR_pinHelperThread()` in `present_main()`, frame times and dropped frames.
+- [ ] A port that links or binds folders under its HOME: after it exits
+  `grep PORTS-portmaster /proc/mounts` prints nothing, and the power-off log says the card was
+  unmounted at the first try.
+- [ ] Speaker: in a game at volume 0 press Volume + three times quickly (the sound must match the
+  bar); mute from the OSD in the first half second of a game (must stay muted); ten game starts with
+  no pop; the same with wired headphones in, and the speaker plays when they are pulled out.
+- [ ] Sleep from a game with sound: with the screen off `/sys/class/speaker/mute` reads 1, no hiss,
+  no click on wake, and sleep is not slower to the eye. Run it with the FN switch off, or FN volume
+  at 0 or "Unchanged": with FN on and an FN volume above 0, `SetRawVolume(0)` writes the FN level,
+  so the sleep mute is not applied (an older fault on all four devices, not fixed here; the mute at
+  sleep in `pwr_vib.c` and `sleepmon.c` needs a way past the FN level).
+- [ ] FN switch on, "FN volume" from 0 to "Unchanged": sound at once. Each FN row previews while it
+  is stepped (all devices).
+- [ ] Debug HUD: the GPU line against `thermal_zone2/temp`; in a GBA game the CPU clock is not "0hz"
+  and the temperature is zone 0's, in an SNES game it is zone 1's. For the record:
+  `for z in /sys/class/thermal/thermal_zone*; do echo "$z $(cat $z/type)"; done`.
+- [ ] A fixed fan speed keeps blowing after a game start, a return to the launcher and a wake, and a
+  game starts as fast as in the automatic mode.
+- [ ] `arecord -D default -d 1 /tmp/x.wav` opens the default device (`CaptureMIC`).
+- [ ] Bluetooth switched on in Settings or the OSD as soon as the launcher shows, and right after a
+  wake, is still on 15 s later.
+- [ ] Network Time Sync after the update: the Settings row is On and `pidof ntpd` prints a pid; set
+  it Off, reboot and update again: it stays Off. "Restore stock files" removes `/etc/default/ntpd`.
+- [ ] Record the screen across the start and the end of a GBA game:
+  `cat /sys/devices/system/cpu/online` at each step (the game keeps four small cores, the recorder
+  keeps core 2).
+- [ ] Wi-Fi off and on in Settings and across a sleep (the `rfkill` lines are gone).
+- [ ] Splore: a 60 fps cart runs at full speed; Image Viewer opens large pictures; core 4 is back
+  online in the launcher after each.
+- [ ] Virtual Boy: "right stick as D-pad" is in the options and works (also on a Smart Pro).
+- [ ] Nintendo 64 with the default plugin: bind Screenshot, take one, the picture shows the game.
+- [ ] Ambient LEDs: each mode in one game. "LR" lights the stick rings, "Top/LR" the logo and the
+  rings, "FN" the rings (also on a Smart Pro). Brick Pro: "LR" the triggers, "Top/LR" the top bar
+  and the triggers, "Sticks" the stick rings, "Sticks/LR" rings and triggers, "All" every zone
+  (the mapping follows #340, which its author ran on a Brick Pro; the build here has not).
+- [ ] Settings > System has no "Safe poweroff" row. Settings > Boot logo lists only pictures that fit
+  the screen; pick one and reboot.
+- [ ] Nintendo DS at 1280x720: the layout step after the first one swaps the two screens (also on a
+  Smart Pro); a Smart Pro's first DS start shows two screens.
+- [ ] Smart Pro: Amiga games run well with the Brick's speed profile; Dreamcast with the Bricks'
+  frame skip; the Input Tester shows no "L3+R3 CALIBRATE"; the Music Player help says "L2" and "R2".
+- [ ] Mina the Hollower still opens sound at 48 kHz on the Smart Pro S, the rate that gave static on
+  the Brick. Try it on the speaker at 48000 and at 44100
+  (`cat /proc/asound/audiocodec/pcm0p/sub0/hw_params`); the codec's rate table holds 44100. Copy the
+  tg5040 fix only if 44100 plays cleanly: a refused rate would make the game silent.
+- [ ] The in-game menu runs on the big core held at 672 MHz: hold Down in the Options list and
+  compare the frame time at 672, 1008 and 1200 MHz before changing it.
+- [ ] The Bluetooth upgrade package now carries the current install script; the upgrade itself has
+  not been run from the new archive on either platform.
+- [ ] Brick and Brick Pro: ten cold boots with Bluetooth on, headphones reconnect each time (the
+  start path now waits for the stock attach). OSD LED tile with the top bar at 0 and another zone
+  lit, and with one zone's brightness at 0: "on" brings back each zone's own brightness, colour
+  and effect, "off" leaves no zone lit, also inside a port. OSD Motor tile switched on with the
+  motor off since boot: one buzz of the usual strength (Brick Pro: 1.7 V).

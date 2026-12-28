@@ -5,6 +5,8 @@
 # must go in last and whole: an upgrade cut short has to run again. The script
 # runs with its paths moved into a fake root and strings, sync, cp, mv and ln
 # stubbed, with usr/lib64 as a link to lib (the stock firmware) and as a folder.
+# The committed pakz holds its own copy, which make never rebuilds: it must be
+# the current script.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT="$PWD"; TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -71,4 +73,9 @@ for PLAT in tg5040 tg5050; do for LIB64 in link folder; do
 	[ "$(marker)" = mine ] && [ ! -e "$R/usr/bin/bluetoothd" ] || fail "$W: an upgraded device was upgraded again"
 	[ ! -e "$PAY" ] || fail "$W: package files left on an upgraded device"
 done; done
+
+for PLAT in tg5040 tg5050; do
+	unzip -p "$ROOT/workspace/$PLAT/btmanager/nextui.upgrade_bluez.pakz" post_install.sh > "$TMP/post_install.sh"
+	cmp -s "$TMP/post_install.sh" "$ROOT/workspace/$PLAT/btmanager/support/upgrade_bluez.sh" || fail "$PLAT: the pakz's post_install.sh is not support/upgrade_bluez.sh"
+done
 [ "$FAIL" = 0 ] && echo "PASS: upgrade-bluez" || exit 1

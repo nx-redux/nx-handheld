@@ -32,12 +32,26 @@
 
 ///////////////////////////////
 
+// Games run on the big cluster, except in paks that take cpu4 offline (its cpufreq folder goes with it)
+static int bigCoreOnline(void) {
+	return getInt("/sys/devices/system/cpu/cpu4/online") == 1;
+}
+
 void PLAT_getCPUSpeed() {
-	perf.cpu_speed = getInt("/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq") / 1000;
+	perf.cpu_speed = getInt(bigCoreOnline() ? "/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq"
+											: "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq") /
+					 1000;
+}
+
+// zone 0: little cluster, 1: big cluster, 2: GPU
+void PLAT_getCPUTemp() {
+	perf.cpu_temp = getInt(bigCoreOnline() ? "/sys/devices/virtual/thermal/thermal_zone1/temp"
+										   : "/sys/devices/virtual/thermal/thermal_zone0/temp") /
+					1000;
 }
 
 void PLAT_getGPUTemp() {
-	perf.gpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone5/temp") / 1000;
+	perf.gpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone2/temp") / 1000;
 }
 
 void PLAT_getGPUSpeed() {
@@ -389,8 +403,8 @@ bool PLAT_getNetworkTimeSync(void) {
 // script) and has no on/off setting of its own; it only sources
 // /etc/default/ntpd. Off writes that file so a boot-time "start" returns
 // before ntpd runs, and On removes it: the choice lives on the rootfs and
-// survives a reboot with no boot-time check. install/update.sh writes it once
-// for existing installs.
+// survives a reboot with no boot-time check. On is the default: install/update.sh
+// turns it on once for existing cards, then follows the saved setting.
 #define NTP_OFF_GATE "/etc/default/ntpd"
 
 void PLAT_setNetworkTimeSync(bool on) {

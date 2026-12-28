@@ -9,6 +9,12 @@
 # this checks again. On the way out, the carts favourited in Splore are copied into
 # the PICO-8 roms folder.
 
+# tg5050: the launcher hands over the big core online but capped at 408 MHz
+# (MinUI.pak/launch.sh); offline, PICO-8 stays on the faster little cores.
+case "$PLATFORM" in
+    tg5050) echo 0 > /sys/devices/system/cpu/cpu4/online 2>/dev/null ;;
+esac
+
 P8_PAK="$SYSTEM_PATH/paks/Emus/P8.pak"
 LOG="$LOGS_PATH/splore.txt"
 
