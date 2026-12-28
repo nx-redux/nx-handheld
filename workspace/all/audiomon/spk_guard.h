@@ -43,7 +43,9 @@ typedef struct {
 // Proven silent by listening test with a game playing.
 #define SPK_GUARD_SETTLE_MS 350 // codec power-up -> amp on
 #define SPK_GUARD_UNMUTE_MS 150 // amp on -> DAC volume restored
-#define SPK_GUARD_REMUTE_MS 250 // past the settle, how long a live DAC is still re-muted
+// Past the settle, how long a live DAC is still re-muted before the amp comes on
+// anyway. A limit for a mute write that fails, not a tuned value.
+#define SPK_GUARD_REMUTE_MS 250
 
 void spk_guard_init(SpkGuard* g);
 

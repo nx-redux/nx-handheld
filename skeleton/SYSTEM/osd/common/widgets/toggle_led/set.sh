@@ -1,8 +1,8 @@
 #!/bin/sh
-# Every model has several brightness nodes that must all be controlled
-# together: Smart Pro/S and Brick have max_scale/_lr/_f1f2, Brick Pro adds
-# _rear. A node the device doesn't have is skipped, and the settings-file probe
-# below covers every model's name, so one script serves all four devices.
+# Every model has several brightness nodes: Smart Pro/S and Brick have
+# max_scale/_lr/_f1f2, Brick Pro adds _rear. "Off" clears them all; "on" gives
+# each zone its own saved look on the Bricks, one brightness elsewhere. A node
+# the device doesn't have is skipped, so one script serves all four devices.
 LED_MAIN="/sys/class/led_anim/max_scale"
 LED_LR="/sys/class/led_anim/max_scale_lr"
 LED_F1F2="/sys/class/led_anim/max_scale_f1f2"
@@ -38,16 +38,15 @@ get_configured_brightness() {
 # The Bricks have one node per zone, and max_scale is the top bar alone.
 # Keep in step with update.sh.
 led_is_on() {
+    nodes=$LED_MAIN
     if [ "$LED_PER_ZONE" = 1 ]; then
         [ -e /tmp/leds_disabled ] && return 1
-        for node in $LED_MAIN $LED_LR $LED_F1F2 $LED_REAR; do
-            value=$(cat $node 2>/dev/null)
-            [ "$value" != "0" ] && [ -n "$value" ] && return 0
-        done
-        return 1
+        nodes="$LED_MAIN $LED_LR $LED_F1F2 $LED_REAR"
     fi
-    value=$(cat $LED_MAIN 2>/dev/null)
-    [ "$value" != "0" ] && [ -n "$value" ] && return 0
+    for node in $nodes; do
+        value=$(cat $node 2>/dev/null)
+        [ "$value" != "0" ] && [ -n "$value" ] && return 0
+    done
     return 1
 }
 
@@ -127,7 +126,7 @@ set_configured_leds() {
         esac
     done < "$LED_SETTINGS"
     apply_zone
-    # every zone is set to 0: the old fallback, in the zones' own colours
+    # every zone is set to 0: light them all, in the zones' own colours
     [ "$lit" = 1 ] || light_all_leds 50
 }
 

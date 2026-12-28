@@ -688,7 +688,8 @@ void PWR_powerOff(int reboot) {
 }
 
 // The Smart Pro S's speaker amp is switched off by audiomon, at its next poll after the volume goes to 0 (elsewhere
-// the volume write does it): stopped before that, it would leave the amp on for the whole sleep.
+// the volume write does it): stopped before that, it would leave the amp on for the whole sleep. It polls every
+// 50 ms; 120 ms allows two polls, and bounds the wait when the amp stays on.
 static void PWR_waitSpeakerAmpOff(void) {
 	if (strcmp(PLATFORM, "tg5050") != 0)
 		return;

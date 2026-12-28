@@ -12,18 +12,23 @@ reset_bluetooth_power() {
 	sleep 1
 }
 
+# Up to 7 s for a running hciattach to register hci0
+wait_hci0() {
+	wait_hci0_count=0
+	while [ ! -d /sys/class/bluetooth/hci0 ] && [ $wait_hci0_count -lt 70 ]
+	do
+		usleep 100000
+		wait_hci0_count=$((wait_hci0_count + 1))
+	done
+	[ -d /sys/class/bluetooth/hci0 ]
+}
+
 start_hci_attach() {
 	h=`ps | grep "$bt_hciattach" | grep -v grep`
 	[ -n "$h" ] && {
 		# The stock boot's hciattach may still be attaching: use its hci0, and
 		# kill it only when none appears (see stop_bt).
-		wait_hci0_count=0
-		while [ ! -d /sys/class/bluetooth/hci0 ] && [ $wait_hci0_count -lt 70 ]
-		do
-			usleep 100000
-			wait_hci0_count=$((wait_hci0_count + 1))
-		done
-		[ -d /sys/class/bluetooth/hci0 ] && return
+		wait_hci0 && return
 		killall "$bt_hciattach"
 		usleep 500000
 	}
@@ -119,14 +124,7 @@ stop_bt() {
 	# tty close (Oops in hci_uart_flush, then a panic or a watchdog reset): let it register hci0 first (the start
 	# path's 7 s), so the down below serialises with its open and the kill comes after.
 	h=`ps | grep "$bt_hciattach" | grep -v grep`
-	[ -n "$h" ] && {
-		wait_hci0_count=0
-		while [ ! -d /sys/class/bluetooth/hci0 ] && [ $wait_hci0_count -lt 70 ]
-		do
-			usleep 100000
-			let wait_hci0_count++
-		done
-	}
+	[ -n "$h" ] && wait_hci0
 
 	hciconfig hci0 down
 	t=`ps | grep hcidump | grep -v grep`
