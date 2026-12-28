@@ -45,6 +45,7 @@
 #include <SDL2/SDL.h>
 #include "ma_emutime.h"
 #include "ma_present.h"
+#include "ma_hwrender.h"
 
 ///////////////////////////////////////
 
@@ -253,6 +254,7 @@ int main(int argc, char* argv[]) {
 
 	// declared before the goto: finish reads it
 	int hold_frame = 0;
+	int vulkan_stalled = 0; // the Vulkan bridge never showed a frame: leave with a notice
 	Game_open(rom_path);
 	if (!game.is_open)
 		goto finish;
@@ -440,6 +442,15 @@ int main(int argc, char* argv[]) {
 			run_frame();
 		}
 		Input_runDeferred(); // power, save/load/reset shortcuts: never from inside core.run()
+		// The game runs and is heard but no frame can reach the screen: end it
+		// by the normal quit route. That writes no resume point, and the game's
+		// own save as on any quit (when it differs from the card).
+		if (!quit && HWR_vulkanStalled()) {
+			LOG_error("Vulkan bridge showed no frame after %d tries, leaving\n", HWR_VULKAN_STALL_COPIES);
+			vulkan_stalled = 1;
+			quit = 1;
+			break;
+		}
 		if (!quit && !Multiplayer_isActive())
 			SRAM_flushTick();
 		if (resume_preview) {
@@ -528,6 +539,8 @@ int main(int argc, char* argv[]) {
 		CoreNetplay_byeSend(CORE_NETPLAY_BYE_PORT);
 	if (CoreNetplay_hasEnded())
 		Menu_notice("Netplay ended", "The other player left or the connection was lost.", 3000);
+	if (vulkan_stalled)
+		Menu_noticeVulkanFailed();
 	// a held frame (MENU+SELECT, Quit from the menu): no fade, the frame stays up
 	// until nextui starts on the same picture (HELD_FRAME_PATH)
 	hold_frame = exists(HELD_FRAME_PATH);

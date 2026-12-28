@@ -58,6 +58,64 @@ int PLAT_HWR_resize(unsigned w, unsigned h) {
 	return stub_resize_ok;
 }
 
+#ifdef NX_VULKAN_BRIDGE
+// --- VKBridge_* stubs: the second build of this test (run_tests.sh) compiles
+// ma_hwrender.c the way the devices do, with the Vulkan bridge ---
+#include "ma_vulkan.h"
+static bool stub_vk_enabled, stub_vk_init_ok = true, stub_vk_submit_ok = true;
+static int stub_vk_init_calls;
+static unsigned stub_vk_failed_copies;
+bool VKBridge_enabled(void) {
+	return stub_vk_enabled;
+}
+bool VKBridge_threadEnabled(void) {
+	return false;
+}
+void VKBridge_setNegotiation(const void* iface) {
+	(void)iface;
+}
+const void* VKBridge_getInterface(void) {
+	return NULL;
+}
+bool VKBridge_init(void) {
+	stub_vk_init_calls++;
+	return stub_vk_init_ok;
+}
+void VKBridge_destroyResources(void) {
+}
+void VKBridge_shutdown(void) {
+}
+bool VKBridge_needsResize(unsigned w, unsigned h) {
+	(void)w;
+	(void)h;
+	return false;
+}
+bool VKBridge_submitFrame(unsigned w, unsigned h) {
+	(void)w;
+	(void)h;
+	return stub_vk_submit_ok;
+}
+unsigned VKBridge_failedCopies(void) {
+	return stub_vk_failed_copies;
+}
+bool VKBridge_submitAsync(unsigned w, unsigned h, int busy_slot, int pending_slot,
+						  int* out_slot, unsigned* out_gl_tex, int* out_sync_fd) {
+	(void)w;
+	(void)h;
+	(void)busy_slot;
+	(void)pending_slot;
+	(void)out_slot;
+	(void)out_gl_tex;
+	(void)out_sync_fd;
+	return stub_vk_submit_ok;
+}
+void VKBridge_waitSlot(int slot) {
+	(void)slot;
+}
+void VKBridge_reset(void) {
+}
+#endif
+
 // --- fake core callbacks ---
 static int core_reset_calls, core_destroy_calls;
 static void core_reset(void) {
@@ -85,6 +143,13 @@ static void reset_all(void) {
 	stub_create_calls = stub_destroy_calls = stub_current_calls = stub_restore_calls = stub_prepare_calls = 0;
 	stub_setframe_flip = -1;
 	core_reset_calls = core_destroy_calls = 0;
+#ifdef NX_VULKAN_BRIDGE
+	stub_vk_enabled = false; // NX_HWR_VULKAN unset, as in a pak that does not export it
+	stub_vk_init_ok = true;
+	stub_vk_submit_ok = true;
+	stub_vk_init_calls = 0;
+	stub_vk_failed_copies = 0;
+#endif
 }
 
 int main(void) {
@@ -135,6 +200,7 @@ int main(void) {
 		CHECK(!HWR_active(), "FBO failure: inactive");
 		CHECK(core_reset_calls == 0, "FBO failure: core context_reset not called");
 		CHECK(HWR_contextFailed(), "FBO failure: reported as failed");
+		CHECK(!HWR_contextFailedVulkan(), "FBO failure: not a Vulkan failure");
 	}
 
 	// 5. zero / oversized geometry
@@ -230,6 +296,122 @@ int main(void) {
 		CHECK(w == 4096 && h == 480, "failure keeps the old FBO size");
 		stub_resize_ok = 1;
 	}
+
+#ifdef NX_VULKAN_BRIDGE
+	// 10. Vulkan enabled (the pak exports NX_HWR_VULKAN=1) and the bridge cannot
+	// start: failed, and the failure is Vulkan's, so the player is told to pick OpenGL
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		stub_vk_init_ok = false;
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_VULKAN);
+		CHECK(HWR_setCallback(&cb), "Vulkan enabled: setCallback(Vulkan) returns true");
+		HWR_contextReset(640, 480);
+		CHECK(stub_vk_init_calls == 1, "bridge failure: the bridge was tried once");
+		CHECK(!HWR_active(), "bridge failure: inactive");
+		CHECK(core_reset_calls == 0, "bridge failure: core context_reset not called");
+		CHECK(HWR_contextFailed(), "bridge failure: reported as failed");
+		CHECK(HWR_contextFailedVulkan(), "bridge failure: reported as a Vulkan failure");
+	}
+
+	// 11. Vulkan enabled and the bridge starts
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_VULKAN);
+		HWR_setCallback(&cb);
+		HWR_contextReset(640, 480);
+		CHECK(HWR_active() && HWR_isVulkan(), "bridge started: active on Vulkan");
+		CHECK(core_reset_calls == 1, "bridge started: core context_reset called once");
+		CHECK(!HWR_contextFailed() && !HWR_contextFailedVulkan(), "bridge started: no failure");
+	}
+
+	// 12. Vulkan enabled, but the core asks for OpenGL (the player picked OpenGL
+	// in the emulator options): the GL path runs and the bridge is never started
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		stub_vk_init_ok = false; // would fail if it were tried
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_OPENGLES3);
+		CHECK(HWR_setCallback(&cb), "Vulkan enabled: setCallback(GLES3) still returns true");
+		HWR_contextReset(640, 480);
+		CHECK(stub_vk_init_calls == 0, "OpenGL picked: the bridge is not started");
+		CHECK(HWR_active() && !HWR_isVulkan(), "OpenGL picked: active on GL");
+		CHECK(stub_create_calls == 1 && core_reset_calls == 1, "OpenGL picked: FBO created, core told");
+		CHECK(!HWR_contextFailed(), "OpenGL picked: no failure");
+	}
+
+	// 13. The bridge started but its copy of every frame fails and no frame was
+	// ever shown (the shared buffers are made at the first frame): stalled once
+	// enough copies in a row have failed, not before
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_VULKAN);
+		HWR_setCallback(&cb);
+		HWR_contextReset(640, 480);
+		stub_vk_submit_ok = false;
+		CHECK(!HWR_submitFrame(RETRO_HW_FRAME_BUFFER_VALID, 640, 480), "failed copy: nothing to present");
+		stub_vk_failed_copies = HWR_VULKAN_STALL_COPIES - 1;
+		CHECK(!HWR_vulkanStalled(), "one short of the limit: not stalled yet");
+		stub_vk_failed_copies = HWR_VULKAN_STALL_COPIES;
+		CHECK(HWR_vulkanStalled(), "limit reached with no frame ever shown: stalled");
+	}
+
+	// 14. A bridge that has shown a frame is never reported as stalled, however
+	// many copies fail later (a mid-game hiccup must not end the game)
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_VULKAN);
+		HWR_setCallback(&cb);
+		HWR_contextReset(640, 480);
+		CHECK(HWR_submitFrame(RETRO_HW_FRAME_BUFFER_VALID, 640, 480), "first frame shown");
+		stub_vk_submit_ok = false;
+		stub_vk_failed_copies = HWR_VULKAN_STALL_COPIES * 10;
+		CHECK(!HWR_vulkanStalled(), "after a shown frame: failures do not stall");
+	}
+
+	// 15. The same when the first frame went through the present-thread route,
+	// the one the devices use outside fast-forward
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_VULKAN);
+		HWR_setCallback(&cb);
+		HWR_contextReset(640, 480);
+		int slot = -1, sync_fd = -1;
+		unsigned gl_tex = 0;
+		CHECK(HWR_submitFrameAsync(RETRO_HW_FRAME_BUFFER_VALID, 640, 480, -1, -1, &slot, &gl_tex, &sync_fd),
+			  "first frame shown through the present-thread route");
+		stub_vk_submit_ok = false;
+		stub_vk_failed_copies = HWR_VULKAN_STALL_COPIES * 10;
+		CHECK(!HWR_vulkanStalled(), "after a frame on that route: failures do not stall");
+	}
+
+	// 16. OpenGL picked while Vulkan is enabled: the bridge's counter is not looked at
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_OPENGLES3);
+		HWR_setCallback(&cb);
+		HWR_contextReset(640, 480);
+		stub_vk_failed_copies = HWR_VULKAN_STALL_COPIES;
+		CHECK(!HWR_vulkanStalled(), "OpenGL picked: never stalled");
+	}
+
+	// 17. Not started at all (the start failure has its own report)
+	reset_all();
+	{
+		stub_vk_enabled = true;
+		stub_vk_init_ok = false;
+		struct retro_hw_render_callback cb = make_cb(RETRO_HW_CONTEXT_VULKAN);
+		HWR_setCallback(&cb);
+		HWR_contextReset(640, 480);
+		stub_vk_failed_copies = HWR_VULKAN_STALL_COPIES;
+		CHECK(!HWR_vulkanStalled(), "bridge never started: not reported as stalled");
+	}
+#endif
 
 	printf("%s (%d failures)\n", fails ? "FAILED" : "ALL PASS", fails);
 	return fails ? 1 : 0;

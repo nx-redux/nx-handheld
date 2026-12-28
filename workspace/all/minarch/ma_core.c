@@ -305,6 +305,13 @@ void Core_load(void) {
 			// the core was promised a GL context it will never get: its GL
 			// calls would fail and its frames are not pixel data
 			LOG_error("GPU core context could not be started: %s\n", game_info.path);
+			// The game cannot run: say why before going back to the list. For
+			// Vulkan the player has a way out, since each of these cores also
+			// offers OpenGL, and that can be picked before the game starts.
+			if (HWR_contextFailedVulkan())
+				Menu_noticeVulkanFailed();
+			else
+				Menu_notice("Graphics could not start", "This game cannot run right now.", 3000);
 			exit(EXIT_FAILURE);
 		}
 	}

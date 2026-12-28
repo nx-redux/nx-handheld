@@ -134,6 +134,20 @@ bool HWR_contextFailed(void) {
 	return hwr.requested && !hwr.active;
 }
 
+bool HWR_contextFailedVulkan(void) {
+	return HWR_contextFailed() && hwr_is_vulkan();
+}
+
+bool HWR_vulkanStalled(void) {
+#ifdef NX_VULKAN_BRIDGE
+	// has_frame: a game that has shown a picture is never ended over later failures
+	return hwr.active && hwr_is_vulkan() && !hwr.has_frame &&
+		   VKBridge_failedCopies() >= HWR_VULKAN_STALL_COPIES;
+#else
+	return false;
+#endif
+}
+
 void HWR_makeCurrent(void) {
 	if (hwr.active && !hwr_is_vulkan())
 		PLAT_HWR_makeCurrent();

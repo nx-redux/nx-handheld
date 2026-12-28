@@ -16,8 +16,14 @@ const void* HWR_getVulkanInterface(void);
 bool HWR_setCallback(struct retro_hw_render_callback* cb);
 bool HWR_active(void);
 bool HWR_hasFrame(void);
-bool HWR_contextFailed(void); // a GPU core was accepted but its context could not be started
-void HWR_makeCurrent(void);	  // before any core entry point that may touch GL
+bool HWR_contextFailed(void);		// a GPU core was accepted but its context could not be started
+bool HWR_contextFailedVulkan(void); // ...and the context that did not start was the Vulkan bridge
+// The Vulkan bridge started but has shown no frame, and this many copies of a
+// frame into its shared buffers have failed in a row. The buffers are made at
+// the first frame, so a device that cannot make them fails here, not at start.
+#define HWR_VULKAN_STALL_COPIES 30
+bool HWR_vulkanStalled(void);
+void HWR_makeCurrent(void); // before any core entry point that may touch GL
 void HWR_contextReset(unsigned max_w, unsigned max_h);
 void HWR_contextDestroy(void);
 void HWR_shutdown(void); // after core.deinit(): release Vulkan device/instance

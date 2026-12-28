@@ -37,6 +37,9 @@ void Menu_loop(void);
 // "Netplay ended", a core's progress before its first real frame); shown for
 // hold_ms (0 = just drawn).
 void Menu_notice(const char* title, const char* subtitle, int hold_ms);
+// The Vulkan bridge could not start or could not show a frame: tell the player
+// the way out (each Vulkan core also offers OpenGL), then the caller leaves.
+void Menu_noticeVulkanFailed(void);
 // Before the first frame, when the resumed state holds another cartridge save
 // than the card (State_resumeReplacesSave): true = resume anyway.
 bool Menu_askOlderSave(void);
