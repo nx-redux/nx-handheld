@@ -549,33 +549,46 @@ void SetExposure(int value) {
 	SaveSettings();
 }
 
+// While FN mode is on, a changed FN value shows at once; "Unchanged" puts the normal one back.
 void SetFnBrightness(int value) {
 	settings->fn_brightness = value;
+	if (settings->fn_mode)
+		SetRawBrightness(scaleBrightness(GetBrightness()));
 	SaveSettings();
 }
 
 void SetFnColortemp(int value) {
 	settings->fn_colortemperature = value;
+	if (settings->fn_mode)
+		SetRawColortemp(scaleColortemp(GetColortemp()));
 	SaveSettings();
 }
 
 void SetFnContrast(int value) {
 	settings->fn_contrast = value;
+	if (settings->fn_mode)
+		SetRawContrast(scaleContrast(GetContrast()));
 	SaveSettings();
 }
 
 void SetFnSaturation(int value) {
 	settings->fn_saturation = value;
+	if (settings->fn_mode)
+		SetRawSaturation(scaleSaturation(GetSaturation()));
 	SaveSettings();
 }
 
 void SetFnExposure(int value) {
 	settings->fn_exposure = value;
+	if (settings->fn_mode)
+		SetRawExposure(scaleExposure(GetExposure()));
 	SaveSettings();
 }
 
 void SetFnVolume(int value) {
 	settings->fn_volume = value;
+	if (settings->fn_mode)
+		SetRawVolume(scaleVolume(GetVolume()));
 	SaveSettings();
 }
 

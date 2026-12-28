@@ -21,12 +21,14 @@
             "name": "bottom as main",
             "bg": "bg_horizontal_small.png",
             "type": 0,
-            "screen0_w": 960,
-            "screen0_h": 720,
-            "screen1_x": 960,
-            "screen1_y": 240,
-            "screen1_w": 320,
-            "screen1_h": 240
+            "screen0_x": 960,
+            "screen0_y": 240,
+            "screen0_w": 320,
+            "screen0_h": 240,
+            "screen1_x": 0,
+            "screen1_y": 0,
+            "screen1_w": 960,
+            "screen1_h": 720
         },
         {
             "index": 2,

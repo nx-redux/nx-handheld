@@ -78,7 +78,7 @@ static enum AudiomonRoute current_route = ROUTED_DEFAULT;
 // Powering DOWN, and enabling the amp into a MUTED DAC, are both silent. So per
 // power-up we run: DAC_MUTE ("DAC Volume" 0, value saved) -> wait 350 ms for the
 // codec power-up to settle -> AMP_ON (node 0, into silence) -> wait 150 ms for
-// the amp to settle -> DAC_RESTORE (write the saved volume back in one step). On
+// the amp to settle -> DAC_RESTORE (write the user's volume back in one step). On
 // power-down the amp is forced off (node 1) and the DAC restored (both silent).
 // At user volume 0 the amp is left muted (kills the idle hiss). Every poll we
 // also re-assert the node against stray writers (kernel resume re-init),
@@ -179,6 +179,17 @@ static void spk_dac_write(int val) {
 	}
 }
 
+int scaleVolume(int value); // libmsettings: 0-20 -> 0-100, not in msettings.h
+
+// The volume may have changed since the guard saved the DAC, so take the current
+// one. On Bluetooth/USB SetRawVolume drives that output instead of the codec.
+static void spk_dac_restore(void) {
+	if (GetAudioSink() == AUDIO_SINK_DEFAULT)
+		SetRawVolume(scaleVolume(GetVolume()));
+	else
+		spk_dac_write(spk_guard.saved_dac);
+}
+
 static void spk_guard_apply(SpkGuardAction action) {
 	switch (action) {
 	case SPK_GUARD_DAC_MUTE:
@@ -188,7 +199,7 @@ static void spk_guard_apply(SpkGuardAction action) {
 		spk_mute_write(0); // amp on, into the muted DAC
 		break;
 	case SPK_GUARD_DAC_RESTORE:
-		spk_dac_write(spk_guard.saved_dac);
+		spk_dac_restore();
 		break;
 	case SPK_GUARD_AMP_OFF:
 		spk_mute_write(1); // force the amp off
@@ -506,16 +517,23 @@ static bool write_audio_file_atomic(const char* content) {
 	return true;
 }
 
+// The firmware's recording device in /etc/asound.conf
+static const char* capture_pcm(void) {
+	return strcmp(PLATFORM, "tg5050") == 0 ? "CaptureMIC" : "Capture";
+}
+
 static void write_default_audio_file(void) {
 	// PlaybackDmix is the firmware's speaker dmix in /etc/asound.conf (48 kHz,
 	// buffer 8192; tg5040: ipc_key 1111, period 2048; tg5050: ipc_key 9394,
 	// period 1024). Reuse it so OSD and NX clients share the existing owner
 	// instead of creating a second hardware mixer.
-	const char* content =
-		"pcm.nx_game { type softvol; slave.pcm \"PlaybackDmix\"; control { name \"Game Volume\"; card audiocodec; } }\n"
-		"pcm.nx_music { type plug; slave.pcm \"PlaybackDmix\"; }\n"
-		"pcm.!default { type asym; playback.pcm \"nx_game\"; capture.pcm \"Capture\"; }\n"
-		"ctl.!default { type hw; card audiocodec; }\n";
+	char content[512];
+	snprintf(content, sizeof(content),
+			 "pcm.nx_game { type softvol; slave.pcm \"PlaybackDmix\"; control { name \"Game Volume\"; card audiocodec; } }\n"
+			 "pcm.nx_music { type plug; slave.pcm \"PlaybackDmix\"; }\n"
+			 "pcm.!default { type asym; playback.pcm \"nx_game\"; capture.pcm \"%s\"; }\n"
+			 "ctl.!default { type hw; card audiocodec; }\n",
+			 capture_pcm());
 	if (!write_audio_file_atomic(content)) {
 		// Without the file the firmware's own default plays on the speaker; the
 		// old one may name a sink that is gone.
@@ -1251,7 +1269,7 @@ int main(int argc, char* argv[]) {
 	// mid-sequence stop never leaves the volume muted.
 	if (spk_guard_active) {
 		if (spk_guard.dac_muted)
-			spk_dac_write(spk_guard.saved_dac);
+			spk_dac_restore();
 		spk_mute_write(0); // amp on
 		if (spk_dac_id)
 			snd_ctl_elem_id_free(spk_dac_id);

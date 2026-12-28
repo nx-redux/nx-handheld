@@ -76,6 +76,8 @@ T_MAX=""
 T_OFF=""
 FAN_STATE=""
 FAN_MAX=""
+# not set for every caller
+PLATFORM="${PLATFORM:-tg5050}"
 case "$PLATFORM" in
     tg5050)
         FAN_STATE="/sys/class/thermal/cooling_device0/cur_state"

@@ -49,8 +49,12 @@ void PLAT_getCPUSpeed() {
 	perf.cpu_speed = getInt("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq") / 1000;
 }
 
+void PLAT_getCPUTemp() {
+	perf.cpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone0/temp") / 1000;
+}
+
 void PLAT_getGPUTemp() {
-	perf.gpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone2/temp") / 1000;
+	perf.gpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone1/temp") / 1000;
 }
 
 void PLAT_getGPUSpeed() {

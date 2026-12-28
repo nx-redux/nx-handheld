@@ -90,7 +90,7 @@ exits:
 | Big core governor | cpu4: schedutil, 408-408 MHz | cpu0: schedutil, 408-1008 MHz |
 | Little core governor | cpu0: schedutil, 408-2000 MHz (hw caps at 1416) | N/A (homogeneous) |
 | Cores online | cpu0,1,4 (others offline) | all |
-| MinUI loop restores | governor + min/max, cpu2,3,5-7 offline | governor + min/max |
+| MinUI loop restores | governor + min/max, cpu2,3,5-7 offline (cpu2 stays on while a screen recording runs) | governor + min/max |
 
 Available frequencies:
 
@@ -138,9 +138,9 @@ Notes:
   there); the launcher's menu speeds stay big-core only. The
   pak's `launch.sh` decides cores online (tg5050: `echo 0 > cpu4/online` for
   cores full-speed on the little cluster).
-  `Config_load` loads `default-<DEVICE>.cfg` **instead of** `default.cfg` when one
-  exists (full replacement, not an overlay), so a key present
-  only in `default.cfg` silently drops on any device that ships an override.
+  `Config_load` loads `default.cfg` and then `default-<DEVICE>.cfg` **over** it when
+  one exists (an overlay, key by key), so a device file only needs the keys that
+  differ on that device.
 - **minarch can also pin threads by role**:
   `default.cfg` may carry `minarch_cpu_affinity = none|big|little`. `none` is the
   default. `big` runs the
@@ -152,7 +152,7 @@ Notes:
   cpu5+ when the core uses them), SLOW = cpu0-1; **tg5040** FAST = cpu3, SLOW =
   cpu0-2 (isolation — the Brick is one homogeneous cluster). Applied before
   `Core_init`, with a late `mali-` sweep 2 s after the first frame. On tg5050,
-  PS, N64, DC, and DCX ship `minarch_cpu_affinity = big` (`PS.pak`'s `launch.sh`
+  PS, PSX, N64, DC, and DCX ship `minarch_cpu_affinity = big` (`PS.pak`'s `launch.sh`
   also onlines cpu5 so both big cores serve `pcsxr-drc` while render + `mali-*`
   helpers stay on cpu0-1); every other pak ships `none`.
 
@@ -193,9 +193,10 @@ and warns via the show2 splash without blocking.
 
 Busybox differs per platform; scripts must target the intersection:
 
-- tg5040 busybox has **no `nohup`, no `setsid`, no `unzip` applet, no
-  multiplexer**. tg5050 has `setsid` and `unzip`.
-- Neither platform ships `rfkill` or `timeout` binaries.
+- tg5040 busybox has **no `nohup`, no `setsid`, no `unzip` applet**; `busybox
+  <applet>` works for the applets it does have. tg5050 has `setsid` and `unzip`.
+- Neither platform ships a `timeout` binary. tg5040 has a busybox `rfkill`
+  applet (`/usr/sbin/rfkill`); tg5050 has no `rfkill` at all.
 - Busybox `printf` does **not** emit `\x` hex escapes — on-device binary
   injection via printf silently fails; build binary files on the host instead
   (see [TESTING.md](TESTING.md)).
@@ -224,8 +225,10 @@ Busybox differs per platform; scripts must target the intersection:
 
 - tg5040-family devices have an AXP2202 PMIC on i2c-6 addr 0x34;
   `workspace/all/poweroff_next/poweroff_next.c` pokes it behind
-  `-DHAS_AXP2202_POWEROFF` (tg5040 Makefile only). tg5050 has a different PMIC
-  and ends shutdown in the plain `reboot(POWER_OFF)` syscall.
+  `-DHAS_AXP2202_POWEROFF` (tg5040 Makefile only). tg5050 has an AXP2202 too, on
+  another bus (`s_twi0`), plus a second chip (AXP1530); the poke was never built
+  or tried there, and tg5050 ends shutdown in the plain `reboot(POWER_OFF)`
+  syscall.
 - Both platforms run `poweroff_next` from the launch loop on shutdown
   (`/tmp/poweroff` flag). SDL2 converts the shutdown SIGTERM into `SDL_QUIT`,
   which `PAD_poll` maps to `PWR_terminate` — the graceful path for nextui and
@@ -247,7 +250,7 @@ Busybox differs per platform; scripts must target the intersection:
 
 Do **not** harmonize the platforms' BT-off behavior:
 
-- **tg5050** (separate WiFi/BT chips): BT off = `bluetoothctl power off`,
+- **tg5050** (one aic8800 chip for WiFi and BT): BT off = `bluetoothctl power off`,
   keep `bluetoothd` alive (killing it wedges other apps' bluetoothctl calls).
 - **tg5040** (xradio combo chip): BT off must fully stop the stack — a live
   `bluetoothd` collapses WiFi throughput from ~330 KB/s to ~2 KB/s.

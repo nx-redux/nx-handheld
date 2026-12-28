@@ -225,7 +225,10 @@ static void setCodecVolume(int val) {
 	struct mixer_ctl* digital = mixer_get_ctl_by_name(mixer, "DAC Volume");
 	if (digital) {
 		int v = val < 0 ? 0 : (val > 100 ? 100 : val);
-		mixer_ctl_set_value(digital, 0, DAC_TAPER[v]);
+		// every channel: audiomon's speaker guard mutes them all and restores through here
+		unsigned int n = mixer_ctl_get_num_values(digital);
+		for (unsigned int j = 0; j < n; j++)
+			mixer_ctl_set_value(digital, j, DAC_TAPER[v]);
 	}
 
 	mixer_close(mixer);
@@ -346,8 +349,10 @@ void SetFanSpeed(int value) {
 
 static void applyPlatformSettings(void) {
 	// Restarting the fan controller costs ~160 ms (a 100 ms wait and two shells):
-	// only when it is not already running the mode the settings ask for
+	// only when it is not already running the mode the settings ask for. For a
+	// fixed speed it sets the fan once and exits, so only the auto modes have a
+	// process to look for.
 	int fan_mode = scaleFanSpeed(settings->fanSpeed);
-	if (!fanControlRunning() || appliedFanMode() != fan_mode)
+	if (appliedFanMode() != fan_mode || (fan_mode < 0 && !fanControlRunning()))
 		SetRawFanSpeed(fan_mode);
 }

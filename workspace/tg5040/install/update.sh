@@ -218,6 +218,28 @@ fi
 # --- cheatdb-refresh-end
 
 # --------------------------------------
+# --- splore-refresh-begin
+# Splore (an internal Xtras entry) is installed the same way: only its
+# launch.sh is ours, PICO-8 itself is the user's (Bios/P8). Re-copy it whenever
+# Splore is installed ($XTRAS_STATE_DIR/splore.version exists), then refresh the
+# marker; a failed copy keeps the old one, so Xtras still offers the update.
+# One-shot per update; must never fail the update.
+SP_CATALOG="$SDCARD_PATH/.system/paks/Tools/Xtras.pak/catalog/splore"
+SP_TOOLS="$SDCARD_PATH/Tools/Splore.pak"
+SP_MARK="$SDCARD_PATH/.userdata/shared/xtras/splore.version"
+if [ -f "$SP_CATALOG/pak/launch.sh" ] && [ -f "$SP_MARK" ]; then
+	if mkdir -p "$SP_TOOLS" 2>/dev/null && cp -f "$SP_CATALOG/pak/launch.sh" "$SP_TOOLS/launch.sh" 2>/dev/null; then
+		chmod +x "$SP_TOOLS/launch.sh" 2>/dev/null
+		echo "refreshed $SP_TOOLS from the Xtras catalog"
+		SP_VER="$(sed -n 's/^version=//p' "$SP_CATALOG/meta.txt" 2>/dev/null | head -1 | tr -d '\r')"
+		if [ -n "$SP_VER" ]; then # an if, not &&: a missing version must not fail the block
+			printf '%s\n' "$SP_VER" > "$SP_MARK" 2>/dev/null
+		fi
+	fi
+fi
+# --- splore-refresh-end
+
+# --------------------------------------
 # --- dc-standalone-cleanup-begin
 # Dreamcast moved from standalone flycast to the flycast libretro core on
 # minarch. The install replaces .system/paks/Emus wholesale, so only the

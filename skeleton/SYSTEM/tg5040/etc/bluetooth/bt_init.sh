@@ -15,7 +15,17 @@ reset_bluetooth_power() {
 start_hci_attach() {
 	h=`ps | grep "$bt_hciattach" | grep -v grep`
 	[ -n "$h" ] && {
+		# The stock boot's hciattach may still be attaching: use its hci0, and
+		# kill it only when none appears (see stop_bt).
+		wait_hci0_count=0
+		while [ ! -d /sys/class/bluetooth/hci0 ] && [ $wait_hci0_count -lt 70 ]
+		do
+			usleep 100000
+			wait_hci0_count=$((wait_hci0_count + 1))
+		done
+		[ -d /sys/class/bluetooth/hci0 ] && return
 		killall "$bt_hciattach"
+		usleep 500000
 	}
 
 	# Raising the BT wake line makes the xradio bluesleep driver stall ~300 ms

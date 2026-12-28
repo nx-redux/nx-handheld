@@ -422,6 +422,9 @@ static void bt_kill_scan(void) {
 void PLAT_bluetoothEnable(bool shouldBeOn) {
 	if (shouldBeOn) {
 		btlog("Turning BT on...\n");
+		// Saved before the script's several seconds: the tg5050 boot and wake jobs power the adapter off when the
+		// file still says off.
+		CFG_setBluetooth(true);
 		// Start the BT stack if not already running, then power on
 		bt_run_init_script("start");
 	} else {
@@ -434,13 +437,13 @@ void PLAT_bluetoothEnable(bool shouldBeOn) {
 		}
 		// On tg5040 (xradio combo chip), bluetoothd+hciattach must be fully
 		// stopped or WiFi throughput drops from ~330 KB/s to ~2 KB/s.
-		// On tg5050 (separate WiFi/BT chips), keep bluetoothd running and
+		// On tg5050 (one aic8800 chip for both), keep bluetoothd running and
 		// just power off the adapter so bluetoothctl commands don't hang.
 		bt_system_argv((char*[]){"bluetoothctl", "power", "off", NULL});
 		if (strcmp(PLATFORM, "tg5040") == 0)
 			bt_run_init_script("stop");
+		CFG_setBluetooth(false);
 	}
-	CFG_setBluetooth(shouldBeOn);
 	bt_enabled_cache_valid = false;
 }
 

@@ -687,6 +687,15 @@ void PWR_powerOff(int reboot) {
 	}
 }
 
+// The Smart Pro S's speaker amp is switched off by audiomon, at its next poll after the volume goes to 0 (elsewhere
+// the volume write does it): stopped before that, it would leave the amp on for the whole sleep.
+static void PWR_waitSpeakerAmpOff(void) {
+	if (strcmp(PLATFORM, "tg5050") != 0)
+		return;
+	for (int waited = 0; waited < 120 && getInt("/sys/class/speaker/mute") != 1; waited += 10)
+		SDL_Delay(10);
+}
+
 static void PWR_enterSleep(void) {
 	CFG_flushPending(); // a Settings value mid-edit is only in memory until its edit ends
 	system("musicplayerctl.elf sleep >/dev/null 2>&1");
@@ -700,6 +709,7 @@ static void PWR_enterSleep(void) {
 	system("killall -STOP keymon.elf");
 	// keymon stopped in the middle of a buzz leaves the motor on
 	PLAT_setRumble(0);
+	PWR_waitSpeakerAmpOff();
 	system("killall -STOP audiomon.elf");
 
 	PWR_updateFrequency(-1, false);

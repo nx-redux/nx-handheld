@@ -440,7 +440,7 @@ frame — the widget shows a hint toast on enable, and the daemon toasts
 "Screenshot saved" after each capture). `toggle_screenrecord` runs one shared
 `set.sh` on all devices that starts/stops `screenrecorder.elf` (owns
 `/tmp/screenrecorder.pid`; on tg5050 it also onlines cpu2 for encoding
-headroom, tracked so it never offlines a core it didn't bring up). The
+headroom, and offlines it at the stop only when no pak is running). The
 recorder and the screenshot daemon pick their own capture source per platform
 (DRM scanout / fbdev / app-published GPU mirror); the foreground app's
 `VID_captureCheck()` in `vid_capture.c` (tg5050 only) notices the PID files

@@ -120,6 +120,20 @@ static const ControlHelp player_controls[] = {
 	{"Start", "Play in Background"},
 	{NULL, NULL}};
 
+// The same for the Smart Pro, which has neither F1/F2 nor L3/R3
+static const ControlHelp player_controls_no_fn[] = {
+	{"X", "Toggle Shuffle"},
+	{"Y", "Toggle Repeat"},
+	{"Up/R1", "Next Track"},
+	{"Down/L1", "Prev Track"},
+	{"Left/Right", "Seek"},
+	{"L2", "Toggle Visualizer"},
+	{"R2", "Toggle Lyrics"},
+	{"Select", "Screen Off"},
+	{"Select + A", "Wake Screen"},
+	{"Start", "Play in Background"},
+	{NULL, NULL}};
+
 // Radio playing controls (B shown in footer)
 static const ControlHelp radio_playing_controls[] = {
 	{"Up/R1", "Next Station"},
@@ -150,7 +164,9 @@ void render_controls_help(SDL_Surface* screen, int app_state) {
 
 	switch (app_state) {
 	case 2: // STATE_PLAYING
-		controls = player_controls;
+		// At run time: on tg5040 JOY_L3 depends on the device
+		controls = (JOY_L3 != JOY_NA || CODE_L3 != CODE_NA || BUTTON_L3 != BUTTON_NA) ? player_controls
+																					  : player_controls_no_fn;
 		page_title = "Music Player";
 		break;
 	case 4: // STATE_RADIO_PLAYING

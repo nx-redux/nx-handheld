@@ -9,12 +9,13 @@ FAILS=0
 check() { local what="$1"; shift; if "$@"; then echo "PASS: $what"; else echo "FAIL: $what"; FAILS=$((FAILS+1)); fi; }
 
 mkdir "$TMP/bin"
-for cmd in alsactl killall rfkill.elf bluealsa bluetoothctl; do
+for cmd in alsactl rfkill.elf bluealsa; do
   printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/$cmd"
 done
+printf '#!/bin/sh\necho "$0 $*" | sed "s#.*/##" >> "$CASE/bt"\n' | tee "$TMP/bin/killall" > "$TMP/bin/bluetoothctl"
 # only bluetoothd runs, so suspend stops and starts Bluetooth and leaves Wi-Fi alone
 printf '#!/bin/sh\n[ "$1" = bluetoothd ]\n' > "$TMP/bin/pgrep"
-printf '#!/bin/sh\necho "1 bluetoothd"; echo "2 bluealsa"\n' > "$TMP/bin/ps"
+printf '#!/bin/sh\necho "1 bluetoothd"; echo "2 bluealsa"; [ -z "${ATTACHING:-}" ] || echo "3 hciattach"\n' > "$TMP/bin/ps"
 # every reading of the clock is $STEP seconds after the last one
 cat > "$TMP/bin/date" <<'SHIM'
 #!/bin/sh
@@ -38,8 +39,11 @@ printf '#!/bin/sh\necho "busybox $*" >> "$CASE/calls"\n' > "$TMP/bin/busybox"
 cat > "$TMP/bin/usleep" <<'SHIM'
 #!/bin/sh
 [ -z "${SUSPEND_MEANWHILE:-}" ] || [ -e "$CASE/proc/bluetooth/sleep/btwrite" ] || touch "$CASE/tmp/nx_suspending" "$CASE/tmp/system_suspend"
+# an attach that was already running registers hci0 at the third wait
+[ "${ATTACHING:-}" = works ] || exit 0
+echo >> "$CASE/waits"; [ "$(grep -c '' "$CASE/waits")" -lt 3 ] || mkdir -p "$CASE/sys/class/bluetooth/hci0"
 SHIM
-printf '#!/bin/sh\nmkdir -p "$CASE/sys/class/bluetooth/hci0"\n' > "$TMP/bin/hciattach"
+printf '#!/bin/sh\necho hciattach >> "$CASE/bt"\nmkdir -p "$CASE/sys/class/bluetooth/hci0"\n' > "$TMP/bin/hciattach"
 chmod +x "$TMP/bin/"*
 
 N=0
@@ -50,7 +54,8 @@ begin() { # each case gets its own /tmp, /sys, /proc and /etc
 }
 run() { # script, args... ($CASE/sys/power is missing: every "echo mem" fails)
   # Ubuntu's sh has no pipefail; the scripts it is run on have no pipelines that need it
-  sed -E "s#^set -uo pipefail#set -u#; s#(^|[^A-Za-z0-9_])/(tmp|sys|proc|etc)/#\1$CASE/\2/#g" "$1" > "$CASE/script"
+  # the wake work runs in the background: $CASE/woke says when it is done
+  sed -E "s#^set -uo pipefail#set -u#; s#(^|[^A-Za-z0-9_])/(tmp|sys|proc|etc|mnt)/#\1$CASE/\2/#g; s#^after &\$#{ after; touch $CASE/woke; } \&#" "$1" > "$CASE/script"
   shift
   PATH="$TMP/bin:$PATH" TRIMUI_MODEL=test sh "$CASE/script" "$@" > "$CASE/out" 2>&1
 }
@@ -95,6 +100,33 @@ check "bt_init.sh: leaves the flag to a suspend that started meanwhile" [ -e "$C
 begin
 run "$SYS/tg5040/etc/bluetooth/bt_init.sh" start
 check "bt_init.sh: removes the flag it raised when no suspend is running" [ ! -e "$CASE/tmp/system_suspend" ]
+
+begin; export ATTACHING=works
+run "$SYS/tg5040/etc/bluetooth/bt_init.sh" start
+check "bt_init.sh: an attach already running is waited for, not killed" [ ! -e "$CASE/bt" ]
+begin; export ATTACHING=stuck
+run "$SYS/tg5040/etc/bluetooth/bt_init.sh" start
+unset ATTACHING
+check "bt_init.sh: an attach that never registers hci0 is replaced" [ "$(cat "$CASE/bt")" = "killall hciattach
+hciattach" ]
+
+# tg5050 powers the adapter off after the wake's Bluetooth start, by the setting
+# as it is then: $1 before the sleep, $2 once Bluetooth has started (none: no file)
+wake() {
+  begin; STEP=10; mkdir -p "$CASE/mnt/SDCARD/.userdata/shared"
+  local cfg="$CASE/mnt/SDCARD/.userdata/shared/minuisettings.txt"
+  echo "bluetooth=$1" > "$cfg"
+  printf '#!/bin/sh\n[ "$1" = start ] || exit 0\n[ %s = none ] && rm "%s" || echo bluetooth=%s > "%s"\n' "$2" "$cfg" "$2" "$cfg" > "$CASE/etc/bluetooth/bt_init.sh"
+  chmod +x "$CASE/etc/bluetooth/bt_init.sh"
+  run "$SYS/tg5050/bin/suspend"
+  for _ in $(seq 50); do [ -e "$CASE/woke" ] && break; /bin/sleep 0.1; done
+  powered_off=unknown
+  [ ! -e "$CASE/woke" ] || { powered_off=no; grep -q "power off" "$CASE/bt" 2>/dev/null && powered_off=yes; }
+}
+wake 0 0; check "tg5050: Bluetooth off is off again after a wake" [ $powered_off = yes ]
+wake 0 1; check "tg5050: Bluetooth switched on during the wake stays on" [ $powered_off = no ]
+wake 1 0; check "tg5050: Bluetooth switched off during the wake is off" [ $powered_off = yes ]
+wake 0 none; check "tg5050: with no setting to read, the one from before the sleep counts" [ $powered_off = yes ]
 
 # bt_init.sh looked for the marker just before it went up, and removes the flag
 # during the suspend script's settle wait

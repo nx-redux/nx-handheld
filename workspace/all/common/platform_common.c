@@ -109,10 +109,6 @@ void PLAT_updateInput(const SDL_Event* event) {
 
 ///////////////////////////////
 
-void PLAT_getCPUTemp() {
-	perf.cpu_temp = getInt("/sys/devices/virtual/thermal/thermal_zone0/temp") / 1000;
-}
-
 static struct WIFI_connection connection = {
 	.valid = false,
 	.freq = -1,

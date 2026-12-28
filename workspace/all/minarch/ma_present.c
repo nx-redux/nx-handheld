@@ -64,6 +64,7 @@ static uint64_t mono_us(void) {
 
 static void* present_main(void* arg) {
 	(void)arg;
+	PWR_pinHelperThread(); // minarch_cpu_affinity=big -> SLOW set (no-op otherwise)
 	for (;;) {
 		if (present_mode == PRESENT_MODE_VULKAN) {
 			int do_hud = 0;

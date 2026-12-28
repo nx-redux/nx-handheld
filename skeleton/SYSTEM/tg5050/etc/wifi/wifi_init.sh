@@ -33,9 +33,6 @@ start() {
 		return 1
 	fi
 
-	# Unblock wifi via rfkill
-	rfkill unblock wifi 2>/dev/null
-
 	# Bring up the interface (with retry)
 	retries=0
 	while [ $retries -lt 5 ]; do
@@ -86,9 +83,6 @@ stop() {
 	
 	# Bring down interface
 	ip link set $WIFI_INTERFACE down 2>/dev/null
-	
-	# Block wifi to save power
-	rfkill block wifi 2>/dev/null
 
 	# Kill wpa_supplicant
 	killall wpa_supplicant 2>/dev/null

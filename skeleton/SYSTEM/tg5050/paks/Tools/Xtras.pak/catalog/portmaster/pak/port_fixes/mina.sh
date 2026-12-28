@@ -24,7 +24,7 @@ mina_pre() {
 # ---- NX Redux: Mina the Hollower 512-frame speaker dmix ----
 pcm.nx_mina_dmix { type plug; slave.pcm { type dmix; ipc_key 0x4e584d; ipc_perm 0666; slave { pcm "hw:audiocodec,0"; format S16_LE; rate 48000; period_size 512; buffer_size 4096; } } }
 pcm.nx_mina_game { type softvol; slave.pcm "nx_mina_dmix"; control { name "Game Volume"; card audiocodec; } }
-pcm.!default { type asym; playback.pcm "nx_mina_game"; capture.pcm "Capture"; }
+pcm.!default { type asym; playback.pcm "nx_mina_game"; capture.pcm "CaptureMIC"; }
 EOF
     } > "$NX_ASOUND.mina" || { rm -f "$NX_ASOUND.mina"; return 0; }
     # Moved before the umount, so a failed mv leaves the bound session copy in use.
@@ -36,5 +36,5 @@ EOF
     # the shared dmix) isn't read; repeat the default there in case a
     # port update stops moving HOME.
     [ -f "$HOME/.asoundrc" ] &&
-        echo 'pcm.!default { type asym; playback.pcm "nx_mina_game"; capture.pcm "Capture"; }' >> "$HOME/.asoundrc"
+        echo 'pcm.!default { type asym; playback.pcm "nx_mina_game"; capture.pcm "CaptureMIC"; }' >> "$HOME/.asoundrc"
 }

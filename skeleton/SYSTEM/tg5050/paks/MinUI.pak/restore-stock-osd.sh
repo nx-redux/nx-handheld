@@ -2,7 +2,8 @@
 # Restore the stock /usr/trimui/osd on the rootfs from the SD card's pristine
 # per-model archive (shipped at $SYSTEM_PATH/osd-stock/$DEVICE.zip, extracted
 # from the model's recovery image, minus regular.ttf which NX never touches).
-# Also reverts the nx_skip_stock_sshd boot-time patch in /etc/init.d/rcS.
+# Also reverts the nx_skip_stock_sshd boot-time patch in /etc/init.d/rcS and
+# removes /etc/default/ntpd (Network Time Sync off).
 #
 # The live OSD is unaffected: it is served from the SD card through the
 # read-only overlay mount, so this only cleans what sits underneath. While
@@ -57,6 +58,11 @@ if grep -q nx_skip_stock_sshd /etc/init.d/rcS 2> /dev/null; then
 	chmod 755 /etc/init.d/rcS
 fi
 rm -f /etc/init.d/rcS.nxbak
+
+# Network Time Sync off: this file makes the stock S49ntp skip its boot start.
+# Unlike the rcS patch it does not come back by itself: under NX ntpd then
+# starts at boot until the setting is switched once or an update runs.
+rm -f /etc/default/ntpd
 
 REAL="$OSD_DST"
 BIND=""
