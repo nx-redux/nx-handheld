@@ -323,6 +323,14 @@ void Menu_notice(const char* title, const char* subtitle, int hold_ms) {
 		SDL_Delay(hold_ms);
 }
 
+void Menu_noticeVulkanFailed(void) {
+	// Simple mode hides Emulator options, so name that step too
+	Menu_notice("Vulkan could not start",
+				simple_mode ? "Turn Simple mode off, then set the graphics backend or renderer to OpenGL in Emulator options."
+							: "In Emulator options, set the graphics backend or renderer to OpenGL, then start the game again.",
+				6000);
+}
+
 void Menu_loop(void) {
 	Present_stop(); // the menu draws (and reads the frame back) on this thread
 	RA_onMenuOpen();

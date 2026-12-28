@@ -96,6 +96,7 @@ typedef struct {
 	int prev_slot;
 	int lag_frames; // 1 = 1-frame GPU overlap (default), 0 = wait immediately
 	bool has_presented;
+	unsigned failed_copies; // copies of a frame into a slot that failed in a row
 
 	// Pending frame set by core via set_image / set_command_buffers
 	bool has_pending_image;

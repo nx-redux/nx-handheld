@@ -84,6 +84,41 @@ bool VKBridge_threadEnabled(void) {
 	return true;
 }
 
+// NX_VK_FAIL=start makes the bridge refuse to start; NX_VK_FAIL=frames makes
+// every copy of a frame fail. For seeing the two failure notices on a device
+// where Vulkan works; nothing sets it.
+enum { VK_FAIL_NONE,
+	   VK_FAIL_START,
+	   VK_FAIL_FRAMES };
+static int forced_failure(void) {
+	static int mode = -1;
+	if (mode < 0) {
+		const char* v = getenv("NX_VK_FAIL");
+		mode = VK_FAIL_NONE;
+		if (v && strcmp(v, "start") == 0)
+			mode = VK_FAIL_START;
+		else if (v && strcmp(v, "frames") == 0)
+			mode = VK_FAIL_FRAMES;
+	}
+	return mode;
+}
+
+// Copy the core's frame into a slot. Failures are counted until a copy gets
+// through: the slots are made here, on the first frame, so a device that cannot
+// make them fails on every frame from the first (HWR_vulkanStalled).
+static bool copy_frame(uint32_t slot, unsigned w, unsigned h, int* out_sync_fd) {
+	if (forced_failure() != VK_FAIL_FRAMES && submit_copy_to_slot(slot, w, h, out_sync_fd)) {
+		vkb.failed_copies = 0;
+		return true;
+	}
+	vkb.failed_copies++;
+	return false;
+}
+
+unsigned VKBridge_failedCopies(void) {
+	return vkb.failed_copies;
+}
+
 bool VKBridge_needsResize(unsigned w, unsigned h) {
 	if (!vkb.active || !vkb.has_pending_image || w == 0 || h == 0)
 		return false;
@@ -113,6 +148,11 @@ const void* VKBridge_getInterface(void) {
 bool VKBridge_init(void) {
 	if (vkb.active)
 		return true;
+	if (forced_failure() == VK_FAIL_START) {
+		printf("[VK] NX_VK_FAIL=start: not starting\n");
+		fflush(stdout);
+		return false;
+	}
 
 	if (!vkb.mu_inited) {
 		pthread_mutex_init(&vkb.queue_mu, NULL);
@@ -412,7 +452,7 @@ bool VKBridge_submitFrame(unsigned w, unsigned h) {
 		return vkb.has_presented;
 
 	uint32_t cur = vkb.sync_index;
-	if (!submit_copy_to_slot(cur, w, h, NULL))
+	if (!copy_frame(cur, w, h, NULL))
 		return false;
 
 	int show_slot = (int)cur;
@@ -452,7 +492,7 @@ bool VKBridge_submitAsync(unsigned w, unsigned h, int busy_slot, int pending_slo
 		}
 	}
 
-	if (!submit_copy_to_slot(slot, w, h, out_sync_fd))
+	if (!copy_frame(slot, w, h, out_sync_fd))
 		return false;
 
 	vkb.prev_slot = (int)slot;
@@ -475,6 +515,7 @@ void VKBridge_destroyResources(void) {
 	vkb.active = false;
 	vkb.has_presented = false;
 	vkb.has_pending_image = false;
+	vkb.failed_copies = 0;
 }
 
 void VKBridge_shutdown(void) {

@@ -50,6 +50,9 @@ if [ -d ../libretro-common/include ]; then
 	/tmp/nx_test_emutime
 	$CC -I.. -I../../common -I../libretro-common/include -o /tmp/nx_test_hwrender ../ma_hwrender.c ../ma_emutime.c test_hwrender.c
 	/tmp/nx_test_hwrender
+	# again as the devices build it, with the Vulkan bridge (stubbed in the test)
+	$CC -DNX_VULKAN_BRIDGE -I.. -I../../common -I../libretro-common/include -o /tmp/nx_test_hwrender_vk ../ma_hwrender.c ../ma_emutime.c test_hwrender.c
+	/tmp/nx_test_hwrender_vk
 	# rzip_stream.c and what it needs, as in the Makefile's OBJECTS; not our code, so no -Wall -Werror
 	LRC_O=/tmp/nx_test_lrc
 	rm -rf $LRC_O && mkdir -p $LRC_O

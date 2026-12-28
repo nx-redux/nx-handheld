@@ -17,5 +17,6 @@ bool VKBridge_submitFrame(unsigned w, unsigned h);
 bool VKBridge_submitAsync(unsigned w, unsigned h, int busy_slot, int pending_slot,
 						  int* out_slot, unsigned* out_gl_tex, int* out_sync_fd);
 void VKBridge_waitSlot(int slot);
+unsigned VKBridge_failedCopies(void); // copies of a frame into a shared buffer that failed in a row
 void VKBridge_reset(void);
 #endif
