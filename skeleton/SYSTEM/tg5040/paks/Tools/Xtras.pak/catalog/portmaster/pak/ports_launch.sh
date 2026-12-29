@@ -87,7 +87,16 @@ ROM_PATH="$1"
 ROM_DIR="$(dirname "$ROM_PATH")"
 ROM_NAME="$(basename "$ROM_PATH")"
 TEMP_DATA_DIR="$SDCARD_PATH/.ports_temp"
+# The script may sit in a subfolder of the Ports folder: the game files are in
+# the first .ports above it that has something in it (main makes an empty one
+# where there is none).
 PORTS_DIR="$ROM_DIR/.ports"
+dir="$ROM_DIR"
+while :; do
+    case "$dir" in "$SDCARD_PATH/Roms"/*) ;; *) break ;; esac
+    [ -n "$(ls -A "$dir/.ports" 2>/dev/null)" ] && { PORTS_DIR="$dir/.ports"; break; }
+    dir="${dir%/*}"
+done
 
 export controlfolder="$EMU_DIR"
 export PM_SCRIPTNAME="$ROM_NAME"
@@ -281,6 +290,22 @@ nx_glibc_patch() { # $1 = port folder, $2 = its port.json
     if [ -n "$list" ]; then printf '%s\n%s\n' "$sum" "$list" >"$mark"; else rm -f "$mark"; fi
 }
 
+# Edits a file in place without losing it on a full card: the same helper as in
+# the PortMaster tool's launch.sh, where the reasons are.
+nx_edit() {
+    local f="$1" new="${1%/*}/.nxtmp_${1##*/}" tmp="/tmp/nx_edit.$$" rc=0
+    shift
+    if ! "$@" "$f" | cat >"$tmp" || [ ! -s "$tmp" ]; then
+        rc=1
+    elif ! cmp -s "$tmp" "$f"; then
+        cp -f "$tmp" "$new" && cmp -s "$tmp" "$new" && mv -f "$new" "$f" || rc=1
+        [ "$rc" = 0 ] || rm -f "$new"
+    fi
+    rm -f "$tmp"
+    [ "$rc" = 0 ] || echo "nx_edit: could not write $f, left as it was"
+    return "$rc"
+}
+
 # Per-port workarounds live in the system's copy of this catalog,
 # pak/port_fixes/<name>.sh, so a system update refreshes them. Each file
 # defines <name>_pre, run before the port, and may define <name>_retry, run
@@ -332,7 +357,7 @@ main() {
 
     # Bind mount .ports to temp dir so port scripts can find game data
     # Port scripts do: cd /$directory/ports/<game>
-    # This maps /mnt/SDCARD/.ports_temp/ports -> $ROM_DIR/.ports
+    # This maps /mnt/SDCARD/.ports_temp/ports -> $PORTS_DIR
     umount "$TEMP_DATA_DIR/ports" 2>/dev/null || true
     mkdir -p "$TEMP_DATA_DIR/ports"
     if ! mount -o bind "$PORTS_DIR" "$TEMP_DATA_DIR/ports"; then
@@ -343,10 +368,11 @@ main() {
     # Fix hardcoded paths and shebangs
     # /roms/ports/<dir> (other firmwares' ports folder, which some third-party
     # wrappers look in for their game folder) -> the .ports bind mount above.
-    sed -i -e "s|/roms/ports/PortMaster|$EMU_DIR|g" \
-           -e "s|/roms/ports/|$TEMP_DATA_DIR/ports/|g" \
-           -e "s|/mnt/SDCARD/Emus/tg50[45]0/PORTS.pak/PortMaster|$EMU_DIR|g" \
-           -e '1s|^#!/bin/bash|#!/usr/bin/env bash|' "$ROM_PATH"
+    nx_edit "$ROM_PATH" sed \
+        -e "s|/roms/ports/PortMaster|$EMU_DIR|g" \
+        -e "s|/roms/ports/|$TEMP_DATA_DIR/ports/|g" \
+        -e "s|/mnt/SDCARD/Emus/tg50[45]0/PORTS.pak/PortMaster|$EMU_DIR|g" \
+        -e '1s|^#!/bin/bash|#!/usr/bin/env bash|'
     nx_glibc_runtime
 
     # Re-apply the saved audio sink, volume and brightness once the emulator has
@@ -370,7 +396,8 @@ main() {
     echo "Starting port: $ROM_PATH"
     cd "$ROM_DIR"
     bash "$ROM_PATH"
-    run_port_fixes retry && bash "$ROM_PATH"
+    # not while sleepmon is powering off
+    [ ! -f /tmp/poweroff ] && run_port_fixes retry && bash "$ROM_PATH"
 }
 
 main "$@"

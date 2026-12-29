@@ -229,7 +229,10 @@ grep -q 'echo stock' "$ROMS/Celeste.sh" && [ ! -e "$PM/patchedScripts" ] && pass
 [ -x "$PM/bin/ls" ] && grep -q 'busybox ls' "$PM/bin/ls" && [ ! -e "$PM/bin/sh" ] && [ -f "$PM/bin/busybox_wrappers.done" ] && pass "post: busybox wrappers recreated" || fail "post: busybox wrappers missing"
 
 # ---- 3. second run is idempotent (patches not duplicated) ----------------
+printf '#!/bin/bash\n' > "$ROMS/.nxtmp_Cut.sh" # left by a power cut
 rc=0; run_launcher || rc=$?
+[ "$(cat "$ROMS/.nxtmp_Cut.sh")" = '#!/bin/bash' ] && pass "post: a leftover temp copy is not taken for a port" || fail "post: edited a leftover temp copy"
+rm -f "$ROMS/.nxtmp_Cut.sh"
 [ "$(grep -c '^ln() {' "$PM/control.txt")" = 1 ] && [ "$(grep -c 'NX Redux: UI scale' "$PM/pugwash")" -le 1 ] && pass "idempotent: control.txt and pugwash patched once" || fail "idempotent: patches duplicated"
 
 # ---- 4. xbox layout restored after pugwash --------------------------------
@@ -343,7 +346,7 @@ done
 DIT="$TMP/di"; mkdir -p "$DIT"
 for plat in tg5040 tg5050; do
   L="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/launch.sh"
-  awk '/^(patch|drop)_device_info_(trimui|brickpro_sticks|trimui_cap)\(\) \{/,/^}$/' "$L" \
+  awk '/^nx_edit\(\) \{/,/^}$/; /^(patch|drop)_device_info_(trimui|brickpro_sticks|trimui_cap)\(\) \{/,/^}$/' "$L" \
     | sed 's#\[ -d /usr/trimui \] || return 0#:#' > "$DIT/fns.$plat.sh"
   cp "$PM/device_info.txt" "$DIT/device_info.txt"
   echo cached > "$DIT/device_info_trimui_trimui_brick.env"
@@ -445,13 +448,93 @@ for plat in tg5040 tg5050; do
   [ "$(guard_run $plat)" = 0 ] && pass "guard $plat: tool without --patch-only not run" || fail "guard $plat: old tool would open the GUI"
 done
 
+nx_edit_fn() { awk '/^nx_edit\(\) \{/,/^}$/' "$1"; }
+copy_lib_fn() { awk '/^copy_lib\(\) \{/,/^}$/' "$1"; }
+
+# ---- 9b. nx_edit / copy_lib: a full card never costs a file ----------------
+# A full card is played by a cp that writes part of the file, saying so or not.
+NE="$TMP/edit"; mkdir -p "$NE/bin" "$NE/card"
+cat > "$NE/bin/cp" <<'STUB'
+#!/bin/sh
+for a in "$@"; do last="$a"; done
+printf 'cut' > "$last"
+exit "$CP_RC"
+STUB
+chmod +x "$NE/bin/cp"
+for plat in tg5040 tg5050; do
+  C="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak"
+  FN="$(nx_edit_fn "$C/launch.sh")"
+  same=1
+  for f in ports_launch.sh port_fixes/moonlight_new.sh port_fixes/tboirebirth.sh; do
+    [ -n "$FN" ] && [ "$(nx_edit_fn "$C/$f")" = "$FN" ] || same=0
+  done
+  [ "$same" = 1 ] && [ "$(nx_edit_fn "$L40")" = "$FN" ] && pass "nx_edit $plat: same helper in every file" || fail "nx_edit $plat: copies differ"
+  grep -n '^[^#]*\(sed -i\|>"\$1.nxtmp"\)' "$C"/launch.sh "$C"/ports_launch.sh "$C"/port_fixes/*.sh && fail "in-place edit $plat: a direct edit is left" || pass "in-place edit $plat: all through nx_edit"
+  F="$NE/card/A Port.sh"
+  edit() { bash -c "$FN"$'\n''nx_edit "$@"' _ "$F" "$@" >/dev/null; }
+  printf 'old line\nkeep\n' > "$F"; ino="$(ls -i "$F")"
+  edit sed 's|absent|x|' && [ "$(ls -i "$F")" = "$ino" ] && pass "nx_edit $plat: nothing to change, nothing written" || fail "nx_edit $plat: rewrote an unchanged file"
+  for rc in 0 1; do
+    CP_RC=$rc PATH="$NE/bin:$PATH" edit sed 's|old|new|' && fail "nx_edit $plat: a short copy (cp exit $rc) reported as done"
+    [ "$(cat "$F")" = "$(printf 'old line\nkeep')" ] && [ "$(ls -A "$NE/card")" = "A Port.sh" ] \
+      && pass "nx_edit $plat: short copy (cp exit $rc) keeps the file, leaves nothing" || fail "nx_edit $plat: short copy (cp exit $rc) damaged the card"
+  done
+  edit false; [ "$(cat "$F")" = "$(printf 'old line\nkeep')" ] && pass "nx_edit $plat: an edit with no output keeps the file" || fail "nx_edit $plat: emptied the file"
+  edit sed 's|old|new|' && [ "$(cat "$F")" = "$(printf 'new line\nkeep')" ] && [ "$(ls -A "$NE/card")" = "A Port.sh" ] \
+    && pass "nx_edit $plat: edit lands" || fail "nx_edit $plat: edit lost"
+  rm -f "$F"
+  # copy_lib: a cut-short copy is made again; a failed one keeps the old file
+  [ "$plat" = tg5040 ] && LF="$C/launch.sh" || LF="$C/ports_launch.sh"
+  CL="$(copy_lib_fn "$LF")"
+  [ -n "$CL" ] && [ "$CL" = "$(copy_lib_fn "$C/launch.sh")" ] || fail "copy_lib $plat: missing or copies differ"
+  clib() { bash -c "$CL"$'\n''copy_lib "$@"' _ "$@"; }
+  echo library > "$NE/lib.so.8"; : > "$NE/card/lib.so.7"
+  CP_RC=1 PATH="$NE/bin:$PATH" clib "$NE/lib.so.8" "$NE/card/lib.so.7"
+  [ "$(ls -A "$NE/card")" = lib.so.7 ] && [ ! -s "$NE/card/lib.so.7" ] || fail "copy_lib $plat: failed copy left something"
+  clib "$NE/lib.so.8" "$NE/card/lib.so.7"; cmp -s "$NE/lib.so.8" "$NE/card/lib.so.7" && pass "copy_lib $plat: cut-short copy made again" || fail "copy_lib $plat: cut-short copy kept"
+  clib "$NE/none.so" "$NE/card/none.so.1"; [ ! -e "$NE/card/none.so.1" ] && pass "copy_lib $plat: no source, no copy" || fail "copy_lib $plat: made a copy of nothing"
+  rm -f "$NE/card/lib.so.7"
+done
+# control.txt goes the same way: any direct write to it shows as a changed file.
+for L in "$L40" "$L50"; do
+  plat="${L#"$ROOT/skeleton/SYSTEM/"}"; plat="${plat%%/*}"
+  seed_runtime; echo stock > "$PM/control.txt"
+  LAUNCHER="$L" CP_RC=1 PATH="$NE/bin:$PATH" run_launcher --patch-only >/dev/null 2>&1
+  [ "$(cat "$PM/control.txt")" = stock ] && [ ! -e "$PM/.nxtmp_control.txt" ] \
+    && pass "control.txt $plat: kept on a full card" || fail "control.txt $plat: lost on a full card"
+done
+# pugwash without the anchor line (newer releases) is not even edited
+PG="$TMP/pug"; mkdir -p "$PG"
+PGF="$(awk '/^patch_pugwash_scale\(\) \{/,/^}$/' "$L40")"
+pug() { PATH="$BIN:$PATH" DEVICE=brick PM_DIR="$PG" bash -c "$(nx_edit_fn "$L40")"$'\n'"$PGF"$'\n''patch_pugwash_scale' >/dev/null; }
+echo 'import app' > "$PG/pugwash"
+[ -z "$(DEVICE=brick PM_DIR="$PG" bash -c "$PGF"$'\n''nx_edit() { echo called; }; patch_pugwash_scale')" ] && pass "pugwash: no anchor, no edit" || fail "pugwash: edited without the anchor"
+printf '        renderer = sdl2.ext.Renderer(self.window, flags=sdl2.SDL_RENDERER_ACCELERATED)\nx\n' > "$PG/pugwash"
+pug; pug
+[ "$(sed -n 2p "$PG/pugwash")" = '        renderer.logical_size = (800, 600)  # NX Redux: UI scale' ] && [ "$(wc -l < "$PG/pugwash" | tr -d ' ')" = 3 ] \
+  && pass "pugwash: older release scaled, once" || fail "pugwash: scale patch wrong"
+
+# ---- 9c. ports_launch.sh: a script in a subfolder finds the Ports folder's .ports
+for plat in tg5040 tg5050; do
+  P="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/ports_launch.sh"
+  WALK="$(awk '/^PORTS_DIR=/,/^done$/' "$P")"
+  W="$TMP/walk-$plat"; PR="$W/Roms/Ports (PORTS)"
+  mkdir -p "$PR/.ports/game" "$PR/RPG/Old/.ports" "$W/Roms/Empty (PORTS)/Sub" "$W/Roms/.ports/stray" "$W/Elsewhere/.ports/x"
+  walk() { SDCARD_PATH="$W" ROM_DIR="$1" bash -c "$WALK"$'\n''echo "$PORTS_DIR"'; }
+  [ "$(walk "$PR")" = "$PR/.ports" ] && [ "$(walk "$PR/RPG")" = "$PR/.ports" ] && pass "ports dir $plat: top folder and subfolder" || fail "ports dir $plat: subfolder gives '$(walk "$PR/RPG")'"
+  [ "$(walk "$PR/RPG/Old")" = "$PR/.ports" ] && pass "ports dir $plat: an empty .ports in the subfolder is passed over" || fail "ports dir $plat: stopped at an empty .ports"
+  [ "$(walk "$W/Roms/Empty (PORTS)/Sub")" = "$W/Roms/Empty (PORTS)/Sub/.ports" ] && pass "ports dir $plat: nothing found, not past Roms" || fail "ports dir $plat: walked to '$(walk "$W/Roms/Empty (PORTS)/Sub")'"
+  [ "$(walk "$W/Elsewhere/a")" = "$W/Elsewhere/a/.ports" ] && [ "$(walk Rel/a)" = Rel/a/.ports ] && pass "ports dir $plat: outside Roms the script's own folder" || fail "ports dir $plat: walked outside Roms"
+done
+
 # ---- 10. ports_launch.sh: /roms/ports/<dir> rewrite and ALSA config ------
 # main() needs root (mounts, sysfs), so the rewrite runs as extracted: the
 # same sed expressions on a third-party wrapper's lines.
 for plat in tg5040 tg5050; do
   P="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/ports_launch.sh"
   printf '#!/bin/bash\ncontrolfolder="/roms/ports/PortMaster"\n[ -f "/roms/ports/castle/run.sh" ] && RUN="/roms/ports/castle/run.sh"\n' > "$TMP/wrap.sh"
-  PATH="$BIN:$PATH" EMU_DIR=/E TEMP_DATA_DIR=/T bash -c "$(grep -A3 '^    sed -i -e "s|/roms/ports/PortMaster|' "$P" | sed 's/"\$ROM_PATH"$/"$1"/')" _ "$TMP/wrap.sh"
+  PATH="$BIN:$PATH" EMU_DIR=/E TEMP_DATA_DIR=/T ROM_PATH="$TMP/wrap.sh" \
+    bash -c "$(nx_edit_fn "$P")"$'\n'"$(grep -A4 '^    nx_edit "$ROM_PATH" sed' "$P")"
   grep -q '^controlfolder="/E"$' "$TMP/wrap.sh" && grep -q '"/T/ports/castle/run.sh" ] && RUN="/T/ports/castle/run.sh"$' "$TMP/wrap.sh" \
     && pass "ports_launch $plat: /roms/ports/<dir> -> the .ports bind mount, PortMaster path first" || fail "ports_launch $plat: rewrite wrong: $(tr '\n' ' ' < "$TMP/wrap.sh")"
   # Audio routing: bound over /etc/asound.conf only once cleanup is trapped, and unbound by cleanup.
@@ -511,7 +594,7 @@ done
 # unchanged from the APK into the resumable stage, marked baked, port re-run once.
 for plat in tg5040 tg5050; do
   P="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/ports_launch.sh"
-  grep -q '^    run_port_fixes retry && bash "$ROM_PATH"$' "$P" && pass "ports_launch $plat: port re-run when a retry hook fixed it" || fail "ports_launch $plat: no retry hook re-run"
+  grep -q '^    \[ ! -f /tmp/poweroff \] && run_port_fixes retry && bash "$ROM_PATH"$' "$P" && pass "ports_launch $plat: port re-run when a retry hook fixed it" || fail "ports_launch $plat: no retry hook re-run"
   R="$TMP/retry-$plat"; G4="$R/ports/sor4"; mkdir -p "$G4/.setup.stage/gameassets/shader" "$R/apk/assets/shader" "$R/apk/assets/gui/fonts"
   echo glow > "$R/apk/assets/shader/glow.xnb"; echo font > "$R/apk/assets/gui/fonts/font_50x50.xnb"
   (cd "$R/apk" && zip -qr "$G4/Streets-of-Rage-4.apk" assets)
@@ -603,7 +686,7 @@ done
 GD="$TMP/glibc-di"; mkdir -p "$GD/rt"
 for plat in tg5040 tg5050; do
   L="$ROOT/skeleton/SYSTEM/$plat/paks/Tools/Xtras.pak/catalog/portmaster/pak/launch.sh"
-  awk '/^patch_device_info_glibc\(\) \{/,/^}$/' "$L" | sed 's#\[ -d /usr/trimui \] || return 0#:#' > "$GD/fn.sh"
+  awk '/^nx_edit\(\) \{/,/^}$/; /^patch_device_info_glibc\(\) \{/,/^}$/' "$L" | sed 's#\[ -d /usr/trimui \] || return 0#:#' > "$GD/fn.sh"
   awk '/^apply_patches\(\) \{/,/^}$/' "$L" | grep -q '^    patch_device_info_glibc "\$DI"$' \
     && pass "glibc di $plat: applied with the other patches" || fail "glibc di $plat: apply_patches does not call it"
   printf '%s\n' 'export CFW_GLIBC="233"' 'export DEVICE_KERNEL_VERSION="$(uname -r)"' 'echo "$CFW_GLIBC"' > "$GD/device_info.txt"

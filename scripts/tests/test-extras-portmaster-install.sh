@@ -48,6 +48,8 @@ cat > "$DEPS/bin/busybox" <<'EOF'
 EOF
 echo 'real-gzip-binary'  > "$DEPS/bin/gzip"
 echo 'lib-payload'       > "$DEPS/lib/libfoo.so.1"
+echo 'jpeg-62'           > "$DEPS/lib/libjpeg.so.62"
+echo 'jpeg-8'            > "$DEPS/lib/libjpeg.so.8"
 echo 'gpu-driver'        > "$DEPS/lib/libEGL.so.1"
 echo 'newer-glib'        > "$DEPS/lib/libglib-2.0.so.0"
 echo 'hm-module'         > "$DEPS/py/pylibs/harbourmaster/marker.py"
@@ -241,6 +243,8 @@ echo '{"user": true}' > "$PM/config/config.json"
 mkdir -p "$OLD_TOOLS_PAK" "$SD/Tools/tg5050/Other.pak"
 echo 'old-elf'   > "$OLD_TOOLS_PAK/portmaster.elf"
 echo 'other-pak' > "$SD/Tools/tg5050/Other.pak/launch.sh"
+# copies cut short in an earlier install; libjpeg.so is a copy of its second version
+: > "$PM/lib/libfoo.so"; echo 'new' > "$PM/lib/compat/libglib-2.0.so"; cp "$PM/lib/libjpeg.so.8" "$PM/lib/libjpeg.so"
 if run_install > "$TMP/log2.txt" 2>&1; then pass "reinstall exits 0"
 else fail "reinstall exited non-zero: $(tail -3 "$TMP/log2.txt")"; fi
 [ "$(cat "$PM/config/config.json")" = '{"user": true}' ] \
@@ -249,23 +253,32 @@ else fail "reinstall exited non-zero: $(tail -3 "$TMP/log2.txt")"; fi
   && pass "reinstall: old platform-folder pak absorbed" || fail "reinstall: old platform-folder pak still present"
 [ -f "$SD/Tools/tg5050/Other.pak/launch.sh" ] \
   && pass "reinstall: unrelated platform-folder pak kept" || fail "reinstall: unrelated pak damaged"
+cmp -s "$PM/lib/libfoo.so" "$PM/lib/libfoo.so.1" && cmp -s "$PM/lib/compat/libglib-2.0.so" "$PM/lib/compat/libglib-2.0.so.0" \
+  && pass "reinstall: cut-short unversioned copies made again" || fail "reinstall: cut-short unversioned copy kept"
+[ "$(cat "$PM/lib/libjpeg.so")" = jpeg-8 ] \
+  && pass "reinstall: a copy of any version is kept" || fail "reinstall: libjpeg.so changed version"
+[ -z "$(find "$PM/lib" -name '.nxtmp_*')" ] \
+  && pass "reinstall: no temp copies left" || fail "reinstall: temp copies left in lib/"
 rm -rf "$SD/Tools/tg5050"
 
 # ---- 3a. checksum mismatch fails closed BEFORE touching the runtime -----
 PUGWASH_BEFORE="$(cat "$PM/pugwash")"
+mkdir -p "${VER%/*}"; echo '1.0' > "$VER"
 if FIX_DIGEST="2222222222222222222222222222222222222222222222222222222222222222" \
    run_install > "$TMP/log3a.txt" 2>&1; then
   fail "bad digest did not abort"
 else pass "bad digest aborts"; fi
 grep -q 'checksum mismatch' "$TMP/log3a.txt" \
   && pass "bad digest: message printed" || fail "bad digest: message missing"
-[ "$(cat "$PM/pugwash" 2>/dev/null)" = "$PUGWASH_BEFORE" ] \
+[ -f "$VER" ] && [ "$(cat "$PM/pugwash" 2>/dev/null)" = "$PUGWASH_BEFORE" ] \
   && pass "bad digest: existing install untouched" || fail "bad digest: existing install damaged"
 
 # ---- 3b. mid-install failure strips the runtime back to BASE files ------
 echo 'not-a-zip' > "$PM/files/bin.zip"
 echo '{"user": true}' > "$PM/config/config.json"
 echo 'runtime' > "$PM/libs/mono.squashfs"
+echo 'gmt' > "$PM/gmtoolkit.aarch64"
+mkdir -p "${VER%/*}"; echo '1.0' > "$VER"; echo '1.0' > "${VER%/*}/portmaster-rhh.version"
 if run_install > "$TMP/log3b.txt" 2>&1; then
   fail "corrupt dep zip did not abort"
 else pass "corrupt dep zip aborts"; fi
@@ -277,6 +290,10 @@ else pass "corrupt dep zip aborts"; fi
   && pass "failed install: launchers pulled" || fail "failed install: launchers left behind"
 [ "$(cat "$PM/config/config.json" 2>/dev/null)" = '{"user": true}' ] && [ -f "$PM/libs/mono.squashfs" ] \
   && pass "failed install: user config + downloaded runtimes kept" || fail "failed install: user config/runtimes lost"
+[ ! -e "$VER" ] \
+  && pass "failed install: no longer marked installed" || fail "failed install: version marker kept"
+[ -f "$PM/gmtoolkit.aarch64" ] && [ -f "${VER%/*}/portmaster-rhh.version" ] \
+  && pass "failed install: the RHH entry kept whole" || fail "failed install: the RHH entry lost its tool or marker"
 cp "$TMP/bin.zip" "$PM/files/bin.zip"
 
 # ---- 4. uninstall --------------------------------------------------------
