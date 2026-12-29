@@ -16,12 +16,12 @@
 
 #define WIFI_SCAN_BSSID_SIZE 18
 #define WIFI_SCAN_FEATURES_SIZE 128
-#define WIFI_SCAN_SSID_SIZE 64
+#define WIFI_SCAN_SSID_SIZE 129
 
 // Returns the number of fields parsed (sscanf semantics); < 4 means malformed.
 static inline int WifiScan_parseLine(const char* line, char* bssid, int* freq, int* rssi, char* features,
 									 char* ssid) {
-	return sscanf(line, "%17[0-9a-fA-F:]\t%d\t%d\t%127[^\t]\t%63[^\n]", bssid, freq, rssi, features, ssid);
+	return sscanf(line, "%17[0-9a-fA-F:]\t%d\t%d\t%127[^\t]\t%128[^\n]", bssid, freq, rssi, features, ssid);
 }
 
 #endif

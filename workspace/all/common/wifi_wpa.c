@@ -567,11 +567,13 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 
 	wifilog("PLAT_wifiConnectPass: Attempting to connect to SSID '%s' (security=%d)\n", ssid, sec);
 
-	char escaped_ssid[SSID_MAX * 5];
-	char escaped_pass[SSID_MAX * 5];
-	WifiEscape_wpa(escaped_ssid, ssid, sizeof(escaped_ssid));
-	if (pass)
-		WifiEscape_wpa(escaped_pass, pass, sizeof(escaped_pass));
+	char ssid_arg[SSID_MAX * 4 + 8]; // every character a quote, plus the wrapping
+	char pass_arg[SSID_MAX * 4 + 8];
+	if (!WifiEscape_ssid(ssid_arg, sizeof(ssid_arg), ssid) ||
+		!WifiEscape_pass(pass_arg, sizeof(pass_arg), pass ? pass : "")) {
+		LOG_error("PLAT_wifiConnectPass: SSID or password too long\n");
+		return WIFI_CONNECT_ERROR;
+	}
 
 	int network_id = wifi_find_network_id(ssid);
 	bool added = false; // profile created by this attempt; rolled back on failure
@@ -588,15 +590,14 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 		added = true;
 		wifilog("Added new network with id %d\n", network_id);
 
-		// Set SSID (needs quotes for wpa_cli)
 		wifilog("Setting network SSID...\n");
-		snprintf(cmd, sizeof(cmd), "%s set_network %d ssid '\"%s\"' 2>/dev/null", WPA_CLI_CMD, network_id, escaped_ssid);
+		snprintf(cmd, sizeof(cmd), "%s set_network %d ssid %s 2>/dev/null", WPA_CLI_CMD, network_id, ssid_arg);
 		system(cmd);
 
 		// Set password or open network
 		if (pass && pass[0] != '\0') {
 			wifilog("Setting network password...\n");
-			snprintf(cmd, sizeof(cmd), "%s set_network %d psk '\"%s\"' 2>/dev/null", WPA_CLI_CMD, network_id, escaped_pass);
+			snprintf(cmd, sizeof(cmd), "%s set_network %d psk %s 2>/dev/null", WPA_CLI_CMD, network_id, pass_arg);
 			system(cmd);
 		} else if (sec == SECURITY_NONE) {
 			wifilog("Configuring as open network...\n");
@@ -605,7 +606,7 @@ int PLAT_wifiConnectPass(const char* ssid, WifiSecurityType sec, const char* pas
 		}
 	} else if (pass && pass[0] != '\0') {
 		wifilog("Updating password for existing network...\n");
-		snprintf(cmd, sizeof(cmd), "%s set_network %d psk '\"%s\"' 2>/dev/null", WPA_CLI_CMD, network_id, escaped_pass);
+		snprintf(cmd, sizeof(cmd), "%s set_network %d psk %s 2>/dev/null", WPA_CLI_CMD, network_id, pass_arg);
 		system(cmd);
 	} else {
 		wifilog("Using existing network configuration...\n");

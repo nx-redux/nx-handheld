@@ -5,6 +5,7 @@
 
 #include "sdl.h"
 #include "network_common.h"
+#include "wifi_direct.h"
 
 #define WIZ_TCP_PORT 55440
 #define WIZ_UDP_PORT 55441
@@ -35,11 +36,11 @@ typedef struct {
 typedef struct {
 	char role[8]; // "host" | "client"
 	char peer_ip[16];
-	char mode[8];				  // "hotspot" | "wifi" | "usb"
-	char prev_ssid[33];			  // SSID to restore on cleanup ("" = none)
-	int player_num;				  // this device's player number (1..4); host = 1
-	int num_players;			  // total players in the session (2..4)
-	char peer_caps[WIZ_CAPS_MAX]; // the peer's --caps token ("" = none), see wiz_caps.h
+	char mode[8];						  // "hotspot" | "wifi" | "usb"
+	char prev_ssid[WIFI_DIRECT_SSID_MAX]; // SSID to restore on cleanup ("" = none)
+	int player_num;						  // this device's player number (1..4); host = 1
+	int num_players;					  // total players in the session (2..4)
+	char peer_caps[WIZ_CAPS_MAX];		  // the peer's --caps token ("" = none), see wiz_caps.h
 } WizSession;
 
 // All int returns below: 0 = ok, -1 = error (message already drawn by the

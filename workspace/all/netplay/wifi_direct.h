@@ -10,8 +10,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
-// Maximum SSID length
-#define WIFI_DIRECT_SSID_MAX 33
+// Buffer size of an SSID as wpa_cli prints it: 32 bytes, up to 4 chars each (api.h SSID_MAX)
+#define WIFI_DIRECT_SSID_MAX 129
 
 // Hotspot configuration
 #define WIFI_DIRECT_HOTSPOT_IP "10.0.0.1"

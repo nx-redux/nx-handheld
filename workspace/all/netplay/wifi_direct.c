@@ -23,9 +23,11 @@
 // Upper bound on networks pulled from a single platform scan (stack buffer).
 #define WD_SCAN_MAX 64
 
+_Static_assert(WIFI_DIRECT_SSID_MAX == SSID_MAX, "a cut name matches no saved network");
+
 // Static state for hotspot
 static bool hotspot_active = false;
-static char hotspot_previous_ssid[128] = {0};
+static char hotspot_previous_ssid[WIFI_DIRECT_SSID_MAX] = {0};
 
 // Helper to sleep in milliseconds
 static void wifi_sleep_ms(int ms) {
@@ -139,7 +141,7 @@ int WIFI_direct_connect(const char* ssid, const char* pass) {
 	WIFI_selectOnly(ssid);
 
 	bool on_target = false;
-	char current[128];
+	char current[WIFI_DIRECT_SSID_MAX];
 	for (int i = 0; i < 20; i++) { // up to ~10s for the (re)association to settle
 		if (WIFI_connected() &&
 			WIFI_direct_getCurrentSSID(current, sizeof(current)) == 0 &&
@@ -227,7 +229,7 @@ bool WIFI_direct_restorePreviousConnection(void) {
 	for (int i = 0; i < 20; i++) { // up to ~10s
 		wifi_sleep_ms(500);
 		if (WIFI_connected()) {
-			char current[128];
+			char current[WIFI_DIRECT_SSID_MAX];
 			if (WIFI_direct_getCurrentSSID(current, sizeof(current)) == 0 &&
 				strcmp(current, hotspot_previous_ssid) == 0) {
 				wifi_acquire_dhcp();

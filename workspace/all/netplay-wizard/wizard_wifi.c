@@ -17,6 +17,7 @@
 #include "ui_message.h"
 #include "ui_notice.h"
 #include "wifi_direct.h"
+#include "wifi_escape.h"
 #include "wizard.h"
 
 // Rescan cadence for both pickers.
@@ -31,7 +32,7 @@
 
 #define WIZ_WIFI_MAX_NETWORKS 16
 #define WIZ_HOTSPOT_MAX 8
-#define WIZ_LABEL_MAX 96
+#define WIZ_LABEL_MAX (WIFI_DIRECT_SSID_MAX + 16) // marker and signal bars before the name
 
 // SSID minus LINK_HOTSPOT_SSID_PREFIX (4 chars); the host's waiting screen shows
 // it to the joining player. Empty until wiz_hotspot_start() succeeds.
@@ -218,6 +219,11 @@ static int wiz_picker_connect(const WIFI_direct_network_t* net, const char* conn
 		char* password = UIKeyboard_open("Enter WiFi Password");
 		if (!password)
 			return -1; // keyboard cancelled: back to the list, nothing to report
+		if (!WifiEscape_passLengthOk(password)) {
+			free(password);
+			wiz_error("Incorrect password.\n\nA Wi-Fi password has\n8 to 63 characters.");
+			return -1;
+		}
 
 		wiz_status("Connecting...");
 		*attempted = true;
@@ -318,9 +324,9 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 				// Marker and bars come first because a long SSID is truncated
 				// from the right, and the markers are the part the user needs
 				// to see.
-				snprintf(label_text[i], WIZ_LABEL_MAX, "%s %s %s",
+				snprintf(label_text[i], WIZ_LABEL_MAX, "%s %s %.*s",
 						 wiz_status_marker(&networks[i], connected_ssid),
-						 wiz_signal_bars(networks[i].rssi), networks[i].ssid);
+						 wiz_signal_bars(networks[i].rssi), WIFI_DIRECT_SSID_MAX - 1, networks[i].ssid);
 				labels[i] = label_text[i];
 			}
 
@@ -446,7 +452,7 @@ int wiz_hotspot_start(WizSession* s) {
 	}
 
 	size_t prefix_len = strlen(LINK_HOTSPOT_SSID_PREFIX);
-	snprintf(wiz_hotspot_code, sizeof(wiz_hotspot_code), "%s",
+	snprintf(wiz_hotspot_code, sizeof(wiz_hotspot_code), "%.*s", (int)sizeof(wiz_hotspot_code) - 1,
 			 strlen(ssid) > prefix_len ? ssid + prefix_len : "????");
 
 	// No IP check here: the AP address (10.0.0.1) is set by startHotspot with the
@@ -568,7 +574,7 @@ int wiz_hotspot_join(WizSession* s) {
 		}
 	}
 
-	char connect_msg[64];
+	char connect_msg[WIFI_DIRECT_SSID_MAX + 32];
 	snprintf(connect_msg, sizeof(connect_msg), "Connecting to %s...",
 			 strlen(selected_ssid) > prefix_len ? selected_ssid + prefix_len : "????");
 	wiz_status(connect_msg);
