@@ -176,23 +176,25 @@ static void netTests(void) {
 
 	// --- every caller's exact shape (see the audit in desktop_shell.c) ---
 	// common/wget_fetch.c fetch_to_tmpfile: no bundle / shipped bundle (exists: mapped)
-	netHas(root, WGET " --no-check-certificate -q -T 15 -t 2 -O '/tmp/wget_Ab12Cd' 'https://api.github.com/repos/a/b/releases/latest' 2>/dev/null",
+	netHas(root, WGET " --no-check-certificate -q -T 15 -t 2 -O '/tmp/wget_Ab12Cd' -- 'https://api.github.com/repos/a/b/releases/latest' 2>/dev/null",
 		   PRE "'-s' '-f' '-k' '--connect-timeout' '15' '--speed-limit' '1' '--speed-time' '15' '--retry' '1' "
 			   "'-L' '-o' '%R/tmp/wget_Ab12Cd' -- 'https://api.github.com/repos/a/b/releases/latest' 2>/dev/null",
 		   NULL);
-	netHas(root, WGET " --check-certificate=on --ca-certificate='" CA "' -q -T 15 -t 2 -O '/tmp/wget_x' 'https://x' 2>/dev/null",
+	netHas(root, WGET " --check-certificate=on --ca-certificate='" CA "' -q -T 15 -t 2 -O '/tmp/wget_x' -- 'https://x' 2>/dev/null",
 		   "'--cacert' '%R/SDCARD/.system/shared/ssl/ca-certificates.crt'", "!'-k'", "'-o' '%R/tmp/wget_x'", NULL);
 	// ...a bundle path that does not exist on the Mac is dropped: the system trust store
-	netHas(bare, WGET " --check-certificate=on --ca-certificate='" CA "' -q -T 15 -t 2 -O '/tmp/wget_x' 'https://x' 2>/dev/null",
+	netHas(bare, WGET " --check-certificate=on --ca-certificate='" CA "' -q -T 15 -t 2 -O '/tmp/wget_x' -- 'https://x' 2>/dev/null",
 		   "!--cacert", "!'-k'", "'-o' '%R/tmp/wget_x'", NULL);
 	// wget_fetch_headers_noredirect: -S headers on stderr (into the caller's file), no redirects
-	netHas(root, WGET " --no-check-certificate -S --max-redirect=0 -T 15 -t 2 -O /dev/null 'https://github.com/nx-redux/nx-handheld/releases/latest' 2>'/tmp/wget_hdr_Q1w2E3'",
+	netHas(root, WGET " --no-check-certificate -S --max-redirect=0 -T 15 -t 2 -O /dev/null -- 'https://github.com/nx-redux/nx-handheld/releases/latest' 2>'/tmp/wget_hdr_Q1w2E3'",
 		   "'-D' '/dev/stderr'", "'-o' '/dev/null'", "!'-L'",
 		   "-- 'https://github.com/nx-redux/nx-handheld/releases/latest' 2>'%R/tmp/wget_hdr_Q1w2E3'", NULL);
+	// after "--" only the URL may follow
+	netNo(root, WGET " -q -O '/tmp/a' -- -q 'https://x'");
 	// wget_download_file: the background job with pid file and done marker (settings
 	// updater: DOWNLOAD_PATH is /mnt/SDCARD/.tmp_update.zip)
 	netHas(root,
-		   "(" WGET " --no-check-certificate -S -T 30 -t 2 -O '/mnt/SDCARD/.tmp_update.zip' 'https://github.com/x/y.zip' "
+		   "(" WGET " --no-check-certificate -S -T 30 -t 2 -O '/mnt/SDCARD/.tmp_update.zip' -- 'https://github.com/x/y.zip' "
 		   "2>'/mnt/SDCARD/.tmp_update.zip.headers' & echo $! >'/mnt/SDCARD/.tmp_update.zip.pid'; wait $!; touch '/mnt/SDCARD/.tmp_update.zip.done') &",
 		   NET_ENV "(/usr/bin/curl -q -g --proto =http,https --proto-redir =http,https ",
 		   "'-D' '/dev/stderr'", "'-L'", "'-o' '%R/SDCARD/.tmp_update.zip' -- 'https://github.com/x/y.zip' "
@@ -200,7 +202,7 @@ static void netTests(void) {
 										 "/usr/bin/touch '%R/SDCARD/.tmp_update.zip.done') &",
 		   NULL);
 	netHas(root,
-		   "(" WGET " --check-certificate=on --ca-certificate='" CA "' -S -T 30 -t 2 -O '/tmp/nxdesktop/SDCARD/Roms/a b.zip' 'https://x' "
+		   "(" WGET " --check-certificate=on --ca-certificate='" CA "' -S -T 30 -t 2 -O '/tmp/nxdesktop/SDCARD/Roms/a b.zip' -- 'https://x' "
 		   "2>'/tmp/nxdesktop/SDCARD/Roms/a b.zip.headers' & echo $! >'/tmp/nxdesktop/SDCARD/Roms/a b.zip.pid'; wait $!; touch '/tmp/nxdesktop/SDCARD/Roms/a b.zip.done') &",
 		   "'-o' '%R/SDCARD/Roms/a b.zip'", "'--cacert' '%R/SDCARD/.system/shared/ssl/ca-certificates.crt'", NULL);
 	// the job form with anything else in it, or a path outside: skipped
@@ -220,18 +222,18 @@ static void netTests(void) {
 		   "-- 'https://x/cheats.zip' 2>&1", NULL);
 	// common/http.c (RetroAchievements, ScreenScraper API): GET and POST, -k or --cacert
 	netHas(root, "curl -s -k -L --connect-timeout 15 -m 30 -A 'NXRedux/v2.6.0 (tg5040) ratools/1' "
-				 "-w '\\n%{http_code}' 'https://retroachievements.org/dorequest.php?r=gameid&m=abc' 2>/dev/null",
+				 "-w '\\n%{http_code}' -- 'https://retroachievements.org/dorequest.php?r=gameid&m=abc' 2>/dev/null",
 		   PRE "'-s' '-k' '-L' '--connect-timeout' '15' '-m' '30' '-A' 'NXRedux/v2.6.0 (tg5040) ratools/1' "
 			   "'-w' '\\n%{http_code}' -- 'https://retroachievements.org/dorequest.php?r=gameid&m=abc' 2>/dev/null",
 		   NULL);
 	netHas(root, "curl -s --cacert '" CA "' -L --connect-timeout 15 -m 30 -A 'UA' -H 'Content-Type: application/x-www-form-urlencoded' "
-				 "-d 'r=login2&u=me&p=it'\\''s' -w '\\n%{http_code}' 'https://retroachievements.org/dorequest.php' 2>/dev/null",
+				 "-d 'r=login2&u=me&p=it'\\''s' -w '\\n%{http_code}' -- 'https://retroachievements.org/dorequest.php' 2>/dev/null",
 		   "'--cacert' '%R/SDCARD/.system/shared/ssl/ca-certificates.crt'", "'-H' 'Content-Type: application/x-www-form-urlencoded'",
 		   "'-d' 'r=login2&u=me&p=it'\\''s'", NULL);
 	netHas(bare, "curl -s --cacert '" CA "' -L 'https://x' 2>/dev/null", "!--cacert", "-- 'https://x' 2>/dev/null", NULL);
 	// scraper/scraper_api.c media download (the URL carries credentials; it is never logged)
 	netHas(root, "curl -s --fail --cacert '" CA "' -L -o '/tmp/nxdesktop/SDCARD/Roms/GBA/.media/a'\\''s.png' --connect-timeout 10 --max-time 30 "
-				 "'https://api.screenscraper.fr/api2/mediaJeu.php?devpassword=x&ssid=y'",
+				 "-- 'https://api.screenscraper.fr/api2/mediaJeu.php?devpassword=x&ssid=y'",
 		   "'--fail'", "'-o' '%R/SDCARD/Roms/GBA/.media/a'\\''s.png'", "'--max-time' '30'",
 		   "-- 'https://api.screenscraper.fr/api2/mediaJeu.php?devpassword=x&ssid=y'", NULL);
 	// common/stream_probe.c (media/music players)
@@ -399,15 +401,15 @@ static void netTests(void) {
 		assert(fileHas(p, "Example Domain", false));
 		assert(!exists(q)); // never the real /tmp
 		// wget_fetch.c's shape, verified against the (mapped) shipped bundle
-		snprintf(cmd, sizeof(cmd), WGET " --check-certificate=on --ca-certificate='" CA "' -q -T 15 -t 2 -O '/tmp/%s.w' 'https://example.com' 2>/dev/null", name);
+		snprintf(cmd, sizeof(cmd), WGET " --check-certificate=on --ca-certificate='" CA "' -q -T 15 -t 2 -O '/tmp/%s.w' -- 'https://example.com' 2>/dev/null", name);
 		assert(desktop_system(cmd) == 0);
 		snprintf(p, sizeof(p), "%s/tmp/%s.w", root, name);
 		assert(fileHas(p, "Example Domain", false));
 		// a 404 fails like wget (exit != 0), not an error page saved as the body
-		snprintf(cmd, sizeof(cmd), WGET " --no-check-certificate -q -T 15 -t 2 -O '/tmp/%s.404' 'https://example.com/nxdesktop-404' 2>/dev/null", name);
+		snprintf(cmd, sizeof(cmd), WGET " --no-check-certificate -q -T 15 -t 2 -O '/tmp/%s.404' -- 'https://example.com/nxdesktop-404' 2>/dev/null", name);
 		assert(desktop_system(cmd) != 0);
 		// the -S header dump on stderr, into the caller's file (updater: last Location:)
-		snprintf(cmd, sizeof(cmd), WGET " --no-check-certificate -S --max-redirect=0 -T 15 -t 2 -O /dev/null 'https://example.com' 2>'/tmp/%s.hdr'", name);
+		snprintf(cmd, sizeof(cmd), WGET " --no-check-certificate -S --max-redirect=0 -T 15 -t 2 -O /dev/null -- 'https://example.com' 2>'/tmp/%s.hdr'", name);
 		desktop_system(cmd);
 		snprintf(p, sizeof(p), "%s/tmp/%s.hdr", root, name);
 		assert(fileHas(p, "HTTP/", false) && fileHas(p, "content-type:", true));
@@ -424,7 +426,7 @@ static void netTests(void) {
 		assert(pclose(fp) == 0 && saw);
 		// the background job (settings updater download) into the SD folder
 		snprintf(cmd, sizeof(cmd),
-				 "(" WGET " --no-check-certificate -S -T 30 -t 2 -O '/mnt/SDCARD/%s.zip' 'https://example.com' "
+				 "(" WGET " --no-check-certificate -S -T 30 -t 2 -O '/mnt/SDCARD/%s.zip' -- 'https://example.com' "
 				 "2>'/mnt/SDCARD/%s.zip.headers' & echo $! >'/mnt/SDCARD/%s.zip.pid'; wait $!; touch '/mnt/SDCARD/%s.zip.done') &",
 				 name, name, name, name);
 		assert(desktop_system(cmd) == 0);

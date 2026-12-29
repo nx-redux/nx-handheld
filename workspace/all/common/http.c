@@ -101,6 +101,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 	// --connect-timeout: connection timeout
 	// -m: max time
 	// -L: follow redirects
+	// --: ends the options, so a URL that starts with '-' is never one
 	char cmd[4096];
 	int cmd_len = -1;
 	char user_agent[256];
@@ -182,7 +183,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 						   "-H %s "
 						   "-d %s "
 						   "-w '\\n%%{http_code}' "
-						   "%s 2>/dev/null",
+						   "-- %s 2>/dev/null",
 						   tls_opt,
 						   HTTP_TIMEOUT_SECS, HTTP_TIMEOUT_SECS * 2,
 						   escaped_ua,
@@ -199,7 +200,7 @@ static HTTP_Response* execute_curl(const char* url, const char* post_data, const
 						   "-A %s "
 						   "%s"
 						   "-w '\\n%%{http_code}' "
-						   "%s 2>/dev/null",
+						   "-- %s 2>/dev/null",
 						   tls_opt,
 						   HTTP_TIMEOUT_SECS, HTTP_TIMEOUT_SECS * 2,
 						   escaped_ua,
