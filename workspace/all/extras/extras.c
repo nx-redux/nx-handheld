@@ -518,14 +518,19 @@ static int run_detail(AddonEntry* e) {
 			y += SCALE1(4);
 
 			// Metadata block, two compact dim lines:
-			//   GAME  ·  ~40 MB
+			//   GAME  ·  ~40 MB   (needs 2.4 GB free on this card, with a file count)
 			//   Installed v0.1.75  ·  Latest v0.1.76
 			// Release tags are shown verbatim - upstreams differ on the "v"
 			// prefix. The Latest segment appears only once the background
 			// check has cached a value.
 			char meta_lines[2][192];
-			snprintf(meta_lines[0], sizeof(meta_lines[0]), "%s  \xC2\xB7  ~%d MB",
-					 e->category, e->size_mb);
+			char need[32];
+			if (entry_need_text(e, need, sizeof(need)))
+				snprintf(meta_lines[0], sizeof(meta_lines[0]), "%s  \xC2\xB7  needs %s free on this card",
+						 e->category, need);
+			else
+				snprintf(meta_lines[0], sizeof(meta_lines[0]), "%s  \xC2\xB7  ~%d MB",
+						 e->category, e->size_mb);
 			int voff;
 			if (!e->compatible)
 				voff = snprintf(meta_lines[1], sizeof(meta_lines[1]),

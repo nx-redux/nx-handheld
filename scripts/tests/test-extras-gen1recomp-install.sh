@@ -169,10 +169,13 @@ GB_DIR="$SD/Roms/Game Boy (GB)"
 GBC_DIR="$SD/Roms/Game Boy Color (GBC)"
 mkdir -p "$GB_DIR" "$GBC_DIR" "$SD/.userdata/tg5050/logs"
 # A "Red" ROM whose sha256 we control via the sha256sum shim below.
-echo 'red-rom'  > "$GB_DIR/Pokemon Red.gb"
-echo 'junk'     > "$GB_DIR/Tetris.gb"
-echo 'gold-rom' > "$GBC_DIR/Pokemon Gold.gbc"   # Gen 2 (GBC folder)
-echo 'junk-gbc' > "$GBC_DIR/Zelda DX.gbc"
+# Only files of 1 and 2 MB, the sizes of the known dumps, are hashed.
+rom() { dd if=/dev/zero of="$1" bs=1024 count="$2" 2>/dev/null; }
+rom "$GB_DIR/Pokemon Red.gb" 1024
+rom "$GB_DIR/Tetris.gb" 32
+rom "$GB_DIR/Other 'Big' ポケモン.gb" 1024
+rom "$GBC_DIR/Pokemon Gold.gbc" 2048   # Gen 2 (GBC folder)
+rom "$GBC_DIR/Zelda DX.gbc" 1024
 
 # ---- PATH shims -------------------------------------------------------
 BIN="$TMP/bin"
@@ -210,6 +213,7 @@ chmod +x "$BIN/wget"
 # Everything else (download digest checks) hashes for real.
 cat > "$BIN/sha256sum" <<SHIM
 #!/usr/bin/env bash
+printf '%s\n' "\$@" >> "$TMP/hashed.txt"
 for f in "\$@"; do
   case "\$f" in
     *"Pokemon Red.gb")
@@ -345,6 +349,8 @@ grep -q "^Gen1recomp\.sh${TAB}Pokemon Gen1Recomp++\$" "$MAPFILE" \
 [ ! -f "$G/lovegame/Tetris.gb" ]                     && pass "ROM scan skipped junk"    || fail "junk ROM copied"
 [ -f "$G/lovegame/Pokemon Gold.gbc" ]                && pass "ROM scan copied Gold from the GBC folder" || fail "Gold (GBC folder) not copied"
 [ ! -f "$G/lovegame/Zelda DX.gbc" ]                  && pass "ROM scan skipped junk .gbc" || fail "junk .gbc copied"
+! grep -q 'Tetris.gb' "$TMP/hashed.txt"              && pass "ROM scan reads no file of another size" || fail "ROM scan hashed a 32 KB ROM"
+grep -q "/Other 'Big' ポケモン.gb\$" "$TMP/hashed.txt" && pass "ROM scan takes any file name" || fail "ROM scan missed a name with quotes or Japanese"
 [ "$(cat "$G/.nx_addon_version" 2>/dev/null)" = "v9.9.9" ] \
                                                      && pass "version marker written"  || fail "version marker wrong"
 [ "$(cat "$SD/.userdata/shared/xtras/gen1recomp.version" 2>/dev/null)" = "v9.9.9" ] \
@@ -401,8 +407,8 @@ echo 'save' > "$G/lovegame/red/cache.bin"
 # recovers such a file from its own .bak).
 echo 'opts' > "$G/lovegame/options.lua"
 # A foreign alias line (another catalog entry / a user rename) must survive
-# the update's upsert, and our own line must not duplicate.
-printf 'Other.sh\tOther Game\n' >> "$MAPFILE"
+# the update, and our own line must not duplicate.
+printf 'Gen1recomp.sh\tMy Red\nOther.sh\tOther Game\n' > "$MAPFILE"
 mkdir -p "$G/lovegame/mods/pokepcfollowers"
 echo 'stale' > "$G/lovegame/mods/pokepcfollowers/manifest.json"
 mkdir -p "$G/lovegame/mods/DRAMATIC_SHAPE"
@@ -417,7 +423,9 @@ else fail "update exited non-zero: $(tail -3 "$TMP/log2.txt")"; fi
 [ "$(cat "$G/lovegame/options.lua")" = "opts" ]   && pass "update: options.lua preserved (unparseable file left alone)" || fail "update: options.lua clobbered"
 [ "$(cat "$G/bin/love.aarch64")" = "love-bin-v2" ] && pass "update: engine payload updated" || fail "update: engine not updated"
 [ "$(grep -c "^Gen1recomp\.sh$TAB" "$MAPFILE" 2>/dev/null)" = "1" ] \
-                                                  && pass "update: alias upserted, not duplicated" || fail "update: alias duplicated or lost"
+                                                  && pass "update: alias not duplicated" || fail "update: alias duplicated or lost"
+grep -q "^Gen1recomp\.sh${TAB}My Red\$" "$MAPFILE" \
+                                                  && pass "update: the user's name kept" || fail "update: the user's name was replaced"
 grep -q "^Other\.sh${TAB}Other Game\$" "$MAPFILE" && pass "update: foreign alias line kept" || fail "update: foreign alias line lost"
 grep -q 'Update: bundled mods left as-is' "$TMP/log2.txt" \
                                                   && pass "update: mods-untouched notice printed" || fail "update: no mods-untouched notice"
@@ -472,6 +480,25 @@ grep -q '^  zoom = 0,$' "$G/lovegame/options.lua" \
   && pass "keys after the spliced line untouched" || fail "splice damaged keys after the modIndexes line"
 ! grep -q 'DRAMALESS_SHAPE' "$G/lovegame/options.lua" \
   && pass "nothing voxel-related seeded into existing options.lua" || fail "voxel settings seeded into existing options.lua"
+
+# On a full card busybox sed writes nothing and exits 0: the settings must survive that.
+printf 'return {\n  haptics = "light",\n  modIndexes = {},\n}\n' > "$G/lovegame/options.lua"
+cp "$G/lovegame/options.lua" "$TMP/options.before"
+REAL_SED="$(command -v sed)"
+cat > "$BIN/sed" <<EOF
+#!/bin/sh
+# "full card" for the settings' new file only: stdout is a pipe when it is compared
+case "\$*" in *modindex_seed*) [ -p /dev/stdout ] || exit 0 ;; esac
+exec "$REAL_SED" "\$@"
+EOF
+chmod +x "$BIN/sed"
+if run_install > "$TMP/log2b2.txt" 2>&1; then fail "full card: options.lua failure not reported"
+else pass "full card: options.lua failure reported"; fi
+rm -f "$BIN/sed"
+cmp -s "$TMP/options.before" "$G/lovegame/options.lua" \
+  && pass "full card: options.lua kept" || fail "full card: options.lua lost"
+[ ! -e "$G/lovegame/options.lua.nxtmp" ] \
+  && pass "full card: no temp file left" || fail "full card: temp file left"
 
 # A player-built index list (non-empty modIndexes) is theirs - reinstall
 # must not edit it, even though our feed is absent from it. (A fpsCap the
@@ -561,8 +588,16 @@ grep -qi 'checksum' "$TMP/log3.txt" && pass "failure names the checksum" || fail
 # primary glob does not match, so the resolve only succeeds through the
 # sole-zip fallback - the guard against the next upstream asset rename.
 rm -f "$SD/.userdata/shared/xtras/gen1recomp.version" "$G/.nx_addon_version"
-mkdir -p "$G/lovegame/mods/pokepcfollowers"
-if STADIUM_ASSET_NAME="mystery-fx-1.0.zip" run_install > "$TMP/log3b.txt" 2>&1; then
+mkdir -p "$G/lovegame/mods/pokepcfollowers" "$G/lovegame/mods/overworld_wild_spawns"
+echo 'old' > "$G/lovegame/mods/overworld_wild_spawns/old.lua"
+# What is still unpacked or packed on the card when the largest mod is unpacked.
+cat > "$BIN/unzip-log" <<EOF
+#!/bin/sh
+case "\$*" in *wilds.zip*) ls "$SD/.extras_tmp" > "$TMP/at_wilds.txt" ;; esac
+exec unzip "\$@"
+EOF
+chmod +x "$BIN/unzip-log"
+if NX_EXTRAS_UNZIP_OVERRIDE="$BIN/unzip-log" STADIUM_ASSET_NAME="mystery-fx-1.0.zip" run_install > "$TMP/log3b.txt" 2>&1; then
   pass "fresh install with renamed mod asset exits 0"
 else fail "fresh install with renamed mod asset exited non-zero: $(tail -3 "$TMP/log3b.txt")"; fi
 grep -q 'Latest stadium battle fx release: v2.1.7' "$TMP/log3b.txt" \
@@ -573,6 +608,10 @@ grep -q 'Latest stadium battle fx release: v2.1.7' "$TMP/log3b.txt" \
   && pass "fresh install: stale pokepcfollowers removed" || fail "fresh install: stale pokepcfollowers still present"
 [ -f "$G/lovegame/mods/overworld_wild_spawns/manifest.json" ] \
   && pass "fresh install: wilds reinstalled" || fail "fresh install: wilds missing"
+[ ! -e "$G/lovegame/mods/overworld_wild_spawns/old.lua" ] && [ ! -d "$G/lovegame/mods/overworld_wild_spawns/overworld-spawn-mod-main" ] \
+  && pass "fresh install: wilds replaces a leftover folder" || fail "fresh install: wilds mixed with or nested in a leftover folder"
+[ -s "$TMP/at_wilds.txt" ] && ! grep -qE '^(game|game\.zip|stadium\.zip|shoes\.zip)$' "$TMP/at_wilds.txt" \
+  && pass "fresh install: unpacked archives are gone before the largest mod" || fail "fresh install: temp files kept: $(tr '\n' ' ' < "$TMP/at_wilds.txt")"
 
 # ---- 4. failure after $TARGET is dirtied removes the stale launcher ---
 # Start from a clean, successful install so a real launcher is registered
@@ -591,16 +630,44 @@ else fail "setup: baseline install exited non-zero: $(tail -3 "$TMP/log4-setup.t
 # payload overlay-copy has already started writing into $TARGET, which is
 # exactly the scenario the fix covers.
 rm -f "$SD/.userdata/shared/xtras/gen1recomp.version" "$G/.nx_addon_version"
+mkdir -p "$G/lovegame/red" "$G/conf"
+echo 'save' > "$G/lovegame/red/cache.bin"
+echo 'opts' > "$G/lovegame/options.lua"
+echo 'cfg'  > "$G/conf/settings.cfg"
 echo 'not a zip file' > "$TMP/stadium.zip"
 if run_install > "$TMP/log4.txt" 2>&1; then
   fail "corrupt mod payload did not abort"
 else pass "corrupt mod payload aborts"; fi
-[ -f "$G/bin/love.aarch64" ] \
-  && pass "target payload preserved despite mid-install failure" || fail "target payload missing after failed reinstall"
+# Xtras offers no uninstall for it, so a failed fresh install takes its files back.
+[ ! -e "$G/bin" ] && [ ! -e "$G/libs.aarch64" ] && [ ! -e "$G/lovegame/src" ] && [ ! -e "$G/lovegame/mods" ] && [ ! -e "$G/lovegame/main.lua" ] \
+  && pass "failed fresh install leaves no payload" || fail "failed fresh install left payload behind"
+[ "$(cat "$G/lovegame/red/cache.bin")" = save ] && [ "$(cat "$G/lovegame/options.lua")" = opts ] && [ "$(cat "$G/conf/settings.cfg")" = cfg ] && [ -f "$G/lovegame/Pokemon Red.gb" ] \
+  && pass "failed fresh install keeps saves, ROMs and settings" || fail "failed fresh install removed user data"
 [ ! -e "$SD/Roms/Xtra Games (EXTRAS)/Gen1recomp.sh" ] \
   && pass "stale launcher removed after mid-install failure" || fail "stale launcher still present after mid-install failure"
 grep -q 'install broken, launcher removed' "$TMP/log4.txt" \
   && pass "failure explains launcher removal" || fail "no launcher-removal explanation in log"
+
+# ---- 4b. nothing is recorded as installed before its menu entry exists ---
+rm -f "$TMP/stadium.zip"
+(cd "$STADIUMFIX" && zip -qr "$TMP/stadium.zip" manifest.json main.lua)
+fail_launcher_copy() {
+  printf '#!/bin/sh\ncase "$*" in *"(EXTRAS)/Gen1recomp.sh") exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$BIN/cp"
+  chmod +x "$BIN/cp"
+}
+fail_launcher_copy
+if run_install > "$TMP/log4b.txt" 2>&1; then fail "failed launcher copy did not abort"
+else pass "failed launcher copy aborts"; fi
+[ ! -e "$SD/.userdata/shared/xtras/gen1recomp.version" ] && [ ! -e "$G/.nx_addon_version" ] \
+  && pass "no version record without a launcher" || fail "recorded as installed without a launcher"
+# The same on an update: files, mods and records stay, so the next run is an update again.
+rm -f "$BIN/cp"
+run_install > "$TMP/log4b2.txt" 2>&1 || fail "setup: install before the failed update"
+fail_launcher_copy
+run_install > "$TMP/log4b3.txt" 2>&1 && fail "failed update did not abort"
+rm -f "$BIN/cp"
+[ -f "$G/bin/love.aarch64" ] && [ -f "$G/lovegame/mods/running_shoes/manifest.json" ] && [ -f "$SD/.userdata/shared/xtras/gen1recomp.version" ] \
+  && pass "failed update keeps files, mods and records" || fail "failed update removed files, mods or records"
 
 # ---- 5. ROM auto-scan works with NO sha1 tool anywhere on PATH ----------
 # Busybox on the card has no sha1sum applet and the only sha1sum lives inside
@@ -618,19 +685,12 @@ mkdir -p "$BIN_NOSHA1"
 # real sha256sum) - it lives in a different real directory (/usr/bin) than
 # this host's real sha1sum (/sbin), so symlinking it by exact binary keeps
 # the "no sha1sum anywhere on PATH" guarantee.
-for c in bash mkdir rm cp mv basename cat cut unzip dirname shasum sed grep head; do
+for c in bash mkdir rm cp mv basename cat cut unzip dirname shasum sed grep head find; do
   tool_path="$(command -v "$c")" || { fail "host is missing '$c', can't build the no-sha1 PATH fixture"; tool_path=""; }
   [ -n "$tool_path" ] && ln -s "$tool_path" "$BIN_NOSHA1/$c"
 done
 ln -s "$BIN/wget" "$BIN_NOSHA1/wget"
 ln -s "$BIN/sha256sum" "$BIN_NOSHA1/sha256sum"
-
-# Test 4 left $TMP/stadium.zip corrupted on purpose (not a valid archive);
-# zip won't overwrite it in place ("Zip file structure invalid"), so remove
-# it before rebuilding a valid one - needed so this install can reach the
-# ROM-scan step instead of failing earlier at extract.
-rm -f "$TMP/stadium.zip"
-(cd "$STADIUMFIX" && zip -qr "$TMP/stadium.zip" manifest.json main.lua)
 
 # Write the API fixtures with the CURRENT (unmodified) PATH/shasum, as
 # separate statements before the PATH override below - the digest defaults

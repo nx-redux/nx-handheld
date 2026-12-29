@@ -45,6 +45,9 @@ void catalog_load(void);
 
 // ---- xtras_runner.c ----
 
+// "2.4 GB": the free space installing e needs on this card. False when meta.txt gives no file count
+// or the card can't be asked.
+bool entry_need_text(const AddonEntry* e, char* out, size_t n);
 const char* preflight(AddonEntry* e);
 int run_install(AddonEntry* e);
 int run_uninstall(AddonEntry* e);

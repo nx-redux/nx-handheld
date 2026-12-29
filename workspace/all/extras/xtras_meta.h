@@ -1,6 +1,7 @@
 #ifndef XTRAS_META_H
 #define XTRAS_META_H
 #include <stdbool.h>
+#include <stdint.h>
 
 // Pure parts of the Xtras catalog (xtras_catalog.c): meta.txt parsing, catalog ordering and the
 // install-script progress hint. No SDL: host-testable.
@@ -17,6 +18,8 @@ typedef struct {
 	bool version_internal; // true = update via our version=, false = upstream repo tag
 	char latest[64];	   // latest upstream release tag, from the <id>.latest cache ("" = unknown)
 	int size_mb;
+	int files;			// optional: about how many files an install unpacks (0 = not given)
+	int update_files;	// optional: the same for an update that unpacks fewer (0 = as files)
 	char installed[64]; // "" = not installed, else the installed release tag
 	char done_msg[128]; // optional: install-success subtitle override, for
 						// entries whose payload doesn't land in the default
@@ -32,6 +35,10 @@ typedef struct {
 // meta.txt: flat key=value, unknown keys ignored. Fills e (callers zero it first); true when the
 // entry has both a name and a category.
 bool xtras_meta_parse(const char* path, AddonEntry* e);
+
+// Free space an install (or an update of an installed entry) needs on a card with this cluster size.
+// size_mb counts twice: the download or a temporary copy is on the card beside the installed files.
+uint64_t xtras_need_bytes(const AddonEntry* e, uint64_t cluster_bytes);
 
 // qsort order of the catalog: by category (GAME before TOOL), then case-insensitive name.
 int xtras_entry_cmp(const void* a, const void* b);

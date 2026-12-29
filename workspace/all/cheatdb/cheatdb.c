@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <msettings.h>
@@ -11,6 +10,7 @@
 #include "api.h"
 #include "cheatdb_data.h"
 #include "archive_util.h"
+#include "card_space.h"
 #include "file_ops.h"
 #include "file_util.h"
 #include "ui_confirmdialog.h"
@@ -56,11 +56,18 @@ static void download_cancel(void* ctx) {
 	dl.cancel = true;
 }
 
-static bool enough_space(void) {
-	uint64_t avail = 0;
-	if (!fs_avail_bytes(getenv("SDCARD_PATH") ? getenv("SDCARD_PATH") : "/mnt/SDCARD", &avail))
-		return true;
-	return (long)(avail / 1024) >= CHEATDB_NEED_KB;
+static const char* card_path(void) {
+	return getenv("SDCARD_PATH") ? getenv("SDCARD_PATH") : "/mnt/SDCARD";
+}
+
+// The free space a download needs on this card. False when the card can't be asked.
+static bool space_needed(uint64_t* bytes, char* text, size_t n) {
+	uint64_t cluster = 0;
+	if (!card_cluster_bytes(card_path(), &cluster))
+		return false;
+	*bytes = Cheatdb_needBytes(&P, cluster);
+	card_space_format(*bytes, text, n);
+	return true;
 }
 
 // The download's scratch folder (the zip and its extraction) goes once the install ends, however it ends.
@@ -72,8 +79,13 @@ static void remove_tmpdir(void) {
 // else NULL. Returns true on a completed install, false on cancel/failure
 // (message shown).
 static bool do_download(const char* remote_date) {
-	if (!enough_space()) {
-		UI_showMessage(screen, "Not enough space (need ~256 MB free)", 3000);
+	uint64_t need = 0, avail = 0;
+	char need_text[32];
+	if (space_needed(&need, need_text, sizeof(need_text)) && fs_avail_bytes(card_path(), &avail) && avail < need) {
+		char msg[128];
+		snprintf(msg, sizeof(msg), "Not enough space: the %d MB download\nneeds %s free on this card",
+				 CHEATDB_ZIP_MB, need_text);
+		UI_showMessage(screen, msg, 4000);
 		return false;
 	}
 	FileOps_removeTree(P.tmpdir);
@@ -101,7 +113,8 @@ static bool do_download(const char* remote_date) {
 
 	// An update starts clean: only the manifest names the old database's files,
 	// so one the new archive no longer has could never be removed later.
-	if (Cheatdb_installed(&P))
+	bool update = Cheatdb_installed(&P);
+	if (update)
 		show_step("Removing old cheats...", -1);
 	Cheatdb_removeAll(&P);
 
@@ -115,6 +128,11 @@ static bool do_download(const char* remote_date) {
 		if (Cheatdb_appendManifest(&P, CHEATDB_MAP[i].folder, dest) != 0 ||
 			Cheatdb_extractFolder(&P, CHEATDB_MAP[i].folder, dest) != 0) { // no version is written, so the update check offers it again
 			remove_tmpdir();
+			// A failed update keeps what it has: the old database is already gone.
+			if (!update) {
+				show_step("Install failed, cleaning up...", -1);
+				Cheatdb_removeAll(&P);
+			}
 			UI_showMessage(screen, "Install failed (is the card full?)", 3000);
 			return false;
 		}
@@ -164,6 +182,7 @@ static char* action_hints[] = {"B", "BACK", "A", "OK", NULL};
 static char* empty_btns[] = {"B", "EXIT", "A", "DOWNLOAD", NULL};
 static ListView view;
 static char view_title[128];
+static char empty_subtitle[96];
 
 static void action_get_row(void* ctx, int i, bool selected, ListViewRow* out) {
 	(void)ctx;
@@ -179,8 +198,16 @@ static void refresh_view(void) {
 		UI_listViewReset(&view, count, actions);
 	if (installed)
 		snprintf(view_title, sizeof(view_title), "%s  -  %d cheats", TITLE, Cheatdb_totalCount(&P));
-	else
+	else {
 		snprintf(view_title, sizeof(view_title), "%s", TITLE);
+		uint64_t need = 0;
+		char need_text[32];
+		if (space_needed(&need, need_text, sizeof(need_text)))
+			snprintf(empty_subtitle, sizeof(empty_subtitle), "%d MB download, needs %s free on this card.",
+					 CHEATDB_ZIP_MB, need_text);
+		else
+			snprintf(empty_subtitle, sizeof(empty_subtitle), "Download it to add cheats for your games.");
+	}
 }
 
 int main(int argc, char* argv[]) {
@@ -201,7 +228,7 @@ int main(int argc, char* argv[]) {
 	view.title = view_title;
 	view.get_row = action_get_row;
 	view.empty_title = "No cheat database installed";
-	view.empty_subtitle = "Download it to add cheats for your games.";
+	view.empty_subtitle = empty_subtitle;
 	view.empty_btn_pairs = empty_btns;
 	view.hint_pairs = action_hints;
 	view.no_lr_paging = true;

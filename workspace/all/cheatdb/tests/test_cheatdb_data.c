@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "archive_util.h"
+#include "card_space.h"
 #include "cheatdb_data.h"
 
 static int fails = 0;
@@ -40,6 +41,30 @@ int main(void) {
 	Cheatdb_initPaths(&p);
 
 	CHECK(!Cheatdb_installed(&p), "not installed when no manifest");
+
+	// Measured: the most a fresh install has on the card, per cluster size.
+	const struct {
+		uint64_t cluster_kb, peak_mb;
+	} measured[] = {{4, 313}, {32, 1025}, {64, 1863}, {128, 3560}, {256, 6950}};
+	for (int i = 0; i < 5; i++)
+		CHECK(Cheatdb_needBytes(&p, measured[i].cluster_kb * 1024) >= measured[i].peak_mb * 1000000,
+			  "the space asked for covers the measured install");
+	FILE* big = fopen(p.manifest, "w");
+	for (int i = 0; i < 40000 && big; i++)
+		fprintf(big, "%s\n", p.manifest); // any file that is there
+	if (big)
+		fclose(big);
+	CHECK(Cheatdb_needBytes(&p, 128 * 1024) == (CHEATDB_ZIP_MB + CARD_SPACE_MARGIN_MB) * CARD_SPACE_MB,
+		  "an update always needs room for the zip");
+	big = fopen(p.manifest, "w");
+	for (int i = 0; i < 1000 && big; i++)
+		fprintf(big, "%s/GBA/never written %d.cht\n", p.cheats_dir, i);
+	if (big)
+		fclose(big);
+	CHECK(Cheatdb_needBytes(&p, 128 * 1024) ==
+			  card_need_bytes(CHEATDB_DATA_MB, CHEATDB_ZIP_MB, CHEATDB_FILES, 128 * 1024),
+		  "listed files that are not on the card free no space");
+	remove(p.manifest);
 
 	// Install two mapped systems from the fixture zip (env CHEATDB_TEST_ZIP) into
 	// their Cheats/<TAG> dirs: each folder's manifest lines first, then its files.
@@ -92,6 +117,10 @@ int main(void) {
 	if (mf)
 		fclose(mf);
 	CHECK(present == 4, "listed names match the extracted files");
+
+	const uint64_t kb128 = 128 * 1024;
+	uint64_t fresh = card_need_bytes(CHEATDB_DATA_MB, CHEATDB_ZIP_MB, CHEATDB_FILES, kb128);
+	CHECK(Cheatdb_needBytes(&p, kb128) == fresh - 4 * kb128, "an update counts the installed files' space as free");
 
 	Cheatdb_writeDbVersion(&p, "Mon, 14 Sep 2026 18:05:15 GMT");
 	char v[128] = {0};

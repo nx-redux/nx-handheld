@@ -1,9 +1,14 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define CHEATDB_URL "https://buildbot.libretro.com/assets/frontend/cheats.zip"
-#define CHEATDB_NEED_KB 262144 // ~256 MB free-space floor for the unpack
+// What the download and CHEATDB_MAP's folders in it come to (39.4 MB; 186 MB in 26,020 files), with some
+// room to grow.
+#define CHEATDB_ZIP_MB 40
+#define CHEATDB_DATA_MB 190
+#define CHEATDB_FILES 27000
 
 typedef struct {
 	char cheats_dir[512]; // $CHEATS_PATH, else $SDCARD_PATH/Cheats
@@ -26,6 +31,9 @@ extern const int CHEATDB_MAP_COUNT;
 void Cheatdb_initPaths(CheatdbPaths* p);
 bool Cheatdb_installed(const CheatdbPaths* p);
 int Cheatdb_totalCount(const CheatdbPaths* p);
+// Free space a download needs on a card with this cluster size. An update removes the installed
+// database before it unpacks, so that space counts as free.
+uint64_t Cheatdb_needBytes(const CheatdbPaths* p, uint64_t cluster_bytes);
 bool Cheatdb_readDbVersion(const CheatdbPaths* p, char* out, size_t n);
 void Cheatdb_writeDbVersion(const CheatdbPaths* p, const char* lastmod);
 // Extracts the folder's cheats into destdir, after Cheatdb_appendManifest has listed them. A file

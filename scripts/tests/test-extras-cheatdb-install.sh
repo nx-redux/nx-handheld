@@ -62,11 +62,37 @@ else fail "install exited non-zero: $(tail -3 "$TMP/log1.txt")"; fi
 # install; simulate it here so the uninstall has the marker to remove.
 echo '2026-09-17' > "$SD/.userdata/shared/xtras/cheatdb.version"
 
+# Enough files for several batches, with the names a shell trips over.
+i=0
+while [ $i -lt 1200 ]; do
+  f="$SD/Cheats/GBA/It's a \"Game\" [$i] (é) \$HOME.cht"
+  : > "$f"; printf '%s\n' "$f"; i=$((i + 1))
+done >> "$SD/.userdata/shared/xtras/cheatdb.manifest"
+mkdir -p "$SD/Cheats/FC"; : > "$SD/Cheats/FC/-rf.cht"
+printf '%s\n' "$SD/Cheats/FC/-rf.cht" >> "$SD/.userdata/shared/xtras/cheatdb.manifest"
+# The last line has no newline (a list cut short): its file goes too.
+: > "$SD/Cheats/FC/last.cht"
+printf '%s' "$SD/Cheats/FC/last.cht" >> "$SD/.userdata/shared/xtras/cheatdb.manifest"
+mkdir -p "$SD/Cheats/EMPTY" # the user's own empty folder
+
+# ---- 1b. files that can't be removed keep the list that names them ----
+SHIM="$TMP/shim"; mkdir -p "$SHIM"
+printf '#!/bin/sh\ncase "$*" in *.cht*) exit 1 ;; esac\nexec /bin/rm "$@"\n' > "$SHIM/rm"; chmod +x "$SHIM/rm"
+if PATH="$SHIM:$PATH" run_uninstall > "$TMP/log1b.txt" 2>&1; then fail "failed removal reported as success"
+else pass "failed removal exits non-zero"; fi
+[ -s "$SD/.userdata/shared/xtras/cheatdb.manifest" ] && [ -f "$SD/.userdata/shared/xtras/cheatdb.version" ] && [ -d "$PAK" ] \
+  && pass "failed removal keeps the manifest, the marker and the tool" || fail "failed removal lost the manifest, the marker or the tool"
+grep -q '^ERROR: ' "$TMP/log1b.txt" && pass "failed removal says so" || fail "failed removal prints no ERROR line"
+
 # ---- 2. uninstall removes pak + data, keeps hand-made ----
 if run_uninstall > "$TMP/log2.txt" 2>&1; then pass "uninstall exits 0"
 else fail "uninstall exited non-zero: $(tail -3 "$TMP/log2.txt")"; fi
 [ ! -d "$PAK" ] && pass "uninstall removed the pak" || fail "pak still present"
 [ ! -e "$SD/Cheats/GBA/Advance Wars (USA, Europe) (Code Breaker).cht" ] && pass "uninstall removed pack data" || fail "pack data left"
+[ "$(find "$SD/Cheats" -name '*.cht' | wc -l | tr -d ' ')" = 1 ] && pass "uninstall removed every listed file" || fail "listed files left"
+[ ! -e "$SD/Cheats/FC/last.cht" ] && pass "uninstall removes a last line without a newline" || fail "last line without a newline skipped"
+[ ! -d "$SD/Cheats/FC" ] && [ -d "$SD/Cheats/EMPTY" ] && pass "uninstall removes emptied folders, not the user's" || fail "wrong folders removed"
+[ "$(grep -c '^@[0-9]* Removing cheat data' "$TMP/log2.txt")" -ge 3 ] && pass "uninstall shows progress per batch" || fail "no progress while removing cheats"
 [ "$(cat "$SD/Cheats/GBA/MyHomebrew.cht" 2>/dev/null)" = 'user cheat' ] && pass "uninstall kept hand-made cheat (content intact)" || fail "hand-made cheat removed or altered"
 [ -e "$SD/Saves/GBA/Game.sav" ] && [ -e "$SD/Saves/GBA/Game.cht" ] && [ -e "$SD/Cheats/GBA/notes.txt" ] \
   && pass "uninstall ignores damaged manifest lines" || fail "uninstall removed a file that is not a cheat"

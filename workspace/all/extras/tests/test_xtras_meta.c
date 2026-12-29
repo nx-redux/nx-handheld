@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include "xtras_meta.h"
+#include "../../common/card_space.h"
 
 static int fails = 0;
 #define CHECK(cond, msg)               \
@@ -65,6 +66,24 @@ static void test_meta(void) {
 		  "meta: long name and category truncated");
 }
 
+static void test_need(void) {
+	AddonEntry e;
+	const uint64_t kb128 = 128 * 1024;
+	CHECK(parse_text("name=N\ncategory=GAME\nsize_mb=60\n", &e) && e.files == 0 && e.update_files == 0,
+		  "need: file counts are optional");
+	CHECK(xtras_need_bytes(&e, kb128) == 120 * CARD_SPACE_MB, "need: without a file count, twice size_mb");
+
+	CHECK(parse_text("name=N\ncategory=GAME\nsize_mb=60\nfiles=16000\nupdate_files=2000\n", &e) &&
+			  e.files == 16000 && e.update_files == 2000,
+		  "need: file counts parsed");
+	uint64_t base = (120 + CARD_SPACE_MARGIN_MB) * CARD_SPACE_MB;
+	CHECK(xtras_need_bytes(&e, kb128) == base + 16000 * kb128, "need: a fresh install counts every file's cluster");
+	snprintf(e.installed, sizeof(e.installed), "v1");
+	CHECK(xtras_need_bytes(&e, kb128) == base + 2000 * kb128, "need: an update counts its own files");
+	e.update_files = 0;
+	CHECK(xtras_need_bytes(&e, kb128) == base + 16000 * kb128, "need: an update without its own count uses files");
+}
+
 static AddonEntry entry(const char* cat, const char* name) {
 	AddonEntry e;
 	memset(&e, 0, sizeof(e));
@@ -106,6 +125,7 @@ static void test_hint(void) {
 
 int main(void) {
 	test_meta();
+	test_need();
 	test_order();
 	test_hint();
 	if (fails) {
