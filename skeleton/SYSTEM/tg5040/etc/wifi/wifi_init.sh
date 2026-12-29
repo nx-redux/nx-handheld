@@ -3,7 +3,13 @@
 WIFI_INTERFACE="wlan0"
 WPA_SUPPLICANT_CONF="/etc/wifi/wpa_supplicant.conf"
 
+# Raised by "stop", so a start still under way ends with Wi-Fi off. Not a lock:
+# the stop would wait for udhcpc (about 9 s with no network).
+WIFI_OFF_FLAG="/tmp/nx_wifi_off"
+
 start() {
+	rm -f "$WIFI_OFF_FLAG"
+
 	# Unblock wifi via rfkill
 	rfkill.elf unblock wifi 2>/dev/null
 	
@@ -20,7 +26,9 @@ wowlan_triggers=any
 EOF
 	fi
 
+	[ -e "$WIFI_OFF_FLAG" ] && { stop; return; }
 	/etc/init.d/wpa_supplicant start
+	[ -e "$WIFI_OFF_FLAG" ] && { stop; return; }
 
 	# Start DHCP client to obtain IP address
 	if ! pgrep -f udhcpc > /dev/null 2>&1; then
@@ -42,6 +50,7 @@ case "$1" in
         start
         ;;
   stop)
+        touch "$WIFI_OFF_FLAG"
         stop
         ;;
   *)

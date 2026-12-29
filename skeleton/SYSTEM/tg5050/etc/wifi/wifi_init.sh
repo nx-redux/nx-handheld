@@ -3,7 +3,13 @@
 WIFI_INTERFACE="wlan0"
 WPA_SUPPLICANT_CONF="/etc/wifi/wpa_supplicant/wpa_supplicant.conf"
 
+# Raised by "stop", so a start still under way ends with Wi-Fi off. Not a lock:
+# the stop would wait for udhcpc (about 9 s with no network).
+WIFI_OFF_FLAG="/tmp/nx_wifi_off"
+
 start() {
+	rm -f "$WIFI_OFF_FLAG"
+
 	# Load WiFi driver module if not loaded
 	if ! lsmod | grep -q aic8800_fdrv; then
 		retries=0
@@ -60,6 +66,7 @@ EOF
 	if ! pidof wpa_supplicant > /dev/null 2>&1; then
 		retries=0
 		while [ $retries -lt 5 ]; do
+			[ -e "$WIFI_OFF_FLAG" ] && { stop; return; }
 			wpa_supplicant -B -i $WIFI_INTERFACE -c $WPA_SUPPLICANT_CONF -O /etc/wifi/sockets -D nl80211 2>/dev/null
 			sleep 0.5
 			if pidof wpa_supplicant > /dev/null 2>&1; then
@@ -69,6 +76,8 @@ EOF
 			sleep 0.5
 		done
 	fi
+
+	[ -e "$WIFI_OFF_FLAG" ] && { stop; return; }
 
 	# Start DHCP client to obtain IP address
 	# udhcpc -b exits after obtaining a lease, so just run it once
@@ -96,6 +105,7 @@ case "$1" in
         start
         ;;
   stop)
+        touch "$WIFI_OFF_FLAG"
         stop
         ;;
   *)
