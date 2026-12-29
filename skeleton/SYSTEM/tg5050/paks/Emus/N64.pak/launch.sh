@@ -28,20 +28,37 @@ export NX_M64P_TX_CACHE_PATH="$SDCARD_PATH/Roms/Nintendo 64 (N64)/.cache"
 SWAPFILE="${NX_UDISK:-/mnt/UDISK}/n64_swap"
 NX_HAS_TX=0
 for NX_TXDIR in "$NX_M64P_TX_PATH" "$NX_M64P_TX_CACHE_PATH"; do
-	[ -n "$(ls -A "$NX_TXDIR" 2>/dev/null)" ] && NX_HAS_TX=1
+	# no -A: a Mac's .DS_Store is not a texture pack
+	[ -n "$(ls "$NX_TXDIR" 2>/dev/null)" ] && NX_HAS_TX=1
 done
-if [ "$NX_HAS_TX" = 1 ]; then
-	if [ ! -f "$SWAPFILE" ]; then
-		dd if=/dev/zero of="$SWAPFILE" bs=1M count="${NX_N64_SWAP_MB:-512}" 2>/dev/null
-		mkswap "$SWAPFILE" >/dev/null 2>&1
+# Made before the netplay wizard (a paired player waits only seconds). A file
+# without mkswap's mark was cut short: make it again, as mkswap on it would
+# turn the piece into a valid small swap.
+if [ "$NX_HAS_TX" = 1 ] &&
+	[ "$(dd if="$SWAPFILE" bs=1 skip=4086 count=10 2>/dev/null | tr -d '\0')" != SWAPSPACE2 ]; then
+	rm -f "$SWAPFILE"
+	# No room, no swap: the failing write would repeat at every start
+	NX_SWAP_MB="${NX_N64_SWAP_MB:-512}"
+	NX_FREE_KB=$(df -Pk "${SWAPFILE%/*}" 2>/dev/null | awk 'NR == 2 { print $4 }')
+	if [ "${NX_FREE_KB:-0}" -gt $(((NX_SWAP_MB + 16) * 1024)) ] 2>/dev/null; then
+		show2.elf --mode=progress --image=/dev/null --progress=-1 --texty=45 --progressy=55 --fontsize=28 \
+			--text="Preparing memory for texture packs..." >/dev/null 2>&1 &
+		NX_MSG=$!
+		dd if=/dev/zero of="$SWAPFILE" bs=1M count="$NX_SWAP_MB" 2>/dev/null &&
+			mkswap "$SWAPFILE" >/dev/null 2>&1 || rm -f "$SWAPFILE"
+		# gone before the wizard or minarch takes the screen
+		kill "$NX_MSG" 2>/dev/null
+		wait "$NX_MSG" 2>/dev/null
 	fi
-	swapon "$SWAPFILE" 2>/dev/null
 fi
 
 # Netplay launch (Y / "Launch with Netplay"): minarch's lockstep engine, two
 # players, with the wizard and save sync every lockstep pak uses; a no-op for a
 # plain launch
 . "$SHARED_SYSTEM_PATH/bin/netplay-prelaunch.sh"
+
+# After the wizard: it exits on a cancel, and nothing would turn the swap off
+[ "$NX_HAS_TX" = 1 ] && [ -f "$SWAPFILE" ] && swapon "$SWAPFILE" 2>/dev/null
 
 # BIG cluster (cpu4-7) online; minarch_cpu_affinity = big places the threads.
 echo 1 >"$SYS/devices/system/cpu/cpu5/online" 2>/dev/null

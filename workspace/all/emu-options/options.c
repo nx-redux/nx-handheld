@@ -209,9 +209,8 @@ static int run_picker(int argc, char** argv, const char** out_path) {
 		return 2;
 
 	// Alphabetical, case-insensitive. Entries arrive in the caller's glob
-	// order — SD paks first, then BASE paks appended by Emulator
-	// Settings.pak — which puts "Game Boy Advance" after "Virtual Boy";
-	// sorting here keeps every caller consistent without shell-side gymnastics.
+	// order (Emulator Settings.pak: BASE paks, then SD paks), which is not
+	// the order of the names shown.
 	for (int i = 1; i < count; i++) {
 		const char* n = names[i];
 		const char* p = paths[i];

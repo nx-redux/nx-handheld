@@ -18,7 +18,8 @@ get_doom_version() {
         # get the directory of the file
         ROM_DIR=$(dirname "$ROM")
         if [ -f "$ROM_DIR/doom.version" ]; then
-            DOOM_VERSION=$(cat "$ROM_DIR/doom.version")
+            # tr: a file saved on Windows ends its line in CR LF
+            DOOM_VERSION=$(head -n 1 "$ROM_DIR/doom.version" | tr -d '\r')
         fi
     fi
     echo "$DOOM_VERSION"
@@ -35,8 +36,10 @@ prep_doom_folder() {
         return
     fi
 
-    if [ ! -f "$BIOS_PATH/PRBOOM/$DOOM_VERSION/prboom.wad" ] && [ -f "$BIOS_PATH/PRBOOM/prboom.wad" ]; then
-        cp "$BIOS_PATH/PRBOOM/prboom.wad" "$BIOS_PATH/PRBOOM/$DOOM_VERSION/prboom.wad"
+    # Through a temp name: a full card or a power cut must not leave a cut-off wad
+    DOOM_WAD="$BIOS_PATH/PRBOOM/$DOOM_VERSION/prboom.wad"
+    if [ ! -s "$DOOM_WAD" ] && [ -f "$BIOS_PATH/PRBOOM/prboom.wad" ]; then
+        cp "$BIOS_PATH/PRBOOM/prboom.wad" "$DOOM_WAD.tmp" && mv -f "$DOOM_WAD.tmp" "$DOOM_WAD" || rm -f "$DOOM_WAD.tmp"
     fi
 
     touch "$BIOS_PATH/PRBOOM/$DOOM_VERSION/prboom.cfg"
