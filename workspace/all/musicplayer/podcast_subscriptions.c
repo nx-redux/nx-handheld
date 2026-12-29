@@ -73,40 +73,44 @@ static bool validate_cached_image(const char* path) {
 	return true; // Unknown format
 }
 
-// Download artwork image to feed's data directory
-static void download_feed_artwork(PodcastFeed* feed) {
-	if (!feed || !feed->artwork_url[0] || !feed->feed_id[0])
-		return;
+#define PODCAST_PICTURE_MAX_SIZE (1024 * 1024)
 
+// Fetches a whole picture into out. False when there is none.
+static bool fetch_picture(PodcastFetchedFeed* out, const char* url) {
+	uint8_t* buf = url[0] ? malloc(PODCAST_PICTURE_MAX_SIZE) : NULL;
+	if (!buf)
+		return false;
+	int size = wget_fetch(url, buf, PODCAST_PICTURE_MAX_SIZE);
+	if (size <= 0 || !UI_imageDataComplete(buf, size)) {
+		free(buf);
+		return false;
+	}
+	out->picture = buf;
+	out->picture_size = size;
+	return true;
+}
+
+// Saves the fetched picture in the feed's data directory, unless a good one is there
+static void save_picture(const PodcastFetchedFeed* fetched, const char* feed_id) {
 	char feed_dir[512];
-	Podcast_getFeedDataPath(feed->feed_id, feed_dir, sizeof(feed_dir));
+	Podcast_getFeedDataPath(feed_id, feed_dir, sizeof(feed_dir));
 
 	char art_path[768];
 	snprintf(art_path, sizeof(art_path), "%s/artwork.jpg", feed_dir);
-
-	// Skip if already cached and valid
-	if (validate_cached_image(art_path))
+	if (validate_cached_image(art_path) || !fetched->picture)
 		return;
 
-	// Fetch and save (only if image is complete)
-	uint8_t* buf = (uint8_t*)malloc(1024 * 1024);
-	if (!buf)
-		return;
-
-	int size = wget_fetch(feed->artwork_url, buf, 1024 * 1024);
-	if (size > 0 && UI_imageDataComplete(buf, size)) {
-		char tmp_path[sizeof(art_path) + 8];
-		snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", art_path);
-		FILE* f = fopen(tmp_path, "wb");
-		if (f) {
-			bool wrote = (fwrite(buf, 1, size, f) == (size_t)size && fflush(f) == 0);
-			if (fclose(f) != 0)
-				wrote = false;
-			if (!wrote || rename(tmp_path, art_path) != 0)
-				unlink(tmp_path);
-		}
+	size_t size = (size_t)fetched->picture_size;
+	char tmp_path[sizeof(art_path) + 8];
+	snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", art_path);
+	FILE* f = fopen(tmp_path, "wb");
+	if (f) {
+		bool wrote = (fwrite(fetched->picture, 1, size, f) == size && fflush(f) == 0);
+		if (fclose(f) != 0)
+			wrote = false;
+		if (!wrote || rename(tmp_path, art_path) != 0)
+			unlink(tmp_path);
 	}
-	free(buf);
 }
 
 // ============================================================================
@@ -133,6 +137,8 @@ PodcastFeed* Podcast_getSubscription(int index) {
 // is refused whole, never cut (a cut feed parses up to the cut and the older
 // episodes would vanish from the saved list).
 #define PODCAST_FEED_MAX_SIZE (16 * 1024 * 1024)
+// Most episodes read from a feed
+#define PODCAST_FEED_MAX_EPISODES 2000
 
 // Fetches a whole feed into a new buffer (caller frees). Returns its length,
 // or -1 on a network error, -2 when over PODCAST_FEED_MAX_SIZE, -3 when the
@@ -152,138 +158,89 @@ static int fetch_feed(const char* feed_url, uint8_t** out) {
 	return bytes;
 }
 
-int Podcast_subscribe(const char* feed_url) {
-	if (!feed_url)
-		return -1;
-
-	// Check if already subscribed
-	if (Podcast_isSubscribed(feed_url)) {
-		return 0; // Already subscribed, not an error
-	}
-
-	if (subscription_count >= PODCAST_MAX_SUBSCRIPTIONS) {
-		snprintf(error_message, sizeof(error_message), "Limit of %d podcasts reached", PODCAST_MAX_SUBSCRIPTIONS);
-		return -1;
-	}
-
-	// Fetch the feed
-	uint8_t* buffer = NULL;
-	int bytes = fetch_feed(feed_url, &buffer);
-	if (bytes <= 0) {
-		LOG_error("[Podcast] Failed to fetch feed: %s\n", feed_url);
-		free(buffer);
-		snprintf(error_message, sizeof(error_message),
-				 bytes == -2 ? "Feed too large" : bytes == -3 ? "Feed download incomplete"
-															  : "Failed to fetch feed");
-		return -1;
-	}
-
-	// Allocate temporary episodes array (parse all episodes from feed)
-	// Using 2000 as a reasonable max - most podcasts have far fewer
-	int max_episodes = 2000;
-	PodcastEpisode* temp_episodes = (PodcastEpisode*)malloc(max_episodes * sizeof(PodcastEpisode));
-	if (!temp_episodes) {
-		free(buffer);
-		snprintf(error_message, sizeof(error_message), "Out of memory");
-		return -1;
-	}
-
-	// Parse RSS into feed and episodes array
-	PodcastFeed temp_feed;
-	memset(&temp_feed, 0, sizeof(PodcastFeed));
-	strncpy(temp_feed.feed_url, feed_url, PODCAST_MAX_URL - 1);
-
-	int episode_count = 0;
-	int result = podcast_rss_parse_with_episodes((const char*)buffer, bytes, &temp_feed,
-												 temp_episodes, max_episodes, &episode_count);
-	free(buffer);
-
-	if (result != 0) {
-		LOG_error("[Podcast] Failed to parse feed: %s\n", feed_url);
-		free(temp_episodes);
-		snprintf(error_message, sizeof(error_message), "Invalid RSS feed");
-		return -1;
-	}
-
-	set_feed_id(&temp_feed);
-	temp_feed.last_updated = (uint32_t)time(NULL);
-	temp_feed.episode_count = episode_count;
-
-	// Add to subscriptions
-	pthread_mutex_lock(&subscriptions_mutex);
-	int feed_index = subscription_count;
-	memcpy(&subscriptions[feed_index], &temp_feed, sizeof(PodcastFeed));
-	subscription_count++;
-	pthread_mutex_unlock(&subscriptions_mutex);
-
-	// Save episodes to disk
-	if (episode_count > 0) {
-		Podcast_saveEpisodes(feed_index, temp_episodes, episode_count);
-	}
-	free(temp_episodes);
-
-	Podcast_saveSubscriptions();
-
-	// Fetch artwork image now so thumbnails are available immediately
-	download_feed_artwork(&subscriptions[feed_index]);
-
-	return 0;
+static bool fetch_stopped(const int* stop) {
+	return __atomic_load_n(stop, __ATOMIC_ACQUIRE) != 0;
 }
 
-int Podcast_subscribeFromItunes(const char* itunes_id) {
-	if (!itunes_id) {
-		LOG_error("[Podcast] subscribeFromItunes: null itunes_id\n");
-		return -1;
+const char* Podcast_fetchFeed(PodcastFetchedFeed* out, const char* feed_url, const char* itunes_id, const int* stop) {
+	memset(out, 0, sizeof(*out));
+	PodcastFeed* feed = &out->feed;
+	snprintf(feed->feed_url, sizeof(feed->feed_url), "%s", feed_url);
+
+	char itunes_artwork[PODCAST_MAX_URL] = "";
+	if (!feed_url[0] && podcast_search_lookup_full(itunes_id, feed->feed_url, sizeof(feed->feed_url),
+												   itunes_artwork, sizeof(itunes_artwork)) != 0) {
+		LOG_error("[Podcast] lookup failed for itunes_id=%s\n", itunes_id);
+		return "Failed to lookup podcast";
+	}
+	if (fetch_stopped(stop))
+		return "Cancelled";
+
+	uint8_t* buffer = NULL;
+	int bytes = fetch_feed(feed->feed_url, &buffer);
+	if (bytes <= 0) {
+		LOG_error("[Podcast] Failed to fetch feed: %s\n", feed->feed_url);
+		return bytes == -2 ? "Feed too large" : bytes == -3 ? "Feed download incomplete"
+															: "Failed to fetch feed";
 	}
 
-
-	// Check if already subscribed by iTunes ID
-	if (Podcast_isSubscribedByItunesId(itunes_id)) {
-		return 0; // Already subscribed
+	out->episodes = malloc(PODCAST_FEED_MAX_EPISODES * sizeof(PodcastEpisode));
+	if (!out->episodes) {
+		free(buffer);
+		return "Out of memory";
+	}
+	int result = podcast_rss_parse_with_episodes((const char*)buffer, bytes, feed, out->episodes,
+												 PODCAST_FEED_MAX_EPISODES, &feed->episode_count);
+	free(buffer);
+	if (result != 0) {
+		LOG_error("[Podcast] Failed to parse feed: %s\n", feed->feed_url);
+		return "Invalid RSS feed";
 	}
 
-	char feed_url[PODCAST_MAX_URL];
-	char artwork_url[PODCAST_MAX_URL] = {0};
+	set_feed_id(feed); // from the address: before the iTunes ID goes in
+	feed->last_updated = (uint32_t)time(NULL);
 
-	// Get both feed URL and artwork URL from iTunes lookup
-	if (podcast_search_lookup_full(itunes_id, feed_url, sizeof(feed_url),
-								   artwork_url, sizeof(artwork_url)) != 0) {
-		LOG_error("[Podcast] subscribeFromItunes: lookup failed for itunes_id=%s\n", itunes_id);
-		snprintf(error_message, sizeof(error_message), "Failed to lookup podcast");
-		return -1;
+	// The iTunes picture only when the feed's own can't be had
+	if (!fetch_stopped(stop) && !fetch_picture(out, feed->artwork_url) && !fetch_stopped(stop))
+		fetch_picture(out, itunes_artwork);
+
+	if (!feed_url[0])
+		snprintf(feed->itunes_id, sizeof(feed->itunes_id), "%s", itunes_id);
+	// Always prefer iTunes artwork (guaranteed 400x400) over RSS
+	if (itunes_artwork[0])
+		snprintf(feed->artwork_url, sizeof(feed->artwork_url), "%s", itunes_artwork);
+	return NULL;
+}
+
+void Podcast_addFetchedFeed(const PodcastFetchedFeed* fetched) {
+	const PodcastFeed* feed = &fetched->feed;
+	pthread_mutex_lock(&subscriptions_mutex);
+	int index = Podcast_findFeedIndex(feed->feed_url);
+	bool listed = index >= 0;
+	if (listed) { // subscribed by its address before: only the iTunes details are new
+		PodcastFeed* sub = &subscriptions[index];
+		snprintf(sub->itunes_id, sizeof(sub->itunes_id), "%s", feed->itunes_id);
+		if (feed->artwork_url[0])
+			snprintf(sub->artwork_url, sizeof(sub->artwork_url), "%s", feed->artwork_url);
+	} else if (subscription_count < PODCAST_MAX_SUBSCRIPTIONS) {
+		index = subscription_count++;
+		subscriptions[index] = *feed;
 	}
+	pthread_mutex_unlock(&subscriptions_mutex);
+	if (index < 0)
+		return;
 
+	if (!listed && feed->episode_count > 0)
+		Podcast_saveEpisodes(index, fetched->episodes, feed->episode_count);
+	Podcast_saveSubscriptions();
+	save_picture(fetched, subscriptions[index].feed_id);
+}
 
-	int result = Podcast_subscribe(feed_url);
-
-	if (result == 0) {
-		// Locate the subscription BY feed_url and stamp it. Podcast_subscribe
-		// returns 0 both when it appends and when the feed is already subscribed
-		// (e.g. added earlier by URL, so the itunes_id guard above missed), so
-		// subscriptions[count-1] may be an unrelated feed.
-		PodcastFeed* feed = NULL;
-		pthread_mutex_lock(&subscriptions_mutex);
-		for (int i = 0; i < subscription_count; i++) {
-			if (strcmp(subscriptions[i].feed_url, feed_url) == 0) {
-				strncpy(subscriptions[i].itunes_id, itunes_id, sizeof(subscriptions[i].itunes_id) - 1);
-				subscriptions[i].itunes_id[sizeof(subscriptions[i].itunes_id) - 1] = '\0';
-				// Always prefer iTunes artwork (guaranteed 400x400) over RSS
-				if (artwork_url[0]) {
-					strncpy(subscriptions[i].artwork_url, artwork_url, sizeof(subscriptions[i].artwork_url) - 1);
-					subscriptions[i].artwork_url[sizeof(subscriptions[i].artwork_url) - 1] = '\0';
-				}
-				feed = &subscriptions[i];
-				break;
-			}
-		}
-		pthread_mutex_unlock(&subscriptions_mutex);
-		if (feed) {
-			Podcast_saveSubscriptions(); // Save again with iTunes ID and artwork
-			// Fetch artwork if RSS didn't have one but iTunes does
-			download_feed_artwork(feed);
-		}
-	}
-	return result;
+void Podcast_freeFetchedFeed(PodcastFetchedFeed* fetched) {
+	free(fetched->episodes);
+	free(fetched->picture);
+	fetched->episodes = NULL;
+	fetched->picture = NULL;
 }
 
 // Delete the files of the feed's episodes only, then its folder once empty:
@@ -454,8 +411,7 @@ int Podcast_refreshFeed(int index) {
 	}
 
 	// Allocate temporary episodes array
-	int max_episodes = 2000;
-	PodcastEpisode* new_episodes = (PodcastEpisode*)malloc(max_episodes * sizeof(PodcastEpisode));
+	PodcastEpisode* new_episodes = (PodcastEpisode*)malloc(PODCAST_FEED_MAX_EPISODES * sizeof(PodcastEpisode));
 	if (!new_episodes) {
 		free(buffer);
 		return -1;
@@ -471,7 +427,7 @@ int Podcast_refreshFeed(int index) {
 
 	int new_episode_count = 0;
 	if (podcast_rss_parse_with_episodes((const char*)buffer, bytes, &temp_feed,
-										new_episodes, max_episodes, &new_episode_count) == 0) {
+										new_episodes, PODCAST_FEED_MAX_EPISODES, &new_episode_count) == 0) {
 		// Load existing episodes to preserve progress/downloaded status
 		char episodes_path[512];
 		get_episodes_file_path(temp_feed.feed_id, episodes_path, sizeof(episodes_path));

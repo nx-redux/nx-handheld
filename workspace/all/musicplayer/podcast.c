@@ -13,7 +13,6 @@
 
 // Module state
 static bool podcast_initialized = false;
-char error_message[256] = "";
 
 // Current playback state
 PodcastFeed* current_feed = NULL;
@@ -150,8 +149,4 @@ void Podcast_cleanupCatalog(void) {
 	Podcast_reloadProgress();
 	Podcast_clearThumbnailCache();
 	podcast_initialized = false;
-}
-
-const char* Podcast_getError(void) {
-	return error_message;
 }

@@ -17,6 +17,8 @@ cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -I.. -I../../common -o /tmp/nx_test_re
 /tmp/nx_test_resume
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -I.. -I../../common -I../../include -o /tmp/nx_test_radio_catalog ../radio_catalog_parse.c ../../include/parson/parson.c test_radio_catalog.c
 /tmp/nx_test_radio_catalog
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -I../../include -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -DCACHE_DIR='"/tmp/nx_test_radio_cache"' -o /tmp/nx_test_radio_cache_bin ../radio_catalog.c ../radio_catalog_parse.c ../../common/net_cache.c ../../include/parson/parson.c test_radio_cache.c
+/tmp/nx_test_radio_cache_bin
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -I.. -I../../common -I../../../tg5040/platform -DMUSIC_SETTINGS_TEST_DIR='"/tmp/nx_music_settings_roundtrip"' -o /tmp/nx_test_music_settings ../settings.c test_music_settings.c -lm
 /tmp/nx_test_music_settings
 cc -std=gnu99 -Wall -Werror -D_GNU_SOURCE -I.. -o /tmp/nx_test_embedded_lyrics ../embedded_lyrics.c ../tag_meta.c test_embedded_lyrics.c

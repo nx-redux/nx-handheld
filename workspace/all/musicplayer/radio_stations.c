@@ -146,12 +146,12 @@ const CuratedStation* Radio_getCuratedStations(const char* country_code, int* co
 	return RadioCatalog_getStations(country_code, count);
 }
 
-int Radio_catalogLoadCountries(bool force) {
-	return RadioCatalog_loadCountries(force, NULL, NULL);
+int Radio_catalogLoadCountries(bool force, NetCacheWait wait, void* ctx) {
+	return RadioCatalog_loadCountries(force, wait, ctx);
 }
 
-int Radio_catalogLoadCountryStations(const char* code, bool force) {
-	return RadioCatalog_loadCountryStations(code, force, NULL, NULL);
+int Radio_catalogLoadCountryStations(const char* code, bool force, NetCacheWait wait, void* ctx) {
+	return RadioCatalog_loadCountryStations(code, force, wait, ctx);
 }
 
 bool Radio_stationExists(const char* url) {

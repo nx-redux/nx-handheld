@@ -12,6 +12,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -o /tmp/nx
 /tmp/nx_test_m3u
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -o /tmp/nx_test_net_cache ../../common/net_cache.c test_net_cache.c
 /tmp/nx_test_net_cache
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -I../../include -I../../../tg5040/platform -DPLATFORM=\"tg5040\" -DCACHE_DIR='"/tmp/nx_test_iptv_curated"' -o /tmp/nx_test_iptv_curated_bin ../iptv_curated.c ../iptv_curated_sort.c ../../common/net_cache.c ../../include/parson/parson.c test_iptv_curated.c
+/tmp/nx_test_iptv_curated_bin
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -DPOSITIONS_DIR='"/tmp/pos-test"' -DPOSITIONS_FILE='"/tmp/pos-test/positions.cfg"' -o /tmp/nx_test_positions ../positions.c ../../common/pos_store.c test_positions.c
 /tmp/nx_test_positions
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -I../../common -DTZ_LOCALTIME_LINK='"/tmp/nx_tz_test/tmp_localtime"' -DTZ_ETC_LOCALTIME_LINK='"/tmp/nx_tz_test/etc_localtime"' -DTZ_ZONE_TAB_PATH='"/tmp/nx_tz_test/zone.tab"' -o /tmp/nx_test_tz_country ../../common/tz_country.c test_tz_country.c

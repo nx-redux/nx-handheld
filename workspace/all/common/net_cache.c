@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
 #include "net_cache.h"
-#include "wget_fetch.h"
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -18,8 +17,7 @@ int NetCache_ensureDir(const char* dir) {
 	return (errno == EEXIST) ? 0 : -1;
 }
 
-int NetCache_ensure(const char* url, const char* cache_path, bool force,
-					volatile bool* should_stop, volatile int* progress_pct) {
+int NetCache_ensure(const char* url, const char* cache_path, bool force, NetCacheWait wait, void* ctx) {
 	if (!force && file_nonempty(cache_path))
 		return 0;
 
@@ -27,8 +25,16 @@ int NetCache_ensure(const char* url, const char* cache_path, bool force,
 	snprintf(tmp, sizeof(tmp), "%s.tmp", cache_path);
 	unlink(tmp);
 
-	int n = wget_download_file(url, tmp, progress_pct, should_stop, NULL, NULL);
-	if (n < 0 || !file_nonempty(tmp)) {
+	WgetDownloadJob job;
+	if (!wget_job_start(&job, url, tmp, -1))
+		return -1;
+	wait(&job, ctx);
+	wget_job_join(&job);
+	if (job.cancel) { // also when the download ended just before the cancel
+		unlink(tmp);
+		return NET_CACHE_CANCELLED;
+	}
+	if (job.result < 0 || !file_nonempty(tmp)) {
 		unlink(tmp);
 		return -1;
 	}

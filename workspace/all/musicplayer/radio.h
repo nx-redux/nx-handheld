@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "../common/net_cache.h"
 #include "../common/tz_country.h"
 
 #define RADIO_MAX_STATIONS 32
@@ -111,8 +112,8 @@ const CuratedCountry* Radio_getCuratedCountries(void);
 const CuratedStation* Radio_getCuratedStations(const char* country_code, int* count);
 
 // Online catalog (radio-browser.info) fetch triggers — see radio_catalog.c.
-int Radio_catalogLoadCountries(bool force);
-int Radio_catalogLoadCountryStations(const char* code, bool force);
+int Radio_catalogLoadCountries(bool force, NetCacheWait wait, void* ctx);
+int Radio_catalogLoadCountryStations(const char* code, bool force, NetCacheWait wait, void* ctx);
 bool Radio_stationExists(const char* url);
 bool Radio_removeStationByUrl(const char* url);
 

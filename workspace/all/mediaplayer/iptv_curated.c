@@ -7,12 +7,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "vp_defines.h" // defines.h -> SHARED_USERDATA_PATH; APP_DATA_DIR
 #include "parson/parson.h"
 
 #define IPTV_ORG_BASE "https://iptv-org.github.io"
+// Overridable for tests/test_iptv_curated.c
+#ifndef CACHE_DIR
 #define CACHE_DIR APP_DATA_DIR "/tv/cache"
+#endif
 #define COUNTRIES_URL IPTV_ORG_BASE "/api/countries.json"
 #define COUNTRIES_CACHE CACHE_DIR "/countries.json"
 
@@ -46,17 +50,25 @@ void IPTV_curated_cleanup(void) {
 	loaded_country_code[0] = '\0';
 }
 
-int IPTV_curated_loadCountries(bool force, volatile bool* should_stop, volatile int* progress) {
-	if (NetCache_ensure(COUNTRIES_URL, COUNTRIES_CACHE, force, should_stop, progress) != 0)
-		return -1;
+// A download cut short is cached all the same when the server named no size.
+// Dropped, the next open fetches it again.
+static int drop_cache(const char* path) {
+	unlink(path);
+	return -1;
+}
+
+int IPTV_curated_loadCountries(bool force, NetCacheWait wait, void* ctx) {
+	int rc = NetCache_ensure(COUNTRIES_URL, COUNTRIES_CACHE, force, wait, ctx);
+	if (rc != 0)
+		return rc;
 
 	JSON_Value* root = json_parse_file(COUNTRIES_CACHE);
 	if (!root)
-		return -1;
+		return drop_cache(COUNTRIES_CACHE);
 	JSON_Array* arr = json_value_get_array(root);
 	if (!arr) {
 		json_value_free(root);
-		return -1;
+		return drop_cache(COUNTRIES_CACHE);
 	}
 
 	curated_country_count = 0;
@@ -92,7 +104,7 @@ const CuratedTVCountry* IPTV_curated_get_countries(void) {
 }
 
 int IPTV_curated_loadCountryChannels(const char* country_code, bool force,
-									 volatile bool* should_stop, volatile int* progress) {
+									 NetCacheWait wait, void* ctx) {
 	if (!country_code || !country_code[0])
 		return -1;
 
@@ -104,8 +116,9 @@ int IPTV_curated_loadCountryChannels(const char* country_code, bool force,
 	snprintf(url, sizeof(url), IPTV_ORG_BASE "/iptv/countries/%s.m3u", lc);
 	snprintf(cache, sizeof(cache), "%s/%s.m3u", CACHE_DIR, lc);
 
-	if (NetCache_ensure(url, cache, force, should_stop, progress) != 0)
-		return -1;
+	int rc = NetCache_ensure(url, cache, force, wait, ctx);
+	if (rc != 0)
+		return rc;
 
 	// Parse into a local buffer and swap only on success: a failed parse
 	// (cache file vanished, allocation failure on a big playlist) must leave

@@ -164,9 +164,6 @@ void Podcast_cleanupCatalog(void);
 // UI-owned catalog/download queue.
 void Podcast_cleanupPlayback(void);
 
-// Get last error message
-const char* Podcast_getError(void);
-
 // Update function (call in main loop)
 void Podcast_update(void);
 
@@ -179,11 +176,24 @@ int Podcast_getSubscriptionCount(void);
 PodcastFeed* Podcast_getSubscriptions(int* count);
 PodcastFeed* Podcast_getSubscription(int index);
 
-// Add subscription by RSS URL
-int Podcast_subscribe(const char* feed_url);
+// A feed on its way into the subscription list
+typedef struct {
+	PodcastFeed feed;
+	PodcastEpisode* episodes; // feed.episode_count of them
+	uint8_t* picture;		  // NULL: none could be fetched
+	int picture_size;
+} PodcastFetchedFeed;
 
-// Subscribe from search/chart result (uses iTunes ID to lookup RSS)
-int Podcast_subscribeFromItunes(const char* itunes_id);
+// Fetch and parse a feed by RSS URL, or by iTunes ID (looked up) when feed_url
+// is empty. Blocks on the network and writes to nothing but *out, so it runs on
+// a worker. A nonzero *stop (read atomically) skips the fetches not begun yet.
+// Returns what went wrong for the user to read, or NULL; free *out either way.
+const char* Podcast_fetchFeed(PodcastFetchedFeed* out, const char* feed_url, const char* itunes_id, const int* stop);
+
+// Add the fetched feed to the subscriptions and save it. Main thread only: the
+// pages read the list without its mutex. The caller has checked the limit.
+void Podcast_addFetchedFeed(const PodcastFetchedFeed* fetched);
+void Podcast_freeFetchedFeed(PodcastFetchedFeed* fetched);
 
 // Unsubscribe by index
 int Podcast_unsubscribe(int index);

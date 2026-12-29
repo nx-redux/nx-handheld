@@ -8,9 +8,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define RB_BASE "https://all.api.radio-browser.info"
+// Overridable for tests/test_radio_cache.c
+#ifndef CACHE_DIR
 #define CACHE_DIR SHARED_USERDATA_PATH "/music-player/radio/cache"
+#endif
 #define COUNTRIES_URL RB_BASE "/json/countries"
 #define COUNTRIES_CACHE CACHE_DIR "/countries.json"
 
@@ -43,9 +47,17 @@ void RadioCatalog_cleanup(void) {
 	loaded_country_code[0] = '\0';
 }
 
-int RadioCatalog_loadCountries(bool force, volatile bool* should_stop, volatile int* progress) {
-	if (NetCache_ensure(COUNTRIES_URL, COUNTRIES_CACHE, force, should_stop, progress) != 0)
-		return -1;
+// A download cut short is cached all the same when the server named no size.
+// Dropped, the next open fetches it again.
+static int drop_cache(const char* path) {
+	unlink(path);
+	return -1;
+}
+
+int RadioCatalog_loadCountries(bool force, NetCacheWait wait, void* ctx) {
+	int rc = NetCache_ensure(COUNTRIES_URL, COUNTRIES_CACHE, force, wait, ctx);
+	if (rc != 0)
+		return rc;
 	char* json = allocFileCapped(COUNTRIES_CACHE, CATALOG_MAX_FILE_BYTES, NULL);
 	if (!json)
 		return -1;
@@ -55,7 +67,7 @@ int RadioCatalog_loadCountries(bool force, volatile bool* should_stop, volatile 
 	int n = RadioCatalog_parseCountries(json, catalog_countries, MAX_CATALOG_COUNTRIES, home);
 	free(json);
 	if (n < 0)
-		return -1;
+		return drop_cache(COUNTRIES_CACHE);
 	catalog_country_count = n;
 	return n;
 }
@@ -68,7 +80,7 @@ const CuratedCountry* RadioCatalog_getCountries(void) {
 }
 
 int RadioCatalog_loadCountryStations(const char* code, bool force,
-									 volatile bool* should_stop, volatile int* progress) {
+									 NetCacheWait wait, void* ctx) {
 	if (!code || !code[0])
 		return -1;
 	char safe[8];
@@ -84,15 +96,16 @@ int RadioCatalog_loadCountryStations(const char* code, bool force,
 			 safe);
 	snprintf(cache, sizeof(cache), "%s/%s.json", CACHE_DIR, safe);
 
-	if (NetCache_ensure(url, cache, force, should_stop, progress) != 0)
-		return -1;
+	int rc = NetCache_ensure(url, cache, force, wait, ctx);
+	if (rc != 0)
+		return rc;
 	char* json = allocFileCapped(cache, CATALOG_MAX_FILE_BYTES, NULL);
 	if (!json)
 		return -1;
 	int n = RadioCatalog_parseStations(json, catalog_stations, MAX_CATALOG_STATIONS, safe);
 	free(json);
 	if (n < 0)
-		return -1;
+		return drop_cache(cache);
 	catalog_station_count = n;
 	snprintf(loaded_country_code, sizeof(loaded_country_code), "%s", safe);
 	return n;
