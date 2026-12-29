@@ -4,6 +4,7 @@
 //   FN_MODE_REAPPLIES_VOLUME  1: entering FN mode sets the volume even when the FN volume is "Unchanged"
 // The functions declared here without a body are the platform's own, defined after the include.
 
+#include "amixer_name.h"
 #include "file_util.h"
 #include "msettings_shm.h"
 
@@ -700,7 +701,8 @@ static void setA2dpVolume(const char* ctl_name, int val) {
 		return;
 	posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
 	posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
-	char* argv[] = {"amixer", "sset", (char*)ctl_name, "-M", pct, NULL};
+	char id[136];
+	char* argv[] = {"amixer", "sset", (char*)AmixerName_id(ctl_name, id, sizeof(id)), "-M", pct, NULL};
 	pid_t pid;
 	int rc = posix_spawnp(&pid, "amixer", &actions, NULL, argv, environ);
 	posix_spawn_file_actions_destroy(&actions);

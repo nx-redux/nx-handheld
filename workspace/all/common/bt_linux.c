@@ -429,6 +429,8 @@ void PLAT_bluetoothEnable(bool shouldBeOn) {
 		bt_run_init_script("start");
 	} else {
 		btlog("Turning BT off...\n");
+		// Saved first: the wake job starts BT again while the file still says on.
+		CFG_setBluetooth(false);
 		// Stop discovery if active
 		if (bt_discovering) {
 			bt_system_argv((char*[]){"bluetoothctl", "scan", "off", NULL});
@@ -442,7 +444,6 @@ void PLAT_bluetoothEnable(bool shouldBeOn) {
 		bt_system_argv((char*[]){"bluetoothctl", "power", "off", NULL});
 		if (strcmp(PLATFORM, "tg5040") == 0)
 			bt_run_init_script("stop");
-		CFG_setBluetooth(false);
 	}
 	bt_enabled_cache_valid = false;
 }

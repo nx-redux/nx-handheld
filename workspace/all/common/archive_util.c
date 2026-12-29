@@ -83,7 +83,7 @@ bool Archive_list7zEntries(const char* bin_7z, const char* archive_path, Archive
 	bool parsed = Archive_parse7zSlt(fp, fn, ctx);
 	fclose(fp);
 	int rc = wait_pid_exit(pid);
-	return parsed && (rc == 0 || rc == -1 /* early stop SIGPIPE */);
+	return parsed && rc == 0;
 }
 
 typedef struct {

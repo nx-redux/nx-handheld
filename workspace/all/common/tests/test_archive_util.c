@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "../archive_util.h"
 
@@ -63,6 +65,25 @@ int main(void) {
 	setenv("SDCARD_PATH", "/custom/sd", 1);
 	Archive_7zPath(path, sizeof(path));
 	assert(strcmp(path, "/custom/sd/.system/shared/bin/7zzs.aarch64") == 0);
+
+	// A lister that fails or is killed after some entries leaves a cut list, not a result
+	char dir[] = "/tmp/nx_archive_XXXXXX";
+	assert(mkdtemp(dir));
+	char tool[64], list[64];
+	snprintf(tool, sizeof(tool), "%s/7zzs", dir);
+	snprintf(list, sizeof(list), "%s/list", dir);
+	const char* ends[] = {"exit 0", "exit 2", "kill -9 $$"};
+	for (int i = 0; i < 3; i++) {
+		f = fopen(tool, "w");
+		assert(f);
+		fprintf(f, "#!/bin/sh\nprintf 'Path = a.cht\\nSize = 1\\n\\nPath = b.cht\\nSize = 1\\n\\n'\n%s\n", ends[i]);
+		fclose(f);
+		assert(chmod(tool, 0755) == 0);
+		assert(Archive_writePathList(tool, "x.zip", list) == (i == 0));
+	}
+	unlink(tool);
+	unlink(list);
+	rmdir(dir);
 
 	printf("test_archive_util: OK\n");
 	return 0;

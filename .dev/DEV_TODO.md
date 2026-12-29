@@ -421,3 +421,46 @@ Pro S; "Smart Pro" lines need that device):
   lit, and with one zone's brightness at 0: "on" brings back each zone's own brightness, colour
   and effect, "off" leaves no zone lit, also inside a port. OSD Motor tile switched on with the
   motor off since boot: one buzz of the usual strength (Brick Pro: 1.7 V).
+
+The shell layer review (scripts, paks, Xtras, OSD, commands built in C). A full update was installed on
+a Brick and the Brick's part was run there (2026-12-29); what is left needs a hand, a hotspot or
+another device. None of it has run on a Smart Pro S, a Smart Pro or a Brick Pro:
+
+- [ ] Wi-Fi: join a hotspot named `Café`, one with a `"`, a `\` or a `'` in its name, and one with a
+  password that holds `"` or `\`; join a name of nine or more non-ASCII bytes from the netplay
+  picker; join a plain network again. On the Smart Pro S too (its `wpa_supplicant` is 2.10; the
+  `P"..."` name form was run on the Brick's 2.6 only).
+- [ ] OSD panel: with the launcher in front, five quick D-pad presses by hand move five tiles, also
+  straight after opening the panel on a Smart Pro S (its daemon refreshes at every open). Smart
+  Pro S: every tile shows its value after a boot.
+- [ ] Smart Pro S and Brick Pro: Bluetooth tile off and on within a second, and on then off before
+  the radio is up: it ends in the state of the last tap, and the tile shows that state meanwhile
+  (the Smart Pro S ignores a tap while switching). Any tg5040 device: Power pressed during a
+  Bluetooth start: how long until the screen sleeps (the stop now waits for the start, about 9 s
+  at worst).
+- [ ] Sleep and wake with no known Wi-Fi in range: Bluetooth is back within a few seconds, not 9 s
+  later. Brick Pro: a wake with both radios on (they now start side by side, and each can stall
+  the stick bus). Bluetooth switched off in Settings right after a wake stays off.
+- [ ] Smart Pro S: Wi-Fi tile on and off within half a second ends off; Bluetooth tile "on" with
+  `bluetoothd` stopped starts it; fan from a fixed 100% to automatic while cool goes to 0; GPU
+  governor is `simple_ondemand` after quitting a game that was auto-resumed at boot; L2+R2 takes a
+  screenshot after a stick calibration; `kill` of `osdmusic.elf` and then the Music tile leaves the
+  OSD running; `stat -f /mnt/SDCARD` reports the card's real cluster size (the Xtras space check
+  relies on it).
+- [ ] Smart Pro and Smart Pro S: in a port or a DS game the LED tile switches the effect off and
+  brings each zone's own look back.
+- [ ] Media Player: Online TV and radio lists and a podcast subscribe on Wi-Fi that does not answer:
+  a progress page that B leaves at once; the power button works on it. Smart Pro S: a video with an
+  apostrophe in its name shows its subtitles.
+- [ ] Xtras: a Gen1Recomp install (the page's space figure against the real peak; the rename into
+  place is quick); an update of an installed Cheat Database (the wait before the download) and its
+  uninstall from Xtras (the script took 17 s for 26,000 files in `/tmp`; on the card, with
+  progress). A port started from a subfolder of Ports; a small port started on a card with no free
+  cluster keeps its script.
+- [ ] N64 with texture packs: the "Preparing memory" message is gone before the netplay wizard
+  draws. Smart Pro S: the message, and `cat /proc/swaps` during the game.
+- [ ] The Power tile during a real update or a Device Sync shows "Busy, try again later" (shown on
+  the Brick with a hand-made flag). A recording that ends on a full card shows "Recording stopped".
+- [ ] One system update with Gen1Recomp installed: its launcher is refreshed. One on a Smart Pro S:
+  Wi-Fi and Bluetooth start, `.extras_tmp` is gone, Emulator Options opens with a fresh list.
+- [ ] A Bluetooth speaker with a comma in its name: the volume keys work.

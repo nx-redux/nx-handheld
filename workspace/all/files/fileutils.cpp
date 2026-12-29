@@ -7,11 +7,11 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
-#include <iterator>
 #include <memory>
 #include <sstream>
 
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -446,44 +446,29 @@ const unsigned long int File_utils::getFileSize(const std::string &p_file)
 
 void File_utils::diskInfo(void)
 {
-    std::string l_line("");
     SDL_utils::pleaseWait();
-    const auto &c = config();
-    // Execute command df -h
+    // Ask for the folder, not the device: a card without a partition table has
+    // another device name.
+    struct ::statvfs l_fs;
+    if (::statvfs(config().path_default.c_str(), &l_fs) == -1)
     {
-        char l_buffer[256];
-        std::string df_command = "df -h " + c.file_system;
-        FILE *l_pipe = popen(df_command.c_str(), "r");
-        if (l_pipe == NULL)
-        {
-            ErrorDialog("Error getting disk info", std::strerror(errno));
-            return;
-        }
-        while (
-            l_line.empty() && fgets(l_buffer, sizeof(l_buffer), l_pipe) != NULL)
-            if (strstr(l_buffer, c.file_system.c_str()) != NULL) l_line = l_buffer;
-        pclose(l_pipe);
+        ErrorDialog("Error getting disk info", std::strerror(errno));
+        return;
     }
-    if (!l_line.empty())
-    {
-        // Separate line by spaces
-        std::istringstream l_iss(l_line);
-        std::vector<std::string> l_tokens;
-        std::copy(std::istream_iterator<std::string>(l_iss),
-            std::istream_iterator<std::string>(),
-            std::back_inserter<std::vector<std::string>>(l_tokens));
-        // Display dialog
-        CDialog l_dialog{"Disk information:"};
-        l_dialog.addLabel("Size: " + l_tokens[1]);
-        l_dialog.addLabel("Used: " + l_tokens[2] + " (" + l_tokens[4] + ")");
-        l_dialog.addLabel("Available: " + l_tokens[3]);
-        l_dialog.addOption("OK");
-        l_dialog.init();
-        l_dialog.execute();
-    }
-    else
-        ErrorDialog(
-            "Error getting disk info", std::string(c.file_system) + " not found");
+    const unsigned long long l_block = l_fs.f_frsize;
+    const unsigned long long l_used = (l_fs.f_blocks - l_fs.f_bfree) * l_block;
+    const unsigned long long l_available = l_fs.f_bavail * l_block;
+    const unsigned long long l_total = l_used + l_available;
+    const unsigned long long l_percent
+        = l_total ? (l_used * 100 + l_total / 2) / l_total : 0;
+    CDialog l_dialog{"Disk information:"};
+    l_dialog.addLabel("Size: " + formatSize(l_fs.f_blocks * l_block));
+    l_dialog.addLabel("Used: " + formatSize(l_used) + " ("
+        + std::to_string(l_percent) + "%)");
+    l_dialog.addLabel("Available: " + formatSize(l_available));
+    l_dialog.addOption("OK");
+    l_dialog.init();
+    l_dialog.execute();
 }
 
 void File_utils::diskUsed(const std::vector<std::string> &p_files)

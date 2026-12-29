@@ -13,10 +13,10 @@ cd "$(dirname "$0")/.."
 # Driven over adb on a connected device; run by hand.
 DEVICE="artfetch-cli deep-sleep-e2e music-service-e2e n64-core-device rumble-switch-e2e wifi-connect-e2e"
 # Need Linux: run in a container they start themselves (DOCKER), on Linux or in
-# docker off it (LINUX: pico8native's process-shared semaphores), or on Linux
-# only (HOST_LINUX: osdmusic-launch's /proc).
-DOCKER="osd-overlay-tg5050 power-tools sync-client-daemon sync-rsync-fat32 update-btmgr-cleanup"
-LINUX="pico8native"
+# docker off it (LINUX: pico8native's process-shared semaphores, screenshot's
+# evdev), or on Linux only (HOST_LINUX: osdmusic-launch's /proc).
+DOCKER="nds-cheats-mount osd-overlay-tg5050 power-tools sync-client-daemon sync-rsync-fat32 update-btmgr-cleanup"
+LINUX="pico8native screenshot"
 HOST_LINUX="osdmusic-launch"
 
 has() { # word, list

@@ -200,7 +200,7 @@ SDROOT="-Wno-deprecated-declarations -Isdroot -I.. -DPLATFORM=\"tg5040\""
 PLAT="-Wno-deprecated-declarations -I.. -I../../../tg5040/platform -DPLATFORM=\"tg5040\""
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g $SDROOT -o /tmp/nx_test_utils_names ../utils.c test_utils_names.c
 /tmp/nx_test_utils_names
-cc -std=gnu99 -Wall -Werror -fsanitize=address -g -o /tmp/nx_test_wifi_escape test_wifi_escape.c
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_wifi_escape ../utils.c test_wifi_escape.c
 /tmp/nx_test_wifi_escape
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_ra_auth_parse ../utils.c test_ra_auth_parse.c
 /tmp/nx_test_ra_auth_parse
@@ -248,10 +248,15 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_proc_util
 /tmp/nx_test_proc_util
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_wget_format test_wget_format.c
 /tmp/nx_test_wget_format
+# -Wno-format-truncation: GCC sizes the download command by its buffers; a cut one fails in the shell
+cc -std=gnu99 -Wall -Werror -Wno-unused-result -Wno-format-truncation -fsanitize=address -g $SDROOT -pthread -o /tmp/nx_test_wget_fetch ../utils.c test_wget_fetch.c
+/tmp/nx_test_wget_fetch
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_folder_tag test_folder_tag.c
 /tmp/nx_test_folder_tag
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_file_util test_file_util.c
 /tmp/nx_test_file_util
+cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_card_space test_card_space.c
+/tmp/nx_test_card_space
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_str_trim test_str_trim.c
 /tmp/nx_test_str_trim
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address -g -I.. -I../../nextui -o /tmp/nx_test_autoart_model ../../nextui/autoart_model.c test_autoart_model.c
@@ -272,6 +277,8 @@ cc -std=gnu99 -Wall -Werror -fsanitize=address -g $PLAT -o /tmp/nx_test_leds_amb
 /tmp/nx_test_leds_ambient
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_archive_util ../archive_util.c ../proc_spawn.c test_archive_util.c
 /tmp/nx_test_archive_util
+cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_amixer_name test_amixer_name.c
+/tmp/nx_test_amixer_name
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_png_write ../png_write.c test_png_write.c -lz
 /tmp/nx_test_png_write
 cc -std=gnu99 -Wall -Werror -fsanitize=address -g -I.. -o /tmp/nx_test_minarch_cfg ../minarch_cfg.c ../game_preset.c test_minarch_cfg.c -lz
