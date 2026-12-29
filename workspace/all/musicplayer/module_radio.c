@@ -17,6 +17,7 @@
 #include "../common/ui/ui_contextmenu.h"
 #include "../common/ui/ui_listview.h"
 #include "../common/ui/ui_loadingoverlay.h"
+#include "../common/ui/ui_progressmodal.h"
 #include "ui_radio.h"
 #include "ui_nowplaying.h"
 #include "ui_main.h"
@@ -153,15 +154,60 @@ static void confirm_delete_station(SDL_Surface* screen, int index) {
 // One-time note that stations come from the public radio-browser.info index.
 static bool catalog_disclaimer_shown = false;
 
-// Fetch (with a blocking overlay) the radio-browser country list and enter the
-// country-browse screen. force=true re-fetches past the cache.
+// The page over a list download; B cancels it.
+typedef struct {
+	SDL_Surface* screen;
+	const char* status;
+	WgetDownloadJob* job;
+} ListFetchPage;
+
+static bool list_fetch_poll(void* ctx, UIProgressFrame* f) {
+	const ListFetchPage* page = ctx;
+	if (page->job->done)
+		return true;
+	f->tool = "Music Player | Online Radio";
+	f->status = page->status;
+	if (page->job->progress > 0) // some answers name no size: no bar
+		f->progress = page->job->progress;
+	f->cancellable = true;
+	return false;
+}
+
+static void list_fetch_cancel(void* ctx) {
+	((ListFetchPage*)ctx)->job->cancel = true;
+}
+
+static void list_fetch_wait(WgetDownloadJob* job, void* ctx) {
+	ListFetchPage* page = ctx;
+	page->job = job;
+	GFX_clearLayers(LAYER_SCROLLTEXT);
+	UI_clearToast();
+	UI_runProgressLoop(page->screen, list_fetch_poll, list_fetch_cancel, page, NULL);
+}
+
+// Fetch (with a progress page) one country's stations. Returns the count, -1 on
+// failure or NET_CACHE_CANCELLED.
+static int browse_load_stations(SDL_Surface* screen, IndicatorType show_setting, const char* code, bool force) {
+	Wifi_ensureConnected(screen, show_setting);
+	UI_renderLoadingOverlay(screen, "Online Radio", "Loading stations...");
+	GFX_flip(screen);
+	ListFetchPage page = {.screen = screen, .status = "Loading stations..."};
+	return Radio_catalogLoadCountryStations(code, force, list_fetch_wait, &page);
+}
+
+// Fetch (with a progress page) the radio-browser country list and enter the
+// country-browse screen. force=true re-fetches past the cache. A cancel stays on
+// the page it came from.
 static void enter_country_browse(SDL_Surface* screen, IndicatorType show_setting,
 								 RadioInternalState* state, bool force) {
 	Wifi_ensureConnected(screen, show_setting);
 	UI_renderLoadingOverlay(screen, "Online Radio", "Loading station list...");
 	GFX_flip(screen);
 
-	int n = Radio_catalogLoadCountries(force);
+	ListFetchPage page = {.screen = screen, .status = "Loading station list..."};
+	int n = Radio_catalogLoadCountries(force, list_fetch_wait, &page);
+	if (n == NET_CACHE_CANCELLED)
+		return;
 	if (n < 0) {
 		snprintf(radio_toast_message, sizeof(radio_toast_message),
 				 "Couldn't load - check Wi-Fi");
@@ -285,10 +331,9 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 					if (state == RADIO_INTERNAL_ADD_COUNTRY) {
 						enter_country_browse(screen, show_setting, &state, true);
 					} else { // RADIO_INTERNAL_ADD_STATIONS
-						Wifi_ensureConnected(screen, show_setting);
-						UI_renderLoadingOverlay(screen, "Online Radio", "Loading stations...");
-						GFX_flip(screen);
-						int n = Radio_catalogLoadCountryStations(add_selected_country_code, true);
+						int n = browse_load_stations(screen, show_setting, add_selected_country_code, true);
+						if (n == NET_CACHE_CANCELLED)
+							break;
 						build_sorted_station_indices(add_selected_country_code);
 						if (n <= 0) {
 							snprintf(radio_toast_message, sizeof(radio_toast_message),
@@ -498,10 +543,11 @@ ModuleExitReason RadioModule_run(SDL_Surface* screen) {
 				const CuratedCountry* countries = Radio_getCuratedCountries();
 				add_selected_country_code = countries[act.index].code;
 
-				Wifi_ensureConnected(screen, show_setting);
-				UI_renderLoadingOverlay(screen, "Online Radio", "Loading stations...");
-				GFX_flip(screen);
-				int n = Radio_catalogLoadCountryStations(add_selected_country_code, false);
+				int n = browse_load_stations(screen, show_setting, add_selected_country_code, false);
+				if (n == NET_CACHE_CANCELLED) {
+					dirty = 1;
+					break;
+				}
 
 				build_sorted_station_indices(add_selected_country_code);
 				if (n <= 0) {

@@ -22,7 +22,6 @@
 #include "../include/parson/parson.h"
 
 // podcast.c
-extern char error_message[256];
 extern PodcastFeed* current_feed;
 extern int current_feed_index;
 extern int current_episode_index;

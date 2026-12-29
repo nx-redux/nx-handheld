@@ -15,17 +15,42 @@ USERDATA_DIR="$SDCARD_PATH/.userdata/$PLATFORM"
 echo "@10 Removing cheat data..."
 if [ -f "$MANIFEST" ]; then
     dirs=""
-    while IFS= read -r p; do
+    # About 26,000 names: starting rm for each one takes minutes, so they go
+    # to it in batches. tr, not awk: busybox awk writes no NUL.
+    remove_batch() {
+        [ -n "$batch" ] || return 0
+        printf '%s' "$batch" | tr '\n' '\0' | xargs -0 rm -f -- || failed=1
+        batch=""
+    }
+    NL="
+"
+    batch=""
+    failed=0
+    n=0
+    total="$(wc -l < "$MANIFEST" | tr -d ' ')"
+    while IFS= read -r p || [ -n "$p" ]; do
+        n=$((n + 1))
+        if [ $((n % 500)) -eq 0 ]; then
+            remove_batch
+            echo "@$((10 + 60 * n / total)) Removing cheat data..."
+            echo "$n of $total cheats"
+        fi
         # A damaged list must never remove anything but a cheat file
         case "$p" in
             */../*) continue ;;
             "$CHEATS_DIR"/*/*.cht) ;;
             *) continue ;;
         esac
-        rm -f "$p"
-        d="$(dirname "$p")"
+        batch="$batch$p$NL"
+        d="${p%/*}"
         case "$dirs" in *"|$d|"*) : ;; *) dirs="$dirs|$d|" ;; esac
     done < "$MANIFEST"
+    remove_batch
+    # Only the list names these files: without it they could never be removed.
+    if [ "$failed" = 1 ]; then
+        echo "ERROR: some cheats could not be removed - try again"
+        exit 1
+    fi
     OLDIFS="$IFS"; IFS='|'
     for d in $dirs; do [ -n "$d" ] && [ -d "$d" ] && rmdir "$d" 2>/dev/null; done
     IFS="$OLDIFS"

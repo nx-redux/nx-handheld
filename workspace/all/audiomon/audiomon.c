@@ -26,6 +26,7 @@
 #include "spk_guard.h"
 #include "audiomon_parse.h"
 #include "audiomon_route.h"
+#include "amixer_name.h"
 #include "settings_kv.h"
 #include "file_util.h"
 #include "proc_spawn.h"
@@ -614,14 +615,15 @@ static bool route_to_bluetooth(void) {
 		char* save = NULL;
 		for (char* line = strtok_r(scontrols, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
 			char* q1 = strchr(line, '\'');
-			char* q2 = q1 ? strchr(q1 + 1, '\'') : NULL;
+			char* q2 = q1 ? strrchr(q1 + 1, '\'') : NULL;
 			if (!q1 || !q2)
 				continue;
 			*q2 = '\0';
 			char* ctrl = q1 + 1;
 			if (!strcasestr(ctrl, "A2DP"))
 				continue;
-			char* set_argv[] = {"amixer", "sset", ctrl, "127", NULL};
+			char id[136];
+			char* set_argv[] = {"amixer", "sset", (char*)AmixerName_id(ctrl, id, sizeof(id)), "127", NULL};
 			(void)spawn_quiet_vp_wait(set_argv, false);
 		}
 	}

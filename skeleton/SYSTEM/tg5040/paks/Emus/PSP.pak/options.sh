@@ -30,7 +30,8 @@ export NX_PPSSPP_ASSETS="$PAK_DIR/PPSSPP"
 # usable; with no cache at all options.elf shows its "Settings unavailable"
 # message.
 if [ ! -f "$CACHE" ] || [ "$CORE" -nt "$CACHE" ] || { [ -d "$BIOS_DIR" ] && [ "$BIOS_DIR" -nt "$CACHE" ]; }; then
-    minarch.elf --dump-options "$CORE" "$CACHE" "$BIOS_DIR" >> "$LOGS_PATH/emu-options.txt" 2>&1
+    # touch: a dump with the same options leaves the file, and its old date, alone
+    minarch.elf --dump-options "$CORE" "$CACHE" "$BIOS_DIR" >> "$LOGS_PATH/emu-options.txt" 2>&1 && touch "$CACHE"
 fi
 
 # Read-only lower layers, device variant preferred (mirrors Config_load,

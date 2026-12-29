@@ -18,6 +18,7 @@
 // "Shown" is the daemon's own state marker file, one access() per idle tick.
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #define STATE_PATH "/tmp/trimui_osd/osdd_show_up"
@@ -26,6 +27,12 @@
 
 typedef int (*wait_timeout_fn)(void* event, int timeout_ms);
 typedef int (*wait_fn)(void* event);
+
+// The daemon runs every tile script through system(): without this each process
+// they start would load the shim from the card too. It is mapped here already.
+__attribute__((constructor)) static void drop_preload(void) {
+	unsetenv("LD_PRELOAD");
+}
 
 int SDL_WaitEvent(void* event) {
 	static wait_timeout_fn poll_fn;

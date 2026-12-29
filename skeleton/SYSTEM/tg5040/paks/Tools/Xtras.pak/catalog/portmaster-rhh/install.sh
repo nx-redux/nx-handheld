@@ -34,7 +34,7 @@ CA="$PM_DIR/ssl/certs/ca-certificates.crt"
 
 fail() {
     echo "ERROR: $1"
-    rm -rf "$TMPDIR_NX"
+    rm -rf "$TMPDIR_NX" "$PM_DIR/gmtoolkit.aarch64.nxtmp"
     exit 1
 }
 

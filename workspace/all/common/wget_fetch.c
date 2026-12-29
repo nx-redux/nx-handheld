@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <unistd.h>
 #include <time.h>
 #include <signal.h>
@@ -41,6 +42,16 @@ static int wget_available(void) {
 // that does not fit comes back empty (never cut mid-escape).
 static void shell_escape_single(const char* src, char* dst, int dst_size) {
 	shellEscapeQuotes(dst, (size_t)dst_size, src);
+}
+
+// URLs come from third parties too (podcast feeds, search results): wget reads
+// one that starts with '-' as an option, eg. --output-file=<path>, which empties
+// that file.
+static bool is_http_url(const char* url) {
+	if (strncasecmp(url, "http://", 7) == 0 || strncasecmp(url, "https://", 8) == 0)
+		return true;
+	LOG_error("[WgetFetch] not an http(s) URL, refused: %s\n", url);
+	return false;
 }
 
 // TLS verification argument for wget. NX Redux ships a CA bundle (the
@@ -115,6 +126,9 @@ static int read_tmpfile(const char* tmpfile, int max_size, uint8_t** out) {
 // Runs wget for url into tmpfile. Returns 0 when it produced a non-empty file;
 // strict also requires a clean exit (a cut-off transfer leaves a partial file).
 static int fetch_to_tmpfile(const char* url, const char* tmpfile, bool strict) {
+	if (!is_http_url(url))
+		return -1;
+
 	char safe_url[4096];
 	shell_escape_single(url, safe_url, sizeof(safe_url));
 
@@ -124,7 +138,7 @@ static int fetch_to_tmpfile(const char* url, const char* tmpfile, bool strict) {
 	char cmd[8192];
 	snprintf(cmd, sizeof(cmd),
 			 "%s %s -q -T 15 -t 2"
-			 " -O '%s' '%s' 2>/dev/null",
+			 " -O '%s' -- '%s' 2>/dev/null",
 			 wget_bin_path(), tls_arg, tmpfile, safe_url);
 
 	int ret = system(cmd);
@@ -204,7 +218,7 @@ int wget_fetch_headers_noredirect(const char* url, char* buffer, int buffer_size
 		return -1;
 	}
 
-	if (!wget_available())
+	if (!is_http_url(url) || !wget_available())
 		return -1;
 	char tmpfile[64];
 	if (make_tmpfile(tmpfile, sizeof(tmpfile), "wget_hdr") != 0)
@@ -222,7 +236,7 @@ int wget_fetch_headers_noredirect(const char* url, char* buffer, int buffer_size
 	char cmd[8192];
 	snprintf(cmd, sizeof(cmd),
 			 "%s %s -S --max-redirect=0 -T 15 -t 2"
-			 " -O /dev/null '%s' 2>'%s'",
+			 " -O /dev/null -- '%s' 2>'%s'",
 			 wget_bin_path(), tls_arg, safe_url, tmpfile);
 
 	system(cmd);
@@ -270,6 +284,24 @@ static void kill_download(const char* pid_file, const char* done_marker) {
 	unlink(pid_file);
 }
 
+#define GONE_POLLS 25	 // 5 s of 200 ms polls
+#define NO_PID_POLLS 150 // 30 s
+
+// How many polls to wait for the done marker when no wget seems to be behind
+// pid_file; 0 while one may be. Long when the file is missing: the card may have
+// gone read-only, or be so slow that the shell is still creating it with wget
+// running, and a caller that tries again too early would have two of them write
+// one file. An empty file (full card) says nothing.
+static int download_gone_limit(const char* pid_file) {
+	FILE* f = fopen(pid_file, "r");
+	if (!f)
+		return errno == ENOENT ? NO_PID_POLLS : 0;
+	long pid = 0;
+	int got = fscanf(f, "%ld", &pid);
+	fclose(f);
+	return got == 1 && pid > 1 && kill((pid_t)pid, 0) != 0 && errno == ESRCH ? GONE_POLLS : 0;
+}
+
 // wget_headers_file_size of a dump on disk, 0 when it cannot be read.
 static long headers_file_size(const char* headers_file) {
 	FILE* hf = fopen(headers_file, "r");
@@ -294,6 +326,9 @@ int wget_download_file(const char* url, const char* filepath,
 		*speed_bps_out = 0;
 	if (eta_sec_out)
 		*eta_sec_out = 0;
+
+	if (!is_http_url(url))
+		return -1;
 
 	// Shell-escape URL and filepath for safe use in shell commands
 	char safe_url[4096];
@@ -331,12 +366,24 @@ int wget_download_file(const char* url, const char* filepath,
 		return -1;
 	char tls_arg[MAX_PATH * 4 + 64];
 	fetch_tls_arg(tls_arg, sizeof(tls_arg));
+	// On a read-only card the shell below can create none of its files, so
+	// wget never starts and the done marker never comes.
+	FILE* hf = fopen(headers_file, "w");
+	if (!hf) {
+		LOG_error("[WgetFetch] download: can't write %s: %s\n", headers_file, strerror(errno));
+		return -1;
+	}
+	fclose(hf);
 	// wget's PID goes to pid_file so a cancel or stall can kill exactly it
 	snprintf(cmd, sizeof(cmd),
 			 "(%s %s -S -T 30 -t 2"
-			 " -O '%s' '%s' 2>'%s' & echo $! >'%s'; wait $!; touch '%s') &",
+			 " -O '%s' -- '%s' 2>'%s' & echo $! >'%s'; wait $!; touch '%s') &",
 			 wget_bin_path(), tls_arg, safe_filepath, safe_url, safe_headers_file, safe_pid_file, safe_done_marker);
-	system(cmd);
+	if (system(cmd) != 0) {
+		LOG_error("[WgetFetch] download: can't start the shell: %s\n", url);
+		unlink(headers_file);
+		return -1;
+	}
 
 	int result = -1;
 	long total_size = 0;
@@ -346,6 +393,8 @@ int wget_download_file(const char* url, const char* filepath,
 	clock_gettime(CLOCK_MONOTONIC, &prev_time);
 	struct timespec stall_start = prev_time;
 	long stall_size = 0; // File size when stall tracking started
+	int gone_polls = 0;	 // polls without data, a wget process or a done marker
+	int gone_limit = 0;	 // the limit they count towards
 
 	// Check initial file size
 	struct stat init_st;
@@ -425,6 +474,20 @@ int wget_download_file(const char* url, const char* filepath,
 					*eta_sec_out = 0;
 				return -1;
 			}
+		}
+
+		// No data yet: no time limit while wget runs (it may try several slow
+		// addresses), but once it is gone the marker follows at once or never.
+		int limit = curr_size > 0 ? 0 : download_gone_limit(pid_file);
+		if (limit != gone_limit) { // a PID file that turns up late starts a new count
+			gone_limit = limit;
+			gone_polls = 0;
+		}
+		if (limit > 0 && ++gone_polls >= limit) {
+			LOG_error("[WgetFetch] download ended without a result: %s\n", url);
+			unlink(headers_file);
+			unlink(pid_file);
+			return -1;
 		}
 
 		usleep(200000); // 200ms polling interval

@@ -15,9 +15,10 @@ update_config() {
     # setting lost either way. Not the C writer's .tmp name.
     [ -f "$SETTINGS_FILE" ] || return
     staged="$SETTINGS_FILE.osd"
-    if sed "s/^wifi=.*/wifi=$1/" "$SETTINGS_FILE" > "$staged" &&
+    # Only this file is flushed: a full sync also waits for whatever a copy or a
+    # download has unwritten, with the panel frozen and the pad grabbed.
+    if sed "s/^wifi=.*/wifi=$1/" "$SETTINGS_FILE" | dd of="$staged" conv=fsync 2>/dev/null &&
         [ "$(grep -c '' "$staged")" = "$(grep -c '' "$SETTINGS_FILE")" ]; then
-        sync
         mv "$staged" "$SETTINGS_FILE"
         sync > /dev/null 2>&1 &
     else

@@ -5,6 +5,30 @@ bt_hciattach="hciattach"
 [ -n "$TRIMUI_MODEL" ] || TRIMUI_MODEL=`strings /usr/trimui/bin/MainUI | grep ^Trimui`
 DEVICE_NAME="$TRIMUI_MODEL (NX Redux)"
 
+# One start or stop at a time: a start that overlaps a stop finds hci0 still
+# there, skips the attach and ends with the radio off. busybox flock has no
+# timeout, hence the loop; it gives up after 15 to 20 s (a start takes 9 s), so
+# a hung run cannot block a suspend. What stays running is started with 9>&-,
+# or it would hold the lock.
+# Waiting runs get the lock in any order: each first writes the state it wants
+# ($1), and one overruled by a later request ends here.
+take_lock() {
+	echo "$1" > /tmp/nx_bt_wanted
+	# No flock on this firmware: no wait
+	command -v flock >/dev/null 2>&1 || return 0
+	exec 9>/tmp/nx_bt_init.lock
+	lock_count=0
+	while ! flock -n 9
+	do
+		[ $lock_count -lt 150 ] || return
+		usleep 100000
+		lock_count=$((lock_count + 1))
+	done
+	bt_wanted=`cat /tmp/nx_bt_wanted`
+	# Empty: a later request is just being written, and gets its turn next
+	[ -n "$bt_wanted" ] && [ "$bt_wanted" != "$1" ] && exit 0
+}
+
 reset_bluetooth_power() {
 	echo 0 > /sys/class/rfkill/rfkill0/state;
 	sleep 1
@@ -52,7 +76,7 @@ start_hci_attach() {
 	[ -n "$paused_input" ] && [ ! -e /tmp/nx_suspending ] && rm -f /tmp/system_suspend
 	reset_bluetooth_power
 
-	"$bt_hciattach" -n ttyS1 xradio >/dev/null 2>&1 &
+	"$bt_hciattach" -n ttyS1 xradio >/dev/null 2>&1 9>&- &
 
 	wait_hci0_count=0
 	while true
@@ -79,29 +103,29 @@ start_bt() {
 	# Start bluetooth daemon if not running
     d=`ps | grep bluetoothd | grep -v grep`
 	[ -z "$d" ] && {
-		/etc/bluetooth/bluetoothd start
+		/etc/bluetooth/bluetoothd start 9>&-
 		sleep 1
     }
 
 	a=`ps | grep bluealsa | grep -v grep`
 	[ -z "$a" ] && {
-		bluealsa -p a2dp-source &
+		bluealsa -p a2dp-source 9>&- &
 		sleep 1
-		# Power on adapter
-		bluetoothctl power on 2>/dev/null
-		
-		# Set discoverable and pairable
-		bluetoothctl discoverable on 2>/dev/null
-		bluetoothctl pairable on 2>/dev/null
-		
-		# Set default agent for automatic pairing (no input/output)
-		bluetoothctl agent NoInputNoOutput 2>/dev/null
-		bluetoothctl default-agent 2>/dev/null
-		
-		# Set adapter name
-		bluetoothctl system-alias "$DEVICE_NAME" 2>/dev/null
     }
 
+	# Also with bluealsa already running: a re-attached adapter may be off
+	bluetoothctl power on 2>/dev/null
+
+	# Set discoverable and pairable
+	bluetoothctl discoverable on 2>/dev/null
+	bluetoothctl pairable on 2>/dev/null
+
+	# Set default agent for automatic pairing (no input/output)
+	bluetoothctl agent NoInputNoOutput 2>/dev/null
+	bluetoothctl default-agent 2>/dev/null
+
+	# Set adapter name
+	bluetoothctl system-alias "$DEVICE_NAME" 2>/dev/null
 }
 
 stop_bt() {
@@ -144,12 +168,15 @@ stop_bt() {
 
 case "$1" in
 	start)
+		take_lock start
 		start_bt
 		;;
 	stop)
+		take_lock stop
 		stop_bt
 		;;
 	restart)
+		take_lock start
 		stop_bt
 		sleep 0.5
 		start_bt

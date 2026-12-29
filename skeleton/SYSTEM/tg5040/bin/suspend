@@ -5,6 +5,7 @@ exec 0<&-
 
 wifid_running=
 bluetoothd_running=
+settings_file=/mnt/SDCARD/.userdata/shared/minuisettings.txt
 
 sleep_retval=
 
@@ -15,6 +16,11 @@ asound_state_dir=/tmp/asound-suspend
 suspending_marker=/tmp/nx_suspending
 trap 'rm -f "$suspending_marker"' EXIT
 trap 'exit 143' INT TERM HUP
+
+# The first line counts, as at boot (launch.sh); nothing when there is no value
+radio_setting() {
+	sed -n "s/^$1=\([01]\).*/\1/p" "$settings_file" 2>/dev/null | head -n 1
+}
 
 before() {
 	>&2 echo "Preparing for suspend..."
@@ -59,14 +65,22 @@ before() {
 after() {
 	>&2 echo "Resumed from suspend."
 
-	if [ -n "$wifid_running" ]; then
+	# wpa_supplicant can be left running with Wi-Fi off in settings
+	if [ -n "$wifid_running" ] && [ "$(radio_setting wifi)" != "0" ]; then
 		>&2 echo "Starting wpa_supplicant..."
-		/etc/wifi/wifi_init.sh start || true
+		# In the background: with no known network in range it takes about 9 s,
+		# and Bluetooth would wait for it
+		/etc/wifi/wifi_init.sh start &
 	fi
 
 	if [ -n "$bluetoothd_running" ]; then
 		>&2 echo "Starting bluetoothd..."
 		/etc/bluetooth/bt_init.sh start || true
+		# The user may have switched it off meanwhile
+		if [ "$(radio_setting bluetooth)" = "0" ]; then
+			>&2 echo "Bluetooth is off in settings, stopping it again..."
+			/etc/bluetooth/bt_init.sh stop || true
+		fi
 	fi
 }
 

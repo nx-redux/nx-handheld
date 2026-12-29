@@ -11,10 +11,21 @@ echo "$0" "$@"
 EMU_DIR="$SDCARD_PATH/Emus/shared/drastic"
 PAK_DIR="$(dirname "$0")"
 
+# copy_whole <from> <to>: a full card or a power cut must not leave a cut-off
+# file under the real name
+copy_whole() {
+    if cp "$1" "$2.tmp" && mv -f "$2.tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$2.tmp"
+    return 1
+}
+
 # Hook code (compiled into SDL2) needs libjson-c.so.4 but device may ship libjson-c.so.5
-if [ ! -f "$EMU_DIR/libs/libjson-c.so.4" ] && [ -f /usr/lib/libjson-c.so.5 ]; then
+# (compared, so a cut-off copy is replaced)
+if [ -f /usr/lib/libjson-c.so.5 ] && ! cmp -s /usr/lib/libjson-c.so.5 "$EMU_DIR/libs/libjson-c.so.4"; then
     mkdir -p "$EMU_DIR/libs"
-    cp /usr/lib/libjson-c.so.5 "$EMU_DIR/libs/libjson-c.so.4"
+    copy_whole /usr/lib/libjson-c.so.5 "$EMU_DIR/libs/libjson-c.so.4" || true
 fi
 
 export PATH="$EMU_DIR:$PATH"
@@ -109,32 +120,38 @@ main() {
     mkdir -p "$EMU_DIR/config"
     mkdir -p "$EMU_DIR/savestates"
 
-    # Apply device-specific config on first run only (don't overwrite user changes)
-    if [ ! -f "$DEVICE_CONFIG_PATH/.initialized" ]; then
-        if [ -d "$DEVICE_PAK_DIR/config" ]; then
-            cp "$DEVICE_PAK_DIR/config/drastic.cfg" "$DEVICE_CONFIG_PATH/" 2>/dev/null || true
-            cp "$DEVICE_PAK_DIR/config/drastic.cf2" "$DEVICE_CONFIG_PATH/" 2>/dev/null || true
-        fi
+    # Seed the device-specific config: only files that are missing or empty (a
+    # full card's leftover), never the user's changes
+    SEEDED=1
+    for f in drastic.cfg drastic.cf2; do
+        [ -s "$DEVICE_CONFIG_PATH/$f" ] || copy_whole "$DEVICE_PAK_DIR/config/$f" "$DEVICE_CONFIG_PATH/$f" || SEEDED=0
+    done
+    if [ "$SEEDED" = 1 ] && [ ! -f "$DEVICE_CONFIG_PATH/.initialized" ]; then
         touch "$DEVICE_CONFIG_PATH/.initialized"
     fi
 
     # Layout/theme settings: the hook rewrites resources/settings.json on exit
     # and cannot save without it; the release ships only the default, so an
     # update never resets the player's copy
-    if [ ! -f "$EMU_DIR/resources/settings.json" ]; then
+    if [ ! -s "$EMU_DIR/resources/settings.json" ]; then
         # The default's layout number means one screen only at 1280x720, so the
         # Smart Pro brings its own file
         if [ -f "$DEVICE_PAK_DIR/settings.json" ]; then
-            cp "$DEVICE_PAK_DIR/settings.json" "$EMU_DIR/resources/" 2>/dev/null || true
+            copy_whole "$DEVICE_PAK_DIR/settings.json" "$EMU_DIR/resources/settings.json" || true
         else
-            cp "$EMU_DIR/resources/settings.default.json" "$EMU_DIR/resources/settings.json" 2>/dev/null || true
+            copy_whole "$EMU_DIR/resources/settings.default.json" "$EMU_DIR/resources/settings.json" || true
         fi
     fi
 
+    # Binds a killed session left behind. With cheats still bound, the move
+    # below would have one folder as source and target and delete every file.
+    for d in config backup cheats savestates; do
+        while umount "$EMU_DIR/$d" 2>/dev/null; do :; done
+    done
+
     # Move any leftover cheats to centralized location
-    if [ -d "$EMU_DIR/cheats" ] && ls -A "$EMU_DIR/cheats" 2>/dev/null | grep -q .; then
-        cd "$EMU_DIR/cheats"
-        mv * "$SDCARD_PATH/Cheats/NDS/" || true
+    if [ ! "$EMU_DIR/cheats" -ef "$SDCARD_PATH/Cheats/NDS" ] && ls -A "$EMU_DIR/cheats" 2>/dev/null | grep -q .; then
+        (cd "$EMU_DIR/cheats" && mv -- * "$SDCARD_PATH/Cheats/NDS/") || true
     fi
 
     # Bind-mount external locations into drastic directory

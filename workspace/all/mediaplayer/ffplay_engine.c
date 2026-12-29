@@ -130,7 +130,8 @@ static int ffplay_exec(FfplayConfig* config, int use_subs) {
 	char vf_strs[MAX_SUBTITLE_FILES + 1][1024];
 	char vf_str[1024];
 
-	const char* sub_fontname = (CFG_getFontId() == 1) ? "MiSans Semibold" : "Rounded Mplus 1c Bold";
+	const char* sub_style = (CFG_getFontId() == 1) ? "Fontname=MiSans Semibold,FontSize=32"
+												   : "Fontname=Rounded Mplus 1c Bold,FontSize=32";
 
 	if (use_subs && config->subtitle_count > 0) {
 		// Disable embedded subtitle streams — external vfilters handle subtitles instead.
@@ -138,17 +139,8 @@ static int ffplay_exec(FfplayConfig* config, int use_subs) {
 		argv[argc++] = "-sn";
 		// Multiple external subtitle files — one -vf per file + empty for "off"
 		for (int i = 0; i < config->subtitle_count; i++) {
-			char sub_esc[2048];
-			FfplayParse_escapeFilterSquote(config->subtitle_paths[i], sub_esc, sizeof(sub_esc));
-			if (scale_filter[0]) {
-				snprintf(vf_strs[i], sizeof(vf_strs[0]),
-						 "%s,subtitles='%s':fontsdir='%s':force_style='Fontname=%s,FontSize=32'",
-						 scale_filter, sub_esc, RES_PATH, sub_fontname);
-			} else {
-				snprintf(vf_strs[i], sizeof(vf_strs[0]),
-						 "subtitles='%s':fontsdir='%s':force_style='Fontname=%s,FontSize=32'",
-						 sub_esc, RES_PATH, sub_fontname);
-			}
+			FfplayParse_subtitleFilter(vf_strs[i], sizeof(vf_strs[0]), scale_filter, config->subtitle_paths[i],
+									   RES_PATH, sub_style);
 			argv[argc++] = "-vf";
 			argv[argc++] = vf_strs[i];
 		}
@@ -166,12 +158,7 @@ static int ffplay_exec(FfplayConfig* config, int use_subs) {
 		// Embedded subtitles. fontsdir: system fontconfig has no fonts, so point to
 		// our bundled font. No force_style: ASS/SSA have their own fonts and
 		// positioning.
-		char sub_esc[2048];
-		FfplayParse_escapeFilterSquote(config->subtitle_path, sub_esc, sizeof(sub_esc));
-		snprintf(vf_str, sizeof(vf_str),
-				 "%s%ssubtitles='%s':fontsdir='%s'",
-				 scale_filter, scale_filter[0] ? "," : "",
-				 sub_esc, RES_PATH);
+		FfplayParse_subtitleFilter(vf_str, sizeof(vf_str), scale_filter, config->subtitle_path, RES_PATH, NULL);
 		argv[argc++] = "-vf";
 		argv[argc++] = vf_str;
 	} else {

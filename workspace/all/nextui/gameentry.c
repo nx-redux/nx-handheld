@@ -80,11 +80,16 @@ bool GameEntry_netplayCapable(Entry* entry) {
 }
 
 // Mirrors GameEntry_netplayCapable: an emu pak opts into the pre-launch options
-// editor by shipping options.sh beside its launch.sh.
+// editor by shipping options.sh beside its launch.sh. Not for the user's own
+// PICO-8, which has no core options.
 static char emuopts_cap_path[MAX_PATH] = {0};
 static bool emuopts_cap = false;
 bool GameEntry_emuOptionsCapable(Entry* entry) {
-	return entryEmuMarker(entry, "options.sh", emuopts_cap_path, &emuopts_cap);
+	if (!entryEmuMarker(entry, "options.sh", emuopts_cap_path, &emuopts_cap))
+		return false;
+	char emu_name[MAX_PATH];
+	getEmuName(entry->path, emu_name);
+	return !(exactMatch(emu_name, "P8") && PICO8_findRuntime(NULL, 0));
 }
 
 // A pak opts into Launch options (per-game cores / CPU / GPU, then launch) by

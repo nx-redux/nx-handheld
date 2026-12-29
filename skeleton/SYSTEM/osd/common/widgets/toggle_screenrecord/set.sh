@@ -12,9 +12,16 @@ OUTPUT_DIR=/mnt/SDCARD/Videos/Recordings
 STATUS_DIR=/tmp/trimui_osd/toggle_screenrecord
 CPU2=/sys/devices/system/cpu/cpu2/online
 
+# By name too: the pid file outlives a killed daemon, and the number can then be
+# another program's. The kernel cuts the name to 15 characters. Do not remove
+# the file for that: it is empty for a moment while a new daemon starts. Keep in
+# step with toggle_screenshot/update.sh.
+is_recorder() { # pid
+    [ -n "$1" ] && [ "$(cat "/proc/$1/comm" 2>/dev/null)" = screenrecorder. ]
+}
+
 recording() {
-    pid=$(cat $PID_FILE 2>/dev/null)
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+    is_recorder "$(cat $PID_FILE 2>/dev/null)"
 }
 
 mkdir -p $STATUS_DIR
@@ -32,11 +39,11 @@ elif recording; then
     kill "$pid" 2>/dev/null
     (
         i=0
-        while [ $i -lt 20 ] && kill -0 "$pid" 2>/dev/null; do
+        while [ $i -lt 20 ] && is_recorder "$pid"; do
             usleep 500000
             i=$((i + 1))
         done
-        if kill -0 "$pid" 2>/dev/null; then
+        if is_recorder "$pid"; then
             kill -9 "$pid" 2>/dev/null
             rm -f $PID_FILE
         fi

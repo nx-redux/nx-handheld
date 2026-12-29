@@ -10,7 +10,7 @@
     "minstep":-1,
     "maxstep":6,
     "launch":"set.sh",
-    "update":"set.sh",
+    "update":"",
     "status":"/tmp/trimui_osd/stepper_fanlevel/status",
     "description":""
 }

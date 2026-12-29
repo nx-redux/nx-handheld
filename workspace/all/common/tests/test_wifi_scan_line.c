@@ -5,12 +5,12 @@
 #include <string.h>
 #include "../wifi_scan_line.h"
 
-// Regression: a 32-byte UTF-8 SSID prints as 128 chars of `\xNN`; the old
-// %127[^\n] wrote all of it into the 64-byte ssid field.
-static void test_escaped_ssid_does_not_overflow(void) {
+// The longest SSID, 32 bytes, prints as 128 chars of `\xNN` and must arrive whole: a cut name joins no network.
+// Anything longer is cut at the buffer.
+static void test_escaped_ssid_fits(int bytes) {
 	char line[512];
 	int n = snprintf(line, sizeof(line), "04:b4:fe:32:f9:73\t2462\t-63\t[WPA2-PSK-CCMP][ESS]\t");
-	for (int i = 0; i < 32; i++)
+	for (int i = 0; i < bytes; i++)
 		n += snprintf(line + n, sizeof(line) - n, "\\xe4");
 
 	char bssid[WIFI_SCAN_BSSID_SIZE];
@@ -18,7 +18,8 @@ static void test_escaped_ssid_does_not_overflow(void) {
 	char ssid[WIFI_SCAN_SSID_SIZE];
 	int freq = 0, rssi = 0;
 	assert(WifiScan_parseLine(line, bssid, &freq, &rssi, features, ssid) == 5);
-	assert(strlen(ssid) == WIFI_SCAN_SSID_SIZE - 1);
+	assert(strlen(ssid) == 128);
+	assert(strncmp(ssid, strrchr(line, '\t') + 1, 128) == 0);
 	assert(strcmp(bssid, "04:b4:fe:32:f9:73") == 0);
 	assert(freq == 2462 && rssi == -63);
 }
@@ -44,7 +45,8 @@ static void test_hidden_ssid(void) {
 }
 
 int main(void) {
-	test_escaped_ssid_does_not_overflow();
+	test_escaped_ssid_fits(32);
+	test_escaped_ssid_fits(40);
 	test_plain_line();
 	test_hidden_ssid();
 	printf("test_wifi_scan_line: OK\n");

@@ -943,7 +943,7 @@ void PLAT_setNetworkTimeSync(bool on);
 
 ////////////////////////
 
-#define SSID_MAX 64
+#define SSID_MAX 129
 #define SCAN_MAX_RESULTS 128
 
 typedef enum {

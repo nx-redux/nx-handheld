@@ -6,6 +6,7 @@
 
 #include "vid_internal.h"
 #include "capture_defs.h"
+#include "pidfile.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -49,6 +50,12 @@ static bool capture_worker_quit = false;
 
 static uint32_t capture_mono_ms(void);
 
+// By name, not by the file alone: a tool that was killed hard leaves its PID file.
+static bool capture_tool_running(void) {
+	return pidfile_read_live("/tmp/screenshot.pid", "screenshot.elf") > 0 ||
+		   pidfile_read_live("/tmp/screenrecorder.pid", "screenrecorder.elf") > 0;
+}
+
 // Worker thread: copies each frame to the shared mirror on the efficiency core
 static void* capture_worker_func(void* arg) {
 	(void)arg;
@@ -89,8 +96,7 @@ void VID_captureCheck(void) {
 	capture_check_ms = check_now;
 
 	// screenrecorder.elf reads the same mirror and pipes it to ffmpeg in real time
-	bool rec_active = (access("/tmp/screenrecorder.pid", F_OK) == 0);
-	bool needed = (access("/tmp/screenshot.pid", F_OK) == 0 || rec_active);
+	bool needed = capture_tool_running();
 
 	if (needed && !capture_active) {
 		capture_frame_size = vid_device_width * vid_device_height * 4;
@@ -190,8 +196,7 @@ void PLAT_pokeCapture(void) {
 	if (capture_flip_ms && now_ms - capture_flip_ms < 1000)
 		return;
 	poke_last_ms = now_ms;
-	if (access("/tmp/screenshot.pid", F_OK) == 0 ||
-		access("/tmp/screenrecorder.pid", F_OK) == 0)
+	if (capture_tool_running())
 		PLAT_GPU_Flip();
 }
 

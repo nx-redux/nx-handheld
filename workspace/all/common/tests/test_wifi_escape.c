@@ -1,40 +1,74 @@
-// Host unit test for wifi_escape.h (wifi_wpa.c's wpa_cli escaper). Built with AddressSanitizer by run_tests.sh.
+// Host unit test for wifi_escape.h (the values wifi_wpa.c hands to wpa_cli). Built with AddressSanitizer by run_tests.sh.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../wifi_escape.h"
 
-static void check(const char* src, size_t dest_len, const char* want) {
-	char* dest = malloc(dest_len); // exact size: an over-write fails loudly
-	assert(dest);
-	WifiEscape_wpa(dest, src, dest_len);
-	assert(strcmp(dest, want) == 0);
-	free(dest);
+typedef bool (*WrapFn)(char* dest, size_t dest_len, const char* src);
+
+// The argument as text, then what a real shell makes of it (what wpa_cli gets)
+static void check(WrapFn wrap, const char* src, const char* want_arg, const char* want_value) {
+	size_t len = strlen(want_arg) + 1;
+	char* arg = malloc(len); // exact size: an over-write fails loudly
+	assert(arg);
+	assert(wrap(arg, len, src));
+	assert(strcmp(arg, want_arg) == 0);
+
+	char cmd[1024];
+	char got[512];
+	snprintf(cmd, sizeof(cmd), "printf %%s %s", arg);
+	FILE* p = popen(cmd, "r");
+	assert(p);
+	got[fread(got, 1, sizeof(got) - 1, p)] = '\0';
+	assert(pclose(p) == 0);
+	assert(strcmp(got, want_value) == 0);
+
+	// One byte short: nothing rather than a cut value
+	assert(!wrap(arg, len - 1, src));
+	assert(arg[0] == '\0');
+	free(arg);
+}
+
+static void test_ssid(void) {
+	// Names as wpa_cli prints them: the backslashes belong to that form and go through unchanged
+	check(WifiEscape_ssid, "Home WiFi", "'P\"Home WiFi\"'", "P\"Home WiFi\"");
+	check(WifiEscape_ssid, "Caf\\xc3\\xa9", "'P\"Caf\\xc3\\xa9\"'", "P\"Caf\\xc3\\xa9\"");
+	check(WifiEscape_ssid, "a\\\"b", "'P\"a\\\"b\"'", "P\"a\\\"b\"");
+	check(WifiEscape_ssid, "Bob's $(x) `y`", "'P\"Bob'\\''s $(x) `y`\"'", "P\"Bob's $(x) `y`\"");
+}
+
+static void test_pass(void) {
+	check(WifiEscape_pass, "password", "'\"password\"'", "\"password\"");
+	check(WifiEscape_pass, "ab\"cd\\efgh", "'\"ab\"cd\\efgh\"'", "\"ab\"cd\\efgh\"");
+	check(WifiEscape_pass, "ends in \"", "'\"ends in \"\"'", "\"ends in \"\"");
+	check(WifiEscape_pass, "Bob's key", "'\"Bob'\\''s key\"'", "\"Bob's key\"");
+	check(WifiEscape_pass, "", "'\"\"'", "\"\"");
+}
+
+static void test_no_room(void) {
+	char dest[1] = {'x'};
+	assert(!WifiEscape_ssid(dest, 0, "abc"));
+	assert(dest[0] == 'x');
+	assert(!WifiEscape_ssid(dest, 1, "abc"));
+	assert(dest[0] == '\0');
+}
+
+static void test_pass_length(void) {
+	char pass[65];
+	memset(pass, 'a', 64);
+	pass[64] = '\0';
+	assert(!WifiEscape_passLengthOk(pass));
+	assert(WifiEscape_passLengthOk(pass + 1));
+	assert(WifiEscape_passLengthOk("12345678"));
+	assert(!WifiEscape_passLengthOk("1234567"));
 }
 
 int main(void) {
-	check("Home WiFi", 64, "Home WiFi");
-	check("a\"b\\c", 64, "a\\\"b\\\\c");
-	check("Bob's", 64, "Bob'\\''s");
-	check("", 1, "");
-	check("abc", 1, "");
-	check("abc", 3, "ab");
-	// Regression: a '"' or '\' with room for only one more byte was written unescaped
-	check("ab\"", 4, "ab");
-	check("ab\"", 5, "ab\\\"");
-	check("a\\", 3, "a");
-	// a quote that doesn't fit whole is left out with everything after it, never half-written
-	check("a'b", 5, "a");
-	check("a'b", 6, "a'\\''");
-	check("a'b", 7, "a'\\''b");
-	// Regression: tiny buffers (dest_len < 5) underflowed the quote's room check and wrote 4 bytes
-	check("'", 2, "");
-	check("'", 4, "");
-	check("'", 5, "'\\''");
-	char untouched[1] = {'x'};
-	WifiEscape_wpa(untouched, "abc", 0);
-	assert(untouched[0] == 'x');
+	test_ssid();
+	test_pass();
+	test_no_room();
+	test_pass_length();
 	printf("test_wifi_escape: OK\n");
 	return 0;
 }

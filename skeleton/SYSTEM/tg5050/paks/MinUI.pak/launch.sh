@@ -218,11 +218,13 @@ if [ -x "$OSD_DST/$OSDD" ]; then
 	# with no SDL window to block on, SDL 2.30 polls every 1 ms (~920 wakeups/s,
 	# ~4.5% of a core while the panel is hidden and idle); the shim polls every
 	# 20 ms while hidden and 1 ms while shown. Bare start if the library is absent.
+	# SIGPIPE is ignored (on tg5040 procd does it): the daemon writes to the music
+	# widget's pipe and would die with the widget's program.
 	OSDWAIT="$SYSTEM_PATH/lib/libosdwait.so"
 	if [ -f "$OSDWAIT" ]; then
-		cd "$OSD_DST" && LD_PRELOAD="$OSDWAIT" ./$OSDD &
+		(trap '' PIPE; cd "$OSD_DST" && LD_PRELOAD="$OSDWAIT" ./$OSDD) &
 	else
-		cd "$OSD_DST" && ./$OSDD &
+		(trap '' PIPE; cd "$OSD_DST" && ./$OSDD) &
 	fi
 fi
 cd "$SYSTEM_PATH/bin"
@@ -272,7 +274,8 @@ rm -f "$BOOT_DONE_MARKER"
 BOOT_JOBS=""
 
 # wifi handling
-cp -f $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh
+cmp -s $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh ||
+	cp -f $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh
 if [ "$wifion" -eq 1 ]; then
 	/etc/wifi/wifi_init.sh start > /dev/null 2>&1 &
 	BOOT_JOBS="$BOOT_JOBS $!"
@@ -281,7 +284,8 @@ boot_stamp "after wifi"
 
 # BT handling — always start bluetoothd so bluetoothctl commands never hang.
 # If BT is off, the adapter gets powered off but the daemon stays alive.
-cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
+cmp -s $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh ||
+	cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
 # Power the adapter off only after bt_init.sh start has finished: it spends
 # ~7 s loading the aic8800 modules and attaching, so an earlier power-off hits
 # a controller that does not exist yet, and the script's own "power on" lands
@@ -301,9 +305,6 @@ boot_stamp "after bluetooth"
 if [ "$sshonboot" -eq 1 ]; then
 	/etc/init.d/S50sshd start > /dev/null 2>&1 &
 	BOOT_JOBS="$BOOT_JOBS $!"
-else
-	# Stop SSH started by stock init system (S50sshd)
-	/etc/init.d/S50sshd stop > /dev/null 2>&1
 fi
 
 # Touch the marker once every boot job above has exited (kill -0 = alive).
@@ -332,8 +333,14 @@ killall -9 show2.elf > /dev/null 2>&1
 
 EXEC_PATH="/tmp/nextui_exec"
 NEXT_PATH="/tmp/next"
-touch "$EXEC_PATH"  && sync
+touch "$EXEC_PATH"
+# A launcher that cannot start would loop for ever on a black screen: after 10
+# quick exits in a row with nothing to run, power off below.
+QUICK_EXITS=0
 while [ -f $EXEC_PATH ]; do
+	CMD=
+	# whole seconds only: a decimal in $(( )) ends the script
+	IFS='. ' read -r START_S _ < /proc/uptime
 	nx_update_logs_path
 	nextui.elf &> "$LOGS_PATH/nextui.txt"
 
@@ -366,6 +373,8 @@ while [ -f $EXEC_PATH ]; do
 		echo schedutil > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null
 		echo 408000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 2>/dev/null
 		echo 2000000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null
+		# the launcher does not set the GPU governor until boot is done
+		echo simple_ondemand > /sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.gpu/governor 2>/dev/null
 	fi
 
 	if [ -f "/tmp/poweroff" ]; then
@@ -377,6 +386,15 @@ while [ -f $EXEC_PATH ]; do
 		musicplayerctl.elf shutdown >/dev/null 2>&1 || true
 		poweroff_next --reboot || reboot
 		exit 0
+	fi
+
+	IFS='. ' read -r END_S _ < /proc/uptime
+	if [ -n "$CMD" ] || [ ! -f $EXEC_PATH ] || [ $((END_S - START_S)) -ge 3 ]; then
+		QUICK_EXITS=0
+	else
+		QUICK_EXITS=$((QUICK_EXITS + 1))
+		[ $QUICK_EXITS -lt 10 ] || break
+		sleep 1
 	fi
 done
 

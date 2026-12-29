@@ -30,10 +30,10 @@
 // Audit of the network commands in the tool sources (desktop handling in []):
 //   common/http.c (RetroAchievements, ScreenScraper API, nextui's RA):
 //     curl -s <-k | --cacert '<bundle>'> -L --connect-timeout N -m N -A '<ua>'
-//       [-H '<ct>' -d '<data>'] -w '\n%{http_code}' '<url>' 2>/dev/null   (popen, "r")
+//       [-H '<ct>' -d '<data>'] -w '\n%{http_code}' -- '<url>' 2>/dev/null   (popen, "r")
 //     [as is; --cacert mapped, dropped when the mapped bundle does not exist]
 //   scraper/scraper_api.c media download:
-//     curl -s --fail <tls> -L -o '<dest>' --connect-timeout 10 --max-time 30 '<url>'
+//     curl -s --fail <tls> -L -o '<dest>' --connect-timeout 10 --max-time 30 -- '<url>'
 //     [as is, -o mapped]
 //   common/stream_probe.c (music/media players):
 //     curl -s -k -L -m 6 -o /dev/null -w '%{http_code}' -r 0-0 -- '<url>' 2>/dev/null
@@ -41,10 +41,10 @@
 //   common/wget_fetch.c (settings updater, Xtras, music/podcasts), wget = the vendored
 //   <SDCARD>/.system/shared/bin/wget, <tls> = --no-check-certificate or
 //   --check-certificate=on --ca-certificate='<bundle>':
-//     wget <tls> -q -T 15 -t 2 -O '<tmp>' '<url>' 2>/dev/null                 (system)
-//     wget <tls> -S --max-redirect=0 -T 15 -t 2 -O /dev/null '<url>' 2>'<tmp>' (system;
-//       the caller parses the last "Location:" of the -S dump)
-//     (wget <tls> -S -T 30 -t 2 -O '<file>' '<url>' 2>'<file>.headers' & echo $!
+//     wget <tls> -q -T 15 -t 2 -O '<tmp>' -- '<url>' 2>/dev/null              (system)
+//     wget <tls> -S --max-redirect=0 -T 15 -t 2 -O /dev/null -- '<url>' 2>'<tmp>'
+//       (system; the caller parses the last "Location:" of the -S dump)
+//     (wget <tls> -S -T 30 -t 2 -O '<file>' -- '<url>' 2>'<file>.headers' & echo $!
 //       >'<file>.pid'; wait $!; touch '<file>.done') &       (system; the caller polls
 //       the file size, the last "Content-Length:" of .headers, kills the pid on cancel)
 //     [translated: see wgetArgs; the job form is rebuilt with the same shape]
@@ -661,9 +661,10 @@ static bool curlArgs(Net* n, const Segment* s) {
 //   (follows redirects)       -L; --max-redirect=0: no -L; N > 0: -L --max-redirs N
 //   -O <file> / -O -          -o <mapped file> / -o -  (required unless --spider: wget
 //                             would otherwise name the file itself, in the cwd)
+//   --                        ends the options (netSegment adds curl's own)
 static bool wgetArgs(Net* n, const Segment* s) {
 	char path[PATH_MAX];
-	bool spider = false, headers = false, have_out = false;
+	bool spider = false, headers = false, have_out = false, endopts = false;
 	int max_redirect = -1; // wget's default: follow
 	char out[PATH_MAX] = "";
 	addArg(&n->opts, "-s");
@@ -671,9 +672,11 @@ static bool wgetArgs(Net* n, const Segment* s) {
 	for (int i = 1; i < s->count; i++) {
 		const char* w = s->words[i];
 		const char* a = NULL;
-		if (w[0] != '-' || w[1] == '\0') {
+		if (endopts || w[0] != '-' || w[1] == '\0') {
 			if (!setUrl(n, w))
 				return false;
+		} else if (strcmp(w, "--") == 0) {
+			endopts = true;
 		} else if (strcmp(w, "-q") == 0 || strcmp(w, "--quiet") == 0 || strcmp(w, "--check-certificate=on") == 0) {
 		} else if (strcmp(w, "-S") == 0 || strcmp(w, "--server-response") == 0) {
 			headers = true;

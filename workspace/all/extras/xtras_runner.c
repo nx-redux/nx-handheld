@@ -18,7 +18,16 @@
 #include "ui_menubar.h"
 #include "ui_message.h"
 #include "utils.h" // escapeSingleQuotes
+#include "card_space.h"
 #include "extras_internal.h"
+
+bool entry_need_text(const AddonEntry* e, char* out, size_t n) {
+	uint64_t cluster = 0;
+	if (e->files <= 0 || !card_cluster_bytes(SDCARD_PATH, &cluster))
+		return false;
+	card_space_format(xtras_need_bytes(e, cluster), out, n);
+	return true;
+}
 
 // --- pre-flight -----------------------------------------------------------
 // Checked right before A on the detail screen: install.sh assumes both a
@@ -36,9 +45,16 @@ const char* preflight(AddonEntry* e) {
 
 	uint64_t avail = 0;
 	if (fs_avail_bytes(SDCARD_PATH, &avail)) {
-		long free_mb = (long)(avail / (1024 * 1024));
-		if (free_mb < e->size_mb * 2)
-			return "Not enough free space on SD card";
+		uint64_t cluster = 0;
+		(void)card_cluster_bytes(SDCARD_PATH, &cluster);
+		if (avail < xtras_need_bytes(e, cluster)) {
+			static char msg[96];
+			char need[32];
+			if (!entry_need_text(e, need, sizeof(need)))
+				return "Not enough free space on SD card";
+			snprintf(msg, sizeof(msg), "Not enough space: needs %s free on this card", need);
+			return msg;
+		}
 	}
 	return NULL;
 }
@@ -258,7 +274,7 @@ int run_install(AddonEntry* e) {
 // completely alone. The installed launcher name(s) are derived from
 // install.sh's own convention rather than hardcoded here: install.sh cp's
 // each file under catalog/<id>/files/ into EXTRAS_ROMS_DIR under the SAME
-// basename (see gen1recomp/install.sh's LAST STEP), so listing that
+// basename (see gen1recomp/install.sh's launcher copy), so listing that
 // directory recovers exactly what got registered without this app needing
 // its own separate record of it. Best-effort/idempotent like uninstall.sh
 // itself: remove() on an already-missing path is silently ignored, and this

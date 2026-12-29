@@ -1,3 +1,4 @@
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +16,7 @@
 #include "../common/ui/ui_confirmdialog.h"
 #include "../common/ui/ui_contextmenu.h"
 #include "../common/ui/ui_listview.h"
-#include "../common/ui/ui_loadingoverlay.h"
+#include "../common/ui/ui_progressmodal.h"
 #include "ui_podcast.h"
 #include "ui_radio.h"
 #include "ui_main.h"
@@ -132,6 +133,99 @@ static bool confirm_unsubscribe(SDL_Surface* screen, int feed_index, const char*
 	}
 	Podcast_clearTitleScroll(); // the dialog took the list's marquee off its layer
 	return confirmed;
+}
+
+// Subscribing: a thread fetches the feed and its picture into its job, the main
+// thread joins it and adds the subscription. The fetches cannot be stopped, so B
+// leaves the thread to end alone: whichever side loses the swap of state frees
+// the job, and the main thread does not touch it after an abandon.
+enum { SUBSCRIBE_RUNNING, // 0: Podcast_fetchFeed's stop flag
+	   SUBSCRIBE_DONE,
+	   SUBSCRIBE_ABANDONED };
+
+typedef struct {
+	int state; // atomic; the rest is the thread's until the join
+	char feed_url[PODCAST_MAX_URL];
+	char itunes_id[32];
+	PodcastFetchedFeed fetched;
+	const char* error; // NULL: ready to be added
+} SubscribeJob;
+
+static void subscribe_job_free(SubscribeJob* job) {
+	Podcast_freeFetchedFeed(&job->fetched);
+	free(job);
+}
+
+static bool subscribe_end(SubscribeJob* job, int end) {
+	int running = SUBSCRIBE_RUNNING;
+	return __atomic_compare_exchange_n(&job->state, &running, end, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static void* subscribe_thread(void* arg) {
+	SubscribeJob* job = arg;
+	job->error = Podcast_fetchFeed(&job->fetched, job->feed_url, job->itunes_id, &job->state);
+	if (!subscribe_end(job, SUBSCRIBE_DONE))
+		subscribe_job_free(job);
+	return NULL;
+}
+
+typedef struct {
+	SubscribeJob* job;
+	bool cancelled;
+} SubscribePage;
+
+static bool subscribe_poll(void* ctx, UIProgressFrame* f) {
+	const SubscribePage* page = ctx;
+	if (page->cancelled || __atomic_load_n(&page->job->state, __ATOMIC_ACQUIRE) == SUBSCRIBE_DONE)
+		return true;
+	f->tool = "Music Player | Podcasts";
+	f->status = "Subscribing...";
+	f->cancellable = true;
+	return false;
+}
+
+static void subscribe_cancel(void* ctx) {
+	((SubscribePage*)ctx)->cancelled = true;
+}
+
+// Returns the toast's text, "" when cancelled.
+static const char* subscribe_run(SDL_Surface* screen, const char* feed_url, const char* itunes_id) {
+	SubscribeJob* job = calloc(1, sizeof(*job));
+	if (!job)
+		return "Out of memory";
+	snprintf(job->feed_url, sizeof(job->feed_url), "%s", feed_url);
+	snprintf(job->itunes_id, sizeof(job->itunes_id), "%s", itunes_id);
+	pthread_t thread;
+	if (pthread_create(&thread, NULL, subscribe_thread, job) != 0) {
+		subscribe_job_free(job);
+		return "Subscribe failed";
+	}
+
+	UI_clearToast();
+	SubscribePage page = {.job = job};
+	bool finished = UI_runProgressLoop(screen, subscribe_poll, subscribe_cancel, &page, NULL);
+	if (!finished && subscribe_end(job, SUBSCRIBE_ABANDONED)) {
+		pthread_detach(thread);
+		return "";
+	}
+	pthread_join(thread, NULL);
+	const char* message = "";
+	if (finished) {
+		message = job->error ? job->error : "Subscribed!";
+		if (!job->error)
+			Podcast_addFetchedFeed(&job->fetched);
+	}
+	subscribe_job_free(job);
+	return message;
+}
+
+// Subscribe by feed address, or by iTunes ID when feed_url is empty.
+static void subscribe(SDL_Surface* screen, const char* feed_url, const char* itunes_id) {
+	if (Podcast_getSubscriptionCount() >= PODCAST_MAX_SUBSCRIPTIONS)
+		snprintf(podcast_toast_message, sizeof(podcast_toast_message), "Limit of %d podcasts reached", PODCAST_MAX_SUBSCRIPTIONS);
+	else
+		snprintf(podcast_toast_message, sizeof(podcast_toast_message), "%s", subscribe_run(screen, feed_url, itunes_id));
+	podcast_toast_time = SDL_GetTicks();
 }
 
 // Whether the downloads look different from the last call. Entering a page
@@ -599,16 +693,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 						} else {
 							ScrollText_clear(&v->marquee_state);
 							Podcast_clearTitleScroll();
-							UI_renderLoadingOverlay(screen, "Subscribing...", NULL);
-							GFX_flip(screen);
-							int sub_result = Podcast_subscribeFromItunes(items[sel].itunes_id);
-							if (sub_result == 0) {
-								strncpy(podcast_toast_message, "Subscribed!", sizeof(podcast_toast_message) - 1);
-							} else {
-								const char* err = Podcast_getError();
-								strncpy(podcast_toast_message, err && err[0] ? err : "Subscribe failed", sizeof(podcast_toast_message) - 1);
-							}
-							podcast_toast_time = SDL_GetTicks();
+							subscribe(screen, "", items[sel].itunes_id);
 						}
 					}
 					dirty = 1;
@@ -662,21 +747,7 @@ ModuleExitReason PodcastModule_run(SDL_Surface* screen) {
 						} else {
 							ScrollText_clear(&v->marquee_state);
 							Podcast_clearTitleScroll();
-							UI_renderLoadingOverlay(screen, "Subscribing...", NULL);
-							GFX_flip(screen);
-							int sub_result;
-							if (results[sel].feed_url[0]) {
-								sub_result = Podcast_subscribe(results[sel].feed_url);
-							} else {
-								sub_result = Podcast_subscribeFromItunes(results[sel].itunes_id);
-							}
-							if (sub_result == 0) {
-								strncpy(podcast_toast_message, "Subscribed!", sizeof(podcast_toast_message) - 1);
-							} else {
-								const char* err = Podcast_getError();
-								strncpy(podcast_toast_message, err && err[0] ? err : "Subscribe failed", sizeof(podcast_toast_message) - 1);
-							}
-							podcast_toast_time = SDL_GetTicks();
+							subscribe(screen, results[sel].feed_url, results[sel].itunes_id);
 						}
 					}
 					dirty = 1;

@@ -152,6 +152,19 @@ grep -q 'checksum mismatch' "$TMP/log.txt" && pass "rhh: checksum message" || fa
 [ ! -e "$SD/.extras_tmp" ] && pass "rhh: temp dir cleaned on failure" || fail "rhh: temp dir left"
 
 write_release_json "$(sha "$TMP/gmtoolkit-aarch64.zip")"
+# a full card: the copy into PortMaster's folder is cut short
+cat > "$BIN/cp" <<'SHIM'
+#!/bin/sh
+for a in "$@"; do last="$a"; done
+case "$last" in *gmtoolkit.aarch64.nxtmp) echo cut > "$last"; exit 1 ;; esac
+exec /bin/cp "$@"
+SHIM
+chmod +x "$BIN/cp"
+if run portmaster-rhh install > "$TMP/log.txt" 2>&1; then fail "rhh: installed over a failed copy"
+else pass "rhh: failed copy aborts"; fi
+[ ! -e "$PM/gmtoolkit.aarch64" ] && [ ! -e "$PM/gmtoolkit.aarch64.nxtmp" ] \
+  && pass "rhh: failed copy leaves nothing" || fail "rhh: failed copy left its temp file"
+rm -f "$BIN/cp"
 : > "$TMP/wget.log"; : > "$TMP/wget.args"
 if run portmaster-rhh install > "$TMP/log.txt" 2>&1; then pass "rhh: install exits 0"
 else fail "rhh: install failed: $(tail -2 "$TMP/log.txt")"; fi

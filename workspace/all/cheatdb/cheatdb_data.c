@@ -1,5 +1,6 @@
 #include "cheatdb_data.h"
 #include "archive_util.h"
+#include "card_space.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +102,30 @@ int Cheatdb_totalCount(const CheatdbPaths* p) {
 		n++; // last line without trailing newline
 	fclose(f);
 	return n;
+}
+
+// The listed files that are on the card. An install cut short leaves names in the manifest whose
+// files were never written.
+static uint64_t installed_files(const CheatdbPaths* p) {
+	FILE* f = fopen(p->manifest, "r");
+	if (!f)
+		return 0;
+	uint64_t n = 0;
+	char line[2048];
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = '\0';
+		n += access(line, F_OK) == 0;
+	}
+	fclose(f);
+	return n;
+}
+
+uint64_t Cheatdb_needBytes(const CheatdbPaths* p, uint64_t cluster_bytes) {
+	uint64_t need = card_need_bytes(CHEATDB_DATA_MB, CHEATDB_ZIP_MB, CHEATDB_FILES, cluster_bytes);
+	uint64_t freed = installed_files(p) * cluster_bytes; // at least one cluster each
+	// the zip arrives while the old database is still there
+	uint64_t zip_only = card_need_bytes(0, CHEATDB_ZIP_MB, 0, cluster_bytes);
+	return need > freed + zip_only ? need - freed : zip_only;
 }
 
 bool Cheatdb_readDbVersion(const CheatdbPaths* p, char* out, size_t n) {

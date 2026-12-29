@@ -1,4 +1,5 @@
 #include "xtras_meta.h"
+#include "../common/card_space.h"
 #include "../common/settings_kv.h"
 
 #include <ctype.h>
@@ -19,6 +20,10 @@ static void meta_set(AddonEntry* e, const char* key, const char* val) {
 		snprintf(e->repo, sizeof(e->repo), "%s", val);
 	else if (!strcmp(key, "size_mb"))
 		e->size_mb = atoi(val);
+	else if (!strcmp(key, "files"))
+		e->files = atoi(val);
+	else if (!strcmp(key, "update_files"))
+		e->update_files = atoi(val);
 	else if (!strcmp(key, "done_msg"))
 		snprintf(e->done_msg, sizeof(e->done_msg), "%s", val);
 	else if (!strcmp(key, "uninstall_msg"))
@@ -45,6 +50,14 @@ bool xtras_meta_parse(const char* path, AddonEntry* e) {
 	}
 	fclose(f);
 	return e->name[0] && e->category[0];
+}
+
+uint64_t xtras_need_bytes(const AddonEntry* e, uint64_t cluster_bytes) {
+	uint64_t mb = e->size_mb > 0 ? (uint64_t)e->size_mb : 0;
+	int files = e->installed[0] && e->update_files > 0 ? e->update_files : e->files;
+	if (files <= 0) // an entry without a file count
+		return 2 * mb * CARD_SPACE_MB;
+	return card_need_bytes(mb, mb, (uint64_t)files, cluster_bytes);
 }
 
 int xtras_entry_cmp(const void* a, const void* b) {

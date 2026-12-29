@@ -23,6 +23,7 @@
 #include "../common/drm_scanout.h"
 #include "../common/capture_defs.h"
 #include "../common/file_util.h"
+#include "../common/osd_toast.h"
 #include "../common/pidfile.h"
 #include "../common/sig_util.h"
 #include "../common/proc_spawn.h"
@@ -32,16 +33,18 @@
 #define SCREENSHOT_DIR "/mnt/SDCARD/Images/Screenshots"
 #define ROMS_DIR "/mnt/SDCARD/Roms"
 #define NEXT_CMD_PATH "/tmp/next" // the running pak's launch command (MinUI.pak/launch.sh)
-#define OSD_TOAST_PATH "/tmp/trimui_osd/osd_toast_msg"
 #define INPUT_COUNT 5
 
 // evdev codes for L2/R2 analog triggers
 #define ABS_Z_CODE 2  // L2 trigger axis
 #define ABS_RZ_CODE 5 // R2 trigger axis
 
-#define COOLDOWN_MS 1000 // minimum ms between screenshots
+#define COOLDOWN_MS 1000	  // minimum ms between screenshots
+#define REOPEN_MS 1000		  // how often to look for an input device that went away
+#define REOPEN_LIMIT_MS 30000 // and for how long: a calibration takes about 16 s
 
 static int inputs[INPUT_COUNT] = {-1, -1, -1, -1, -1};
+static uint64_t input_lost_ms[INPUT_COUNT]; // when it went away, 0: not looked for
 static int pid_fd = -1;
 static volatile int quit = 0;
 
@@ -78,10 +81,20 @@ static void keep_trigger_events(int fd) {
 #endif
 }
 
+static void open_input(int i) {
+	char path[32];
+	sprintf(path, "/dev/input/event%i", i);
+	inputs[i] = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (inputs[i] >= 0) {
+		input_lost_ms[i] = 0;
+		keep_trigger_events(inputs[i]);
+	}
+}
+
 // Sleep until a trigger event, a stop signal or timeout_ms (-1: none). The stop
 // signals are only let in while asleep: one landing just before would set quit
-// and then be slept through.
-static void wait_for_input(int timeout_ms) {
+// and then be slept through. Returns 1 when a device went away.
+static int wait_for_input(int timeout_ms) {
 	struct pollfd fds[INPUT_COUNT];
 	for (int i = 0; i < INPUT_COUNT; i++)
 		fds[i] = (struct pollfd){.fd = inputs[i], .events = POLLIN};
@@ -91,57 +104,21 @@ static void wait_for_input(int timeout_ms) {
 	sigprocmask(SIG_BLOCK, &stop, &before);
 	int ready = quit ? 0 : ppoll(fds, INPUT_COUNT, timeout_ms < 0 ? NULL : &ts, &before);
 	sigprocmask(SIG_SETMASK, &before, NULL);
-	// A removed device stays readable for good: stop watching it.
+	// A removed device stays readable for good: stop watching it. It can come
+	// back (a stick calibration restarts trimui_inputd, which makes the pad).
+	int lost = 0;
 	for (int i = 0; ready > 0 && i < INPUT_COUNT; i++) {
 		if (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
 			close(inputs[i]);
 			inputs[i] = -1;
+			input_lost_ms[i] = monotonic_ms();
+			lost = 1;
 		}
 	}
+	return lost;
 }
 
 #define FB_MIRROR_VIDEO_SIZE_FALLBACK "1280x720"
-
-// Toast size:1 draws the 400px-wide bg_msg_w2.png background
-#define TOAST_BG_WIDTH 400
-
-static int screen_width(void) {
-	int w = 1280;
-	FILE* f = fopen("/sys/class/graphics/fb0/virtual_size", "r");
-	if (f) {
-		int fw = 0;
-		if (fscanf(f, "%d", &fw) == 1 && fw > 0)
-			w = fw;
-		fclose(f);
-	}
-	return w;
-}
-
-// Toast rendered by trimui_osdd (ignored silently if the daemon isn't running)
-static void osd_toast(const char* msg, int duration_ms) {
-	FILE* f = fopen(OSD_TOAST_PATH, "w");
-	if (!f)
-		return;
-	fprintf(f,
-			"{\n"
-			"    \"type\":\"default\",\n"
-			"    \"id\":\"com.trimui.osd.msg.default\",\n"
-			"    \"duration\":%d,\n"
-			"    \"size\":1,\n"
-			"    \"x\":%d,\n"
-			"    \"y\":500,\n"
-			"    \"w\":300,\n"
-			"    \"h\":80,\n"
-			"    \"message\":\"%s\",\n"
-			"    \"font\":\"\",\n"
-			"    \"bg\":\"\",\n"
-			"    \"icon\":\"\",\n"
-			"    \"fontsize\":24,\n"
-			"    \"fontcolor\":\"FFFFFFFF\"\n"
-			"}\n",
-			duration_ms, (screen_width() - TOAST_BG_WIDTH) / 2, msg);
-	fclose(f);
-}
 
 // A live mirror is one whose writer still holds the advisory flock taken at
 // creation (vid_capture.c VID_captureCheck). A leftover file from a dead or
@@ -512,13 +489,8 @@ int main(int argc, char* argv[]) {
 		return 0; // another screenshot daemon is already running
 
 	// Open input devices
-	char path[32];
-	for (int i = 0; i < INPUT_COUNT; i++) {
-		sprintf(path, "/dev/input/event%i", i);
-		inputs[i] = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (inputs[i] >= 0)
-			keep_trigger_events(inputs[i]);
-	}
+	for (int i = 0; i < INPUT_COUNT; i++)
+		open_input(i);
 
 	int l2_pressed = 0;
 	int r2_pressed = 0;
@@ -529,8 +501,15 @@ int main(int argc, char* argv[]) {
 
 	while (!quit) {
 		uint64_t now_ms = monotonic_ms();
+		int missing = 0;
 
 		for (int i = 0; i < INPUT_COUNT; i++) {
+			if (input_lost_ms[i]) {
+				open_input(i);
+				if (now_ms - input_lost_ms[i] > REOPEN_LIMIT_MS)
+					input_lost_ms[i] = 0;
+			}
+			missing |= input_lost_ms[i] != 0;
 			if (inputs[i] < 0)
 				continue;
 			while (read(inputs[i], &ev, sizeof(ev)) == sizeof(ev)) {
@@ -559,7 +538,10 @@ int main(int argc, char* argv[]) {
 			combo_latched = 0;
 		}
 
-		wait_for_input(timeout_ms);
+		if (missing && (timeout_ms < 0 || timeout_ms > REOPEN_MS))
+			timeout_ms = REOPEN_MS;
+		if (wait_for_input(timeout_ms))
+			l2_pressed = r2_pressed = 0; // its releases went with it
 	}
 
 	cleanup();

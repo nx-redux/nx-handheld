@@ -6,7 +6,8 @@
 # below).
 # Contract: idempotent; installs the LATEST upstream releases (resolved from
 # the GitHub API at install time, sha256-digest-verified - fail closed);
-# visible launcher registered LAST; progress on stdout; exit code is the verdict;
+# visible launcher registered after everything it needs, then the version
+# records; progress on stdout; exit code is the verdict;
 # every network command must carry a timeout (the caller streams our stdout
 # via a blocking popen()/fgets() read loop with no watchdog of its own - an
 # untimed command here stalls the whole UI, not just this script).
@@ -117,6 +118,16 @@ fail() {
     if [ "$TARGET_DIRTY" = "1" ] && [ -f "$EXTRAS_ROMS_DIR/Gen1recomp.sh" ]; then
         rm -f "$EXTRAS_ROMS_DIR/Gen1recomp.sh"
         echo "install broken, launcher removed - re-run install"
+    fi
+    # Xtras offers no uninstall for an entry that never got installed: take
+    # back what uninstall.sh would. Saves, ROMs, options.lua and conf/ stay.
+    # A failed update keeps its files and records, so the next run is again
+    # an update and leaves the player's mods alone.
+    if [ "$TARGET_DIRTY" = "1" ] && [ "$IS_UPDATE" = "0" ]; then
+        rm -f "$TARGET/.nx_addon_version" "$XTRAS_STATE_DIR/gen1recomp.version"
+        rm -rf "${TARGET:?}/bin" "${TARGET:?}/libs.aarch64" "${TARGET:?}/licenses"
+        rm -rf "${LOVE:?}/src" "${LOVE:?}/data" "${LOVE:?}/assets" "${LOVE:?}/libs" "${LOVE:?}/tools" "${LOVE:?}/mods"
+        rm -f "$LOVE/main.lua" "$LOVE/conf.lua" "$LOVE/portable.txt"
     fi
     rm -rf "$TMPDIR_NX"
     exit 1
@@ -253,7 +264,7 @@ fi
 GEN1_YELLOW_URL="https://raw.githubusercontent.com/$GEN1_REPO/$GAME_TAG/tools/rom_manifest_yellow.json"
 echo "@10 Starting install..."
 
-fetch "$GAME_URL"        "$TMPDIR_NX/game.zip"    "$GAME_SHA" "gen1recomp $GAME_TAG (~10 MB)"
+fetch "$GAME_URL"        "$TMPDIR_NX/game.zip"    "$GAME_SHA" "gen1recomp $GAME_TAG (~50 MB)"
 echo "@20 Downloaded gen1recomp"
 fetch "$GEN1_YELLOW_URL" "$TMPDIR_NX/yellow.json" ""          "Yellow ROM manifest (~1 MB)"
 echo "@25 Downloaded Yellow manifest"
@@ -269,7 +280,8 @@ fi
 echo "@70 Extracting..."
 echo "Extracting game..."
 mkdir -p "$TMPDIR_NX/game"
-extract "$TMPDIR_NX/game.zip" "$TMPDIR_NX/game" || fail "could not extract game zip"
+extract "$TMPDIR_NX/game.zip" "$TMPDIR_NX/game" || fail "could not extract game zip (is the card full?)"
+rm -f "$TMPDIR_NX/game.zip" # each archive goes once unpacked: the card holds less at once
 [ -d "$TMPDIR_NX/game/gen1recomp" ] || fail "unexpected zip layout"
 
 # Overlay-copy: the payload carries no user data (no saves, no options.lua,
@@ -277,11 +289,12 @@ extract "$TMPDIR_NX/game.zip" "$TMPDIR_NX/game" || fail "could not extract game 
 # a previous install created. Never rm -rf $TARGET.
 mkdir -p "$TARGET"
 TARGET_DIRTY=1
-cp -R "$TMPDIR_NX/game/gen1recomp/." "$TARGET/" || fail "copy into install target failed"
+cp -R "$TMPDIR_NX/game/gen1recomp/." "$TARGET/" || fail "copy into install target failed (is the card full?)"
+rm -rf "${TMPDIR_NX:?}/game" # before the mods, the larger part on a card with big clusters
 
 echo "Adding Yellow support..."
 mkdir -p "$LOVE/tools"
-cp "$TMPDIR_NX/yellow.json" "$LOVE/tools/rom_manifest_yellow.json" || fail "yellow manifest copy failed"
+cp "$TMPDIR_NX/yellow.json" "$LOVE/tools/rom_manifest_yellow.json" || fail "yellow manifest copy failed (is the card full?)"
 
 # D-pad cursor tuning: the launcher UI is a
 # virtual mouse pointer. A stick scales speed with deflection, but a d-pad
@@ -331,7 +344,8 @@ patch_pad_cursor
 if [ "$IS_UPDATE" = "0" ]; then
     echo "Installing StadiumBattleFX..."
     mkdir -p "$LOVE/mods/STADIUM_BATTLE_FX"
-    extract "$TMPDIR_NX/stadium.zip" "$LOVE/mods/STADIUM_BATTLE_FX" || fail "could not extract stadium battle fx mod"
+    extract "$TMPDIR_NX/stadium.zip" "$LOVE/mods/STADIUM_BATTLE_FX" || fail "could not extract stadium battle fx mod (is the card full?)"
+    rm -f "$TMPDIR_NX/stadium.zip"
 
     # PokePC Followers overlaps with the follower system of Wilds of Kanto:
     # remove it from any install that has it.
@@ -339,14 +353,15 @@ if [ "$IS_UPDATE" = "0" ]; then
 
     echo "Installing Running Shoes Mod..."
     mkdir -p "$LOVE/mods/running_shoes"
-    extract "$TMPDIR_NX/shoes.zip" "$LOVE/mods/running_shoes" || fail "could not extract running shoes mod"
+    extract "$TMPDIR_NX/shoes.zip" "$LOVE/mods/running_shoes" || fail "could not extract running shoes mod (is the card full?)"
+    rm -f "$TMPDIR_NX/shoes.zip"
 
     echo "Installing Wilds of Kanto..."
     # Source-archive layout: find the dir holding manifest.json (the zip root
     # itself, or a single "<repo>-<branch>/" wrapper) rather than assuming one.
     mkdir -p "$TMPDIR_NX/wilds"
-    extract "$TMPDIR_NX/wilds.zip" "$TMPDIR_NX/wilds" || fail "could not extract wilds of kanto mod"
-    rm -f "$TMPDIR_NX/wilds.zip" # free ~15 MB before the copy below doubles the payload
+    extract "$TMPDIR_NX/wilds.zip" "$TMPDIR_NX/wilds" || fail "could not extract wilds of kanto mod (is the card full?)"
+    rm -f "$TMPDIR_NX/wilds.zip"
     WILDS_SRC="$TMPDIR_NX/wilds"
     if [ ! -f "$WILDS_SRC/manifest.json" ]; then
         for _wd in "$TMPDIR_NX/wilds"/*/; do
@@ -354,8 +369,10 @@ if [ "$IS_UPDATE" = "0" ]; then
         done
     fi
     [ -f "$WILDS_SRC/manifest.json" ] || fail "unexpected wilds of kanto zip layout"
-    mkdir -p "$LOVE/mods/overworld_wild_spawns"
-    cp -R "$WILDS_SRC/." "$LOVE/mods/overworld_wild_spawns/" || fail "could not install wilds of kanto mod"
+    # Renamed, not copied: 13,000 small files, 1.8 GB on a card with 128 KB
+    # clusters. mv onto a folder that exists would put this one inside it.
+    rm -rf "$LOVE/mods/overworld_wild_spawns"
+    mv "$WILDS_SRC" "$LOVE/mods/overworld_wild_spawns" || fail "could not install wilds of kanto mod"
     echo "@80 Yellow support and mods installed"
 else
     # UPDATE: lovegame/mods is deliberately untouched - the player updates,
@@ -404,8 +421,12 @@ elif [ "$(head -1 "$OPTS_LUA")" = "return {" ]; then
     # Splice after line 1 ("return {"); a top-level key's position in the
     # file carries no meaning. Drop the empty "modIndexes = {}," line if
     # one is present (a file from before the key existed has none).
-    sed -e "1r $IDX_SEED" -e '/^  modIndexes = {},$/d' "$OPTS_LUA" > "$OPTS_LUA.nxtmp" \
-        && mv "$OPTS_LUA.nxtmp" "$OPTS_LUA" || fail "could not update options.lua"
+    # On a full card busybox sed writes nothing and still exits 0, so the
+    # new file is compared before it replaces the player's settings.
+    seed_options() { sed -e "1r $IDX_SEED" -e '/^  modIndexes = {},$/d' "$OPTS_LUA"; }
+    seed_options > "$OPTS_LUA.nxtmp" && seed_options | cmp -s - "$OPTS_LUA.nxtmp" \
+        && mv "$OPTS_LUA.nxtmp" "$OPTS_LUA" \
+        || { rm -f "$OPTS_LUA.nxtmp"; fail "could not update options.lua (is the card full?)"; }
 fi
 
 # Legacy swapfile cleanup: older launchers created an eMMC swapfile of up to
@@ -435,8 +456,10 @@ echo "Looking for your Pokemon ROMs..."
 found=0
 for dir in "$SDCARD_PATH/Roms/Game Boy (GB)" "$SDCARD_PATH/Roms/Game Boy Color (GBC)"; do
     [ -d "$dir" ] || continue
-    for rom in "$dir"/*.gb "$dir"/*.gbc; do
-        [ -f "$rom" ] || continue
+    # Only files of the size of the six known dumps (1 and 2 MB) are read:
+    # hashing a whole collection takes minutes.
+    while IFS= read -r rom; do
+        [ -n "$rom" ] || continue
         [ -f "$LOVE/$(basename "$rom")" ] && { found=$((found+1)); continue; }
         case "$(sha256sum "$rom" | cut -d' ' -f1)" in
             5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b|\
@@ -449,7 +472,9 @@ for dir in "$SDCARD_PATH/Roms/Game Boy (GB)" "$SDCARD_PATH/Roms/Game Boy Color (
                 cp "$rom" "$LOVE/" && found=$((found+1))
                 ;;
         esac
-    done
+    done <<EOF
+$(find "$dir" -maxdepth 1 -type f \( -name '*.gb' -o -name '*.gbc' \) \( -size 1048576c -o -size 2097152c \))
+EOF
 done
 [ "$found" -eq 0 ] && echo "  none found - copy a US Red/Blue/Yellow/Gold/Silver/Crystal ROM into Roms/Xtra Games (EXTRAS)/.data/gen1recomp/lovegame/ later"
 
@@ -472,29 +497,34 @@ if [ ! -f "$EMU_PAK/launch.sh" ] && [ -f "$PAK_DIR/extras_games_launch.sh" ]; th
     cp "$PAK_DIR/extras_games_launch.sh" "$EMU_PAK/launch.sh" || fail "could not install EXTRAS.pak"
 fi
 
-# Both records carry the resolved game tag: the XTRAS_STATE_DIR file is what
+# Display alias: the launcher filename would render as "Gen1recomp" in the
+# game list; a map.txt line (filename<TAB>alias - content.c Directory_index)
+# sets the shown name without renaming the file, so resume slots, this
+# script's own cleanup paths, and existing installs stay keyed to
+# Gen1recomp.sh. Written only when there is no line for it yet: Rename in the
+# launcher keeps the user's own name in the same line. Done before the launcher
+# lands so the entry never appears under the wrong name. The temp file's
+# leading dot keeps it out of the game list.
+MAP="$EXTRAS_ROMS_DIR/map.txt"
+TAB="$(printf '\t')"
+if ! grep -q "^Gen1recomp\.sh$TAB" "$MAP" 2>/dev/null; then
+    MAP_TMP="$EXTRAS_ROMS_DIR/.map.txt.nxtmp"
+    {
+        [ -f "$MAP" ] && grep -v "^Gen1recomp\.sh$TAB" "$MAP"
+        printf 'Gen1recomp.sh\tPokemon Gen1Recomp++\n'
+    } > "$MAP_TMP" && mv "$MAP_TMP" "$MAP" || { rm -f "$MAP_TMP"; fail "could not write display name"; }
+fi
+
+# The visible menu entry. Everything above must already be good.
+cp "$CATALOG_DIR/files/Gen1recomp.sh" "$EXTRAS_ROMS_DIR/Gen1recomp.sh" || fail "could not register launcher"
+
+# LAST STEP: the records, so that a game Xtras calls installed has its entry.
+# Both carry the resolved game tag: the XTRAS_STATE_DIR file is what
 # extras.elf's update check reads; the legacy in-target marker keeps an
 # older Xtras.pak (pre-update-tracking) reading this install as installed.
 mkdir -p "$XTRAS_STATE_DIR" || fail "cannot create version state dir"
 printf '%s\n' "$GAME_TAG" > "$XTRAS_STATE_DIR/gen1recomp.version" || fail "could not write version record"
 printf '%s\n' "$GAME_TAG" > "$TARGET/.nx_addon_version" || fail "could not write version marker"
-
-# Display alias: the launcher filename would render as "Gen1recomp" in the
-# game list; a map.txt line (filename<TAB>alias - content.c Directory_index)
-# sets the shown name without renaming the file, so resume slots, this
-# script's own cleanup paths, and existing installs stay keyed to
-# Gen1recomp.sh. Upsert keyed on the filename so other entries' alias lines
-# in the shared folder are preserved. Written before the launcher lands so
-# the entry never appears under the wrong name.
-MAP="$EXTRAS_ROMS_DIR/map.txt"
-TAB="$(printf '\t')"
-{
-    [ -f "$MAP" ] && grep -v "^Gen1recomp\.sh$TAB" "$MAP"
-    printf 'Gen1recomp.sh\tPokemon Gen1Recomp++\n'
-} > "$MAP.tmp" && mv "$MAP.tmp" "$MAP" || fail "could not write display name"
-
-# LAST STEP: the visible menu entry. Everything above must already be good.
-cp "$CATALOG_DIR/files/Gen1recomp.sh" "$EXTRAS_ROMS_DIR/Gen1recomp.sh" || fail "could not register launcher"
 
 rm -rf "$TMPDIR_NX"
 echo "@100 Done"

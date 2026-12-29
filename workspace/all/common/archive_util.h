@@ -73,6 +73,7 @@ void Archive_7zPath(char* out, size_t out_size);
 bool Archive_is7zTool(const char* tool_bin);
 
 // Spawns `7zzs l -ba -slt -sccUTF-8 -- <archive>` and streams stdout into Archive_parse7zSlt.
+// False when 7zzs failed or was killed, as it is by a callback that stops early: go by the callback's own result then.
 bool Archive_list7zEntries(const char* bin_7z, const char* archive_path, ArchiveEntryFn fn, void* ctx);
 
 // Total uncompressed bytes across all entries in a 7z archive, or -1 on error / empty listing.

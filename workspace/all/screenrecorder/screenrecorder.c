@@ -19,6 +19,7 @@
 #include "../common/drm_scanout.h"
 #include "../common/capture_defs.h"
 #include "../common/file_util.h"
+#include "../common/osd_toast.h"
 #include "../common/pidfile.h"
 #include "../common/sig_util.h"
 #include "../common/proc_spawn.h"
@@ -27,18 +28,24 @@
 #define FRAME_INTERVAL_NS 33333333LL // ~30fps
 
 static volatile sig_atomic_t quit = 0;
+static volatile sig_atomic_t stop_asked = 0; // quit is also set by a failed write
 static int pid_fd = -1;
 
+// Every way out of a recording ends here, so an end nobody asked for (card full,
+// file size limit, no start) is told here. A shutdown may take ffmpeg first.
 static void cleanup_pid_file(void) {
 	remove(PID_FILE);
 	if (pid_fd >= 0) {
 		close(pid_fd);
 		pid_fd = -1;
 	}
+	if (!stop_asked && access("/tmp/poweroff", F_OK) != 0 && access("/tmp/reboot", F_OK) != 0)
+		osd_toast("Recording stopped", 2000);
 }
 
 static void on_term(int sig) {
 	(void)sig;
+	stop_asked = 1;
 	quit = 1;
 }
 

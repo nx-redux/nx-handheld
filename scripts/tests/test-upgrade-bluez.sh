@@ -63,9 +63,14 @@ for PLAT in tg5040 tg5050; do for LIB64 in link folder; do
 
 	# either copy of the marker file fails: not marked, so the next package repeats it
 	for n in new64 new; do
-		device "cut-$n"; CP_FAILS="/libsbc.so.1.3.1.$n"; run
+		device "cut-$n"; CP_FAILS="/libsbc.so.1.3.1.$n"
+		for d in lib lib64; do echo stock > "$R/usr/$d/libsbc.so.1.2.1"; ln -sf libsbc.so.1.2.1 "$R/usr/$d/libsbc.so.1"; done
+		run
 		[ ! -e "$R/usr/lib/libsbc.so.1.3.1" ] && [ ! -e "$R/usr/lib64/libsbc.so.1.3.1" ] || fail "$W: an upgrade with .$n cut is marked done"
 		! staged >/dev/null || fail "$W: a cut .$n left behind"
+		for d in lib lib64; do
+			[ "$(cat "$R/usr/$d/libsbc.so.1" 2>/dev/null)" = stock ] || fail "$W: .$n cut: $d/libsbc.so.1 no longer leads to the stock library"
+		done
 	done
 
 	# already upgraded: only the package files go

@@ -17,6 +17,7 @@
 #include "vp_icons.h"
 #include "ui_listview.h"
 #include "ui_loadingoverlay.h"
+#include "ui_progressmodal.h"
 #include "ui_toast.h"
 
 // Module states
@@ -106,30 +107,66 @@ static bool confirm_remove(SDL_Surface* screen, const char* channel_name) {
 	return UI_confirmModal(screen, "Remove Channel?", channel_name, ModuleCommon_quitFlag(), true, true);
 }
 
-// Fetch (with a blocking "Loading…" overlay) the iptv-org country list.
-// Returns the loaded count, or -1 on failure.
+// The page over a list download; B cancels it.
+typedef struct {
+	SDL_Surface* screen;
+	const char* status;
+	WgetDownloadJob* job;
+} ListFetchPage;
+
+static bool list_fetch_poll(void* ctx, UIProgressFrame* f) {
+	const ListFetchPage* page = ctx;
+	if (page->job->done)
+		return true;
+	f->tool = "Media Player | Online TV";
+	f->status = page->status;
+	if (page->job->progress > 0) // some answers name no size: no bar
+		f->progress = page->job->progress;
+	f->cancellable = true;
+	return false;
+}
+
+static void list_fetch_cancel(void* ctx) {
+	((ListFetchPage*)ctx)->job->cancel = true;
+}
+
+static void list_fetch_wait(WgetDownloadJob* job, void* ctx) {
+	ListFetchPage* page = ctx;
+	page->job = job;
+	GFX_clearLayers(LAYER_SCROLLTEXT);
+	UI_clearToast();
+	if (!UI_runProgressLoop(page->screen, list_fetch_poll, list_fetch_cancel, page, ModuleCommon_quitFlag()))
+		job->cancel = true; // a quit leaves the loop without asking
+}
+
+// Fetch (with a progress page) the iptv-org country list.
+// Returns the loaded count, -1 on failure or NET_CACHE_CANCELLED.
 static int browse_load_countries(SDL_Surface* screen, IndicatorType show_setting, bool force) {
 	Wifi_ensureConnected(screen, show_setting);
 	UI_renderLoadingOverlay(screen, "Online TV", "Loading channel list...");
 	GFX_flip(screen);
-	return IPTV_curated_loadCountries(force, NULL, NULL);
+	ListFetchPage page = {.screen = screen, .status = "Loading channel list..."};
+	return IPTV_curated_loadCountries(force, list_fetch_wait, &page);
 }
 
-// Fetch (with overlay) one country's channels. Returns count, or -1 on failure.
+// The same for one country's channels.
 static int browse_load_channels(SDL_Surface* screen, IndicatorType show_setting,
 								const char* code, bool force) {
 	Wifi_ensureConnected(screen, show_setting);
 	UI_renderLoadingOverlay(screen, "Online TV", "Loading channels...");
 	GFX_flip(screen);
-	return IPTV_curated_loadCountryChannels(code, force, NULL, NULL);
+	ListFetchPage page = {.screen = screen, .status = "Loading channels..."};
+	return IPTV_curated_loadCountryChannels(code, force, list_fetch_wait, &page);
 }
 
 // Load the country list and enter the curated-countries screen. On the first
 // successful browse, surfaces the iptv-org disclaimer; on failure, an error
-// toast (both shown on the countries screen).
+// toast (both shown on the countries screen). A cancel stays on the page it came from.
 static void enter_country_browse(SDL_Surface* screen, IndicatorType show_setting,
 								 IPTVModuleState* state, bool force) {
 	int n = browse_load_countries(screen, show_setting, force);
+	if (n == NET_CACHE_CANCELLED)
+		return;
 	if (n < 0) {
 		snprintf(curated_toast_message, sizeof(curated_toast_message), "Couldn't load - check Wi-Fi");
 	} else if (!disclaimer_shown) {
@@ -186,6 +223,10 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				const CuratedTVCountry* countries = IPTV_curated_get_countries();
 				const char* code = countries[act.index].code;
 				int n = browse_load_channels(screen, show_setting, code, false);
+				if (n == NET_CACHE_CANCELLED) {
+					dirty = 1;
+					continue;
+				}
 				curated_selected_country_code = code;
 				load_channel_rows(curated_selected_country_code);
 				if (n <= 0) {
@@ -255,7 +296,9 @@ ModuleExitReason IPTVModule_run(SDL_Surface* screen) {
 				// a refresh can shrink the list (iptv-org drops channels)
 				if (lv->count > 0)
 					lv->selected = (prev_selected < lv->count) ? prev_selected : lv->count - 1;
-				if (n < 0) {
+				if (n == NET_CACHE_CANCELLED) {
+					curated_toast_message[0] = '\0';
+				} else if (n < 0) {
 					snprintf(curated_toast_message, sizeof(curated_toast_message), "Couldn't refresh - check Wi-Fi");
 					curated_toast_time = SDL_GetTicks();
 				} else if (n == 0) {

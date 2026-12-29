@@ -80,8 +80,6 @@ fi
 cd /usr/lib/
 ln -s -f libbluetooth.so.3.19.15 libbluetooth.so.3
 ln -s -f libbluetooth.so.3.19.15 libbluetooth.so
-ln -s -f libsbc.so.1.3.1 libsbc.so.1
-ln -s -f libsbc.so.1.3.1 libsbc.so
 ln -s -f libreadline.so.8.2 libreadline.so.8
 ln -s -f libreadline.so.8.2 libreadline.so
 ln -s -f libncursesw.so.6.4 libncursesw.so.6
@@ -92,8 +90,6 @@ ln -s -f libncursesw.so.6.4 libtinfo.so
 cd /usr/lib64/
 ln -s -f libbluetooth.so.3.19.15 libbluetooth.so.3
 ln -s -f libbluetooth.so.3.19.15 libbluetooth.so
-ln -s -f libsbc.so.1.3.1 libsbc.so.1
-ln -s -f libsbc.so.1.3.1 libsbc.so
 ln -s -f libreadline.so.8.2 libreadline.so.8
 ln -s -f libreadline.so.8.2 libreadline.so
 ln -s -f libncursesw.so.6.4 libncursesw.so.6
@@ -101,7 +97,12 @@ ln -s -f libncursesw.so.6.4 libncursesw.so
 ln -s -f libncursesw.so.6.4 libtinfo.so.6
 ln -s -f libncursesw.so.6.4 libtinfo.so
 
+# only with the new file there: without it the stock links must keep working
 if [ "$SBC_STAGED" = yes ]; then
+	cd /usr/lib/ && ln -s -f libsbc.so.1.3.1 libsbc.so.1
+	cd /usr/lib/ && ln -s -f libsbc.so.1.3.1 libsbc.so
+	cd /usr/lib64/ && ln -s -f libsbc.so.1.3.1 libsbc.so.1
+	cd /usr/lib64/ && ln -s -f libsbc.so.1.3.1 libsbc.so
 	mv -f /usr/lib64/libsbc.so.1.3.1.new64 /usr/lib64/libsbc.so.1.3.1
 	mv -f /usr/lib/libsbc.so.1.3.1.new /usr/lib/libsbc.so.1.3.1
 fi

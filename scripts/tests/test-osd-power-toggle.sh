@@ -32,14 +32,18 @@ while [ -f "$CASE/hold" ] && [ ! -f "$CASE/release" ] && [ $i -lt 50 ]; do
   /bin/sleep 0.1; i=$((i+1))
 done
 SHIM
-chmod +x "$TMP/bin/"*
+cat > "$TMP/show_info_msg.sh" <<'SHIM'
+#!/bin/sh
+echo "$1" > "$CASE/toast"
+SHIM
+chmod +x "$TMP/bin/"* "$TMP/show_info_msg.sh"
 
 N=0
 begin() { # $1 = the app that is running; each case gets its own /tmp
   N=$((N+1)); export CASE="$TMP/case$N"
   mkdir -p "$CASE/tmp"; touch "$CASE/tmp/nextui_exec" "$CASE/calls"
   echo "$1" > "$CASE/running"
-  sed "s|/tmp/|$CASE/tmp/|g" "$ROOT/skeleton/SYSTEM/osd/common/widgets/toggle_power/set.sh" > "$CASE/set.sh"
+  sed "s|/tmp/|$CASE/tmp/|g; s|/usr/trimui/osd/|$TMP/|g" "$ROOT/skeleton/SYSTEM/osd/common/widgets/toggle_power/set.sh" > "$CASE/set.sh"
 }
 # the command substitution also waits for the script's background part
 press() { local out; out="$(PATH="$TMP/bin:$PATH" sh "$CASE/set.sh" "$@" 2>&1)"; }
@@ -47,6 +51,11 @@ called() { grep -qx "$1" "$CASE/calls"; }
 not_called() { ! called "$1"; }
 flagged() { [ -f "$CASE/tmp/poweroff" ] && [ -f "$CASE/tmp/hide_osdd" ] && [ ! -f "$CASE/tmp/nextui_exec" ]; }
 untouched() { [ ! -f "$CASE/tmp/poweroff" ] && [ ! -f "$CASE/tmp/hide_osdd" ] && [ -f "$CASE/tmp/nextui_exec" ] && [ ! -s "$CASE/calls" ]; }
+# the toast scripts put the text unquoted through echo -e into JSON
+refused() {
+  [ ! -f "$CASE/tmp/poweroff" ] && [ -f "$CASE/tmp/nextui_exec" ] && [ ! -s "$CASE/calls" ] &&
+    [ -f "$CASE/tmp/hide_osdd" ] && [ -s "$CASE/toast" ] && ! grep -q '[*"\\]' "$CASE/toast"
+}
 check() { local what="$1"; shift; if "$@"; then pass "$what"; else fail "$what"; fi; }
 
 begin minarch.elf
@@ -85,7 +94,7 @@ check "poweroff_next fails: raw poweroff" called "poweroff "
 marker="$(sed -n 's|^#define POWEROFF_BLOCKED_PATH "/tmp/\([^"]*\)".*|\1|p' "$ROOT/workspace/all/common/defines.h")"
 begin sync.elf; echo $$ > "$CASE/tmp/$marker"
 press 1
-check "blocked by a live process: refused" untouched
+check "blocked by a live process: refused, with a message" refused
 
 sh -c 'exit 0' & dead=$!; wait $dead
 begin sync.elf; echo $dead > "$CASE/tmp/$marker"

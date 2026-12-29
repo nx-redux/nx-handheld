@@ -85,16 +85,17 @@ USERDATA_DIR="$SDCARD_PATH/.userdata/$PLATFORM"
 # not stay launchable - so fail() strips the runtime back to the BASE-
 # shipped files/ and pulls both launchers (ports/saves in Roms are never
 # touched). Unlike uninstall.sh it keeps config/ (the player's settings and
-# added sources), libs/ (runtimes PortMaster downloaded) and themes/: a
-# failed update must not cost those, and re-running install overwrites
-# every file it extracts, so it recovers cleanly over them.
+# added sources), libs/ (runtimes PortMaster downloaded), themes/ and
+# gmtoolkit.* (the RHH entry's, which stays installed): a failed update must
+# not cost those, and re-running install overwrites every file it extracts, so
+# it recovers cleanly over them.
 TARGET_DIRTY=0
 
 cleanup_runtime() {
     for entry in "$PM_DIR"/* "$PM_DIR"/.[!.]*; do
         [ -e "$entry" ] || continue
         case "$(basename "$entry")" in
-            files|config|libs|themes) ;;
+            files|config|libs|themes|gmtoolkit.*) ;;
             *) rm -rf "$entry" ;;
         esac
     done
@@ -105,6 +106,8 @@ fail() {
     echo "ERROR: $1"
     if [ "$TARGET_DIRTY" = "1" ]; then
         cleanup_runtime
+        # or Xtras goes on showing PortMaster as installed
+        rm -f "$XTRAS_STATE_DIR/portmaster.version"
         echo "install broken, runtime removed - re-run install"
     fi
     rm -rf "$TMPDIR_NX"
@@ -256,14 +259,21 @@ mkdir -p "$PM_DIR/lib/compat"
 # drivers and crash gl4es.
 # In lib/compat/: create all unversioned copies (ports need them and compat
 # isn't in pugwash's path).
+# A copy that matches none of its versions was cut short: made again. One that
+# matches any is kept (libjpeg has two versions).
+alias_lib() { # $1 = versioned name, in the current folder
+    base="$(echo "$1" | sed 's/\.so\..*/.so/')"
+    for v in "$base".*; do
+        cmp -s "$v" "$base" && return 0
+    done
+    cp -f "$1" ".nxtmp_$base" && mv -f ".nxtmp_$base" "$base" || rm -f ".nxtmp_$base"
+}
 (cd "$PM_DIR/lib" && for f in *.so.*; do
     case "$f" in libEGL*|libGL*|libdrm*|libOpenGL*) continue ;; esac # libGL* covers GLU/GLX/GLd too
-    base="$(echo "$f" | sed 's/\.so\..*/.so/')"
-    [ ! -e "$base" ] && cp -f "$f" "$base"
+    alias_lib "$f"
 done) 2>/dev/null || true
 (cd "$PM_DIR/lib/compat" && for f in *.so.*; do
-    base="$(echo "$f" | sed 's/\.so\..*/.so/')"
-    [ ! -e "$base" ] && cp -f "$f" "$base"
+    alias_lib "$f"
 done) 2>/dev/null || true
 
 # 7zzs doesn't reliably carry zip exec bits (same blanket chmod the old

@@ -12,12 +12,16 @@ echo 0 > $STATUS_DIR/status
 
 # An update being unpacked or a Device Sync holds this with its pid
 # (POWEROFF_BLOCKED_PATH in workspace/all/common/defines.h): refuse, as the
-# power button does. A pid that is gone blocks nothing.
+# power button does, and say so. A pid that is gone blocks nothing.
 BLOCK=/tmp/nx_poweroff_blocked
 pid=$(cat "$BLOCK" 2>/dev/null)
 case "$pid" in
 '' | *[!0-9]*) ;; # empty or damaged: blocks nothing (busybox's kill -0 "" succeeds)
-*) [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null && exit 0 ;;
+*) [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null && {
+	touch /tmp/hide_osdd
+	/usr/trimui/osd/show_info_msg.sh "Busy, try again later"
+	exit 0
+} ;;
 esac
 
 musicplayerctl.elf shutdown >/dev/null 2>&1 || true

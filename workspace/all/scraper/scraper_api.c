@@ -311,7 +311,7 @@ bool ScraperAPI_downloadFile(const char* url, const char* dest_path) {
 	// Use curl for binary downloads since HTTP module is text-oriented. --fail: an HTTP error (quota, 404) is a
 	// failed download, not an error page saved as the image.
 	char cmd[4096];
-	int n = snprintf(cmd, sizeof(cmd), "curl -s --fail %s -L -o %s --connect-timeout 10 --max-time 30 %s", tls_opt,
+	int n = snprintf(cmd, sizeof(cmd), "curl -s --fail %s -L -o %s --connect-timeout 10 --max-time 30 -- %s", tls_opt,
 					 escaped_path, escaped_url);
 	free(escaped_url);
 	free(escaped_path);

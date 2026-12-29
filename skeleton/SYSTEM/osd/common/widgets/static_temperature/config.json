@@ -8,7 +8,7 @@
     "icon0":"icon-temp-info.png",
     "icon1":"",
     "launch":"set.sh",
-    "update":"refresh.sh",
+    "update":"",
     "status":"/tmp/trimui_osd/toggle_temperature/temperature",
     "description":""
 }

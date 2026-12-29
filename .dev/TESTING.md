@@ -307,7 +307,22 @@ way to run `stop` there (e.g. relaunch the wizard on-device).
   runs `workspace/tg5050/install/update.sh` (shipped as
   `.system/bin/install.sh`, executed once per MinUI.zip install, never on a
   plain boot) against a fake card in a container and checks the old bluez
-  `btmgr_<date>.tar` backups are removed while unrelated files survive.
+  `btmgr_<date>.tar` backups, a left-over `.extras_tmp` folder and the cached
+  Emulator Options lists are removed while unrelated files survive.
+- Xtras refresh on update: `scripts/tests/test-update-xtras-refresh.sh` cuts the
+  `cheatdb-refresh` and `gen1recomp-refresh` blocks from each platform's
+  `update.sh` and runs them against a fake card: only an installed entry is
+  refreshed, and a copy that fails neither marks the tool up to date nor costs a
+  launcher that works.
+- Launch loop: `scripts/tests/test-boot-launch-loop.sh` cuts the loop from each
+  platform's `MinUI.pak/launch.sh`: ten quick launcher exits in a row with
+  nothing to run end in the power-off; a command, a launcher that stayed up or a
+  removed exec file does not count.
+- OSD tiles: `scripts/tests/test-osd-refresh.sh` (the one script that writes
+  every tile's status file, against a fake `/sys`, `/proc` and `/tmp`),
+  `test-osd-led-toggle.sh` (LED tile off and on, per device family),
+  `test-osd-capture-toggles.sh` (a stale pid file must not stop another
+  program), besides `test-osd-power-toggle.sh` and `test-osd-radio-toggles.sh`.
 - MinUI.zip install: `scripts/tests/test-boot-update-zip-check.sh` cuts the
   install block out of each platform's `workspace/<plat>/install/boot.sh` (and
   fails if the two differ) and runs it under `sh` against a fake card, with the

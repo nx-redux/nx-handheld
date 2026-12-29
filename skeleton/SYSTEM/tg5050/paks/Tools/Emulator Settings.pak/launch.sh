@@ -29,38 +29,38 @@ pak_info() {
 # Emulator paks opt in by shipping an options.sh (also the marker nextui
 # probes for the game list's "Emulator Options" context-menu entry).
 set --
-for opt in "$SDCARD_PATH/Emus"/*.pak/options.sh; do
-    [ -f "$opt" ] || continue
-    pak_info "$opt"
-    set -- "$@" --entry "$name" "$opt"
-done
 
-# BASE minarch paks live under the system paks dir, not on the SD card's
-# Emus/ tree — scan those too. An SD pak with the same tag wins
-# (matches getEmuPath's precedence in common/utils.c).
+# Shipped paks first; an SD pak only when no shipped pak has its tag, since
+# the launcher runs the shipped one then (getEmuPath in common/utils.c).
 SYS_PAKS="${SYSTEM_PATH:-${CORES_PATH%/cores}}/paks"
 for opt in "$SYS_PAKS/Emus"/*.pak/options.sh; do
     [ -f "$opt" ] || continue
     pak_info "$opt"
-    [ -f "$SDCARD_PATH/Emus/$tag.pak/options.sh" ] && continue
+    # The user's own PICO-8 has no core options to edit
+    [ "$tag" = P8 ] && sh "$SHARED_SYSTEM_PATH/bin/pico8_runtime.sh" >/dev/null 2>&1 && continue
+    set -- "$@" --entry "$name" "$opt"
+done
+for opt in "$SDCARD_PATH/Emus"/*.pak/options.sh; do
+    [ -f "$opt" ] || continue
+    pak_info "$opt"
+    [ -f "$SYS_PAKS/Emus/$tag.pak/launch.sh" ] && continue
     set -- "$@" --entry "$name" "$opt"
 done
 
 # Paks with launch-time settings (cores / CPU / GPU) ship launch_options.sh;
 # run with no argument it edits the console-wide default. A pak that also
-# ships options.sh is already listed above. Same SD-wins rule for system paks.
-for opt in "$SDCARD_PATH/Emus"/*.pak/launch_options.sh; do
+# ships options.sh is already listed above. Same shipped-wins rule for SD paks.
+for opt in "$SYS_PAKS/Emus"/*.pak/launch_options.sh; do
     [ -f "$opt" ] || continue
     [ -f "${opt%/*}/options.sh" ] && continue
     pak_info "$opt"
     set -- "$@" --entry "$name (Launch Options)" "$opt"
 done
-for opt in "$SYS_PAKS/Emus"/*.pak/launch_options.sh; do
+for opt in "$SDCARD_PATH/Emus"/*.pak/launch_options.sh; do
     [ -f "$opt" ] || continue
     [ -f "${opt%/*}/options.sh" ] && continue
     pak_info "$opt"
-    [ -f "$SDCARD_PATH/Emus/$tag.pak/launch_options.sh" ] && continue
-    [ -f "$SDCARD_PATH/Emus/$tag.pak/options.sh" ] && continue
+    [ -f "$SYS_PAKS/Emus/$tag.pak/launch.sh" ] && continue
     set -- "$@" --entry "$name (Launch Options)" "$opt"
 done
 

@@ -102,10 +102,18 @@ if [ -x "$PM_DIR/bin/bash" ] &&
     ln -sf "$PM_DIR/bin/bash" /bin/bash
 fi
 
+# Copies a library to another name (the card holds no symlinks). A copy that
+# differs from its source was cut short, or is from an older firmware: made again.
+copy_lib() { # $1 = source, $2 = copy
+    local new="${2%/*}/.nxtmp_${2##*/}"
+    [ -e "$1" ] || return 0
+    cmp -s "$1" "$2" && return 0
+    cp -f "$1" "$new" && mv -f "$new" "$2" || rm -f "$new"
+}
+
 # tg5050 ships newer lib versions than some bundled binaries expect
-# (no symlinks on FAT, so copy)
-[ ! -e "$PM_DIR/lib/libffi.so.7" ] && [ -e /usr/lib/libffi.so.8 ] && cp /usr/lib/libffi.so.8 "$PM_DIR/lib/libffi.so.7"
-[ ! -e "$PM_DIR/lib/libncurses.so.5" ] && [ -e /usr/lib/libncurses.so.6 ] && cp /usr/lib/libncurses.so.6 "$PM_DIR/lib/libncurses.so.5"
+copy_lib /usr/lib/libffi.so.8 "$PM_DIR/lib/libffi.so.7"
+copy_lib /usr/lib/libncurses.so.6 "$PM_DIR/lib/libncurses.so.5"
 
 # Default pugwash config: skip the disclaimer/theme first-run prompts.
 if [ ! -f "$PM_DIR/config/config.json" ]; then
@@ -122,8 +130,33 @@ fi
 
 # ---- NxRedux patches ------------------------------------------------------
 
+# Edits a file in place: nx_edit <file> <command>, the command printing the new
+# text of the file it gets as last argument. busybox sed -i and awk >file report
+# no error on a full card and leave the file empty, so the text is made in /tmp
+# (through cat, which does report one), the card is only written when something
+# changed, and the file is replaced only by a copy that reads back whole. The
+# copy's leading dot keeps it out of the game lists.
+nx_edit() {
+    local f="$1" new="${1%/*}/.nxtmp_${1##*/}" tmp="/tmp/nx_edit.$$" rc=0
+    shift
+    if ! "$@" "$f" | cat >"$tmp" || [ ! -s "$tmp" ]; then
+        rc=1
+    elif ! cmp -s "$tmp" "$f"; then
+        cp -f "$tmp" "$new" && cmp -s "$tmp" "$new" && mv -f "$new" "$f" || rc=1
+        [ "$rc" = 0 ] || rm -f "$new"
+    fi
+    rm -f "$tmp"
+    [ "$rc" = 0 ] || echo "nx_edit: could not write $f, left as it was"
+    return "$rc"
+}
+
+# Prints the file named first; nx_edit adds its target after it.
+nx_print() { cat "$1"; }
+
+# Put in place by nx_edit: a full card must not cost the file every port reads.
 patch_control_txt() {
-    cat > "$PM_DIR/control.txt" <<EOF
+    local ct="/tmp/nx_control.$$"
+    cat > "$ct" <<EOF
 #!/bin/sh
 #
 # SPDX-License-Identifier: MIT
@@ -156,7 +189,7 @@ get_controls() {
 export GPTOKEYB2="\$ESUDO env LD_PRELOAD=\$controlfolder/libinterpose.aarch64.so \$controlfolder/gptokeyb2 \$ESUDOKILL"
 export GPTOKEYB="\$ESUDO \$controlfolder/gptokeyb \$ESUDOKILL"
 EOF
-    cat >> "$PM_DIR/control.txt" <<'EOF'
+    cat >> "$ct" <<'EOF'
 
 # ---- NX Redux: exFAT/FAT32 compat for port scripts ----
 # HOME and GAMEDIR live on the card, which can hold no symlinks. A port
@@ -261,7 +294,7 @@ curl() {
 }
 fi
 EOF
-    cat >> "$PM_DIR/control.txt" <<'EOF'
+    cat >> "$ct" <<'EOF'
 
 # ---- NX Redux: PowerVR SDL contexts for NextOS ports ----
 # The Bricks' GPU is a PowerVR GE8300, but TrimUI's SDL names its fbdev EGL
@@ -275,6 +308,8 @@ export HC_PURE_SDL_CONTEXTS=1 HD_PURE_SDL_CONTEXTS=1 BC_PURE_SDL_CONTEXTS=1 \
   FP2_PURE_SDL_CONTEXTS=1 PF2_PURE_SDL_CONTEXTS=1 HGO_PURE_SDL_CONTEXTS=1 \
   ST_PURE_SDL_CONTEXTS=1 SF_PURE_SDL_CONTEXTS=1 SC_PURE_SDL_CONTEXTS=1
 EOF
+    nx_edit "$PM_DIR/control.txt" nx_print "$ct"
+    rm -f "$ct"
 }
 
 
@@ -293,7 +328,7 @@ patch_platform_py() {
     # same-file check add_port_script has, so the install failed and rolled
     # back; its stock game list and "-pre" art are unused here (art is synced
     # to .media after the run).
-    sed -i "s|/mnt/SDCARD/Roms/PORTS|$PORTS_ROM_DIR|g;s|/mnt/SDCARD/Imgs/PORTS|$PORTS_ROM_DIR/.media|g" "$PP"
+    nx_edit "$PP" sed "s|/mnt/SDCARD/Roms/PORTS|$PORTS_ROM_DIR|g;s|/mnt/SDCARD/Imgs/PORTS|$PORTS_ROM_DIR/.media|g"
     "$PY" "$PM_DIR/disable_python_function.py" "$PP" portmaster_install 2>/dev/null
     "$PY" "$PM_DIR/disable_python_function.py" "$PP" gamelist_add 2>/dev/null
     rm -rf "$PM_DIR/pylibs/harbourmaster/__pycache__" "$PM_DIR/pylibs/harbourmaster/platform/__pycache__"
@@ -306,8 +341,8 @@ patch_platform_py() {
 # loses only those console messages.
 patch_mod_trimui() {
     [ -f "$PM_DIR/mod_TrimUI.txt" ] || return 0
-    sed -i -e "s|/mnt/SDCARD/Data/home|$SHARED_USERDATA_PATH/PORTS-portmaster|g" \
-        -e 's|^CUR_TTY="/dev/fd/1"$|CUR_TTY="/dev/null"  # NX Redux: no log truncation|' "$PM_DIR/mod_TrimUI.txt"
+    nx_edit "$PM_DIR/mod_TrimUI.txt" sed -e "s|/mnt/SDCARD/Data/home|$SHARED_USERDATA_PATH/PORTS-portmaster|g" \
+        -e 's|^CUR_TTY="/dev/fd/1"$|CUR_TTY="/dev/null"  # NX Redux: no log truncation|'
 }
 
 # PortMaster 2026.09.19+ rewrote device_info.txt's host probe and dropped the
@@ -330,7 +365,7 @@ patch_device_info_trimui() { # $1 = device_info.txt
     grep -q '^if \[ "\$CFW_VERSION" = "Unknown" \] && {' "$1" 2>/dev/null || return 0
     _nxname=0
     grep -q 'NX Redux: TrimUI firmware' "$1" && _nxname=1
-    awk -v name="$_nxname" '
+    nx_edit "$1" awk -v name="$_nxname" '
         !name && /^if \[ "\$CFW_NAME" = "Unknown" \] && \{/ {
             print "# NX Redux: TrimUI firmware (dropped from the upstream probe)"
             print "if [ \"$CFW_NAME\" = \"Unknown\" ] && [ -d \"/usr/trimui\" ]; then"
@@ -354,7 +389,7 @@ patch_device_info_trimui() { # $1 = device_info.txt
             ver = 1
         }
         { print }
-    ' "$1" >"$1.nxtmp" && mv -f "$1.nxtmp" "$1"
+    '
     rm -f "${1%/*}"/device_info_trimui_*.env
 }
 
@@ -367,7 +402,7 @@ patch_device_info_trimui() { # $1 = device_info.txt
 patch_device_info_brickpro_sticks() { # $1 = device_info.txt
     [ -d /usr/trimui ] || return 0
     grep -q 'NX Redux: Brick Pro sticks' "$1" 2>/dev/null && return 0
-    awk '
+    nx_edit "$1" awk '
         !done && prev ~ /^ *export ANALOG_STICKS$/ && /^ *export ANALOG_TRIGGERS$/ {
             print
             print "    # NX Redux: Brick Pro sticks (its pad is virtual, so the probe counts 0)"
@@ -377,7 +412,7 @@ patch_device_info_brickpro_sticks() { # $1 = device_info.txt
             done = 1; prev = $0; next
         }
         { print; prev = $0 }
-    ' "$1" >"$1.nxtmp" && mv -f "$1.nxtmp" "$1"
+    '
     grep -q 'NX Redux: Brick Pro sticks' "$1" && rm -f "${1%/*}"/device_info_trimui_*.env
 }
 
@@ -387,11 +422,11 @@ patch_device_info_brickpro_sticks() { # $1 = device_info.txt
 # stay listed. Remove the line those builds wrote (array or add_cap form).
 drop_device_info_trimui_cap() { # $1 = device_info.txt
     grep -q 'NX Redux: TrimUI capability' "$1" 2>/dev/null || return 0
-    awk '
+    nx_edit "$1" awk '
         /NX Redux: TrimUI capability/ { skip = 1; next }
         skip && /trimui/ { skip = 0; next }
         { skip = 0; print }
-    ' "$1" >"$1.nxtmp" && mv -f "$1.nxtmp" "$1"
+    '
     rm -f "${1%/*}"/device_info_trimui_*.env
 }
 
@@ -404,7 +439,7 @@ patch_device_info_glibc() { # $1 = device_info.txt
     [ -d /usr/trimui ] || return 0
     grep -q 'NX Redux: glibc runtime' "$1" 2>/dev/null && return 0
     grep -q '^export DEVICE_KERNEL_VERSION=' "$1" 2>/dev/null || return 0
-    awk '
+    nx_edit "$1" awk '
         !done && /^export DEVICE_KERNEL_VERSION=/ {
             print "# NX Redux: glibc runtime (ports needing glibc 2.34+ run on .system/shared/glibc)"
             print "[ -f /mnt/SDCARD/.system/shared/glibc/ld.so.1 ] && export CFW_GLIBC=\"236\""
@@ -412,7 +447,7 @@ patch_device_info_glibc() { # $1 = device_info.txt
             done = 1
         }
         { print }
-    ' "$1" >"$1.nxtmp" && mv -f "$1.nxtmp" "$1"
+    '
     rm -f "${1%/*}"/device_info_trimui_*.env
 }
 
@@ -436,11 +471,12 @@ warm_device_info_cache() {
 # Only for releases that build the GUI in the pugwash script itself: newer
 # ones moved it to pylibs/pugwash/app.py and scale fonts per resolution
 # (font-scale[1024x768]), so this would scale them twice; there the anchor
-# line is gone from pugwash and the sed matches nothing, as intended.
+# line is gone from pugwash and nothing is changed, as intended.
 patch_pugwash_scale() {
     case "$DEVICE" in brick|brickpro) ;; *) return 0 ;; esac
     grep -q 'NX Redux: UI scale' "$PM_DIR/pugwash" 2>/dev/null && return 0
-    sed -i 's|^\( *\)renderer = sdl2.ext.Renderer(self.window, flags=sdl2.SDL_RENDERER_ACCELERATED)$|&\n\1renderer.logical_size = (800, 600)  # NX Redux: UI scale|' "$PM_DIR/pugwash"
+    grep -q '^ *renderer = sdl2.ext.Renderer(self.window, flags=sdl2.SDL_RENDERER_ACCELERATED)$' "$PM_DIR/pugwash" 2>/dev/null || return 0
+    nx_edit "$PM_DIR/pugwash" sed 's|^\( *\)renderer = sdl2.ext.Renderer(self.window, flags=sdl2.SDL_RENDERER_ACCELERATED)$|&\n\1renderer.logical_size = (800, 600)  # NX Redux: UI scale|'
 }
 
 # Older releases left replacement launch scripts in patchedScripts/.
@@ -500,12 +536,12 @@ set_controller_layout() { # $1 = nintendo|xbox
 
 fix_port_scripts() {
     [ -d "$PORTS_ROM_DIR" ] || return 0
-    find "$PORTS_ROM_DIR" -maxdepth 1 -type f -name '*.sh' | while IFS= read -r f; do
+    find "$PORTS_ROM_DIR" -maxdepth 1 -type f -name '*.sh' ! -name '.*' | while IFS= read -r f; do
         if grep -q '/roms/ports/PortMaster' "$f" 2>/dev/null; then
-            sed -i "s|/roms/ports/PortMaster|$PM_DIR|g" "$f"
+            nx_edit "$f" sed "s|/roms/ports/PortMaster|$PM_DIR|g"
         fi
         if head -1 "$f" | grep -q '^#!/bin/bash'; then
-            sed -i '1s|#!/bin/bash|#!/usr/bin/env bash|' "$f"
+            nx_edit "$f" sed '1s|#!/bin/bash|#!/usr/bin/env bash|'
         fi
     done
 }
@@ -533,9 +569,8 @@ create_busybox_wrappers() {
 # name (Ren'Py's Summertime Saga) found nothing. Nothing to shadow here.
 alias_gles1() {
     [ -f "$PM_DIR/lib/libGLESv1_CM.so.1" ] || return 0
-    [ -e "$PM_DIR/lib/libGLESv1_CM.so" ] && return 0
     ls /usr/lib/libGLESv1_CM.so* /usr/trimui/lib/libGLESv1_CM.so* >/dev/null 2>&1 && return 0
-    cp -f "$PM_DIR/lib/libGLESv1_CM.so.1" "$PM_DIR/lib/libGLESv1_CM.so"
+    copy_lib "$PM_DIR/lib/libGLESv1_CM.so.1" "$PM_DIR/lib/libGLESv1_CM.so"
 }
 
 sync_port_artwork() {

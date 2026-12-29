@@ -34,6 +34,8 @@ UNZIP_BIN="$SDCARD/.tmp_update/tg5040/unzip"
 # vfat can't carry exec bits, so listing trimui_osdd (not testing -x) is the
 # meaningful invariant here
 "$UNZIP_BIN" -l "$STOCK" 2> /dev/null | grep -q 'trimui_osdd' || exit 1
+# the listing reads only the index: test the data too before the delete below
+"$UNZIP_BIN" -tqq "$STOCK" < /dev/null || exit 1
 
 # boot already left / rw; re-assert in case the boot flow ever changes
 mount -o remount,rw / 2> /dev/null
@@ -60,7 +62,7 @@ fail() {
 # one pass removes NX files, .nx_osd_stamp and any stale residue; the
 # firmware font is the only survivor (the stock archive doesn't ship it)
 find "$REAL" -mindepth 1 -maxdepth 1 ! -name regular.ttf -exec rm -rf {} + || fail
-"$UNZIP_BIN" -oq "$STOCK" -d "$REAL" || fail
+"$UNZIP_BIN" -oq "$STOCK" -d "$REAL" < /dev/null || fail
 # the SD card's vfat has no real permission bits; re-assert exec on rootfs
 chmod +x "$REAL/trimui_osdd" "$REAL"/*.sh "$REAL"/widgets/*/*.sh 2> /dev/null
 # exit 0 must mean a runnable stock OSD, not just copied bytes

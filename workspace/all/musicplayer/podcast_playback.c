@@ -25,10 +25,8 @@ int Podcast_loadAndSeek(PodcastFeed* feed, int episode_index) {
 		return -1;
 
 	char local_path[PODCAST_MAX_URL];
-	if (!episode_path(feed, &ep, local_path, sizeof(local_path)) || access(local_path, F_OK) != 0) {
-		snprintf(error_message, sizeof(error_message), "Episode not downloaded");
+	if (!episode_path(feed, &ep, local_path, sizeof(local_path)) || access(local_path, F_OK) != 0)
 		return -1;
-	}
 
 	current_feed = feed;
 	current_feed_index = feed_idx;
@@ -43,7 +41,6 @@ int Podcast_loadAndSeek(PodcastFeed* feed, int episode_index) {
 		return ep.progress_sec > 0 ? 1 : 0; // 1 = seeking, 0 = ready to play
 	}
 
-	snprintf(error_message, sizeof(error_message), "Failed to load local file");
 	return -1;
 }
 
