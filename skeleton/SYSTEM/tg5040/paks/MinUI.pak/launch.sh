@@ -63,15 +63,6 @@ export IS_NEXT="yes"
 
 #######################################
 
-# Remove old LED daemon
-if [ -f "/etc/LedControl" ]; then
-	rm -Rf "/etc/LedControl" 2> /dev/null
-fi
-if [ -f "/etc/init.d/lcservice" ]; then
-	/etc/init.d/lcservice disable
-	rm /etc/init.d/lcservice 2> /dev/null
-fi
-
 #PD11 pull high for VCC-5v
 echo 107 > /sys/class/gpio/export
 echo -n out > /sys/class/gpio/gpio107/direction
@@ -282,7 +273,8 @@ BOOT_JOBS=""
 # NOTE: On tg5040 (xradio combo chip), running bluetoothd+hciattach degrades
 # WiFi throughput from ~330 KB/s to ~2 KB/s due to coexistence interference.
 # Only start BT when the user has it enabled.
-cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
+cmp -s $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh ||
+	cp -f $SYSTEM_PATH/etc/bluetooth/bt_init.sh /etc/bluetooth/bt_init.sh
 if [ "$bluetoothon" -eq 1 ]; then
 	/etc/bluetooth/bt_init.sh start > /dev/null 2>&1 &
 else
@@ -292,7 +284,8 @@ BOOT_JOBS="$BOOT_JOBS $!"
 
 # wifi handling
 # on by default, disable based on systemval setting
-cp -f $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh
+cmp -s $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh ||
+	cp -f $SYSTEM_PATH/etc/wifi/wifi_init.sh /etc/wifi/wifi_init.sh
 if [ "$wifion" -eq 0 ]; then
 	/etc/wifi/wifi_init.sh stop > /dev/null 2>&1 &
 else 
@@ -336,8 +329,14 @@ killall -9 show2.elf > /dev/null 2>&1
 
 EXEC_PATH="/tmp/nextui_exec"
 NEXT_PATH="/tmp/next"
-touch "$EXEC_PATH"  && sync
+touch "$EXEC_PATH"
+# A launcher that cannot start would loop for ever on a black screen: after 10
+# quick exits in a row with nothing to run, power off below.
+QUICK_EXITS=0
 while [ -f $EXEC_PATH ]; do
+	CMD=
+	# whole seconds only: a decimal in $(( )) ends the script
+	IFS='. ' read -r START_S _ < /proc/uptime
 	nx_update_logs_path
 	nextui.elf &> "$LOGS_PATH/nextui.txt"
 
@@ -368,6 +367,15 @@ while [ -f $EXEC_PATH ]; do
 		musicplayerctl.elf shutdown >/dev/null 2>&1 || true
 		reboot_next
 		exit 0
+	fi
+
+	IFS='. ' read -r END_S _ < /proc/uptime
+	if [ -n "$CMD" ] || [ ! -f $EXEC_PATH ] || [ $((END_S - START_S)) -ge 3 ]; then
+		QUICK_EXITS=0
+	else
+		QUICK_EXITS=$((QUICK_EXITS + 1))
+		[ $QUICK_EXITS -lt 10 ] || break
+		sleep 1
 	fi
 done
 

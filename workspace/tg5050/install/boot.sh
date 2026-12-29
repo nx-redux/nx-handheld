@@ -58,11 +58,6 @@ fi
 
 boot_stamp "after splash"
 
-# Remove stock loading splash (one-time: skip the sd-card rewrite once gone)
-if grep -q '^/usr/trimui/bin/sdl2display /usr/trimui/bin/splash.png &' /mnt/SDCARD/.tmp_update/tg5050.sh; then
-	sed -i '/^\/usr\/trimui\/bin\/sdl2display \/usr\/trimui\/bin\/splash.png \&/d' /mnt/SDCARD/.tmp_update/tg5050.sh
-fi
-
 echo schedutil > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
 echo schedutil > /sys/devices/system/cpu/cpu4/cpufreq/scaling_governor
 echo 408000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq

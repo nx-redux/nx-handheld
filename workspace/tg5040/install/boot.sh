@@ -59,26 +59,11 @@ echo schedutil > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
 echo 408000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq
 echo 2000000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq
 
-# Remove stock loading splash (one-time: skip the rootfs rewrite once gone)
-if grep -q '^/usr/sbin/pic2fb /etc/splash.png' /etc/init.d/runtrimui; then
-	sed -i '/^\/usr\/sbin\/pic2fb \/etc\/splash.png/d' /etc/init.d/runtrimui
-fi
-
-##Remove Old Led Daemon
-if [ -f "/etc/LedControl" ]; then
-	rm -Rf "/etc/LedControl"
-fi
-if [ -f "/etc/init.d/lcservice" ]; then
-	/etc/init.d/lcservice disable
-	rm /etc/init.d/lcservice
-fi
-
 # leds_off
 echo 0 > /sys/class/led_anim/max_scale
 
-# Disable SSH by default (security hardening)
+# SSH is off by default (security hardening); update.sh disables its boot start
 /etc/init.d/sshd stop > /dev/null 2>&1
-/etc/init.d/sshd disable > /dev/null 2>&1
 
 # Shows a line on the install splash. show2 reads /tmp/show2.fifo; a write to a
 # fifo with no reader never returns, so write only while show2 is running.

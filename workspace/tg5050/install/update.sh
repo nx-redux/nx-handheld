@@ -42,6 +42,11 @@ rm -f "$SDCARD_PATH/.tmp_update.zip" "$SDCARD_PATH/.tmp_update.zip.done" "$SDCAR
 # A MinUI.zip that was refused or found corrupt is set aside under this name
 # (about 240 MB); a good update makes it useless.
 rm -f "$SDCARD_PATH/MinUI.zip.failed" 2>/dev/null
+# The temp folder of an Xtras install that was cut short (up to 2 GB).
+rm -rf "$SDCARD_PATH/.extras_tmp" 2>/dev/null
+# Emulator Options lists, rebuilt when next opened: a core keeps its build date,
+# so a list written before this update can look newer than the new core.
+rm -f "$SDCARD_PATH/.userdata/tg5050"/*/options.json 2>/dev/null
 
 # --------------------------------------
 # --- psp-standalone-cleanup-begin
@@ -140,27 +145,37 @@ PM_TOOLS="$SDCARD_PATH/Tools/PortMaster.pak"
 PM_OLD_TOOLS="$SDCARD_PATH/Tools/tg5050/PortMaster.pak"
 PM_PORTS="$SDCARD_PATH/Emus/PORTS.pak"
 if [ -d "$PM_CATALOG" ] && [ -f "$SDCARD_PATH/Emus/shared/PortMaster/version" ]; then
+	PM_OK=1 # cleared by a copy that fails
 	if [ -d "$PM_OLD_TOOLS" ] && [ ! -d "$PM_TOOLS" ]; then
 		mkdir -p "$PM_TOOLS" 2>/dev/null
 	fi
 	if [ -d "$PM_TOOLS" ]; then
-		cp -f "$PM_CATALOG/launch.sh" "$PM_TOOLS/" 2>/dev/null \
-			&& chmod +x "$PM_TOOLS/launch.sh" 2>/dev/null \
-			&& rm -f "$PM_TOOLS/portmaster.elf" "$PM_TOOLS/ports_launch.sh" \
-			&& echo "refreshed $PM_TOOLS from the Xtras catalog"
+		if cp -f "$PM_CATALOG/launch.sh" "$PM_TOOLS/" 2>/dev/null; then
+			chmod +x "$PM_TOOLS/launch.sh" 2>/dev/null \
+				&& rm -f "$PM_TOOLS/portmaster.elf" "$PM_TOOLS/ports_launch.sh" \
+				&& echo "refreshed $PM_TOOLS from the Xtras catalog"
+		else
+			PM_OK=
+		fi
 	fi
-	if [ -d "$PM_OLD_TOOLS" ] && [ -x "$PM_TOOLS/launch.sh" ]; then
+	if [ -n "$PM_OK" ] && [ -d "$PM_OLD_TOOLS" ] && [ -x "$PM_TOOLS/launch.sh" ]; then
 		rm -rf "$PM_OLD_TOOLS"
 		rmdir "$SDCARD_PATH/Tools/tg5050" 2>/dev/null
 		echo "moved the PortMaster pak from Tools/tg5050 to $PM_TOOLS"
 	fi
 	if [ -d "$PM_PORTS" ]; then
-		cp -f "$PM_CATALOG/ports_launch.sh" "$PM_PORTS/launch.sh" 2>/dev/null \
-			&& chmod +x "$PM_PORTS/launch.sh" 2>/dev/null \
-			&& echo "refreshed $PM_PORTS/launch.sh from the Xtras catalog"
-		cp -f "$PM_CATALOG/launch_options.sh" "$PM_CATALOG/launch_options.json" "$PM_PORTS/" 2>/dev/null \
-			&& chmod +x "$PM_PORTS/launch_options.sh" 2>/dev/null \
-			&& echo "refreshed $PM_PORTS Launch Options from the Xtras catalog"
+		if cp -f "$PM_CATALOG/ports_launch.sh" "$PM_PORTS/launch.sh" 2>/dev/null; then
+			chmod +x "$PM_PORTS/launch.sh" 2>/dev/null \
+				&& echo "refreshed $PM_PORTS/launch.sh from the Xtras catalog"
+		else
+			PM_OK=
+		fi
+		if cp -f "$PM_CATALOG/launch_options.sh" "$PM_CATALOG/launch_options.json" "$PM_PORTS/" 2>/dev/null; then
+			chmod +x "$PM_PORTS/launch_options.sh" 2>/dev/null \
+				&& echo "refreshed $PM_PORTS Launch Options from the Xtras catalog"
+		else
+			PM_OK=
+		fi
 	fi
 	# gl4es's EGL shim in PortMaster/lib broke Xwayland for Weston ports (the
 	# catalog install.sh no longer keeps it); remove it from existing installs.
@@ -178,9 +193,10 @@ if [ -d "$PM_CATALOG" ] && [ -f "$SDCARD_PATH/Emus/shared/PortMaster/version" ];
 	# PortMaster is version_source=internal: refresh the pak-code marker to
 	# the catalog version so Xtras does not show a phantom "update available"
 	# against an old upstream tag left by a pre-migration install (PM_CATALOG is
-	# the .../portmaster/pak dir, so meta.txt is one level up).
+	# the .../portmaster/pak dir, so meta.txt is one level up). After a failed
+	# copy the old marker stays, so Xtras still offers the update.
 	PM_VER="$(sed -n 's/^version=//p' "$SDCARD_PATH/.system/paks/Tools/Xtras.pak/catalog/portmaster/meta.txt" 2>/dev/null | head -1 | tr -d '\r')"
-	if [ -n "$PM_VER" ]; then # an if, not &&: a missing version must not fail the block
+	if [ -n "$PM_OK" ] && [ -n "$PM_VER" ]; then # an if, not &&: a missing version must not fail the block
 		printf '%s\n' "$PM_VER" > "$SDCARD_PATH/.userdata/shared/xtras/portmaster.version" 2>/dev/null
 	fi
 fi
@@ -194,21 +210,22 @@ fi
 # Cheat Database is installed (the $XTRAS_STATE_DIR/cheatdb.version marker
 # exists), and refresh the pak-code marker to the catalog version so Xtras does
 # not show a phantom "update available" after the OTA already refreshed the
-# code. One-shot per update; must never fail the update. Platform tag hard-coded
+# code; a failed copy keeps the old one, so Xtras still offers the update.
+# One-shot per update; must never fail the update. Platform tag hard-coded
 # ($PLATFORM is not set here).
 CD_CATALOG="$SDCARD_PATH/.system/paks/Tools/Xtras.pak/catalog/cheatdb"
 CD_TOOLS="$SDCARD_PATH/Tools/Cheat Database.pak"
 CD_MARK="$SDCARD_PATH/.userdata/shared/xtras/cheatdb.version"
 if [ -d "$CD_CATALOG/pak" ] && [ -f "$CD_MARK" ]; then
-	if [ -d "$CD_TOOLS" ] || mkdir -p "$CD_TOOLS" 2>/dev/null; then
-		cp -f "$CD_CATALOG/pak/launch.sh" "$CD_TOOLS/launch.sh" 2>/dev/null
-		cp -f "$CD_CATALOG/pak/cheatdb.elf" "$CD_TOOLS/cheatdb.elf" 2>/dev/null
-		chmod +x "$CD_TOOLS/launch.sh" "$CD_TOOLS/cheatdb.elf" 2>/dev/null \
-			&& echo "refreshed $CD_TOOLS from the Xtras catalog"
-	fi
-	CD_VER="$(sed -n 's/^version=//p' "$CD_CATALOG/meta.txt" 2>/dev/null | head -1 | tr -d '\r')"
-	if [ -n "$CD_VER" ]; then # an if, not &&: a missing version must not fail the block
-		printf '%s\n' "$CD_VER" > "$CD_MARK" 2>/dev/null
+	if mkdir -p "$CD_TOOLS" 2>/dev/null \
+		&& cp -f "$CD_CATALOG/pak/launch.sh" "$CD_TOOLS/launch.sh" 2>/dev/null \
+		&& cp -f "$CD_CATALOG/pak/cheatdb.elf" "$CD_TOOLS/cheatdb.elf" 2>/dev/null; then
+		chmod +x "$CD_TOOLS/launch.sh" "$CD_TOOLS/cheatdb.elf" 2>/dev/null
+		echo "refreshed $CD_TOOLS from the Xtras catalog"
+		CD_VER="$(sed -n 's/^version=//p' "$CD_CATALOG/meta.txt" 2>/dev/null | head -1 | tr -d '\r')"
+		if [ -n "$CD_VER" ]; then # an if, not &&: a missing version must not fail the block
+			printf '%s\n' "$CD_VER" > "$CD_MARK" 2>/dev/null
+		fi
 	fi
 fi
 # --- cheatdb-refresh-end
@@ -234,6 +251,38 @@ if [ -f "$SP_CATALOG/pak/launch.sh" ] && [ -f "$SP_MARK" ]; then
 	fi
 fi
 # --- splore-refresh-end
+
+# --------------------------------------
+# --- gen1recomp-refresh-begin
+# Gen1Recomp's launcher is a user-level copy too. Refresh it only with version
+# record and launcher both there, so an uninstalled game does not come back. The
+# record holds the game's own release tag and is left alone. The copy goes
+# through a temp name: a full card must not cost the launcher that works.
+# Launchers of v1.6.0 to v1.10.0 left an unused swap file on internal storage.
+# NX_SWAP_ROOT is for the host test. One-shot per update; must never fail the
+# update.
+G1_SRC="$SDCARD_PATH/.system/paks/Tools/Xtras.pak/catalog/gen1recomp/files/Gen1recomp.sh"
+G1_ROMS="$SDCARD_PATH/Roms/Xtra Games (EXTRAS)"
+if [ -f "$G1_SRC" ] && [ -f "$SDCARD_PATH/.userdata/shared/xtras/gen1recomp.version" ] && [ -f "$G1_ROMS/Gen1recomp.sh" ]; then
+	if ! cmp -s "$G1_SRC" "$G1_ROMS/Gen1recomp.sh"; then
+		if cp -f "$G1_SRC" "$G1_ROMS/.Gen1recomp.sh.nxtmp" 2>/dev/null \
+			&& mv -f "$G1_ROMS/.Gen1recomp.sh.nxtmp" "$G1_ROMS/Gen1recomp.sh" 2>/dev/null; then
+			chmod +x "$G1_ROMS/Gen1recomp.sh" 2>/dev/null
+			echo "refreshed the Gen1Recomp launcher from the Xtras catalog"
+		else
+			rm -f "$G1_ROMS/.Gen1recomp.sh.nxtmp" 2>/dev/null
+		fi
+	fi
+	for G1_SWAP in "${NX_SWAP_ROOT:-}/swapfile" "${NX_SWAP_ROOT:-}/mnt/UDISK/swapfile" "${NX_SWAP_ROOT:-}/mnt/UDISK/swapfile.new"; do
+		[ -e "$G1_SWAP" ] || continue
+		if grep -q "^$G1_SWAP " /proc/swaps 2>/dev/null; then
+			swapoff "$G1_SWAP" 2>/dev/null || continue
+		fi
+		rm -f "$G1_SWAP" && echo "removed the old Gen1Recomp swap file $G1_SWAP"
+	done
+fi
+true
+# --- gen1recomp-refresh-end
 
 # --------------------------------------
 # --- dc-standalone-cleanup-begin

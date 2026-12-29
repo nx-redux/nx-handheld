@@ -135,6 +135,25 @@ for PLAT in tg5040 tg5050; do
     cmp -s "$card/Tools/PortMaster.pak/launch.sh" "$card$CAT/launch.sh" || fail "$PLAT (g): flat launch.sh not refreshed"
     [ ! -e "$card/Tools/$PLAT/PortMaster.pak" ] || fail "$PLAT (g): old platform-subfolder pak kept beside flat"
 
+    # --- case (i): the version marker follows the copies --------------------
+    # a cp that cuts the copy to $CP_FAILS short and fails
+    mkdir -p "$TMP/cpbin"
+    printf '#!/bin/sh\nfor d; do :; done\n[ "$d" != "$CP_FAILS" ] || { : > "$d"; exit 1; }\nexec %s "$@"\n' "$(command -v cp)" > "$TMP/cpbin/cp"
+    chmod +x "$TMP/cpbin/cp"
+    for bad in none Tools/PortMaster.pak/ Emus/PORTS.pak/launch.sh Emus/PORTS.pak/; do
+        card="$TMP/$PLAT-i-$(echo "$bad" | tr / -)"; mkdir -p "$card/.userdata/shared/xtras"
+        seed_catalog "$card" "$PLAT"; mark_installed "$card"
+        : > "$card$CAT/launch_options.sh"; : > "$card$CAT/launch_options.json"
+        printf 'version=NEW\n' > "$card$CAT/../meta.txt"
+        echo OLD > "$card/.userdata/shared/xtras/portmaster.version"
+        seed_stale_tools "$card"; seed_stale_ports "$card"; seed_old_platform_tools "$card" "$PLAT"
+        rc=0; CP_FAILS="$card/$bad" PATH="$TMP/cpbin:$PATH" run_block "$card" >/dev/null 2>&1 || rc=$?
+        [ "$rc" = 0 ] || fail "$PLAT (i $bad): block exited $rc"
+        want=OLD; [ "$bad" != none ] || want=NEW
+        [ "$(cat "$card/.userdata/shared/xtras/portmaster.version")" = "$want" ] || fail "$PLAT (i): failed copy '$bad': marker is not $want"
+        [ "$bad" != Tools/PortMaster.pak/ ] || [ -f "$card/Tools/$PLAT/PortMaster.pak/launch.sh" ] || fail "$PLAT (i): old pak deleted though its replacement failed"
+    done
+
     # --- case (h): the bundled preview Weston runtime and libs.zip go -------
     # A fake md5sum hashes a "PREVIEW" squashfs to the preview build's md5.
     mkdir -p "$TMP/md5bin"

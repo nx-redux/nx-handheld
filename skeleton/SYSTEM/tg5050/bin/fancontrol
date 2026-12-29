@@ -213,7 +213,8 @@ pick_hottest_temp_file || TEMP_FILE=""
     do_exit
 }
 
-LAST="0"
+# empty: the fan may be running from an earlier mode, so 0 must be written too
+LAST=""
 
 # main loop
 while :; do
