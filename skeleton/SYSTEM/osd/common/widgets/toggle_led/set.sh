@@ -1,8 +1,8 @@
 #!/bin/sh
 # Every model has several brightness nodes: Smart Pro/S and Brick have
 # max_scale/_lr/_f1f2, Brick Pro adds _rear. "Off" clears them all; "on" gives
-# each zone its own saved look on the Bricks, one brightness elsewhere. A node
-# the device doesn't have is skipped, so one script serves all four devices.
+# each zone its own saved look, with one brightness for all outside the Bricks.
+# A node the device doesn't have is skipped, so one script serves all four devices.
 LED_MAIN="/sys/class/led_anim/max_scale"
 LED_LR="/sys/class/led_anim/max_scale_lr"
 LED_F1F2="/sys/class/led_anim/max_scale_f1f2"
@@ -18,12 +18,15 @@ LED_REAR="/sys/class/led_anim/max_scale_rear"
 if [ -e "$LED_REAR" ]; then
     LED_SETTINGS="/mnt/SDCARD/.userdata/shared/ledsettings_brickpro.txt"
     LED_PER_ZONE=1
+    LED_ZONES="f1 f2 m lr rear"
 elif [ "$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null)" = "1024" ]; then
     LED_SETTINGS="/mnt/SDCARD/.userdata/shared/ledsettings_brick.txt"
     LED_PER_ZONE=1
+    LED_ZONES="f1 f2 m lr rear"
 else
     LED_SETTINGS="/mnt/SDCARD/.userdata/shared/ledsettings.txt"
     LED_PER_ZONE=0
+    LED_ZONES="l r m"
 fi
 
 # Read configured brightness from this model's ledsettings (first zone's value)
@@ -36,7 +39,7 @@ get_configured_brightness() {
 }
 
 # The Bricks have one node per zone, and max_scale is the top bar alone.
-# Keep in step with update.sh.
+# Keep in step with toggle_screenshot/update.sh.
 led_is_on() {
     nodes=$LED_MAIN
     if [ "$LED_PER_ZONE" = 1 ]; then
@@ -62,19 +65,17 @@ LED_ANIM="/sys/class/led_anim"
 # colour. An NX app stops the effects itself when the flag appears; with none
 # running (a port, DraStic) the tile has to.
 stop_led_effects() {
-    [ "$LED_PER_ZONE" = 1 ] || return
-    for zone in f1 f2 m lr rear; do
+    for zone in $LED_ZONES; do
         [ -e "$LED_ANIM/effect_$zone" ] && echo 0 > "$LED_ANIM/effect_$zone"
     done
 }
 
-# With nothing usable in the settings file: every zone at one brightness. On
-# the Bricks "off" stopped the effects, so start the apps' default one again
-# (static), and give a colour where no file ever set one ($2).
+# With nothing usable in the settings file: every zone at one brightness.
+# "Off" stopped the effects, so start the apps' default one again (static), and
+# give a colour where no file ever set one ($2).
 light_all_leds() {
     set_all_leds "$1"
-    [ "$LED_PER_ZONE" = 1 ] || return
-    for zone in f1 f2 m lr rear; do
+    for zone in $LED_ZONES; do
         [ -n "$2" ] && [ -e "$LED_ANIM/effect_rgb_hex_$zone" ] && echo "$2" > "$LED_ANIM/effect_rgb_hex_$zone"
         [ -e "$LED_ANIM/effect_$zone" ] && echo 4 > "$LED_ANIM/effect_$zone"
     done
@@ -82,16 +83,22 @@ light_all_leds() {
 
 # One zone of the settings file to its nodes, in the order the apps write them:
 # brightness, colour, effect (none at brightness 0). f1 and f2 share a
-# brightness node.
+# brightness node. Outside the Bricks all zones do, and Settings keeps their
+# values the same.
 apply_zone() {
     case "$zone" in
         m) node=$LED_MAIN ;;
         f1 | f2) node=$LED_F1F2 ;;
         lr) node=$LED_LR ;;
         rear) node=$LED_REAR ;;
+        l | r) node= ;;
         *) return ;;
     esac
-    [ -e "$node" ] && echo "$brightness" > "$node"
+    if [ "$LED_PER_ZONE" = 1 ]; then
+        [ -e "$node" ] && echo "$brightness" > "$node"
+    else
+        set_all_leds "$brightness"
+    fi
     # older builds saved effects the driver rejects; the apps read them as static
     [ "$effect" -gt 7 ] 2>/dev/null && effect=4
     [ "$brightness" = 0 ] && effect=0 || lit=1
@@ -102,7 +109,7 @@ apply_zone() {
 # Each zone's own brightness, colour and effect, as Settings saved them. The
 # zone is named by filename=, the last of these keys in its section.
 set_configured_leds() {
-    if [ "$LED_PER_ZONE" != 1 ] || ! grep -q "^filename=" "$LED_SETTINGS" 2>/dev/null; then
+    if ! grep -q "^filename=" "$LED_SETTINGS" 2>/dev/null; then
         light_all_leds "$(get_configured_brightness)" FFFFFF
         return
     fi

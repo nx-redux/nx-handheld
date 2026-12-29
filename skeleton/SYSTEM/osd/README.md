@@ -37,7 +37,8 @@ read this first:
 platform. See `.dev/CAPTURE.md`.)
 
 Plus `stepper_fan_level/` — tg5050 is the only device with a fan, so that widget
-has no `common/` counterpart to override.
+has no `common/` counterpart to override. Its status is refreshed by the common
+`toggle_screenshot/update.sh`, like every tile's, when `osdctl` reports a fan.
 
 Anything that genuinely differs between platforms — a whole *policy* or a single
 hardware *constant* like `toggle_rumble`'s motor path — is carried as a `device/<dev>/`

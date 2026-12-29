@@ -228,7 +228,8 @@ costs ~6.4% of one core on both the Brick Pro and the Smart Pro S. Two thirds
 of that is `do_osd_input_thread`: it blocks in `SDL_WaitEvent`, the daemon has
 no SDL window, and SDL 2.30's fallback is "pump, `SDL_Delay(1)`" — ~920
 wakeups/s. The two layer threads take ~63 wakeups/s (~1% each) and the main
-loop's 33 ms poll is negligible. The daemon imports only `SDL_WaitEvent`, so
+loop's own poll is negligible; the tile scripts it runs are not (see "Tile
+refresh" below). The daemon imports only `SDL_WaitEvent`, so
 it cannot be byte-patched to a cheaper poll; instead
 `workspace/all/osdwait/osdwait.c` builds `libosdwait.so`, an `LD_PRELOAD`
 shim both launchers pass when starting the daemon (bare start if the file is
@@ -237,7 +238,9 @@ missing). It reimplements `SDL_WaitEvent` as a loop over the real
 between empty polls while `/tmp/trimui_osd/osdd_show_up` is absent and 1 ms
 while it exists. Pending events are returned with no sleep, so a hidden-time
 backlog still drains in one pump and the Brick Pro Home release is discarded
-within ~20 ms — inside keymon's 80 ms deferral. Installed to
+within ~20 ms — inside keymon's 80 ms deferral. A constructor removes
+`LD_PRELOAD` from the daemon's environment, so the tile scripts and what they
+start don't load the shim too. Installed to
 `.system/<platform>/lib/` by the top-level Makefile.
 
 ## Dependencies
@@ -262,7 +265,7 @@ within ~20 ms — inside keymon's 80 ms deferral. Installed to
 |------|---------|
 | `/usr/trimui/osd/` | Working directory (must `cd` here before launching) |
 | `/usr/trimui/osd/osdlayout.json` | Widget layout configuration |
-| `/usr/trimui/osd/widgets/` | Widget definitions (config.json, set.sh, refresh.sh per widget) |
+| `/usr/trimui/osd/widgets/` | Widget definitions (config.json and set.sh per widget) |
 | `/usr/trimui/osd/regular.ttf` | Font for OSD text |
 | `/usr/trimui/osd/*.png` | UI assets (backgrounds, icons, progress bars) |
 | `/tmp/trimui_osd/` | Runtime IPC directory (created by daemon) |
@@ -398,13 +401,30 @@ Each widget under `/usr/trimui/osd/widgets/` has:
 ```
 widgets/toggle_wifi/
 ├── config.json       # Widget metadata (name, type, icons, script names, status file)
-├── set.sh            # config.json "launch": called on press (toggles get an argument)
-└── update.sh         # config.json "update": refreshes the status file (every 3s)
+└── set.sh            # config.json "launch": called on press (toggles get an argument)
 ```
 
-The script names come from `config.json` — toggles use `update.sh`, the static
-widgets (temperature, CPU clock) use `refresh.sh`. The daemon reads the widget's
-current value from the `status` file path in `config.json`.
+The script names come from `config.json`. The daemon runs `launch` once without
+an argument at start, and reads the widget's current value from the `status`
+file path in `config.json`.
+
+#### Tile refresh
+
+The daemon runs every widget's `update` script in turn, then reads its status
+file, about 1 s after the last round while the panel or a toast shows and about
+every 6 s while nothing does, in games too. The period is built into the
+binary; `timeupdatevalue` in `osdlayout.json` does not set it. The Smart Pro S
+daemon also runs a round at every panel open. The scripts run on the loop that
+reads the buttons, which keeps one pending key, so a slow round delays or loses
+presses: one script per widget costs 50 to 60 processes and 0.63 s a round on
+the Brick at the launcher's 600 MHz.
+
+A widget's status file is read also when its `update` is empty. So only
+`toggle_screenshot` has one, `toggle_screenshot/update.sh`, which writes the
+status file of every tile with shell built-ins plus `osdctl get tiles`, `ip` and
+`hcitool`. It has to stay on the first widget with a status file in every
+`osdlayout.json`, and a new tile adds its value there
+(`scripts/tests/test-osd-refresh.sh`).
 
 Both platforms vendor the **complete OSD tree** on the SD card — daemon binary,
 UI assets, toast scripts, and every widget (stock and custom) — assembled per
@@ -424,8 +444,15 @@ Activating screenshot, screen record, or power auto-hides the OSD panel
 (`touch /tmp/hide_osdd`) so the user lands back on the app; toasts still
 render while the panel is hidden.
 Note the wifi/bt toggle scripts write the status file optimistically before the
-radio transition completes, so the icon can bounce once via the 3s refresh
-during a slow start (~7s for wifi, longer for BT).
+radio transition completes, so the Wi-Fi icon can bounce once at the next
+refresh during a slow start (~7s). The BT tile leaves the wanted state in
+`/tmp/trimui_osd/toggle_bt/switching`, and the refresh shows it until the radio
+agrees or 15 s have passed (`SWITCHING_LIMIT` in both `toggle_bt/set.sh`). A
+second tap in that time reverses the first on tg5040, whose `bt_init.sh` runs
+one start or stop at a time, and does nothing on tg5050, whose copy has no lock.
+After a reversing tap the radio already agrees while the first run is still
+going, so the refresh also waits until `bt_init.sh` has let go of its lock
+(`/tmp/nx_bt_init.lock`).
 
 Platform note: on **tg5050** the BT toggle powers the adapter off/on via a live
 `bluetoothd` (matching the Settings app; killing the daemon wedges other apps'
@@ -460,13 +487,13 @@ the dirty-flag-rendering interactions: [CAPTURE.md](CAPTURE.md).
 | `toggle_rumble` | toggle | Master motor switch (`osdctl get/set rumble`, libmsettings shm; gates every app's VIB thread and the shutdown tap) |
 | `toggle_mute` | toggle | Output mute (separate `speaker_mute` flag via `osdctl`; independent of the FN switch; cleared by a volume key press and at boot) |
 | `app_music` | app | Music widget (3x2, 412×268 ARGB canvas). Drawn by the resident `osdmusic.elf` (`workspace/all/osdmusic`), which `launch.sh` starts and which owns the widget's command FIFO and canvas. It renders the daemon's loaded snapshot (cover, title/artist, prev / play-pause / next with a white focus disc, and below it the Game/Music balance row — down/up switch rows, left/right move the balance) and reacts to the daemon's `enable` / `disable` / `key_a` / `key_b` / `up` / `down` / `left` / `right` lines (`disable` is what B produces). Focus colouring mirrors the daemon's own sliders: the daemon draws its focus ring while the widget is merely highlighted, and once entered (A) the active control inside — focus disc, balance knob/fill/value, placeholder hint — takes the theme's primary accent (`color2` in `minuisettings.txt`, re-read when the file changes; the classic OSD green #36FFA0 is only a fallback when the file is unreadable). The daemon's ring (`block*_sel.png`), active-slider fill (`progress_*_sel.png`) and toast frame (`bg_msg_w*.png`) are shipped as pure white shapes. Both launchers run `osdmusic.elf --tint-osd <src> <dst>` before starting the daemon: it recolours the slider and toast images' white/grey pixels to the accent (brightness-scaled, alpha kept, own PNG writer since SDL_image 2.0.1 has no `IMG_SavePNG`) — in place in the tg5040 tmpfs staging copy, or into `/tmp/nx_osd_tint` stacked as the top overlay layer on tg5050 so the card is never written. The ring is deliberately excluded from the tint and stays white so it remains visible on dark tiles under dark accents (such as #002222). The daemon loads these images once at startup, so an accent change reaches the slider/toast on the next boot (the widget's own controls follow immediately). Touch `/tmp/osdmusic_debug` to log every raw line to `/tmp/osdmusic_cmd.log`. While no loaded daemon snapshot is available it draws a "No music playing / Press A to open Music Player" placeholder, and A writes the Music Player pak path to `/tmp/nextui_open` (`OPEN_PAK_REQUEST_PATH`) plus `/tmp/hide_osdd`; nextui's main loop consumes that file and launches the pak in place exactly like the F1/F2 shortcuts, so nothing is killed. The request is ignored unless `nextui.elf` is the foreground app. `osdmusic.elf` is a passive daemon client and never starts or stops playback. Its `config.json` lives in the `res/<WxH>/` layer, not `common/`, because the grid cell differs: 3x2 / 412×268 on 1024×768, 4x2 / 540×260 on 1280×720; `osdmusic.elf` reads the canvas size and tile name from that file at startup. Present in every device layout. |
-| `toggle_power` | toggle | Power off — stock ships an empty `set.sh`; ours implements the launch.sh contract (`rm /tmp/nextui_exec` + `touch /tmp/poweroff` + terminate nextui/minarch → `poweroff_next`), and runs `poweroff_next` itself after 10 s, or at once when neither was running (tools, ports, DS). In-game press writes the battery save and clock, no quicksave. Refused while `/tmp/nx_poweroff_blocked` holds the pid of a live process (`PWR_beginCritical`: an update being unpacked, Device Sync). |
+| `toggle_power` | toggle | Power off — stock ships an empty `set.sh`; ours implements the launch.sh contract (`rm /tmp/nextui_exec` + `touch /tmp/poweroff` + terminate nextui/minarch → `poweroff_next`), and runs `poweroff_next` itself after 10 s, or at once when neither was running (tools, ports, DS). In-game press writes the battery save and clock, no quicksave. Refused while `/tmp/nx_poweroff_blocked` holds the pid of a live process (`PWR_beginCritical`: an update being unpacked, Device Sync): the panel closes and a toast says so. |
 | `toggle_screenshot` | toggle | Screenshot daemon on/off (custom; L2+R2 captures to `/mnt/SDCARD/Images/Screenshots`) |
 | `toggle_screenrecord` | toggle | Screen recording on/off (custom; records to `/mnt/SDCARD/Videos/Recordings`) |
 | `static_battery` | static | Battery level display |
 | `static_cpu_freq` | static | CPU frequency display |
 | `static_temperature` | static | CPU temperature display |
-| `static_dram` | static | Used-memory display — stock widget was incomplete (empty `set.sh`, no update hook); ours adds `refresh.sh` (MemTotal−MemAvailable) |
+| `static_dram` | static | Used-memory display — stock widget was incomplete (empty `set.sh`, no update hook); ours adds the value (MemTotal−MemAvailable) |
 
 ## DRM Plane Details
 

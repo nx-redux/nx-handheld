@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Host test for the OSD temperature widget (skeleton/SYSTEM/osd/common/widgets/
-# static_temperature/refresh.sh). The battery sensor (axp2202-battery)
+# Host test for the OSD temperature widget's value (written by skeleton/SYSTEM/osd/
+# common/widgets/toggle_screenshot/update.sh). The battery sensor (axp2202-battery)
 # stays at ~25-36 C while the SoC runs at 55-70 C and throttles, so it must
 # show the SoC: the hottest cpu*/gpu* thermal zone, whatever the device names them
 # (Brick: cpu_/gpu_thermal_zone; Smart Pro S: cpul_/cpub_/gpu_thermal_zone), never
 # the battery, charger or DDR zones.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-W="$PWD/skeleton/SYSTEM/osd/common/widgets/static_temperature/refresh.sh"
+W="$PWD/skeleton/SYSTEM/osd/common/widgets/toggle_screenshot/update.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 FAIL=0; fail() { echo "FAIL: $*" >&2; FAIL=1; }
 
 zone() { mkdir -p "$1/thermal_zone$2"; echo "$3" > "$1/thermal_zone$2/type"; echo "$4" > "$1/thermal_zone$2/temp"; }
-run() { THERMAL_ROOT="$1" OSD_TMP="$TMP/out" sh "$W"; cat "$TMP/out/toggle_temperature/temperature"; }
+run() {
+  sed "s|/sys/class/thermal|$1|g; s|/tmp/trimui_osd|$TMP/out|g" "$W" > "$TMP/update.sh"
+  sh "$TMP/update.sh" 2>/dev/null || true; cat "$TMP/out/toggle_temperature/temperature"
+}
 
 # Brick (tg5040) layout, battery listed last
 B="$TMP/brick"; zone "$B" 0 cpu_thermal_zone 42639; zone "$B" 1 gpu_thermal_zone 43912

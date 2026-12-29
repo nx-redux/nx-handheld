@@ -7,7 +7,7 @@
 # scripts exactly as trimui_osdd does and checks:
 #   T1  default reads ON (fresh or pre-existing msettings.bin)
 #   T2  set.sh flips it OFF: osdctl and the widget status file agree
-#   T3  update.sh (status query) reports the stored value, does not change it
+#   T3  the tile refresh (toggle_screenshot/update.sh) reports the stored value, does not change it
 #   T4  set.sh flips it back ON and the confirmation buzz reaches the motor
 #       sysfs (gpio227 on tg5040, /sys/class/motor/level on tg5050)
 #   T5  the value survives a reboot (OFF is remembered), then is restored to ON
@@ -29,13 +29,14 @@ if [ "$PLAT" = tg5040 ]; then MOTOR=/sys/class/gpio/gpio227/value; ON_RE='^1$'; 
 echo "platform=$PLAT motor=$MOTOR"
 
 OSD=/usr/trimui/osd/widgets/toggle_rumble
+REFRESH=/usr/trimui/osd/widgets/toggle_screenshot/update.sh
 ENV='export LD_LIBRARY_PATH=/mnt/SDCARD/.system/lib:/usr/trimui/lib'
 osdctl() { adb shell "$ENV; /mnt/SDCARD/.system/bin/osdctl $*" | tr -d '\r'; }
 status() { adb shell 'cat /tmp/trimui_osd/toggle_rumble/status' | tr -d '\r'; }
 pass=0; fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1 ($2)"; pass=$((pass+1)); else echo "FAIL $1: got '$2' want '$3'"; fail=$((fail+1)); fi; }
 
-adb shell "ls $OSD/set.sh $OSD/update.sh >/dev/null" || die "widget scripts not synced to $OSD"
+adb shell "ls $OSD/set.sh $REFRESH >/dev/null" || die "widget scripts not synced to $OSD"
 
 # T1 default ON
 check "T1 osdctl default on" "$(osdctl get rumble)" 1
@@ -45,9 +46,9 @@ adb shell "sh $OSD/set.sh 1" </dev/null
 check "T2 osdctl after set.sh" "$(osdctl get rumble)" 0
 check "T2 status file" "$(status)" 0
 
-# T3 update.sh is read-only
-adb shell "sh $OSD/update.sh" </dev/null
-check "T3 osdctl after update.sh" "$(osdctl get rumble)" 0
+# T3 the refresh is read-only
+adb shell "sh $REFRESH" </dev/null
+check "T3 osdctl after the refresh" "$(osdctl get rumble)" 0
 check "T3 status file" "$(status)" 0
 
 # T4 widget turns it ON with a buzz: sample the motor node at ~5 ms while set.sh runs
@@ -65,7 +66,7 @@ check "T5 pre-reboot off" "$(osdctl get rumble)" 0
 adb reboot; sleep 3; adb wait-for-device
 for i in $(seq 1 60); do adb shell pidof nextui.elf >/dev/null 2>&1 && break; sleep 1; done; sleep 3
 check "T5 off survives reboot" "$(osdctl get rumble)" 0
-adb shell "sh $OSD/update.sh" </dev/null
+adb shell "sh $REFRESH" </dev/null
 check "T5 widget status after reboot" "$(status)" 0
 osdctl set rumble 1 >/dev/null
 check "T5 restored on" "$(osdctl get rumble)" 1

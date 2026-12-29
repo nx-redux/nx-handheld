@@ -7,7 +7,7 @@
     "icon0":"icon-record-off.png",
     "icon1":"icon-record-on.png",
     "launch":"set.sh",
-    "update":"update.sh",
+    "update":"",
     "status":"/tmp/trimui_osd/toggle_screenrecord/status",
     "description":"Screen recording to /mnt/SDCARD/Videos/Recordings"
 }

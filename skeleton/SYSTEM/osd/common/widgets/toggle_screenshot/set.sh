@@ -6,9 +6,12 @@ PID_FILE=/tmp/screenshot.pid
 DAEMON=/mnt/SDCARD/.system/bin/screenshot.elf
 STATUS_DIR=/tmp/trimui_osd/toggle_screenshot
 
+# By name too: the pid file outlives a killed daemon, and the number can then be
+# another program's. Never remove the file here: it is empty for a moment while a
+# new daemon starts. Keep in step with update.sh.
 daemon_running() {
     pid=$(cat $PID_FILE 2>/dev/null)
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+    [ -n "$pid" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = screenshot.elf ]
 }
 
 # Tell the user how to trigger a capture (toast rendered by trimui_osdd).
@@ -44,7 +47,7 @@ if [ $# -eq 0 ]; then
         echo 0 > $STATUS_DIR/status
     fi
 elif daemon_running; then
-    kill "$(cat $PID_FILE)" 2>/dev/null
+    kill "$pid" 2>/dev/null
     echo 0 > $STATUS_DIR/status
 else
     # plain & (no setsid — busybox on these devices lacks it); survives fine under trimui_osdd

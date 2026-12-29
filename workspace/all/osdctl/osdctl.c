@@ -30,7 +30,8 @@ static void usage(void) {
 					"  fanspeed    (-3 to 100)\n"
 					"  mute        (0-1) output mute, independent of the FN switch\n"
 					"  rumble      (0-1) master motor switch\n"
-					"  rumblestrength (0 normal, 1 light, 2 strong)\n");
+					"  rumblestrength (0 normal, 1 light, 2 strong)\n"
+					"  tiles       (get only) brightness, mute, rumble and, with a fan, fanspeed\n");
 	exit(1);
 }
 
@@ -77,7 +78,14 @@ int main(int argc, char* argv[]) {
 			printf("%d\n", !s->rumble_off);
 		else if (strcmp(prop, "rumblestrength") == 0)
 			printf("%d\n", s->rumble_strength);
-		else
+		else if (strcmp(prop, "tiles") == 0) {
+			// For the OSD's tile refresh: one process a round instead of four
+			printf("%d %d %d", s->brightness, s->speaker_mute, !s->rumble_off);
+#ifdef HAS_FAN
+			printf(" %d", s->fanSpeed);
+#endif
+			printf("\n");
+		} else
 			usage();
 	} else if (strcmp(cmd, "set") == 0) {
 		if (argc < 4)
