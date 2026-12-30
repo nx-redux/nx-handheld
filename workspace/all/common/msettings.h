@@ -37,6 +37,9 @@ void SetRawExposure(int value);	  // 0-100
 void SetRawVolume(int value);	  // 0-100
 void SetRawFanSpeed(int value);	  // 0-100 %, -1/-2/-3 auto quiet/normal/performance (no-op on fanless devices)
 
+// While this file exists the speaker's amp stays off (see audiomon_quiet.h; on tg5050 audiomon's speaker guard does it)
+#define SPEAKER_QUIET_FILE "/tmp/nx_speaker_quiet"
+
 void SetBrightness(int value);	// 0-10
 int scaleBrightness(int value); // 0-10 to the panel's raw level, per device
 void SetColortemp(int value);	// 0-40
