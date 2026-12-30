@@ -506,7 +506,7 @@ static void setCodecVolume(int val) {
 	mixer_close(mixer);
 
 	// Really, actually, finally turn the speaker off - including the hissing
-	putInt("/sys/class/speaker/mute", val == 0 ? 1 : 0);
+	putInt("/sys/class/speaker/mute", val == 0 || access(SPEAKER_QUIET_FILE, F_OK) == 0 ? 1 : 0);
 }
 
 ///////// Platform specific scaling

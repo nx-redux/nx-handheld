@@ -26,6 +26,7 @@
 #include "spk_guard.h"
 #include "audiomon_parse.h"
 #include "audiomon_route.h"
+#include "audiomon_quiet.h"
 #include "amixer_name.h"
 #include "settings_kv.h"
 #include "file_util.h"
@@ -53,6 +54,7 @@ static volatile sig_atomic_t republish_requested = 0;
 static volatile sig_atomic_t game_volume_requested = 0;
 static int active_rate = 48000;
 static int applied_game_volume = -1;
+static Quiet speaker_quiet; // waiting for a USB headset after deep sleep
 // A volume the mixer refused (no Game Volume control on this route yet): the
 // main loop retries it with back-off instead of forking amixer every pass
 static int failed_game_volume = -1;
@@ -197,7 +199,8 @@ static void spk_guard_apply(SpkGuardAction action) {
 		spk_dac_write(0); // the step already saved the user's level
 		break;
 	case SPK_GUARD_AMP_ON:
-		spk_mute_write(0); // amp on, into the muted DAC
+		if (!speaker_quiet.active)
+			spk_mute_write(0); // amp on, into the muted DAC
 		break;
 	case SPK_GUARD_DAC_RESTORE:
 		spk_dac_restore();
@@ -269,7 +272,7 @@ static void spk_guard_poll(void) {
 	// Re-assert the amp node against stray writers. Wanted: 0 (amp on) only
 	// while the guard has the amp enabled, else 1 (forced off). Rewrite only on
 	// mismatch, so no log spam / needless writes.
-	int wanted = (spk_guard.amp_on == 1) ? 0 : 1;
+	int wanted = (spk_guard.amp_on == 1 && !speaker_quiet.active) ? 0 : 1;
 	int cur = spk_mute_read();
 	if (cur >= 0 && cur != wanted)
 		spk_mute_write(wanted);
@@ -897,6 +900,48 @@ static void handle_interfaces_added(DBusConnection* conn, DBusMessage* msg) {
 	handle_bt_connected(conn, devpath);
 }
 
+// Lets the speaker's amp turn on again
+static void end_speaker_quiet(void) {
+	speaker_quiet.active = false;
+	unlink(SPEAKER_QUIET_FILE);
+	if (current_route == ROUTED_DEFAULT)
+		SetVolume(GetVolume());
+}
+
+// While /dev/dsp1 exists, TrimUI's libasound opens "hw:1,0" for "default" and ignores
+// .asoundrc. A headset plugged in before boot is card 0, so games played on the speaker.
+// The kernel creates the file again with each new sound card.
+static void remove_default_pcm_override(void) {
+	if (unlink("/dev/dsp1") == 0)
+		audiomon_log("Removed /dev/dsp1");
+	else if (errno != ENOENT)
+		audiomon_log("Failed to remove /dev/dsp1");
+}
+
+// USB interrupts on CPU 0, next to the display's and the GPU's, made games drop frames
+// and stutter. Deep sleep resets this, so it is set on each connect.
+static void move_usb_interrupts(void) {
+	FILE* interrupts = fopen("/proc/interrupts", "r");
+	if (!interrupts)
+		return;
+	char line[256];
+	while (fgets(line, sizeof(line), interrupts)) {
+		int irq;
+		if (!strstr(line, "ohci_hcd") && !strstr(line, "ehci_hcd"))
+			continue;
+		if (sscanf(line, " %d:", &irq) != 1)
+			continue;
+		char path[64];
+		snprintf(path, sizeof(path), "/proc/irq/%d/smp_affinity", irq);
+		int fd = open(path, O_WRONLY | O_CLOEXEC);
+		if (fd < 0 || write(fd, "2", 1) != 1) // mask: CPU 1, on in every model
+			audiomon_log("Failed to move a USB interrupt to CPU 1");
+		if (fd >= 0)
+			close(fd);
+	}
+	fclose(interrupts);
+}
+
 static void handle_usb_audio_connected(struct udev_device* dev) {
 	const char* card = get_usb_audio_card_number(dev);
 	if (!card)
@@ -906,10 +951,16 @@ static void handle_usb_audio_connected(struct udev_device* dev) {
 	snprintf(log_buf, sizeof(log_buf), "USB audio device connected: card %s", card);
 	audiomon_log(log_buf);
 	snprintf(current_usb_card, sizeof(current_usb_card), "%s", card);
+	bool was_quiet = speaker_quiet.active;
+	// Before the route: apps reopen "default" as soon as .asoundrc changes
+	remove_default_pcm_override();
+	move_usb_interrupts();
 	// Usually a replug, whose old card is gone and may have had another number:
 	// don't stay routed to it
 	if (!route_to_usb() && current_route == ROUTED_USB)
 		route_to_speaker();
+	if (was_quiet)
+		end_speaker_quiet();
 }
 
 static void handle_usb_audio_disconnected(void) {
@@ -917,7 +968,25 @@ static void handle_usb_audio_disconnected(void) {
 		return; // already handled
 	audiomon_log("USB audio device disconnected");
 	current_usb_card[0] = '\0';
+	if (current_route == ROUTED_USB && current_bt_mac[0] == '\0' &&
+		quiet_begin(&speaker_quiet, now_ms())) {
+		audiomon_log("Lost after deep sleep: speaker kept quiet while it comes back");
+		int fd = open(SPEAKER_QUIET_FILE, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+		if (fd >= 0)
+			close(fd);
+	}
 	reroute_after_disconnect(ROUTED_USB);
+}
+
+static void poll_speaker_quiet(void) {
+	struct timespec boot;
+	clock_gettime(CLOCK_BOOTTIME, &boot);
+	long long now = now_ms();
+	quiet_tick(&speaker_quiet, now, boot.tv_sec * 1000LL + boot.tv_nsec / 1000000 - now);
+	if (!quiet_expired(&speaker_quiet, now))
+		return;
+	audiomon_log("USB audio device did not come back");
+	end_speaker_quiet();
 }
 
 static void signal_handler(int sig) {
@@ -1116,6 +1185,7 @@ int main(int argc, char* argv[]) {
 		openlog("audiomon", LOG_PID | LOG_CONS, LOG_USER);
 	}
 
+	unlink(SPEAKER_QUIET_FILE); // left over from a stopped audiomon
 	InitSettings();
 	// Initialise the speaker guard (and force the amp off) BEFORE the boot
 	// priming stream in write_default_audio_file(), so that stream powers the
@@ -1215,6 +1285,7 @@ int main(int argc, char* argv[]) {
 					  : "Monitoring for USB audio device events (no D-Bus)");
 
 	while (running) {
+		poll_speaker_quiet();
 		if (republish_requested) {
 			republish_requested = 0;
 			publish_sink_state(); // settings page poked us after a policy change
@@ -1240,6 +1311,9 @@ int main(int argc, char* argv[]) {
 			// power-up. tg5040 has no such codec and keeps the 1 s idle.
 			timeout.tv_sec = 0;
 			timeout.tv_usec = 50000;
+		} else if (speaker_quiet.active) {
+			timeout.tv_sec = 0;
+			timeout.tv_usec = 200000; // end the quiet on time
 		} else {
 			timeout.tv_sec = 1;
 			timeout.tv_usec = 0;
@@ -1261,6 +1335,7 @@ int main(int argc, char* argv[]) {
 		if (conn && dbus_fd >= 0 && FD_ISSET(dbus_fd, &readfds))
 			process_dbus_events(conn);
 
+		poll_speaker_quiet(); // notice a wake before its USB events
 		if (FD_ISSET(udev_fd, &readfds))
 			process_udev_events(mon);
 	}

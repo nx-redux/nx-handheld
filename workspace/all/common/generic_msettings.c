@@ -712,6 +712,35 @@ static void setA2dpVolume(const char* ctl_name, int val) {
 		;
 }
 
+// The switch for a volume control: "X Playback Volume" goes with "X Playback Switch". If names repeat (EarPods: sidetone,
+// then music), the second volume goes with the second switch.
+static struct mixer_ctl* findMuteSwitch(struct mixer* mixer, struct mixer_ctl* volume_ctl) {
+	const char* volume_name = mixer_ctl_get_name(volume_ctl);
+	const char* suffix = strstr(volume_name, "Volume");
+	if (!suffix)
+		return NULL;
+	char switch_name[64];
+	snprintf(switch_name, sizeof(switch_name), "%.*sSwitch%s", (int)(suffix - volume_name), volume_name, suffix + strlen("Volume"));
+
+	const unsigned int num_controls = mixer_get_num_ctls(mixer);
+	int place = 0;
+	for (unsigned int i = 0; i < num_controls; i++) {
+		struct mixer_ctl* ctl = mixer_get_ctl(mixer, i);
+		if (ctl == volume_ctl)
+			break;
+		const char* name = mixer_ctl_get_name(ctl);
+		if (name && strcmp(name, volume_name) == 0)
+			place++;
+	}
+	for (unsigned int i = 0; i < num_controls; i++) {
+		struct mixer_ctl* ctl = mixer_get_ctl(mixer, i);
+		const char* name = mixer_ctl_get_name(ctl);
+		if (name && strcmp(name, switch_name) == 0 && mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_BOOL && place-- == 0)
+			return ctl;
+	}
+	return NULL;
+}
+
 void SetRawVolume(int val) { // in: 0-100
 	if (settings->fn_mode && GetFnVolume() != SETTINGS_DEFAULT_FN_NO_CHANGE)
 		val = scaleVolume(GetFnVolume());
@@ -772,6 +801,14 @@ void SetRawVolume(int val) { // in: 0-100
 			int volume = min + (val * (max - min)) / 100;
 			for (unsigned int i = 0; i < num_values; i++)
 				mixer_ctl_set_value(volume_ctl, i, volume);
+
+			// The lowest volume can still be heard, so mute at 0
+			struct mixer_ctl* mute_ctl = findMuteSwitch(mixer, volume_ctl);
+			if (mute_ctl) {
+				unsigned int num_switches = mixer_ctl_get_num_values(mute_ctl);
+				for (unsigned int i = 0; i < num_switches; i++)
+					mixer_ctl_set_value(mute_ctl, i, val > 0);
+			}
 		}
 		mixer_close(mixer);
 	} else {
