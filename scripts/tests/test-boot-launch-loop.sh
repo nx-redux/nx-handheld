@@ -66,4 +66,6 @@ for PLAT in tg5040 tg5050; do
 	run gone gone
 	[ "$STARTS" = 1 ] && [ "$WAITS" = 0 ] || fail "$PLAT: a removed exec file did not end the loop at once"
 done
+# lowering the GPU clock with no program holding the GPU freezes the Smart Pro S
+! grep -q '^[^#]*1800000\.gpu' skeleton/SYSTEM/tg5050/paks/MinUI.pak/launch.sh || fail "tg5050: launch.sh writes to the GPU"
 [ "$FAIL" = 0 ] && echo "PASS: boot-launch-loop" || exit 1
