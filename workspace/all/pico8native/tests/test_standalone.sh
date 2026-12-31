@@ -33,10 +33,10 @@ check() { # <description> <command...>
 has() { grep -qF -- "$1" "$T/log"; }
 lacks() { ! grep -qF -- "$1" "$T/log"; }
 lacks_re() { ! grep -qE -- "$1" "$T/log"; }
-run() { # <name> <FAKE_PAD> [FAKE_QUIT_AT]; the log in $T/log, exit status in $STATUS
+run() { # <name> <FAKE_PAD> [FAKE_QUIT_AT [more env]]; the log in $T/log, exit status in $STATUS
 	NAME=$1
 	env P8SHIM_STANDALONE=1 P8NATIVE_HOME="$T/home" P8NATIVE_CDATA="$T/cdata" FAKE_FRAMES=40 FAKE_PAD="$2" \
-		${3:+FAKE_QUIT_AT=$3} ${LAYOUT:+NX_BUTTON_LAYOUT=$LAYOUT} SDCARD_PATH="$T/nosd" LD_PRELOAD="$SHIM" "$GAME" >"$T/log" 2>&1
+		${3:+FAKE_QUIT_AT=$3} ${4:-} ${LAYOUT:+NX_BUTTON_LAYOUT=$LAYOUT} SDCARD_PATH="$T/nosd" LD_PRELOAD="$SHIM" "$GAME" >"$T/log" 2>&1
 	STATUS=$?
 }
 # no game frame between the dialog opening and closing, and it drew and presented
@@ -95,6 +95,18 @@ check "resumes audio" has "sdl: pause device 1 0"
 check "runs all frames" has "game: done"
 check "game never sees Menu" lacks_re "game: (event (down|up)|button) 5( |$)"
 check "opens once" test "$(grep -c 'opening the quit dialog' "$T/log")" -eq 1
+
+# two pads open (the device's and a Bluetooth one): either works the dialog, and one
+# still does after the other is closed
+for on in 0 1; do
+	run "two pads, pad $on" "5:0x20,8:0,14:0x1,18:0" "" "FAKE_PADS=2 FAKE_PAD_ON=$on"
+	check "opens" has "pico8shim: Menu: opening the quit dialog"
+	check "B cancels" has "pico8shim: quit dialog: Cancel"
+	check "runs all frames" has "game: done"
+done
+run "second pad closed" "5:0x20,8:0,14:0x1,18:0" "" "FAKE_PADS=2 FAKE_CLOSE_SECOND=1"
+check "opens" has "pico8shim: Menu: opening the quit dialog"
+check "B cancels" has "pico8shim: quit dialog: Cancel"
 
 # Menu tap, then A: PICO-8 gets SDL_QUIT
 run "menu then A" "5:0x20,8:0,14:0x2,30:0"

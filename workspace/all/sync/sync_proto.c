@@ -152,7 +152,10 @@ static int join_rules(char* out, size_t size, const char* first, const char* bef
 }
 
 int sync_shared_client_args(char* out, size_t size) {
-	return join_rules(out, size, "--filter='- /video-player/'", "--filter='", "'");
+	// Folders this side must not send or fetch: the video player's, and the
+	// native PICO-8's, whose own data goes with each device's PICO-8 files. Not
+	// in the daemon's filter, which would fail a peer that still sends them.
+	return join_rules(out, size, "--filter='- /video-player/' --filter='- /P8-native/'", "--filter='", "'");
 }
 
 int sync_shared_daemon_filter(char* out, size_t size) {

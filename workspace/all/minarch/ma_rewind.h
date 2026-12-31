@@ -95,4 +95,5 @@ void Rewind_free(void);
 void Rewind_push(int force);
 int Rewind_step_back(void);
 void Rewind_sync_encode_state(void);
+void Rewind_reset(void); // drops the history
 void Rewind_on_state_change(void);

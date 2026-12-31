@@ -50,7 +50,7 @@ static int boot_start_host(LinkType type, const char* core_name, const char* hot
 		return GBALink_startHost(hotspot_ip, key ? minarch_getCoreOptionValue(key) : NULL, peer_ip);
 	}
 	case LINK_TYPE_GBLINK:
-		return GBLink_startHost(hotspot_ip); // gambatte's own listener: no peer filter
+		return GBLink_startHost(hotspot_ip, peer_ip);
 	default:
 		return Netplay_startHost(hotspot_ip, peer_ip);
 	}

@@ -1,0 +1,96 @@
+# license: modifies Flycast (https://github.com/flyinghead/flycast), GPL-2.0 (LICENSE); this patch is distributed under the same license.
+# On Vulkan the core reported the size of the frame it rendered last, not the size of the image it handed over. The
+# frontend copies the reported size out of that image, so a blanked screen (a 1x1 image), a 240-line picture or an
+# option change made it read past the end. It now reports the size of the image, and blanks at the last frame's size.
+diff --git a/core/rend/vulkan/vk_context_lr.cpp b/core/rend/vulkan/vk_context_lr.cpp
+--- a/core/rend/vulkan/vk_context_lr.cpp
++++ b/core/rend/vulkan/vk_context_lr.cpp
+@@ -408,10 +408,13 @@ bool VulkanContext::init(retro_hw_render_interface_vulkan *retro_render_if)
+ 	return true;
+ }
+ 
+-void VulkanContext::PresentFrame(vk::Image image, vk::ImageView imageView, const vk::Extent2D& extent, float aspectRatio)
++void VulkanContext::PresentFrame(vk::Image image, vk::ImageView imageView, const vk::Extent2D& imageExtent, float aspectRatio)
+ {
+ 	if (image == vk::Image())
+ 		return;
++	// A blanked screen is a single pixel of border color. Draw it at the size of the last frame,
++	// so that the frontend doesn't have to change its buffers for it.
++	const vk::Extent2D extent = imageExtent == vk::Extent2D(1, 1) ? presentedExtent : imageExtent;
+ 	float shiftX, shiftY;
+ 	getVideoShift(shiftX, shiftY);
+ 
+@@ -439,6 +442,7 @@ void VulkanContext::PresentFrame(vk::Image image, vk::ImageView imageView, const
+ 	retro_image.image_view = (VkImageView)colorAttachments[GetCurrentImageIndex()]->GetImageView();
+ 	retro_image.create_info.image = (VkImage)colorAttachments[GetCurrentImageIndex()]->GetImage();
+ 	retro_render_if->set_image(retro_render_if->handle, &retro_image, 0, nullptr, vk::QueueFamilyIgnored);
++	presentedExtent = extent;
+ }
+ 
+ void VulkanContext::beginFrame(vk::Extent2D extent, vk::Image barrierImage)
+diff --git a/core/rend/vulkan/vk_context_lr.h b/core/rend/vulkan/vk_context_lr.h
+--- a/core/rend/vulkan/vk_context_lr.h
++++ b/core/rend/vulkan/vk_context_lr.h
+@@ -41,6 +41,8 @@ public:
+ 
+ 	u32 GetGraphicsQueueFamilyIndex() const { return retro_render_if->queue_index; }
+ 	void PresentFrame(vk::Image image, vk::ImageView imageView, const vk::Extent2D& extent, float aspectRatio);
++	// Size of the image last given to the frontend, which may copy exactly what retro_run reports
++	const vk::Extent2D& GetPresentedExtent() const { return presentedExtent; }
+ 	bool GetLastFrame(std::vector<u8>& data, int& width, int& height) { return false; }
+ 
+ 	vk::PhysicalDevice GetPhysicalDevice() const { return physicalDevice; }
+@@ -165,6 +167,7 @@ private:
+ 	std::unique_ptr<VulkanOverlay> overlay;
+ 
+ 	retro_vulkan_image retro_image;
++	vk::Extent2D presentedExtent{ 640, 480 };
+ };
+ 
+ const VkApplicationInfo* VkGetApplicationInfo();
+diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
+--- a/shell/libretro/libretro.cpp
++++ b/shell/libretro/libretro.cpp
+@@ -1368,7 +1368,19 @@ void retro_run()
+ 		environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avinfo);
+ 	}
+ 
+-	video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, framebufferWidth, framebufferHeight, 0);
++	int width = framebufferWidth;
++	int height = framebufferHeight;
++#ifdef HAVE_VULKAN
++	// The frontend may copy this size out of the image, so it must be the image's own size.
++	// The size above belongs to the frame rendered last, which may not be presented yet.
++	if (isVulkan(config::RendererType) && VulkanContext::Instance() != nullptr)
++	{
++		const vk::Extent2D& extent = VulkanContext::Instance()->GetPresentedExtent();
++		width = extent.width;
++		height = extent.height;
++	}
++#endif
++	video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, width, height, 0);
+ 
+ 	if (!config::ThreadedRendering || config::LimitFPS)
+ 		retro_audio_upload();
+@@ -2748,10 +2760,17 @@ void retro_get_system_av_info(retro_system_av_info *info)
+ 		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+ 	}
+ 
+-	framebufferWidth = config::RenderResolution * 16 / 9;
+-	framebufferHeight = config::RenderResolution;
+-	maxFramebufferWidth = std::max(maxFramebufferWidth, framebufferWidth);
+-	maxFramebufferHeight = std::max(maxFramebufferHeight, framebufferHeight);
++	const int width = config::RenderResolution * 16 / 9;
++	const int height = config::RenderResolution;
++	if (framebufferWidth == 0)
++	{
++		// Nothing rendered yet. Later the size only changes with the frames, as the frontend
++		// also asks for this while a game runs.
++		framebufferWidth = width;
++		framebufferHeight = height;
++	}
++	maxFramebufferWidth = std::max(maxFramebufferWidth, width);
++	maxFramebufferHeight = std::max(maxFramebufferHeight, height);
+ 	setAVInfo(*info);
+ }
+ 

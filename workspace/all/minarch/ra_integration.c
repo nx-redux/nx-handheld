@@ -1665,6 +1665,11 @@ void RA_doFrame(void) {
 	}
 }
 
+void RA_restartTracking(void) {
+	if (ra_client && ra_game_loaded)
+		rc_client_reset(ra_client);
+}
+
 void RA_idle(void) {
 	if (!ra_client)
 		return;

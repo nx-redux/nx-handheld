@@ -160,17 +160,14 @@ static void wiz_record_prev_ssid(WizSession* s) {
 		s->prev_ssid[0] = '\0';
 }
 
-// WIFI_direct_connect() already runs udhcpc internally; this is the fallback for
-// the arm that did not connect (already-associated network) and for a lease that
-// has not landed yet.
+// For the network the device was already on: its address is missing, and nothing
+// is known to be asking for one.
 //
 // -n (exit when no lease) is mandatory: busybox udhcpc runs in the foreground
 // and -t caps discovers per round, not rounds, so without -n it retries forever
 // and system() never returns — with the wizard holding PWR_disablePowerOff, that
 // is a hardware-power-hold hang. Same
-// reason wifi_direct.c's wifi_acquire_dhcp() passes it. This fallback only runs after
-// WIFI_direct_connect's three -n rounds already failed, i.e. almost exclusively
-// in the conditions that would hang.
+// reason wifi_direct.c's wifi_acquire_dhcp() passes it.
 static bool wiz_ensure_ip(void) {
 	if (wiz_have_ip())
 		return true;
@@ -180,21 +177,30 @@ static bool wiz_ensure_ip(void) {
 	return wiz_wait_for_ip(WIZ_DHCP_TIMEOUT_MS);
 }
 
-// Undo a failed connect attempt before leaving the picker: WIFI_direct_connect()
-// runs WIFI_selectOnly(), which disassociates and disables every other saved
-// network, so an attempt that failed leaves the client stack worse than it found
-// it. No-op when nothing was attempted (nothing was changed).
-static void wiz_restore_connection(bool attempted) {
+// Join a network the way Settings does: every other saved network stays enabled,
+// and the DHCP client left running renews the address for the whole session.
+// (WIFI_direct_connect() is for a hotspot: it switches the other networks off.)
+static bool wiz_wifi_join(const char* ssid, WifiSecurityType security, const char* pass) {
+	// or the last network's address would read as this one's
+	system("ip addr flush dev wlan0 2>/dev/null");
+	system("ip route flush dev wlan0 2>/dev/null");
+	return WIFI_connectPass(ssid, security, pass) == WIFI_CONNECT_OK;
+}
+
+// Undo a failed connect attempt before leaving the picker: it left the network
+// the device was on. No-op when nothing was attempted (nothing was changed).
+static void wiz_restore_connection(const char* prev_ssid, bool attempted) {
 	if (!attempted)
 		return;
 
 	wiz_status("Restoring WiFi...");
-	WIFI_direct_restorePreviousConnection();
+	if (prev_ssid[0])
+		wiz_wifi_join(prev_ssid, SECURITY_WPA2_PSK, NULL); // NULL = use saved creds
 }
 
 // Connect arm of the picker. 0 = associated with an IP, -1 = stay in the list
 // (message already drawn, except for a cancelled keyboard which needs none).
-// *attempted is set once WIFI_direct_connect() has run, i.e. once the caller owes
+// *attempted is set once wiz_wifi_join() has run, i.e. once the caller owes
 // a wiz_restore_connection() on its way out.
 static int wiz_picker_connect(const WIFI_direct_network_t* net, const char* connected_ssid,
 							  bool* attempted) {
@@ -211,7 +217,7 @@ static int wiz_picker_connect(const WIFI_direct_network_t* net, const char* conn
 	if (net->has_saved_creds || !net->is_secured) {
 		wiz_status("Connecting...");
 		*attempted = true;
-		if (WIFI_direct_connect(net->ssid, NULL) != 0) { // NULL = use saved creds
+		if (!wiz_wifi_join(net->ssid, net->is_secured ? SECURITY_WPA2_PSK : SECURITY_NONE, NULL)) {
 			wiz_error("Connection failed.\n\nPlease check the network\nand try again.");
 			return -1;
 		}
@@ -227,16 +233,18 @@ static int wiz_picker_connect(const WIFI_direct_network_t* net, const char* conn
 
 		wiz_status("Connecting...");
 		*attempted = true;
-		int ret = WIFI_direct_connect(net->ssid, password);
+		bool joined = wiz_wifi_join(net->ssid, SECURITY_WPA2_PSK, password);
 		free(password);
 
-		if (ret != 0) {
+		if (!joined) {
 			wiz_error("Connection failed.\n\nIncorrect password or\nnetwork unavailable.");
 			return -1;
 		}
 	}
 
-	if (!wiz_ensure_ip()) {
+	// The join left a DHCP client running; a second one would only fight it.
+	wiz_status("Getting IP address...");
+	if (!wiz_wait_for_ip(WIZ_DHCP_TIMEOUT_MS)) {
 		wiz_error("Connected but no IP.\n\nPlease try again.");
 		return -1;
 	}
@@ -253,12 +261,11 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 		return -1;
 	}
 
-	// Both before the picker can change anything: prev_ssid is what --cleanup
-	// restores in a later process (wiz_restore_prev_ssid), saveCurrentConnection() is what
+	// Before the picker can change anything: prev_ssid is what --cleanup
+	// restores in a later process (wiz_restore_prev_ssid), and what
 	// wiz_restore_connection() puts back inside this one when the user leaves the
 	// picker after a failed attempt.
 	wiz_record_prev_ssid(s);
-	WIFI_direct_saveCurrentConnection();
 
 	// The user asked to launch a game, not to manage WiFi — a working
 	// connection is the answer and the picker is skipped. prev_ssid then names
@@ -274,12 +281,12 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 	bool dirty = true;
 	bool scanned = false;
 	bool preselected = false;
-	bool attempted = false; // a connect attempt has run WIFI_selectOnly()
+	bool attempted = false; // a connect attempt left the network we were on
 	uint32_t last_scan = 0;
 	uint32_t start_time = SDL_GetTicks();
 
-	// The SSID the list marks [C]. Read once: the picker is the only thing that
-	// can change it, and doing so returns from this function.
+	// The SSID the list marks [C]. Read once: only the picker can change it, and
+	// after a failed attempt there is none.
 	char connected_buf[WIFI_DIRECT_SSID_MAX] = {0};
 	const char* connected_ssid =
 		(WIFI_direct_getCurrentSSID(connected_buf, sizeof(connected_buf)) == 0) ? connected_buf : NULL;
@@ -293,12 +300,12 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 		// on this cadence; the picker loops were the one gap (leaving an orphaned
 		// hotspot AP / stray rsyncd reachable for up to two minutes).
 		if (app_quit) {
-			wiz_restore_connection(attempted);
+			wiz_restore_connection(s->prev_ssid, attempted);
 			return -2;
 		}
 
 		if (now - start_time > WIZ_PICKER_TIMEOUT_MS) {
-			wiz_restore_connection(attempted);
+			wiz_restore_connection(s->prev_ssid, attempted);
 			wiz_error("WiFi selection timed out.\n\nPlease try again.");
 			return -1;
 		}
@@ -383,8 +390,8 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 		ListViewAction act = UI_listViewHandleInput(&wiz_pick_view);
 		if (act.type == LISTVIEW_BACK) {
 			// Cancelling after a failed attempt must not leave the device
-			// disassociated with its other saved networks disabled.
-			wiz_restore_connection(attempted);
+			// off the network it was on.
+			wiz_restore_connection(s->prev_ssid, attempted);
 			return -2;
 		}
 		if (act.type == LISTVIEW_ACTIVATED) {
@@ -393,6 +400,9 @@ int wiz_wifi_ensure_connected(WizSession* s) {
 			GFX_clearLayers(LAYER_SCROLLTEXT);
 			if (wiz_picker_connect(&networks[act.index], connected_ssid, &attempted) == 0)
 				return 0;
+
+			if (attempted)
+				connected_ssid = NULL; // choosing it again has to join it again
 
 			// Failed: back to the list with fresh results. The timeout budget
 			// restarts because it exists to catch an abandoned screen, and a
@@ -588,7 +598,7 @@ int wiz_hotspot_join(WizSession* s) {
 	// tg5040's boot-created AP vif — hostapd now runs on wlan0, but the vif can
 	// still hold an address from an older build.
 	system("killall hostapd 2>/dev/null");
-	system("killall udhcpd 2>/dev/null");
+	WIFI_direct_stopDhcpServer();
 	system("ip addr flush dev wlan1 2>/dev/null");
 	system("ip link set wlan1 down 2>/dev/null");
 

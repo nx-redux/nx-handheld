@@ -191,7 +191,54 @@ static void test_sega_pad(void) {
 	expect_session_pad(true, "core=picodrive,tag=MD,pad=x", joiner3, NULL);
 }
 
+static void test_checks(void) {
+	const char* usa = "core=snes9x,tag=SFC,rc=1a2b";
+	const char* eur = "core=snes9x,tag=SFC,rc=1a2c";
+	assert(WizCaps_gameDiffers(usa, eur));
+	assert(!WizCaps_gameDiffers(usa, usa));
+	// a side that sent none, or something else under the key, is not asked about
+	assert(!WizCaps_gameDiffers(usa, "core=snes9x,tag=SFC"));
+	assert(!WizCaps_gameDiffers("", eur) && !WizCaps_gameDiffers(NULL, NULL));
+	assert(!WizCaps_gameDiffers(usa, "rc=1a2b3c4d") && !WizCaps_gameDiffers(usa, "rc=none"));
+
+	assert(WizCaps_biosDiffers("bc=aabbcc", "bc=aabbcd"));
+	assert(!WizCaps_biosDiffers("bc=aabbcc", "bc=aabbcc"));
+	assert(!WizCaps_biosDiffers("bc=aa--cc", "bc=aabbcc")); // a file one side lacks
+	assert(WizCaps_biosDiffers("bc=aa--cc", "bc=abbbcc"));
+	assert(!WizCaps_biosDiffers("bc=aabbcc", "core=picodrive,tag=SEGACD"));
+	assert(!WizCaps_biosDiffers("bc=aabb", "bc=ccdd"));
+}
+
+// Every value a side can send, at its longest, in one token.
+static void test_longest_caps(void) {
+	static const char* const longest[] = {
+		// handheld: each pak with netplay that sends more than core and tag
+		"core=genesis_plus_gx,tag=GPGX,pad=auto,rc=ffff,bc=ffffff",
+		"core=picodrive,tag=SEGACD,pad=6,rc=ffff,bc=ffffff",
+		"core=mupen64plus_next,tag=N64,rc=ffff",
+		"core=mednafen_supafaust,tag=SUPA,rc=ffff",
+		"core=fceumm,tag=FDS,rc=ffff,bc=ffffff",
+		"core=flycast,tag=DC,dcbios=0123456789ab,rc=ffff",
+		// phone: auto=1 as well (its nm=1 is dropped when it does not fit)
+		"core=genesis_plus_gx,tag=GPGX,auto=1,pad=auto,rc=ffff,bc=ffffff",
+		"core=mednafen_supafaust,tag=SUPA,auto=1,nm=1,rc=ffff",
+		// this one is two over with its rc=, which the phone then leaves out
+		"core=genesis_plus_gx,tag=SEGACD,auto=1,pad=auto,bc=ffffff",
+	};
+	for (size_t i = 0; i < sizeof(longest) / sizeof(longest[0]); i++) {
+		char line[WIZ_CAPS_MAX + 32];
+		char got[WIZ_CAPS_MAX];
+		assert(strlen(longest[i]) < WIZ_CAPS_MAX);
+		assert(WizCaps_isValid(longest[i]));
+		snprintf(line, sizeof(line), "HELLO 3 Sonic host 2 caps=%s", longest[i]);
+		WizCaps_find(line, got, sizeof(got));
+		assert(strcmp(got, longest[i]) == 0);
+	}
+}
+
 int main(void) {
+	test_checks();
+	test_longest_caps();
 	test_sega_pad();
 	test_link_mismatch();
 	test_link_reason();
@@ -277,7 +324,11 @@ int main(void) {
 	assert(strcmp(WizCaps_coreName("swanstation"), "SwanStation") == 0);
 	assert(strcmp(WizCaps_coreName("fbneo"), "FBNeo") == 0);
 	assert(strcmp(WizCaps_coreName("fceumm"), "FCEUmm") == 0);
+	assert(strcmp(WizCaps_coreName("flycast"), "Flycast") == 0);
+	assert(strcmp(WizCaps_coreName("ppsspp"), "PPSSPP") == 0);
 	assert(strcmp(WizCaps_coreName("vba_next"), "vba_next") == 0);
+	assert(!WizCaps_hasNetplay("ppsspp") && !WizCaps_hasNetplay("dolphin"));
+	assert(WizCaps_hasNetplay("flycast") && WizCaps_hasNetplay("") && WizCaps_hasNetplay(NULL));
 	assert(strcmp(WizCaps_coreName(NULL), "") == 0);
 	expect_label("gpsp", "GBA", "gpSP (GBA folder)");
 	expect_label("genesis_plus_gx", "GPGX", "Genesis Plus GX (GPGX folder)");

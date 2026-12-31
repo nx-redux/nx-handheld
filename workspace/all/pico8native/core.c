@@ -19,10 +19,10 @@
 // Save states: the shim snapshots PICO-8's memory into the ipc block's state[]
 // while it is parked, behind a p8state_hdr the core fills (pico8_64's SHA-256 and
 // the cart's name, checked before a state is let near PICO-8). serialize_size is
-// not fixed: it takes the snapshot and reports its size, rounded up and never
-// smaller than before in this game (so minarch's undo-load buffer stays usable),
-// because minarch writes states uncompressed by default and a fixed upper bound
-// would write 24 MB per save. Rewind is not supported: each state is megabytes.
+// not fixed (SET_SERIALIZATION_QUIRKS says so): it takes the snapshot and reports
+// its size, rounded up. minarch writes states uncompressed by default, so a fixed
+// upper bound would write 24 MB per save. Rewind is not supported: each state is
+// megabytes.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -42,7 +42,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "libretro.h"
+#include "../common/nx_libretro.h"
 #include "core_args.h"
 #include "p8ipc.h"
 #include "p8state.h"
@@ -90,8 +90,8 @@ static struct {
 	int snap_valid;
 	unsigned snap_frame;
 	size_t snap_len;
-	size_t state_size;	 // what serialize_size last reported: rounded up, never shrinks
-	const char* refused; // the last reason a state was refused, logged once (resume retries)
+	size_t state_size; // what serialize_size last reported: rounded up, never shrinks
+	int waiting;	   // "the cart has not started yet" was logged (minarch retries a resume every frame)
 } p8 = {.child = -1, .rate = DEFAULT_RATE};
 
 static void core_log(enum retro_log_level level, const char* fmt, ...) {
@@ -215,15 +215,24 @@ static void request_shutdown(const char* why) {
 	p8.outstanding = 0;
 	int n = reason_len();
 	core_log(RETRO_LOG_ERROR, "%s%s%.*s\n", why, n ? "; shim: " : "", n, n ? p8.ipc->reason : "");
+	struct retro_message_ext msg = {
+		.msg = p8.frame ? "PICO-8 stopped working." : "PICO-8 could not start. Check pico8_64 and pico8.dat in the Bios folder.",
+		.duration = 5000,
+		.level = RETRO_LOG_ERROR,
+		.target = RETRO_MESSAGE_TARGET_ALL,
+		.type = RETRO_MESSAGE_TYPE_NOTIFICATION,
+		.progress = -1,
+	};
+	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
 	environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
 }
 
 // The child is gone: quitting from PICO-8's own pause menu exits with 0 and ends the
-// game as a normal quit; anything else is a failure
+// game as a normal quit; anything else, or before a first frame, is a failure
 static void child_ended(void) {
 	if (p8.dead)
 		return;
-	if (!p8.clean_exit) {
+	if (!p8.clean_exit || p8.frame == 0) {
 		request_shutdown("pico8_64 ended");
 		return;
 	}
@@ -433,7 +442,7 @@ static void clear_child_state(void) {
 	p8.frame = 0;
 	p8.phase = 0;
 	p8.snap_valid = 0;
-	p8.refused = NULL;
+	p8.waiting = 0;
 }
 
 // PICO-8 has no reset of its own: quit it and start the cart again
@@ -464,6 +473,8 @@ bool retro_load_game(const struct retro_game_info* game) {
 		{0, 0, 0, 0, NULL},
 	};
 	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void*)desc);
+	uint64_t quirks = RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE;
+	environ_cb(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &quirks);
 
 	clear_child_state();
 	p8.rate = DEFAULT_RATE;
@@ -632,13 +643,20 @@ static int capture(void) {
 // The state's size is only known once it is taken. Before the cart has started there is
 // none to take, and the upper bound lets minarch read any state for the resume retries.
 // minarch asks on every menu redraw: while a frame is still running it gets the last
-// answer at once rather than waiting the frame out (a save or load does wait).
+// answer at once rather than waiting the frame out (a save or load does wait), or the
+// smallest size when there is none yet. A state that needs more is refused, and the next
+// answer is its size.
 size_t retro_serialize_size(void) {
 	if (!p8.states)
 		return 0; // pico8_64 unreadable, or the shim has them off: minarch offers no states
-	if (settle(FRAME_WAIT_MS) != 0 || capture() != 0)
-		return !p8.states ? 0 : p8.state_size ? p8.state_size
-											  : P8IPC_STATE_MAX;
+	int busy = settle(FRAME_WAIT_MS) != 0;
+	if (busy || capture() != 0) {
+		if (!p8.states)
+			return 0;
+		if (p8.state_size)
+			return p8.state_size;
+		return busy && p8.frame ? STATE_SIZE_STEP : P8IPC_STATE_MAX;
+	}
 	size_t want = (p8.snap_len + STATE_SIZE_STEP - 1) / STATE_SIZE_STEP * STATE_SIZE_STEP;
 	if (want > p8.state_size)
 		p8.state_size = want;
@@ -648,8 +666,8 @@ size_t retro_serialize_size(void) {
 bool retro_serialize(void* data, size_t size) {
 	if (!data || capture() != 0)
 		return false;
-	if (size < p8.snap_len) {
-		core_log(RETRO_LOG_ERROR, "a state of %zu bytes does not fit in %zu\n", p8.snap_len, size);
+	if (size < p8.snap_len) { // it grew since minarch asked; minarch asks again
+		core_log(RETRO_LOG_INFO, "a state of %zu bytes does not fit in %zu\n", p8.snap_len, size);
 		return false;
 	}
 	memcpy(data, p8.ipc->state, p8.snap_len);
@@ -657,26 +675,40 @@ bool retro_serialize(void* data, size_t size) {
 	return true;
 }
 
+// This state will never load: minarch then stops offering it, and shows why
+static bool refuse(const char* why) {
+	core_log(RETRO_LOG_ERROR, "cannot load the state: %s\n", why);
+	struct nx_state_refused refused = {NX_STATE_NEVER, why, NULL};
+	environ_cb(NX_ENVIRONMENT_STATE_REFUSED, &refused);
+	return false;
+}
+
+// The cart's data file holds other values than the state: whether the frontend asks the
+// player first, instead of loading the state now
+static bool frontend_asks(void) {
+	char path[sizeof(p8.ipc->save_path)];
+	snprintf(path, sizeof(path), "%.*s", (int)sizeof(path) - 1, p8.ipc->save_path);
+	struct nx_state_refused refused = {NX_STATE_OLDER_SAVE, NULL, path};
+	return environ_cb(NX_ENVIRONMENT_STATE_REFUSED, &refused);
+}
+
 bool retro_unserialize(const void* data, size_t size) {
-	if (!states_now())
-		return false;
 	struct p8state_hdr h;
 	const char* why = NULL;
-	// minarch retries a refused resume every frame for a while: each reason is logged once
-	if (p8state_check(data, size, P8IPC_STATE_MAX - sizeof(h), p8.sha, p8.cart, &h, &why) != 0) {
-		if (p8.refused != why)
-			core_log(RETRO_LOG_ERROR, "cannot load the state: %s\n", why);
-		p8.refused = why;
-		return false;
-	}
+	if (!p8.dead && !p8.states)
+		return refuse("save states are off");
+	// before the first frame too: a wrong state is refused at once, not after the retries
+	if (!p8.dead && p8state_check(data, size, P8IPC_STATE_MAX - sizeof(h), p8.sha, p8.cart, &h, &why) != 0)
+		return refuse(why);
+	if (!states_now())
+		return !p8.dead && !p8.states ? refuse("save states are off") : false;
 	if (!p8.ipc->state_ready) {
-		why = "the cart has not started yet";
-		if (p8.refused != why)
-			core_log(RETRO_LOG_INFO, "%s; the state waits for it\n", why);
-		p8.refused = why;
+		if (!p8.waiting)
+			core_log(RETRO_LOG_INFO, "the cart has not started yet; the state waits for it\n");
+		p8.waiting = 1;
 		return false;
 	}
-	p8.refused = NULL;
+	p8.waiting = 0;
 	size_t n = sizeof(h) + h.len;
 	p8.snap_valid = 0; // state[] is about to hold this state instead
 	memcpy(p8.ipc->state, data, n);
@@ -684,9 +716,21 @@ bool retro_unserialize(const void* data, size_t size) {
 
 	struct timespec t0;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
-	if (state_command(P8CMD_LOAD) <= 0) {
+	int32_t result = state_command(P8CMD_LOAD);
+	if (result == P8CMD_OLDER_SAVE) {
+		if (frontend_asks())
+			return false;
+		result = state_command(P8CMD_LOAD_ANY);
+	}
+	if (result <= 0) {
+		char reason[sizeof(p8.ipc->reason) + 1];
 		int len = reason_len();
-		core_log(RETRO_LOG_ERROR, "cannot load the state: %.*s\n", len, len ? p8.ipc->reason : "no answer");
+		snprintf(reason, sizeof(reason), "%.*s", len, p8.ipc->reason);
+		if (!len)
+			strcpy(reason, "no answer");
+		if (result == P8CMD_NEVER)
+			return refuse(reason);
+		core_log(RETRO_LOG_ERROR, "cannot load the state: %s\n", reason);
 		return false;
 	}
 	p8.unshown = 0; // a frame from before the load

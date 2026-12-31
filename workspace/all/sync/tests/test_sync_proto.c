@@ -104,8 +104,9 @@ static void test_filter_strings(void) {
 	assert(strstr(buf, "+ /.minui/ + /.minui/*/ + /.minui/*/** - /.* + /*-*/ + /*-*/** - *"));
 	assert(buf[strlen(buf) - 1] == '*');
 	assert(!strstr(buf, "video-player")); // refusing it would fail a client that still sends it
+	assert(!strstr(buf, "P8-native"));	  // the same
 	assert(sync_shared_client_args(buf, sizeof(buf)) > 0);
-	const char* c0 = "--filter='- /video-player/' --filter='- ._*' --filter='- .DS_Store' --filter='- /music-player/' ";
+	const char* c0 = "--filter='- /video-player/' --filter='- /P8-native/' --filter='- ._*' --filter='- .DS_Store' --filter='- /music-player/' ";
 	assert(!strncmp(buf, c0, strlen(c0)));
 	assert(strstr(buf, "--filter='- *'"));
 	assert(sync_shared_client_args(buf, 20) == -1);

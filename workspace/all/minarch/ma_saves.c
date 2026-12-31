@@ -7,6 +7,7 @@
 #include "ma_save_settle.h"
 #include "ma_state_read.h"
 #include "notification.h"
+#include "nx_libretro.h"
 #include "ra_integration.h"
 #include <SDL2/SDL_image.h>
 #include <errno.h>
@@ -361,12 +362,24 @@ static int64_t State_readRz(void* stream, void* buf, size_t len) {
 	return rzipstream_read((rzipstream_t*)stream, buf, len);
 }
 
-// The whole state first; a core that wants exactly its serialize_size (and refuses a longer
-// state before touching anything) then gets the state cut to it.
-static bool State_unserialize(void* state, size_t data_size, size_t state_size) {
-	if (core.unserialize(state, data_size))
-		return true;
-	return data_size > state_size && core.unserialize(state, state_size);
+// What the core said about the state it refused (State_refused)
+static struct {
+	bool trying;	   // inside core.unserialize
+	bool resuming;	   // ...for the resume, not for a state picked in the menu
+	bool never;		   // this state will never load
+	bool older_save;   // a resume waits for the player's answer (State_isOlderSaveFound)
+	bool answered;	   // ...which was to resume anyway
+	SDL_atomic_t late; // a state that seemed to load did not, after all
+	char reason[NX_STATE_REASON_MAX];
+} refusal;
+
+static bool netplay_layout = false;
+
+void State_setNetplayLayout(bool on) {
+	netplay_layout = on;
+}
+bool State_netplayLayout(void) {
+	return netplay_layout;
 }
 
 // A resume the core refuses at load keeps its decompressed state here, so the
@@ -374,7 +387,46 @@ static bool State_unserialize(void* state, size_t data_size, size_t state_size) 
 static int keep_refused_state = 0;
 static void* refused_state = NULL;
 static size_t refused_data_size = 0;
-static size_t refused_state_size = 0;
+
+// Always the whole state: cut to the size the core expects, one of another layout
+// passes the core's size check and is read from the wrong places.
+static bool State_unserialize(void* state, size_t size) {
+	refusal.trying = true;
+	refusal.never = false;
+	bool ok = core.unserialize(state, size);
+	if (!ok && !refused_state && strcmp(core.name, "fbneo") == 0) { // once, not on every retry
+		// FBNeo has two layouts, with and without what netplay leaves out (EEPROMs, CPS3's
+		// character RAM). The phone app saves the netplay one.
+		State_setNetplayLayout(true);
+		ok = core.unserialize(state, size);
+		State_setNetplayLayout(false);
+		core.serialize_size();	 // asking again ends its netplay mode (fixed clock)
+		config.core.changed = 1; // which turned high scores off until it reads its options
+	}
+	refusal.trying = false;
+	return ok;
+}
+
+// Slots whose state did not load, one bit each: the next save into one moves that file away first
+static unsigned refused_slots;
+static void markRefused(int slot, bool refused) {
+	if (slot < 0)
+		return;
+	if (refused)
+		refused_slots |= 1u << slot;
+	else
+		refused_slots &= ~(1u << slot);
+}
+static int loaded_slot = -1; // the last state that did load came from here
+
+// Next to the unreadable saves, for putting back by hand: another version of the
+// core, or the device that made it, can still load it
+static bool State_keepRefused(const char* filename, char* kept, size_t size) {
+	if (!SaveWrite_moveAside(filename, SAVE_BACKUP_PATH, core.tag, kept, size))
+		return false;
+	LOG_info("Moved the state that did not load to %s\n", kept);
+	return true;
+}
 
 int State_read(void) { // from picoarch
 	// Block load states in RetroAchievements hardcore mode
@@ -384,6 +436,7 @@ int State_read(void) { // from picoarch
 	}
 
 	int success = 0;
+	refusal.never = false;
 	size_t state_size = core.serialize_size();
 	if (!state_size)
 		return 0;
@@ -428,18 +481,20 @@ int State_read(void) { // from picoarch
 		goto error;
 	}
 
-	if (!State_unserialize(state, data_size, state_size)) {
+	if (!State_unserialize(state, data_size)) {
 		LOG_error("Error restoring save state: %s\n", filename);
+		markRefused(state_slot, true);
 		if (keep_refused_state) {
 			free(refused_state);
 			refused_state = state;
 			refused_data_size = data_size;
-			refused_state_size = state_size;
 			state = NULL;
 		}
 		goto error;
 	}
 	success = 1;
+	loaded_slot = state_slot;
+	markRefused(state_slot, false);
 	EmuTime_reset(); // the loaded state starts a new emulated timeline
 
 error:
@@ -459,38 +514,34 @@ int State_write(void) { // from picoarch
 	}
 
 	int success = 0;
-	size_t state_size = core.serialize_size();
-	if (!state_size)
-		return 0;
-
 	int was_ff = fast_forward;
 	fast_forward = 0;
 
+	size_t state_size;
+	void* state = State_snapshot(core.serialize_size, core.serialize, &state_size);
+	if (!state) {
+		if (state_size)
+			LOG_error("Error serializing save state\n");
+		fast_forward = was_ff;
+		return 0;
+	}
+
 	char filename[MAX_PATH];
 	State_getPath(filename);
-
-	void* state = calloc(1, state_size);
-	if (!state) {
-		LOG_error("Couldn't allocate memory for state\n");
-		goto error;
-	}
-
-	if (!core.serialize(state, state_size)) {
-		LOG_error("Error serializing save state\n");
-		goto error;
-	}
+	char kept[MAX_PATH];
+	bool moved = (refused_slots & (1u << state_slot)) && State_keepRefused(filename, kept, sizeof(kept));
 
 	if (!SaveWrite_file(filename, state, state_size,
 						CFG_getStateFormat() == STATE_FORMAT_SRM || CFG_getStateFormat() == STATE_FORMAT_SRM_EXTRADOT)) {
 		LOG_error("Error writing state data to file: %s (%s)\n", filename, strerror(errno));
-		goto error;
+		if (moved)
+			rename(kept, filename);
+	} else {
+		success = 1;
+		markRefused(state_slot, false);
 	}
-	success = 1;
 
-error:
-	if (state)
-		free(state);
-
+	free(state);
 	sync();
 	fast_forward = was_ff;
 	return success;
@@ -504,28 +555,18 @@ error:
 static uint8_t* undo_state = NULL;
 static size_t undo_state_size = 0;
 static int undo_state_valid = 0;
+static bool variable_size = false;
+
+void State_setVariableSize(void) {
+	variable_size = true;
+}
 
 static int State_captureUndo(void) {
-	size_t state_size = core.serialize_size();
-	if (!state_size)
-		return 0;
-
-	if (state_size != undo_state_size) {
-		uint8_t* buffer = realloc(undo_state, state_size);
-		if (!buffer) {
-			LOG_error("Couldn't allocate memory for undo state\n");
-			return 0;
-		}
-		undo_state = buffer;
-		undo_state_size = state_size;
-	}
-
-	if (!core.serialize(undo_state, undo_state_size)) {
+	State_freeUndo(); // first: some states are tens of MB
+	undo_state = State_snapshot(core.serialize_size, core.serialize, &undo_state_size);
+	if (!undo_state && undo_state_size)
 		LOG_error("Error serializing undo state\n");
-		return 0;
-	}
-
-	return 1;
+	return undo_state != NULL;
 }
 
 int State_readWithUndo(void) {
@@ -546,8 +587,9 @@ int State_hasUndo(void) {
 
 	// Some cores can change their serialized-state size at runtime. Once that
 	// happens, the snapshot is no longer safe even if the size later changes
-	// back to its previous value.
-	if (undo_state_size != core.serialize_size()) {
+	// back to its previous value. A core whose states vary in size by design
+	// checks them itself.
+	if (!variable_size && undo_state_size != core.serialize_size()) {
 		undo_state_valid = 0;
 		return 0;
 	}
@@ -572,23 +614,25 @@ int State_undoLoad(void) {
 	// Preserve the current state so another undo swaps back to it. If this
 	// allocation or serialization fails, the first undo can still succeed, but
 	// there will be no redo snapshot.
-	uint8_t* current_state = malloc(undo_state_size);
-	if (current_state && !core.serialize(current_state, undo_state_size)) {
-		free(current_state);
-		current_state = NULL;
-	}
+	size_t current_size;
+	uint8_t* current_state = State_snapshot(core.serialize_size, core.serialize, &current_size);
 
+	refusal.trying = true;
 	int success = core.unserialize(undo_state, undo_state_size);
-	if (!success) {
-		LOG_error("Error restoring undo state\n");
-		undo_state_valid = 0;
-	} else if (current_state) {
-		memcpy(undo_state, current_state, undo_state_size);
+	refusal.trying = false;
+	if (success)
+		loaded_slot = -1; // a late failure is about no slot
+	if (success && current_state) {
+		free(undo_state);
+		undo_state = current_state;
+		undo_state_size = current_size;
 	} else {
+		if (!success)
+			LOG_error("Error restoring undo state\n");
+		free(current_state);
 		undo_state_valid = 0;
 	}
 
-	free(current_state);
 	fast_forward = was_ff;
 	return success;
 }
@@ -663,9 +707,66 @@ SDL_Surface* State_loadResumePreview(const char* rom_path, const char* tag_name)
 	return converted;
 }
 
-static void State_dropRefused(void) {
+void State_cancelPendingResume(void) {
 	free(refused_state);
 	refused_state = NULL;
+	pending_resume_slot = -1;
+	refusal.older_save = false;
+}
+
+// The resume is given up: the game just started, or plays on from its start. Said
+// whatever the "load state" notification setting, as nobody pressed Load.
+static void State_resumeFailed(void) {
+	char msg[NOTIFICATION_MAX_MESSAGE];
+	const char* reason = State_refusalReason();
+	snprintf(msg, sizeof(msg), "Resume failed - %s", reason ? reason : "started from the beginning");
+	LOG_error("%s\n", msg);
+	Notification_push(NOTIFICATION_NOTICE, msg, NULL);
+	State_cancelPendingResume();
+}
+
+// Whether the game's save at path was written after the state being resumed
+static bool State_isSaveNewer(const char* path) {
+	char filename[MAX_PATH];
+	struct stat state, save;
+	State_getSlotPath(pending_resume_slot, filename);
+	return path && stat(path, &save) == 0 && stat(filename, &state) == 0 && save.st_mtime > state.st_mtime;
+}
+
+bool State_refused(const struct nx_state_refused* why) {
+	switch (why->why) {
+	case NX_STATE_NEVER:
+		snprintf(refusal.reason, sizeof(refusal.reason), "%s", why->reason ? why->reason : "");
+		if (refusal.trying)
+			refusal.never = true;
+		else // from a running core, maybe on its own thread: the main loop says it
+			SDL_AtomicSet(&refusal.late, 1);
+		return true;
+	case NX_STATE_OLDER_SAVE:
+		if (!refusal.resuming || refusal.answered || !State_isSaveNewer(why->save_path))
+			return false;
+		refusal.older_save = true;
+		return true;
+	default:
+		return false;
+	}
+}
+
+const char* State_refusalReason(void) {
+	return refusal.never && refusal.reason[0] ? refusal.reason : NULL;
+}
+
+bool State_isOlderSaveFound(void) {
+	return refusal.older_save;
+}
+
+void State_answerOlderSave(bool resume) {
+	refusal.older_save = false;
+	refusal.answered = true;
+	if (!resume) {
+		markRefused(pending_resume_slot, false); // turned down by the player, not by the core
+		State_cancelPendingResume();
+	}
 }
 
 int State_resume(void) {
@@ -677,20 +778,28 @@ int State_resume(void) {
 	if (slot < 0 || slot > AUTO_RESUME_SLOT)
 		return 0; // corrupt slot file
 
+	pending_resume_slot = slot;
 	keep_refused_state = 1;
+	refusal.resuming = true;
+	refusal.never = false;
 	int resumed = State_readSlot(slot);
+	refusal.resuming = false;
 	keep_refused_state = 0;
 	if (resumed || RA_isHardcoreModeActive()) {
-		State_dropRefused();
+		State_cancelPendingResume();
 		return resumed;
 	}
 	char filename[MAX_PATH];
 	State_getSlotPath(slot, filename);
 	if (!exists(filename)) {
-		State_dropRefused();
+		State_cancelPendingResume();
 		return 0;
 	}
-	pending_resume_slot = slot;
+	markRefused(slot, true);
+	if (refusal.never) {
+		State_resumeFailed();
+		return 0;
+	}
 	pending_resume_wait = RESUME_RETRY_EVERY;
 	pending_resume_tries = 0;
 	LOG_info("Resume state not accepted yet, retrying once the core runs\n");
@@ -718,23 +827,41 @@ int State_isResumePending(void) {
 }
 
 void State_resumePending(void) {
-	if (pending_resume_slot < 0)
+	if (SDL_AtomicSet(&refusal.late, 0)) {
+		char msg[NOTIFICATION_MAX_MESSAGE];
+		snprintf(msg, sizeof(msg), "Load failed - %s", refusal.reason);
+		LOG_error("%s\n", msg);
+		Notification_push(NOTIFICATION_NOTICE, msg, NULL);
+		markRefused(loaded_slot, true);
+	}
+	if (pending_resume_slot < 0 || refusal.older_save)
 		return;
+
+	bool loaded;
+	int tries_max;
+	refusal.resuming = true;
 	if (refused_state) {
-		if (State_unserialize(refused_state, refused_data_size, refused_state_size)) {
+		tries_max = RESUME_RETRY_MAX_FRAMES;
+		loaded = State_unserialize(refused_state, refused_data_size);
+		if (loaded) {
 			EmuTime_reset(); // the loaded state starts a new emulated timeline
 			Rewind_on_state_change();
-			State_dropRefused();
-			pending_resume_slot = -1;
-		} else if (++pending_resume_tries >= RESUME_RETRY_MAX_FRAMES) {
-			State_dropRefused();
-			pending_resume_slot = -1;
+			loaded_slot = pending_resume_slot;
+			markRefused(pending_resume_slot, false);
 		}
-		return;
+	} else {
+		if (--pending_resume_wait > 0) {
+			refusal.resuming = false;
+			return;
+		}
+		tries_max = RESUME_RETRY_MAX;
+		pending_resume_wait = RESUME_RETRY_EVERY;
+		loaded = State_readSlot(pending_resume_slot);
 	}
-	if (--pending_resume_wait > 0)
-		return;
-	pending_resume_wait = RESUME_RETRY_EVERY;
-	if (State_readSlot(pending_resume_slot) || ++pending_resume_tries >= RESUME_RETRY_MAX)
-		pending_resume_slot = -1;
+	refusal.resuming = false;
+
+	if (loaded)
+		State_cancelPendingResume();
+	else if (!refusal.older_save && (refusal.never || ++pending_resume_tries >= tries_max))
+		State_resumeFailed();
 }

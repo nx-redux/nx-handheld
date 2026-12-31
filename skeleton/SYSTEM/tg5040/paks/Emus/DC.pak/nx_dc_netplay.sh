@@ -7,6 +7,9 @@
 #     the client plays on copies in /tmp, its own files are never touched;
 #   - both sides trade a BIOS fingerprint (--caps) and use the real BIOS only
 #     when they have the same one, HLE otherwise (a mismatch would desync);
+#   - the core and folder go along, so another console's game is refused, and
+#     a check value of a .chd (rc=), so the joiner is asked before a match
+#     between two versions of a game;
 #   - the session goes to the core in NX_GGPO_* and to minarch in
 #     NX_CORE_NETPLAY, never NETPLAY_ROLE (that starts minarch's own link
 #     engine, which is not what runs here).
@@ -62,10 +65,19 @@ nx_dc_netplay() {
 		cp "$NP_SYS_REAL/vmu_save_A2.bin" "$NP_STAGE/nxa2.bin"
 	fi
 
-	netplay.elf --game "$NP_STEM" --session-file "$NP_SESSION" --caps "dcbios=$NP_BIOS" \
+	NP_CAPS="core=flycast,tag=DC,dcbios=$NP_BIOS"
+	NP_CHECK=$(netplay.elf --game-checks flycast "$ROM" "$NP_SYS_REAL" 2>/dev/null)
+	case "$NP_CHECK" in rc=????) NP_CAPS="$NP_CAPS,$NP_CHECK" ;; esac
+
+	netplay.elf --game "$NP_STEM" --session-file "$NP_SESSION" --caps "$NP_CAPS" \
 		--serve-dir "$NP_STAGE" --fetch-to "$NP_FETCH" \
 		--fetch-files "nxcard.bin,nxnvmem.bin,nxa2.bin,nxarc.nvmem,nxarc.nvmem2,nxarc.eeprom" \
-		> "$LOGS_PATH/netplay-wizard.txt" 2>&1 || { nx_dc_netplay_cleanup; exit 0; }
+		> "$LOGS_PATH/netplay-wizard.txt" 2>&1
+	NP_WIZ_RC=$?
+	# Ended by a signal: nothing took down its hotspot or cable link.
+	[ $NP_WIZ_RC -ge 128 ] &&
+		netplay.elf --cleanup --crashed --session-file "$NP_SESSION" >> "$LOGS_PATH/netplay-wizard.txt" 2>&1
+	[ $NP_WIZ_RC -eq 0 ] || { nx_dc_netplay_cleanup; exit 0; }
 	[ -f "$NP_SESSION" ] || { nx_dc_netplay_cleanup; exit 0; }
 	. "$NP_SESSION"
 	NP_ROLE="$NETPLAY_ROLE"

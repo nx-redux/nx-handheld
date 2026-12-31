@@ -20,6 +20,10 @@
 
 #define GBLINK_DEFAULT_PORT 56400
 
+// gambatte's link options: the mode, the port and the 12 digits of the address. They belong to a session: minarch
+// neither saves them nor reads them from a cfg, where they would cut a session or start one in a plain launch.
+#define GBLINK_OPTION_PREFIX "gambatte_gb_link_"
+
 typedef enum {
 	GBLINK_OFF = 0,
 	GBLINK_HOST,
@@ -46,36 +50,18 @@ bool GBLink_checkCoreSupport(const char* core_name);
 
 // Host mode (sets gambatte_gb_link_mode = "Network Server")
 // hotspot_ip: NULL in WiFi mode; otherwise GBLink_quit also stops the hotspot.
-int GBLink_startHost(const char* hotspot_ip);
-int GBLink_stopHostFast(void);
+// peer_ip (the wizard's NETPLAY_PEER_IP) is the only address the core lets in; NULL or "" lets anyone in.
+int GBLink_startHost(const char* hotspot_ip, const char* peer_ip);
 
 // Client mode (sets gambatte_gb_link_mode = "Network Client" + IP options)
 int GBLink_connectToHost(const char* ip, uint16_t port);
-int GBLink_stopClient(void);
 
 // Stop all GB Link activity
 // Use this for clean shutdown before quit
 void GBLink_stopAllFast(void);
 
-// Status queries
+// Whether gambatte's link socket is up, from the kernel socket table. Throttled, so
+// it is safe to call every frame and from the menu/wait loops.
 bool GBLink_isConnected(void);
-
-// Core option management
-// Sets gambatte_gb_link_mode to "Network Server"
-void GBLink_setCoreOptionsForHost(void);
-// Sets gambatte_gb_link_mode to "Network Client" and IP digit options
-void GBLink_setCoreOptionsForClient(const char* ip);
-// Sets gambatte_gb_link_mode to "Not Connected"
-void GBLink_setCoreOptionsDisconnect(void);
-
-// Updates connection state. Called internally by the poll below; exposed so the
-// state machine can be driven from one place.
-void GBLink_notifyConnectionFromCore(bool connected);
-
-// Observe gambatte's link socket (via the kernel socket table) and update the
-// connection state. Throttled, so it is safe to call every frame and from the
-// menu/wait loops. Called lazily from GBLink_isConnected() and
-// once per frame from minarch's main loop for in-game disconnect detection.
-void GBLink_pollConnectionState(void);
 
 #endif /* GBLINK_H */

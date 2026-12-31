@@ -1010,6 +1010,8 @@ void PLAT_wifiForget(char* ssid, WifiSecurityType sec);
 int PLAT_wifiForgetPrefix(const char* prefix);
 // re-enables all configured networks (undoes a prior select_network exclusivity)
 void PLAT_wifiEnableAll(void);
+// lets the supplicant join a saved network again after PLAT_wifiDisconnect
+void PLAT_wifiReconnect(void);
 // Outcome of a connect attempt (PLAT_wifiConnect / PLAT_wifiConnectPass).
 typedef enum {
 	WIFI_CONNECT_OK = 0,
@@ -1047,6 +1049,7 @@ void PLAT_wifiDiagnosticsEnable(bool on);
 #define WIFI_forget PLAT_wifiForget
 #define WIFI_forgetPrefix PLAT_wifiForgetPrefix
 #define WIFI_enableAll PLAT_wifiEnableAll
+#define WIFI_reconnect PLAT_wifiReconnect
 #define WIFI_connect PLAT_wifiConnect
 #define WIFI_connectPass PLAT_wifiConnectPass
 #define WIFI_selectOnly PLAT_wifiSelectOnly

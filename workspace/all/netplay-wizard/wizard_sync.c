@@ -162,7 +162,7 @@ static void wiz_sync_render_progress(int index, int count, int percent) {
 // list = false is not decoration. `hosts allow` is enforced when a MODULE is
 // opened, not when the daemon is asked to enumerate them, so without it a device
 // that is not the paired peer still gets "sync" back from
-// `rsync rsync://<host>:18731/` (verified against the shipped rsync 3.2.0dev:
+// `rsync rsync://<host>:18731/` (verified against rsync 3.2.0dev:
 // the pull is refused with "@ERROR: access denied" but the listing is served).
 // With it the listing comes back empty and an explicit pull by name still works,
 // which is the only access this protocol needs.
@@ -177,6 +177,9 @@ static int wiz_write_serve_conf(FILE* fp, const char* serve_dir, const char* cli
 	fprintf(fp, "uid = 0\n");
 	fprintf(fp, "gid = 0\n");
 	fprintf(fp, "log file = %s\n", WIZ_RSYNC_LOG);
+	// hosts allow is an address, so no name is needed; with a silent DNS server
+	// the lookup would hold every connection past the joiner's timeout.
+	fprintf(fp, "reverse lookup = no\n");
 	fprintf(fp, "hosts allow = %s\n\n", client_ip);
 	fprintf(fp, "[sync]\n");
 	fprintf(fp, "  path = %s\n", serve_dir);

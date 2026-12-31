@@ -104,6 +104,16 @@ CoreLinkSupport checkCoreLinkSupport(const char* core_name) {
 // Link Cleanup
 //////////////////////////////////////////////////////////////////////////////
 
+bool Netplay_closeLink(void) {
+	if (GBALink_isConnected())
+		GBALink_disconnect();
+	else if (GBLink_isConnected())
+		GBLink_stopAllFast();
+	else
+		return false;
+	return true;
+}
+
 void Netplay_quitAll(void) {
 	GBLink_quit();
 	GBALink_quit();

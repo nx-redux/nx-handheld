@@ -25,6 +25,8 @@
 #include <string.h>
 #include <pthread.h>
 #include <sys/time.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
 
 // Main GB Link state
 static struct {
@@ -47,6 +49,7 @@ static struct {
 
 // Forward declarations
 static void GBLink_disconnect(void);
+static void poll_connection_state(void);
 
 //////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -77,10 +80,6 @@ void GBLink_quit(void) {
 		return; // Already quit or never initialized
 	}
 
-	// Capture hotspot state before cleanup
-	bool was_host = (gl.mode == GBLINK_HOST);
-	bool needs_hotspot_cleanup = gl.using_hotspot;
-
 	// Set quitting flag to prevent core option changes during shutdown
 	// (the core may already be in an invalid state)
 	gl.quitting = true;
@@ -89,8 +88,8 @@ void GBLink_quit(void) {
 	GBLink_stopAllFast();
 
 	// Handle hotspot cleanup asynchronously
-	if (needs_hotspot_cleanup) {
-		stopHotspotAndRestoreWiFiAsync(was_host);
+	if (gl.using_hotspot) { // only a host sets it; the link itself may have ended before (sleep)
+		stopHotspotAndRestoreWiFiAsync(true);
 	}
 
 	gl.initialized = false; // Mark as quit BEFORE destroying mutex
@@ -111,72 +110,36 @@ bool GBLink_checkCoreSupport(const char* core_name) {
 static void GBLink_setCorePort(uint16_t port) {
 	char port_str[8];
 	snprintf(port_str, sizeof(port_str), "%d", port);
-	minarch_setCoreOptionValue("gambatte_gb_link_network_port", port_str);
+	minarch_setCoreOptionValue(GBLINK_OPTION_PREFIX "network_port", port_str);
 }
 
-// Set gambatte_gb_link_mode to "Network Server"
-void GBLink_setCoreOptionsForHost(void) {
-	minarch_beginOptionsBatch();
-	GBLink_setCorePort(gl.port);
-	minarch_setCoreOptionValue("gambatte_gb_link_mode", "Network Server");
-	minarch_endOptionsBatch();
-	// Force gambatte to process options and start TCP server immediately
-	minarch_forceCoreOptionUpdate();
-}
-
-// Set gambatte_gb_link_mode to "Network Client" and configure IP digit options
-void GBLink_setCoreOptionsForClient(const char* ip) {
-	minarch_beginOptionsBatch();
-
-	GBLink_setCorePort(gl.port);
-	minarch_setCoreOptionValue("gambatte_gb_link_mode", "Network Client");
-
-	// Convert IP address to 12 digits for gambatte's options
-	// IP like "192.168.1.100" becomes digits: 1,9,2,1,6,8,0,0,1,1,0,0
-	// Gambatte expects the IP formatted as 12 individual digit options
-	char digits[13] = {0}; // 12 digits + null
-	int d = 0;
-
-	// Extract digits from IP (skip dots, pad each octet to 3 digits)
-	char ip_copy[16];
-	strncpy(ip_copy, ip, sizeof(ip_copy) - 1);
-	ip_copy[sizeof(ip_copy) - 1] = '\0';
-
-	char* token = strtok(ip_copy, ".");
-	while (token && d < 12) {
-		int octet = atoi(token);
-		// Validate octet range
-		if (octet < 0 || octet > 255) {
-			LOG_warn("GBLink: Invalid IP octet: %d\n", octet);
-			minarch_endOptionsBatch(); // End batch even on error
-			return;
-		}
-		// Format as 3 digits with leading zeros
-		digits[d++] = '0' + (octet / 100);
-		digits[d++] = '0' + ((octet / 10) % 10);
-		digits[d++] = '0' + (octet % 10);
-		token = strtok(NULL, ".");
-	}
-
-	// Pad remaining with zeros if needed
-	while (d < 12) {
-		digits[d++] = '0';
-	}
-
-	// Set each IP digit option
+// "192.168.1.100" is 12 options of one digit each: 1,9,2,1,6,8,0,0,1,1,0,0. All zeros when there is no address.
+static void GBLink_setCoreAddress(const char* ip) {
+	uint8_t octet[4] = {0};
+	if (ip && ip[0] && inet_pton(AF_INET, ip, octet) != 1)
+		LOG_warn("GBLink: not an address: %s\n", ip);
 	for (int i = 0; i < 12; i++) {
+		static const int place[3] = {100, 10, 1};
 		char key[64];
-		char val[2] = {digits[i], '\0'};
-		snprintf(key, sizeof(key), "gambatte_gb_link_network_server_ip_%d", i + 1);
+		char val[2] = {(char)('0' + octet[i / 3] / place[i % 3] % 10), '\0'};
+		snprintf(key, sizeof(key), GBLINK_OPTION_PREFIX "network_server_ip_%d", i + 1);
 		minarch_setCoreOptionValue(key, val);
 	}
+}
 
+// Starts gambatte's listener or its connection. The address goes in the same batch as the mode: the core compares it
+// on every option update, and one that comes later would restart the link.
+static void GBLink_setCoreLink(const char* mode, const char* ip) {
+	minarch_beginOptionsBatch();
+	GBLink_setCorePort(gl.port);
+	minarch_setCoreOptionValue(GBLINK_OPTION_PREFIX "mode", mode);
+	GBLink_setCoreAddress(ip);
 	minarch_endOptionsBatch();
-	minarch_forceCoreOptionUpdate();
+	minarch_forceCoreOptionUpdate(); // the core acts on it now
 }
 
 // Set gambatte_gb_link_mode to "Not Connected" and reset IP digits
-void GBLink_setCoreOptionsDisconnect(void) {
+static void GBLink_setCoreOptionsDisconnect(void) {
 	// Skip if we're quitting - the core may be in an invalid state
 	// and setting options could cause a segfault
 	if (gl.quitting) {
@@ -185,14 +148,8 @@ void GBLink_setCoreOptionsDisconnect(void) {
 
 	minarch_beginOptionsBatch();
 
-	minarch_setCoreOptionValue("gambatte_gb_link_mode", "Not Connected");
-
-	// Reset IP digit options to default (0)
-	for (int i = 0; i < 12; i++) {
-		char key[64];
-		snprintf(key, sizeof(key), "gambatte_gb_link_network_server_ip_%d", i + 1);
-		minarch_setCoreOptionValue(key, "0");
-	}
+	minarch_setCoreOptionValue(GBLINK_OPTION_PREFIX "mode", "Not Connected");
+	GBLink_setCoreAddress(NULL);
 
 	minarch_endOptionsBatch();
 }
@@ -201,7 +158,7 @@ void GBLink_setCoreOptionsDisconnect(void) {
 // Host Mode
 //////////////////////////////////////////////////////////////////////////////
 
-int GBLink_startHost(const char* hotspot_ip) {
+int GBLink_startHost(const char* hotspot_ip, const char* peer_ip) {
 	GBLink_init(); // Lazy init
 	if (gl.mode != GBLINK_OFF) {
 		return -1;
@@ -213,17 +170,14 @@ int GBLink_startHost(const char* hotspot_ip) {
 	gl.mode = GBLINK_HOST;
 	gl.state = GBLINK_STATE_WAITING;
 
-	// Set gambatte core options to start TCP server
-	GBLink_setCoreOptionsForHost();
+	GBLink_setCoreLink("Network Server", peer_ip);
 
 	return 0;
 }
 
-int GBLink_stopHostFast(void) {
+static int stop_host(void) {
 	if (gl.mode != GBLINK_HOST)
 		return -1;
-
-	gl.using_hotspot = false;
 
 	// Reset core options and state
 	GBLink_disconnect();
@@ -242,13 +196,12 @@ int GBLink_connectToHost(const char* ip, uint16_t port) {
 
 	gl.port = port;
 
-	// Set mode BEFORE setCoreOptionsForClient so log messages during
+	// Set mode BEFORE GBLink_setCoreLink so log messages during
 	// minarch_forceCoreOptionUpdate() are processed correctly
 	gl.mode = GBLINK_CLIENT;
 	gl.state = GBLINK_STATE_CONNECTING;
 
-	// Set gambatte core options for client mode (this calls minarch_forceCoreOptionUpdate)
-	GBLink_setCoreOptionsForClient(ip);
+	GBLink_setCoreLink("Network Client", ip);
 
 	// If connection succeeded during the core.run(), state will be CONNECTED
 	// Otherwise, it stays CONNECTING and we assume gambatte will connect on resume
@@ -259,7 +212,7 @@ int GBLink_connectToHost(const char* ip, uint16_t port) {
 	return 0;
 }
 
-int GBLink_stopClient(void) {
+static int stop_client(void) {
 	if (gl.mode != GBLINK_CLIENT)
 		return -1;
 
@@ -296,9 +249,9 @@ void GBLink_stopAllFast(void) {
 		return;
 
 	if (gl.mode == GBLINK_HOST) {
-		GBLink_stopHostFast();
+		stop_host();
 	} else if (gl.mode == GBLINK_CLIENT) {
-		GBLink_stopClient();
+		stop_client();
 	}
 }
 
@@ -309,14 +262,14 @@ void GBLink_stopAllFast(void) {
 bool GBLink_isConnected(void) {
 	if (!gl.initialized)
 		return false;
-	GBLink_pollConnectionState(); // refresh from the socket table (throttled, self-locking)
+	poll_connection_state(); // refresh from the socket table (throttled, self-locking)
 	pthread_mutex_lock(&gl.mutex);
 	bool connected = (gl.state == GBLINK_STATE_CONNECTED);
 	pthread_mutex_unlock(&gl.mutex);
 	return connected;
 }
 
-void GBLink_notifyConnectionFromCore(bool connected) {
+static void set_connected(bool connected) {
 	if (!gl.initialized)
 		return;
 
@@ -381,7 +334,7 @@ static bool gblink_tcp_established_on_port(uint16_t port) {
 
 // Poll gambatte's link socket and feed the state machine. Throttled (~0.5s) so
 // it is cheap to call every frame and from the menu/wait loops.
-void GBLink_pollConnectionState(void) {
+static void poll_connection_state(void) {
 	if (!gl.initialized || gl.mode == GBLINK_OFF)
 		return;
 
@@ -393,5 +346,5 @@ void GBLink_pollConnectionState(void) {
 		return; // ~0.5s throttle
 	last_us = now;
 
-	GBLink_notifyConnectionFromCore(gblink_tcp_established_on_port(gl.port));
+	set_connected(gblink_tcp_established_on_port(gl.port));
 }

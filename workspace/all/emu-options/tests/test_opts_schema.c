@@ -71,7 +71,8 @@ static void test_v1_and_write_if_changed(void) {
 	system("mkdir -p " ROOT);
 	static struct retro_core_option_definition defs[] = {
 		{"tc_a", "Option A", "info a", {{"1", NULL}, {"2", NULL}, {NULL, NULL}}, "2"},
-		{"tc_noval", "Broken", NULL, {{NULL, NULL}}, NULL}, // zero values: skipped
+		{"tc_noval", "Broken", NULL, {{NULL, NULL}}, NULL},																  // zero values: skipped
+		{"gambatte_gb_link_mode", "Link", NULL, {{"Not Connected", NULL}, {"Network Server", NULL}, {NULL, NULL}}, NULL}, // a session's, no cfg has it
 		{NULL, NULL, NULL, {{NULL, NULL}}, NULL},
 	};
 	char* json = OptsSchema_fromV1(defs, "testcore");
@@ -89,7 +90,7 @@ static void test_v1_and_write_if_changed(void) {
 	assert(emu_ovl_cfg_load(&cfg, ROOT "/options.json") == 0);
 	assert(cfg.section_count == 1);
 	assert(strcmp(cfg.sections[0].name, "Options") == 0);
-	assert(cfg.sections[0].item_count == 1); // tc_noval skipped
+	assert(cfg.sections[0].item_count == 1); // only tc_a
 	assert(cfg.sections[0].items[0].default_value == 1);
 	emu_ovl_cfg_free(&cfg);
 	free(json);

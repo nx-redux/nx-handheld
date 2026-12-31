@@ -263,7 +263,7 @@ int WIFI_direct_startHotspot(const char* ssid, const char* password) {
 
 	// Clean up any leftover hotspot processes from a previous session.
 	system("killall hostapd 2>/dev/null");
-	system("killall udhcpd 2>/dev/null");
+	WIFI_direct_stopDhcpServer();
 
 	// Free the single AP slot: drop any pre-existing wlan1 AP vif (tg5040). No-op
 	// where it doesn't exist (tg5050).
@@ -344,12 +344,17 @@ int WIFI_direct_startHotspot(const char* ssid, const char* password) {
 	return 0;
 }
 
+// SIGKILL: with its interface going away udhcpd can sit in a read that SIGTERM
+// does not end. It would then answer DHCP requests on the network joined next.
+void WIFI_direct_stopDhcpServer(void) {
+	system("killall -9 udhcpd 2>/dev/null");
+}
+
 void WIFI_direct_stopAP(void) {
 	// Stop the AP and DHCP server.
 	system("killall hostapd 2>/dev/null");
 	wifi_sleep_ms(200); // wait for hostapd to release wlan0
-	system("kill $(cat /tmp/gbalink_udhcpd.pid 2>/dev/null) 2>/dev/null");
-	system("killall udhcpd 2>/dev/null");
+	WIFI_direct_stopDhcpServer();
 
 	// Tear down the AP addressing on wlan0.
 	system("ip addr flush dev wlan0 2>/dev/null");

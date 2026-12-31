@@ -3,7 +3,7 @@
 // a fake libSDL2. fake_pico8 is built without PIE (as with ASLR off for pico8_64, its
 // image stays put), while libc, SDL and the shim still move between runs, so a state put
 // back into a second run checks the pointer words kept from that run.
-// Usage: test_state <shim.so> <fake_pico8>
+// Usage: test_state <shim.so> <fake_pico8> <fake_pico8 without the L0_cart symbol>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,8 +152,74 @@ static int32_t load(struct p8ipc* ipc, const uint8_t* state, size_t n) {
 	return command(ipc, P8CMD_LOAD);
 }
 
+// 64 numbers counting up from first, or first and 63 zeros
+static void write_cart_data(const char* path, uint32_t first, int counting) {
+	FILE* f = fopen(path, "w");
+	CHECK(f);
+	for (uint32_t i = 0; i < 64; i++)
+		fprintf(f, "%08x%s", counting ? first + i : i ? 0
+													  : first,
+				i % 8 == 7 ? "\n" : "");
+	fclose(f);
+}
+
+// A cart's data file changed since the state was saved (a sync, another player's session):
+// the load says so and leaves PICO-8 alone, until it is told to load anyway
+static void cart_data(uint8_t* saved) {
+	char path[160];
+	snprintf(path, sizeof(path), "%s/fake.p8d.txt", cdata);
+	setenv("FAKE_CART_DATA", "1", 1);
+	write_cart_data(path, 0x1234, 1);
+	struct p8ipc* ipc = start();
+	run_until_ready(ipc);
+	step(ipc);
+	size_t n = save(ipc, saved);
+	step(ipc);
+	struct seen after_save = seen(ipc);
+	CHECK(load(ipc, saved, n) == 1); // the file holds what the state does
+	stop(ipc);
+
+	write_cart_data(path, 0x9999, 1);
+	ipc = start();
+	run_until_ready(ipc);
+	step(ipc);
+	uint32_t frame = seen(ipc).frame;
+	CHECK(load(ipc, saved, n) == P8CMD_OLDER_SAVE && strcmp(ipc->save_path, path) == 0);
+	step(ipc);
+	CHECK(seen(ipc).frame == frame + 1);
+	CHECK(command(ipc, P8CMD_LOAD_ANY) == 1); // state[] still holds it
+	step(ipc);
+	CHECK(same(seen(ipc), after_save));
+	CHECK(unlink(path) == 0);
+	CHECK(load(ipc, saved, n) == 1); // no file, nothing to lose
+	stop(ipc);
+
+	// one small number: the same bytes elsewhere in PICO-8's memory are not the cart's data
+	write_cart_data(path, 3 << 16, 0);
+	ipc = start();
+	run_until_ready(ipc);
+	step(ipc);
+	n = save(ipc, saved);
+	CHECK(load(ipc, saved, n) == 1);
+	write_cart_data(path, 5 << 16, 0);
+	CHECK(load(ipc, saved, n) == P8CMD_OLDER_SAVE);
+	stop(ipc);
+	CHECK(unlink(path) == 0);
+	unsetenv("FAKE_CART_DATA");
+}
+
+// A PICO-8 whose cart start cannot be told: states are off, not failing one by one
+static void no_cart_symbol(const char* fake) {
+	fake_path = fake;
+	struct p8ipc* ipc = start();
+	for (int i = 0; i < 10; i++)
+		step(ipc);
+	CHECK(!ipc->state_available && !ipc->state_ready);
+	stop(ipc);
+}
+
 int main(int argc, char** argv) {
-	CHECK(argc == 3);
+	CHECK(argc == 4);
 	shim_path = argv[1];
 	fake_path = argv[2];
 	for (int i = 0; i < 32; i++)
@@ -204,21 +270,22 @@ int main(int argc, char** argv) {
 	step(ipc);
 	CHECK(same(seen(ipc), after_save2));
 
-	// Damaged states leave PICO-8 as it was: a flipped byte in the packed pages, cut short
+	// Damaged states leave PICO-8 as it was: a flipped byte in the packed pages, and
+	// one cut short in them (the last 136 bytes are the cart data name)
 	step(ipc);
 	struct seen before_bad = seen(ipc);
 	unsigned bad_frame_no = frame_no;
-	saved[n - 10] ^= 0x5a;
+	saved[n - 146] ^= 0x5a;
 	int32_t r = load(ipc, saved, n);
-	saved[n - 10] ^= 0x5a;
-	CHECK(r == 0 && ipc->reason[0]);
+	saved[n - 146] ^= 0x5a;
+	CHECK(r == P8CMD_NEVER && ipc->reason[0]);
 	printf("test_state: damaged state refused: %s\n", ipc->reason);
 	struct p8state_hdr cut;
 	memcpy(&cut, saved, sizeof(cut));
-	cut.len -= 100;
+	cut.len -= 236;
 	memcpy(other, saved, n);
 	memcpy(other, &cut, sizeof(cut));
-	CHECK(load(ipc, other, n - 100) == 0 && ipc->reason[0]);
+	CHECK(load(ipc, other, n - 236) == P8CMD_NEVER && ipc->reason[0]);
 	step(ipc);
 	CHECK(seen(ipc).frame == before_bad.frame + 1 && seen(ipc).list != 0);
 	(void)bad_frame_no;
@@ -239,6 +306,9 @@ int main(int argc, char** argv) {
 		step(ipc);
 	CHECK(seen(ipc).frame == after_save2.frame + 30);
 	stop(ipc);
+
+	cart_data(saved);
+	no_cart_symbol(argv[3]);
 
 	printf("test_state: ok\n");
 	return 0;

@@ -18,6 +18,7 @@ void st_audio_opened(uint32_t dev); // the device PICO-8 plays through, paused b
 void st_pad_opened(void* pad);
 void st_pad_closed(void* pad);
 void st_joystick_opened(void* joy);
+void st_joystick_closed(void* joy);
 uint8_t st_pad_button(void* pad, int button); // SDL_GameControllerGetButton
 uint8_t st_joy_button(void* joy, int button); // SDL_JoystickGetButton
 

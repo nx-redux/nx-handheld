@@ -39,6 +39,8 @@ printf '#!/bin/sh\necho "busybox $*" >> "$CASE/calls"\n' > "$TMP/bin/busybox"
 # a suspend starts while bt_init.sh is pausing the sticks, before it writes btwrite
 cat > "$TMP/bin/usleep" <<'SHIM'
 #!/bin/sh
+# with REAL_WAIT it takes some time, or the 150 looks at the lock are over before the stop is
+[ -z "${REAL_WAIT:-}" ] || /bin/sleep 0.02
 # with LAST_IN_LINE a run that waits for the lock looks again only after the others
 if [ -n "${LAST_IN_LINE:-}" ]; then
 	touch "$CASE/waiting"
@@ -58,7 +60,8 @@ open(my $f, ">&=", $ARGV[1]) or die "fd $ARGV[1]: $!";
 exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1);
 SHIM
 # the programs that stay running say so when they were given the lock's descriptor
-HOLDS='{ : >&9; } 2>/dev/null && echo "${0##*/}" >> "$CASE/holds"'
+# (in a subshell: a closed one ends dash)
+HOLDS='( : >&9 ) 2>/dev/null && echo "${0##*/}" >> "$CASE/holds"'
 printf '#!/bin/sh\n%s\necho hciattach >> "$CASE/bt"\nmkdir -p "$CASE/sys/class/bluetooth/hci0"\n' "$HOLDS" > "$TMP/bin/hciattach"
 printf '#!/bin/sh\n%s\necho bluealsa >> "$CASE/bt"\n' "$HOLDS" | tee "$TMP/bin/bluealsa" > "$TMP/bluetoothd"
 # with SLOW_STOP a stop spends a while here, near its end
@@ -169,7 +172,7 @@ check "bt_init.sh: what a start leaves running does not hold the lock" lock_free
 begin; mkdir -p "$CASE/sys/class/bluetooth/hci0"
 (export SLOW_STOP=1; run "$SYS/tg5040/etc/bluetooth/bt_init.sh" stop) &
 for _ in $(seq 50); do [ -e "$CASE/stopping" ] && break; /bin/sleep 0.1; done
-run "$SYS/tg5040/etc/bluetooth/bt_init.sh" start
+(export REAL_WAIT=1; run "$SYS/tg5040/etc/bluetooth/bt_init.sh" start)
 wait $!
 in_turn() { [ "$(grep -x 'hciconfig hci0 down\|bluetoothctl power on' "$CASE/bt")" = "hciconfig hci0 down
 bluetoothctl power on" ]; }

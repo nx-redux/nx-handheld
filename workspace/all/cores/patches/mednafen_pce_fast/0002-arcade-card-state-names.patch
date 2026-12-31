@@ -1,0 +1,44 @@
+# license: modifies Beetle PCE Fast (https://github.com/libretro/beetle-pce-fast-libretro), GPL-2.0 (COPYING); this patch is distributed under the same license.
+# The C rewrite at the 2de1ce1 pin changed the Arcade Card's names in a save state, and names a core does not know are
+# skipped, so a state from v2.5.1 loaded without the card's 2 MB of memory. A queued PSG volume
+# change (vol_pending) was lost the same way. Write the old names again and read both.
+diff --git a/mednafen/hw_misc/arcade_card/arcade_card.c b/mednafen/hw_misc/arcade_card/arcade_card.c
+index 84f3fca..c0c3fd0 100644
+--- a/mednafen/hw_misc/arcade_card/arcade_card.c
++++ b/mednafen/hw_misc/arcade_card/arcade_card.c
+@@ -277,7 +277,10 @@ int ArcadeCard_StateAction(ArcadeCard *ac, StateMem *sm, int load, int data_only
+  int ret;
+  SFORMAT ACUsedRegs[] =
+  {
+-  SFVAR_BOOL(ac->ACRAMUsed),
++  /* the names states have always had; those written from 2de1ce1 on carry the
++   * "ac->" ones, which are only read, never written */
++  SFVARN_BOOL(ac->ACRAMUsed, "ACRAMUsed"),
++  { load ? &ac->ACRAMUsed : NULL, 1, MDFNSTATE_RLSB | MDFNSTATE_BOOL, "ac->ACRAMUsed" },
+   SFEND
+  };
+ 
+@@ -306,7 +309,8 @@ int ArcadeCard_StateAction(ArcadeCard *ac, StateMem *sm, int load, int data_only
+    SFVARN(ac->AC.shift_bits, "ACShiftBits"),
+    SFVARN(ac->AC.shift_latch, "ACShift"),
+    SFVARN(ac->AC.rotate_bits, "ACRotateBits"),
+-   SFARRAY(ac->ACRAM, ac->ACRAMUsed ? 0x200000 : 0x0),
++   SFARRAYN(ac->ACRAM, ac->ACRAMUsed ? 0x200000 : 0x0, "ACRAM"),
++   { load ? ac->ACRAM : NULL, ac->ACRAMUsed ? 0x200000 : 0x0, 0, "ac->ACRAM" },
+    SFEND
+   };
+   ret = MDFNSS_StateAction(sm, load, data_only, ACStateRegs, "ArcadeCard", false);
+diff --git a/mednafen/pce_fast/psg.c b/mednafen/pce_fast/psg.c
+index 3c5c9c2..8a36e70 100644
+--- a/mednafen/pce_fast/psg.c
++++ b/mednafen/pce_fast/psg.c
+@@ -697,7 +697,8 @@ int PCEFast_PSG_StateAction(PCEFast_PSG *psg, StateMem *sm, int load, int data_o
+          SFVARN(psg->vol_update_counter, "vol_update_counter"),
+          SFVARN(psg->vol_update_which, "vol_update_which"),
+          SFVARN(psg->vol_update_vllatch, "vol_update_vllatch"),
+-         SFVAR_BOOL(psg->vol_pending),
++         SFVARN_BOOL(psg->vol_pending, "vol_pending"),
++         { load ? &psg->vol_pending : NULL, 1, MDFNSTATE_RLSB | MDFNSTATE_BOOL, "psg->vol_pending" },
+          SFEND
+       };
+ 

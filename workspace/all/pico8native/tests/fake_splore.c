@@ -13,6 +13,7 @@
 #include "fake_sdl.h"
 
 int SDL_InitSubSystem(uint32_t flags);
+void SDL_GameControllerClose(void* pad);
 
 #define LOG(...) fprintf(stderr, "game: " __VA_ARGS__)
 
@@ -48,6 +49,12 @@ int main(void) {
 	if (!pad)
 		return 23;
 
+	void* pad2 = SDL_NumJoysticks() > 1 ? SDL_GameControllerOpen(1) : NULL;
+	if (pad2 && getenv("FAKE_CLOSE_SECOND")) {
+		SDL_GameControllerClose(pad2);
+		pad2 = NULL;
+	}
+
 	uint32_t seen = 0;
 	for (int frame = 0; frame < frames; frame++) {
 		SDL_Event e;
@@ -61,7 +68,7 @@ int main(void) {
 		}
 		uint32_t held = 0;
 		for (int b = 0; b < 21; b++)
-			held |= (uint32_t)SDL_GameControllerGetButton(pad, b) << b;
+			held |= (uint32_t)(SDL_GameControllerGetButton(pad, b) || (pad2 && SDL_GameControllerGetButton(pad2, b))) << b;
 		for (int b = 0; b < 21; b++)
 			if ((held ^ seen) >> b & 1)
 				LOG("button %d %s\n", b, held >> b & 1 ? "held" : "let go");

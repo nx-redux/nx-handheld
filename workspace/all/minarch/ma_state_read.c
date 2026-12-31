@@ -50,3 +50,20 @@ void* State_readData(StateReadFn rd, void* stream, size_t min_size, size_t want,
 	*out_size = len;
 	return buf;
 }
+
+void* State_snapshot(size_t (*size_of)(void), bool (*serialize)(void* data, size_t size), size_t* out_size) {
+	size_t size = *out_size = size_of();
+	for (int tries = 0; size && tries < 2; tries++) {
+		void* data = calloc(1, size);
+		if (!data)
+			return NULL;
+		if (serialize(data, size))
+			return data;
+		free(data);
+		size_t now = size_of();
+		if (now <= size) // only a state that grew is worth another try
+			return NULL;
+		size = *out_size = now;
+	}
+	return NULL;
+}

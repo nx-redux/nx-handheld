@@ -16,6 +16,7 @@ SESSION="$TMP/netplay_session"
 ARGS="$TMP/wizard_args"
 CLEANUP="$TMP/wizard_cleanup"
 PROBE="$TMP/wizard_probe"
+CHECKS="$TMP/wizard_checks"
 OUT="$TMP/out"
 
 # Stub wizard: records argv; parses --fetch-to; optionally writes a session file
@@ -24,12 +25,17 @@ OUT="$TMP/out"
 # in $NPELF_FETCH, content HOSTSAVE.<ext>). Exits
 # NPELF_RC. --cleanup is logged to $NPELF_CLEANUP_OUT and removes the session.
 # --gba-link-mode prints $NPELF_WL (logged to $NPELF_PROBE_OUT) and writes no
-# session. Like the real wizard, the session carries our --caps as NETPLAY_CAPS.
+# session. --game-checks prints $NPELF_CHECKS. Like the real wizard, the session carries our --caps as NETPLAY_CAPS.
 cat > "$TMP/bin/netplay.elf" <<'EOF'
 #!/bin/sh
 if [ "$1" = "--gba-link-mode" ]; then
 	printf '%s\n' "$2" >> "$NPELF_PROBE_OUT"
 	printf '%s\n' "${NPELF_WL:-}"
+	exit 0
+fi
+if [ "$1" = "--game-checks" ]; then
+	printf '%s|' "$@" > "$NPELF_CHECKS_OUT"
+	for c in ${NPELF_CHECKS:-}; do echo "$c"; done
 	exit 0
 fi
 if [ "$1" = "--cleanup" ]; then
@@ -58,7 +64,10 @@ fi
 if [ -n "${NPELF_FETCH:-}" ] && [ -n "$fetchto" ]; then
 	mkdir -p "$fetchto"
 	for ext in $NPELF_FETCH; do
-		printf 'HOSTSAVE.%s' "$ext" > "$fetchto/nxsave.$ext"
+		case "$ext" in
+			*.brm) printf 'HOSTSAVE.%s' "$ext" > "$fetchto/$ext" ;;
+			*) printf 'HOSTSAVE.%s' "$ext" > "$fetchto/nxsave.$ext" ;;
+		esac
 	done
 fi
 exit "${NPELF_RC:-0}"
@@ -76,7 +85,7 @@ EOF
 chmod +x "$TMP/launch.sh"
 
 run() { # $1 = rom path; env: NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETCH NPELF_PEER_CAPS NPELF_WL EMU_EXE EMU_TAG
-	rm -f "$ARGS" "$OUT" "$CLEANUP" "$PROBE"
+	rm -f "$ARGS" "$OUT" "$CLEANUP" "$PROBE" "$CHECKS"
 	rm -rf "$TMP/stage" "$TMP/data"
 	PATH="$TMP/bin:$PATH" LOGS_PATH="$TMP/logs" \
 	NETPLAY_LAUNCH_FLAG="$FLAG" NETPLAY_SESSION_FILE="$SESSION" \
@@ -84,13 +93,14 @@ run() { # $1 = rom path; env: NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETC
 	SAVES_PATH="$TMP/Saves" USERDATA_PATH="$TMP/Userdata" SHARED_USERDATA_PATH="$TMP/Shared" DEVICE="${DEVICE:-}" EMU_TAG="${EMU_TAG:-SFC}" EMU_EXE="${EMU_EXE:-snes9x}" \
 	NPELF_ARGS_OUT="$ARGS" NPELF_SESSION_OUT="$SESSION" NPELF_CLEANUP_OUT="$CLEANUP" \
 	NPELF_PEER_CAPS="${NPELF_PEER_CAPS:-}" NPELF_WL="${NPELF_WL-none}" NPELF_PROBE_OUT="$PROBE" \
+	NPELF_CHECKS="${NPELF_CHECKS:-}" NPELF_CHECKS_OUT="$CHECKS" SDCARD_PATH="$TMP" \
 	NPELF_RC="${NPELF_RC:-0}" NPELF_WRITE_SESSION="${NPELF_WRITE_SESSION:-}" \
 	NPELF_ROLE="${NPELF_ROLE:-host}" NPELF_FETCH="${NPELF_FETCH:-}" \
 	sh "$TMP/launch.sh" "$1" > "$OUT"
 	# `VAR=x run …` prefixes outlive the call when this runs as `sh` (POSIX
 	# mode keeps assignments made before a function call), so case 3's
 	# NPELF_RC=1 would fail every later wizard. Clear them; no-op under bash.
-	unset NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETCH NPELF_PEER_CAPS NPELF_WL EMU_EXE EMU_TAG DEVICE
+	unset NPELF_RC NPELF_WRITE_SESSION NPELF_ROLE NPELF_FETCH NPELF_PEER_CAPS NPELF_WL NPELF_CHECKS EMU_EXE EMU_TAG DEVICE
 }
 
 # 1. Plain launch: no flag -> wizard never invoked, minarch reached, no env.
@@ -110,6 +120,15 @@ grep -q '^MINARCH role=host peer=10.0.0.2 mode=hotspot saves=$' "$OUT" || fail "
 touch "$FLAG"; rm -f "$SESSION"
 NPELF_RC=1 run "/Roms/SFC/Mario Kart.sfc"   # set -e would abort if exit != 0
 grep -q 'MINARCH' "$OUT" && fail "cancelled wizard fell through to the emulator" || true
+
+[ ! -f "$CLEANUP" ] || fail "cancelled wizard cleaned up twice"
+
+# 3b. Wizard killed by a signal: same way out, but its hotspot or cable link is
+#     taken down first.
+touch "$FLAG"; rm -f "$SESSION"
+NPELF_RC=139 run "/Roms/SFC/Mario Kart.sfc"
+grep -q 'MINARCH' "$OUT" && fail "crashed wizard fell through to the emulator" || true
+grep -q -- "^--cleanup --crashed --session-file $SESSION\$" "$CLEANUP" || fail "crashed wizard not cleaned up"
 
 # 4. Wizard exit 0 but session file missing (defensive): same bail-out.
 touch "$FLAG"; rm -f "$SESSION"
@@ -315,6 +334,48 @@ echo 'minarch_gamepad_type = 1' > "$UD/SEGACD-picodrive/Snatcher.m3u.cfg"
 pad_case picodrive SEGACD "$DISC_DIR/Snatcher (Disc 1).chd" "core=picodrive,tag=SEGACD,pad=6"
 # other picodrive folders keep their fixed pad and send none
 pad_case picodrive SMS "/Roms/SMS/Alex Kidd.sms" "core=picodrive,tag=SMS"
+
+# 11c. A lockstep pak adds the check values of the game file and the BIOS; the
+#      link cable cores are never asked for them.
+touch "$FLAG"; rm -f "$SESSION"
+NPELF_CHECKS="rc=1a2b bc=aa--cc" EMU_EXE=picodrive EMU_TAG=SEGACD NPELF_WRITE_SESSION=1 run "/Roms/SEGACD/Sonic CD.chd"
+grep -q -- '--caps core=picodrive,tag=SEGACD,pad=3,rc=1a2b,bc=aa--cc$' "$ARGS" || fail "check values missing: $(cat "$ARGS")"
+grep -qF -- "--game-checks|picodrive|/Roms/SEGACD/Sonic CD.chd|$TMP/Bios/SEGACD|" "$CHECKS" || fail "probe arguments wrong: $(cat "$CHECKS")"
+touch "$FLAG"; rm -f "$SESSION"
+NPELF_CHECKS="rc=1a2b" EMU_EXE=gambatte EMU_TAG=GB NPELF_WRITE_SESSION=1 run "/Roms/GB/Tetris.gb"
+[ ! -f "$CHECKS" ] || fail "gambatte: game checked"
+# anything else the probe says is left out, and a value that no longer fits is
+# dropped rather than the core check
+touch "$FLAG"; rm -f "$SESSION"
+NPELF_CHECKS="usage error" NPELF_WRITE_SESSION=1 run "/Roms/SFC/Mario Kart.sfc"
+grep -q -- '--caps core=snes9x,tag=SFC$' "$ARGS" || fail "odd probe output reached the caps: $(cat "$ARGS")"
+touch "$FLAG"; rm -f "$SESSION"
+NPELF_CHECKS="rc=1a2b bc=aabbcc" EMU_TAG=A_rather_long_folder_name_of_my_own NPELF_WRITE_SESSION=1 run "/Roms/SFC/Mario Kart.sfc"
+grep -q -- '--caps core=snes9x,tag=A_rather_long_folder_name_of_my_own,rc=1a2b$' "$ARGS" || fail "caps over the limit: $(cat "$ARGS")"
+
+# 11d. Genesis Plus GX's own Sega CD saves travel too: one file per region, or
+#      the game's own with the core's Per-Game setting.
+GSAVES="$TMP/Saves/GPGX"; mkdir -p "$GSAVES"
+printf 'USA' > "$GSAVES/scd_U.brm"; printf 'JPN' > "$GSAVES/scd_J.brm"; printf 'OWN' > "$GSAVES/Sonic CD.brm"
+gpgx() { # $1 = role, $2 = rom, $3 = what the host sent
+	touch "$FLAG"; rm -f "$SESSION"
+	EMU_EXE=genesis_plus_gx EMU_TAG=GPGX NPELF_WRITE_SESSION=1 NPELF_ROLE="$1" NPELF_FETCH="${3:-}" run "$2"
+}
+gpgx host "/Roms/GPGX/Sonic CD.CHD"
+[ "$(ls "$TMP/stage" | tr '\n' ' ')" = "nxscdj.brm nxscdu.brm " ] || fail "gpgx disc: staged '$(ls "$TMP/stage")'"
+[ "$(cat "$TMP/stage/nxscdu.brm")" = USA ] || fail "gpgx disc: wrong region file staged"
+grep -q -- '--fetch-files nxsave.srm,nxsave.sav,nxscd.brm,nxscdu.brm,nxscde.brm,nxscdj.brm ' "$ARGS" || fail "gpgx: fetch list wrong: $(cat "$ARGS")"
+gpgx host "/Roms/GPGX/Sonic.md"
+[ -z "$(ls "$TMP/stage")" ] || fail "gpgx cartridge: staged '$(ls "$TMP/stage")'"
+gpgx client "/Roms/GPGX/Sonic CD.chd" "nxscdu.brm nxscdj.brm"
+[ "$(cat "$TMP/data/scd_U.brm")$(cat "$TMP/data/scd_J.brm")" = HOSTSAVE.nxscdu.brmHOSTSAVE.nxscdj.brm ] && [ ! -e "$TMP/data/scd_E.brm" ] \
+	|| fail "gpgx joiner: region files wrong: $(ls "$TMP/data")"
+gpgx client "/Roms/GPGX/Sonic CD.chd" "nxscd.brm"
+[ "$(ls "$TMP/data" | tr '\n' ' ')" = "scd_E.brm scd_J.brm scd_U.brm " ] || fail "gpgx joiner: the game's own file not used: $(ls "$TMP/data")"
+[ "$(cat "$GSAVES/scd_U.brm")" = USA ] || fail "gpgx joiner: own save changed"
+echo 'genesis_plus_gx_system_bram = per game' > "$UD/GPGX-genesis_plus_gx/minarch.cfg"
+gpgx host "/Roms/GPGX/Sonic CD.chd"
+[ "$(ls "$TMP/stage")" = nxscd.brm ] && [ "$(cat "$TMP/stage/nxscd.brm")" = OWN ] || fail "gpgx per game: staged '$(ls "$TMP/stage")'"
 
 # 12. The wizard refuses a different core in its handshake; a session it did
 #     write is never second-guessed here, whatever the peer's caps say.

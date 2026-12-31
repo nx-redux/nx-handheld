@@ -12,12 +12,12 @@ cat > "$TMP/bin/minarch.elf" <<'EOF'
 #!/bin/sh
 { echo "CORE=$1"; echo "ROM=$2"; echo "LEGACY=${NX_M64P_LEGACY_SAVE_DIR-UNSET}"; echo "CORENP=${NX_CORE_NETPLAY-UNSET}"; echo "TX=${NX_M64P_TX_PATH-UNSET}"; echo "TXC=${NX_M64P_TX_CACHE_PATH-UNSET}"; echo "ROLE=${NETPLAY_ROLE-UNSET}"; } > "$T/minarch_env"
 EOF
-# the wizard: records its arguments, pairs as the host
+# the wizard: records its arguments, pairs as $T_ROLE (host)
 cat > "$TMP/bin/netplay.elf" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$T/wizard_args"
 while [ $# -gt 0 ]; do
-	[ "$1" = "--session-file" ] && printf 'NETPLAY_ROLE=host\nNETPLAY_PEER_IP=10.0.0.2\nNETPLAY_MODE=wifi\n' > "$2"
+	[ "$1" = "--session-file" ] && printf 'NETPLAY_ROLE=%s\nNETPLAY_PEER_IP=10.0.0.2\nNETPLAY_MODE=wifi\n' "${T_ROLE:-host}" > "$2"
 	shift
 done
 EOF
@@ -135,6 +135,12 @@ for PLAT in tg5040 tg5050; do
 	grep -q -- "--serve-dir" "$TMP/wizard_args" || fail "$PLAT: netplay: save sync"
 	! grep -q -- "--max-players" "$TMP/wizard_args" || fail "$PLAT: netplay: two players"
 	[ ! -e "$TMP/flag" ] || fail "$PLAT: netplay: launch flag consumed"
+	grep -q "LEGACY=/" "$TMP/minarch_env" || fail "$PLAT: netplay: the host keeps its old saves"
+	# a guest plays on the host's save: the core gets no old save of its own to copy in
+	: > "$TMP/flag"
+	T_ROLE=client pack_launch "$TMP/flag"
+	grep -q "ROLE=client" "$TMP/minarch_env" || fail "$PLAT: netplay guest: role exported"
+	grep -q "LEGACY=UNSET" "$TMP/minarch_env" || fail "$PLAT: netplay guest: no old save"
 done
 grep -q '^mupen64plus-rdp-plugin = rice$' skeleton/SYSTEM/tg5040/paks/Emus/N64.pak/default-brick.cfg || fail "brick rice"
 grep -q '^mupen64plus-rdp-plugin = rice$' skeleton/SYSTEM/tg5040/paks/Emus/N64.pak/default.cfg || fail "smart pro rice"

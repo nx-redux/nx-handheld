@@ -27,6 +27,10 @@
 // back when it is done, so its window is much wider than a line's.
 #define WIZ_NET_PULL_TIMEOUT_MS 30000
 
+// How long the joiner's player may take to answer the wiz_difference_text()
+// question before the seat is free again.
+#define WIZ_NET_ANSWER_TIMEOUT_MS 60000
+
 #define WIZ_NET_BROADCAST_INTERVAL_US 1000000
 
 // The host's waiting screen: what the other player needs to type or know
@@ -39,6 +43,9 @@ static void wiz_net_render_waiting(const char* big, const char* instruction, con
 	UI_renderWaitingScreen(wiz_screen, NULL, big, instruction, status, can_start ? start_hints : wait_hints);
 	GFX_flip(wiz_screen);
 }
+
+// Shorter than a joiner waits for its HELLO: another one may be connecting meanwhile
+#define WIZ_NET_VERSION_MS 3000
 
 //////////////////////////////////
 // Host
@@ -117,11 +124,29 @@ static int wiz_host_serve(const WizArgs* a, WizSession* s, int fd, WizLineReader
 	return 0;
 }
 
+// The joiner has our HELLO and may be asking its player whether to go on.
+// 0 = it stays, 1 = it left (keep waiting), -2 = cancelled.
+static int wiz_host_wait_join(const WizArgs* a, WizLineReader* r, const char* joiner_caps) {
+	char line[WIZ_NET_LINE_MAX];
+	bool game = WizCaps_gameDiffers(a->caps, joiner_caps);
+	bool differs = game || WizCaps_biosDiffers(a->caps, joiner_caps);
+
+	// The long wait also without a difference of our own: the joiner decides,
+	// and one that left closes the connection.
+	int rc = wiz_wait_line(r, line, sizeof(line), WIZ_NET_ANSWER_TIMEOUT_MS, true,
+						   !differs ? "Player connected"
+						   : game	? "The game versions are different.\n\nWaiting for the other player..."
+									: "The BIOS files are different.\n\nWaiting for the other player...");
+	if (rc == -2)
+		return -2;
+	return rc == 0 && strcmp(line, WIZ_NET_JOIN) == 0 ? 0 : 1;
+}
+
 // The host half of one accepted connection, up to and INCLUDING the HELLO reply
 // and (for --serve-dir) the save-sync phase — but NOT the START.
-// The START is sent to every retained joiner at once from the start phase in
-// wiz_host_rendezvous, so a handshaked joiner's reader and IP are handed back to
-// the caller through reader_out / ip_out (ip_out must hold at least 16 bytes).
+// The START is sent to every retained joiner at once from wiz_host_start(), so a
+// handshaked joiner's reader and IP are handed back to the caller through
+// reader_out / ip_out (ip_out must hold at least 16 bytes).
 // fd stays owned by the caller.
 // 0 = handshaked, 1 = not our peer / dropped (keep waiting),
 // -1 = fatal (message drawn), -2 = cancelled.
@@ -169,6 +194,9 @@ static int wiz_host_handshake(const WizArgs* a, WizSession* s, int fd,
 		// Rejecting is not an error here — the host keeps waiting for the peer
 		// it is actually paired with.
 		wiz_send_line(fd, "REJECT %s", reason);
+		// Said here too: the device to update may be this one.
+		if (strcmp(reason, "version") == 0)
+			wiz_wait_ms(WIZ_NET_VERSION_MS, false, WIZ_NET_VERSION_TEXT);
 		return 1;
 	}
 	// A different emulator core never syncs (MD's PicoDrive vs GPGX, gpSP vs
@@ -210,7 +238,7 @@ static int wiz_host_handshake(const WizArgs* a, WizSession* s, int fd,
 			snprintf(message, sizeof(message), "A player using\n%s\nwas turned away.", label);
 		else
 			snprintf(message, sizeof(message), "The other player is using\n%s.\n\n%s", label,
-					 WIZ_NET_CORE_HINT);
+					 WizCaps_hasNetplay(core) ? WIZ_NET_CORE_HINT : WIZ_NET_NO_NETPLAY_TEXT);
 		wiz_net_notice(message);
 		return 1;
 	}
@@ -233,6 +261,10 @@ static int wiz_host_handshake(const WizArgs* a, WizSession* s, int fd,
 	wiz_esc_spaces(a->game, escaped, sizeof(escaped));
 	if (wiz_send_line(fd, "HELLO %d %s host %d%s", WIZ_PROTO_VERSION, escaped, player_num, caps_field) != 0)
 		return 1;
+
+	int joined = wiz_host_wait_join(a, reader_out, joiner_caps);
+	if (joined != 0)
+		return joined;
 
 	snprintf(ip_out, 16, "%s", peer_ip);
 	// wiz_host_serve() serves from this joiner's directory keyed on s->peer_ip;
@@ -258,6 +290,32 @@ static int wiz_host_handshake(const WizArgs* a, WizSession* s, int fd,
 	return 0;
 }
 
+// The joiner table: each handshaked joiner's fd, reader and IP are retained so
+// the host can send START to all of them at once. Host is player 1; joiners take
+// 2..N by join order.
+typedef struct {
+	int fd;
+	WizLineReader reader;
+	char ip[16];
+} WizJoiner;
+
+// Hand every joiner the final player count and collect its plain START echo (an
+// N-way barrier). 0 = all in, 1 = one of them is gone, -2 = cancelled.
+static int wiz_host_start(WizJoiner* joiners, int njoin, int num_players) {
+	for (int i = 0; i < njoin; i++)
+		if (wiz_send_line(joiners[i].fd, "START %d", num_players) != 0)
+			return 1;
+	for (int i = 0; i < njoin; i++) {
+		char line[WIZ_NET_LINE_MAX];
+		int rc = wiz_wait_line(&joiners[i].reader, line, sizeof(line), WIZ_NET_RECV_TIMEOUT_MS, true, "Starting...");
+		if (rc == -2)
+			return -2;
+		if (rc != 0 || strcmp(line, "START") != 0)
+			return 1;
+	}
+	return 0;
+}
+
 int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 	NET_BroadcastTimer broadcast_timer;
 	char error_text[128] = {0};
@@ -274,14 +332,7 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 	bool dirty = true;
 	int result = -1;
 
-	// The joiner table: each handshaked joiner's fd, reader and IP are retained
-	// so the host can send START to all of them at once in the start phase.
-	// Host is player 1; joiners take 2..N by join order.
-	struct {
-		int fd;
-		WizLineReader reader;
-		char ip[16];
-	} joiners[4];
+	WizJoiner joiners[4];
 	int njoin = 0;
 	int max_join = max_players - 1;
 	int start_now = 0;
@@ -346,10 +397,10 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 			// The cable is a point-to-point link with no broadcast route worth
 			// relying on, and the one listener's address is already known.
 			if (usb)
-				NET_sendDiscoveryTo(udp_fd, usb_peer, WIZ_MAGIC, WIZ_PROTO_VERSION, 0 /* crc unused */,
+				NET_sendDiscoveryTo(udp_fd, usb_peer, WIZ_MAGIC, WIZ_DISCOVERY_VERSION, 0 /* crc unused */,
 									WIZ_TCP_PORT, WIZ_UDP_PORT, a->game, WIZ_NET_LINK_MODE);
 			else
-				NET_sendDiscoveryBroadcast(udp_fd, WIZ_MAGIC, WIZ_PROTO_VERSION, 0 /* crc unused */,
+				NET_sendDiscoveryBroadcast(udp_fd, WIZ_MAGIC, WIZ_DISCOVERY_VERSION, 0 /* crc unused */,
 										   WIZ_TCP_PORT, WIZ_UDP_PORT, a->game, WIZ_NET_LINK_MODE);
 		}
 
@@ -399,8 +450,28 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 			start_now = 1;
 		if (njoin >= 1 && PAD_justPressed(BTN_A))
 			start_now = 1;
-		if (start_now)
+		if (start_now) {
+			s->num_players = njoin + 1;
+			result = wiz_host_start(joiners, njoin, s->num_players);
+			if (result == 1 && max_players == 2) {
+				// The one joiner is gone, as when it drops before the start:
+				// free its seat and wait for the next player.
+				close(joiners[0].fd);
+				njoin = 0;
+				start_now = 0;
+				s->num_players = 0;
+				s->peer_ip[0] = '\0';
+				s->peer_caps[0] = '\0';
+				wiz_net_notice("The other player left.\n\nWaiting for another player...");
+				dirty = true;
+				continue;
+			}
+			if (result == 1) { // a partial start is out of scope
+				wiz_net_error("Could not start the game.\n\nPlease try again.");
+				result = -1;
+			}
 			break;
+		}
 
 		PWR_update(&dirty, NULL, NULL, NULL);
 
@@ -421,34 +492,6 @@ int wiz_host_rendezvous(const WizArgs* a, WizSession* s) {
 			dirty = false;
 		} else {
 			GFX_sync();
-		}
-	}
-
-	// Start phase: hand every joiner the final player count and collect its
-	// plain START echo (an N-way barrier). Any send or echo failure aborts the
-	// whole lobby — a partial start is out of scope.
-	if (start_now && njoin >= 1) {
-		s->num_players = njoin + 1;
-		int ok = 1;
-		for (int i = 0; i < njoin && ok; i++)
-			if (wiz_send_line(joiners[i].fd, "START %d", s->num_players) != 0)
-				ok = 0;
-		for (int i = 0; i < njoin && ok; i++) {
-			char line[WIZ_NET_LINE_MAX];
-			int rc = wiz_wait_line(&joiners[i].reader, line, sizeof(line),
-								   WIZ_NET_RECV_TIMEOUT_MS, true, "Starting...");
-			if (rc == -2) {
-				result = -2;
-				ok = 0;
-			} else if (rc != 0 || strcmp(line, "START") != 0) {
-				ok = 0;
-			}
-		}
-		if (ok) {
-			result = 0;
-		} else if (result != -2) {
-			wiz_net_error("Could not start the game.\n\nPlease try again.");
-			result = -1;
 		}
 	}
 

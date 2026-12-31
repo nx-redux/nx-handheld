@@ -2,6 +2,7 @@
 #include "utils.h"
 #include "config.h"
 #include "ma_cheats.h"
+#include "ma_netplay.h"
 #include "ma_cheat_match.h"
 #include "ma_cheat_parse.h"
 #include <dirent.h>
@@ -372,7 +373,7 @@ void Cheats_applyMemory(void) {
 	static size_t list_cap;
 	int n = 0;
 
-	if (!cheatcodes.count || RA_isHardcoreModeActive())
+	if (!cheatcodes.count || RA_isHardcoreModeActive() || Lockstep_isLaunch())
 		return;
 	for (size_t i = 0; i < cheatcodes.count; i++) {
 		struct Cheat* c = &cheatcodes.cheats[i];

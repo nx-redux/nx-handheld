@@ -1,36 +1,36 @@
 # license: modifies SwanStation (https://github.com/libretro/swanstation), GPL-3.0 (LICENSE); this patch is distributed under the same license.
+# The same code as nx-mobile's cores/patches/swanstation.patch: keep the two alike.
 diff --git a/src/common/cd_image_pbp.cpp b/src/common/cd_image_pbp.cpp
-index a1dd840..8a8b911 100644
+index a1dd840..a18bafa 100644
 --- a/src/common/cd_image_pbp.cpp
 +++ b/src/common/cd_image_pbp.cpp
-@@ -524,6 +524,32 @@ bool CDImagePBP::OpenDisc(uint32_t index, Common::Error* error)
+@@ -524,6 +524,31 @@ bool CDImagePBP::OpenDisc(uint32_t index, Common::Error* error)
    // iso_header_start + 0x12D4, 0x12D6, 0x12D8 supposedly contain data on block size, num clusters, and num blocks
    // Might be useful for error checking, but probably not that important as of now
  
-+  // NextUI: some converters leave the TOC empty (all zero). pcsx_rearmed plays those as one data track, so build the
-+  // TOC a standard converter writes for that: track 1 at 00:02:00 with the pregap off file, lead-out after the last
-+  // block on file.
-+  if (std::all_of(m_toc.begin(), m_toc.end(), [](const TOCEntry& e) {
-+        const uint8_t* b = reinterpret_cast<const uint8_t*>(&e);
-+        return std::all_of(b, b + sizeof(e), [](uint8_t v) { return v == 0; });
-+      }))
++  // Some converters leave the whole TOC zeroed. pcsx_rearmed plays such a disc as one data track, so give it the TOC of
++  // one: first and last track 1, the sectors on file (from the block table) in A2, and track 1's 2-second pregap, which
++  // is added below as it is not on file. A disc that had audio tracks opens as its data track only.
++  if (std::all_of(reinterpret_cast<const uint8_t*>(m_toc.data()),
++                  reinterpret_cast<const uint8_t*>(m_toc.data() + m_toc.size()), [](uint8_t b) { return b == 0; }))
 +  {
-+    LBA blocks_on_file = 0;
-+    for (const BlockInfo& bi : m_blockinfo_table)
-+      blocks_on_file += (bi.size != 0) ? 1 : 0;
++    uint32_t blocks = 0;
++    while (blocks < BLOCK_TABLE_NUM_ENTRIES && m_blockinfo_table[blocks].size != 0)
++      blocks++;
 +
-+    const auto bcd = [](uint32_t v) { return BinaryToBCD(static_cast<uint8_t>(v)); };
-+    const Position lead_out = Position::FromLBA(blocks_on_file * (DECOMPRESSED_BLOCK_SIZE / RAW_SECTOR_SIZE) + 150);
-+    Log_WarningPrintf("Empty TOC, assuming a single data track of %u blocks", blocks_on_file);
-+    m_toc[0].point = 0xA0;
-+    m_toc[0].userdata_start.m = bcd(1);
-+    m_toc[1].point = 0xA1;
-+    m_toc[1].userdata_start.m = bcd(1);
-+    m_toc[2].point = 0xA2;
-+    m_toc[2].userdata_start = {bcd(lead_out.minute), bcd(lead_out.second), bcd(lead_out.frame)};
-+    m_toc[3].type = 0x41;
-+    m_toc[3].point = bcd(1);
-+    m_toc[3].userdata_start.s = bcd(2);
++    const LBA sectors = blocks * (DECOMPRESSED_BLOCK_SIZE / RAW_SECTOR_SIZE);
++    if (blocks == 0 || sectors >= 99 * FRAMES_PER_MINUTE)   // A2 is BCD minutes: past 99 it would wrap
++    {
++      Log_ErrorPrintf("Empty TOC and an unusable block table (%u blocks)", blocks);
++      return false;
++    }
++
++    Log_WarningPrintf("Empty TOC: assuming one data track of %u blocks", blocks);
++    const auto [lm, ls, lf] = Position::FromLBA(sectors).ToBCD();
++    m_toc[0] = TOCEntry{0x41, 0, 0xA0, {}, 0, {0x01, 0x20, 0x00}};
++    m_toc[1] = TOCEntry{0x01, 0, 0xA1, {}, 0, {0x01, 0x00, 0x00}};
++    m_toc[2] = TOCEntry{0x01, 0, 0xA2, {}, 0, {lm, ls, lf}};
++    m_toc[3] = TOCEntry{0x41, 0, 0x01, {0x00, 0x00, 0x00}, 0, {0x00, 0x02, 0x00}};
 +  }
 +
    // Ignore track types for first three TOC entries, these don't seem to be consistent, but check that the points are

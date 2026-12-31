@@ -94,6 +94,16 @@ static int wiz_client_confirm_other_game(const char* host_game, const char* own_
 	return join ? 1 : 0;
 }
 
+// The two sides run different game or BIOS files (wiz_game_check.h).
+// 1 = go on anyway, 0 = back, -2 = app quit.
+static int wiz_client_confirm_difference(bool game, bool bios) {
+	bool join = UI_confirmModalHints(wiz_screen, "Continue?", wiz_difference_text(game, bios),
+									 (char*[]){"B", "BACK", "A", "CONTINUE", NULL}, &app_quit, true, true);
+	if (app_quit)
+		return -2;
+	return join ? 1 : 0;
+}
+
 // Host list, same shape as wizard_wifi.c's pickers: the ListView owns scroll
 // and draws its own indicators, so the full label array goes in. The picker
 // Resets the view whenever a poll changes match_count.
@@ -177,13 +187,12 @@ static int wiz_client_pick_host(const WizArgs* a, char* ip_out, size_t ip_size, 
 			// game title, so the join is the user's informed choice; picking a
 			// genuinely different game gets the host's named REJECT at the
 			// HELLO handshake and returns to this list. Two passes keep
-			// same-named hosts at the top (a title cut at the broadcast field's
-			// 64 bytes may sort as another game; the HELLO gate decides).
+			// same-named hosts at the top.
 			match_count = 0;
 			for (int pass = 0; pass < 2; pass++) {
 				for (int i = 0; i < host_count; i++) {
 					char title[NET_MAX_GAME_NAME];
-					bool same_game = wiz_names_equivalent(hosts[i].game_name, a->game);
+					bool same_game = wiz_discovery_name_equivalent(hosts[i].game_name, a->game);
 
 					if (strcmp(hosts[i].link_mode, WIZ_NET_LINK_MODE) != 0)
 						continue;
@@ -228,7 +237,7 @@ static int wiz_client_pick_host(const WizArgs* a, char* ip_out, size_t ip_size, 
 		}
 		if (act.type == LISTVIEW_ACTIVATED) {
 			const NET_HostInfo* pick = &hosts[matches[act.index]];
-			bool same_game = wiz_names_equivalent(pick->game_name, a->game);
+			bool same_game = wiz_discovery_name_equivalent(pick->game_name, a->game);
 
 			// A long game title's marquee band (LAYER_SCROLLTEXT) must not
 			// persist over the prompt or the join/handshake status screens.
@@ -339,7 +348,8 @@ static int wiz_client_sync(const WizArgs* a, WizSession* s, int fd, WizLineReade
 
 // One connected control channel, start to finish. fd stays owned by the caller.
 // 0 = rendezvous complete, 1 = drop this host (message drawn; the WiFi client
-// goes back to its list), -1 = fatal (message drawn), -2 = cancelled.
+// goes back to its list), 2 = the player went back at the difference question,
+// -1 = fatal (message drawn), -2 = cancelled.
 static int wiz_client_session(const WizArgs* a, WizSession* s, int fd, const char* host_ip,
 							  bool any_game) {
 	WizLineReader reader;
@@ -393,8 +403,8 @@ static int wiz_client_session(const WizArgs* a, WizSession* s, int fd, const cha
 		fprintf(stderr, "netplay: joining host %s on '%s' with our '%s' on request\n",
 				host_ip, game, a->game);
 
-	// A host that predates the core check lets a different core through; catch
-	// it here rather than in a "State size mismatch" after both games boot.
+	// The host checks this too; repeated so a peer that does not still gets a
+	// clear message.
 	char host_caps[WIZ_CAPS_MAX];
 	WizCaps_find(line, host_caps, sizeof(host_caps));
 	bool usb = strcmp(s->mode, "usb") == 0;
@@ -410,7 +420,20 @@ static int wiz_client_session(const WizArgs* a, WizSession* s, int fd, const cha
 		return 1;
 	}
 
-	s->player_num = (assigned >= 1) ? assigned : 2; // older host omits it -> 2-player
+	// another game was the player's own choice (any_game)
+	bool game_differs = !any_game && WizCaps_gameDiffers(a->caps, host_caps);
+	bool bios_differs = WizCaps_biosDiffers(a->caps, host_caps);
+	if (game_differs || bios_differs) {
+		rc = wiz_client_confirm_difference(game_differs, bios_differs);
+		if (rc != 1)
+			return rc == 0 ? 2 : -2; // closing tells the host
+	}
+	if (wiz_send_line(fd, WIZ_NET_JOIN) != 0) {
+		wiz_net_error("The host stopped waiting.\n\nPlease try again.");
+		return 1;
+	}
+
+	s->player_num = (assigned >= 1) ? assigned : 2; // 2 when the host names no seat
 	snprintf(s->peer_caps, sizeof(s->peer_caps), "%s", host_caps);
 
 	snprintf(s->peer_ip, sizeof(s->peer_ip), "%s", host_ip);
@@ -516,7 +539,7 @@ static int wiz_client_hotspot_peek(const WizArgs* a, bool* any_out) {
 	}
 	close(udp_fd);
 
-	if (found < 0 || wiz_names_equivalent(hosts[found].game_name, a->game))
+	if (found < 0 || wiz_discovery_name_equivalent(hosts[found].game_name, a->game))
 		return 0;
 
 	char title[NET_MAX_GAME_NAME];
@@ -579,7 +602,9 @@ static int wiz_client_known_host(const WizArgs* a, WizSession* s, const char* ho
 
 			if (src == 0)
 				return 0;
-			if (src == -2)
+			// No list to go back to: B at the question is the cancel, as in
+			// wiz_client_hotspot_peek().
+			if (src == -2 || src == 2)
 				return -2;
 			// Nothing to fall back to here: the message is already up.
 			return -1;
@@ -628,6 +653,6 @@ int wiz_client_rendezvous(const WizArgs* a, WizSession* s) {
 			return 0;
 		if (src == -1 || src == -2)
 			return src;
-		// src == 1: refused or dropped, message drawn — pick again.
+		// src == 1 or 2: refused, dropped or the player's choice — pick again.
 	}
 }

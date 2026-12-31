@@ -78,17 +78,32 @@ int64_t SaveWrite_load(const char* path, void* data, size_t size, bool* damaged)
 	return got;
 }
 
-bool SaveWrite_keepCopy(const char* path, const char* root, const char* tag) {
+#define BACKUP_PATH_MAX 512 // what mkdir_parent_mode takes
+
+// <root>/<tag>/<file name of path>, with its folder made
+static bool backup_path(const char* path, const char* root, const char* tag, char* out, size_t size) {
 	const char* slash = strrchr(path, '/');
-	char copy[512]; // what mkdir_parent_mode takes
-	int n = snprintf(copy, sizeof(copy), "%s/%s/%s", root, tag, slash ? slash + 1 : path);
-	if (n < 0 || (size_t)n >= sizeof(copy))
+	int n = snprintf(out, size, "%s/%s/%s", root, tag, slash ? slash + 1 : path);
+	if (n < 0 || (size_t)n >= size || n >= BACKUP_PATH_MAX)
 		return false;
+	mkdir_parent_mode(out, 0777);
+	return true;
+}
+
+bool SaveWrite_moveAside(const char* path, const char* root, const char* tag, char* moved, size_t size) {
+	return access(path, F_OK) == 0 && backup_path(path, root, tag, moved, size) && rename(path, moved) == 0;
+}
+
+bool SaveWrite_keepCopy(const char* path, const char* root, const char* tag) {
+	char copy[BACKUP_PATH_MAX];
 
 	FILE* in = fopen(path, "rb");
 	if (!in)
 		return false;
-	mkdir_parent_mode(copy, 0777);
+	if (!backup_path(path, root, tag, copy, sizeof(copy))) {
+		fclose(in);
+		return false;
+	}
 	char tmp[sizeof(copy) + 8];
 	FILE* out = file_atomic_open(copy, tmp, sizeof(tmp));
 	bool ok = out != NULL;

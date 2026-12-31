@@ -103,17 +103,54 @@ void wiz_normalize_name(const char* in, char* out, size_t out_size) {
 	out[o] = '\0';
 }
 
+// The first len bytes of a and b are the same, an escaped space counting as a space.
+static bool same_raw_name(const char* a, const char* b, size_t len) {
+	for (size_t i = 0; i < len; i++) {
+		char ca = a[i] == WIZ_NET_SPACE_ESC ? ' ' : a[i];
+		char cb = b[i] == WIZ_NET_SPACE_ESC ? ' ' : b[i];
+		if (ca != cb)
+			return false;
+		if (!ca)
+			break;
+	}
+	return true;
+}
+
+// The same name is the same game before anything is taken out of it: a title in
+// Japanese or Cyrillic letters normalizes to nothing.
 bool wiz_names_equivalent(const char* a, const char* b) {
 	char na[NET_MAX_GAME_NAME];
 	char nb[NET_MAX_GAME_NAME];
 
 	if (!a || !b)
 		return false;
+	if (a[0] && same_raw_name(a, b, strlen(a) + 1))
+		return true;
 	wiz_normalize_name(a, na, sizeof(na));
 	wiz_normalize_name(b, nb, sizeof(nb));
 	if (!na[0] || !nb[0])
-		return false; // a name that is all tags matches nothing
+		return false; // nothing left to compare
 	return strcmp(na, nb) == 0;
+}
+
+// found comes from a discovery packet, whose field holds NET_MAX_GAME_NAME - 1
+// bytes. The phone app cuts at a character, up to three bytes earlier, so from
+// there on found is taken as the start of a longer name.
+bool wiz_discovery_name_equivalent(const char* found, const char* own) {
+	if (!found || !own)
+		return false;
+	size_t len = strlen(found);
+	if (len >= NET_MAX_GAME_NAME - 4 && same_raw_name(found, own, len))
+		return true;
+	return wiz_names_equivalent(found, own);
+}
+
+// The joiner's question when the two sides' rc= or bc= differ (wiz_caps.h).
+const char* wiz_difference_text(bool game, bool bios) {
+	if (game && bios)
+		return "Your game versions and BIOS files are different, the match may not stay in sync";
+	return game ? "Your game versions are different, the match may not stay in sync"
+				: "Your BIOS files are different, the match may not stay in sync";
 }
 
 // NULL = the peer is a match. Otherwise the REJECT reason, which is also the
@@ -152,13 +189,15 @@ const char* wiz_reject_message(const char* reason) {
 	if (!reason)
 		return "The host refused the connection.";
 	if (strcmp(reason, "version") == 0)
-		return "The host is running a\ndifferent netplay version.";
+		return WIZ_NET_VERSION_TEXT;
 	if (strcmp(reason, "game") == 0)
 		return "The host is running a\ndifferent game.";
 	if (strcmp(reason, "role") == 0)
 		return "Both devices are hosting.\n\nOne of them must join instead.";
 	if (strcmp(reason, "sync") == 0)
 		return "The host could not share\nits saves.";
+	if (strcmp(reason, "cablelink") == 0)
+		return "The host uses Cable Link over\nWi-Fi, which only phones have.\n\nPick another emulator there.";
 	char core[32];
 	char theirs[16];
 	char ours[16];
@@ -179,7 +218,8 @@ const char* wiz_reject_message(const char* reason) {
 		char label[96];
 		WizCaps_reasonLabel(reason, label, sizeof(label));
 		if (label[0])
-			snprintf(message, sizeof(message), "The host is using\n%s.\n\n%s", label, WIZ_NET_CORE_HINT);
+			snprintf(message, sizeof(message), "The host is using\n%s.\n\n%s", label,
+					 WizCaps_reasonHasNetplay(reason) ? WIZ_NET_CORE_HINT : WIZ_NET_NO_NETPLAY_TEXT);
 		else
 			snprintf(message, sizeof(message), "The host is using a\ndifferent emulator.\n\n%s",
 					 WIZ_NET_CORE_HINT);

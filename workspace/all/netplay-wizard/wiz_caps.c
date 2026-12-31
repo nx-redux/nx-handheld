@@ -166,6 +166,49 @@ bool WizCaps_linkMismatch(const char* ours, const char* theirs, bool usb) {
 	return !gwl_mixed_ok(a, b, usb);
 }
 
+static bool is_hex(char c) {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+}
+
+bool WizCaps_gameDiffers(const char* ours, const char* theirs) {
+	char a[WIZ_CAPS_MAX];
+	char b[WIZ_CAPS_MAX];
+	WizCaps_value(ours, "rc", a, sizeof(a));
+	WizCaps_value(theirs, "rc", b, sizeof(b));
+	if (strlen(a) != 4 || strlen(b) != 4)
+		return false;
+	for (int i = 0; i < 4; i++)
+		if (!is_hex(a[i]) || !is_hex(b[i]))
+			return false;
+	return strcmp(a, b) != 0;
+}
+
+bool WizCaps_biosDiffers(const char* ours, const char* theirs) {
+	char a[WIZ_CAPS_MAX];
+	char b[WIZ_CAPS_MAX];
+	WizCaps_value(ours, "bc", a, sizeof(a));
+	WizCaps_value(theirs, "bc", b, sizeof(b));
+	if (strlen(a) != 6 || strlen(b) != 6)
+		return false;
+	for (int i = 0; i < 6; i += 2) {
+		// "--", or anything else that is no value, is not compared
+		if (!is_hex(a[i]) || !is_hex(a[i + 1]) || !is_hex(b[i]) || !is_hex(b[i + 1]))
+			continue;
+		if (a[i] != b[i] || a[i + 1] != b[i + 1])
+			return true;
+	}
+	return false;
+}
+
+bool WizCaps_hasNetplay(const char* core) {
+	static const char* const phone_only[] = {"ppsspp", "melondsds", "azahar", "dolphin"};
+
+	for (size_t i = 0; core && i < sizeof(phone_only) / sizeof(phone_only[0]); i++)
+		if (strcmp(core, phone_only[i]) == 0)
+			return false;
+	return true;
+}
+
 const char* WizCaps_coreName(const char* core) {
 	static const struct {
 		const char* core;
@@ -181,6 +224,13 @@ const char* WizCaps_coreName(const char* core) {
 		{"swanstation", "SwanStation"},
 		{"fbneo", "FBNeo"},
 		{"fceumm", "FCEUmm"},
+		{"flycast", "Flycast"},
+		{"mupen64plus_next", "Mupen64Plus-Next"},
+		{"gambatte", "Gambatte"},
+		{"ppsspp", "PPSSPP"},
+		{"melondsds", "melonDS DS"},
+		{"azahar", "Azahar"},
+		{"dolphin", "Dolphin"},
 	};
 
 	if (!core)
@@ -220,23 +270,35 @@ void WizCaps_coreReason(const char* caps, char* out, size_t out_size) {
 		snprintf(out, out_size, "core");
 }
 
+// The core a "core-<core>.<tag>" reason names, in core; returns the tag ("" for
+// none), or NULL for any other reason. Core names carry no '.', so the first
+// one starts the tag.
+static const char* split_core_reason(const char* reason, char* core, size_t core_size) {
+	if (!reason || strncmp(reason, "core-", 5) != 0 || !reason[5])
+		return NULL;
+	snprintf(core, core_size, "%s", reason + 5);
+	char* dot = strchr(core, '.');
+	if (!dot)
+		return "";
+	*dot = '\0';
+	return dot + 1;
+}
+
 void WizCaps_reasonLabel(const char* reason, char* out, size_t out_size) {
 	char core[WIZ_CAPS_MAX];
 
 	if (!out || !out_size)
 		return;
 	out[0] = '\0';
-	if (!reason || strncmp(reason, "core-", 5) != 0 || !reason[5])
-		return;
-	snprintf(core, sizeof(core), "%s", reason + 5);
-	// Core names carry no '.', so the first one starts the folder tag.
-	char* dot = strchr(core, '.');
-	const char* tag = "";
-	if (dot) {
-		*dot = '\0';
-		tag = dot + 1;
-	}
-	WizCaps_coreLabel(core, tag, out, out_size);
+	const char* tag = split_core_reason(reason, core, sizeof(core));
+	if (tag)
+		WizCaps_coreLabel(core, tag, out, out_size);
+}
+
+bool WizCaps_reasonHasNetplay(const char* reason) {
+	char core[WIZ_CAPS_MAX];
+
+	return !split_core_reason(reason, core, sizeof(core)) || WizCaps_hasNetplay(core);
 }
 
 static bool is_wifi_mode(const char* wl) {

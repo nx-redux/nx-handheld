@@ -56,6 +56,8 @@ fi
 # players, with the wizard and save sync every lockstep pak uses; a no-op for a
 # plain launch
 . "$SHARED_SYSTEM_PATH/bin/netplay-prelaunch.sh"
+# A guest plays on the host's save: its own old one, copied in, would differ
+[ "$NETPLAY_ROLE" = client ] && unset NX_M64P_LEGACY_SAVE_DIR
 
 # After the wizard: it exits on a cancel, and nothing would turn the swap off
 [ "$NX_HAS_TX" = 1 ] && [ -f "$SWAPFILE" ] && swapon "$SWAPFILE" 2>/dev/null

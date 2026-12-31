@@ -89,7 +89,7 @@ static void test_refused(void) {
 	static uint8_t buf[4096];
 	size_t used = make_state(buf, sizeof(buf), sha_a, "celeste.p8.png", 1000, 5);
 
-	expect_refused(buf, used, sha_b, "celeste.p8.png", "another build");
+	expect_refused(buf, used, sha_b, "celeste.p8.png", "another PICO-8 version");
 	expect_refused(buf, used, sha_a, "jelpi.p8.png", "another cart");
 	expect_refused(buf, used, sha_a, "celeste.p8", "another cart");
 

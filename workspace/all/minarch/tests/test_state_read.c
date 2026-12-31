@@ -52,6 +52,40 @@ static int all_are(const uint8_t* p, size_t n, uint8_t v) {
 	return 1;
 }
 
+// A core whose state may have outgrown the size it gave (SIZES[0], then SIZES[1])
+static size_t sizes[2];
+static size_t needs;
+static int size_calls, serialize_calls;
+
+static size_t size_of(void) {
+	return sizes[size_calls++ ? 1 : 0];
+}
+static bool serialize(void* out, size_t size) {
+	serialize_calls++;
+	if (size < needs)
+		return false;
+	memset(out, 7, needs);
+	return true;
+}
+static uint8_t* snapshot(size_t first, size_t then, size_t need, size_t* out) {
+	sizes[0] = first, sizes[1] = then, needs = need;
+	size_calls = serialize_calls = 0;
+	return State_snapshot(size_of, serialize, out);
+}
+
+static void test_snapshot(void) {
+	size_t out;
+	uint8_t* buf = snapshot(100, 300, 60, &out);
+	CHECK(buf && out == 100 && size_calls == 1 && all_are(buf, 60, 7) && all_are(buf + 60, 40, 0), "snapshot: taken at the first size, the rest 0");
+	free(buf);
+	buf = snapshot(100, 300, 200, &out);
+	CHECK(buf && out == 300 && serialize_calls == 2 && all_are(buf, 200, 7), "snapshot: grown, taken again at the new size");
+	free(buf);
+	CHECK(!snapshot(100, 100, 200, &out) && serialize_calls == 1, "snapshot: refused at an unchanged size, not tried again");
+	CHECK(!snapshot(100, 300, 400, &out) && serialize_calls == 2, "snapshot: tried twice at most");
+	CHECK(!snapshot(0, 300, 10, &out) && out == 0 && serialize_calls == 0, "snapshot: a core without states");
+}
+
 int main(void) {
 	// State_memSize
 	{
@@ -132,6 +166,8 @@ int main(void) {
 		buf = State_readData(endless_read, NULL, 1 << 20, 0, &out);
 		CHECK(!buf, "endless raw state stops at 256 MB: NULL");
 	}
+
+	test_snapshot();
 
 	printf(fails ? "\n%d FAILURE(S)\n" : "\nALL PASS\n", fails);
 	return fails ? 1 : 0;

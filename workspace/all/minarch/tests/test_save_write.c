@@ -140,6 +140,21 @@ static void test_keep_copy(void) {
 	CHECK(!SaveWrite_keepCopy(path, root, "GBA") && holds(copy, "newer", 5), "copy: failure keeps the older one");
 }
 
+static void test_move_aside(void) {
+	const char* path = in_dir("Game (USA).st0");
+	const char* root = in_dir("userdata/save-backup");
+	const char* kept = in_dir("userdata/save-backup/FBN/Game (USA).st0");
+	char moved[256];
+	write_raw(path, save, SIZE);
+	CHECK(SaveWrite_moveAside(path, root, "FBN", moved, sizeof(moved)) && !strcmp(moved, kept), "move: to <root>/<tag>/<name>");
+	CHECK(holds(kept, save, SIZE) && access(path, F_OK) != 0, "move: whole, and gone from its place");
+	CHECK(!SaveWrite_moveAside(path, root, "FBN", moved, sizeof(moved)) && holds(kept, save, SIZE), "move: no file, the older one stays");
+	write_raw(path, "newer", 5);
+	char tiny[8];
+	CHECK(!SaveWrite_moveAside(path, root, "FBN", tiny, sizeof(tiny)) && holds(path, "newer", 5), "move: no room for the path, not moved");
+	CHECK(SaveWrite_moveAside(path, root, "FBN", moved, sizeof(moved)) && holds(kept, "newer", 5), "move: replaces an older one");
+}
+
 int main(void) {
 	signal(SIGXFSZ, SIG_IGN);
 	uint32_t x = 1;
@@ -154,6 +169,7 @@ int main(void) {
 	test_file();
 	test_damaged();
 	test_keep_copy();
+	test_move_aside();
 
 	char cmd[64];
 	snprintf(cmd, sizeof(cmd), "rm -rf %s", dir);

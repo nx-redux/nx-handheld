@@ -168,16 +168,22 @@ static void save_state(void) {
 
 // The core checked the header against this pico8_64 and cart; the shim checks the rest.
 // PICO-8's clock goes back to where it was when the state was saved.
-static void load_state(void) {
+static void load_state(int any) {
 	struct p8state_hdr h;
 	const char* why = NULL;
 	memcpy(&h, ipc->state, sizeof(h));
 	if (ipc->state_len > P8IPC_STATE_MAX || ipc->state_len < sizeof(h) || h.len > ipc->state_len - sizeof(h)) {
-		fail("cannot load a state: ", "it is cut short");
+		fail("", "the state is cut short");
+		ipc->cmd_result = P8CMD_NEVER;
 		return;
 	}
-	if (!state_load(ipc->state + sizeof(h), h.len, &why)) {
-		fail("cannot load a state: ", why);
+	int r = state_load(ipc->state + sizeof(h), h.len, any ? NULL : ipc->save_path, sizeof(ipc->save_path), &why);
+	if (r != 1) {
+		if (r == P8CMD_OLDER_SAVE)
+			LOG("%s holds other cart data than the state\n", ipc->save_path);
+		else
+			fail("", why);
+		ipc->cmd_result = r;
 		return;
 	}
 	clk.now = clk.granted = h.ticks;
@@ -204,10 +210,11 @@ static void run_cmd(uint32_t cmd) {
 			save_state();
 		break;
 	case P8CMD_LOAD:
+	case P8CMD_LOAD_ANY:
 		if (!at_present)
 			ipc->cmd_result = P8CMD_RETRY;
 		else
-			load_state();
+			load_state(cmd == P8CMD_LOAD_ANY);
 		break;
 	default:
 		fail("", "unknown command");
@@ -718,6 +725,7 @@ EXPORT void* SDL_JoystickOpen(int index) {
 EXPORT void SDL_JoystickClose(void* joy) {
 	if (standalone) {
 		REAL(void, SDL_JoystickClose, void*);
+		st_joystick_closed(joy);
 		if (real_SDL_JoystickClose)
 			real_SDL_JoystickClose(joy);
 		return;

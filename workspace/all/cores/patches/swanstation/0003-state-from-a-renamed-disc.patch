@@ -1,0 +1,59 @@
+# license: modifies SwanStation (https://github.com/libretro/swanstation), GPL-3.0 (LICENSE); this patch is distributed under the same license.
+# A state was refused when its disc has another file name or format here ("Game (USA).chd" against "Game.cue"), so two
+# players with differently named copies could not start a match. The inserted disc is used when the game serial matches.
+diff --git a/src/libretro/libretro_host_interface.cpp b/src/libretro/libretro_host_interface.cpp
+index 6f97a84..c08aeed 100644
+--- a/src/libretro/libretro_host_interface.cpp
++++ b/src/libretro/libretro_host_interface.cpp
+@@ -79,6 +79,20 @@ std::optional<uint32_t> FindDiskImage(const HostInterface::DiskControlInfo& info
+   }
+   return match;
+ }
++
++/* The same disc can have another file name or format where the state was made (a netplay partner, a synced state).
++ * The disc that is in the drive then stands in for it, if it is the same game and the same disc of the set. */
++std::optional<uint32_t> FindInsertedDisc(const HostInterface::DiskControlInfo& info, const SAVE_STATE_HEADER& header,
++                                         uint32_t state_index)
++{
++  const std::string& code = System::GetRunningCode();
++  if (code.empty() || System::IsMediaTrayOpen() || info.image_index >= info.image_count ||
++      info.image_index != state_index ||
++      std::strncmp(header.game_code, code.c_str(), sizeof(header.game_code) - 1) != 0)
++    return std::nullopt;
++
++  return info.image_index;
++}
+ } // namespace
+ 
+ #ifdef WIN32
+@@ -1056,9 +1070,11 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
+       selected_index = info.image_count;
+     else
+     {
+-      if (((header.flags & DISK_STATE_CONTAINER) != 0) != info.has_sub_images)
+-        return false;
+-      const std::optional<uint32_t> index = FindDiskImage(info, path, header.index);
++      std::optional<uint32_t> index;
++      if (((header.flags & DISK_STATE_CONTAINER) != 0) == info.has_sub_images)
++        index = FindDiskImage(info, path, header.index);
++      if (!index.has_value() && !ejected)
++        index = FindInsertedDisc(info, state_header, header.index);
+       if (!index.has_value())
+         return false;
+       selected_index = index.value();
+@@ -1098,9 +1114,13 @@ bool HostInterface::retro_unserialize(const void* data, size_t size)
+       }
+     }
+     else if (state_header.media_subimage_index != 0 || info.has_sub_images)
+-      return false;
++      path.clear();
+ 
+-    const std::optional<uint32_t> index = FindDiskImage(info, path, state_header.media_subimage_index);
++    std::optional<uint32_t> index;
++    if (!path.empty())
++      index = FindDiskImage(info, path, state_header.media_subimage_index);
++    if (!index.has_value())
++      index = FindInsertedDisc(info, state_header, state_header.media_subimage_index);
+     if (!index.has_value())
+       return false;
+     selected_index = index.value();

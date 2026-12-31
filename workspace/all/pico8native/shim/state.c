@@ -39,6 +39,8 @@
 #include <sys/personality.h>
 #include <unistd.h>
 
+#include "../p8ipc.h"
+#include "paths.h"
 #include "state.h"
 
 /*
@@ -159,6 +161,17 @@ struct snap_header {
 	/* the stored pages, before and after packing */
 	uint64_t stored_size, packed_size;
 	uint32_t page_size, reserved;
+};
+
+/*
+ * After the packed pages, where older shims do not look: the name of the cart's
+ * data file, when the cart has opened one.
+ */
+#define CART_DATA_MAGIC "P8CDATA1"
+
+struct snap_cart_data {
+	char magic[8];
+	char name[CART_DATA_NAME_MAX];
 };
 
 /*
@@ -319,6 +332,10 @@ __attribute__((constructor)) static void state_init(void) {
 	dl_iterate_phdr(find_executable, NULL);
 	if (text_lo == 0 || data_lo == 0 || !read_symbols())
 		return;
+	if (cart_lua == 0) { /* when the cart starts could not be told, and every save would fail */
+		LOG("this PICO-8 has no L0_cart symbol, save states are off\n");
+		return;
+	}
 	if (!(personality(0xffffffff) & ADDR_NO_RANDOMIZE))
 		LOG("address randomisation is on: a state will only load in this run of PICO-8\n");
 
@@ -705,28 +722,38 @@ size_t state_capture(uint8_t* out, size_t cap, const char** why) {
 	if (!ok)
 		return 0;
 	memcpy(out, &header, sizeof header);
+	size_t size = o_packed + header.packed_size;
+	if (paths_cart_data()[0] && sizeof(struct snap_cart_data) <= cap - size) {
+		struct snap_cart_data data = {CART_DATA_MAGIC, ""};
+		strcpy(data.name, paths_cart_data());
+		memcpy(out + size, &data, sizeof data);
+		size += sizeof data;
+	}
 	LOG("took a state: %lu KB stored, packed to %lu KB\n", (unsigned long)(header.stored_size >> 10),
 		(unsigned long)(header.packed_size >> 10));
-	return o_packed + header.packed_size;
+	return size;
 }
 
 /* everything in the header has to match this run of PICO-8 before anything is put back */
 static const char* header_mismatch(const struct snap_header* header, size_t len) {
 	if (memcmp(header->magic, SNAP_MAGIC, sizeof header->magic) != 0 || header->page_size != PAGE)
-		return "not a state this shim can load";
+		return "not a state of this PICO-8";
 	if (header->build_id_size != build_id_size || memcmp(header->build_id, build_id, build_id_size) != 0)
-		return "saved by another build of PICO-8";
-	if (header->data_lo != data_lo || header->data_hi != data_hi || header->arena != (uintptr_t)arena)
-		return "saved with PICO-8 at another address";
+		return "saved by another PICO-8 version";
+	if (header->data_lo != data_lo || header->data_hi != data_hi || header->arena != (uintptr_t)arena) {
+		/* the two platforms' kernels place it differently; its pointers cannot be moved */
+		LOG("the state has PICO-8 at %lx, this run at %lx\n", (unsigned long)header->data_lo, (unsigned long)data_lo);
+		return "saved on another kind of device";
+	}
 	if (header->arena_end <= header->arena || header->arena_end > header->arena + ARENA_SIZE ||
 		(header->arena_end - header->arena) % PAGE != 0 || header->range_count > 1u << 20 ||
 		header->kept_count > BIG_BLOCKS)
-		return "damaged";
+		return "the state is damaged";
 	uint64_t pages = (data_hi - data_lo + PAGE - 1) / PAGE + (header->arena_end - header->arena) / PAGE;
 	uint64_t need = sizeof *header + header->range_count * sizeof(struct range) +
 					header->kept_count * sizeof(struct state_kept) + header->page_total;
 	if (header->page_total != pages || header->packed_size > len || need > len - header->packed_size)
-		return "damaged";
+		return "the state is damaged";
 	return NULL;
 }
 
@@ -739,14 +766,14 @@ static const char* find_kept_sources(const struct state_kept* kept, uint64_t cou
 	for (uint64_t i = 0; i < count; i++) {
 		sources[i] = NULL;
 		if (kept[i].size > ARENA_SIZE || kept[i].offset > ARENA_SIZE - kept[i].size)
-			return "damaged";
+			return "the state is damaged";
 		for (int b = 0; b < BIG_BLOCKS && sources[i] == NULL && big_blocks_hashed; b++) {
 			if (big_blocks[b].at != 0 && big_blocks[b].size == kept[i].size && big_blocks[b].hash == kept[i].hash &&
 				hash_bytes((const unsigned char*)big_blocks[b].at, big_blocks[b].size) == kept[i].hash)
 				sources[i] = (const unsigned char*)big_blocks[b].at;
 		}
 		if (sources[i] == NULL)
-			return "it left out PICO-8 data this run does not hold";
+			return "saved with another pico8.dat";
 	}
 	return NULL;
 }
@@ -862,26 +889,41 @@ static void put_back_data(const unsigned char* saved, const struct range* old_ra
 	LOG("kept %zu of PICO-8's pointers to this run's libraries\n", kept);
 }
 
-int state_load(const uint8_t* buf, size_t len, const char** why) {
+/*
+ * Whether the machine a state puts back holds the 256 bytes of a cart's data. Where in it
+ * they are depends on the PICO-8 version. Only there and only at whole words: most carts
+ * keep a number or two, and those with zeros after them turn up all over PICO-8's memory.
+ */
+static int state_holds(const unsigned char* data_segment, const uint8_t* data) {
+	for (uintptr_t at = machine_lo; at + CART_DATA_SIZE <= machine_hi; at += sizeof(uint32_t)) {
+		if (memcmp(data_segment + (at - data_lo), data, CART_DATA_SIZE) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+int state_load(const uint8_t* buf, size_t len, char* older_save, size_t size, const char** why) {
 	struct snap_header header;
 	struct state_kept kept[BIG_BLOCKS];
 	const unsigned char* sources[BIG_BLOCKS];
 	struct range *old_ranges = NULL, *ranges = NULL;
 	unsigned char* staged[2] = {NULL, NULL};
 	size_t sizes[2];
+	struct snap_cart_data cart = {"", ""};
 	uint64_t count = 0;
+	int result = 0;
 
 	if (!state_ready()) {
 		*why = not_ready();
 		return 0;
 	}
 	if (len < sizeof header) {
-		*why = "damaged";
-		return 0;
+		*why = "the state is damaged";
+		return P8CMD_NEVER;
 	}
 	memcpy(&header, buf, sizeof header);
 	if ((*why = header_mismatch(&header, len)) != NULL)
-		return 0;
+		return P8CMD_NEVER;
 
 	size_t o_ranges = sizeof header;
 	size_t o_kept = o_ranges + header.range_count * sizeof(struct range);
@@ -889,7 +931,12 @@ int state_load(const uint8_t* buf, size_t len, const char** why) {
 	size_t o_packed = o_flags + header.page_total;
 	memcpy(kept, buf + o_kept, header.kept_count * sizeof(struct state_kept));
 	if ((*why = find_kept_sources(kept, header.kept_count, sources)) != NULL)
-		return 0;
+		return P8CMD_NEVER;
+	if (len - o_packed - header.packed_size >= sizeof cart) {
+		memcpy(&cart, buf + o_packed + header.packed_size, sizeof cart);
+		if (memcmp(cart.magic, CART_DATA_MAGIC, sizeof cart.magic) != 0 || !memchr(cart.name, '\0', sizeof cart.name))
+			cart.name[0] = '\0';
+	}
 
 	sizes[0] = data_hi - data_lo;
 	sizes[1] = header.arena_end - header.arena;
@@ -903,8 +950,18 @@ int state_load(const uint8_t* buf, size_t len, const char** why) {
 		memcpy(old_ranges, buf + o_ranges, header.range_count * sizeof *old_ranges);
 		ok = read_pages(buf + o_flags, buf + o_packed, header.packed_size, staged, sizes, kept, sources,
 						header.kept_count);
-		if (!ok)
-			*why = "damaged";
+		if (!ok) {
+			*why = "the state is damaged";
+			result = P8CMD_NEVER;
+		}
+	}
+	if (ok && older_save != NULL) {
+		uint8_t data[CART_DATA_SIZE];
+		const char* name = cart.name[0] ? cart.name : paths_cart_data();
+		if (paths_read_cart_data(name, data, older_save, size) && !state_holds(staged[0], data)) {
+			ok = 0;
+			result = P8CMD_OLDER_SAVE;
+		}
 	}
 	if (ok) {
 		ranges = read_foreign(&count);
@@ -926,6 +983,8 @@ int state_load(const uint8_t* buf, size_t len, const char** why) {
 			big_blocks[i].size = kept[i].size;
 			big_blocks[i].hash = kept[i].hash;
 		}
+		paths_set_cart_data(cart.name);
+		result = 1;
 		LOG("put back a state: %lu KB stored\n", (unsigned long)(header.stored_size >> 10));
 	}
 
@@ -933,5 +992,5 @@ int state_load(const uint8_t* buf, size_t len, const char** why) {
 	__libc_free(ranges);
 	__libc_free(staged[0]);
 	__libc_free(staged[1]);
-	return ok;
+	return result;
 }

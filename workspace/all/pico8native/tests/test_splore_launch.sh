@@ -9,7 +9,7 @@
 #   lib/), the pad's mapping in sdl_controllers.txt once, the button layout
 #   handed to the shim (which swaps for Xbox; with printed-cap hint labels the
 #   quit dialog shows the caps); favourites are copied after it exits, and its
-#   exit status is logged
+#   exit status is logged; failing as it starts shows a message
 # - sleepmon.elf (the power button) runs while Splore does and is stopped after it;
 #   once it is powering off, or the script is signalled, nothing more is written
 # - P8.pak given a cart runs pico8native with the PICO-8 files, fake08 without;
@@ -112,7 +112,7 @@ for PLAT in tg5040 tg5050; do
 		echo "pico8_64 ran" >>"$T/sleepmon"
 		[ ! -e "$T/hold" ] || : >"$T/poweroff"
 		[ ! -e "$T/signal" ] || kill -TERM \$PPID
-		exit 7
+		exit \$(cat "$T/status" 2>/dev/null || echo 7)
 	EOF
 	chmod +x "$SD/Bios/P8/pico8_64"
 	: >"$SD/Bios/P8/pico8.dat"
@@ -138,7 +138,8 @@ for PLAT in tg5040 tg5050; do
 	for c in $CACHES; do : >"$c"; done
 	H="$SD/.userdata/shared/P8-native/home"
 	run "$SPLORE"
-	check "$PLAT splore runs pico8_64 once" count 1
+	check "$PLAT splore runs pico8_64 once" test "$(grep -c '^pico8_64 standalone' "$T/calls")" = 1
+	check "$PLAT splore whose pico8_64 fails at once says so" has "PICO-8 could not start"
 	check "$PLAT splore runs no minarch" lacks "minarch"
 	check "$PLAT splore runs pico8_64 -splore" has "copied=no -home $H -joystick 0 -desktop $SD/Screenshots -root_path $SD/Roms/Pico-8 (P8) -splore"
 	check "$PLAT splore preloads the shim standalone" has "pico8_64 standalone=1 preload=$T/sys/paks/Emus/P8.pak/pico8shim.so "
@@ -154,9 +155,11 @@ for PLAT in tg5040 tg5050; do
 
 	# a Splore session that copies nothing keeps the game list caches, and the mapping once
 	rm -f "$T/calls"
+	echo 0 >"$T/status"
 	for c in $CACHES; do : >"$c"; done
 	run "$SPLORE"
-	check "$PLAT splore again runs pico8_64" count 1
+	check "$PLAT splore again runs pico8_64, and quitting it shows nothing" count 1
+	rm -f "$T/status"
 	for c in $CACHES; do check "$PLAT nothing copied keeps $(basename "$c")" test -e "$c"; done
 	check "$PLAT the pad mapping is added once" test "$(grep -c '^030003f05e0400008e02000014010000,' "$PADS")" -eq 1
 

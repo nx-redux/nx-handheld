@@ -399,6 +399,25 @@ void wiz_teardown(const WizSession* s, bool interactive, uint32_t deadline) {
 // Cleanup mode (headless, no SDL)
 //////////////////////////////////
 
+// Leaves a hotspot, joined or half joined, when no session says which network to
+// go back to. The join begins by disconnecting and dropping the address, before
+// any hotspot is saved, so having no address counts as well. The supplicant picks
+// a saved network by itself; the address needs a new DHCP client.
+static void wiz_leave_unknown_hotspot(void) {
+	bool joined = WIFI_direct_forgetAllHotspots() > 0;
+
+	if (!WIFI_enabled() || (!joined && system(WIZ_HAVE_IP_CMD) == 0))
+		return;
+	// ended while a hotspot was starting: that begins by stopping the supplicant
+	if (system("pidof wpa_supplicant >/dev/null 2>&1") != 0) {
+		WIFI_enable(true);
+		return;
+	}
+	WIFI_reconnect();
+	system("killall udhcpc 2>/dev/null; ip addr flush dev wlan0; ip route flush dev wlan0; "
+		   "udhcpc -i wlan0 -b >/dev/null 2>&1 &");
+}
+
 // The teardown for a session file that is no longer live, shared by --cleanup
 // and by the start-up heal. Always leaves the file gone.
 //
@@ -426,7 +445,7 @@ void wiz_reclaim_session(const char* path, uint32_t deadline) {
 		// entries, which are single-session by construction, and re-enables the
 		// saved networks. There is no prev_ssid to restore, so the supplicant's
 		// own reassociation is what brings WiFi back.
-		WIFI_direct_forgetAllHotspots();
+		wiz_leave_unknown_hotspot();
 		// The session may have been a USB Cable one; a stop with no daemon
 		// running is a no-op, and with a killed one it is the gadget repair.
 		wiz_usb_link_stop();
@@ -479,7 +498,9 @@ int run_cleanup(const WizArgs* a) {
 	// launch that did not use netplay, and of one that did and was cleaned up
 	// already. Nothing was left behind, so nothing below needs to run — not even
 	// CFG_init.
-	if (!have_session && !orphan_ap && !orphan_usb)
+	// After a crash a joined hotspot leaves no such trace, only its saved network
+	// with every other one switched off, so --crashed always goes on.
+	if (!have_session && !orphan_ap && !orphan_usb && !a->crashed)
 		return 0;
 
 	// MANDATORY before any WIFI_* call below, and therefore above both of them.
@@ -511,6 +532,8 @@ int run_cleanup(const WizArgs* a) {
 
 	if (have_session)
 		wiz_reclaim_session(a->session_path, deadline);
+	else if (a->crashed)
+		wiz_leave_unknown_hotspot();
 
 	return 0;
 }

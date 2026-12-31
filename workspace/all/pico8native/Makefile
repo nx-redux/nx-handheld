@@ -44,7 +44,7 @@ shim: $(SHIM)
 
 core: $(CORE)
 
-$(CORE): $(CORE_SRC) core_args.h p8ipc.h p8state.h
+$(CORE): $(CORE_SRC) core_args.h p8ipc.h p8state.h ../common/nx_libretro.h
 	mkdir -p $(BUILD)
 	$(CC) $(CORE_CFLAGS) -o $@ $(CORE_SRC) -ldl -lpthread
 

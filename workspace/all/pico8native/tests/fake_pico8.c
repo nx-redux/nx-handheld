@@ -13,6 +13,7 @@
 //   FAKE_SLOW_AT=<frame> FAKE_SLOW_MS=<ms>  that frame really takes ms (a download, a heavy cart)
 //   FAKE_EXIT_AT=<frame>                    exits with 0 there (PICO-8's own shutdown)
 //   FAKE_DIE_AT=<frame>                     exits with 3 there, 300 ms into the frame
+//   FAKE_CART_DATA=1                        the cart reads its data file as it starts, into pstate
 //   FAKE_FILL_ARENA=1                       one allocation bigger than the save state arena
 #include <pthread.h>
 #include <stdio.h>
@@ -32,8 +33,10 @@ static int16_t counter;
 
 // What shim/state.c finds by name; global and kept in the symbol table, as in pico8_64
 unsigned char pstate[64 * 1024]; // the machine: no pointers
-void* L0_cart;					 // the cart's Lua state: non-NULL once the cart runs
-int num_threads;				 // downloads running
+// Outside the machine: a small number and zeros, as a cart's data with one number set looks too
+volatile unsigned char elsewhere[1024] = {[514] = 5};
+void* L0_cart;	 // the cart's Lua state: non-NULL once the cart runs
+int num_threads; // downloads running
 
 // SDL handles in the writable segment: pointers a state keeps from the run it loads into
 void *ren, *tex, *pad;
@@ -66,8 +69,23 @@ static uint32_t bytes_sum(const uint8_t* p, size_t size) {
 	return h;
 }
 
+// cartdata(): 64 numbers of 8 hex digits, kept at 0x5e00 of the machine's memory
+static void read_cart_data(void) {
+	char path[512];
+	snprintf(path, sizeof(path), "%s/cdata/fake.p8d.txt", getenv("P8NATIVE_HOME"));
+	FILE* f = fopen(path, "r");
+	if (!f)
+		return;
+	uint32_t value;
+	for (int i = 0; i < 64 && fscanf(f, "%8x", &value) == 1; i++)
+		memcpy(pstate + 0x5e00 + i * 4, &value, 4);
+	fclose(f);
+}
+
 static void states_frame(void) {
 	if (frame == 5) { // the cart starts
+		if (getenv("FAKE_CART_DATA"))
+			read_cart_data();
 		L0_cart = malloc(16);
 		for (int i = 0; i < 64; i++) {
 			struct node* n = calloc(1, sizeof(*n));
@@ -128,11 +146,13 @@ int main(void) {
 	snprintf(path, sizeof(path), "%s/cdata", getenv("P8NATIVE_HOME"));
 	mkdir(path, 0755);
 	snprintf(path, sizeof(path), "%s/cdata/fake.p8d.txt", getenv("P8NATIVE_HOME"));
-	FILE* f = fopen(path, "w");
-	if (!f)
-		return 20;
-	fputs("saved\n", f);
-	fclose(f);
+	if (!getenv("FAKE_CART_DATA")) {
+		FILE* f = fopen(path, "w");
+		if (!f)
+			return 20;
+		fputs("saved\n", f);
+		fclose(f);
+	}
 
 	const char* states_env = getenv("FAKE_STATES");
 	int states = states_env && strcmp(states_env, "1") == 0;

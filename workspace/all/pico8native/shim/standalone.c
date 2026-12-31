@@ -174,7 +174,11 @@ static uint32_t quit_at, quit_sent_at;
 static int quit_sent;
 static uint32_t paused_ms; // time the dialog was open, kept from PICO-8's clock
 static uint32_t audio_dev;
-static void *pad, *joy;
+// Every controller PICO-8 has open: the device's own and a Bluetooth one can both be, and
+// each works the dialog. One opened twice is here twice, as SDL counts its opens.
+#define PADS 8
+static void* pads[PADS];
+static void* joy;
 static int input_fds[INPUT_DEVICES];
 static int input_count = -1;
 
@@ -247,18 +251,22 @@ static int raw_down(void* j, int button) {
 		   sdl.JoystickGetButton(j, button);
 }
 
-// The pad as it is now, one bit per SDL controller button, and the dialog's mask in *mask
+// The pads together as they are now, one bit per SDL controller button, and the dialog's mask in *mask
 static uint32_t read_pad(unsigned* mask) {
 	uint32_t held = 0;
-	int menu;
-	if (pad && sdl.GameControllerGetButton) {
+	int menu = 0, any = 0;
+	for (int i = 0; i < PADS && sdl.GameControllerGetButton; i++) {
+		if (!pads[i])
+			continue;
+		any = 1;
 		for (int b = 0; b < PAD_BUTTONS; b++)
-			if (sdl.GameControllerGetButton(pad, b))
+			if (sdl.GameControllerGetButton(pads[i], b))
 				held |= 1u << b;
 		// Menu as the mapping's guide, or as its raw button should the mapping lack it
-		menu = (held >> PAD_GUIDE) & 1 ||
-			   raw_down(sdl.GameControllerGetJoystick ? sdl.GameControllerGetJoystick(pad) : NULL, RAW_MENU);
-	} else {
+		menu |= (held >> PAD_GUIDE) & 1 ||
+				raw_down(sdl.GameControllerGetJoystick ? sdl.GameControllerGetJoystick(pads[i]) : NULL, RAW_MENU);
+	}
+	if (!any) {
 		held = (uint32_t)raw_down(joy, RAW_A) << PAD_A | (uint32_t)raw_down(joy, RAW_B) << PAD_B;
 		menu = raw_down(joy, RAW_MENU);
 	}
@@ -741,20 +749,32 @@ void st_audio_opened(uint32_t dev) {
 }
 
 void st_pad_opened(void* opened) {
-	if (opened) {
-		pad = opened;
-		LOG("controller opened, Menu opens the quit dialog\n");
+	for (int i = 0; opened && i < PADS; i++) {
+		if (!pads[i]) {
+			pads[i] = opened;
+			LOG("controller opened, Menu opens the quit dialog\n");
+			return;
+		}
 	}
 }
 
 void st_pad_closed(void* closed) {
-	if (closed == pad)
-		pad = NULL;
+	for (int i = 0; closed && i < PADS; i++) {
+		if (pads[i] == closed) {
+			pads[i] = NULL;
+			return;
+		}
+	}
 }
 
 void st_joystick_opened(void* opened) {
 	if (opened && !joy)
 		joy = opened;
+}
+
+void st_joystick_closed(void* closed) {
+	if (closed == joy)
+		joy = NULL;
 }
 
 uint8_t st_pad_button(void* p, int face) {

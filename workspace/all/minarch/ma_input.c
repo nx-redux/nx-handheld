@@ -189,6 +189,10 @@ void Input_beginFrame(void) {
 
 void input_poll_callback(void) {
 	polled_this_frame = 1;
+	// a frame run only for the core to read its options (minarch_forceCoreOptionUpdate), maybe on the way to sleep:
+	// a second poll there would take the Power press that is being handled for a new one
+	if (skip_video_output)
+		return;
 	PAD_poll();
 
 	IndicatorType show_setting = INDICATOR_NONE;

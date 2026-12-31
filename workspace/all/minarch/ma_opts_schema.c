@@ -4,6 +4,7 @@
 // and must link against nothing but cJSON.
 #include "ma_opts_schema.h"
 #include "file_util.h"
+#include "../netplay/gblink.h" // GBLINK_OPTION_PREFIX
 
 #include "cjson/cJSON.h"
 
@@ -175,6 +176,8 @@ static void add_item(cJSON* items_arr, const char* key, const char* label, const
 static void section_put(SectionWriter* w, const char* key, const char* label, const char* info, const struct retro_core_option_value* values, const char* default_value) {
 	if (!key)
 		return;
+	if (strncmp(key, GBLINK_OPTION_PREFIX, strlen(GBLINK_OPTION_PREFIX)) == 0)
+		return; // minarch does not read them from a cfg
 	if (values_count(values) <= 0) {
 		fprintf(stderr, "opts-schema: skipping option \"%s\" (no values)\n", key);
 		return;
