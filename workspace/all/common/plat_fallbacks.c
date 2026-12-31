@@ -66,6 +66,7 @@ FALLBACK_IMPLEMENTATION void PLAT_pokeCapture(void) {}
 FALLBACK_IMPLEMENTATION void PLAT_setBigCoreOnline(bool online) {
 	(void)online; // single cluster (tg5040): nothing to hotplug
 }
+FALLBACK_IMPLEMENTATION void PLAT_resetGPUGovernor(void) {} // fixed GPU clock (tg5040)
 FALLBACK_IMPLEMENTATION void PLAT_setCPUSpeedRange(int min_khz, int max_khz) {
 	(void)min_khz;
 	(void)max_khz; // platform has no cpufreq range control

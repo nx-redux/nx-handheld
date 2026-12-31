@@ -373,8 +373,8 @@ while [ -f $EXEC_PATH ]; do
 		echo schedutil > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null
 		echo 408000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 2>/dev/null
 		echo 2000000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null
-		# the launcher does not set the GPU governor until boot is done
-		echo simple_ondemand > /sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.gpu/governor 2>/dev/null
+		# not the GPU governor: lowering it here, with no program holding the GPU,
+		# freezes the device. The launcher does it after its first frame.
 	fi
 
 	if [ -f "/tmp/poweroff" ]; then

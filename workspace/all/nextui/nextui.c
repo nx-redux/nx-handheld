@@ -822,6 +822,8 @@ int main(int argc, char* argv[]) {
 						SDL_FreeSurface(held_frame);
 						held_frame = NULL;
 					}
+					// also in the boot phase, which sets no menu speed for up to 20 s
+					PLAT_resetGPUGovernor();
 					if (!cpu_policy_started)
 						startCPUPolicy(cpuBootDone());
 				}

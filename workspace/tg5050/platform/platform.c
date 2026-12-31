@@ -148,6 +148,9 @@ static void gpuLeaveMenu(void) {
 	if (governor)
 		putFile(GPU_GOVERNOR_PATH, (char*)governor);
 }
+void PLAT_resetGPUGovernor(void) {
+	putFile(GPU_GOVERNOR_PATH, (char*)GPU_GOV_MENU);
+}
 void PLAT_setGPUShaderBoost(int on, const char* base_governor) {
 	const char* governor = GpuGovHold_setBoost(&gpu_gov_hold, on, base_governor);
 	if (governor)

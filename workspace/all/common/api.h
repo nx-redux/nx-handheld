@@ -867,6 +867,10 @@ bool PLAT_getCPUHwRangeKhz(int* min_khz, int* max_khz);
 // No-op on single-cluster devices (weak fallback in plat_fallbacks.c). Pak launch scripts
 // never see the core offline: MinUI.pak/launch.sh re-onlines it before eval.
 void PLAT_setBigCoreOnline(bool online);
+// Launcher-only: drops the GPU governor a pak left behind. Call it after a frame was
+// shown: on tg5050 this write freezes the device while no program holds the GPU.
+// No-op where the GPU has no governor (weak fallback in plat_fallbacks.c).
+void PLAT_resetGPUGovernor(void);
 // note: this affects the calling thread and every thread spawned from it (after)
 void PLAT_pinToCores(int core_type); // CPU_CORE_EFFICIENCY or CPU_CORE_PERFORMANCE
 
