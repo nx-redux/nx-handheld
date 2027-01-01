@@ -8,7 +8,8 @@ https://github.com/libretro/gpsp, written by David Guillen Fandos
 the gpSP commit the gpSP core is pinned to (gpsp_HASH in
 workspace/all/cores/cores.mk) with workspace/all/cores/patches/gpsp/
 001-rfu_disconnect_fix.patch, 002-rfu_queue_size.patch,
-007-rfu-net-bounds.patch and 009-link-buffer-bounds.patch applied, except that
+007-rfu-net-bounds.patch, 009-link-buffer-bounds.patch and
+010-rfu-close-after-data.patch applied, except that
 each includes gwl_shim.h instead of gpSP's common.h.
 
 gwl.c reproduces gpSP's netpacket glue (libretro/libretro.c) and its random

@@ -228,8 +228,8 @@ Two handhelds in a netplay session:
       works.
 - [ ] A hotspot join with no DHCP answer fails at once; the Wi-Fi and hotspot pickers keep the
       cursor on the selected network across a rescan.
-- [ ] GBA wireless (Union Room) and cable link trades still work with the queue backpressure
-      and the single-write send.
+- [ ] GBA cable link trades still work with the queue backpressure and the single-write send.
+      (Union Room trades do: 2027-01-01, gpSP and mGBA, Brick and Smart Pro S.)
 - [ ] After a netplay session, Save Changes keeps the user's own values for the options the
       session forced.
 

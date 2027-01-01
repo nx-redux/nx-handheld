@@ -285,6 +285,56 @@ static void test_rfu_ack_slot_masked(void) {
 	assert(xfer(0x80000000) == (0x00030000u | 0x4321));
 }
 
+static void rfu_client_of_host(void) {
+	setup(GWL_RFU, 1);
+	rfu_handshake();
+	const uint32_t bc[] = {RFU1, 0x00, 0x1234, 1, 2, 3, 4, 5, 6};
+	deliver(0, 36, bc, 9);
+	const uint32_t host_id = 0x1234;
+	assert(rfu_cmd(0x1f, &host_id, 1) == 0x9966009F); // CONNECT
+	const uint32_t ack[] = {RFU1, 0x02, 0x4321};
+	deliver(0, 12, ack, 3);
+}
+
+static uint32_t rfu_connected_id(void) {
+	assert(rfu_cmd(0x20, NULL, 0) == 0x996601A0); // ISCONNECTED
+	return xfer(0x80000000);
+}
+
+// A host that closes the link right after its last packets: the game still reads them, then sees the link closed.
+static void test_rfu_host_close_keeps_queued_data(void) {
+	const uint32_t bye[] = {RFU1, 0x04, 0x4321};
+	const uint32_t one[] = {RFU1, 0x05, 4, 0x01020304};
+	const uint32_t two[] = {RFU1, 0x05, 4, 0x05060708};
+	rfu_client_of_host();
+	deliver(0, 16, one, 4);
+	deliver(0, 16, two, 4);
+	deliver(0, 12, bye, 3);
+	assert(rfu_cmd(0x26, NULL, 0) == 0x996602A6); // RECV_DATA
+	assert(xfer(0x80000000) == 4);
+	assert(xfer(0x80000000) == 0x04030201);
+	assert(rfu_connected_id() == 0x4321);
+	assert(rfu_cmd(0x26, NULL, 0) == 0x996602A6);
+	assert(xfer(0x80000000) == 4);
+	assert(xfer(0x80000000) == 0x08070605);
+	assert(rfu_connected_id() == 0x02000000);
+
+	// Nothing queued: closed at once.
+	rfu_client_of_host();
+	deliver(0, 12, bye, 3);
+	assert(rfu_connected_id() == 0x02000000);
+
+	// A game that stops reading does not hold the link open.
+	rfu_client_of_host();
+	deliver(0, 16, one, 4);
+	deliver(0, 12, bye, 3);
+	for (int i = 0; i < 59; i++)
+		gwl_frame_update();
+	assert(rfu_connected_id() == 0x4321);
+	gwl_frame_update();
+	assert(rfu_connected_id() == 0x02000000);
+}
+
 static void test_out_of_range_ids_dropped(void) {
 	const uint32_t req[] = {RFU1, 0x01, 0};
 	rfu_host_with_client();
@@ -411,6 +461,7 @@ int main(void) {
 	test_rfu_bad_client_data_dropped();
 	test_rfu_short_broadcast_dropped();
 	test_rfu_ack_slot_masked();
+	test_rfu_host_close_keeps_queued_data();
 	test_out_of_range_ids_dropped();
 	test_rfu_long_send_data_clamped();
 	test_aw_packet_length_bounded();

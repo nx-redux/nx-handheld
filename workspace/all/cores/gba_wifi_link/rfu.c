@@ -22,6 +22,7 @@
 // Packet queue size for buffering network packets
 // Increased from 4 to handle TCP batching that delivers packets faster than game reads
 #define RFU_PKT_QUEUE_SIZE 16
+#define RFU_CLOSE_FRAMES   60
 
 // Debug print logic:
 #ifdef RFU_DEBUG
@@ -153,6 +154,7 @@ static struct {
   u16 devid;         // Device ID assigned to the client (by the host?)
   u16 clnum;         // Client number (0 to 3)
   u16 host_id;       // Client ID for the host device.
+  u8  closing;       // The host closed the link: frames left to read what it sent before
   // Store host received packets
   struct {
     u16 hblen;       // Bytes received from the host.
@@ -295,6 +297,11 @@ static void rfu_fill_tx_buf(void) {
   if (size > sizeof(rfu_tx_buf.buf))
     size = sizeof(rfu_tx_buf.buf);
   memcpy(rfu_tx_buf.buf, &rfu_buf[1], size);
+}
+
+static void rfu_client_closed(void) {
+  memset(&rfu_client, 0, sizeof(rfu_client));
+  rfu_state = RFU_STATE_IDLE;
 }
 
 // We have received a command in full (with a potential payload), process it
@@ -560,6 +567,8 @@ static s32 rfu_process_command() {
       // Move to the next packet
       memmove(&rfu_client.pkts[0], &rfu_client.pkts[1], sizeof(rfu_client.pkts[0]) * (RFU_PKT_QUEUE_SIZE - 1));
       rfu_client.pkts[RFU_PKT_QUEUE_SIZE - 1].hblen = 0;
+      if (rfu_client.closing && !rfu_client.pkts[0].hblen)
+        rfu_client_closed();
       return cnt;
     }
     break;
@@ -745,6 +754,10 @@ void rfu_frame_update() {
       }
     }
 
+    // The game stopped reading: close anyway.
+    if (rfu_state == RFU_STATE_CLIENT && rfu_client.closing && --rfu_client.closing == 0)
+      rfu_client_closed();
+
     // Account client TTL (to timeout clients)
     if (rfu_state == RFU_STATE_HOST) {
       for (i = 0; i < 4; i++) {
@@ -846,9 +859,11 @@ void rfu_net_receive(const void* buf, size_t len, uint16_t client_id) {
           memset(&rfu_host.clients[clnum], 0, sizeof(rfu_host.clients[clnum]));
       }
       else if (rfu_state == RFU_STATE_CLIENT) {
-        // Go back to idle state!
-        memset(&rfu_client, 0, sizeof(rfu_client));
-        rfu_state = RFU_STATE_IDLE;
+        // Go back to idle state, once the game has read what came before.
+        if (!rfu_client.pkts[0].hblen)
+          rfu_client_closed();
+        else if (!rfu_client.closing)
+          rfu_client.closing = RFU_CLOSE_FRAMES;
       }
       break;
 
