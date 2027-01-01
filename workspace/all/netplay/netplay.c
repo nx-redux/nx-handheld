@@ -65,6 +65,10 @@ typedef struct {
 #define NETPLAY_PACKET_TIMEOUT_MS 2000
 // The same for the savestate transfer at sync time (no progress for this long)
 #define NETPLAY_STATE_TIMEOUT_MS 5000
+// How long the other side may be silent while the session starts. Its keepalives (its menu is open) restart it.
+#define NETPLAY_SYNC_TIMEOUT_MS 10000
+// The host's whole wait for the ACK: it blocks the emulator thread, so keepalives cannot stretch it for ever
+#define NETPLAY_ACK_TOTAL_MS 30000
 // Largest payload a packet may carry; anything bigger is a corrupt stream
 #define NETPLAY_MAX_PAYLOAD 4096
 
@@ -111,6 +115,11 @@ static struct {
 	bool needs_state_sync;
 	int presync_frames; // frames each side runs on its own before the state sync (a core that takes no state until it ran)
 	int presync_done;
+	bool state_incoming;	// joiner: the host's state header was read, the state is next on the socket
+	uint32_t incoming_size; // the size it announced
+	uint64_t sync_heard_ms; // joiner: when the host was last heard while waiting for that header; 0 = not waiting yet
+
+	NetplayEnd end; // why the last session ended, until Netplay_takeEnd
 
 	// Threading
 	pthread_t listen_thread;
@@ -140,6 +149,12 @@ static void* listen_thread_func(void* arg);
 static FrameInput* get_frame_slot(uint32_t frame);
 static void init_frame_buffer(void);
 static void handle_recv_disconnect(int fd);
+
+// The first reason stays: what follows it is only the clean-up.
+static void note_end(NetplayEnd why) {
+	if (np.end == NETPLAY_END_NONE)
+		np.end = why;
+}
 
 static uint64_t now_ms(void) {
 	struct timespec ts;
@@ -418,6 +433,8 @@ int Netplay_connectToHost(const char* ip, uint16_t port) {
 	np.mode = NETPLAY_CLIENT;
 	np.state = NETPLAY_STATE_SYNCING;
 	np.needs_state_sync = true;
+	np.state_incoming = false;
+	np.sync_heard_ms = 0;
 
 	np.self_frame = 0;
 	np.run_frame = 0;
@@ -441,6 +458,7 @@ void Netplay_disconnect(void) {
 	// Reset pause state
 	np.local_paused = false;
 	np.remote_paused = false;
+	np.state_incoming = false;
 
 	if (np.mode == NETPLAY_CLIENT) {
 		np.mode = NETPLAY_OFF;
@@ -458,6 +476,7 @@ void Netplay_disconnect(void) {
 // The peer went away. Caller holds np.mutex. A host goes back to waiting for a new
 // client; pause flags belong to the dropped session and must not reach the next one.
 static void drop_connection(void) {
+	note_end(NETPLAY_END_GONE);
 	if (np.tcp_fd >= 0) {
 		close(np.tcp_fd);
 		np.tcp_fd = -1;
@@ -611,6 +630,7 @@ bool Netplay_preFrame(void) {
 
 		uint64_t limit = np.remote_paused ? NETPLAY_PAUSED_STALL_TIMEOUT_MS : NETPLAY_STALL_TIMEOUT_MS;
 		if (now - np.stall_start_ms > limit) {
+			note_end(NETPLAY_END_GONE);
 			np.state = NETPLAY_STATE_DISCONNECTED;
 			pthread_mutex_unlock(&np.mutex);
 			return false;
@@ -687,73 +707,67 @@ bool Netplay_shouldStall(void) {
 // State Synchronization
 //////////////////////////////////////////////////////////////////////////////
 
-int Netplay_sendState(const void* data, size_t size) {
-	if (!Netplay_isConnected() || !data || size == 0)
-		return -1;
-
-	// Send state header
-	uint32_t state_size = (uint32_t)size;
-	state_size = htonl(state_size);
-	if (!send_packet(CMD_STATE_HDR, 0, &state_size, sizeof(state_size))) {
-		return -1;
-	}
-
-	// Send the state; a link that stops taking data fails the sync (the
-	// caller then disconnects) instead of blocking the emulator thread
-	if (NET_sendAll(np.tcp_fd, data, size, NETPLAY_STATE_TIMEOUT_MS) != 1) {
-		return -1;
-	}
-
-	// Wait for client ACK
-	PacketHeader hdr;
-	if (!recv_packet(&hdr, NULL, 0, 10000) || hdr.cmd != CMD_STATE_ACK) {
-		return -1;
-	}
-
-	// Send READY signal
-	if (!send_packet(CMD_READY, 0, NULL, 0)) {
-		return -1;
-	}
-
-	return 0;
+// The other side's menu, while the session is still starting: it says that it is there, nothing else.
+static bool is_menu_packet(uint8_t cmd) {
+	return cmd == CMD_KEEPALIVE || cmd == CMD_PAUSE || cmd == CMD_RESUME;
 }
 
-int Netplay_receiveState(void* data, size_t size) {
-	if (!Netplay_isConnected() || !data || size == 0)
-		return -1;
-
-	// Receive state header
+// One of the sync's own packets, past any menu packets.
+static bool recv_sync_packet(uint8_t cmd) {
+	uint64_t start = now_ms();
 	PacketHeader hdr;
-	uint32_t state_size;
+	do {
+		if (!recv_packet(&hdr, NULL, 0, NETPLAY_SYNC_TIMEOUT_MS))
+			return false;
+	} while (is_menu_packet(hdr.cmd) && now_ms() - start < NETPLAY_ACK_TOTAL_MS);
+	return hdr.cmd == cmd;
+}
 
-	if (!recv_packet(&hdr, &state_size, sizeof(state_size), 10000) ||
-		hdr.cmd != CMD_STATE_HDR) {
-		return -1;
+static bool send_state(const void* data, size_t size) {
+	uint32_t state_size = htonl((uint32_t)size);
+	if (!send_packet(CMD_STATE_HDR, 0, &state_size, sizeof(state_size)))
+		return false;
+
+	// a link that stops taking data fails the sync (the caller then
+	// disconnects) instead of blocking the emulator thread
+	if (NET_sendAll(np.tcp_fd, data, size, NETPLAY_STATE_TIMEOUT_MS) != 1)
+		return false;
+
+	return recv_sync_packet(CMD_STATE_ACK) && send_packet(CMD_READY, 0, NULL, 0);
+}
+
+// The state after its header (poll_state_header), into a buffer of the announced size.
+static bool receive_state(void* data, size_t size) {
+	if (NET_recvAll(np.tcp_fd, data, size, NETPLAY_STATE_TIMEOUT_MS, NULL) != 1)
+		return false;
+	return send_packet(CMD_STATE_ACK, 0, NULL, 0) && recv_sync_packet(CMD_READY);
+}
+
+// The joiner's wait for the host's state header. It never blocks for longer than timeout_ms: the host sends the state
+// when its own menu is closed, and MENU and Power must work here until then.
+static void poll_state_header(int timeout_ms) {
+	if (!np.sync_heard_ms)
+		np.sync_heard_ms = now_ms();
+	while (!np.state_incoming && Netplay_isConnected()) {
+		PacketHeader hdr;
+		uint32_t state_size = 0;
+		if (!recv_packet(&hdr, &state_size, sizeof(state_size), timeout_ms)) {
+			if (Netplay_isConnected() && now_ms() - np.sync_heard_ms > NETPLAY_SYNC_TIMEOUT_MS) {
+				note_end(NETPLAY_END_GONE);
+				Netplay_disconnect();
+			}
+			return;
+		}
+		np.sync_heard_ms = now_ms();
+		timeout_ms = 0;
+		if (hdr.cmd == CMD_STATE_HDR && hdr.size == sizeof(state_size)) {
+			np.incoming_size = ntohl(state_size);
+			np.state_incoming = true;
+		} else if (!is_menu_packet(hdr.cmd)) {
+			note_end(hdr.cmd == CMD_DISCONNECT ? NETPLAY_END_GONE : NETPLAY_END_FAILED);
+			Netplay_disconnect();
+		}
 	}
-
-	state_size = ntohl(state_size);
-
-	if (state_size != size) {
-		return -1;
-	}
-
-	// Receive state data; a link that stops delivering fails the sync (the
-	// caller then disconnects) instead of blocking the emulator thread
-	if (NET_recvAll(np.tcp_fd, data, size, NETPLAY_STATE_TIMEOUT_MS, NULL) != 1) {
-		return -1;
-	}
-
-	// Send ACK to host
-	if (!send_packet(CMD_STATE_ACK, 0, NULL, 0)) {
-		return -1;
-	}
-
-	// Wait for READY signal from host
-	if (!recv_packet(&hdr, NULL, 0, 10000) || hdr.cmd != CMD_READY) {
-		return -1;
-	}
-
-	return 0;
 }
 
 void Netplay_setPresyncFrames(int frames) {
@@ -764,6 +778,14 @@ void Netplay_setPresyncFrames(int frames) {
 
 bool Netplay_needsStateSync(void) {
 	return np.needs_state_sync && np.state == NETPLAY_STATE_SYNCING;
+}
+
+bool Netplay_isSyncDue(void) {
+	return Netplay_needsStateSync() && np.presync_done >= np.presync_frames;
+}
+
+bool Netplay_isStateIncoming(void) {
+	return np.state_incoming && Netplay_needsStateSync();
 }
 
 void Netplay_completeStateSync(void) {
@@ -815,6 +837,12 @@ void Netplay_pause(void) {
 		return;
 
 	pthread_mutex_lock(&np.mutex);
+	// The state is still to be sent: leaving SYNCING here would skip it for good. The keepalives of
+	// Netplay_pollWhilePaused tell the other side to wait.
+	if (np.needs_state_sync) {
+		pthread_mutex_unlock(&np.mutex);
+		return;
+	}
 	np.local_paused = true;
 	send_packet(CMD_PAUSE, 0, NULL, 0);
 	np.state = NETPLAY_STATE_PAUSED;
@@ -826,6 +854,10 @@ void Netplay_resume(void) {
 		return;
 
 	pthread_mutex_lock(&np.mutex);
+	if (!np.local_paused) { // the menu opened before the session started
+		pthread_mutex_unlock(&np.mutex);
+		return;
+	}
 	np.local_paused = false;
 	send_packet(CMD_RESUME, 0, NULL, 0);
 
@@ -847,8 +879,8 @@ void Netplay_pollWhilePaused(void) {
 	if (!Netplay_isConnected())
 		return;
 
-	// Just check if connection is still alive, don't consume any packets
-	// Input packets will be processed by Netplay_preFrame() when we resume
+	// Just check if connection is still alive, don't consume any input packets:
+	// they will be processed by Netplay_preFrame() when we resume
 
 	// tells a peer stalled on us that we are still here (it times out on silence)
 	pthread_mutex_lock(&np.mutex);
@@ -858,6 +890,10 @@ void Netplay_pollWhilePaused(void) {
 		np.keepalive_ms = now;
 	}
 	pthread_mutex_unlock(&np.mutex);
+
+	// the host waits for our ACK once its state is on the way, so the caller must notice it (Netplay_isStateIncoming)
+	if (np.mode == NETPLAY_CLIENT && Netplay_needsStateSync())
+		poll_state_header(0);
 
 	// SO_ERROR stays 0 after an orderly close, and nothing reads the socket while
 	// paused, so the peer's FIN sits behind its unread packets: POLLRDHUP sees it anyway
@@ -885,44 +921,43 @@ int Netplay_update(uint16_t local_input,
 			np.presync_done++;
 			return 1; // run on our own: the host's state replaces this at the sync
 		}
-		if (!serialize_size_fn || !serialize_fn || !unserialize_fn) {
-			Netplay_disconnect();
-			return 1; // Run frame normally after disconnect
+		if (np.mode == NETPLAY_CLIENT && !np.state_incoming) {
+			poll_state_header(16);
+			return Netplay_isConnected() ? 0 : 1;
 		}
 
-		size_t state_size = serialize_size_fn();
+		NetplayEnd failure = NETPLAY_END_FAILED;
 		bool sync_success = false;
+		size_t state_size = serialize_size_fn && serialize_fn && unserialize_fn ? serialize_size_fn() : 0;
+		if (np.mode == NETPLAY_CLIENT && state_size != np.incoming_size) {
+			LOG_error("Netplay: the host's state is %u bytes, ours %zu\n", np.incoming_size, state_size);
+			failure = NETPLAY_END_MISMATCH;
+			state_size = 0;
+		}
 
-		if (state_size > 0) {
-			void* state_data = malloc(state_size);
-			if (state_data) {
-				if (np.mode == NETPLAY_HOST) {
-					// Host sends current state to client, and loads it back first,
-					// as the client will: a core whose state leaves out some of its
-					// timing (Genesis Plus GX's 68k refresh phase and VDP FIFO cycles)
-					// then rebuilds the rest from the same bytes on both sides
-					if (serialize_fn(state_data, state_size)) {
-						if (!unserialize_fn(state_data, state_size)) {
-							LOG_error("Netplay: reloading the sent state failed (size %zu)\n", state_size);
-						} else if (Netplay_sendState(state_data, state_size) == 0) {
-							sync_success = true;
-						}
-					}
-				} else {
-					// Client receives state from host
-					if (Netplay_receiveState(state_data, state_size) == 0) {
-						if (unserialize_fn(state_data, state_size)) {
-							sync_success = true;
-						}
-					}
+		void* state_data = state_size > 0 ? malloc(state_size) : NULL;
+		if (state_data) {
+			if (np.mode == NETPLAY_HOST) {
+				// Host sends current state to client, and loads it back first,
+				// as the client will: a core whose state leaves out some of its
+				// timing (Genesis Plus GX's 68k refresh phase and VDP FIFO cycles)
+				// then rebuilds the rest from the same bytes on both sides
+				if (serialize_fn(state_data, state_size)) {
+					if (!unserialize_fn(state_data, state_size))
+						LOG_error("Netplay: reloading the sent state failed (size %zu)\n", state_size);
+					else
+						sync_success = send_state(state_data, state_size);
 				}
-				free(state_data);
+			} else {
+				sync_success = receive_state(state_data, state_size) && unserialize_fn(state_data, state_size);
 			}
+			free(state_data);
 		}
 
 		if (sync_success) {
 			Netplay_completeStateSync();
 		} else {
+			np.end = failure; // also over a link lost half way: to the player the session never started
 			Netplay_disconnect();
 		}
 		return 0; // Skip this frame
@@ -944,6 +979,23 @@ int Netplay_update(uint16_t local_input,
 	}
 
 	return 1; // Run frame
+}
+
+NetplayEnd Netplay_takeEnd(void) {
+	NetplayEnd end = np.end;
+	np.end = NETPLAY_END_NONE;
+	return end;
+}
+
+void Netplay_endForSleep(void) {
+	if (!Netplay_isConnected())
+		return;
+	note_end(NETPLAY_END_SLEPT);
+	Netplay_disconnect();
+}
+
+bool Netplay_isWaitingForPeer(void) {
+	return np.mode == NETPLAY_HOST && np.state == NETPLAY_STATE_WAITING;
 }
 
 bool Netplay_isPaused(void) {

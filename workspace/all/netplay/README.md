@@ -24,11 +24,31 @@ DC's wizard just brokers role + peer IP and the session goes to the core in
 `NX_GGPO_*`: the host serves its memory cards / settings, the client plays on
 copies in `/tmp`.
 
-Any lockstep core can have options forced for the session
-(`NetplayRules_forcedOptions`, `netplay_core_rules.c`): `Config_forceNetplayOptions`
-(`ma_config_netplay.c`) sets and locks them, and the user's own values stay in the
-saved config. PlayStation (pcsx_rearmed) forces the dynarec thread off and
-memory card 2 to none.
+Every option of a lockstep core that changes what the game can read (timing, region,
+registers, memory, the pad) is forced to one value for the session, the same on both
+sides and on NX Redux Mobile (`NetplayRules_forcedOption`, `netplay_core_rules.c`):
+`Config_forceNetplayOptions` (`ma_config_netplay.c`) sets and locks them, and the user's
+own values stay in the saved config. Options for the picture and the sound only stay the
+player's. A new core option that a game can notice belongs in that list, and in the
+phone's. PlayStation games get the DualShock on both ports, cheats stay off, and the
+joiner's achievement tracking restarts once it has the host's state.
+
+**Session start.** The host sends its state (header, bytes), the joiner answers when it
+has all of it, the host says READY and the joiner loads it. The joiner waits for the
+header without blocking, so MENU and Power work; the host's keepalives (its menu is
+open) keep it waiting, 10 s of silence ends it. FBNeo is asked for its netplay state
+layout around these calls only (`ma_netplay.c`): it carries the EEPROM, leaves out high
+scores and the clock, and has the size the phone's has.
+
+**Session end.** `Netplay_takeEnd` gives the reason once and `ma_netplay.c` shows it; the
+game plays on alone. Sleep leaves the session at once.
+
+**Link cable sessions** (GBA Link, GB Link) are two games on their own saves, so the
+periodic save write runs in them, and sleep closes the link and leaves an ordinary game.
+The GBA link pauses the other side while a menu is open, also for a joiner that connects
+meanwhile. The Game Boy wire has no such message. `gambatte_gb_link_*` options belong to
+the session: minarch neither reads them from a cfg nor saves them, and `gblink.c` sets
+mode, port and address in one batch, on the host too (the core lets only that address in).
 
 N64 (mupen64plus_next) runs on the lockstep engine, two players, with three
 differences from the other lockstep cores:
@@ -79,27 +99,29 @@ trainer comes back.
 Each lockstep input packet carries the player's buttons and both sticks (left
 X/Y, right X/Y; `InputPacket`), and the frame
 buffer keeps them per player: host sticks on port 0, client sticks on port 1
-(`netplay_port_analog`). The wizard's HELLO uses version 2 so a peer on an
-incompatible build is refused at pairing ("different netplay version") instead
-of desyncing or stalling mid-game.
+(`netplay_port_analog`). The wizard's HELLO carries a version
+(`WIZ_PROTO_VERSION`), so a peer on an incompatible build is refused at pairing,
+with "update both devices" on screen, instead of desyncing or stalling mid-game.
 
 ### Different titles: the joiner's override
 
-The wizard's only game gate compares ROM file names (normalized: tags in
-()/[] dropped, non-alphanumerics dropped, lowercased) in the HELLO handshake.
+The wizard's only game gate compares ROM file names (the same name, or the same
+once normalized: tags in ()/[] dropped, non-alphanumerics dropped, lowercased)
+in the HELLO handshake.
 Sister versions (FireRed/LeafGreen, Ruby/Sapphire) normalize differently, so
 the joiner is prompted (`wiz_client_confirm_other_game`) and, on A, sends
-`HELLO 2 <game> client any`; a host that sees `any` skips its name check. On
+`HELLO 3 <game> client any`; a host that sees `any` skips its name check. On
 hotspot the joiner listens ~2.5 s for the host's discovery broadcast to learn
 the title before connecting (`wiz_client_hotspot_peek`); silence falls back
 to the plain gate. That peek only works because `NET_sendDiscoveryBroadcast`
 sends to the interface's subnet-directed address (10.0.0.255): the hotspot
 host has no default route (wlan0 is cycled for hostapd), so a limited
 broadcast to 255.255.255.255 fails with ENETUNREACH and never leaves the
-host. Nothing below the wizard re-checks names or CRCs: gbalink
-only compares `gpsp_serial` strings, netplay.c/gblink.c compare nothing. An
-old host ignores the token (its fifth HELLO field fails `%d`) and rejects as
-before; an old client never sends it.
+host. Lockstep sides also trade a check value of the game file and the BIOS
+(`rc=`, `bc=`, `wiz_game_check.h`): the USA and Europe versions pass the name
+gate, so when the values differ the joiner is asked whether to continue.
+Nothing below the wizard re-checks names or CRCs: gbalink
+only compares `gpsp_serial` strings, netplay.c/gblink.c compare nothing.
 
 ### gpsp_serial / link_mode
 
@@ -110,9 +132,9 @@ on mismatch the client adopts the host's mode in-band
 (`GBALINK_CONNECT_NEEDS_RELOAD` → adopt for the session + core reload +
 reconnect, `netplay_boot.c`). The adopted mode is never saved: the joiner's
 cfg keeps its own mode (`Config_setSessionOption`), so its next launch is back
-on it, and the option is hidden from its menu for the session. The string values are compared verbatim — "auto" on a
-FireRed host and "rfu" on the client is a mismatch even though they resolve
-to the same hardware.
+on it, and the option is hidden from its menu for the session. The string
+values are compared verbatim — "auto" on a FireRed host and "rfu" on the client
+is a mismatch even though they resolve to the same hardware.
 
 ## USB cable link
 

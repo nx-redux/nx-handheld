@@ -305,7 +305,6 @@ Other:
 - [ ] A RetroAchievements account whose password changed shows "Sign in again" at launch.
 - [ ] The next release run: pinned actions, attestation and the tag push under the per-job
       permissions, and the main-only guard.
-- [ ] Two devices: a wireless adapter link and an Advance Wars cable link.
 - [ ] Two devices: a Game Boy link that drops and reconnects keeps trading bytes correctly.
 - [ ] Two devices: Device Sync with ROMs on at one side only; the other side's ROMs choice is
       still OFF at its next sync.
@@ -464,3 +463,9 @@ another device. None of it has run on a Smart Pro S, a Smart Pro or a Brick Pro:
 - [ ] One system update with Gen1Recomp installed: its launcher is refreshed. One on a Smart Pro S:
   Wi-Fi and Bluetooth start, `.extras_tmp` is gone, Emulator Options opens with a fresh list.
 - [ ] A Bluetooth speaker with a comma in its name: the volume keys work.
+- [ ] Two devices, off the cable: the host sleeps for more than two minutes in a link game (deep
+  sleep); both say why the link ended and play on.
+- [ ] A Game Boy link whose Wi-Fi is gone for about 10 s: the link comes back by itself.
+- [ ] PICO-8: a state made with another version of `pico8_64` is refused with a message; a cart that
+  saves its play time all the time does not ask about an older save at every resume.
+- [ ] A real Sega CD game in netplay with Genesis Plus GX's backup RAM set to "per game" on the host.

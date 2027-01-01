@@ -447,6 +447,9 @@ void PLAT_wifiForget(char* ssid, WifiSecurityType sec) {
 		char cmd[128];
 		snprintf(cmd, sizeof(cmd), "%s remove_network %d 2>/dev/null", WPA_CLI_CMD, network_id);
 		system(cmd);
+		// A netplay hotspot join switches the other networks off while it
+		// lasts; saved like that, none of them would connect after a reboot.
+		system(WPA_CLI_CMD " enable_network all 2>/dev/null");
 		system(WPA_CLI_CMD " save_config 2>/dev/null");
 		wifilog("PLAT_wifiForget: removed network %s (id=%d)\n", ssid, network_id);
 	} else {
@@ -495,6 +498,14 @@ void PLAT_wifiEnableAll(void) {
 	if (!PLAT_wifiEnabled())
 		return;
 	system(WPA_CLI_CMD " enable_network all 2>/dev/null");
+}
+
+// After "disconnect" the supplicant stays off every network, enabled or not,
+// until it is told to reconnect. Does nothing when it is not disconnected.
+void PLAT_wifiReconnect(void) {
+	if (!PLAT_wifiEnabled())
+		return;
+	system(WPA_CLI_CMD " reconnect 2>/dev/null");
 }
 
 // True when wpa_supplicant reports wpa_state=COMPLETED on exactly `network_id`.

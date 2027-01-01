@@ -71,7 +71,7 @@ void Rewind_free(void) {
 	rewind_last_init.valid = 0;
 }
 
-static void Rewind_reset(void) {
+void Rewind_reset(void) {
 	if (!rewind_ctx.enabled)
 		return;
 	// bump the generation BEFORE draining so still-queued snapshots take the

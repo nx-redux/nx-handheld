@@ -30,6 +30,7 @@
 #include "gwl_mode.h"
 #include "wizard.h"
 #include "wizard_teardown.h"
+#include "wiz_game_check.h"
 #include "wiz_modes.h"
 
 // How long a terminal message stays up before the process exits (ms).
@@ -94,6 +95,8 @@ static int parse_args(int argc, char** argv, WizArgs* a) {
 
 		if (strcmp(arg, "--cleanup") == 0) {
 			a->cleanup = true;
+		} else if (strcmp(arg, "--crashed") == 0) {
+			a->crashed = true;
 		} else if (strcmp(arg, "--game") == 0 && has_value) {
 			a->game = argv[++i];
 		} else if (strcmp(arg, "--serve-dir") == 0 && has_value) {
@@ -238,6 +241,18 @@ int main(int argc, char* argv[]) {
 	// screen, input or network set-up, since the wizard proper runs after it.
 	if (argc == 3 && strcmp(argv[1], "--gba-link-mode") == 0) {
 		printf("%s\n", gwl_mode_token(gwl_probe_file(argv[2])));
+		return 0;
+	}
+
+	// The launch scripts' probe for the rc= and bc= caps values, one per line:
+	// --game-checks <core> <rom> <bios dir>.
+	if (argc == 5 && strcmp(argv[1], "--game-checks") == 0) {
+		char rom[WIZ_ROM_CHECK_SIZE];
+		char bios[WIZ_BIOS_CHECK_SIZE];
+		if (WizCheck_rom(argv[2], argv[3], rom, sizeof(rom)))
+			printf("rc=%s\n", rom);
+		if (WizCheck_bios(argv[2], argv[3], argv[4], bios, sizeof(bios)))
+			printf("bc=%s\n", bios);
 		return 0;
 	}
 

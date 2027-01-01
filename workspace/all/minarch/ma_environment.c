@@ -15,6 +15,8 @@
 #include "core_netplay.h"
 #include "gbalink.h"
 #include "gbalink_mode.h"
+#include "ma_saves.h"
+#include "nx_libretro.h"
 
 static bool set_rumble_state(unsigned port, enum retro_rumble_effect effect, uint16_t strength) {
 	(void)port; // single motor, port is not distinguishable
@@ -53,6 +55,16 @@ static void perf_noop(struct retro_perf_counter* counter) {
 }
 static void perf_log_noop(void) {
 }
+static char core_error[128];
+static char stop_reason[sizeof(core_error)];
+
+void Environment_beginRun(void) {
+	core_error[0] = '\0';
+}
+const char* Environment_stopReason(void) {
+	return stop_reason[0] ? stop_reason : NULL;
+}
+
 bool environment_callback(unsigned cmd, void* data) { // copied from picoarch initially
 
 	switch (cmd) {
@@ -77,13 +89,16 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 	case RETRO_ENVIRONMENT_SET_MESSAGE_EXT: { /* 60 */
 		// Progress (e.g. mupen64plus-next converting a hi-res texture pack on
 		// first launch) is shown as a notice page; other messages are logged,
-		// as plain SET_MESSAGE ones are.
+		// as plain SET_MESSAGE ones are. An error is also kept, in case the core
+		// stops over it.
 		const struct retro_message_ext* message = (const struct retro_message_ext*)data;
 		if (message && message->msg) {
 			if (message->type == RETRO_MESSAGE_TYPE_PROGRESS)
 				CoreProgress_set(message->msg);
 			else
 				LOG_info("%s\n", message->msg);
+			if (message->level == RETRO_LOG_ERROR)
+				snprintf(core_error, sizeof(core_error), "%s", message->msg);
 		}
 		return true;
 	}
@@ -94,6 +109,7 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 		// keeps running a core that has given up.
 		LOG_info("Core requested shutdown\n");
 		CoreNetplay_markEnded(); // a GGPO core stops like this when the peer is gone
+		snprintf(stop_reason, sizeof(stop_reason), "%s", core_error);
 		quit = 1;
 		break;
 	}
@@ -285,6 +301,8 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 			if (!fast_forward || HWR_active() || Video_ffFrameDue())
 				out |= RETRO_AV_ENABLE_VIDEO;
 			out |= RETRO_AV_ENABLE_AUDIO;
+			if (State_netplayLayout())
+				out |= RETRO_AV_ENABLE_FAST_SAVESTATES;
 			*out_p = out;
 		}
 		break;
@@ -454,6 +472,18 @@ bool environment_callback(unsigned cmd, void* data) { // copied from picoarch in
 			GBALink_setCoreCallbacks(cb);
 		}
 		return true;
+	}
+	case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS: {
+		// only this one is acted on; for a core without it the call stays unsupported
+		uint64_t* quirks = (uint64_t*)data;
+		if (!quirks || !(*quirks & RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE))
+			return false;
+		*quirks |= RETRO_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE;
+		State_setVariableSize();
+		return true;
+	}
+	case NX_ENVIRONMENT_STATE_REFUSED: {
+		return data && State_refused((const struct nx_state_refused*)data);
 	}
 	default:
 		return false;

@@ -70,6 +70,7 @@ static void gbalink_netpacket_send(int flags, const void* buf, size_t len, uint1
 }
 
 // Main thread only (deliveries and the queries below), so no lock.
+static bool self_paused; // our menu is open
 static bool peer_paused;
 static uint64_t peer_paused_ms;
 static uint64_t last_ls_start_ms;
@@ -111,6 +112,7 @@ bool GBALink_peerPaused(void) {
 }
 
 void GBALink_setPaused(bool paused) {
+	self_paused = paused;
 	if (!GBALink_isConnected())
 		return;
 	uint8_t b = paused ? 1 : 0;
@@ -187,6 +189,13 @@ static void gbalink_netpacket_poll_receive(void) {
 	int n = take_lockstep_midframe(ls);
 	for (int i = 0; i < n; i++)
 		deliver_to_core(ls[i], SIOLS_MSG_SIZE, NULL);
+	// The peer went away while its menu held our game inside this wait. The session ends only after core.run(), so
+	// let go of the core now, or it waits out the whole hold (30 s). On every poll: a late HOLD 1 must not win.
+	if (gl.pending_disconnect_notify && ls_seen) {
+		uint8_t b[SIOLS_MSG_SIZE];
+		siols_encode(&(SioLsMsg){.type = SIOLS_HOLD, .word = 0}, b);
+		deliver_to_core(b, sizeof(b), NULL);
+	}
 }
 
 // Start netpacket session - called when gbalink connects
@@ -216,6 +225,9 @@ void GBALink_notifyConnected(int is_host) {
 	if (gl.core_callbacks.connected) {
 		gl.core_callbacks.connected(gl.remote_client_id);
 	}
+
+	if (self_paused) // it joined, or came back after a reload, with our menu open
+		GBALink_setPaused(true);
 }
 
 // Stop netpacket session - called when gbalink disconnects

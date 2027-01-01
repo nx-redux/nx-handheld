@@ -1,0 +1,770 @@
+# license: modifies Gambatte (https://github.com/libretro/gambatte-libretro), GPL-2.0 (COPYING); this patch is distributed under the same license.
+The link comes back by itself, takes one byte each time the game listens and no sooner than the partner's game sent it,
+lets the host lead when both games send at once, ends when an answer does not come in time, and only lets the partner
+in. Both sides need this patch: a message's second byte also carries how long the game ran since its last transfer.
+
+diff --git a/libgambatte/libretro/net_serial.cpp b/libgambatte/libretro/net_serial.cpp
+index 5ae8244..e1b2bff 100644
+--- a/libgambatte/libretro/net_serial.cpp
++++ b/libgambatte/libretro/net_serial.cpp
+@@ -5,6 +5,7 @@
+ #include <string.h>
+ #include <unistd.h>
+ #include <errno.h>
++#include <fcntl.h>
+ #include <sys/types.h>
+ #include <sys/socket.h>
+ #include <sys/ioctl.h>
+@@ -12,6 +13,8 @@
+ #include <netinet/in.h>
+ #include <netinet/tcp.h>
+ #include <netdb.h>
++#include <arpa/inet.h>
++#include <poll.h>
+ 
+ /*
+  * NXRedux async slave reply (POSIX-only; this fork's build matrix has no
+@@ -24,34 +27,54 @@
+  * master transfer stalls, on average, half a frame — link-heavy games (Tetris
+  * VS trades bytes every frame) visibly stutter on BOTH sides.
+  *
+- * Fix: a per-link service thread answers incoming transfers immediately with
+- * the latest SB byte check() cached. This matches the hardware: an external
+- * clock shifts out whatever is in the slave's SB whenever the master clocks,
+- * and SB cannot change while the slave's emulation isn't running, so the
+- * cached byte IS the live register during the deaf window. The received byte
+- * is queued and handed to the emulation at its next check() poll — exactly
+- * when the old code would have delivered it. Only the master's wait changes:
+- * a full slave-frame stall becomes one network round trip.
++ * Fix: a per-link service thread answers a transfer with the SB byte check()
++ * cached, also while the slave's emulation sleeps between frames: SB cannot
++ * change then, so the cached byte is the live register. The received byte is
++ * handed to the emulation at its next check() poll. Each loaded byte answers
++ * one transfer; the next waits on the socket until the game listens again (at
++ * most LISTEN_WAIT_MS). The master's one transfer a frame then costs a network
++ * round trip instead of a slave frame.
+  *
+  * Locking: every socket read/write/close and all queue/cache state lives
+  * under sock_mutex_. send() holds it across its write+timed-read so the
+  * thread can never steal a solicited reply; the thread's own IO is
+  * non-blocking (FIONREAD probe), so it never holds the lock long.
+  *
+- * Mixed versions interoperate: an unpatched peer just answers slowly (old
+- * behaviour); a patched peer answers from its thread even while the frontend
+- * has it paused.
++ * Both sides need the same version: the second byte of a message has changed
++ * (REPLY_MARK). The netplay setup turns an older partner away.
+  */
+ 
+-// A solicited reply normally lands in ~1 RTT (patched peer) or within a frame
+-// or two (unpatched peer). 10s only fires on a dead/half-open connection —
+-// where the old code blocked the emulation thread forever.
++// An answer normally takes one round trip. This long means the connection is
++// dead; the game waits here meanwhile.
+ static const int REPLY_TIMEOUT_SECS = 10;
+ 
+ // Service thread poll cadence: bounds the extra reply latency this side adds
+ // to a peer's transfer.
+ static const int SERVICE_POLL_US = 1000;
+ 
++// How long a transfer waits for the game to listen: two frames and some, for a game that runs. A game that is paused
++// makes its partner wait only once.
++static const int LISTEN_WAIT_MS = 50;
++
++// How often a side without a link tries again, and how long one connect may take.
++static const int RETRY_MS = 500;
++static const int CONNECT_TIMEOUT_MS = 3000;
++// After a peer that closed the link itself: it may be hosting someone else next, who must get there first.
++static const int GOODBYE_RETRY_MS = 5000;
++
++// The second byte of every reply. A transfer has the clock speed in bit 0 there, and above it how long the game ran
++// since its last transfer, in GAP_UNITs (34 to a frame), up to MAX_GAP.
++static const unsigned char REPLY_MARK = 128;
++static const unsigned long GAP_UNIT = 2048;
++static const unsigned long MAX_GAP = 63;
++
++static long long nowMs()
++{
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
++}
++
+ NetSerial::NetSerial()
+ : is_stopped_(true)
+ , is_server_(false)
+@@ -63,9 +86,20 @@ NetSerial::NetSerial()
+ , service_stop_(false)
+ , service_running_(false)
+ , cached_out_(0xFF)
+-, expect_stale_reply_(false)
+-, rx_head_(0)
+-, rx_count_(0)
++, listen_out_(0xFF)
++, game_now_(0)
++, taken_at_(0)
++, sent_at_(0)
++, rx_full_(false)
++, rx_data_(0xFF)
++, rx_fast_(0)
++, listening_(false)
++, deaf_(false)
++, waiting_since_ms_(0)
++, connecting_fd_(-1)
++, last_try_ms_(0)
++, retry_ms_(RETRY_MS)
++, bind_error_(0)
+ {
+ 	pthread_mutex_init(&sock_mutex_, NULL);
+ }
+@@ -78,6 +112,14 @@ NetSerial::~NetSerial()
+ 
+ bool NetSerial::start(bool is_server, int port, const std::string& hostname)
+ {
++	// Every option update comes here, the one on a launch's first frame included: a restart then would drop a peer
++	// that has already connected.
++	if (!is_stopped_ && service_running_ && is_server == is_server_ && port == port_ && hostname == hostname_) {
++		pthread_mutex_lock(&sock_mutex_);
++		bool linked = sockfd_ >= 0;
++		pthread_mutex_unlock(&sock_mutex_);
++		return linked;
++	}
+ 	stop();
+ 
+ 	gambatte_log(RETRO_LOG_INFO, "Starting GameLink network %s on %s:%d\n",
+@@ -87,17 +129,16 @@ bool NetSerial::start(bool is_server, int port, const std::string& hostname)
+ 	hostname_ = hostname;
+ 	is_stopped_ = false;
+ 	cached_out_ = 0xFF;
+-	expect_stale_reply_ = false;
+-	rx_head_ = 0;
+-	rx_count_ = 0;
++	listen_out_ = 0xFF;
++	forgetTransfers();
+ 
+-	bool connected = checkAndRestoreConnection(false);
++	last_try_ms_ = 0;
++	retry_ms_ = RETRY_MS;
++	bind_error_ = 0;
+ 
+-	// Even when the first attempt failed: the thread idles on sockfd_ < 0 and
+-	// picks the link up once a later check()/send() reconnects.
++	// The thread makes the link: a connect here would hold the game's start up for as long as the host does not answer.
+ 	startServiceThread();
+-
+-	return connected;
++	return service_running_ ? false : checkAndRestoreConnection(false);
+ }
+ void NetSerial::stop()
+ {
+@@ -123,11 +164,23 @@ void NetSerial::stop()
+ // moment the cadence slips — and free to turn off.
+ void NetSerial::configureSocket(int fd)
+ {
+-	// The late reply it waits for died with the old connection: left set, it
+-	// would swallow the new peer's first transfer.
+-	expect_stale_reply_ = false;
++	forgetTransfers(); // of the old connection
++	retry_ms_ = RETRY_MS;
+ 	int nodelay = 1;
+ 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
++
++	// A peer whose Wi-Fi went says nothing, and a side that only listens never writes: without probes it would hold
++	// the dead link for good. The peer's kernel answers them, so a paused game keeps its link.
++	int on = 1;
++	setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on));
++#ifdef __linux__
++	int idle = 2, interval = 2, count = 4; // 10 s, as long as send() waits: Wi-Fi can go quiet for 5
++	unsigned int unanswered_ms = 10000;
++	setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
++	setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
++	setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
++	setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &unanswered_ms, sizeof(unanswered_ms));
++#endif
+ }
+ 
+ // Callers hold sock_mutex_ (send()/check() take it before coming here).
+@@ -136,6 +189,10 @@ bool NetSerial::checkAndRestoreConnection(bool throttle)
+ 	if (is_stopped_) {
+ 		return false;
+ 	}
++	// The service thread brings a dropped link back (linkUp()), so the emulation never waits for a connect.
++	if (throttle && service_running_) {
++		return sockfd_ >= 0;
++	}
+ 	if (sockfd_ < 0 && throttle) {
+ 		clock_t now = clock();
+ 		// Only attempt to establish the connection every 5 seconds
+@@ -174,8 +231,16 @@ bool NetSerial::startServerSocket()
+ 			return false;
+ 		}
+ 
++		// Without it the port stays taken for a minute after a link this side closed.
++		int reuse = 1;
++		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
++
+ 		if (bind(fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error on binding: %s\n", strerror(errno));
++			// Tried again twice a second for as long as another app holds the port.
++			if (errno != bind_error_) {
++				bind_error_ = errno;
++				gambatte_log(RETRO_LOG_ERROR, "Error on binding: %s\n", strerror(errno));
++			}
+ 			close(fd);
+ 			return false;
+ 		}
+@@ -191,6 +256,15 @@ bool NetSerial::startServerSocket()
+ 
+ 	return true;
+ }
++
++// The server's address option names the partner, the only one let in. All zeros (the default) lets anyone in.
++bool NetSerial::isPartner(const struct sockaddr_in& caller) const
++{
++	struct in_addr partner;
++	return inet_pton(AF_INET, hostname_.c_str(), &partner) != 1 || partner.s_addr == INADDR_ANY ||
++			partner.s_addr == caller.sin_addr.s_addr;
++}
++
+ bool NetSerial::acceptClient()
+ {
+ 	struct sockaddr_in client_addr;
+@@ -211,11 +285,17 @@ bool NetSerial::acceptClient()
+ 		}
+ 
+ 		socklen_t client_len = sizeof(client_addr);
+-		sockfd_ = accept(server_fd_, (struct sockaddr*)&client_addr, &client_len);
+-		if (sockfd_ < 0) {
++		int fd = accept(server_fd_, (struct sockaddr*)&client_addr, &client_len);
++		if (fd < 0) {
+ 			gambatte_log(RETRO_LOG_ERROR, "Error on accept: %s\n", strerror(errno));
+ 			return false;
+ 		}
++		if (!isPartner(client_addr)) {
++			gambatte_log(RETRO_LOG_INFO, "GameLink: a caller that is not the partner was turned away\n");
++			close(fd);
++			return false;
++		}
++		sockfd_ = fd;
+ 		configureSocket(sockfd_);
+ 		gambatte_log(RETRO_LOG_INFO, "GameLink network server connected to client!\n");
+ 	}
+@@ -287,75 +367,221 @@ void* NetSerial::serviceThreadEntry(void* self)
+ 	return NULL;
+ }
+ 
++// sock_mutex_ held. Answers the transfers waiting on the socket, as many as the game takes now. Never blocks: FIONREAD
++// says how much is really there.
++void NetSerial::serveTransfers()
++{
++	while (!is_stopped_ && sockfd_ >= 0) {
++		int bytes_avail = 0;
++		if (ioctl(sockfd_, FIONREAD, &bytes_avail) < 0) {
++			gambatte_log(RETRO_LOG_ERROR, "IOCTL Failed: %s\n", strerror(errno));
++			break;
++		}
++		if (bytes_avail < 2) {
++			waiting_since_ms_ = 0;
++			// Closed, or cut with an error: the peer left. A side that only listens would never notice.
++			unsigned char peek;
++			ssize_t got = bytes_avail == 0 ? recv(sockfd_, &peek, 1, MSG_PEEK | MSG_DONTWAIT) : 1;
++			if (got == 0 || (got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
++				gambatte_log(RETRO_LOG_INFO, "GameLink peer left\n");
++				close(sockfd_);
++				sockfd_ = -1;
++				if (got == 0) {
++					waitAfterGoodbye();
++				}
++			}
++			break;
++		}
++
++		unsigned char buffer[2];
++		if (recv(sockfd_, buffer, 2, MSG_PEEK) <= 0) {
++			gambatte_log(RETRO_LOG_ERROR, "Error reading from socket: %s\n", strerror(errno));
++			close(sockfd_);
++			sockfd_ = -1;
++			break;
++		}
++		// An answer nobody waits for is not for the game, and never answered: the peer would answer that too.
++		bool stale = buffer[1] == REPLY_MARK;
++
++		// A Game Boy takes one byte each time the game listens. Its next one waits on the socket until the game has
++		// taken this one and loaded a new answer: answered early, it would get the old answer again and the two
++		// games fall out of step (Tetris VS never starts).
++		// Nor may it come sooner after the last one than the partner's game sent it: the network can bring two within
++		// one frame, and a game that loads its answers once a frame then has nothing for the second (Pokemon's trade
++		// counter waits for ever).
++		bool early = game_now_ - taken_at_ < (buffer[1] >> 1) * GAP_UNIT;
++		if (!stale && (!listening_ || early) && !deaf_) {
++			long long now = nowMs();
++			if (waiting_since_ms_ == 0) {
++				waiting_since_ms_ = now;
++			}
++			if (now - waiting_since_ms_ < LISTEN_WAIT_MS) {
++				break;
++			}
++			deaf_ = true;
++		}
++
++		recv(sockfd_, buffer, 2, 0); // seen above, so it is there
++		if (stale) {
++			continue;
++		}
++
++		// A game that does not listen (paused, or busy loading) misses the byte, as on the real cable.
++		if (listening_) {
++			rx_full_ = true;
++			rx_data_ = buffer[0];
++			rx_fast_ = buffer[1] & 1;
++			listening_ = false;
++		}
++		waiting_since_ms_ = 0;
++
++		buffer[0] = cached_out_;
++		buffer[1] = REPLY_MARK;
++		if (::send(sockfd_, buffer, 2, MSG_NOSIGNAL) <= 0) {
++			gambatte_log(RETRO_LOG_ERROR, "Error writing to socket: %s\n", strerror(errno));
++			close(sockfd_);
++			sockfd_ = -1;
++			break;
++		}
++	}
++}
++
+ void NetSerial::serviceLoop()
+ {
+ 	while (!service_stop_) {
+ 		pthread_mutex_lock(&sock_mutex_);
+ 
+-		// A waiting client gets accepted here, not on the emulation's
+-		// schedule: the old path only accepted from check()'s serial polls,
+-		// throttled by a clock() (CPU-time!) 5s gate, so a joining peer
+-		// could sit unanswered for many wall-clock seconds.
+-		if (!is_stopped_ && is_server_ && server_fd_ >= 0 && sockfd_ < 0) {
+-			acceptClient();
++		// Accepted here and not in check(): a game that does not use the link
++		// yet would leave the peer waiting.
++		if (!is_stopped_) {
++			linkUp();
+ 		}
+ 
+-		// Drain every complete request waiting on the socket. Non-blocking
+-		// throughout: FIONREAD says how much is really there.
+-		while (!is_stopped_ && sockfd_ >= 0) {
+-			int bytes_avail = 0;
+-			if (ioctl(sockfd_, FIONREAD, &bytes_avail) < 0) {
+-				gambatte_log(RETRO_LOG_ERROR, "IOCTL Failed: %s\n", strerror(errno));
+-				break;
+-			}
+-			if (bytes_avail < 2) {
+-				break;
+-			}
++		serveTransfers();
++		pthread_mutex_unlock(&sock_mutex_);
++		usleep(SERVICE_POLL_US);
++	}
++	dropConnecting();
++}
+ 
+-			unsigned char buffer[2];
+-			if (read(sockfd_, buffer, 2) <= 0) {
+-				gambatte_log(RETRO_LOG_ERROR, "Error reading from socket: %s\n", strerror(errno));
+-				close(sockfd_);
+-				sockfd_ = -1;
+-				break;
+-			}
++// sock_mutex_ held.
++void NetSerial::forgetTransfers()
++{
++	rx_full_ = false;
++	listening_ = false;
++	deaf_ = false;
++	waiting_since_ms_ = 0;
++}
+ 
+-			// A reply that arrived after its send() gave up: consume it
+-			// silently or the two service threads would ping-pong forever.
+-			if (expect_stale_reply_) {
+-				expect_stale_reply_ = false;
+-				continue;
+-			}
++// sock_mutex_ held.
++void NetSerial::waitAfterGoodbye()
++{
++	retry_ms_ = GOODBYE_RETRY_MS;
++	last_try_ms_ = nowMs();
++}
++
++void NetSerial::dropConnecting()
++{
++	if (connecting_fd_ >= 0) {
++		close(connecting_fd_);
++		connecting_fd_ = -1;
++	}
++}
+ 
+-			// Queue the master's byte for the emulation's next check() poll —
+-			// the same moment the old code would have delivered it. Latest
+-			// data wins on overflow, like a hardware SB overwrite.
+-			if (rx_count_ == RX_QUEUE_MAX) {
+-				rx_head_ = (rx_head_ + 1) % RX_QUEUE_MAX;
+-				rx_count_--;
++// Service thread, sock_mutex_ held; never blocks. The server accepts a waiting client; the client connects, again and
++// again while there is no link.
++void NetSerial::linkUp()
++{
++	if (is_server_) {
++		if (server_fd_ < 0) {
++			if (nowMs() - last_try_ms_ < RETRY_MS) {
++				return;
+ 			}
+-			int slot = (rx_head_ + rx_count_) % RX_QUEUE_MAX;
+-			rx_data_[slot] = buffer[0];
+-			rx_fast_[slot] = buffer[1];
+-			rx_count_++;
+-
+-			// Answer NOW with the cached SB byte — the whole point.
+-			buffer[0] = cached_out_;
+-			buffer[1] = 128;
+-			if (write(sockfd_, buffer, 2) <= 0) {
+-				gambatte_log(RETRO_LOG_ERROR, "Error writing to socket: %s\n", strerror(errno));
+-				close(sockfd_);
+-				sockfd_ = -1;
+-				break;
++			last_try_ms_ = nowMs();
++			if (!startServerSocket()) {
++				return;
+ 			}
+ 		}
++		if (sockfd_ < 0) {
++			acceptClient();
++		} else {
++			replaceClient();
++		}
++		return;
++	}
++	if (sockfd_ >= 0) {
++		return;
++	}
+ 
+-		pthread_mutex_unlock(&sock_mutex_);
+-		usleep(SERVICE_POLL_US);
++	if (connecting_fd_ < 0) {
++		if (nowMs() - last_try_ms_ < retry_ms_) {
++			return;
++		}
++		last_try_ms_ = nowMs();
++		struct sockaddr_in addr;
++		memset(&addr, 0, sizeof(addr));
++		addr.sin_family = AF_INET;
++		addr.sin_port = htons(port_);
++		if (inet_pton(AF_INET, hostname_.c_str(), &addr.sin_addr) != 1) {
++			return;
++		}
++		int fd = socket(AF_INET, SOCK_STREAM, 0);
++		if (fd < 0) {
++			return;
++		}
++		fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
++		if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0 && errno != EINPROGRESS) {
++			close(fd);
++			return;
++		}
++		connecting_fd_ = fd;
+ 	}
++
++	struct pollfd p = { connecting_fd_, POLLOUT, 0 };
++	if (poll(&p, 1, 0) <= 0) {
++		if (nowMs() - last_try_ms_ >= CONNECT_TIMEOUT_MS) {
++			dropConnecting();
++		}
++		return;
++	}
++	int err = 0;
++	socklen_t len = sizeof(err);
++	if (getsockopt(connecting_fd_, SOL_SOCKET, SO_ERROR, &err, &len) < 0 || err != 0) {
++		dropConnecting();
++		return;
++	}
++	fcntl(connecting_fd_, F_SETFL, fcntl(connecting_fd_, F_GETFL, 0) & ~O_NONBLOCK);
++	configureSocket(connecting_fd_);
++	sockfd_ = connecting_fd_;
++	connecting_fd_ = -1;
++	gambatte_log(RETRO_LOG_INFO, "GameLink network client connected to server!\n");
+ }
+ 
+-unsigned char NetSerial::send(unsigned char data, bool fastCgb)
++// The peer connecting again means its old connection is dead, though nothing said so (its Wi-Fi went). Only the same
++// address may take the place of a live link.
++void NetSerial::replaceClient()
++{
++	struct pollfd p = { server_fd_, POLLIN, 0 };
++	if (poll(&p, 1, 0) <= 0) {
++		return;
++	}
++	struct sockaddr_in next, old;
++	socklen_t next_len = sizeof(next), old_len = sizeof(old);
++	int fd = accept(server_fd_, (struct sockaddr*)&next, &next_len);
++	if (fd < 0) {
++		return;
++	}
++	if (getpeername(sockfd_, (struct sockaddr*)&old, &old_len) == 0 && old.sin_addr.s_addr != next.sin_addr.s_addr) {
++		close(fd);
++		return;
++	}
++	close(sockfd_);
++	sockfd_ = fd;
++	configureSocket(sockfd_);
++	gambatte_log(RETRO_LOG_INFO, "GameLink network client is back\n");
++}
++
++unsigned char NetSerial::send(unsigned char data, bool fastCgb, unsigned long now)
+ {
+ 	unsigned char buffer[2];
+ 
+@@ -371,9 +597,13 @@ unsigned char NetSerial::send(unsigned char data, bool fastCgb)
+ 		}
+ 	}
+ 
++	// The game drives the clock now: what it loaded or received as the listener is gone.
++	forgetTransfers();
++	unsigned long gap = (now - sent_at_ + GAP_UNIT - 1) / GAP_UNIT;
++	sent_at_ = now;
+ 	buffer[0] = data;
+-	buffer[1] = fastCgb;
+-	if (write(sockfd_, buffer, 2) <= 0) {
++	buffer[1] = (unsigned char)((gap < MAX_GAP ? gap : MAX_GAP) << 1 | fastCgb);
++	if (::send(sockfd_, buffer, 2, MSG_NOSIGNAL) <= 0) {
+ 		gambatte_log(RETRO_LOG_ERROR, "Error writing to socket: %s\n", strerror(errno));
+ 		close(sockfd_);
+ 		sockfd_ = -1;
+@@ -381,34 +611,55 @@ unsigned char NetSerial::send(unsigned char data, bool fastCgb)
+ 		return 0xFF;
+ 	}
+ 
+-	// Timed, not unbounded: the old blocking read could freeze the emulation
+-	// thread for as long as the peer stayed gone.
+-	fd_set rfds;
+-	struct timeval tv;
+-	FD_ZERO(&rfds);
+-	FD_SET(sockfd_, &rfds);
+-	tv.tv_sec = REPLY_TIMEOUT_SECS;
+-	tv.tv_usec = 0;
+-	if (select(sockfd_ + 1, &rfds, NULL, NULL, &tv) <= 0) {
+-		gambatte_log(RETRO_LOG_ERROR, "Timed out waiting for link reply\n");
+-		expect_stale_reply_ = true;
+-		pthread_mutex_unlock(&sock_mutex_);
+-		return 0xFF;
+-	}
++	// Timed: a peer that is gone must not hold the game.
++	long long deadline = nowMs() + REPLY_TIMEOUT_SECS * 1000;
++	for (;;) {
++		struct pollfd p = { sockfd_, POLLIN, 0 };
++		long long left = deadline - nowMs();
++		if (poll(&p, 1, left > 0 ? (int)left : 0) <= 0) {
++			gambatte_log(RETRO_LOG_ERROR, "Timed out waiting for link reply\n");
++			// A new link, not a wait for the late answer: which of the messages still to come would be
++			// that answer is not known, as a transfer is not always answered.
++			close(sockfd_);
++			sockfd_ = -1;
++			pthread_mutex_unlock(&sock_mutex_);
++			return 0xFF;
++		}
+ 
+-	if (read(sockfd_, buffer, 2) <= 0) {
+-		gambatte_log(RETRO_LOG_ERROR, "Error reading from socket: %s\n", strerror(errno));
+-		close(sockfd_);
+-		sockfd_ = -1;
+-		pthread_mutex_unlock(&sock_mutex_);
+-		return 0xFF;
++		ssize_t got = read(sockfd_, buffer, 2);
++		if (got <= 0) {
++			gambatte_log(RETRO_LOG_ERROR, "Error reading from socket: %s\n", got == 0 ? "the peer left" : strerror(errno));
++			close(sockfd_);
++			sockfd_ = -1;
++			if (got == 0) {
++				waitAfterGoodbye();
++			}
++			pthread_mutex_unlock(&sock_mutex_);
++			return 0xFF;
++		}
++		if (buffer[1] != REPLY_MARK) {
++			// Both games drove the clock at once. Taken as answers, the two bytes would make both the follower, and
++			// each would wait for the other. So the host's transfer counts, and it goes on waiting for its answer;
++			// the joiner answers with what its game had loaded to listen with.
++			if (is_server_) {
++				continue;
++			}
++			taken_at_ = now;
++			unsigned char reply[2] = { listen_out_, REPLY_MARK };
++			if (::send(sockfd_, reply, 2, MSG_NOSIGNAL) <= 0) {
++				gambatte_log(RETRO_LOG_ERROR, "Error writing to socket: %s\n", strerror(errno));
++				close(sockfd_);
++				sockfd_ = -1;
++			}
++		}
++		break;
+ 	}
+ 
+ 	pthread_mutex_unlock(&sock_mutex_);
+ 	return buffer[0];
+ }
+ 
+-bool NetSerial::check(unsigned char out, unsigned char& in, bool& fastCgb)
++bool NetSerial::check(unsigned char out, unsigned char& in, bool& fastCgb, unsigned long now)
+ {
+ 	if (is_stopped_) {
+ 		return false;
+@@ -420,6 +671,7 @@ bool NetSerial::check(unsigned char out, unsigned char& in, bool& fastCgb)
+ 	// cache tracks the live SB register for as long as the emulation runs —
+ 	// and holds its final (correct) value across the inter-frame sleep.
+ 	cached_out_ = out;
++	game_now_ = now;
+ 
+ 	if (sockfd_ < 0) {
+ 		if (!checkAndRestoreConnection(true)) {
+@@ -428,15 +680,26 @@ bool NetSerial::check(unsigned char out, unsigned char& in, bool& fastCgb)
+ 		}
+ 	}
+ 
+-	if (rx_count_ == 0) {
++	deaf_ = false;
++	waiting_since_ms_ = 0;
++	if (!rx_full_) {
++		// A later poll can see the byte of a transfer the game is about to start itself.
++		if (!listening_) {
++			listen_out_ = out;
++		}
++		// Taken here, a waiting transfer needs no visit of the thread: the frame's work is over before that comes.
++		listening_ = true;
++		serveTransfers();
++	}
++	if (!rx_full_) {
+ 		pthread_mutex_unlock(&sock_mutex_);
+ 		return false;
+ 	}
+ 
+-	in = rx_data_[rx_head_];
+-	fastCgb = rx_fast_[rx_head_];
+-	rx_head_ = (rx_head_ + 1) % RX_QUEUE_MAX;
+-	rx_count_--;
++	in = rx_data_;
++	fastCgb = rx_fast_;
++	taken_at_ = now;
++	rx_full_ = false;
+ 
+ 	pthread_mutex_unlock(&sock_mutex_);
+ 	return true;
+diff --git a/libgambatte/libretro/net_serial.h b/libgambatte/libretro/net_serial.h
+index 4015f67..030b957 100644
+--- a/libgambatte/libretro/net_serial.h
++++ b/libgambatte/libretro/net_serial.h
+@@ -19,23 +19,30 @@ class NetSerial : public gambatte::SerialIO
+ 		bool start(bool is_server, int port, const std::string& hostname);
+ 		void stop();
+ 
+-		virtual bool check(unsigned char out, unsigned char& in, bool& fastCgb);
+-		virtual unsigned char send(unsigned char data, bool fastCgb);
++		virtual bool check(unsigned char out, unsigned char& in, bool& fastCgb, unsigned long now);
++		virtual unsigned char send(unsigned char data, bool fastCgb, unsigned long now);
+ 
+ 	private:
+ 		bool startServerSocket();
+ 		bool startClientSocket();
++		bool isPartner(const struct sockaddr_in& caller) const;
+ 		bool acceptClient();
+ 		bool checkAndRestoreConnection(bool throttle);
+ 
+ 		// NXRedux async slave reply: a service thread answers the peer's
+-		// transfers immediately with the cached SB byte instead of making the
+-		// peer wait for this side's next emulation slice (see net_serial.cpp).
++		// transfer with the cached SB byte, also between this side's emulation
++		// slices (see net_serial.cpp).
+ 		void configureSocket(int fd);
+ 		void startServiceThread();
+ 		void stopServiceThread();
+ 		void serviceLoop();
++		void serveTransfers();
+ 		static void* serviceThreadEntry(void* self);
++		void linkUp();
++		void replaceClient();
++		void dropConnecting();
++		void waitAfterGoodbye();
++		void forgetTransfers();
+ 
+ 		bool is_stopped_;
+ 		bool is_server_;
+@@ -48,18 +55,27 @@ class NetSerial : public gambatte::SerialIO
+ 		clock_t lastConnectAttempt_;
+ 
+ 		pthread_t service_thread_;
+-		pthread_mutex_t sock_mutex_; // guards sockfd_ IO, rx queue, cached_out_
++		pthread_mutex_t sock_mutex_; // guards sockfd_ IO, rx_*, cached_out_
+ 		volatile bool service_stop_;
+ 		bool service_running_;
+ 
+ 		unsigned char cached_out_; // latest SB byte seen by check(); 0xFF = "no partner yet"
+-		bool expect_stale_reply_;  // a send() timed out; drop the next unsolicited 2 bytes
++		unsigned char listen_out_; // the one it saw when the game began to listen
++		unsigned long game_now_;   // the game's clock at the last check()
++		unsigned long taken_at_;   // ... when the game took the partner's last byte
++		unsigned long sent_at_;    // ... when it last drove the clock itself
+ 
+-		enum { RX_QUEUE_MAX = 4 };
+-		unsigned char rx_data_[RX_QUEUE_MAX];
+-		unsigned char rx_fast_[RX_QUEUE_MAX];
+-		int rx_head_;
+-		int rx_count_;
++		bool rx_full_;             // the partner's byte, answered, not yet taken by the game
++		unsigned char rx_data_;
++		unsigned char rx_fast_;
++		bool listening_;           // the game has a byte loaded and waits for the partner's clock
++		bool deaf_;                // it has not listened for LISTEN_WAIT_MS: transfers are answered at once, and missed
++		long long waiting_since_ms_; // a transfer that waits for the game to listen, or 0
++
++		int connecting_fd_;       // service thread only: a client's connect under way, or -1
++		long long last_try_ms_;   // the last connect or listen attempt
++		int retry_ms_;            // how long a client waits after it
++		int bind_error_;          // the last one logged
+ };
+ 
+ #endif
+diff --git a/libgambatte/src/gambatte-memory.cpp b/libgambatte/src/gambatte-memory.cpp
+index c8790fc..76855cd 100644
+--- a/libgambatte/src/gambatte-memory.cpp
++++ b/libgambatte/src/gambatte-memory.cpp
+@@ -169,7 +169,7 @@ void Memory::checkSerial(unsigned long const cc) {
+ 		 (intreq_.eventTime(intevent_serial) == disabled_time)) {
+ 		unsigned char data;
+ 		bool fastCgb;
+-		if (serial_io_->check(ioamhram_[0x101], data, fastCgb)) {
++		if (serial_io_->check(ioamhram_[0x101], data, fastCgb, cc >> isDoubleSpeed())) {
+ 			startSerialTransfer(cc, data, fastCgb);
+ 		}
+ 	}
+@@ -691,7 +691,7 @@ void Memory::nontrivial_ff_write(unsigned const p, unsigned data, unsigned long
+       {
+ 			unsigned char receivedByte = 0xFF;
+ 			if (serial_io_ != 0)
+-				receivedByte = serial_io_->send(ioamhram_[0x101], (data & isCgb() * 2));
++				receivedByte = serial_io_->send(ioamhram_[0x101], (data & isCgb() * 2), cc >> isDoubleSpeed());
+ 			startSerialTransfer(cc, receivedByte, (data & isCgb() * 2));
+       }
+ #else
+diff --git a/libgambatte/src/serial_io.h b/libgambatte/src/serial_io.h
+index ad94255..29b0c3e 100644
+--- a/libgambatte/src/serial_io.h
++++ b/libgambatte/src/serial_io.h
+@@ -26,8 +26,9 @@ class SerialIO
+ 	public:
+ 		virtual ~SerialIO() {};
+ 
+-		virtual bool check(unsigned char out, unsigned char& in, bool& fastCgb) = 0;
+-		virtual unsigned char send(unsigned char data, bool fastCgb) = 0;
++		// now: the game's own clock, 4194304 a second. It may jump, after a state load for example.
++		virtual bool check(unsigned char out, unsigned char& in, bool& fastCgb, unsigned long now) = 0;
++		virtual unsigned char send(unsigned char data, bool fastCgb, unsigned long now) = 0;
+ };
+ 
+ }

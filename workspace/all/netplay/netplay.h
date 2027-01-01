@@ -56,6 +56,15 @@ typedef enum {
 	NETPLAY_STATE_ERROR
 } NetplayState;
 
+// Why a session ended without this player asking for it
+typedef enum {
+	NETPLAY_END_NONE = 0,
+	NETPLAY_END_GONE,	  // the other side left or went silent
+	NETPLAY_END_SLEPT,	  // this device went to sleep
+	NETPLAY_END_MISMATCH, // the two cores' states have different sizes
+	NETPLAY_END_FAILED,	  // the first state could not be exchanged
+} NetplayEnd;
+
 // Initialize/cleanup
 void Netplay_init(void);
 void Netplay_quit(void);
@@ -107,9 +116,9 @@ void Netplay_postFrame(void);
 bool Netplay_shouldStall(void);
 
 // State synchronization
-int Netplay_sendState(const void* data, size_t size);
-int Netplay_receiveState(void* data, size_t size);
 bool Netplay_needsStateSync(void);
+bool Netplay_isSyncDue(void);		// the next Netplay_update exchanges the state, or waits for the host's
+bool Netplay_isStateIncoming(void); // joiner: the host is sending its state now
 // Frames each side runs before the connect-time state sync (mupen64plus-next refuses a state until it ran)
 void Netplay_setPresyncFrames(int frames);
 void Netplay_completeStateSync(void);
@@ -119,6 +128,10 @@ void Netplay_pause(void);			// Called when entering menu
 void Netplay_resume(void);			// Called when exiting menu
 void Netplay_pollWhilePaused(void); // Call periodically during menu to maintain connection
 bool Netplay_isPaused(void);		// Check if paused
+
+NetplayEnd Netplay_takeEnd(void);	 // the reason of a session that just ended, once
+void Netplay_endForSleep(void);		 // leave: a sleeping device cannot keep the link up
+bool Netplay_isWaitingForPeer(void); // host: nobody is connected
 
 // Main loop update - handles state sync and frame synchronization
 // Returns: 1 = run frame, 0 = skip frame (stalled/syncing)

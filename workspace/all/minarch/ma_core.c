@@ -1,6 +1,7 @@
 #include "ma_internal.h"
 #include "utils.h"
 #include "ma_core.h"
+#include "ma_netplay.h"
 #include "ma_cheats.h"
 #include "ma_cheat_match.h"
 #include "ra_integration.h"
@@ -40,6 +41,7 @@ static void (*core_run_real)(void);
 static bool in_run = false;
 static void core_run_wrapped(void) {
 	HWR_beforeRun();
+	Environment_beginRun();
 	Input_beginFrame();
 	in_run = true;
 	core_run_real();
@@ -194,7 +196,7 @@ void Core_init(void) {
 }
 
 void Core_applyCheats(struct Cheats* cheats) {
-	if (!cheats)
+	if (!cheats || Lockstep_isLaunch()) // the other player would not have them
 		return;
 
 	if (!core.cheat_reset || !core.cheat_set)
@@ -333,6 +335,7 @@ void Core_reset(void) {
 	EmuTime_reset();
 	// the undo snapshot belongs to the abandoned pre-reset session
 	State_invalidateUndo();
+	State_cancelPendingResume(); // it would land on top of the restarted game
 	Rewind_on_state_change();
 }
 void Core_quit(void) {

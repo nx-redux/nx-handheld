@@ -21,4 +21,8 @@ int64_t SaveWrite_load(const char* path, void* data, size_t size, bool* damaged)
 
 // Copies the file at path to <root>/<tag>/<file name>, over an older copy.
 bool SaveWrite_keepCopy(const char* path, const char* root, const char* tag);
+
+// Moves the file at path there instead (the same card), over an older one. moved, of
+// size bytes, gets its new path, for moving it back.
+bool SaveWrite_moveAside(const char* path, const char* root, const char* tag, char* moved, size_t size);
 #endif

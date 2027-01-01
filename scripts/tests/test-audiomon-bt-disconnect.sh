@@ -28,7 +28,7 @@ for name, gone in (("handle_bt_disconnected", "ROUTED_BLUETOOTH"),
                    ("handle_usb_audio_disconnected", "ROUTED_USB")):
     b = body(name)
     assert f"reroute_after_disconnect({gone});" in b, name
-    assert "current_route =" not in b, name
+    assert "current_route = " not in b, name
 # Only the stored card's remove event may drop the USB sink
 udev = body("process_udev_events")
 assert "strcmp(card, current_usb_card) == 0" in udev, "process_udev_events"

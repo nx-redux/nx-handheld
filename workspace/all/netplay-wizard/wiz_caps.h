@@ -44,6 +44,15 @@ bool WizCaps_linkMismatch(const char* ours, const char* theirs, bool usb);
 // True off USB when one side runs mGBA and the other sent no "wl=": mGBA links
 // there only in a Wi-Fi mode, and that side would fall back to the real cable.
 bool WizCaps_mgbaNeedsWl(const char* ours, const char* theirs, bool usb);
+// "rc=<4 hex>" and "bc=<3 pairs>" (wiz_game_check.h) say which game file and
+// BIOS a same-screen session runs. A side without one is never warned about.
+// True when both sent an rc= and the two differ.
+bool WizCaps_gameDiffers(const char* ours, const char* theirs);
+// True when both sent a bc= and a pair both have differs ("--" = no such file).
+bool WizCaps_biosDiffers(const char* ours, const char* theirs);
+// False for a core that only the phone app plays over the network, so "pick
+// the same folder" would be no help here.
+bool WizCaps_hasNetplay(const char* core);
 // The name a player knows a core by ("Genesis Plus GX"); unknown = as-is.
 const char* WizCaps_coreName(const char* core);
 // "<name> (<tag> folder)", or just the name when there is no tag.
@@ -54,6 +63,8 @@ void WizCaps_coreLabel(const char* core, const char* tag, char* out, size_t out_
 void WizCaps_coreReason(const char* caps, char* out, size_t out_size);
 // The label a "core-..." REJECT reason names, or "" when it names none.
 void WizCaps_reasonLabel(const char* reason, char* out, size_t out_size);
+// WizCaps_hasNetplay() for the core a "core-..." reason names.
+bool WizCaps_reasonHasNetplay(const char* reason);
 
 // Two different cores that both sent a Wi-Fi mode ("wl=") yet can't link: the
 // modes differ, or the transport turns theirs into the real cable (the

@@ -326,6 +326,8 @@ int GBALink_connectToHost(const char* ip, uint16_t port) {
 	gl.state = GBALINK_STATE_CONNECTED;
 	gl.local_client_id = 1; // Client is always client 1
 
+	// A host that closed an earlier attempt left this set: it would end the new session at its first update
+	gl.pending_disconnect_notify = false;
 	gl.pending_count = 0;
 	reset_ls_queue();
 	gl.pending_read_idx = 0;

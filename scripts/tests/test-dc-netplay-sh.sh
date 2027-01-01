@@ -20,7 +20,8 @@ mkdir -p "$TMP/bin"
 # the host's files ($NPELF_FETCH, "name=content ...") into --fetch-to.
 cat > "$TMP/bin/netplay.elf" <<'EOF'
 #!/bin/sh
-if [ "$1" = "--cleanup" ]; then echo cleanup >> "$T/cleanup"; exit 0; fi
+if [ "$1" = "--game-checks" ]; then echo "${NPELF_CHECKS:-}"; exit 0; fi
+if [ "$1" = "--cleanup" ]; then echo "$*" >> "$T/cleanup_args"; echo cleanup >> "$T/cleanup"; exit 0; fi
 printf '%s\n' "$@" > "$T/wizard_args"
 serve=""; fetch=""; session=""; prev=""
 for a in "$@"; do
@@ -77,14 +78,14 @@ fp() { md5sum "$TMP/sd/Bios/DC/dc_boot.bin" 2>/dev/null | cut -c1-12 || md5 -q "
 
 T="$TMP/t"; mkdir -p "$T"; export T
 launch() { # $1 = platform, $2 = ROM file name; env NETPLAY / NPELF_*
-	rm -f "$T/wizard_args" "$T/minarch_env" "$T/served"
+	rm -f "$T/wizard_args" "$T/minarch_env" "$T/served" "$T/cleanup_args"
 	[ -n "${NETPLAY:-}" ] && touch "$TMP/tmp/netplay_launch"
 	PATH="$TMP/bin:$PATH" SDCARD_PATH="$TMP/sd" SAVES_PATH="$TMP/sd/Saves" \
 	USERDATA_PATH="$TMP/sd/.userdata/tg5040" SHARED_USERDATA_PATH="$TMP/sd/.userdata/shared" \
 	LOGS_PATH="$TMP/logs" NETPLAY_LAUNCH_FLAG="$TMP/tmp/netplay_launch" \
 	NETPLAY_SESSION_FILE="$TMP/tmp/netplay_session" NX_DC_NETPLAY_TMP="$TMP/tmp" \
 	NPELF_ROLE="${NPELF_ROLE:-host}" NPELF_PEER_CAPS="${NPELF_PEER_CAPS:-}" \
-	NPELF_FETCH="${NPELF_FETCH:-}" NPELF_RC="${NPELF_RC:-0}" \
+	NPELF_CHECKS="${NPELF_CHECKS:-}" NPELF_FETCH="${NPELF_FETCH:-}" NPELF_RC="${NPELF_RC:-0}" \
 	$DEVSH "$ROOT/skeleton/SYSTEM/$1/paks/Emus/DC.pak/launch.sh" "/mnt/SDCARD/Roms/Dreamcast (DC)/$2" || true
 }
 env_is() { grep -qx "$1" "$T/minarch_env" 2>/dev/null; }
@@ -102,10 +103,18 @@ for PLAT in tg5040 tg5050; do
 	[ ! -f "$T/minarch_env" ] || fail "$PLAT cancel: minarch started"
 	[ ! -f "$TMP/tmp/netplay_launch" ] || fail "$PLAT cancel: launch flag left behind"
 
+	[ ! -f "$T/cleanup_args" ] || fail "$PLAT cancel: cleaned up twice"
+
+	# 2b. a wizard ended by a signal: its hotspot or cable link is taken down
+	card; bios A
+	NETPLAY=1 NPELF_RC=139 launch $PLAT "Soulcalibur (USA).chd"
+	[ ! -f "$T/minarch_env" ] || fail "$PLAT crash: minarch started"
+	grep -q -- "^--cleanup --crashed " "$T/cleanup_args" 2>/dev/null || fail "$PLAT crash: not cleaned up"
+
 	# 3. host, same BIOS on both sides: real BIOS, serves its own files, plays on them
 	card; bios A
 	NETPLAY=1 NPELF_ROLE=host NPELF_PEER_CAPS="dcbios=$(fp)" launch $PLAT "Soulcalibur (USA).chd"
-	grep -qx -- "--caps" "$T/wizard_args" && grep -qx "dcbios=$(fp)" "$T/wizard_args" || fail "$PLAT host: caps not passed"
+	grep -qx -- "--caps" "$T/wizard_args" && grep -qx "core=flycast,tag=DC,dcbios=$(fp)" "$T/wizard_args" || fail "$PLAT host: caps not passed"
 	grep -qx "Soulcalibur (USA)" "$T/wizard_args" || fail "$PLAT host: --game not the ROM stem"
 	grep -qx "nxcard.bin=MYCARD" "$T/served" && grep -qx "nxnvmem.bin=MYNV" "$T/served" && grep -qx "nxa2.bin=MYA2" "$T/served" \
 		|| fail "$PLAT host: served files wrong: $(cat "$T/served" 2>/dev/null)"
@@ -117,6 +126,12 @@ for PLAT in tg5040 tg5050; do
 	[ "$(cat "$TMP/sd/.userdata/shared/DC-flycast/netplay-backup/nxcard.bin" 2>/dev/null)" = MYCARD ] || fail "$PLAT host: no backup"
 	[ -f "$T/cleanup" ] || fail "$PLAT host: wizard cleanup not run"
 	[ ! -e "$TMP/tmp/netplay-serve" ] || fail "$PLAT host: staged copies left after the session"
+
+	# 3a. the disc's check value goes along; the peer's does not disturb its BIOS
+	card; bios A
+	NETPLAY=1 NPELF_CHECKS="rc=1a2b" NPELF_PEER_CAPS="core=flycast,tag=DC,dcbios=$(fp),rc=1a2c" launch $PLAT "Soulcalibur (USA).chd"
+	grep -qx "core=flycast,tag=DC,dcbios=$(fp),rc=1a2b" "$T/wizard_args" || fail "$PLAT host: check value not passed"
+	env_is "NX_GGPO_HLE=0" || fail "$PLAT host: BIOS lost beside a check value"
 
 	# 3b. host whose second card already moved to Saves/DC serves that one,
 	# not a stale copy left in the BIOS folder (card() leaves MYA2 there)
@@ -137,7 +152,7 @@ for PLAT in tg5040 tg5050; do
 	env_is "NX_GGPO_HLE=1" || fail "$PLAT: peer without caps (old wizard) should force HLE"
 	card
 	NETPLAY=1 NPELF_PEER_CAPS="dcbios=none" launch $PLAT "Soulcalibur (USA).chd"
-	grep -qx "dcbios=none" "$T/wizard_args" || fail "$PLAT: no BIOS should send dcbios=none"
+	grep -qx "core=flycast,tag=DC,dcbios=none" "$T/wizard_args" || fail "$PLAT: no BIOS should send dcbios=none"
 	env_is "NX_GGPO_HLE=1" || fail "$PLAT: both without BIOS should be HLE"
 
 	# 5. client: plays on the host's files in isolated copies; its own untouched

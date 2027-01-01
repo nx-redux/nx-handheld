@@ -25,20 +25,20 @@ int p8state_check(const void* buf, size_t size, size_t max_len, const uint8_t sh
 				  struct p8state_hdr* out, const char** why) {
 	struct p8state_hdr h;
 	if (!buf || size < sizeof(h)) {
-		*why = "cut short";
+		*why = "the state is cut short";
 		return -1;
 	}
 	memcpy(&h, buf, sizeof(h));
 	if (memcmp(h.magic, P8STATE_MAGIC, sizeof(h.magic)) != 0 || !memchr(h.cart, '\0', sizeof(h.cart))) {
-		*why = "not a native PICO-8 state";
+		*why = "not a state of this PICO-8";
 		return -1;
 	}
 	if (h.len > max_len || h.len > size - sizeof(h)) {
-		*why = "cut short";
+		*why = "the state is cut short";
 		return -1;
 	}
 	if (memcmp(h.bin_sha256, sha, sizeof(h.bin_sha256)) != 0) {
-		*why = "saved by another build of pico8_64";
+		*why = "saved by another PICO-8 version";
 		return -1;
 	}
 	if (strcmp(h.cart, p8state_cart_name(cart)) != 0) {

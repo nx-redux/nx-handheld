@@ -31,13 +31,14 @@
 #include "ma_audio.h"
 #include "ma_core.h"
 #include "ma_menu.h"
+#include "ma_netplay.h"
+#include "ma_environment.h"
 #include "ma_frontend_opts.h"
 #include "ma_runframe.h"
 #include "ma_bench.h"
 #include "minarch.h"
 #include "netplay.h"
 #include "gbalink.h"
-#include "gblink.h"
 #include "netplay_helper.h"
 #include "netplay_boot.h"
 #include "core_netplay.h"
@@ -158,8 +159,16 @@ static void updateLinkCpuBoost(void) {
 
 #define RESUME_PREVIEW_FRAMES 30 // frames the resume screenshot stays the clear image
 
+static void dropResumePreview(SDL_Surface** preview) {
+	PLAT_holdFrames(false);
+	PLAT_setClearImage(NULL);
+	SDL_FreeSurface(*preview);
+	*preview = NULL;
+}
+
 // Returns whether a core option changed in the menu.
 static int runMenu(void) {
+	Lockstep_beforeMenu();
 	if (Netplay_isConnected()) {
 		Netplay_pause();
 	}
@@ -182,15 +191,8 @@ static int runMenu(void) {
 	chooseSyncRef();
 
 	// Clear FF/rewind state if multiplayer is now active
-	if (Multiplayer_isActive()) {
-		State_invalidateUndo();
-		setFastForward(0);
-		ff_toggled = 0;
-		ff_hold_active = 0;
-		rewind_toggle = 0;
-		rewind_pressed = 0;
-		rewinding = 0;
-	}
+	if (Multiplayer_isActive())
+		Session_dropSoloState();
 	return changed;
 }
 
@@ -313,10 +315,7 @@ int main(int argc, char* argv[]) {
 		LOG_info("Resume state holds another save than the card: %s\n", resume ? "resumed" : "started from the card's save");
 		if (!resume) {
 			State_startFromSave();
-			// not the picture of the state just dropped
-			PLAT_setClearImage(NULL);
-			SDL_FreeSurface(resume_preview);
-			resume_preview = NULL;
+			dropResumePreview(&resume_preview);
 		}
 	}
 	Menu_initState(); // make ready for state shortcuts
@@ -409,7 +408,7 @@ int main(int argc, char* argv[]) {
 		int16_t sticks[4];
 		Input_getLocalSticks(sticks);
 		Netplay_setLocalAnalog(sticks);
-		if (!Netplay_update((uint16_t)Input_getButtons(), core.serialize_size, core.serialize, core.unserialize)) {
+		if (!Lockstep_update()) {
 			input_poll_callback();
 			Input_runDeferred();
 			if (show_menu)
@@ -426,7 +425,7 @@ int main(int argc, char* argv[]) {
 			SDL_Delay(10);
 			continue;
 		}
-		GBLink_pollConnectionState(); // GB Link: detect connect/disconnect from the socket table
+		Link_update();
 
 		// the other player left on purpose: end now, not at the core's timeout
 		if (CoreNetplay_isActive() && CoreNetplay_byePoll()) {
@@ -451,7 +450,16 @@ int main(int argc, char* argv[]) {
 			quit = 1;
 			break;
 		}
-		if (!quit && !Multiplayer_isActive())
+		if (!quit && State_isOlderSaveFound()) {
+			bool resume = Menu_askOlderSaveInGame();
+			LOG_info("The card holds newer game data than the resume state: %s\n", resume ? "resumed" : "started from the card's");
+			State_answerOlderSave(resume);
+			if (!resume) {
+				dropResumePreview(&resume_preview);
+			}
+		}
+		// a link game too: a trade must be on both cards. Not in a lockstep session, where a stall holds both players
+		if (!quit && !Netplay_isConnected() && !CoreNetplay_isActive())
 			SRAM_flushTick();
 		if (resume_preview) {
 			// a state the core takes late (mupen64plus-next): its boot frames stay
@@ -461,9 +469,7 @@ int main(int argc, char* argv[]) {
 			int pending = State_isResumePending();
 			PLAT_holdFrames(pending);
 			if (!pending && ++preview_frames >= RESUME_PREVIEW_FRAMES) {
-				PLAT_setClearImage(NULL);
-				SDL_FreeSurface(resume_preview);
-				resume_preview = NULL;
+				dropResumePreview(&resume_preview);
 			}
 		}
 		Core_applyPendingAV();
@@ -539,6 +545,8 @@ int main(int argc, char* argv[]) {
 		CoreNetplay_byeSend(CORE_NETPLAY_BYE_PORT);
 	if (CoreNetplay_hasEnded())
 		Menu_notice("Netplay ended", "The other player left or the connection was lost.", 3000);
+	else if (Environment_stopReason())
+		Menu_notice("The game had to close", Environment_stopReason(), 5000);
 	if (vulkan_stalled)
 		Menu_noticeVulkanFailed();
 	// a held frame (MENU+SELECT, Quit from the menu): no fade, the frame stays up

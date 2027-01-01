@@ -49,6 +49,7 @@ cc -std=gnu99 -shared -fPIC -fvisibility=hidden -Wall -Wextra -Werror -U_FORTIFY
 	-ldl -lpthread
 cc -std=gnu99 -shared -fPIC -Wall -Wextra -Werror -g -Wl,-soname,libSDL2-2.0.so.0 -o $T/libSDL2-2.0.so.0 fake_sdl.c
 cc -std=gnu99 -Wall -Wextra -Werror -g -no-pie -o $T/fake_pico8 fake_pico8.c $T/libSDL2-2.0.so.0 -Wl,-rpath,$T -lpthread
+cc -std=gnu99 -Wall -Wextra -Werror -g -no-pie -DL0_cart=no_cart_symbol -o $T/fake_pico8_nocart fake_pico8.c $T/libSDL2-2.0.so.0 -Wl,-rpath,$T -lpthread
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address,undefined -g -o $T/test_shim ../p8ipc.c test_shim.c -pthread
 $T/test_shim $T/pico8shim.so $T/fake_pico8 60
 $T/test_shim $T/pico8shim.so $T/fake_pico8 30
@@ -60,7 +61,7 @@ cc -std=gnu99 -Wall -Wextra -Werror -g -o $S/fake_splore fake_splore.c $S/libSDL
 sh test_standalone.sh $T/pico8shim.so $S/fake_splore
 # Save states end to end: save, load, damaged states, and a load into a fresh run
 cc -std=gnu99 -Wall -Wextra -Werror -fsanitize=address,undefined -g -o $T/test_state ../p8ipc.c ../p8state.c test_state.c -pthread
-$T/test_state $T/pico8shim.so $T/fake_pico8
+$T/test_state $T/pico8shim.so $T/fake_pico8 $T/fake_pico8_nocart
 # The core as minarch drives it, starting fake_pico8 as pico8_64: slow frames, PICO-8's own
 # quit, states going off in the shim. Built as the .so minarch loads, next to the shim.
 cc -std=gnu99 -shared -fPIC -fvisibility=hidden -Wall -Wextra -Werror -g -I.. -I../../minarch/libretro-common/include \

@@ -413,6 +413,8 @@ static void Config_readOptionListTier(OptionList* list, const char* base_cfg, co
 	char value[256];
 	for (int i = 0; list->options[i].key; i++) {
 		Option* option = &list->options[i];
+		if (Config_isLinkOption(option->key))
+			continue;
 		bool tier_lock = false;
 		if (MinarchCfg_getTierValue(&tier, option->key, value, sizeof(value), &tier_lock)) {
 			// The base value first, then the tier's (the device's when it has one): a device value this core
@@ -467,6 +469,7 @@ void Config_readOptionsString(char* cfg) {
 	Config_readTierOptions(cfg, NULL);
 }
 void Config_readOptions(void) {
+	Config_releaseNetplayOptions();
 	Config_readTierOptions(config.system_cfg, config.device_system_cfg);
 	Config_readTierOptions(config.default_cfg, config.device_default_cfg);
 	if (config.loaded == CONFIG_CONSOLE)

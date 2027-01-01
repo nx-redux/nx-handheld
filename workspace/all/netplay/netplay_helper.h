@@ -47,6 +47,13 @@ int Multiplayer_isActive(void);
 CoreLinkSupport checkCoreLinkSupport(const char* core_name);
 
 /**
+ * End a link cable session (GBA, Game Boy) and tell the other player; the game goes on alone.
+ * Lockstep and core-run sessions are left alone.
+ * @return true if there was one
+ */
+bool Netplay_closeLink(void);
+
+/**
  * Clean up all link sessions (GBLink, GBALink, Netplay)
  * Call before quit to ensure clean shutdown
  */

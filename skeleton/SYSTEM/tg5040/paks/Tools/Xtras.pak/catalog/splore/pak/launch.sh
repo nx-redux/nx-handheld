@@ -69,13 +69,22 @@ SLEEPMON_PID=$!
 trap 'kill "$SLEEPMON_PID" 2>/dev/null' EXIT
 trap 'exit 143' INT TERM HUP QUIT
 
+read -r STARTED _ </proc/uptime
 P8SHIM_STANDALONE=1 P8SHIM_CAP_LABELS=$CAPS P8NATIVE_HOME="$P8_HOME" P8NATIVE_CDATA="$SAVES_PATH/P8/cdata" LD_PRELOAD="$P8_PAK/pico8shim.so" \
     "$RUNTIME/pico8_64" -home "$P8_HOME" -joystick 0 -desktop "$SDCARD_PATH/Screenshots" -root_path "$ROMS" -splore \
     >>"$LOG" 2>&1
-echo "splore: pico8_64 exited with status $?" >>"$LOG"
+STATUS=$?
+echo "splore: pico8_64 exited with status $STATUS" >>"$LOG"
+read -r ENDED _ </proc/uptime
 
 # sleepmon is powering off: no card writes from here on
 [ -f /tmp/poweroff ] && exit 0
+
+# Failed as it started: a pico8_64 for another machine, or damaged files
+if [ "$STATUS" -ne 0 ] && [ $((${ENDED%%.*} - ${STARTED%%.*})) -lt 5 ]; then
+    show2.elf --mode=progress --image=/dev/null --progress=-1 --texty=45 --progressy=55 --fontsize=28 \
+        --text="PICO-8 could not start. Check pico8_64 and pico8.dat." --timeout=4
+fi
 
 # The script prints how many carts it copied or updated
 COPIED=$(sh "$SHARED_SYSTEM_PATH/bin/pico8_copy_favourites.sh" "$P8_HOME" "$ROMS")

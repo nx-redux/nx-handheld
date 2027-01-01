@@ -2,6 +2,7 @@
 #define UI_MODAL_H
 
 #include "sdl.h"
+#include "api.h" // PWR_callback_t
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -21,6 +22,8 @@ typedef struct {
 	uint32_t timeout_ms;			// 0 = none; expiry returns -1
 	bool clear_layers;				// GFX_clearLayers(LAYER_ALL) on entry + exit (GPU sprites are dropped either way)
 	bool reset_pad;					// trailing PAD_poll(); PAD_reset();
+	PWR_callback_t before_sleep;	// as PWR_update's; NULL = none
+	PWR_callback_t after_sleep;
 } UI_ModalOpts;
 int UI_modalLoop(const UI_ModalOpts* o);
 

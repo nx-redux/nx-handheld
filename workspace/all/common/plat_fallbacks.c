@@ -280,6 +280,7 @@ FALLBACK_IMPLEMENTATION int PLAT_wifiForgetPrefix(const char* prefix) {
 	return 0;
 }
 FALLBACK_IMPLEMENTATION void PLAT_wifiEnableAll(void) {}
+FALLBACK_IMPLEMENTATION void PLAT_wifiReconnect(void) {}
 FALLBACK_IMPLEMENTATION void PLAT_wifiSelectOnly(const char* ssid) {
 	(void)ssid;
 }

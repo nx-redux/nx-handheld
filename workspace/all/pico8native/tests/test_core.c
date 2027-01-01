@@ -9,6 +9,9 @@
 // - the ipc file is gone from /tmp once the first frame is done
 // - PICO-8 exiting with 0 (its own shutdown) ends the game without an error; exiting
 //   with 3 ends it with one
+// - a pico8_64 that ends before its first frame, whatever its status, tells the player so
+// - a state that will never load is refused with a reason, before the first frame too
+// - a state older than the cart's data file: the frontend may ask first
 // - a shim that turns states off (its arena full) makes serialize_size 0
 #include <dlfcn.h>
 #include <stdarg.h>
@@ -19,7 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "libretro.h"
+#include "../../common/nx_libretro.h"
 
 #define CHECK(x)                                                                  \
 	do {                                                                          \
@@ -31,6 +34,10 @@
 
 static char root[64], system_dir[128], save_dir[128], cart[160];
 static int shutdown_asked, errors, quit_logged, states_off_logged;
+static char told[128];						  // the last error for the player
+static char refused[NX_STATE_REASON_MAX * 2]; // why a state will never load
+static char older_save[256];
+static int asks_first; // the frontend's answer to an older state
 static unsigned video_calls, video_null;
 static uint32_t last_pixel0;
 static size_t audio_this_run;
@@ -66,6 +73,24 @@ static bool env_cb(unsigned cmd, void* data) {
 		return *(enum retro_pixel_format*)data == RETRO_PIXEL_FORMAT_XRGB8888;
 	case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
 		return true;
+	case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
+		return *(uint64_t*)data == RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE;
+	case RETRO_ENVIRONMENT_SET_MESSAGE_EXT: {
+		const struct retro_message_ext* m = data;
+		CHECK(m->level == RETRO_LOG_ERROR && !shutdown_asked);
+		snprintf(told, sizeof(told), "%s", m->msg);
+		return true;
+	}
+	case NX_ENVIRONMENT_STATE_REFUSED: {
+		const struct nx_state_refused* r = data;
+		if (r->why == NX_STATE_OLDER_SAVE) {
+			snprintf(older_save, sizeof(older_save), "%s", r->save_path);
+			return asks_first;
+		}
+		CHECK(r->why == NX_STATE_NEVER && strlen(r->reason) < NX_STATE_REASON_MAX);
+		snprintf(refused, sizeof(refused), "%s", r->reason);
+		return true;
+	}
 	case RETRO_ENVIRONMENT_SHUTDOWN:
 		shutdown_asked = 1;
 		return true;
@@ -131,6 +156,7 @@ static long run(int* shown) {
 
 static void load(void) {
 	shutdown_asked = errors = quit_logged = states_off_logged = 0;
+	told[0] = refused[0] = older_save[0] = '\0';
 	video_calls = video_null = 0;
 	longest_run = 0;
 	struct retro_game_info game = {.path = cart};
@@ -180,11 +206,16 @@ static void stall(void) {
 		run(&shown);
 	CHECK(!shown);
 	size_t size = SYM(retro_serialize_size)(); // the menu's question: answered at once
-	CHECK(size > 0);
+	CHECK(size == 256 << 10);				   // no size known yet: small, not the 24 MB a state may take
 	void* buf = malloc(size);
 	CHECK(buf);
 	long s0 = now_ms();
-	CHECK(SYM(retro_serialize)(buf, size));
+	if (!SYM(retro_serialize)(buf, size)) { // as minarch: the size asked for again
+		size_t grown = SYM(retro_serialize_size)();
+		CHECK(grown > size && grown < (24 << 20));
+		buf = realloc(buf, grown);
+		CHECK(buf && SYM(retro_serialize)(buf, grown));
+	}
 	long save_ms = now_ms() - s0;
 	free(buf);
 	CHECK(!shutdown_asked);
@@ -205,7 +236,7 @@ static void own_quit(void) {
 	setenv("FAKE_EXIT_AT", "20", 1);
 	load();
 	run_until_shown(100);
-	CHECK(shutdown_asked && quit_logged == 1 && errors == 0);
+	CHECK(shutdown_asked && quit_logged == 1 && errors == 0 && !told[0]);
 	int shown;
 	run(&shown); // the frontend runs on until it stops: dupes
 	CHECK(!shown);
@@ -217,9 +248,72 @@ static void dies(void) {
 	setenv("FAKE_DIE_AT", "20", 1);
 	load();
 	run_until_shown(100);
-	CHECK(shutdown_asked && quit_logged == 0 && errors > 0);
+	CHECK(shutdown_asked && quit_logged == 0 && errors > 0 && strstr(told, "stopped"));
 	unload();
 	printf("test_core: PICO-8 exiting with 3 ends the game with an error\n");
+}
+
+// A pico8_64 for the wrong machine, a damaged pico8.dat: no frame ever comes
+static void cannot_start(void) {
+	char cmd[512];
+	for (int status = 0; status < 2; status++) {
+		snprintf(cmd, sizeof(cmd), "cd %s && mv pico8_64 real && printf '#!/bin/sh\\nexit %d\\n' >pico8_64 && chmod +x pico8_64",
+				 system_dir, status);
+		CHECK(system(cmd) == 0);
+		load();
+		run_until_shown(1);
+		CHECK(shutdown_asked && strstr(told, "could not start"));
+		unload();
+		snprintf(cmd, sizeof(cmd), "cd %s && mv real pico8_64", system_dir);
+		CHECK(system(cmd) == 0);
+	}
+	printf("test_core: a pico8_64 that cannot start says so\n");
+}
+
+static void refused_states(void) {
+	char path[256];
+	snprintf(path, sizeof(path), "%s/cdata/fake.p8d.txt", save_dir);
+	setenv("FAKE_CART_DATA", "1", 1);
+	unlink(path);
+	load();
+	run_until_shown(20);
+	size_t size = SYM(retro_serialize_size)();
+	uint8_t* state = malloc(size);
+	CHECK(state && SYM(retro_serialize)(state, size));
+	unload();
+
+	load(); // before any frame: loadable later, so nothing is said
+	CHECK(!SYM(retro_unserialize)(state, size) && !refused[0]);
+	state[8] ^= 1; // the hash of the pico8_64 that saved it
+	CHECK(!SYM(retro_unserialize)(state, size) && strcmp(refused, "saved by another PICO-8 version") == 0);
+	state[8] ^= 1;
+	refused[0] = '\0';
+	run_until_shown(20);
+	state[400] ^= 1; // past the core's header: the shim's own refusal
+	CHECK(!SYM(retro_unserialize)(state, size) && refused[0]);
+	printf("test_core: a damaged state: %s\n", refused);
+	state[400] ^= 1;
+
+	FILE* f = fopen(path, "w"); // another device's newer data
+	CHECK(f);
+	for (int i = 0; i < 64; i++)
+		fprintf(f, "%08x%s", 0x4000 + i, i % 8 == 7 ? "\n" : "");
+	fclose(f);
+	unload();
+	load();
+	run_until_shown(20);
+	asks_first = 1;
+	uint32_t before = last_pixel0;
+	CHECK(!SYM(retro_unserialize)(state, size) && strcmp(older_save, path) == 0 && !refused[0]);
+	run_until_shown(1);
+	CHECK(last_pixel0 == before + 1);
+	asks_first = 0;
+	CHECK(SYM(retro_unserialize)(state, size));
+	unload();
+	free(state);
+	unlink(path);
+	unsetenv("FAKE_CART_DATA");
+	printf("test_core: an older state is asked about, then loads\n");
 }
 
 static void states_off(void) {
@@ -278,6 +372,8 @@ int main(int argc, char** argv) {
 	stall();
 	own_quit();
 	dies();
+	cannot_start();
+	refused_states();
 	states_off();
 
 	SYM(retro_deinit)();

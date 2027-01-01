@@ -1,6 +1,7 @@
 #include "ma_internal.h"
 #include "utils.h"
 #include "ma_frontend_opts.h"
+#include "ma_netplay.h"
 #include "notification.h"
 #include "ui_buttonhintbar.h"
 #include "ui_draw.h"
@@ -12,6 +13,7 @@
 #include <libgen.h>
 #include "ma_menu.h"
 #include "ma_config.h"
+#include "ma_config_netplay.h"
 #include "ma_options.h"
 #include "ma_cheats.h"
 #include "ma_shaders.h"
@@ -172,7 +174,7 @@ static int OptionEmulator_optionDetail(MenuList* list, int i) {
 }
 
 static int OptionEmulator_visible(Option* option) {
-	return !option->lock && !option->hidden && !Option_requiresRestart(option);
+	return !option->lock && !option->hidden && !Option_requiresRestart(option) && !Config_isLinkOption(option->key);
 }
 
 int OptionEmulator_openMenu(MenuList* list, int index) {
@@ -544,6 +546,12 @@ int OptionCheats_optionChanged(MenuList* list, int i) {
 	if (RA_isHardcoreModeActive() && item->value) {
 		Notification_push(NOTIFICATION_ACHIEVEMENT, "Cheats disabled in Hardcore mode", NULL);
 		item->value = 0; // Revert the toggle
+		return MENU_CALLBACK_NOP;
+	}
+
+	if (Lockstep_isLaunch() && item->value) {
+		Notification_push(NOTIFICATION_SETTING, "Cheats are off in a netplay game", NULL);
+		item->value = 0;
 		return MENU_CALLBACK_NOP;
 	}
 

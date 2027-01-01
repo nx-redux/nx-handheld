@@ -24,6 +24,37 @@ static void make_dirs(const char* dir) {
 		fprintf(stderr, "pico8shim: could not create %s\n", tmp);
 }
 
+static char cart_data[CART_DATA_NAME_MAX];
+
+const char* paths_cart_data(void) {
+	return cart_data;
+}
+
+void paths_set_cart_data(const char* name) {
+	const char* end = strstr(name, ".p8d.txt");
+	if (end && end[8] == '\0' && !strchr(name, '/') && strlen(name) < sizeof(cart_data))
+		strcpy(cart_data, name);
+}
+
+int paths_read_cart_data(const char* name, uint8_t out[CART_DATA_SIZE], char* path, size_t size) {
+	const char* cdata = getenv("P8NATIVE_CDATA");
+	if (!*name || !cdata || snprintf(path, size, "%s/%s", cdata, name) >= (int)size)
+		return 0;
+	FILE* f = fopen(path, "r");
+	if (!f)
+		return 0;
+	// 64 numbers of 8 hex digits, 8 on a line; in memory the low byte comes first
+	int got = 0;
+	unsigned value;
+	while (got < CART_DATA_SIZE / 4 && fscanf(f, "%8x", &value) == 1) {
+		for (int b = 0; b < 4; b++)
+			out[got * 4 + b] = (uint8_t)(value >> (b * 8));
+		got++;
+	}
+	fclose(f);
+	return got == CART_DATA_SIZE / 4;
+}
+
 const char* paths_redirect(const char* path, char* buf, size_t size) {
 	static int made;
 	const char* home = getenv("P8NATIVE_HOME");
@@ -51,6 +82,7 @@ const char* paths_redirect(const char* path, char* buf, size_t size) {
 	int n = *p ? snprintf(buf, size, "%.*s/%s", (int)cl, cdata, p) : snprintf(buf, size, "%.*s", (int)cl, cdata);
 	if (n < 0 || (size_t)n >= size)
 		return path;
+	paths_set_cart_data(p);
 
 	if (!made) {
 		made = 1;

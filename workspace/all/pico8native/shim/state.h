@@ -25,7 +25,9 @@ void state_frame(void);
 size_t state_capture(uint8_t* out, size_t cap, const char** why);
 
 // Puts back the snapshot in buf (len bytes) taken by this build of PICO-8, in this run
-// or another one. 1 if it did; 0 with *why set and PICO-8 untouched if it could not.
-int state_load(const uint8_t* buf, size_t len, const char** why);
+// or another one. 1 if it did. Else PICO-8 is untouched: 0 (not now) or P8CMD_NEVER, both
+// with *why set; or P8CMD_OLDER_SAVE, when the cart's data file holds values the state
+// does not and older_save (size bytes, NULL: do not look) gets its path.
+int state_load(const uint8_t* buf, size_t len, char* older_save, size_t size, const char** why);
 
 #endif

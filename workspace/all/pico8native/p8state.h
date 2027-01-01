@@ -33,9 +33,9 @@ const char* p8state_cart_name(const char* path);
 int p8state_hdr_init(struct p8state_hdr* h, const uint8_t sha[32], const char* cart);
 
 // Checks the state in buf (size bytes) against this pico8_64 and cart, copying its
-// header to *out. 0 if it can load; else -1 with *why set to a short reason: not a
-// state, the header or data cut short (len past size, or past max_len), another build
-// of PICO-8, another cart.
+// header to *out. 0 if it can load; else -1 with *why set to a short reason, which the
+// player gets to see (under 48 characters): not a state, the header or data cut short
+// (len past size, or past max_len), another build of PICO-8, another cart.
 int p8state_check(const void* buf, size_t size, size_t max_len, const uint8_t sha[32], const char* cart,
 				  struct p8state_hdr* out, const char** why);
 

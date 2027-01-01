@@ -1,4 +1,5 @@
 // Host test for shim/paths.c: PICO-8's home cdata/ → $P8NATIVE_CDATA.
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -98,6 +99,28 @@ int main(void) {
 	expect("/mnt/SDCARD/cdata/foo.p8d.txt", NULL);
 	expect("cdata/foo.p8d.txt", NULL);
 	expect(NULL, NULL);
+
+	// The cart's data file is noted by name, whatever else is opened after it
+	snprintf(in, sizeof(in), "%s/cdata/foo.p8d.txt", home);
+	paths_redirect(in, want, sizeof(want));
+	snprintf(in, sizeof(in), "%s/cdata/notes.txt", home);
+	paths_redirect(in, want, sizeof(want));
+	CHECK(strcmp(paths_cart_data(), "foo.p8d.txt") == 0);
+	paths_set_cart_data("../../x.p8d.txt"); // from a state: never a way out of cdata
+	CHECK(strcmp(paths_cart_data(), "foo.p8d.txt") == 0);
+
+	// Its values as in memory: low byte first; a file that is not one is no data
+	uint8_t data[CART_DATA_SIZE];
+	CHECK(!paths_read_cart_data("foo.p8d.txt", data, want, sizeof(want)));
+	snprintf(in, sizeof(in), "%s/foo.p8d.txt", cdata);
+	FILE* f = fopen(in, "w");
+	CHECK(f);
+	for (int i = 0; i < 64; i++)
+		fprintf(f, "%08x%s", i == 1 ? 0x00015afeu : (unsigned)i, i % 8 == 7 ? "\n" : "");
+	fclose(f);
+	CHECK(paths_read_cart_data("foo.p8d.txt", data, want, sizeof(want)) && strcmp(want, in) == 0);
+	CHECK(data[4] == 0xfe && data[5] == 0x5a && data[6] == 1 && data[7] == 0 && data[252] == 63);
+	CHECK(truncate(in, 100) == 0 && !paths_read_cart_data("foo.p8d.txt", data, want, sizeof(want)));
 
 	// No room for the result: the original path, never a cut-off one
 	char tiny[8];

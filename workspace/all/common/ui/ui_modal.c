@@ -31,7 +31,7 @@ int UI_modalLoop(const UI_ModalOpts* o) {
 		if (r == UI_MODAL_DIRTY)
 			dirty = true;
 		// keep auto-sleep and the power button alive while the modal blocks
-		PWR_update(&dirty, &show_setting, NULL, NULL);
+		PWR_update(&dirty, &show_setting, o->before_sleep, o->after_sleep);
 		if (dirty) {
 			o->render(o->screen, o->ctx);
 			GFX_flip(o->screen);

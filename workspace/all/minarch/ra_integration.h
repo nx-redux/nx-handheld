@@ -65,6 +65,12 @@ void RA_unloadGame(void);
 void RA_doFrame(void);
 
 /**
+ * The running game was replaced by another player's (netplay): hit counts and
+ * running attempts start again, and what is already true there does not unlock.
+ */
+void RA_restartTracking(void);
+
+/**
  * Process the periodic queue (for async operations).
  * Should be called when emulation is paused but we still want to process
  * server responses and other async operations.

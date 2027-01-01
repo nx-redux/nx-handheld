@@ -1,0 +1,55 @@
+# license: modifies PPSSPP (https://github.com/hrydgard/ppsspp), GPL-2.0-or-later (LICENSE.TXT); this patch is distributed under the same license.
+# A state given before the game has booted (every resume) is kept and answered with "loaded"; when it was read later and
+# failed, nobody was told and a half-loaded game ran on. Tell the frontend, then start the game again.
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 4fe3a8e..d6d235c 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -119,6 +119,16 @@ static bool show_detect_frame_rate_option = true;
+ static bool frontend_cheats = false;
+ static std::string changeProAdhocServer;
+ 
++// NX Redux's own environment call, as in its workspace/all/common/nx_libretro.h:
++// tells the frontend that a state it handed over will not load after all.
++#define NX_ENVIRONMENT_STATE_REFUSED (RETRO_ENVIRONMENT_PRIVATE | 0x4e01)
++#define NX_STATE_NEVER 0
++struct nx_state_refused {
++   unsigned why;
++   const char *reason;
++   const char *save_path;
++};
++
+ void* unserialize_data = NULL;
+ size_t unserialize_size = 0;
+ 
+@@ -1849,10 +1859,18 @@ void retro_run(void) {
+       g_pendingBoot = false;
+ 
+       if (unserialize_data) {
+-         retro_unserialize(unserialize_data, unserialize_size);
++         const bool loaded = retro_unserialize(unserialize_data, unserialize_size);
+ 
+          free(unserialize_data);
+          unserialize_data = NULL;
++
++         if (!loaded) {
++            // The frontend was told that this state had loaded. The part that was read
++            // is already in the game's memory, so start the game again.
++            const nx_state_refused refused = { NX_STATE_NEVER, "started from the beginning", nullptr };
++            environ_cb(NX_ENVIRONMENT_STATE_REFUSED, (void *)&refused);
++            retro_reset();
++         }
+       }
+    }
+ 
+@@ -1973,7 +1991,9 @@ bool retro_unserialize(const void *data, size_t size) {
+    bool retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
+       == CChunkFileReader::ERROR_NONE;
+ 
+-   if (useEmuThread)
++   // Not after a failure: retro_run() starts the thread too, and may restart the
++   // game first, so a half-loaded one does not run.
++   if (useEmuThread && retVal)
+       EmuThreadStart();
+ 
+    return retVal;

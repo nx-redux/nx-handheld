@@ -5,6 +5,7 @@
 #include "arcade_names.h"
 #include "core_netplay.h"
 #include "gbalink.h"
+#include "gblink.h"
 #include "ui_confirmdialog.h"
 #include "config.h"
 #include "ui_list.h"
@@ -14,6 +15,7 @@
 #include "ma_menu_internal.h"
 #include "ma_menu_options.h"
 #include "ma_menu_states.h"
+#include "ma_netplay.h"
 #include "ma_present.h"
 #include "ma_saves.h"
 #include "ma_save_paths.h"
@@ -23,6 +25,7 @@
 #include "ma_video.h"
 #include "ra_integration.h"
 #include "netplay_helper.h"
+#include "notification.h"
 #include <SDL2/SDL_image.h>
 
 enum {
@@ -119,6 +122,8 @@ void Menu_quit(void) {
 void Menu_beforeSleep() {
 	SRAM_write();
 	RTC_write();
+	// from here on a link cable game is an ordinary game on its own save, resume state included
+	Link_beforeSleep();
 	if (Multiplayer_isActive()) {
 		// No state, no auto-resume: a netplay session can't be resumed, and
 		// serializing flycast stops its emulator, which silently ends GGPO.
@@ -128,6 +133,9 @@ void Menu_beforeSleep() {
 			CoreNetplay_byeSend(CORE_NETPLAY_BYE_PORT);
 			quit = 1;
 		}
+		// The other side drops a silent player after 3 s: tell it now. This side
+		// plays on alone when it wakes, and says so.
+		Netplay_endForSleep();
 	} else {
 		int resume = Menu_saveAutoState();
 		// a netplay client's autosave holds the host's data in /tmp: nothing
@@ -180,6 +188,7 @@ void Menu_afterSleep() {
 		unlink(AUTO_RESUME_PATH);
 	setOverclock(overclock);
 	EmuTime_reset();
+	Link_afterSleep();
 }
 
 // Arcade zips without a map.txt alias get the title the launcher shows for them
@@ -227,8 +236,9 @@ static void Menu_holdScreenForQuit(void) {
 
 // During any netplay session MENU only asks whether to leave: states, rewind
 // and fast-forward are off anyway, and a menu left open stalls the other player.
-// minarch's own engines pause both sides cleanly, so their dialog simply waits;
-// a session the core runs itself (flycast GGPO) can't pause, the other
+// Lockstep netplay and the GBA link pause both sides cleanly. The Game Boy link has
+// no such message: the other game goes on and can lose bytes, so the dialog says so.
+// A session the core runs itself (flycast GGPO) can't pause, the other
 // player's game just waits for this one, so no answer within the grace ends
 // the session (leaves), well before the core's disconnect timeout.
 typedef struct {
@@ -236,6 +246,8 @@ typedef struct {
 	uint32_t grace_ms;
 	int seconds_left; // -1: no countdown
 	bool menu_down;	  // MENU pressed while the dialog is up
+	bool lockstep;	  // the session is netplay.c's
+	bool gb_link;
 } LeaveNetplayCtx;
 
 static void leaveNetplay_render(SDL_Surface* dst, void* data) {
@@ -243,6 +255,8 @@ static void leaveNetplay_render(SDL_Surface* dst, void* data) {
 	char subtitle[128];
 	if (ctx->seconds_left >= 0)
 		snprintf(subtitle, sizeof(subtitle), "The other player is waiting: %d s left.", ctx->seconds_left);
+	else if (ctx->gb_link)
+		snprintf(subtitle, sizeof(subtitle), "The other player's game does not wait for you.");
 	else
 		snprintf(subtitle, sizeof(subtitle), "Leaving ends the netplay session.");
 	UI_renderConfirmDialogHints(dst, "Leave netplay?", subtitle, (char*[]){"B", "CONTINUE", "A", "LEAVE", NULL});
@@ -252,7 +266,11 @@ static int leaveNetplay_handle(void* data) {
 	LeaveNetplayCtx* ctx = data;
 	if (Netplay_isConnected())
 		Netplay_pollWhilePaused(); // keep the lockstep link alive, as the full menu did
-	if (CoreNetplay_byePoll()) {   // the other player left meanwhile
+	// Nothing left to ask: the session is over (the game's screen says why, or sleep
+	// ended it), sleep already quit, or the host is sending the state and waits for our answer.
+	if (quit || !Multiplayer_isActive() || (ctx->lockstep && Netplay_isStateIncoming()))
+		return 0;
+	if (CoreNetplay_byePoll()) { // the other player left meanwhile
 		CoreNetplay_markEnded();
 		return 1;
 	}
@@ -283,7 +301,9 @@ static bool Menu_leaveNetplay(void) {
 	// lasts (GBALINK_PEER_PAUSE_MAX_MS / SIOLS_HOLD_MAX_US, 10 s past its grace).
 	bool timed = CoreNetplay_isActive() || GBALink_isConnected();
 	uint32_t grace = CoreNetplay_isActive() ? CORE_NETPLAY_LEAVE_GRACE_MS : GBALINK_LEAVE_GRACE_MS;
-	LeaveNetplayCtx ctx = {SDL_GetTicks(), grace, timed ? (int)(grace / 1000) : -1};
+	LeaveNetplayCtx ctx = {SDL_GetTicks(), grace, timed ? (int)(grace / 1000) : -1, false, Netplay_isConnected(), GBLink_isConnected()};
+	if (!timed)
+		PWR_disableAutosleep(); // sleep ends the session, and this question has no time limit
 	UI_ModalOpts opts = {
 		.screen = screen,
 		.render = leaveNetplay_render,
@@ -291,8 +311,12 @@ static bool Menu_leaveNetplay(void) {
 		.ctx = &ctx,
 		.timeout_ms = timed ? grace : 0, // expiry returns -1: leave
 		.reset_pad = true,
+		.before_sleep = Menu_beforeSleep,
+		.after_sleep = Menu_afterSleep,
 	};
-	return UI_modalLoop(&opts) != 0;
+	int answer = UI_modalLoop(&opts);
+	// sleep ended the session and used up the countdown: nothing to leave any more
+	return answer > 0 || (answer < 0 && Multiplayer_isActive());
 }
 
 // The game's screen, ready for a dialog outside the menu.
@@ -314,6 +338,23 @@ bool Menu_askOlderSave(void) {
 								 (char*[]){"B", "RESUME ANYWAY", "A", "GAME'S SAVE", NULL}, NULL, true, true);
 }
 
+// After Menu_takeScreen with the game running: w, h and p are the game's screen from before.
+static void Menu_giveScreenBack(int w, int h, int p) {
+	GFX_clearAll();
+	if (screen->w != w || screen->h != h)
+		screen = GFX_resize(w, h, p);
+	GFX_clear(screen);
+	renderer.dst_p = 0; // the scaler and the shaders are set up again on the next frame
+	EmuTime_reset();	// emulated-time pacing restarts, as after the menu
+}
+
+bool Menu_askOlderSaveInGame(void) {
+	int w = screen->w, h = screen->h, p = screen->pitch;
+	bool resume = Menu_askOlderSave();
+	Menu_giveScreenBack(w, h, p);
+	return resume;
+}
+
 void Menu_notice(const char* title, const char* subtitle, int hold_ms) {
 	Menu_takeScreen();
 	// the leave dialog's look, as a notice: no button row
@@ -321,6 +362,20 @@ void Menu_notice(const char* title, const char* subtitle, int hold_ms) {
 	GFX_flip(screen);
 	if (hold_ms > 0)
 		SDL_Delay(hold_ms);
+}
+
+static struct {
+	int w, h, p;
+} notice_screen;
+
+void Menu_beginNotice(const char* title, const char* subtitle) {
+	notice_screen.w = screen->w;
+	notice_screen.h = screen->h;
+	notice_screen.p = screen->pitch;
+	Menu_notice(title, subtitle, 0);
+}
+void Menu_endNotice(void) {
+	Menu_giveScreenBack(notice_screen.w, notice_screen.h, notice_screen.p);
 }
 
 void Menu_noticeVulkanFailed(void) {
@@ -408,6 +463,10 @@ void Menu_loop(void) {
 		if (Netplay_isConnected()) {
 			Netplay_pollWhilePaused();
 		}
+		// a GBA joiner may connect now, and again after a reload for our link mode: it is
+		// told to wait for this menu (GBALink_notifyConnected)
+		GBALink_update();
+		GBALink_pollAndDeliverPackets();
 		// keep RA moving while paused (login retries, server replies). Not
 		// in the achievements page: its list points into the game data a
 		// finishing load would replace.

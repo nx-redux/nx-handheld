@@ -40,9 +40,14 @@ void Menu_notice(const char* title, const char* subtitle, int hold_ms);
 // The Vulkan bridge could not start or could not show a frame: tell the player
 // the way out (each Vulkan core also offers OpenGL), then the caller leaves.
 void Menu_noticeVulkanFailed(void);
+// Menu_notice over a running game, until Menu_endNotice puts the game's screen back.
+void Menu_beginNotice(const char* title, const char* subtitle);
+void Menu_endNotice(void);
 // Before the first frame, when the resumed state holds another cartridge save
 // than the card (State_resumeReplacesSave): true = resume anyway.
 bool Menu_askOlderSave(void);
+// The same with the game running (State_isOlderSaveFound): its picture comes back after.
+bool Menu_askOlderSaveInGame(void);
 void Options_updateVisibility(void);
 void OptionSaveChanges_updateDesc(void);
 void OptionAchievements_updateDesc(void);

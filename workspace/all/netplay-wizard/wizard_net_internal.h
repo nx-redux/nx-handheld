@@ -5,8 +5,9 @@
  * lines; the host advertises itself on WIZ_UDP_PORT so the WiFi-mode client can
  * list it. The exchange, in order:
  *
- *     client -> host:  HELLO 2 <game> client [any] [caps=<token>]
- *     host -> client:  HELLO 2 <game> host <n> [caps=<token>]  (or REJECT <reason>, then close)
+ *     client -> host:  HELLO 3 <game> client [any] [caps=<token>]
+ *     host -> client:  HELLO 3 <game> host <n> [caps=<token>]  (or REJECT <reason>, then close)
+ *     client -> host:  JOIN                     (or close, when its player goes back)
  *     host -> client:  SYNC-READY <n>           (only when the host serves saves)
  *     host -> client:  FILE <name>              (n times, bare filenames)
  *     client -> host:  SYNC-DONE | SYNC-FAIL
@@ -33,6 +34,14 @@
  * A Mega Drive / Sega CD / 32X token also carries "pad=<auto|3|6>", the side's
  * Controller Type: the host echoes its own only to a joiner that sent one, and
  * minarch then plays the host's on both ports (WizCaps_sessionPad).
+ *
+ * On a same-screen console the token also carries "rc=" and "bc=", short check
+ * values of the game file and the BIOS (wiz_game_check.h). When both sides sent
+ * one and they differ, the joiner asks its player whether to continue before it
+ * answers JOIN; the host shows that it waits.
+ *
+ * Both HELLOs must carry the same version (WIZ_PROTO_VERSION); any other is
+ * refused with REJECT version. The discovery packet's version is not compared.
  *
  * A rejected or dropped client never ends the host's wait: the host closes that
  * connection and returns to its waiting screen. The client is the side that

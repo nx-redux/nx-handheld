@@ -1,0 +1,65 @@
+# license: modifies PrBoom (https://github.com/libretro/libretro-prboom), GPL-2.0 (COPYING); this patch is distributed under the same license.
+# Doom states and saved games from before the 4849268 pin (v2.5.1 and older) have another layout under the same version
+# text. They were read at wrong offsets, with no player in the level, and the core then hung. Refuse them up front.
+diff --git a/src/g_game.c b/src/g_game.c
+index 357401f..6b8fe31 100644
+--- a/src/g_game.c
++++ b/src/g_game.c
+@@ -2133,8 +2133,6 @@ static int G_DoLoadGameFromSaveBuffer(int length)
+   int  i;
+   int savegame_compatibility = -1;
+ 
+-  gameaction = ga_nothing;
+-
+   /* Bound the read: the specials loader uses this to validate records and to
+    * tell a legacy stream from a current one (see p_saveg.c). */
+   P_SetSaveBufferEnd(savebuffer + length);
+@@ -2201,6 +2199,24 @@ static int G_DoLoadGameFromSaveBuffer(int length)
+ 
+   save_p += strlen((const char*)save_p)+1;
+ 
++  /* A save from before the map lump name below was added has the same version
++   * text, but every later field sits elsewhere, and there its player list reads
++   * as empty. Loading it would start the level without a player, which hangs the
++   * first monster that looks for one. So refuse a save that names no player,
++   * also when forced, while the running game is still untouched. */
++  {
++    /* compatibility, skill, episode, map, then the map lump name */
++    const uint8_t *players = save_p + 4 + 9;
++
++    if (players + MAXPLAYERS > savebuffer + length)
++      return -5;
++    for (i=0 ; i<MAXPLAYERS && !players[i] ; i++);
++    if (i == MAXPLAYERS)
++      return -5;
++  }
++
++  gameaction = ga_nothing;
++
+   compatibility_level = (savegame_compatibility >= prboom_4_compatibility) ? *save_p : savegame_compatibility;
+   if (raven) /* raven ignores compat gates; old saves may carry mbf21 */
+     compatibility_level = best_compatibility;
+@@ -2309,7 +2325,11 @@ void G_DoLoadGame(void)
+   if (length<=0)
+     I_Error("Couldn't read file %s: %s", name, "(Unknown Error)");
+ 
++  gameaction = ga_nothing; // a refused save must not be tried again every tic
+   err = G_DoLoadGameFromSaveBuffer(length);
++  if (err == -5)
++    M_StartMessage("This game was saved by an older\nversion and can't be loaded.\n\npress a key.", NULL, FALSE);
++
+   if (err == -2) {
+     G_LoadGameErr("Unrecognised savegame version!\nAre you sure? (y/n) ");
+   }
+diff --git a/src/m_menu.h b/src/m_menu.h
+index 0bb2699..f4bb7a1 100644
+--- a/src/m_menu.h
++++ b/src/m_menu.h
+@@ -75,6 +75,7 @@ void M_ApplySkillNames(void);
+ void M_StartControlPanel (void);
+ 
+ void M_ForcedLoadGame(const char *msg); // killough 5/15/98: forced loadgames
++void M_StartMessage(const char *string, void *routine, dbool input);
+ 
+ void M_Trans(void);          // killough 11/98: reset translucency
+ 

@@ -1,0 +1,161 @@
+# license: modifies Flycast (https://github.com/libretro/flycast), GPL-2.0 (LICENSE); this patch is distributed under the same license.
+# On Vulkan the core reported the screen size from the options, not the size of the image it handed over. The frontend
+# copies the reported size out of that image, so pictures written straight to the framebuffer, a resolution changed in
+# the game and the Widescreen Hack gave garbage or a cut picture. It now reports the size of the image, keeps the size
+# the images were created with until a restart, and computes the wide size from the option instead of widening it again
+# on every call.
+diff --git a/core/libretro/libretro.cpp b/core/libretro/libretro.cpp
+--- a/core/libretro/libretro.cpp
++++ b/core/libretro/libretro.cpp
+@@ -363,6 +363,22 @@ static bool is_dupe = false;
+ extern int GDROM_TICK;
+ static bool rotate_screen = false;
+ 
++// The Internal Resolution option, before the Widescreen Hack makes it wider
++static int option_width = 640;
++static int option_height = 480;
++static bool widescreen_cheat = false;
++// The Vulkan renderer creates its images once, with the screen size of that moment
++static bool screen_size_locked = false;
++
++static void update_screen_size()
++{
++   if (screen_size_locked)
++      return;
++   bool wide = settings.rend.WideScreen && !widescreen_cheat;
++   screen_width = wide ? (int)lround(option_width * 4.0 / 3.0) : option_width;
++   screen_height = option_height;
++}
++
+ static void set_variable_visibility(void)
+ {
+    struct retro_core_option_display option_display;
+@@ -568,13 +584,14 @@ static void update_variables(bool first_startup)
+ 
+       pch = strtok(str, "x");
+       if (pch)
+-         screen_width = strtoul(pch, NULL, 0);
++         option_width = strtoul(pch, NULL, 0);
+       pch = strtok(NULL, "x");
+       if (pch)
+-         screen_height = strtoul(pch, NULL, 0);
++         option_height = strtoul(pch, NULL, 0);
+ 
+-      DEBUG_LOG(COMMON, "Got size: %u x %u.\n", screen_width, screen_height);
++      DEBUG_LOG(COMMON, "Got size: %u x %u.\n", option_width, option_height);
+    }
++   update_screen_size();
+ 
+ 
+    var.key = CORE_OPTION_NAME "_cpu_mode";
+@@ -1236,7 +1253,19 @@ void retro_run (void)
+ 	   dc_run();
+    }
+ #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
+-   video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, screen_width, screen_height, 0);
++   int width = screen_width;
++   int height = screen_height;
++#ifdef HAVE_VULKAN
++   // The frontend may copy this size out of the image, so it must be the image's own size:
++   // a picture the game wrote straight to the framebuffer has the framebuffer's size.
++   vk::Offset2D presented = VulkanContext::Instance()->GetPresentedSize();
++   if (presented.x != 0)
++   {
++      width = presented.x;
++      height = presented.y;
++   }
++#endif
++   video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, width, height, 0);
+ #endif
+ #if !defined(TARGET_NO_THREADS)
+    if (!settings.rend.ThreadedRendering)
+@@ -1730,6 +1759,7 @@ static void retro_vk_context_reset()
+    	return;
+    }
+    theVulkanContext.SetWindowSize(screen_width, screen_height);
++   screen_size_locked = true;
+    theVulkanContext.Init((retro_hw_render_interface_vulkan *)vulkan);
+ }
+ 
+@@ -1738,6 +1768,7 @@ static void retro_vk_context_destroy()
+ 	rend_term_renderer();
+ 	renderer_changed = true;
+ 	theVulkanContext.Term();
++	screen_size_locked = false;
+ }
+ 
+ static bool set_vulkan_hw_render()
+@@ -2312,7 +2343,9 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
+    const int spg_clks[4] = { 26944080, 13458568, 13462800, 26944080 };
+    u32 pixel_clock= spg_clks[(SPG_CONTROL.full >> 6) & 3];
+ 
+-   if (cheatManager.Reset())
++   widescreen_cheat = cheatManager.Reset();
++   update_screen_size();
++   if (widescreen_cheat)
+    {
+       info->geometry.aspect_ratio = 16.0 / 9.0;
+ 		struct retro_message msg;
+@@ -2322,11 +2355,9 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
+    }
+    else
+    {
+-      if (settings.rend.WideScreen)
+-      {
+-         screen_width = (int)lround(screen_width * 4.0 / 3.0);
++      // From the size in use, which doesn't follow the option while it is locked
++      if (screen_width * 3 > screen_height * 4)
+          info->geometry.aspect_ratio = 16.0 / 9.0;
+-      }
+       else
+       	info->geometry.aspect_ratio = 4.0 / 3.0;
+    }
+diff --git a/core/rend/vulkan/vulkan_context.cpp b/core/rend/vulkan/vulkan_context.cpp
+--- a/core/rend/vulkan/vulkan_context.cpp
++++ b/core/rend/vulkan/vulkan_context.cpp
+@@ -345,6 +345,7 @@ void VulkanContext::PresentFrame(vk::Image image, vk::ImageView imageView, vk::O
+ 	retro_image.image_view = (VkImageView)imageView;
+ 	retro_image.create_info.image = (VkImage)image;
+ 	retro_render_if->set_image(retro_render_if->handle, &retro_image, 0, nullptr, VK_QUEUE_FAMILY_IGNORED);
++	presentedSize = extent;
+ }
+ 
+ void VulkanContext::Term()
+@@ -371,4 +372,5 @@ void VulkanContext::Term()
+ 	descriptorPool.reset();
+ 	allocator.Term();
+ 	pipelineCache.reset();
++	presentedSize = vk::Offset2D();
+ }
+diff --git a/core/rend/vulkan/vulkan_context.h b/core/rend/vulkan/vulkan_context.h
+--- a/core/rend/vulkan/vulkan_context.h
++++ b/core/rend/vulkan/vulkan_context.h
+@@ -45,6 +45,8 @@ public:
+ 	u32 GetGraphicsQueueFamilyIndex() const { return retro_render_if->queue_index; }
+ 	void SetWindowSize(u32 width, u32 height) { this->width = screen_width = width; this->height = screen_height = height; }
+ 	void PresentFrame(vk::Image image, vk::ImageView imageView, vk::Offset2D extent);
++	// Size of the image last given to the frontend, 0 x 0 before the first one
++	vk::Offset2D GetPresentedSize() const { return presentedSize; }
+ 
+ 	vk::PhysicalDevice GetPhysicalDevice() const { return physicalDevice; }
+ 	vk::Device GetDevice() const { return device; }
+@@ -130,6 +132,7 @@ private:
+ 	vk::Queue queue;
+ 
+ 	retro_vulkan_image retro_image;
++	vk::Offset2D presentedSize;
+ 
+ 	static VulkanContext *contextInstance;
+ };
+diff --git a/core/rend/vulkan/vulkan_renderer.h b/core/rend/vulkan/vulkan_renderer.h
+--- a/core/rend/vulkan/vulkan_renderer.h
++++ b/core/rend/vulkan/vulkan_renderer.h
+@@ -145,7 +145,7 @@ protected:
+ 		curTexture->SetCommandBuffer(nullptr);
+ 		texCommandPool.EndFrame();
+ 
+-		GetContext()->PresentFrame(curTexture->GetImage(), curTexture->GetImageView(), { 640, 480 });
++		GetContext()->PresentFrame(curTexture->GetImage(), curTexture->GetImageView(), { width, height });
+ 
+ 		return true;
+ 	}

@@ -178,7 +178,7 @@ void Menu_loadState(void) {
 				if (!changed) {
 					// wrong disc and no way to swap it - loading the state
 					// anyway would silently mix disc and save
-					Notification_push(NOTIFICATION_LOAD_STATE, "Load Failed - Wrong Disc", NULL);
+					Notification_push(NOTIFICATION_NOTICE, "Load Failed - Wrong Disc", NULL);
 					return;
 				}
 				disc_changed = 1;
@@ -196,15 +196,20 @@ void Menu_loadState(void) {
 			success = State_readWithUndo();
 		}
 		// after a failed load the game plays on from where it was, unless its disc changed
-		if (success || disc_changed)
+		if (success || disc_changed) {
 			Rewind_on_state_change();
+			State_cancelPendingResume(); // it would land on top of this state
+		}
 
 		// Show notification if enabled
 		if (CFG_getNotifyLoad()) {
 			char msg[NOTIFICATION_MAX_MESSAGE];
-			// User-facing slots are 1-8 (internal 0-7)
-			snprintf(msg, sizeof(msg), success ? "State Loaded - Slot %d" : "Load Failed - Slot %d", menu.slot + 1);
-			Notification_push(NOTIFICATION_LOAD_STATE, msg, NULL);
+			const char* reason = success ? NULL : State_refusalReason();
+			if (reason)
+				snprintf(msg, sizeof(msg), "Load Failed - %s", reason);
+			else // user-facing slots are 1-8 (internal 0-7)
+				snprintf(msg, sizeof(msg), success ? "State Loaded - Slot %d" : "Load Failed - Slot %d", menu.slot + 1);
+			Notification_push(success ? NOTIFICATION_LOAD_STATE : NOTIFICATION_NOTICE, msg, NULL);
 		}
 	}
 }

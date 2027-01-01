@@ -1,0 +1,184 @@
+# license: modifies PPSSPP (https://github.com/hrydgard/ppsspp), GPL-2.0-or-later (LICENSE.TXT); this patch is distributed under the same license.
+# Upstream commit 9a310dc527d400aab7fd736eacc4d0c381fc4dfd, unchanged: drop it once the pin contains it.
+# 2.0.1 checks a save state's values as it loads and refuses the whole state over some that real games save, such as a
+# font library the game has closed (Ace Combat X). These are now reset or clamped where the rest still reads.
+diff --git a/Core/Debugger/MemBlockInfo.cpp b/Core/Debugger/MemBlockInfo.cpp
+index 6ae4e2e6fe34..ad26af419ad0 100644
+--- a/Core/Debugger/MemBlockInfo.cpp
++++ b/Core/Debugger/MemBlockInfo.cpp
+@@ -269,11 +269,15 @@ void MemSlabMap::DoState(PointerWrap &p) {
+ 		}
+ 		delete [] oldBulk;
+ 
+-		if (!valid || p.Failed()) {
++		if (p.Failed()) {
+ 			ERROR_LOG(Log::SaveState, "Savestate loading error: invalid MemSlabMap");
+-			p.SetError(p.ERROR_FAILURE);
+ 			// heads_ may still point to the slabs deleted above.
+ 			Reset();
++		} else if (!valid) {
++			// Older versions could save inverted slabs. This is only debugger info, and the rest of the
++			// state reads fine, so start the map over instead of failing the load.
++			WARN_LOG(Log::SaveState, "Invalid MemSlabMap in savestate, resetting it");
++			Reset();
+ 		}
+ 	} else {
+ 		for (Slab *slab = first_; slab != nullptr; slab = slab->next)
+diff --git a/Core/FileSystems/VirtualDiscFileSystem.cpp b/Core/FileSystems/VirtualDiscFileSystem.cpp
+index 6d7d0d618afc..ec30e4fb5e7a 100644
+--- a/Core/FileSystems/VirtualDiscFileSystem.cpp
++++ b/Core/FileSystems/VirtualDiscFileSystem.cpp
+@@ -240,10 +240,12 @@ void VirtualDiscFileSystem::DoState(PointerWrap &p)
+ 
+ 			// open file
+ 			if (of.type != VFILETYPE_ISO) {
++				// A file opened without a file list entry is saved with index -1. The name isn't saved, so
++				// it stays closed, like a file that fails to reopen below.
+ 				if (of.fileIndex >= fileList.size()) {
+-					ERROR_LOG(Log::FileSystem, "Savestate has an invalid file index %u", of.fileIndex);
+-					p.SetError(p.ERROR_FAILURE);
+-					return;
++					ERROR_LOG(Log::FileSystem, "Savestate has an open file with no file list entry (index %d), leaving it closed", (int)of.fileIndex);
++					entries[fd] = of;
++					continue;
+ 				}
+ 				if (fileList[of.fileIndex].handler != NULL) {
+ 					of.handler = fileList[of.fileIndex].handler;
+diff --git a/Core/HLE/AtracCtx.cpp b/Core/HLE/AtracCtx.cpp
+index 92890dee198b..11c99cc639c3 100644
+--- a/Core/HLE/AtracCtx.cpp
++++ b/Core/HLE/AtracCtx.cpp
+@@ -78,11 +78,17 @@ void Atrac::DoState(PointerWrap &p) {
+ 	if (hasDataBuf) {
+ 		if (p.mode == p.MODE_READ) {
+ 			// Straight from the file, and it sizes the buffer.
+-			if (!p.CheckRead(track_.fileSize) || first_.size > track_.fileSize) {
+-				ERROR_LOG(Log::SaveState, "Atrac: bad file size %d (first buffer %d) in savestate", track_.fileSize, first_.size);
++			if (!p.CheckRead(track_.fileSize)) {
++				ERROR_LOG(Log::SaveState, "Atrac: bad file size %d in savestate", track_.fileSize);
+ 				p.SetError(p.ERROR_FAILURE);
+ 				return;
+ 			}
++			// Older versions could leave the first buffer's size past the end of the file: unclamped from a
++			// failed re-analysis, or from the game's written byte count in a streamed reset.
++			if (first_.size > track_.fileSize) {
++				WARN_LOG(Log::SaveState, "Atrac: first buffer size %d past the file size %d in savestate, clamping", first_.size, track_.fileSize);
++				first_.size = track_.fileSize;
++			}
+ 			if (dataBuf_)
+ 				delete[] dataBuf_;
+ 			dataBuf_ = new u8[DataBufSize(track_)];
+diff --git a/Core/HLE/sceFont.cpp b/Core/HLE/sceFont.cpp
+index f6f6a0c586c6..f670599a3629 100644
+--- a/Core/HLE/sceFont.cpp
++++ b/Core/HLE/sceFont.cpp
+@@ -696,12 +696,13 @@ class FontLib {
+ 			Do(p, openAllocatedAddresses_);
+ 			Do(p, charInfoBitmapAddress_);
+ 		} else {
+-			openAllocatedAddresses_.resize(params_.numFonts);
++			openAllocatedAddresses_.resize(fonts_.size());
+ 			charInfoBitmapAddress_ = 0;
+ 		}
+-		// They're all indexed by font number.
++		// They're all indexed by font number. All three are empty until AllocDone() and after Done().
+ 		const size_t numFonts = (size_t)params_.numFonts;
+-		if (p.mode == p.MODE_READ && (fonts_.size() != numFonts || fontRefCount_.size() != numFonts || openAllocatedAddresses_.size() != numFonts)) {
++		const bool noFonts = fonts_.empty() && fontRefCount_.empty() && openAllocatedAddresses_.empty();
++		if (p.mode == p.MODE_READ && !noFonts && (fonts_.size() != numFonts || fontRefCount_.size() != numFonts || openAllocatedAddresses_.size() != numFonts)) {
+ 			ERROR_LOG(Log::SaveState, "FontLib: font counts in savestate don't match (%d)", (int)params_.numFonts);
+ 			p.SetError(p.ERROR_FAILURE);
+ 		}
+@@ -714,13 +715,14 @@ class FontLib {
+ 	u32 GetAltCharCode() const { return altCharCode_; }
+ 
+ 	u32 GetOpenAllocatedAddress(int index) const {
+-		if(index < numFonts())
++		// Empty after Done(), so not bounded by numFonts().
++		if (index >= 0 && index < (int)openAllocatedAddresses_.size())
+ 			return openAllocatedAddresses_[index];
+ 		return 0;
+ 	}
+ 
+ 	void SetOpenAllocatedAddress(int index, u32 addr) {
+-		if (index < numFonts())
++		if (index >= 0 && index < (int)openAllocatedAddresses_.size())
+ 			openAllocatedAddresses_[index] = addr;
+ 	}
+ 
+diff --git a/Core/HW/MediaEngine.cpp b/Core/HW/MediaEngine.cpp
+index 1b01a8951eb4..302fa19ea1bb 100644
+--- a/Core/HW/MediaEngine.cpp
++++ b/Core/HW/MediaEngine.cpp
+@@ -177,17 +177,28 @@ void MediaEngine::DoState(PointerWrap &p) {
+ 
+ 	Do(p, m_ringbuffersize);
+ 
+-	// All straight from the file. The header ones index m_mpegheader, the ringbuffer size sizes
+-	// buffers (the PSP's whole RAM is a generous limit.)
+-	if (p.mode == p.MODE_READ && (m_mpegheaderSize < 0 || m_mpegheaderSize > (int)sizeof(m_mpegheader) ||
+-		m_mpegheaderReadPos < 0 || m_mpegheaderReadPos > m_mpegheaderSize || m_ringbuffersize < 0 || m_ringbuffersize > MAX_RINGBUFFER_SIZE)) {
+-		ERROR_LOG(Log::SaveState, "MediaEngine: bad header size %d, position %d or ringbuffer size %d in savestate", m_mpegheaderSize, m_mpegheaderReadPos, m_ringbuffersize);
++	// The header ones index m_mpegheader. openContext() can leave the read position one past the end.
++	if (p.mode == p.MODE_READ && (m_mpegheaderSize < 0 || m_mpegheaderSize > (int)sizeof(m_mpegheader) || m_mpegheaderReadPos < 0)) {
++		ERROR_LOG(Log::SaveState, "MediaEngine: bad header size %d or position %d in savestate", m_mpegheaderSize, m_mpegheaderReadPos);
+ 		p.SetError(p.ERROR_FAILURE);
+ 		return;
+ 	}
++	if (p.mode == p.MODE_READ && m_mpegheaderReadPos > m_mpegheaderSize) {
++		m_mpegheaderReadPos = m_mpegheaderSize;
++	}
+ 
+ 	u32 hasloadStream = m_pdata != nullptr;
+ 	Do(p, hasloadStream);
++	// The ringbuffer size sizes buffers (the PSP's whole RAM is a generous limit). It's only set once a
++	// stream loads, and older versions left it uninitialized until then.
++	if (p.mode == p.MODE_READ && (m_ringbuffersize < 0 || m_ringbuffersize > MAX_RINGBUFFER_SIZE)) {
++		if (hasloadStream) {
++			ERROR_LOG(Log::SaveState, "MediaEngine: bad ringbuffer size %d in savestate", m_ringbuffersize);
++			p.SetError(p.ERROR_FAILURE);
++			return;
++		}
++		m_ringbuffersize = 0;
++	}
+ 	if (hasloadStream && p.mode == p.MODE_READ)
+ 		reloadStream();
+ #ifdef USE_FFMPEG
+diff --git a/Core/HW/MediaEngine.h b/Core/HW/MediaEngine.h
+index 04ee8adbab84..e7c9d14c255b 100644
+--- a/Core/HW/MediaEngine.h
++++ b/Core/HW/MediaEngine.h
+@@ -152,7 +152,7 @@ class MediaEngine {
+ 	// used for audio type 
+ 	int m_audioType;
+ 
+-	int m_ringbuffersize;
++	int m_ringbuffersize = 0;
+ 
+ 	u8 m_mpegheader[0x10000];  // TODO: Allocate separately
+ 	int m_mpegheaderReadPos = 0;
+diff --git a/Core/HW/SimpleAudioDec.cpp b/Core/HW/SimpleAudioDec.cpp
+index 5a7882134008..f5559bd2d8b1 100644
+--- a/Core/HW/SimpleAudioDec.cpp
++++ b/Core/HW/SimpleAudioDec.cpp
+@@ -727,14 +727,18 @@ void AuCtx::DoState(PointerWrap &p) {
+ 	Do(p, FrameNum);
+ 
+ 	// The decoder writes a whole frame into each half. The game side requires at least this much,
+-	// except for an MP3 handle reserved without parameters, which has no buffers at all.
++	// except for an MP3 handle reserved without parameters, or a low-level one, which have no buffers.
++	// Up to 1.12, a context with no buffers still said PCMBufSize = 2048.
+ 	const u32 minPCMBufSize = audioType == PSP_CODEC_AAC ? 8192 : 9216;
+-	const bool noBuffers = PCMBuf == 0 && PCMBufSize == 0;
++	const bool noBuffers = PCMBuf == 0;
+ 	if (p.mode == p.MODE_READ && PCMBufSize < minPCMBufSize && !noBuffers) {
+ 		ERROR_LOG(Log::SaveState, "AuCtx: PCM buffer of %d bytes in savestate is too small", PCMBufSize);
+ 		p.SetError(p.ERROR_FAILURE);
+ 		return;
+ 	}
++	if (p.mode == p.MODE_READ && noBuffers) {
++		PCMBufSize = 0;
++	}
+ 
+ 	if (s < 2) {
+ 		AuBufAvailable = 0;

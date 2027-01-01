@@ -17,11 +17,15 @@
 // Duration for system indicators (in ms) - matches SETTING_DELAY
 #define SYSTEM_INDICATOR_DURATION_MS 500
 
+// Time to read a notice, also with the player's duration at 1 second
+#define NOTIFICATION_NOTICE_MIN_MS 4000
+
 typedef enum {
 	NOTIFICATION_SAVE_STATE,
 	NOTIFICATION_LOAD_STATE,
 	NOTIFICATION_SETTING,	  // volume/brightness/colortemp adjustments
 	NOTIFICATION_ACHIEVEMENT, // RetroAchievements unlocks
+	NOTIFICATION_NOTICE,	  // a sentence the player must not miss: a session ended, a state could not be loaded
 } NotificationType;
 
 typedef enum {

@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "network_common.h" // NET_MAX_GAME_NAME
 #include "wiz_proto.h"
 
 static int fails = 0;
@@ -98,8 +99,24 @@ static void test_names(void) {
 	CHECK(wiz_names_equivalent("Sonic\x1fthe\x1fHedgehog", "Sonic the Hedgehog (Europe)"),
 		  "equivalent: escaped spaces");
 	CHECK(!wiz_names_equivalent("Street Fighter 2", "Street Fighter 3"), "equivalent: 2 vs 3 differ");
-	CHECK(!wiz_names_equivalent("(USA) [!]", "(USA) [!]"), "equivalent: all-tag name matches nothing");
+	CHECK(!wiz_names_equivalent("(USA) [!]", "(Europe) [!]"), "equivalent: two all-tag names differ");
+	// nothing is left of these after normalizing, so the names themselves count
+	CHECK(wiz_names_equivalent("ロックマン", "ロックマン"), "equivalent: the same Japanese name");
+	CHECK(wiz_names_equivalent("ロックマン\x1f２", "ロックマン ２"), "equivalent: the same, spaces escaped");
+	CHECK(!wiz_names_equivalent("ロックマン", "ドラゴンクエスト"), "equivalent: two Japanese names differ");
+	CHECK(!wiz_names_equivalent("", ""), "equivalent: empty names");
 	CHECK(!wiz_names_equivalent(NULL, "x") && !wiz_names_equivalent("x", NULL), "equivalent: NULL");
+
+	// a discovery packet holds 63 bytes of the name; the phone app cuts at a character
+	const char* longname = "ロックマンロックマンロックマンロックマンロックマン (Japan)"; // 75 bytes before the tag
+	char cut[NET_MAX_GAME_NAME];
+	snprintf(cut, sizeof(cut), "%.63s", longname);
+	CHECK(wiz_discovery_name_equivalent(cut, longname), "discovery: cut at 63 bytes");
+	snprintf(cut, sizeof(cut), "%.60s", longname);
+	CHECK(wiz_discovery_name_equivalent(cut, longname), "discovery: cut at a character");
+	CHECK(!wiz_discovery_name_equivalent("ロック", longname), "discovery: a short name is not a cut one");
+	CHECK(wiz_discovery_name_equivalent("Tetris (World)", "Tetris"), "discovery: tags still dropped");
+	CHECK(!wiz_discovery_name_equivalent(NULL, "x") && !wiz_discovery_name_equivalent("x", NULL), "discovery: NULL");
 
 	// mismatch order: version, then game (unless waived), then role
 	CHECK(wiz_hello_mismatch(WIZ_PROTO_VERSION, "Tetris", "client", "Tetris", "client", false) == NULL,
@@ -130,6 +147,15 @@ static void test_other_lines(void) {
 	CHECK(strstr(wiz_reject_message("link-mgba.poke.poke"), "links only\nover Wi-Fi") != NULL,
 		  "reject message: link mode needs Wi-Fi");
 	CHECK(strstr(wiz_reject_message("link-mgba.poke.poke"), WIZ_NET_CORE_HINT) != NULL, "reject message: link hint");
+	CHECK(!strcmp(wiz_reject_message("version"), WIZ_NET_VERSION_TEXT) &&
+			  strstr(WIZ_NET_VERSION_TEXT, "both devices") != NULL,
+		  "reject message: version");
+	CHECK(strstr(wiz_reject_message("cablelink"), "only phones have") != NULL, "reject message: cablelink");
+	CHECK(strstr(wiz_reject_message("core-ppsspp.PSP"), "PPSSPP (PSP folder)") != NULL &&
+			  strstr(wiz_reject_message("core-ppsspp.PSP"), WIZ_NET_NO_NETPLAY_TEXT) != NULL &&
+			  !strstr(wiz_reject_message("core-ppsspp.PSP"), WIZ_NET_CORE_HINT),
+		  "reject message: a core only phones play");
+	CHECK(strstr(wiz_reject_message("core-flycast.DC"), WIZ_NET_CORE_HINT) != NULL, "reject message: flycast");
 	CHECK(!strcmp(wiz_reject_message("link-gpsp.rfu"), "The host refused the connection."),
 		  "reject message: malformed link");
 	CHECK(!strcmp(wiz_reject_message("nonsense"), "The host refused the connection."), "reject message: unknown");

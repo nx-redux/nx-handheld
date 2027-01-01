@@ -205,6 +205,8 @@ void Notification_push(NotificationType type, const char* message, SDL_Surface* 
 	} else {
 		n->duration_ms = CFG_getNotifyDuration() * 1000;
 	}
+	if (type == NOTIFICATION_NOTICE && n->duration_ms < NOTIFICATION_NOTICE_MIN_MS)
+		n->duration_ms = NOTIFICATION_NOTICE_MIN_MS;
 	n->state = NOTIFICATION_STATE_VISIBLE;
 
 	notification_count++;

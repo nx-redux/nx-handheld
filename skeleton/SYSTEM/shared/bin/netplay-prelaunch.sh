@@ -38,10 +38,16 @@
 # multi-disc game (see NP_LOCAL_SAVE). With "Use extracted file name" minarch
 # names the save after the file inside the archive, which is not covered here.
 #
+# Genesis Plus GX keeps a Sega CD game's saves in its own .brm files, which are
+# not in its state either; they travel as nxscd.brm (the game's own file) or
+# nxscdu/nxscde/nxscdj.brm (one per region, the core's default).
+#
 # Core check: every pak tells the wizard its core and folder (--caps
 # core=<EMU_EXE>,tag=<EMU_TAG>). The wizards trade it in their handshake and
 # refuse a pair running different cores, with the reason on both screens, so
-# this script never has to second-guess a successful wizard.
+# this script never has to second-guess a successful wizard. A lockstep pak adds
+# a check value of the game file and the BIOS (rc=, bc=; wiz_game_check.h), so
+# the wizard can ask before a match between two versions of a game.
 #
 # NETPLAY_LAUNCH_FLAG / NETPLAY_SESSION_FILE and the save dirs are overridable
 # for tests only.
@@ -49,6 +55,25 @@ NETPLAY_LAUNCH_FLAG="${NETPLAY_LAUNCH_FLAG:-/tmp/netplay_launch}"
 NETPLAY_SESSION_FILE="${NETPLAY_SESSION_FILE:-/tmp/netplay_session}"
 NETPLAY_SAVE_STAGE_DIR="${NETPLAY_SAVE_STAGE_DIR:-/tmp/netplay-serve}"
 NETPLAY_SAVE_DATA_DIR="${NETPLAY_SAVE_DATA_DIR:-/tmp/netplay-saves}"
+
+# np_cfg_value <key> <value pattern>: the option as minarch reads it: the pak's
+# default.cfg, then its default-<device>.cfg on top, then the game's cfg, else
+# the console's; the last one that sets it wins.
+np_cfg_value() {
+	NP_DEV="${DEVICE:+-$DEVICE}"
+	NP_PAK_DIR=$(dirname "$0")
+	NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/$NP_GAME$NP_DEV.cfg"
+	[ -f "$NP_USER_CFG" ] || NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/minarch$NP_DEV.cfg"
+	for NP_CFG in "$NP_PAK_DIR/default.cfg" ${NP_DEV:+"$NP_PAK_DIR/default$NP_DEV.cfg"} "$NP_USER_CFG"; do
+		[ -f "$NP_CFG" ] && sed -n "s/^-\{0,1\}$1 = \($2\).*\$/\1/p" "$NP_CFG"
+	done | tail -n 1
+}
+
+# np_stage_brm <save name> <wire name>: offer one Sega CD backup memory file.
+np_stage_brm() {
+	[ -f "$NP_REAL_SAVES/$1.brm" ] && cp -f "$NP_REAL_SAVES/$1.brm" "$NETPLAY_SAVE_STAGE_DIR/$2.brm"
+	return 0
+}
 
 if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 	rm -f "$NETPLAY_LAUNCH_FLAG"
@@ -89,22 +114,11 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 	esac
 	# Mega Drive / Sega CD / 32X: the player's Controller Type (pad=), which
 	# minarch plays when the session agrees on it (WizCaps_sessionPad).
-	# Read the way minarch reads it: the pak's default.cfg, then its
-	# default-<device>.cfg on top, then the game's cfg, else the console's; the
-	# last one that sets it wins. picodrive's rows are 3-Button / 6-Button,
-	# Genesis Plus GX's Auto / 3-Button / 6-Button.
+	# picodrive's rows are 3-Button / 6-Button, Genesis Plus GX's Auto /
+	# 3-Button / 6-Button.
 	case "${EMU_TAG:-}" in
 		MD | SEGACD | 32X | GPGX)
-			NP_DEV="${DEVICE:+-$DEVICE}"
-			NP_PAK_DIR=$(dirname "$0")
-			NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/$NP_GAME$NP_DEV.cfg"
-			[ -f "$NP_USER_CFG" ] || NP_USER_CFG="${USERDATA_PATH:-}/$EMU_TAG-${EMU_EXE:-}/minarch$NP_DEV.cfg"
-			NP_PAD_TYPE=""
-			for NP_CFG in "$NP_PAK_DIR/default.cfg" ${NP_DEV:+"$NP_PAK_DIR/default$NP_DEV.cfg"} "$NP_USER_CFG"; do
-				[ -f "$NP_CFG" ] || continue
-				NP_CFG_TYPE=$(sed -n 's/^-\{0,1\}minarch_gamepad_type = \([0-9][0-9]*\).*$/\1/p' "$NP_CFG" | tail -n 1)
-				[ -n "$NP_CFG_TYPE" ] && NP_PAD_TYPE="$NP_CFG_TYPE"
-			done
+			NP_PAD_TYPE=$(np_cfg_value minarch_gamepad_type '[0-9][0-9]*')
 			case "${EMU_EXE:-}:$NP_PAD_TYPE" in
 				picodrive:1) NP_CAPS="$NP_CAPS,pad=6" ;;
 				picodrive:*) NP_CAPS="$NP_CAPS,pad=3" ;;
@@ -113,6 +127,15 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 				genesis_plus_gx:*) NP_CAPS="$NP_CAPS,pad=auto" ;;
 			esac ;;
 	esac
+	# Lockstep: a check value of the game file and the BIOS (rc=, bc=). It is
+	# only there to ask the joiner a question, so it goes in when it fits.
+	if [ "$NETPLAY_SYNC_SAVES" = "1" ]; then
+		for NP_CHECK in $(netplay.elf --game-checks "${EMU_EXE:-}" "$ROM" "${SDCARD_PATH:-}/Bios/${EMU_TAG:-}" 2>/dev/null); do
+			case "$NP_CHECK" in
+				rc=???? | bc=??????) if [ $((${#NP_CAPS} + 1 + ${#NP_CHECK})) -lt 64 ]; then NP_CAPS="$NP_CAPS,$NP_CHECK"; fi ;;
+			esac
+		done
+	fi
 	case "${EMU_EXE:-}" in
 		"" | *[!A-Za-z0-9._-]*) ;;
 		*) case "${EMU_TAG:-}" in
@@ -162,13 +185,33 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 		if [ -f "$NP_REAL_SAVES/$NP_LOCAL_SAVE" ]; then
 			cp -f "$NP_REAL_SAVES/$NP_LOCAL_SAVE" "$NETPLAY_SAVE_STAGE_DIR/nxsave.$NP_SAVE_EXT"
 		fi
-		NP_WIZ_SYNC_ARGS="--serve-dir $NETPLAY_SAVE_STAGE_DIR --fetch-to $NETPLAY_SAVE_DATA_DIR --fetch-files nxsave.srm,nxsave.sav"
+		NP_FETCH_FILES="nxsave.srm,nxsave.sav"
+		# Sega CD saves: the core names the game's own file after the disc.
+		if [ "${EMU_EXE:-}" = "genesis_plus_gx" ]; then
+			NP_FETCH_FILES="$NP_FETCH_FILES,nxscd.brm,nxscdu.brm,nxscde.brm,nxscdj.brm"
+			case "$(echo "${ROM##*.}" | tr 'A-Z' 'a-z')" in
+				chd | cue | iso | m3u)
+					if [ "$(np_cfg_value genesis_plus_gx_system_bram 'per [a-z]*')" = "per game" ]; then
+						np_stage_brm "$NETPLAY_GAME_NAME" nxscd
+					else
+						np_stage_brm scd_U nxscdu
+						np_stage_brm scd_E nxscde
+						np_stage_brm scd_J nxscdj
+					fi ;;
+			esac
+		fi
+		NP_WIZ_SYNC_ARGS="--serve-dir $NETPLAY_SAVE_STAGE_DIR --fetch-to $NETPLAY_SAVE_DATA_DIR --fetch-files $NP_FETCH_FILES"
 	fi
 
 	netplay.elf --game "$NETPLAY_GAME_NAME" --session-file "$NETPLAY_SESSION_FILE" \
 		$NP_WIZ_SYNC_ARGS $NP_WIZ_MODE_ARGS $NP_WIZ_CAPS_ARGS \
 		> "$LOGS_PATH/netplay-wizard.txt" 2>&1
-	if [ $? -ne 0 ]; then
+	NP_WIZ_RC=$?
+	# Ended by a signal: nothing took down its hotspot or cable link.
+	if [ $NP_WIZ_RC -ge 128 ]; then
+		netplay.elf --cleanup --crashed --session-file "$NETPLAY_SESSION_FILE" >> "$LOGS_PATH/netplay-wizard.txt" 2>&1
+	fi
+	if [ $NP_WIZ_RC -ne 0 ]; then
 		exit 0
 	fi
 	[ -f "$NETPLAY_SESSION_FILE" ] || exit 0
@@ -188,6 +231,16 @@ if [ -f "$NETPLAY_LAUNCH_FLAG" ]; then
 				break
 			fi
 		done
+		# minarch has the joiner's core read the files of each region
+		# (netplay_core_rules.c), whichever way the host keeps them.
+		for region in U:u E:e J:j; do
+			if [ -f "$NETPLAY_SAVE_DATA_DIR/nxscd.brm" ]; then
+				cp -f "$NETPLAY_SAVE_DATA_DIR/nxscd.brm" "$NETPLAY_SAVE_DATA_DIR/scd_${region%:*}.brm"
+			elif [ -f "$NETPLAY_SAVE_DATA_DIR/nxscd${region#*:}.brm" ]; then
+				mv -f "$NETPLAY_SAVE_DATA_DIR/nxscd${region#*:}.brm" "$NETPLAY_SAVE_DATA_DIR/scd_${region%:*}.brm"
+			fi
+		done
+		rm -f "$NETPLAY_SAVE_DATA_DIR/nxscd.brm"
 		export NETPLAY_SAVES_DIR="$NETPLAY_SAVE_DATA_DIR"
 	fi
 fi

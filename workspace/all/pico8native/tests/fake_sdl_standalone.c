@@ -5,6 +5,7 @@
 // The pad follows FAKE_PAD, "<present>:<mask>,...": from that many presents on (the
 // game's and the dialog's together), the SDL controller buttons held are mask. Events
 // for each change come from SDL_PollEvent, so events and button state agree.
+// FAKE_PADS (default 1) pads are connected; FAKE_PAD_ON (default 0) is the one pressed.
 // FAKE_QUIT_AT=<present> queues an SDL_QUIT there (power-off's SIGTERM).
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -20,7 +21,7 @@ typedef struct {
 	int x, y, w, h;
 } SDL_Rect;
 
-static char window, renderer, textures[64], pad, joy;
+static char window, renderer, textures[64], pads[2], joys[2];
 static int next_texture;
 static unsigned presents, fills, copies;
 static uint32_t evented; // the pad as the events so far told it
@@ -285,33 +286,46 @@ void SDL_LockAudio(void) {
 
 void SDL_UnlockAudio(void) {}
 
+static int env_int(const char* name, int unset) {
+	const char* v = getenv(name);
+	return v ? atoi(v) : unset;
+}
+
 int SDL_NumJoysticks(void) {
-	return 1;
+	return env_int("FAKE_PADS", 1);
 }
 
 int SDL_IsGameController(int index) {
-	return index == 0;
+	return index >= 0 && index < SDL_NumJoysticks();
 }
 
 void* SDL_GameControllerOpen(int index) {
 	LOG("controller open %d\n", index);
-	return index == 0 ? &pad : NULL;
+	return SDL_IsGameController(index) ? &pads[index] : NULL;
+}
+
+void SDL_GameControllerClose(void* p) {
+	LOG("controller close %d\n", (int)((char*)p - pads));
+}
+
+static int pressed(void* p, char* of) {
+	return p == &of[env_int("FAKE_PAD_ON", 0)];
 }
 
 void* SDL_GameControllerGetJoystick(void* p) {
-	return p == &pad ? &joy : NULL;
+	return p ? &joys[(char*)p - pads] : NULL;
 }
 
 // the state as the events so far left it, as SDL's is
 uint8_t SDL_GameControllerGetButton(void* p, int button) {
-	return p == &pad && button >= 0 && button < 32 ? (evented >> button) & 1 : 0;
+	return pressed(p, pads) && button >= 0 && button < 32 ? (evented >> button) & 1 : 0;
 }
 
 int SDL_JoystickNumButtons(void* j) {
-	return j == &joy ? 11 : 0;
+	return j ? 11 : 0;
 }
 
 // raw button 8 is Menu, as guide (5) in the mapping
 uint8_t SDL_JoystickGetButton(void* j, int button) {
-	return j == &joy && button == 8 ? (evented >> 5) & 1 : 0;
+	return pressed(j, joys) && button == 8 ? (evented >> 5) & 1 : 0;
 }

@@ -90,6 +90,9 @@ int WIFI_direct_stopHotspot(void);
 // the temp files removed. wlan0 is not handed back to the client stack.
 void WIFI_direct_stopAP(void);
 
+// Ends the DHCP server a hotspot started, whichever process started it.
+void WIFI_direct_stopDhcpServer(void);
+
 // Check if hotspot is currently active
 bool WIFI_direct_isHotspotActive(void);
 
