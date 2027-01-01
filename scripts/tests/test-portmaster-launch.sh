@@ -163,6 +163,7 @@ EOF
 }
 
 run_launcher() {
+  rm -f "$TMP/sleepmon" # a "stopped" from the run before would end the settle below at once
   PATH="$BIN:$PATH" \
   PLATFORM=tg5040 \
   SDCARD_PATH="$SD" \
