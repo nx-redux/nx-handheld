@@ -4,7 +4,9 @@
 #include "ma_vulkan.h"
 #include "ma_vulkan_internal.h"
 
+#include <fcntl.h>
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 #include "hwr_plat.h"
@@ -96,6 +98,155 @@ void destroy_slots(void) {
 	vkb.prev_slot = -1;
 }
 
+// A linear image on DMA-BUF memory. The PowerVR driver (tg5040) exports the
+// memory it allocates. The Mali driver (tg5050) only imports DMA-BUFs, and only
+// for an image that names its DRM format modifier: when it refuses the plain
+// image, name the linear modifier and import memory from the kernel's heap.
+static VkResult create_slot_image(unsigned w, unsigned h, uint32_t fmt, VkImage* image) {
+	const uint64_t linear = DRM_FORMAT_MOD_LINEAR;
+	VkExternalMemoryImageCreateInfo emi = {
+		.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
+		.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+	};
+	VkImageDrmFormatModifierListCreateInfoEXT mod = {
+		.sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT,
+		.pNext = &emi,
+		.drmFormatModifierCount = 1,
+		.pDrmFormatModifiers = &linear,
+	};
+	VkImageCreateInfo ici = {
+		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+		.pNext = &emi,
+		.imageType = VK_IMAGE_TYPE_2D,
+		.format = fmt,
+		.extent = {w, h, 1},
+		.mipLevels = 1,
+		.arrayLayers = 1,
+		.samples = 1,
+		.tiling = VK_IMAGE_TILING_LINEAR,
+		.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+		.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+	};
+	if (!vkb.import_slots) {
+		VkResult r = vkb.vkCreateImage(vkb.device, &ici, NULL, image);
+		if (r != VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT || !vkb.has_drm_modifier)
+			return r;
+		vkb.import_slots = true;
+	}
+	ici.pNext = &mod;
+	ici.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
+	return vkb.vkCreateImage(vkb.device, &ici, NULL, image);
+}
+
+// linux/dma-heap.h, which the tg5040 sysroot does not have.
+struct dma_heap_alloc {
+	uint64_t len;
+	uint32_t fd;
+	uint32_t fd_flags;
+	uint64_t heap_flags;
+};
+#define DMA_HEAP_ALLOC _IOWR('H', 0, struct dma_heap_alloc)
+
+static int alloc_dma_heap(VkDeviceSize size) {
+	int heap = open("/dev/dma_heap/system", O_RDONLY | O_CLOEXEC);
+	if (heap < 0)
+		return -1;
+	struct dma_heap_alloc req = {.len = size, .fd_flags = O_RDWR | O_CLOEXEC};
+	int r = ioctl(heap, DMA_HEAP_ALLOC, &req);
+	close(heap);
+	return r < 0 ? -1 : (int)req.fd;
+}
+
+// Give the slot's image its memory. Returns the memory's DMA-BUF, which the
+// caller closes, or -1.
+static int alloc_slot_memory(VKSlot* s) {
+	VkMemoryRequirements req;
+	vkb.vkGetImageMemoryRequirements(vkb.device, s->image, &req);
+
+	VkMemoryDedicatedAllocateInfo dai = {
+		.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+		.image = s->image,
+	};
+	VkExportMemoryAllocateInfo emai = {
+		.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
+		.pNext = &dai,
+		.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+	};
+	VkImportMemoryFdInfoKHR imfi = {
+		.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
+		.pNext = &dai,
+		.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+		.fd = -1,
+	};
+	VkMemoryAllocateInfo mai = {
+		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+		.pNext = &emai,
+		.allocationSize = req.size,
+	};
+
+	int fd = -1;
+	if (vkb.import_slots) {
+		VkMemoryFdPropertiesKHR props = {.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
+		fd = alloc_dma_heap(req.size);
+		if (fd < 0 || !vkb.vkGetMemoryFdPropertiesKHR ||
+			vkb.vkGetMemoryFdPropertiesKHR(vkb.device, imfi.handleType, fd, &props) != VK_SUCCESS) {
+			printf("[VK] no DMA-BUF to import (%llu bytes, fd=%d)\n", (unsigned long long)req.size, fd);
+			goto fail;
+		}
+		req.memoryTypeBits &= props.memoryTypeBits;
+		mai.pNext = &imfi;
+	}
+
+	int mtype = find_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	if (mtype < 0)
+		mtype = find_mem_type(req.memoryTypeBits, 0);
+	if (mtype < 0) {
+		printf("[VK] no suitable memory type for DMA-BUF image\n");
+		goto fail;
+	}
+	mai.memoryTypeIndex = (uint32_t)mtype;
+
+	if (vkb.import_slots) {
+		imfi.fd = fcntl(fd, F_DUPFD_CLOEXEC, 0); // the driver owns this one once it is imported
+		if (imfi.fd < 0) {
+			printf("[VK] no file descriptor left for the DMA-BUF\n");
+			goto fail;
+		}
+	}
+	VkResult r = vkb.vkAllocateMemory(vkb.device, &mai, NULL, &s->memory);
+	if (r != VK_SUCCESS) {
+		printf("[VK] vkAllocateMemory(DMA-BUF) failed: %d\n", r);
+		if (imfi.fd >= 0)
+			close(imfi.fd);
+		goto fail;
+	}
+	r = vkb.vkBindImageMemory(vkb.device, s->image, s->memory, 0);
+	if (r != VK_SUCCESS) {
+		printf("[VK] vkBindImageMemory failed: %d\n", r);
+		goto fail;
+	}
+	if (!vkb.import_slots) {
+		VkMemoryGetFdInfoKHR gfi = {
+			.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
+			.memory = s->memory,
+			.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+		};
+		r = vkb.vkGetMemoryFdKHR(vkb.device, &gfi, &fd);
+		if (r != VK_SUCCESS || fd < 0) {
+			printf("[VK] vkGetMemoryFdKHR failed: %d\n", r);
+			goto fail;
+		}
+	}
+	return fd;
+
+fail:
+	fflush(stdout);
+	if (fd >= 0)
+		close(fd);
+	return -1;
+}
+
 static bool alloc_slots(unsigned w, unsigned h, uint32_t fmt) {
 	fmt = normalize_vk_format(fmt);
 	if (vkb.slot_w == w && vkb.slot_h == h && vkb.slot_fmt == fmt)
@@ -108,25 +259,7 @@ static bool alloc_slots(unsigned w, unsigned h, uint32_t fmt) {
 	for (int i = 0; i < VK_RING_SIZE; i++) {
 		VKSlot* s = &vkb.slots[i];
 
-		VkExternalMemoryImageCreateInfo emi = {
-			.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
-			.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
-		};
-		VkImageCreateInfo ici = {
-			.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-			.pNext = &emi,
-			.imageType = VK_IMAGE_TYPE_2D,
-			.format = fmt,
-			.extent = {w, h, 1},
-			.mipLevels = 1,
-			.arrayLayers = 1,
-			.samples = 1,
-			.tiling = VK_IMAGE_TILING_LINEAR,
-			.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-			.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-			.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-		};
-		VkResult r = vkb.vkCreateImage(vkb.device, &ici, NULL, &s->image);
+		VkResult r = create_slot_image(w, h, fmt, &s->image);
 		if (r != VK_SUCCESS) {
 			printf("[VK] vkCreateImage(%ux%u fmt=%u) failed: %d\n", w, h, fmt, r);
 			fflush(stdout);
@@ -134,65 +267,16 @@ static bool alloc_slots(unsigned w, unsigned h, uint32_t fmt) {
 			return false;
 		}
 
-		VkMemoryRequirements req;
-		vkb.vkGetImageMemoryRequirements(vkb.device, s->image, &req);
-		int mtype = find_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-		if (mtype < 0)
-			mtype = find_mem_type(req.memoryTypeBits, 0);
-		if (mtype < 0) {
-			printf("[VK] no suitable memory type for DMA-BUF image\n");
-			fflush(stdout);
+		int fd = alloc_slot_memory(s);
+		if (fd < 0) {
 			destroy_slots();
 			return false;
 		}
 
-		VkMemoryDedicatedAllocateInfo dai = {
-			.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
-			.image = s->image,
-		};
-		VkExportMemoryAllocateInfo emai = {
-			.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
-			.pNext = &dai,
-			.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
-		};
-		VkMemoryAllocateInfo mai = {
-			.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-			.pNext = &emai,
-			.allocationSize = req.size,
-			.memoryTypeIndex = (uint32_t)mtype,
-		};
-		r = vkb.vkAllocateMemory(vkb.device, &mai, NULL, &s->memory);
-		if (r != VK_SUCCESS) {
-			printf("[VK] vkAllocateMemory(DMA-BUF) failed: %d\n", r);
-			fflush(stdout);
-			destroy_slots();
-			return false;
-		}
-		r = vkb.vkBindImageMemory(vkb.device, s->image, s->memory, 0);
-		if (r != VK_SUCCESS) {
-			printf("[VK] vkBindImageMemory failed: %d\n", r);
-			fflush(stdout);
-			destroy_slots();
-			return false;
-		}
-
-		VkImageSubresource sub = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0};
+		VkImageSubresource sub = {
+			vkb.import_slots ? VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 0};
 		VkSubresourceLayout lay = {0};
 		vkb.vkGetImageSubresourceLayout(vkb.device, s->image, &sub, &lay);
-
-		int fd = -1;
-		VkMemoryGetFdInfoKHR gfi = {
-			.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
-			.memory = s->memory,
-			.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
-		};
-		r = vkb.vkGetMemoryFdKHR(vkb.device, &gfi, &fd);
-		if (r != VK_SUCCESS || fd < 0) {
-			printf("[VK] vkGetMemoryFdKHR failed: %d\n", r);
-			fflush(stdout);
-			destroy_slots();
-			return false;
-		}
 
 		s->gl_tex = PLAT_HWR_importDmaBuf(fd, w, h, drm_fourcc,
 										  (unsigned)lay.offset, (unsigned)lay.rowPitch,
@@ -242,9 +326,9 @@ static bool alloc_slots(unsigned w, unsigned h, uint32_t fmt) {
 	vkb.slot_h = h;
 	vkb.slot_fmt = fmt;
 	vkb.prev_slot = -1;
-	printf("[VK] allocated %d DMA-BUF slots %ux%u (vk_fmt=%u, lag=%d, thread=%d, sync_fd=%d)\n",
+	printf("[VK] allocated %d DMA-BUF slots %ux%u (vk_fmt=%u, lag=%d, thread=%d, sync_fd=%d, import=%d)\n",
 		   VK_RING_SIZE, w, h, fmt, vkb.lag_frames, VKBridge_threadEnabled() ? 1 : 0,
-		   vkb.use_sync_fd ? 1 : 0);
+		   vkb.use_sync_fd ? 1 : 0, vkb.import_slots ? 1 : 0);
 	fflush(stdout);
 	return true;
 }

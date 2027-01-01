@@ -268,6 +268,8 @@ bool VKBridge_init(void) {
 
 	bool has_vk_sem_fd = false;
 	bool has_vk_sem_ext = false;
+	bool has_modifier = false;
+	bool has_format_list = false;
 	if (vkb.vkEnumerateDeviceExtensionProperties) {
 		uint32_t dn = 0;
 		vkb.vkEnumerateDeviceExtensionProperties(vkb.gpu, NULL, &dn, NULL);
@@ -279,6 +281,10 @@ bool VKBridge_init(void) {
 					has_vk_sem_fd = true;
 				else if (strcmp(dexts[i].extensionName, "VK_KHR_external_semaphore") == 0)
 					has_vk_sem_ext = true;
+				else if (strcmp(dexts[i].extensionName, "VK_EXT_image_drm_format_modifier") == 0)
+					has_modifier = true;
+				else if (strcmp(dexts[i].extensionName, "VK_KHR_image_format_list") == 0)
+					has_format_list = true;
 			}
 			free(dexts);
 		}
@@ -287,6 +293,12 @@ bool VKBridge_init(void) {
 		req_dexts[req_dexts_n++] = "VK_KHR_external_semaphore";
 	if (has_vk_sem_fd)
 		req_dexts[req_dexts_n++] = "VK_KHR_external_semaphore_fd";
+	// The modifier extension needs the format list one on Vulkan 1.1.
+	vkb.has_drm_modifier = has_modifier && has_format_list;
+	if (vkb.has_drm_modifier) {
+		req_dexts[req_dexts_n++] = "VK_KHR_image_format_list";
+		req_dexts[req_dexts_n++] = "VK_EXT_image_drm_format_modifier";
+	}
 
 	bool created_by_core = false;
 	if (vkb.neg && vkb.neg->create_device) {
@@ -356,6 +368,7 @@ bool VKBridge_init(void) {
 	vkb.vkFreeMemory = (void*)vkb.gdpa(vkb.device, "vkFreeMemory");
 	vkb.vkBindImageMemory = (void*)vkb.gdpa(vkb.device, "vkBindImageMemory");
 	vkb.vkGetMemoryFdKHR = (void*)vkb.gdpa(vkb.device, "vkGetMemoryFdKHR");
+	vkb.vkGetMemoryFdPropertiesKHR = (void*)vkb.gdpa(vkb.device, "vkGetMemoryFdPropertiesKHR");
 	vkb.vkCreateSemaphore = (void*)vkb.gdpa(vkb.device, "vkCreateSemaphore");
 	vkb.vkDestroySemaphore = (void*)vkb.gdpa(vkb.device, "vkDestroySemaphore");
 	vkb.vkGetSemaphoreFdKHR = (void*)vkb.gdpa(vkb.device, "vkGetSemaphoreFdKHR");

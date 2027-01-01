@@ -30,6 +30,8 @@ typedef struct {
 	bool active;
 	bool device_alive;
 	bool use_sync_fd;
+	bool has_drm_modifier; // the device was asked for VK_EXT_image_drm_format_modifier
+	bool import_slots;	   // the driver cannot export slot memory: it imports ours
 	void* lib;
 	PFN_vkGetInstanceProcAddr gipa;
 	PFN_vkGetDeviceProcAddr gdpa;
@@ -55,6 +57,7 @@ typedef struct {
 	void (*vkFreeMemory)(VkDevice, VkDeviceMemory, const void*);
 	VkResult (*vkBindImageMemory)(VkDevice, VkImage, VkDeviceMemory, VkDeviceSize);
 	VkResult (*vkGetMemoryFdKHR)(VkDevice, const VkMemoryGetFdInfoKHR*, int*);
+	VkResult (*vkGetMemoryFdPropertiesKHR)(VkDevice, uint32_t, int, VkMemoryFdPropertiesKHR*);
 	VkResult (*vkCreateSemaphore)(VkDevice, const VkSemaphoreCreateInfo*, const void*, VkSemaphore*);
 	void (*vkDestroySemaphore)(VkDevice, VkSemaphore, const void*);
 	VkResult (*vkGetSemaphoreFdKHR)(VkDevice, const VkSemaphoreGetFdInfoKHR*, int*);

@@ -46,9 +46,12 @@ typedef PFN_vkVoidFunction (*PFN_vkGetDeviceProcAddr)(VkDevice, const char*);
 #define VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO 1000127001
 #define VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO 1000072001
 #define VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO 1000072002
+#define VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR 1000074000
+#define VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR 1000074001
 #define VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR 1000074002
 #define VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO 1000077000
 #define VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR 1000079001
+#define VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT 1000158003
 
 #define VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT 0x00000200
 #define VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT 0x00000010
@@ -58,6 +61,8 @@ typedef PFN_vkVoidFunction (*PFN_vkGetDeviceProcAddr)(VkDevice, const char*);
 #define VK_FORMAT_B8G8R8A8_UNORM 44
 #define VK_FORMAT_B8G8R8A8_SRGB 50
 #define VK_IMAGE_TILING_LINEAR 1
+#define VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT 1000158000
+#define VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT (-1000158000)
 #define VK_IMAGE_USAGE_TRANSFER_DST_BIT 0x00000002
 #define VK_IMAGE_USAGE_SAMPLED_BIT 0x00000004
 #define VK_SHARING_MODE_EXCLUSIVE 0
@@ -66,6 +71,7 @@ typedef PFN_vkVoidFunction (*PFN_vkGetDeviceProcAddr)(VkDevice, const char*);
 #define VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL 6
 #define VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL 7
 #define VK_IMAGE_ASPECT_COLOR_BIT 1
+#define VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT 0x80
 #define VK_QUEUE_GRAPHICS_BIT 1
 #define VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT 1
 #define VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT 0x1
@@ -85,6 +91,7 @@ typedef PFN_vkVoidFunction (*PFN_vkGetDeviceProcAddr)(VkDevice, const char*);
 
 #define DRM_FORMAT_ARGB8888 (('A') | ((uint32_t)'R' << 8) | ((uint32_t)'2' << 16) | ((uint32_t)'4' << 24))
 #define DRM_FORMAT_ABGR8888 (('A') | ((uint32_t)'B' << 8) | ((uint32_t)'2' << 16) | ((uint32_t)'4' << 24))
+#define DRM_FORMAT_MOD_LINEAR 0ull
 
 typedef struct {
 	char extensionName[256];
@@ -216,6 +223,13 @@ typedef struct {
 typedef struct {
 	uint32_t sType;
 	const void* pNext;
+	uint32_t drmFormatModifierCount;
+	const uint64_t* pDrmFormatModifiers;
+} VkImageDrmFormatModifierListCreateInfoEXT;
+
+typedef struct {
+	uint32_t sType;
+	const void* pNext;
 	VkFlags handleTypes;
 } VkExportMemoryAllocateInfo;
 
@@ -245,6 +259,19 @@ typedef struct {
 	VkDeviceMemory memory;
 	uint32_t handleType;
 } VkMemoryGetFdInfoKHR;
+
+typedef struct {
+	uint32_t sType;
+	const void* pNext;
+	uint32_t handleType;
+	int fd;
+} VkImportMemoryFdInfoKHR;
+
+typedef struct {
+	uint32_t sType;
+	void* pNext;
+	uint32_t memoryTypeBits;
+} VkMemoryFdPropertiesKHR;
 
 typedef struct {
 	uint32_t aspectMask;
