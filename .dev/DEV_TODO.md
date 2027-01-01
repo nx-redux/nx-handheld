@@ -211,6 +211,19 @@ in `START`, and neither can be changed afterwards.
 
 ---
 
+## Release material for the next version
+
+The handheld and phone versions go out together: netplay refuses an older version on the other
+side (#446, nx-mobile#461). Nothing of this is written yet.
+
+- [ ] Release notes, handheld and phone: both sides must be updated before they can play together.
+- [ ] Guide texts for what the review fixes changed for the player (netplay end reasons and the
+      region question, a save state that is refused, files kept in `save-backup`).
+- [ ] The website's netplay page: what works with what, and the update requirement.
+- [ ] Before the release: a netplay test between two phones.
+
+---
+
 ## Device tests owed for the code review fixes
 
 Fixes that passed host tests and builds but have not run on hardware, because they need a
@@ -358,11 +371,9 @@ Other:
 Smart Pro S, the platform differences found by the parity review (none of it has run on a Smart
 Pro S; "Smart Pro" lines need that device):
 
-- [ ] Vulkan: start one PSP, one PlayStation (SwanStation), one Dreamcast and one Dreamcast Lite game
-  with untouched options; in each open and close the menu, save and load a state, fast-forward and
-  quit; then once more with OpenGL picked in Emulator options. With `NX_VK_FAIL=start` and
-  `NX_VK_FAIL=frames` in minarch's environment the "Vulkan could not start" notice shows and the
-  launcher comes back, also in Simple mode (its own wording).
+- [ ] Vulkan on the Smart Pro S: fast-forward in a PlayStation (SwanStation) and a Dreamcast game.
+- [ ] Vulkan: with `NX_VK_FAIL=start` and `NX_VK_FAIL=frames` in minarch's environment the "Vulkan
+  could not start" notice shows and the launcher comes back, also in Simple mode (its own wording).
 - [ ] The Vulkan present thread now runs on the helper cores in the paks that set
   `minarch_cpu_affinity` and use Vulkan (Dreamcast, Dreamcast Lite, PlayStation on SwanStation): the same scene with and without
   `PWR_pinHelperThread()` in `present_main()`, frame times and dropped frames.
