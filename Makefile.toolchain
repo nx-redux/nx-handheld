@@ -9,35 +9,25 @@ endif
 HOST_WORKSPACE=$(shell pwd)/workspace
 GUEST_WORKSPACE=/root/workspace
 
-GIT_IF_NECESSARY=toolchains/$(PLATFORM)-toolchain
-INIT_IF_NECESSARY=toolchains/$(PLATFORM)-toolchain/.build
-# pinned in the root Makefile, which exports it
+# pinned in toolchains.mk, exported by the root Makefile; docker run pulls it
 IMAGE_NAME=$(TOOLCHAIN_IMAGE_$(PLATFORM))
 ifeq (,$(IMAGE_NAME))
 $(error no toolchain image for PLATFORM=$(PLATFORM); run through the root Makefile)
 endif
 
-all: $(INIT_IF_NECESSARY)
+all:
 	docker run -it --rm -v $(HOST_WORKSPACE):$(GUEST_WORKSPACE) $(IMAGE_NAME) /bin/bash
 
-$(INIT_IF_NECESSARY): $(GIT_IF_NECESSARY)
-	cd toolchains/$(PLATFORM)-toolchain && make .build
-
-$(GIT_IF_NECESSARY):
-	mkdir -p toolchains
-	git clone https://github.com/LoveRetro/$(PLATFORM)-toolchain/ toolchains/$(PLATFORM)-toolchain
-	docker pull $(IMAGE_NAME) && touch toolchains/$(PLATFORM)-toolchain/.build
-
 clean:
-	cd toolchains/$(PLATFORM)-toolchain && make clean
+	docker run --rm -v $(HOST_WORKSPACE):$(GUEST_WORKSPACE) $(IMAGE_NAME) /bin/bash -c '. ~/.bashrc && cd /root/workspace && make clean'
 
-build: $(INIT_IF_NECESSARY)
+build:
 	docker run --rm -v $(HOST_WORKSPACE):$(GUEST_WORKSPACE) -e COMPILE_CORES=$(COMPILE_CORES) $(IMAGE_NAME) /bin/bash -c '. ~/.bashrc && cd /root/workspace && make'
 
-build-cores: $(INIT_IF_NECESSARY)
+build-cores:
 	docker run --rm -v $(HOST_WORKSPACE):$(GUEST_WORKSPACE) -e COMPILE_CORES=$(COMPILE_CORES) $(IMAGE_NAME) /bin/bash -c '. ~/.bashrc && cd /root/workspace && make cores'
 
-build-core: $(INIT_IF_NECESSARY)
+build-core:
 ifndef CORE
 	$(error CORE is not set)
 endif

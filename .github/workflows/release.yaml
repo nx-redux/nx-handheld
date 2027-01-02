@@ -15,6 +15,12 @@ on:
           - minor
           - major
 
+# One release at a time: two at once would compute the same version, and the second
+# would replace the zips of the first. Waiting, it sees the tag the first one pushed.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 # Least privilege by default; the build job adds attestation, the release job
 # adds the write needed to push the tag and publish.
 permissions:
@@ -23,9 +29,11 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-24.04
+    permissions:
+      checks: read
+      contents: read
     outputs:
       next-tag: ${{ steps.next-tag.outputs.NEXT_TAG }}
-      release-name: ${{ steps.release-name.outputs.RELEASE_NAME }}
     steps:
       # a release tags the commit and is marked latest, so only main may make one
       - name: Require main
@@ -39,22 +47,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Generate Release Name
-        id: release-name
-        run: |
-          echo "RELEASE_NAME=$(make name)" >> "$GITHUB_OUTPUT"
+      - name: Require green CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release-checks.sh
 
       - name: Compute Next Tag
         id: next-tag
+        env:
+          RELEASE_TYPE: ${{ github.event.inputs.release_type }}
         run: |
-          LATEST_TAG="$(git describe --tags "$(git rev-list --tags --max-count=1)" 2>/dev/null || echo "v0.0.0")"
-          IFS='.' read -r major minor patch <<< "${LATEST_TAG#v}"
-          case "${{ github.event.inputs.release_type }}" in
-            major) major=$((major + 1)); minor=0; patch=0 ;;
-            minor) minor=$((minor + 1)); patch=0 ;;
-            patch) patch=$((patch + 1)) ;;
-          esac
-          NEXT_TAG="v${major}.${minor}.${patch}"
+          NEXT_TAG="$(sh scripts/release-tag.sh next "$RELEASE_TYPE")"
           echo "NEXT_TAG=$NEXT_TAG" >> "$GITHUB_OUTPUT"
 
   core-matrix:
@@ -86,7 +89,8 @@ jobs:
     env:
       PLATFORM: ${{ matrix.toolchain }}
     strategy:
-      fail-fast: true
+      # a failed download must not cancel the cores still building; "Re-run failed jobs" keeps the rest
+      fail-fast: false
       matrix:
         toolchain:
           - tg5040
@@ -102,10 +106,16 @@ jobs:
           # Hash all files that affect this core's build:
           # - platform Makefile (has _HASH, _REPO, _FLAGS, etc.)
           # - shared Makefile (build logic)
+          # - the pinned toolchain images, the license script and the GL headers
+          #   the CMake cores and N64 build with
           # - platform-specific patch
           # - shared patches
           FILES="workspace/${{ matrix.toolchain }}/cores/Makefile"
           FILES="$FILES workspace/all/cores/cores.mk workspace/all/cores/Makefile"
+          FILES="$FILES toolchains.mk workspace/all/cores/core-license.sh"
+          for f in $(find workspace/all/include/EGL workspace/all/include/GLES2 workspace/all/include/GLES3 workspace/all/include/KHR -type f | sort); do
+            FILES="$FILES $f"
+          done
           if [ -f "workspace/${{ matrix.toolchain }}/cores/patches/${{ matrix.core }}.patch" ]; then
             FILES="$FILES workspace/${{ matrix.toolchain }}/cores/patches/${{ matrix.core }}.patch"
           fi
@@ -153,6 +163,7 @@ jobs:
         with:
           name: core-${{ matrix.toolchain }}-${{ matrix.core }}.zip
           path: workspace/${{ env.PLATFORM }}/cores/output/
+          if-no-files-found: error
 
   build-prebuilt:
     # Third-party binaries built from pinned source (workspace/all/prebuilts/);
@@ -161,7 +172,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-24.04-arm
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - { toolchain: tg5040, prebuilt: ffplay, inputs: "workspace/all/mediaplayer/include/ffplay/**" }
@@ -180,7 +191,7 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: workspace/all/prebuilts/output/
-          key: prebuilt-${{ matrix.toolchain }}-${{ matrix.prebuilt }}-${{ hashFiles(format('workspace/all/prebuilts/{0}.sh', matrix.prebuilt), matrix.inputs) }}
+          key: prebuilt-${{ matrix.toolchain }}-${{ matrix.prebuilt }}-${{ hashFiles('toolchains.mk', format('workspace/all/prebuilts/{0}.sh', matrix.prebuilt), matrix.inputs) }}
 
       - name: Build ${{ matrix.prebuilt }}
         if: steps.cache.outputs.cache-hit != 'true'
@@ -191,6 +202,7 @@ jobs:
         with:
           name: prebuilt-${{ matrix.toolchain }}-${{ matrix.prebuilt }}
           path: workspace/all/prebuilts/output/
+          if-no-files-found: error
 
   build:
     needs:
@@ -262,11 +274,15 @@ jobs:
         # rate-limited (see settings_updater.c / updater_url.c).
         run: make package BUILD_TAG=${{ needs.prepare.outputs.next-tag }} RELEASE_NAME=NXRedux-${{ needs.prepare.outputs.next-tag }}
 
+      - name: Check the zips
+        run: sh scripts/check-release-zips.sh "NXRedux-$BUILD_TAG" "$BUILD_TAG"
+
       - name: Upload Artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: release-artifacts
           path: releases/*.zip
+          if-no-files-found: error
 
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
@@ -294,23 +310,16 @@ jobs:
           merge-multiple: true
 
       - name: Create and Push Tag
-        run: |
-          git config --global user.email "action@github.com"
-          git config --global user.name "GitHub Action"
-          # "Re-run failed jobs" after a failed Release step finds the tag already pushed
-          if ! git rev-parse -q --verify "refs/tags/$GIT_NEXT_TAG" >/dev/null; then
-            git tag "$GIT_NEXT_TAG"
-            git push origin "$GIT_NEXT_TAG"
-          fi
+        run: sh scripts/release-tag.sh push "$GIT_NEXT_TAG"
         env:
           GIT_NEXT_TAG: ${{ needs.prepare.outputs.next-tag }}
 
       - name: Release
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
-          files: releases/*
+          files: releases/*.zip
+          fail_on_unmatched_files: true
           generate_release_notes: true
-          append_body: true
           tag_name: ${{ needs.prepare.outputs.next-tag }}
           make_latest: "true"
           body: |

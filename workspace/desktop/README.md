@@ -30,11 +30,9 @@ Prerequisites:
   `libretro/libretro-common` at `LIBRETRO_COMMON_COMMIT` (`all/minarch/Makefile`) into
   `workspace/all/minarch/libretro-common` (nextui's WebP/VP8 decoders and headers), and
   `rtissera/libchdr` into `workspace/all/minarch/libchdr` (RetroAchievements' CHD
-  hashing). The device build clones libchdr's default branch unpinned; the desktop pins
-  `LIBCHDR_COMMIT` (`workspace/desktop/Makefile`) and builds it static with host cmake
+  hashing) at `LIBCHDR_COMMIT` (`all/minarch/Makefile`), built static with host cmake
   into `build/libchdr.a`. `make -C workspace/desktop fetch` does only the fetches.
-  Existing checkouts are reused; a libchdr checkout at another commit (eg. the device
-  build's clone) is built as is, with a warning, and `build/libchdr.a` is rebuilt
+  Existing checkouts are reused; a libchdr checkout at another commit is built as is, with a warning, and `build/libchdr.a` is rebuilt
   whenever that checkout's HEAD changes.
 - **Network, first Prepare**: the MiSans fonts are fetched into `.cache/misans/`
   (`scripts/fetch-misans.py`, needs python3).
