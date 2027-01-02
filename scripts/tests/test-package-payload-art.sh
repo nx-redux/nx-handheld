@@ -15,6 +15,7 @@ T="$TMP/tree"; B="$T/build/BASE"
 mkdir -p "$T/workspace/readmes" "$T/scripts" "$T/releases" \
 	"$T/build/SYSTEM/tg5040" "$T/build/SYSTEM/tg5050" "$T/build/SYSTEM/res" \
 	"$T/build/SYSTEM/shared" "$T/build/BOOT/.tmp_update"
+for p in tg5040 tg5050; do mkdir -p "$T/build/SYSTEM/$p/bin"; echo elf > "$T/build/SYSTEM/$p/bin/minarch.elf"; done
 echo readme > "$T/workspace/readmes/BASE-out.txt"
 printf '#!/bin/sh\necho commits\n' > "$T/commits.sh"
 printf '#!/bin/sh\nexit 0\n' > "$T/scripts/assemble-osd.sh"
@@ -87,4 +88,14 @@ for entry in brick:768p brickpro:768p smartpro:720p smartpros:720p; do
 	[ "$(cat "$C/Shaders/mine.cfg")" = mine ] || fail "$dev: user shader preset touched on install"
 	[ ! -e "$C/Overlays/GB/$other" ] || fail "$dev: $other folder created on the card"
 done
+
+# one platform: only its devices' zips, and never a zip of a platform that was not built
+rm -f "$T/build/SYSTEM/tg5040/bin/minarch.elf"; mkdir -p "$T/workspace/readmes"
+echo readme > "$T/workspace/readmes/BASE-out.txt"
+! make -f "$ROOT/Makefile" -C "$T" package RELEASE_NAME=T > "$TMP/make.log" 2>&1 || fail "a platform without programs was packaged"
+grep -q 'tg5040 was not built' "$TMP/make.log" || fail "the missing platform is not named"
+ls "$T/releases/T-brick.zip" > /dev/null || fail "the refused package deleted a zip"
+rm -f "$T/releases/"*
+make -f "$ROOT/Makefile" -C "$T" package RELEASE_NAME=T PLATFORMS=tg5050 > "$TMP/make.log" 2>&1 || fail "a tg5050-only package failed"
+[ "$(ls "$T/releases")" = T-smartpros.zip ] || fail "tg5050-only package made: $(ls "$T/releases")"
 [ "$FAIL" = 0 ] && echo "PASS: package-payload-art" || exit 1

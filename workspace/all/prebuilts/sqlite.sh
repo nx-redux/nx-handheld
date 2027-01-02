@@ -11,12 +11,10 @@
 # other PLATFORM is refused. Linked dynamically against the device's glibc
 # (the toolchain's static glibc aborts on the Brick's 4.9 kernel).
 #
-# Runs INSIDE the toolchain container:
-#   docker run --rm -v "$PWD/workspace":/root/workspace \
-#     ghcr.io/loveretro/tg5040-toolchain:latest /bin/bash -c \
-#     '. ~/.bashrc && cd /root/workspace && PLATFORM=tg5040 bash all/prebuilts/sqlite.sh'
+# Runs in the toolchain container, where output/ is this prebuilt's own folder:
+#   make build-prebuilt PLATFORM=tg5040 PREBUILT=sqlite
 #
-# Output: all/prebuilts/output/tg5040/SYSTEM/shared/portslib/libsqlite3.so.0
+# Output: all/prebuilts/output/sqlite/tg5040/SYSTEM/shared/portslib/libsqlite3.so.0
 # (stripped). Scratch lives in /tmp/sqlite-build inside the container.
 #
 set -e

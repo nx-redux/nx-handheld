@@ -14,12 +14,10 @@
 # compression), no ACLs, no xattrs. rsync negotiates the protocol, so this
 # still talks to 3.2.x peers on older firmware.
 #
-# Runs INSIDE the toolchain container:
-#   docker run --rm -v "$PWD/workspace":/root/workspace \
-#     ghcr.io/loveretro/tg5040-toolchain:latest /bin/bash -c \
-#     '. ~/.bashrc && cd /root/workspace && PLATFORM=tg5040 bash all/prebuilts/rsync.sh'
+# Runs in the toolchain container, where output/ is this prebuilt's own folder:
+#   make build-prebuilt PLATFORM=tg5040 PREBUILT=rsync
 #
-# Output: all/prebuilts/output/tg5040/SYSTEM/shared/bin/rsync (stripped).
+# Output: all/prebuilts/output/rsync/tg5040/SYSTEM/shared/bin/rsync (stripped).
 # Scratch lives in /tmp/rsync-build inside the container.
 #
 set -e

@@ -6,13 +6,11 @@
 # one recipe in workspace/all/other/sdl2-drastic/build-sdl2-drastic-<plat>.sh
 # (which pins its own header-only deps: json-c, EGL-Registry, libdrm, gbm.h).
 #
-# Runs inside the platform toolchain container, from /root/workspace:
-#   docker run --rm -v "$PWD/workspace":/root/workspace \
-#     ghcr.io/loveretro/<plat>-toolchain:latest /bin/bash -c \
-#     '. ~/.bashrc && cd /root/workspace && PLATFORM=<plat> bash all/prebuilts/sdl2-drastic.sh'
+# Runs in the toolchain container, where output/ is this prebuilt's own folder:
+#   make build-prebuilt PLATFORM=<plat> PREBUILT=sdl2-drastic
 #
 # Work dir:  all/prebuilts/work/sdl2-drastic-$PLATFORM/ (wiped and recloned every run)
-# Output:    all/prebuilts/output/$PLATFORM/SYSTEM/$PLATFORM/paks/Emus/NDS.pak/libs/libSDL2-2.0.so.0
+# Output:    all/prebuilts/output/sdl2-drastic/$PLATFORM/SYSTEM/$PLATFORM/paks/Emus/NDS.pak/libs/libSDL2-2.0.so.0
 
 set -e
 

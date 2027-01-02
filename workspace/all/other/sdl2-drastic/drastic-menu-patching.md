@@ -146,7 +146,7 @@ workspace/<platform>/other/sdl2-drastic/   # per-platform work dir [gitignored]
 
 Release builds do not use this work dir: `workspace/all/prebuilts/sdl2-drastic.sh`
 reclones the pinned source, applies `0006` + `fix-<platform>.patch`, and runs the
-same build recipe (see its header for the docker command).
+same build recipe (`make build-prebuilt PLATFORM=<platform> PREBUILT=sdl2-drastic`).
 
 ### Editing and rebuilding
 

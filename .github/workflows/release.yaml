@@ -167,7 +167,7 @@ jobs:
 
   build-prebuilt:
     # Third-party binaries built from pinned source (workspace/all/prebuilts/);
-    # shared ones (ffplay, rsync) only with the tg5040 toolchain;
+    # shared ones (ffplay, rsync, sqlite, glibc) only with the tg5040 toolchain;
     # tun.ko is tg5050-only (its kernel lacks CONFIG_TUN).
     needs: prepare
     runs-on: ubuntu-24.04-arm
@@ -175,23 +175,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { toolchain: tg5040, prebuilt: ffplay, inputs: "workspace/all/mediaplayer/include/ffplay/**" }
-          - { toolchain: tg5040, prebuilt: rsync, inputs: "workspace/all/prebuilts/rsync.sh" }
-          - { toolchain: tg5040, prebuilt: sqlite, inputs: "workspace/all/prebuilts/sqlite.sh" }
-          - { toolchain: tg5040, prebuilt: glibc, inputs: "workspace/all/prebuilts/glibc.sh" }
-          - { toolchain: tg5040, prebuilt: sdl2-drastic, inputs: "workspace/all/other/sdl2-drastic/**" }
-          - { toolchain: tg5050, prebuilt: sdl2-drastic, inputs: "workspace/all/other/sdl2-drastic/**" }
-          - { toolchain: tg5050, prebuilt: tun-ko, inputs: "workspace/tg5050/other/kernel/**" }
+          - { toolchain: tg5040, prebuilt: ffplay }
+          - { toolchain: tg5040, prebuilt: rsync }
+          - { toolchain: tg5040, prebuilt: sqlite }
+          - { toolchain: tg5040, prebuilt: glibc }
+          - { toolchain: tg5040, prebuilt: sdl2-drastic }
+          - { toolchain: tg5050, prebuilt: sdl2-drastic }
+          - { toolchain: tg5050, prebuilt: tun-ko }
     steps:
       - name: Checkout
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      # the same hash `make prebuilts` checks the result against
+      - name: Hash the inputs
+        id: inputs
+        run: |
+          KEY="$(sh scripts/prebuilts.sh key ${{ matrix.prebuilt }}/${{ matrix.toolchain }})"
+          echo "KEY=$KEY" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached prebuilt
         id: cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: workspace/all/prebuilts/output/
-          key: prebuilt-${{ matrix.toolchain }}-${{ matrix.prebuilt }}-${{ hashFiles('toolchains.mk', format('workspace/all/prebuilts/{0}.sh', matrix.prebuilt), matrix.inputs) }}
+          key: prebuilt-${{ matrix.toolchain }}-${{ matrix.prebuilt }}-${{ steps.inputs.outputs.KEY }}
 
       - name: Build ${{ matrix.prebuilt }}
         if: steps.cache.outputs.cache-hit != 'true'

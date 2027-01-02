@@ -48,13 +48,12 @@ $(CORE): $(CORE_SRC) core_args.h p8ipc.h p8state.h ../common/nx_libretro.h
 	mkdir -p $(BUILD)
 	$(CC) $(CORE_CFLAGS) -o $@ $(CORE_SRC) -ldl -lpthread
 
-sdl: $(SDL)
-
-$(SDL):
+# copied every time: the image's file has its own, older date
+sdl:
 	@test -n "$(SDL_SRC)" || (echo "no libSDL2-2.0.so.0 in the toolchain sysroot (PREFIX=$(PREFIX))" >&2; exit 1)
 	mkdir -p $(BUILD)/lib
-	cp -L $(SDL_SRC) $@
-	chmod 755 $@
+	cp -L $(SDL_SRC) $(SDL)
+	chmod 755 $(SDL)
 
 $(SHIM): $(SHIM_SRC) $(wildcard shim/*.h shim/vendor/*) p8ipc.h p8state.h
 	mkdir -p $(BUILD)

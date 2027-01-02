@@ -31,12 +31,10 @@
 # Shared across platforms, so it is assembled once in the tg5040 toolchain
 # image (for its tools; nothing is compiled); any other PLATFORM is refused.
 #
-# Runs INSIDE the toolchain container:
-#   docker run --rm -v "$PWD/workspace":/root/workspace \
-#     ghcr.io/loveretro/tg5040-toolchain:latest /bin/bash -c \
-#     '. ~/.bashrc && cd /root/workspace && PLATFORM=tg5040 bash all/prebuilts/glibc.sh'
+# Runs in the toolchain container, where output/ is this prebuilt's own folder:
+#   make build-prebuilt PLATFORM=tg5040 PREBUILT=glibc
 #
-# Output: all/prebuilts/output/tg5040/SYSTEM/shared/glibc/ (ld.so.1, load,
+# Output: all/prebuilts/output/glibc/tg5040/SYSTEM/shared/glibc/ (ld.so.1, load,
 # lib/); its licenses are committed in licenses/glibc.txt. Scratch lives in
 # /tmp/glibc-build inside the container.
 #

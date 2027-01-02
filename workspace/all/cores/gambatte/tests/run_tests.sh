@@ -20,7 +20,7 @@ if [ "$(cat "$SRC/.patched-sum" 2>/dev/null)" != "$SUM" ]; then
 		git fetch -q --depth 1 https://github.com/libretro/gambatte-libretro "$HASH"
 		git checkout -q FETCH_HEAD
 	) || { echo "SKIP: the Game Boy link (Gambatte's source could not be fetched)"; exit 0; }
-	sh "$CORES/apply-patches.sh" "$SRC" "$CORES/patches/gambatte"
+	sh "$CORES/apply-patches.sh" "$SRC" "$CORES/patches/gambatte" .patched-all
 	echo "$SUM" > "$SRC/.patched-sum"
 fi
 
