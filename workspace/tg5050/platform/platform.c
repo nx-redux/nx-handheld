@@ -133,7 +133,55 @@ void PLAT_coreSetMask(int set, cpu_set_t* mask) {
 #define CPU_FREQ_MAX 2160000
 #define CPU_AUTO_GOVERNOR "schedutil" // 5.15 schedutil scales correctly here
 
-#define GPU_GOVERNOR_PATH "/sys/devices/platform/soc@3000000/1800000.gpu/devfreq/1800000.gpu/governor"
+#define GPU_PATH "/sys/devices/platform/soc@3000000/1800000.gpu"
+#define GPU_GOVERNOR_PATH GPU_PATH "/devfreq/1800000.gpu/governor"
+#define GPU_CUR_FREQ_PATH GPU_PATH "/devfreq/1800000.gpu/cur_freq"
+#define GPU_MIN_FREQ_PATH GPU_PATH "/devfreq/1800000.gpu/min_freq"
+#define GPU_POWER_POLICY_PATH GPU_PATH "/power_policy"
+
+// Lowering the clock of a GPU that has gone to sleep (or is about to) freezes the
+// device at the GPU's next use: seen after heavy work at 888 MHz, when the in-game
+// menu or the launcher switched to simple_ondemand. So the GPU is kept powered until
+// the clock has come down, then may sleep again. On a thread: the governor takes
+// about 0.1 s to act, and the menu must not wait for it. A program that exits first
+// leaves the GPU powered; the launcher's own call then lets it sleep.
+static pthread_mutex_t gpu_lower_mutex = PTHREAD_MUTEX_INITIALIZER;
+static bool gpu_lower_running = false;
+static bool gpu_lower_wanted = false; // false: a game speed came back, stop waiting
+static void* gpuLowerThread(void* arg) {
+	(void)arg;
+	int min_freq = getInt(GPU_MIN_FREQ_PATH);
+	// no time limit: letting go of a GPU still at a high clock is the freeze. A busy
+	// one would not sleep anyway, so after the first second it only looks less often.
+	for (int polls = 0;; polls++) {
+		usleep(polls < 50 ? 20000 : 100000);
+		int freq = getInt(GPU_CUR_FREQ_PATH);
+		pthread_mutex_lock(&gpu_lower_mutex);
+		if (!gpu_lower_wanted || freq <= min_freq) {
+			putFile(GPU_POWER_POLICY_PATH, "coarse_demand"); // the driver's default: sleep when idle
+			gpu_lower_running = false;
+			pthread_mutex_unlock(&gpu_lower_mutex);
+			return NULL;
+		}
+		pthread_mutex_unlock(&gpu_lower_mutex);
+	}
+}
+static void gpuSetGovernor(const char* governor) {
+	bool lower = strcmp(governor, GPU_GOV_BOOST) != 0;
+	pthread_mutex_lock(&gpu_lower_mutex);
+	gpu_lower_wanted = lower;
+	if (lower)
+		putFile(GPU_POWER_POLICY_PATH, "always_on");
+	putFile(GPU_GOVERNOR_PATH, (char*)governor);
+	if (lower && !gpu_lower_running) {
+		pthread_t thread;
+		if (pthread_create(&thread, NULL, gpuLowerThread, NULL) == 0) {
+			pthread_detach(thread);
+			gpu_lower_running = true;
+		}
+	}
+	pthread_mutex_unlock(&gpu_lower_mutex);
+}
 
 // The menu speeds switch the GPU to simple_ondemand; the game speeds put back the
 // governor the pak set (see gpu_governor_hold.h).
@@ -141,20 +189,20 @@ static GpuGovHold gpu_gov_hold;
 static void gpuEnterMenu(void) {
 	char current[32] = "";
 	getFile(GPU_GOVERNOR_PATH, current, sizeof(current));
-	putFile(GPU_GOVERNOR_PATH, (char*)GpuGovHold_enterMenu(&gpu_gov_hold, current));
+	gpuSetGovernor(GpuGovHold_enterMenu(&gpu_gov_hold, current));
 }
 static void gpuLeaveMenu(void) {
 	const char* governor = GpuGovHold_leaveMenu(&gpu_gov_hold);
 	if (governor)
-		putFile(GPU_GOVERNOR_PATH, (char*)governor);
+		gpuSetGovernor(governor);
 }
 void PLAT_resetGPUGovernor(void) {
-	putFile(GPU_GOVERNOR_PATH, (char*)GPU_GOV_MENU);
+	gpuSetGovernor(GPU_GOV_MENU);
 }
 void PLAT_setGPUShaderBoost(int on, const char* base_governor) {
 	const char* governor = GpuGovHold_setBoost(&gpu_gov_hold, on, base_governor);
 	if (governor)
-		putFile(GPU_GOVERNOR_PATH, (char*)governor);
+		gpuSetGovernor(governor);
 }
 
 // Apply governor + range to one cpufreq policy. Write min, then max, then min
