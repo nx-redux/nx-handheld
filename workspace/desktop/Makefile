@@ -96,17 +96,16 @@ ifeq (,$(and $(RCHEEVOS_VERSION),$(RCHEEVOS_URL),$(LRC_COMMIT),$(LRC_URL)))
 $(error could not read the rcheevos / libretro-common URL and version from $(RC_MAKEFILE) and $(MINARCH_DIR)/Makefile)
 endif
 # libchdr (RetroAchievements' CHD hashing), the git-ignored all/minarch/libchdr that
-# minarch's "libchdr" rule clones (URL read from there). The device build clones the
-# default branch unpinned; the desktop pins a commit so host builds are reproducible. Built with host cmake, out
+# minarch's "libchdr" rule clones (URL and commit read from there). Built with host cmake, out
 # of tree into build/libchdr (static, bundled zlib/miniz like the device's
 # -DWITH_SYSTEM_ZLIB=OFF), then merged into one build/libchdr.a.
 LIBCHDR_DIR := $(MINARCH_DIR)/libchdr
 LIBCHDR_URL := $(shell grep -o 'https://github.com/rtissera/libchdr[^ ;]*' $(MINARCH_DIR)/Makefile | head -1)
-LIBCHDR_COMMIT := 47d794151b2b64f6aba60304e6480f4f5a2bc24b
+LIBCHDR_COMMIT := $(shell sed -n 's/^LIBCHDR_COMMIT[ ?:]*=[ ]*//p' $(MINARCH_DIR)/Makefile)
 LIBCHDR_STAMP := $(LIBCHDR_DIR)/CMakeLists.txt
 LIBCHDR_LIB := $(BUILD)/libchdr.a
-ifeq (,$(LIBCHDR_URL))
-$(error could not read the libchdr URL from $(MINARCH_DIR)/Makefile)
+ifeq (,$(and $(LIBCHDR_URL),$(LIBCHDR_COMMIT)))
+$(error could not read the libchdr URL and commit from $(MINARCH_DIR)/Makefile)
 endif
 # libzip (RetroAchievements' zip prefetch), Homebrew, through pkg-config; checked
 # (libzip-check) only when ratools is built
@@ -258,7 +257,7 @@ $(LIBCHDR_STAMP):
 	mv $(LIBCHDR_DIR).tmp $(LIBCHDR_DIR)
 
 # The checkout's HEAD, rewritten only when it changes, so libchdr.a is rebuilt after the
-# checkout moves (eg. a device build's unpinned clone replaced it). A HEAD other than
+# checkout moves. A HEAD other than
 # LIBCHDR_COMMIT is built as is, with a warning.
 LIBCHDR_HEAD := $(BUILD)/libchdr.head
 $(LIBCHDR_HEAD): FORCE | $(LIBCHDR_STAMP)

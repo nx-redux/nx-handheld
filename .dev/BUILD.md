@@ -11,8 +11,8 @@ toolchain images and produce flashable release archives.
 
 | Platform | Device(s) | Toolchain |
 |---|---|---|
-| `tg5040` | Trimui Smart Pro / Brick / Brick Pro | `ghcr.io/loveretro/tg5040-toolchain:latest` |
-| `tg5050` | Trimui Smart Pro S | `ghcr.io/loveretro/tg5050-toolchain:latest` |
+| `tg5040` | Trimui Smart Pro / Brick / Brick Pro | `TOOLCHAIN_IMAGE_tg5040` in `toolchains.mk` |
+| `tg5050` | Trimui Smart Pro S | `TOOLCHAIN_IMAGE_tg5050` in `toolchains.mk` |
 
 `make all` builds both device platforms (`PLATFORMS = tg5040 tg5050`) and
 packages one release zip **per device variant** into `releases/`:
@@ -24,10 +24,10 @@ packages one release zip **per device variant** into `releases/`:
 | `-smartpro` | tg5040 | 720p | 1280x720 |
 | `-smartpros` | tg5050 | 720p | 1280x720 |
 
-Host requirements for device builds: Docker and `adb`. On the first build for
-a platform, its toolchain repo is cloned into `toolchains/` and the Docker
-image pulled automatically. Apple Silicon / arm64 hosts are the least painful;
-x86_64 hosts have historically hit cross-architecture dependency issues.
+Host requirements for device builds: Docker and `adb`. The first build for
+a platform pulls its Docker image, pinned in `toolchains.mk`. Apple Silicon /
+arm64 hosts are the least painful; x86_64 hosts have historically hit
+cross-architecture dependency issues.
 
 A macOS host build of nextui and the tools (no Docker, for UI work without a device) is
 in [workspace/desktop/README.md](../workspace/desktop/README.md).
@@ -54,7 +54,7 @@ overlay, since each zip carries only its own.
 
 ## Third-party prebuilts
 
-ffplay, rsync, SDL_drastic (NDS.pak) and tun.ko (tg5050) are not
+ffplay, rsync, sqlite and glibc (all tg5040), SDL_drastic (NDS.pak) and tun.ko (tg5050) are not
 committed: `workspace/all/prebuilts/<name>.sh` builds each from pinned, sha256-checked source
 inside the toolchain image, into `workspace/all/prebuilts/output/<plat>/` (git-ignored, laid out
 like `build/`). `make common` copies them into the release and fails if one is missing. CI builds
@@ -62,7 +62,7 @@ each in its own cached `build-prebuilt` job. Locally, once per checkout (and aft
 script or its patches):
 
 ```sh
-make build-prebuilts PLATFORM=tg5040   # ffplay rsync sdl2-drastic
+make build-prebuilts PLATFORM=tg5040   # ffplay rsync sdl2-drastic sqlite glibc
 make build-prebuilts PLATFORM=tg5050   # sdl2-drastic tun-ko
 make build-prebuilt PLATFORM=tg5040 PREBUILT=ffplay   # just one
 ```
@@ -76,7 +76,7 @@ For fast iteration, build one component and push just that binary:
 
 ```bash
 docker run --rm -v $(pwd)/workspace:/root/workspace \
-  ghcr.io/loveretro/tg5040-toolchain:latest \
+  "$(sed -n 's/^TOOLCHAIN_IMAGE_tg5040=//p' toolchains.mk)" \
   /bin/bash -c 'source ~/.bashrc && cd /root/workspace/all/<component> && make PLATFORM=tg5040'
 ```
 
@@ -113,16 +113,15 @@ Component source lives in `workspace/all/<component>` (shared) and
   `workspace/<platform>/libmsettings` in-container before anything that links
   `-lmsettings` (nearly everything). It is per-platform, not in
   `workspace/all/`.
-- **musicplayer's `opus_obj/` is not platform-namespaced** (unlike
-  `build/$(PLATFORM)/`). Building musicplayer for tg5040 and tg5050
-  concurrently on the same workspace mount races and fails at link. Build its
-  platforms sequentially. Other paks are namespaced and safe.
 - **Don't run two full `make` docker builds concurrently** on the same
   workspace mount — observed transient linker failures from resource
-  exhaustion. Per-platform component jobs are fine (except the opus_obj case).
+  exhaustion. Per-platform component jobs are fine.
 - `workspace/hash.txt` (git short hash) must exist for in-container builds.
   `workspace/version.txt` (the release tag, from `make setup`) is optional: without it
   the RetroAchievements User-Agent says `v0.0.0`.
+- **A core, libchdr or unzip60 checkout at another commit than its pin stops the build**
+  (`workspace/all/cores/check-pin.sh`); the message names the folder to remove, as the
+  container sees it (`/root/workspace` is `workspace/`).
 - `make clean` in a `workspace/all/<component>` dir typically wipes **all**
   platforms' `build/` — don't clean between the two platform builds of one
   component.

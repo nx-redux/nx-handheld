@@ -116,7 +116,13 @@ libretro-common:
 
 rcheevos: rcheevos/Makefile $(PREFIX_LOCAL)/lib/librcheevos.a
 
-libchdr: libchdr/CMakeLists.txt $(PREFIX_LOCAL)/lib/libchdr.so
+# libchdr.Makefile doesn't rebuild a library that exists, so a checkout at another commit
+# has to go rather than be moved to the pin
+.PHONY: pin-libchdr
+pin-libchdr: | libchdr/CMakeLists.txt
+	@sh ../cores/check-pin.sh $(CURDIR)/libchdr $(LIBCHDR_COMMIT)
+
+libchdr: libchdr/CMakeLists.txt pin-libchdr $(PREFIX_LOCAL)/lib/libchdr.so
 
 rcheevos/Makefile:
 	rm -rf rcheevos
@@ -127,9 +133,13 @@ $(PREFIX_LOCAL)/lib/librcheevos.a:
 	cp rcheevos.Makefile rcheevos/Makefile
 	cd rcheevos && make build install PLATFORM=$(PLATFORM)
 
+# the host tests and the desktop build read this too
+LIBCHDR_COMMIT = 72db197125ab29f1ef3bec4066884ec0e10851c8
+
 libchdr/CMakeLists.txt:
 	rm -rf libchdr
 	git clone https://github.com/rtissera/libchdr
+	cd libchdr && git checkout -q $(LIBCHDR_COMMIT)
 	cp libchdr.Makefile libchdr/Makefile
 
 $(PREFIX_LOCAL)/lib/libchdr.so:

@@ -165,7 +165,6 @@ snes9x_BUILD_PATH = snes9x/libretro
 snes9x_HASH = af870e0e46e02c64818d02db221040cc06d4aafc
 
 libretro-uae_REPO = https://github.com/libretro/libretro-uae
-libretro-uae_BRANCH = 2.6.1
 libretro-uae_CORE = puae2021_libretro.so
 libretro-uae_HASH = 2826e67ac623974f3b8ab15951f2f8407d81fc17
 

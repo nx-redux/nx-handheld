@@ -38,11 +38,15 @@ $1_MAKE ?= make $(and $($1_MAKEFILE),-f $($1_MAKEFILE)) platform=$(PLATFORM) $($
 $1_BUILD_PATH ?= $(1)
 $1_CORE ?= $(1)_libretro.so
 
+# Only the pinned commit is fetched, so a branch or folder upstream renames later doesn't
+# matter. Renamed into place last: a cut-off fetch is not taken for a checkout.
 $(SRC_ROOT)/$(1):
-	mkdir -p $(SRC_ROOT)
-	cd $(SRC_ROOT) && git clone --depth 1 $(if $($1_BRANCH),--branch $($1_BRANCH),) $$($(1)_REPO) $(1)
-	$(if $($1_HASH),cd $(SRC_ROOT)/$$($1_BUILD_PATH) && git fetch --depth=1 origin $($1_HASH) && git checkout $($1_HASH) && echo $($1_HASH),)
-	$(if $($1_SUBMODULES),cd $(SRC_ROOT)/$(1) && git submodule init $($1_SUBMODULES) && git submodule update $($1_SUBMODULES),cd $(SRC_ROOT)/$(1) && git submodule update --init --recursive)
+	$(if $($1_HASH),,$$(error $(1)_HASH is not set))
+	rm -rf $(SRC_ROOT)/$(1).tmp
+	git init -q $(SRC_ROOT)/$(1).tmp
+	cd $(SRC_ROOT)/$(1).tmp && git remote add origin $$($(1)_REPO) && git fetch --depth=1 origin $($1_HASH) && git checkout -q FETCH_HEAD
+	$(if $($1_SUBMODULES),cd $(SRC_ROOT)/$(1).tmp && git submodule init $($1_SUBMODULES) && git submodule update $($1_SUBMODULES),cd $(SRC_ROOT)/$(1).tmp && git submodule update --init --recursive)
+	mv $(SRC_ROOT)/$(1).tmp $(SRC_ROOT)/$(1)
 
 # Checked on every build: the clone rule only runs without a checkout, so a
 # changed _HASH would otherwise keep building the old commit. Order-only below,
