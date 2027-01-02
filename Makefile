@@ -19,6 +19,9 @@ endif
 # Device variants: device=platform,overlay_res,osd_res
 # Each device produces a separate release zip.
 DEVICES = brick=tg5040,768p,1024x768 brickpro=tg5040,768p,1024x768 smartpro=tg5040,720p,1280x720 smartpros=tg5050,720p,1280x720
+# The ones this build makes: another platform's zip would hold no programs.
+BUILT_DEVICES = $(strip $(foreach p,$(PLATFORMS),$(foreach d,$(DEVICES),$(if $(findstring =$(p)$(comma),$(d)),$(d)))))
+comma := ,
 
 # Pinned upstream commits — update these when upgrading to a new version
 DRASTIC_REPO=https://github.com/trngaje/advanced_drastic
@@ -87,7 +90,13 @@ shell:
 name: 
 	@echo $(RELEASE_NAME)
 
-build:
+# what the programs report as their version
+.PHONY: version-files
+version-files:
+	@echo $(BUILD_HASH) > ./workspace/hash.txt
+	@echo $(if $(filter untagged,$(BUILD_TAG)),v0.0.0,$(BUILD_TAG)) > ./workspace/version.txt
+
+build: version-files
 	# ----------------------------------------------------
 	# ScreenScraper dev credentials from .env / environment (skipped if unset)
 	sh ./scripts/gen-ss-credentials.sh --optional
@@ -298,40 +307,46 @@ cores:
 	cp ./workspace/$(PLATFORM)/cores/output/gearcoleco_libretro.so ./build/SYSTEM/$(PLATFORM)/paks/Emus/COLECO.pak
 	cp ./workspace/$(PLATFORM)/cores/output/licenses/gearcoleco.txt ./build/SYSTEM/$(PLATFORM)/paks/Emus/COLECO.pak/LICENSE-gearcoleco.txt
 
-common: build system cores prebuilts
+common: check-prebuilts build system cores prebuilts
 
 # Third-party binaries built from pinned source by workspace/all/prebuilts/<name>.sh
-# inside the toolchain image (shared ones with tg5040's). CI builds each in its
-# own cached job and drops the results in workspace/all/prebuilts/output/; locally,
-# `make build-prebuilts PLATFORM=...` builds what that platform needs.
-PREBUILTS_tg5040 = ffplay rsync sdl2-drastic sqlite glibc
-PREBUILTS_tg5050 = sdl2-drastic tun-ko
+# inside the toolchain image. Each builds into a folder of its own,
+# workspace/all/prebuilts/output/<name>/<platform>/, laid out like build/. CI builds each in
+# its own cached job; locally, `make build-prebuilts PLATFORM=...` builds those of that
+# platform that are missing or older than their sources (scripts/prebuilts.sh).
+# The ones for SYSTEM/shared run on every device and are built with tg5040's image.
+PREBUILTS_SHARED = ffplay/tg5040 rsync/tg5040 sqlite/tg5040 glibc/tg5040
+PREBUILTS_tg5040 = $(PREBUILTS_SHARED) sdl2-drastic/tg5040
+PREBUILTS_tg5050 = $(PREBUILTS_SHARED) sdl2-drastic/tg5050 tun-ko/tg5050
+PREBUILTS_OUT = workspace/all/prebuilts/output
 
 build-prebuilts:
 	@for p in $(PREBUILTS_$(PLATFORM)); do \
-		make build-prebuilt PLATFORM=$(PLATFORM) PREBUILT=$$p || exit 1; \
+		if sh ./scripts/prebuilts.sh current $$p; then echo "prebuilt $$p is up to date"; continue; fi; \
+		make build-prebuilt PLATFORM=$${p#*/} PREBUILT=$${p%/*} || exit 1; \
 	done
 
 build-prebuilt:
 ifndef PREBUILT
 	$(error PREBUILT is not set)
 endif
-	docker run --rm -v $(CURDIR)/workspace:/root/workspace $(TOOLCHAIN_IMAGE_$(PLATFORM)) \
-		/bin/bash -c '. ~/.bashrc && cd /root/workspace && PLATFORM=$(PLATFORM) bash all/prebuilts/$(PREBUILT).sh'
+	mkdir -p ./$(PREBUILTS_OUT)/$(PREBUILT)
+	rm -f ./$(PREBUILTS_OUT)/$(PREBUILT)/$(PLATFORM).inputs
+	@# the script's output/ is this prebuilt's folder, so a file it no longer makes goes away
+	@key=$$(sh ./scripts/prebuilts.sh key $(PREBUILT)/$(PLATFORM)) || exit 1; \
+	docker run --rm -v $(CURDIR)/workspace:/root/workspace \
+		-v $(CURDIR)/$(PREBUILTS_OUT)/$(PREBUILT):/root/workspace/all/prebuilts/output $(TOOLCHAIN_IMAGE_$(PLATFORM)) \
+		/bin/bash -c '. ~/.bashrc && cd /root/workspace && rm -rf all/prebuilts/output/$(PLATFORM) && PLATFORM=$(PLATFORM) bash all/prebuilts/$(PREBUILT).sh' && \
+	test -d ./$(PREBUILTS_OUT)/$(PREBUILT)/$(PLATFORM)/SYSTEM && \
+	echo $$key > ./$(PREBUILTS_OUT)/$(PREBUILT)/$(PLATFORM).inputs
 
-PREBUILT_FILES_tg5040 = SYSTEM/shared/bin/ffplay SYSTEM/shared/bin/rsync SYSTEM/shared/portslib/libsqlite3.so.0 \
-	SYSTEM/shared/glibc/ld.so.1
-PREBUILT_FILES_tg5050 = SYSTEM/tg5050/lib/modules/tun.ko
-PREBUILT_FILES = $(PREBUILT_FILES_$(PLATFORM)) \
-	SYSTEM/$(PLATFORM)/paks/Emus/NDS.pak/libs/libSDL2-2.0.so.0
+# a missing or old one fails the build, before anything is compiled
+check-prebuilts:
+	@sh ./scripts/prebuilts.sh check $(PREBUILTS_$(PLATFORM))
 
-prebuilts:
-	# third-party prebuilts (see build-prebuilts); a missing one fails the build
-	@for f in $(PREBUILT_FILES); do \
-		test -f ./workspace/all/prebuilts/output/$(PLATFORM)/$$f || { echo "missing prebuilt $$f: run make build-prebuilts PLATFORM=$(PLATFORM)" >&2; exit 1; }; \
-	done
-	cp -R ./workspace/all/prebuilts/output/$(PLATFORM)/. ./build/
-	
+prebuilts: check-prebuilts
+	@for p in $(PREBUILTS_$(PLATFORM)); do cp -R ./$(PREBUILTS_OUT)/$$p/. ./build/ || exit 1; done
+
 format:
 	git ls-files '*.c' '*.h' | xargs clang-format -i
 
@@ -399,7 +414,7 @@ clean:
 		make clean -f $(TOOLCHAIN_FILE) PLATFORM=$$p || exit 1; \
 	done
 
-setup: name
+setup: name version-files
 	# ----------------------------------------------------
 	# ready fresh build
 	rm -rf ./build
@@ -435,8 +450,6 @@ setup: name
 	# remove authoring detritus
 	cd ./build && find . -type f -name '.keep' -delete
 	cd ./build && find . -type f -name '*.meta' -delete
-	echo $(BUILD_HASH) > ./workspace/hash.txt
-	echo $(if $(filter untagged,$(BUILD_TAG)),v0.0.0,$(BUILD_TAG)) > ./workspace/version.txt
 	
 	# copy readmes to workspace so we can use Linux fmt instead of host's
 	mkdir -p ./workspace/readmes
@@ -450,13 +463,19 @@ special:
 	mv ./build/BOOT/trimui ./build/BASE/
 	cp -R ./build/BOOT/.tmp_update ./build/BASE/trimui/app/
 
+# first, as the rest of package uses up what it needs
+check-built:
+	@for p in $(PLATFORMS); do \
+		[ -f ./build/SYSTEM/$$p/bin/minarch.elf ] || { echo "error: $$p was not built; for one platform only, pass PLATFORMS=<platform>" >&2; exit 1; }; \
+	done
+
 tidy:
-	@for dev_entry in $(DEVICES); do \
+	@for dev_entry in $(BUILT_DEVICES); do \
 		dev=$$(echo $$dev_entry | cut -d= -f1); \
 		rm -f releases/$(RELEASE_NAME)-$$dev.zip; \
 	done
 
-package: tidy
+package: check-built tidy
 	# ----------------------------------------------------
 	# zip up build
 
@@ -481,7 +500,7 @@ package: tidy
 # get a file are staged: the empty per-console folders stay full-zip
 # placeholders. The release zip takes the folders from build/BASE/Overlays
 # (720p/768p sources excluded) and the files from the staged set.
-	@set -e; for dev_entry in $(DEVICES); do \
+	@set -e; for dev_entry in $(BUILT_DEVICES); do \
 		dev=$$(echo $$dev_entry | cut -d= -f1); \
 		dev_config=$$(echo $$dev_entry | cut -d= -f2); \
 		plat=$$(echo $$dev_config | cut -d, -f1); \

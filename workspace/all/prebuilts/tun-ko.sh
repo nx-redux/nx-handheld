@@ -16,12 +16,10 @@
 # The device kernel was built with gcc 10.3; a different toolchain gcc only
 # changes CONFIG_CC_VERSION_TEXT, not the vermagic.
 #
-# Runs INSIDE the toolchain container:
-#   docker run --rm -v "$PWD/workspace":/root/workspace \
-#     ghcr.io/loveretro/tg5050-toolchain:latest /bin/bash -c \
-#     '. ~/.bashrc && cd /root/workspace && PLATFORM=tg5050 bash all/prebuilts/tun-ko.sh'
+# Runs in the toolchain container, where output/ is this prebuilt's own folder:
+#   make build-prebuilt PLATFORM=tg5050 PREBUILT=tun-ko
 #
-# Output: all/prebuilts/output/tg5050/SYSTEM/tg5050/lib/modules/tun.ko
+# Output: all/prebuilts/output/tun-ko/tg5050/SYSTEM/tg5050/lib/modules/tun.ko
 # (debug info stripped). Scratch lives in /tmp/tun-ko-build inside the
 # container (the kernel tarball alone is ~126 MB).
 #

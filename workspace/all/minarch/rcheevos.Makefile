@@ -70,7 +70,7 @@ CFLAGS += -I$(INCDIR) -I$(SRCDIR) -std=gnu99
 CFLAGS += -I../libretro-common/include
 CFLAGS += -DRC_DISABLE_LUA
 CFLAGS += -DRC_CLIENT_SUPPORTS_HASH
-CFLAGS += -fPIC
+CFLAGS += -fPIC -MMD -MP
 
 PRODUCT = build/$(PLATFORM)/lib$(TARGET).a
 
@@ -87,6 +87,7 @@ clone:
 		git clone https://github.com/RetroAchievements/rcheevos.git src; \
 		cd src && git checkout $(RCHEEVOS_VERSION); \
 	fi
+	@sh ../../cores/check-pin.sh $(CURDIR)/src $(RCHEEVOS_VERSION)
 
 # Build target: first clone, then compile (recursive make ensures sources exist)
 build: clone
@@ -96,7 +97,10 @@ $(PRODUCT): $(OBJECTS)
 	mkdir -p build/$(PLATFORM)
 	$(AR) rcs $@ $(OBJECTS)
 
-$(OBJDIR)/%.o: $(SRCDIR)/%.c
+-include $(OBJECTS:.o=.d)
+
+# ../rcheevos.Makefile: the one beside this is copied from it on every build
+$(OBJDIR)/%.o: $(SRCDIR)/%.c ../rcheevos.Makefile
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

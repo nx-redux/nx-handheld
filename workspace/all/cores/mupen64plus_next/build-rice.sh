@@ -13,16 +13,16 @@ SRC="$CORE/rice-src"
 TC=/opt/aarch64-nextui-linux-gnu/bin/aarch64-nextui-linux-gnu-
 SYSROOT=/opt/aarch64-nextui-linux-gnu/aarch64-nextui-linux-gnu/libc
 
-if [ ! -d "$SRC/.git" ]; then
+# fetched again when the pin or a patch changes
+WANT="$RICE_HASH $(cat "$HERE"/rice/patches/*.patch | cksum)"
+if [ "$(cat "$SRC/.nx-patched" 2>/dev/null)" != "$WANT" ]; then
+	rm -rf "$SRC"
 	git clone -q https://github.com/mupen64plus/mupen64plus-video-rice.git "$SRC"
 	git -C "$SRC" checkout -q "$RICE_HASH"
-fi
-if [ ! -f "$SRC/.nx-patched" ]; then
 	for p in "$HERE"/rice/patches/*.patch; do
-		[ -f "$p" ] || continue
 		git -C "$SRC" apply "$p"
 	done
-	touch "$SRC/.nx-patched"
+	echo "$WANT" > "$SRC/.nx-patched"
 fi
 
 OBJ="$SRC/nx-obj"

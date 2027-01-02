@@ -38,6 +38,9 @@ make all
 
 # include emulator cores (slow; first build or core changes only)
 make all COMPILE_CORES=true
+
+# one platform and its devices' zips only
+make all PLATFORMS=tg5050
 ```
 
 ## Deploy a full build
@@ -56,14 +59,14 @@ overlay, since each zip carries only its own.
 
 ffplay, rsync, sqlite and glibc (all tg5040), SDL_drastic (NDS.pak) and tun.ko (tg5050) are not
 committed: `workspace/all/prebuilts/<name>.sh` builds each from pinned, sha256-checked source
-inside the toolchain image, into `workspace/all/prebuilts/output/<plat>/` (git-ignored, laid out
-like `build/`). `make common` copies them into the release and fails if one is missing. CI builds
-each in its own cached `build-prebuilt` job. Locally, once per checkout (and after changing a
-script or its patches):
+inside the toolchain image, into `workspace/all/prebuilts/output/<name>/<plat>/` (git-ignored, laid
+out like `build/`). `make common` copies them into the release and stops if one is missing or was
+built from other sources than the checkout has (`scripts/prebuilts.sh`). CI builds each in its own
+cached `build-prebuilt` job. Locally, this builds the ones that are missing or old:
 
 ```sh
-make build-prebuilts PLATFORM=tg5040   # ffplay rsync sdl2-drastic sqlite glibc
-make build-prebuilts PLATFORM=tg5050   # sdl2-drastic tun-ko
+make build-prebuilts PLATFORM=tg5040   # the shared ones (ffplay rsync sqlite glibc) and sdl2-drastic
+make build-prebuilts PLATFORM=tg5050   # the shared ones, sdl2-drastic and tun-ko
 make build-prebuilt PLATFORM=tg5040 PREBUILT=ffplay   # just one
 ```
 
@@ -116,10 +119,10 @@ Component source lives in `workspace/all/<component>` (shared) and
 - **Don't run two full `make` docker builds concurrently** on the same
   workspace mount — observed transient linker failures from resource
   exhaustion. Per-platform component jobs are fine.
-- `workspace/hash.txt` (git short hash) must exist for in-container builds.
-  `workspace/version.txt` (the release tag, from `make setup`) is optional: without it
+- `workspace/hash.txt` (git short hash) must exist for in-container builds; `make version-files`
+  writes it. `workspace/version.txt` (the release tag, written by the same target) is optional: without it
   the RetroAchievements User-Agent says `v0.0.0`.
-- **A core, libchdr or unzip60 checkout at another commit than its pin stops the build**
+- **A core, libchdr, libretro-common, rcheevos or unzip60 checkout at another commit than its pin stops the build**
   (`workspace/all/cores/check-pin.sh`); the message names the folder to remove, as the
   container sees it (`/root/workspace` is `workspace/`).
 - `make clean` in a `workspace/all/<component>` dir typically wipes **all**

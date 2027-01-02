@@ -10,12 +10,10 @@
 # ffplay.c). Every download there is sha256-pinned. LGPL build: no
 # --enable-gpl/--enable-nonfree.
 #
-# Runs INSIDE the toolchain container:
-#   docker run --rm -v "$PWD/workspace":/root/workspace \
-#     ghcr.io/loveretro/tg5040-toolchain:latest /bin/bash -c \
-#     '. ~/.bashrc && cd /root/workspace && PLATFORM=tg5040 bash all/prebuilts/ffplay.sh'
+# Runs in the toolchain container, where output/ is this prebuilt's own folder:
+#   make build-prebuilt PLATFORM=tg5040 PREBUILT=ffplay
 #
-# Output: all/prebuilts/output/tg5040/SYSTEM/shared/bin/ffplay (stripped).
+# Output: all/prebuilts/output/ffplay/tg5040/SYSTEM/shared/bin/ffplay (stripped).
 # Scratch lives in /tmp/ffplay-build inside the container.
 #
 set -e

@@ -103,9 +103,11 @@ all: $(OPUS_OBJS)
 	$(CC) $(DAEMON_SOURCE) $(OPUS_OBJS) -o $(SERVICE_PRODUCT) $(MY_CFLAGS) $(MY_LDFLAGS)
 	$(CC) musicplayerctl.c ../common/music_service_client.c ../common/ipc_unix.c -o $(CTL_PRODUCT) $(MY_CFLAGS) -Wl,--as-needed -Wl,--gc-sections
 
-$(OPUS_OBJ_DIR)/%.o: %.c
+-include $(OPUS_OBJS:.o=.d)
+
+$(OPUS_OBJ_DIR)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC) -c $< -o $@ $(OPUS_CFLAGS) $(OPUS_INCDIR)
+	$(CC) -MMD -MP -c $< -o $@ $(OPUS_CFLAGS) $(OPUS_INCDIR)
 
 # Host unit tests live in tests/run_tests.sh (run on this machine, no toolchain).
 # The two device tests (tests/test_music_service.c, tests/test_music_client.c) are

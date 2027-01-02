@@ -92,7 +92,7 @@ endif
 
 ifneq (,$(filter $(PLATFORM),tg5040 tg5050))
 # Platforms with RA support
-all: clean libretro-common libsrm.a rcheevos libchdr $(PREFIX_LOCAL)/include/msettings.h
+all: clean pin-libretro-common libsrm.a rcheevos libchdr $(PREFIX_LOCAL)/include/msettings.h
 	mkdir -p build/$(PLATFORM)
 	cp -L $(PREFIX)/lib/libsamplerate.so.* build/$(PLATFORM)
 	cp -L $(PREFIX)/lib/libsamplerate.so.0 build/$(PLATFORM)
@@ -113,6 +113,10 @@ LIBRETRO_COMMON_COMMIT = 692124dbd8a0b2f5526b48f3bc2026421754e3c5
 libretro-common:
 	git clone https://github.com/libretro/libretro-common
 	cd libretro-common && git checkout $(LIBRETRO_COMMON_COMMIT)
+
+.PHONY: pin-libretro-common
+pin-libretro-common: | libretro-common
+	@sh ../cores/check-pin.sh $(CURDIR)/libretro-common $(LIBRETRO_COMMON_COMMIT)
 
 rcheevos: rcheevos/Makefile $(PREFIX_LOCAL)/lib/librcheevos.a
 

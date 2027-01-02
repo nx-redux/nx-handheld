@@ -1,6 +1,6 @@
 #!/bin/sh
 # check-pin.sh <checkout> <commit>: fails when a source checkout (a core, libchdr,
-# unzip60) isn't at its pinned commit.
+# unzip60, libretro-common, rcheevos) isn't at its pinned commit.
 set -e
 SRC="$1"
 WANT="$2"

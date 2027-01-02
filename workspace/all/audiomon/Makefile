@@ -24,7 +24,7 @@ TARGET = audiomon.elf
 
 CC = $(CROSS_COMPILE)gcc
 
-CFLAGS += -Wall -O2 -I. -I../common/ -I../../$(PLATFORM)/platform/ -I$(PREFIX)/include/dbus-1.0 -I$(PREFIX)/lib/dbus-1.0/include
+CFLAGS += -Wall -O2 -MMD -MP -I. -I../common/ -I../../$(PLATFORM)/platform/ -I$(PREFIX)/include/dbus-1.0 -I$(PREFIX)/lib/dbus-1.0/include
 CFLAGS += -I$(PREFIX_LOCAL)/include -DPLATFORM=\"$(PLATFORM)\" $$(pkg-config --cflags dbus-1 libudev alsa)
 LDFLAGS += $$(pkg-config --libs dbus-1 libudev alsa)
 LDFLAGS += -L$(PREFIX_LOCAL)/lib -lmsettings
@@ -45,11 +45,13 @@ $(PRODUCT): build/$(PLATFORM) $(OBJS)
 $(PREFIX_LOCAL)/include/msettings.h:
 	$(MAKE) -C ../../$(PLATFORM)/libmsettings
 
-build/$(PLATFORM)/%.o: %.c
+build/$(PLATFORM)/%.o: %.c Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/$(PLATFORM)/proc_spawn.o: ../common/proc_spawn.c
+build/$(PLATFORM)/proc_spawn.o: ../common/proc_spawn.c Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(PRODUCT) $(OBJS)
+	rm -f $(PRODUCT) $(OBJS) $(OBJS:.o=.d)
+
+-include $(OBJS:.o=.d)
